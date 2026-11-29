@@ -1,0 +1,90 @@
+"""The record a specialist skill's check leaves in plan.json, and build-template's test of it.
+
+build-template builds a Repeater or Table page section, and creates a new shared or extended record component, only
+when the skill that owns its rules has checked it:
+
+* a Repeater or Table section: ``build-repeater/scripts/repeater.py section <spec.json>`` or
+  ``build-table/scripts/table.py section <spec.json>`` (plan format). Each runs its full check first and refuses a spec
+  with errors, then writes the section's keys with ``checked`` among them. The keys go on the plan's section as written.
+* a ``shared-new`` or ``extend`` component that build-template creates as a record component:
+  ``build-form-component/scripts/component.py check-plan <plan.json> --component <key>``, which writes ``checked``
+  onto that component's entry in plan.json when its checks pass.
+
+``checked`` is ``{"by": <script>, "verdict": "pass", "keys": [...], "sha256": <fingerprint>}``. The fingerprint covers
+exactly what was checked: a section's keys and their values, or a component's entry and the fields of the design it is
+built from. Change any of them and the record no longer matches, so the build refuses until the check runs again.
+
+    import checked
+    section_keys["checked"] = checked.stamp("table.py", section_keys)
+    reason = checked.problem(section, "table.py")          # None when the record is there and still matches
+
+Python 3 standard library only.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+
+PASS = "pass"
+# Keys build-template itself writes back onto a component entry after a build, never part of what was checked
+WRITTEN_BY_BUILD = ("checked", "built_name", "built_shape")
+
+
+def fingerprint(value) -> str:
+    """sha256 of the value as canonical JSON: key order and spacing never change it."""
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def stamp(by: str, basis: dict) -> dict:
+    """The record a passing check writes: which script, the keys it covered, and their fingerprint."""
+    keys = sorted(k for k in basis if k != "checked")
+    return {"by": by, "verdict": PASS, "keys": keys, "sha256": fingerprint({k: basis[k] for k in keys})}
+
+
+def problem(entry: dict, by: str, basis: dict | None = None) -> str | None:
+    """Why ``entry`` carries no current check by ``by``, or None when it does. ``basis`` is what the check covered
+    (default: the entry itself, read at the keys the record names)."""
+    record = entry.get("checked")
+    if not isinstance(record, dict) or record.get("by") != by:
+        return f"{by} has not checked it"
+    if record.get("verdict") != PASS:
+        return f"{by}'s check did not pass"
+    basis = entry if basis is None else basis
+    keys = record.get("keys")
+    if not isinstance(keys, list) or not keys:
+        return f"{by}'s record names no keys"
+    missing = [k for k in keys if k not in basis]
+    if missing:
+        return f"it changed since {by} checked it ({', '.join(missing)} gone)"
+    if fingerprint({k: basis[k] for k in keys}) != record.get("sha256"):
+        return f"it changed since {by} checked it (one of {', '.join(keys)})"
+    return None
+
+
+def design_fields(design: dict) -> list:
+    """The field API names a component is built from, in order, inner sections included."""
+    out = []
+    for part in [design] + list(design.get("inner_sections") or []):
+        for field in part.get("fields") or []:
+            if isinstance(field, dict) and field.get("field"):
+                out.append(field["field"])
+    return out
+
+
+def component_design(plan: dict, component: dict) -> dict:
+    """The section a component is built from: its own components[].section, else the first page section naming it."""
+    if component.get("section"):
+        return component["section"]
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            if section.get("component") == component.get("key"):
+                return section
+    return {}
+
+
+def component_basis(plan: dict, component: dict) -> dict:
+    """What component.py check-plan covers: the entry (less what a build writes back, and its design) and the fields of
+    the design it is built from. Labels and rules are left out: build-template checks those on every build."""
+    entry = {k: v for k, v in component.items() if k not in WRITTEN_BY_BUILD and k != "section"}
+    return {"component": entry, "fields": design_fields(component_design(plan, component))}

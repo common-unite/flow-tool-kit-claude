@@ -18,6 +18,9 @@ Unknown keys are ignored, so a reader adds rather than renames. All object and f
   "edition": "paid",
   "platforms": {"outbound_funds": false, "nonprofit_cloud": true, "npsp": false, "person_accounts": false,
                 "evidence": {"nonprofit_cloud": ["ProgramEnrollment"]}},
+  "conversion": {"org_type": "nonprofit_cloud", "defaults_read": true, "controller": "FlowToolKit__NPC_Form_Submission_Convert_Process_Form_Submission_Overridable",
+                 "extensions": {"npsp": {"installed": false, "evidence": [], "version": null, "wired": false},
+                                "npc": {"installed": true, "evidence": ["package", "flow"], "version": "1.5.0", "wired": true}}},
   "components": [
     {"name": "Household_Contact", "ref": "Household_Contact_v0", "refs": ["Household_Contact_v0", "Household_Contact_v1"],
      "kind": "record", "shape": "record", "packaged": false, "label": "Household Contact", "object": "Contact", "type": "form", "active": true,
@@ -89,6 +92,7 @@ Unknown keys are ignored, so a reader adds rather than renames. All object and f
 | `status` | `ok`; `partial` when an essential read was refused (components, templates, pages, sections or Form Submission fields; `status_note` names it); `no org`; `no package` (Flow Tool Kit is not installed) |
 | `source` | `sf-cli` or `connector` |
 | `edition` | Copied from `flow-tool-kit.json` when `--config` is given. The edition cannot be read from an org (sandboxes run without limits); ftk-start asks it |
+| `conversion` | What a household conversion is planned from (the org types and households standard): `org_type` (`npsp`, `nonprofit_cloud`, `sales_cloud`, or `unknown` when the read failed; NPSP wins when both look present), and per extension (`npsp`, `npc`) whether it is `installed` (its package by name, or its flow: a source-deployed dev org has no package row) and `wired` (the Form Template Conversion Mapping Default named Controller names the extension's flow). The two extensions share the Flow Tool Kit namespace, so they are told apart by package name and flow name, never by namespace |
 | `platforms` | From EntityDefinition and installed packages: Outbound Funds (`outfunds`), Nonprofit Cloud (ProgramEnrollment, GiftTransaction or IndividualApplication), NPSP, person accounts |
 | `components[].name` | Metadata: the Form record's QualifiedApiName (package ones start `FlowToolKit__`). Record: `QualifiedApiName__c` |
 | `components[].ref` | What a page section stores to show it: the metadata name, or a record component's `<name>_v0` |

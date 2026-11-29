@@ -221,12 +221,14 @@ def _block_title(block: list[dict], index: int) -> str:
 
 
 def _compound_address_assignments(document: dict) -> dict[str, tuple[str, str, str]]:
-    """Collapse each address block onto ONE compound Address field.
+    """Collapse each address block onto ONE custom compound Address field.
 
-    When an org uses State and Country picklists, individual Text fields cannot
-    hold a state or country - only a compound Address field integrates with
-    those picklists. Staging an address as four Text fields there means the
-    values never match the target's picklist and conversion fails.
+    Used only when the org already stores addresses in custom Address fields
+    (``--compound-address``); the partner is never asked. A custom Address
+    field's State and Country are StateCode and CountryCode picklists that
+    depend on the org's configured State and Country/Territory picklists, so
+    every prefill and conversion value must be a code. Standard address fields
+    work with or without those picklists.
 
     Returns ``field id -> (compound field api name, address part, block label)``.
     """
@@ -625,8 +627,8 @@ def build(document: dict, schema, computed_ids: set[str] | None = None,
     # Addresses stage on the packaged Text address blocks by default. A compound
     # Address field has only StateCode/CountryCode picklists, so prefill and
     # conversion from ordinary text addresses fail on names like "Missouri".
-    # Pass compound_address=True only when the client confirms State and
-    # Country/Territory Picklists are on (the "Address storage" client question).
+    # Pass compound_address=True only when the org already uses custom Address
+    # fields; addresses are never a client question.
     compound = _compound_address_assignments(document) if compound_address else {}
     addresses = {} if compound_address else _address_assignments(document)
     condition_drivers = _condition_driver_ids(document)
@@ -676,18 +678,15 @@ def build(document: dict, schema, computed_ids: set[str] | None = None,
         _apply_condition_landing(proposal, asked, condition_drivers)
         proposals.append(proposal)
 
-    # A sensitive question is never decided alone: whether to collect it, and how to store it, is the person's.
+    # A sensitive question is built as asked: the partner chose their questions. The mark only fills the
+    # Sensitive column and one note; it never becomes a decision row or a client question.
     sensitive_kinds = {f["id"]: f["sensitive"]["kind"] for f in document["fields"] if f.get("sensitive")}
     for proposal in proposals:
         kind = sensitive_kinds.get(proposal.field_id)
         if not kind:
             continue
         proposal.sensitive = kind
-        if proposal.disposition in ("reuse_packaged", "create_org_canonical", "create_form_specific"):
-            proposal.disposition = "ask_client"
-        proposal.notes.append(
-            f"Sensitive: {kind}. Decide whether to collect it at all and, if so, store it in an encrypted field "
-            "with restricted access, never in emails, PDFs or prefill (questions.md, Sensitive information).")
+        proposal.notes.append(f"Sensitive: {kind}. Built as asked: guests can submit it but never read it back.")
 
     # Two questions never share one field: the weaker claim is moved and asked about.
     resolve_collisions(proposals, schema)
@@ -953,9 +952,9 @@ def _propose_compound_address(entry, hits, compound) -> FieldProposal:
     notes = [
         f"Part of the \"{block_label}\" address. Staged as the {part} component of "
         f"one compound Address field, not as a separate field.",
-        "Compound Address was chosen because the client confirmed State and "
-        "Country/Territory Picklists are on: its state and country accept codes "
-        "only (MO, US), so every prefill and conversion mapping must supply codes.",
+        "The org already stores addresses in custom Address fields: their state and "
+        "country accept codes only (MO, US), so every prefill and conversion mapping "
+        "must supply codes.",
     ]
     if entry.get("options"):
         notes.append(

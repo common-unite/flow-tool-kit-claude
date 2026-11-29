@@ -1,6 +1,6 @@
 ---
 name: design-to-blocks
-description: Use when an organization needs an Experience Cloud page, landing page, donation or program page, program portal, funding or volunteer listing, record page, microsite or a whole new site designed with the FlowToolKit Site Blocks design system (Flow Tool Kit's site design blocks, record cards and dynamic repeater), before build-site-pages builds it: "can you build a page in the site?", "can you design a new site?", "could you build a donation landing page?", "can you update our Experience Cloud site?". Reads the brand kit, the org's edition, audiences and platforms, draws page.json as a Design canvas with the real Site Blocks components at desktop and phone width, takes the review as comments pinned on the canvas, and hands page.json to build-site-pages. Also when a design someone else drew must become site design blocks, or a page needs custom markup in the HTML Editor component. Runs ftk-start's setup and brand-kit itself when they are missing, without asking.
+description: Designs Experience Cloud pages with the FlowToolKit Site Blocks design system, as a review canvas at desktop and phone width, before build-site-pages builds them: a landing, donation or program page, a portal, a funding or volunteer listing, a record page, a microsite or a whole new site. Use for "can you build a page in the site?", "can you design a new site?", "could you build a donation landing page?", "can you update our Experience Cloud site?", or turning someone else's design into site blocks.
 ---
 
 # Design to Blocks
@@ -78,7 +78,7 @@ Comments pinned on the canvas are the review. Each round: pull any edits made on
 
 ## 5. Hand off
 
-The approved `site.json` and `pages/*.json` go to **build-site-pages**, which converts each page for the org's site type (LWR first, Aura too), writes the views and block files, applies the palette through the site's branding and head tokens, deploys with the person's yes and checks every section on the live preview. Before handing off:
+The approved `site.json` and `pages/*.json` go to **build-site-pages** (load `flow-tool-kit:build-site-pages` with the Skill tool; in chat, read its SKILL.md), which converts each page for the org's site type (LWR first, Aura too), writes the views and block files, applies the palette through the site's branding and head tokens, deploys with the person's yes and checks every section on the live preview. Before handing off:
 
 - every Form Slot names its Form Template (build it with form-design and build-template first);
 - a section that needs only a simple form (a Contact Us form creating a Case, a mailing-list signup creating a Lead) or a record display (Account or Campaign details) uses new-record-page-form's pattern, the package's Form (Dynamic Component) set up on the page, not a Form Template;

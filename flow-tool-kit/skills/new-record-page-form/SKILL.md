@@ -1,6 +1,6 @@
 ---
 name: new-record-page-form
-description: Use when a page needs a simple form or a record display without a Flow or a custom Lightning web component: a Contact Us form on a site that creates a Case, a mailing-list signup that creates a Lead, Account or Campaign details on a site page, or a custom record-page layout inside Salesforce ("put the Volunteer Profile form on the Contact page", "add a contact form to the site", "show the member their account details"). The pattern is Flow Tool Kit's own form component, dropped onto a Lightning record page or an Experience Cloud page (Aura or LWR), configured on the page, SLDS styled, with no Dynamic Forms or code. Placed in Lightning App Builder or Experience Builder, or by Claude Code writing the FlexiPage or site page. Also when design-to-blocks or build-site-pages meets a site section needing a simple form or record display, or build-form-component hands over a component for a page. A small wrapper component is the fallback only for autosave or a form kept in source.
+description: Puts a simple form or record display on a Lightning record page or an Experience Cloud page with Flow Tool Kit's own form component, with no Flow, code or Dynamic Forms: a Contact Us form that creates a Case, a mailing-list signup that creates a Lead, account details on a site page, or a custom record-page layout. Use for "put the Volunteer Profile form on the Contact page", "add a contact form to the site" or "show the member their account details".
 ---
 
 # New Record Page Form
@@ -9,7 +9,9 @@ Flow Tool Kit's form component goes straight onto a Lightning record page or an 
 
 This skill is the pattern guide for that: when to reach for it, which of the two package components fits, how to place and set it up (by hand, or as metadata in Claude Code), the access each audience needs, and the check. Writing a component of your own is the fallback, for the two things the page settings cannot do.
 
-**Called by** design-to-blocks and build-site-pages, when a site section needs a simple form or a record display; build-form-component, when a component it built should show on a page; ftk-start, for "put this form on the page". Also directly. **Reads** the project's `flow-tool-kit.json` and the Form Component (or its JSON). **Hands off** guest access to flow-access-fix and sf-guest-audit, building the form itself to build-form-component, site pages to build-site-pages, and custom section components to build-custom-lwc.
+**Called by** design-to-blocks and build-site-pages, when a site section needs a simple form or a record display; build-form-component, when a component it built should show on a page; ftk-start, for "put this form on the page". Also directly. **Reads** the project's `flow-tool-kit.json` and the Form Component (or its JSON). **Hands off** guest access to flow-access-fix and sf-guest-audit, building the form itself to build-form-component, site pages to build-site-pages, and custom section components to build-custom-lwc (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:sf-guest-audit`, `flow-tool-kit:build-form-component`, `flow-tool-kit:build-site-pages`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
+
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
 
 ## When to use it
 
@@ -20,6 +22,8 @@ This skill is the pattern guide for that: when to reach for it, which of the two
 Not this: a multi-page process with stages, a submission record or a confirmation email is a **Form Template**. Logic that must run on save (create related records, call out) is a Form Template or a Flow, not a page form.
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|

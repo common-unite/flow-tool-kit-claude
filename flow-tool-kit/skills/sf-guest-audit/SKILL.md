@@ -1,6 +1,6 @@
 ---
 name: sf-guest-audit
-description: Check your client's guest exposure on the Experience Cloud sites you build for them. One interview picks the forms, prefill links and guest flows; a live guest pass opens each form logged out (headless in Claude Code, from a browser HAR in chat), fills it with fake data and lists every field the browser received but the page did not show, flagging the sensitive ones; with the org's metadata, a flow review flags guest flows in system context that pass a whole Get Records record to a form without the FLS Record(s) Sanitizer, and a setup audit reads guest profiles, permission sets, sharing rules, site settings, flows and Apex. Reports per form or flow what is exposed, how serious, and the exact fix. Never writes to the org. Use when someone asks whether a client's public site, guest forms or prefilled Form Templates expose data, before or after a guest form goes public, after guest sharing or permission changes, or when flow-access-fix hands over.
+description: Checks what a client's Experience Cloud site exposes to guests: opens each guest form and prefill link logged out and lists every field the browser received but the page did not show, reviews guest flows, and audits guest profiles, permission sets, sharing and site settings, with the exact fix for each finding. Never writes to the org. Use when someone asks whether a public site, guest forms or prefilled Form Templates expose data, before or after a guest form goes public, or after guest sharing or permission changes.
 ---
 
 # Guest Exposure Audit
@@ -13,9 +13,11 @@ Check your client's guest exposure: what anyone on the internet receives, reads,
 
 Nothing here writes to the org. The live pass is a visitor; it may create a test record only where the form saves as it goes, and only with the person's yes.
 
-**Called by** ftk-start ("is the client's site exposing data", "check the guest access", "is this prefilled form safe"), flow-access-fix (it hands over after wiring guest access, to check the other direction), build-site-pages and build-template once a guest form or site is ready, and directly. **Hands over** to flow-access-fix for any change to a guest flow, a guest permission set's flow grants or a guest sharing rule.
+**Called by** ftk-start ("is the client's site exposing data", "check the guest access", "is this prefilled form safe"), flow-access-fix (after it wires guest access, so the other direction is checked as well), build-site-pages and build-template once a guest form or site is ready, and directly. **Hands over** to flow-access-fix for any change to a guest flow, a guest permission set's flow grants or a guest sharing rule (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md).
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | Live guest pass | Flow review | Setup audit |
 |---|---|---|---|

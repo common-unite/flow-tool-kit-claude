@@ -24,7 +24,7 @@ A mail client loads an image from the open internet, without signing in. The add
 - The asset must be visible to external users (`IsVisibleByExternalUsers`). The build refuses one that is not.
 - The address contains the org's own domain and Id, so a template built for a sandbox shows the sandbox's images. **Build again for each org**, from that org's context, before deploying there.
 
-Load new images into the Asset Library first (the brand-kit skill does this, as Public Asset Files). Then read them for the org context:
+Put new images in the Asset Library first: brand-kit does this, as Public Asset Files (load `flow-tool-kit:brand-kit` with the Skill tool; in chat, read its SKILL.md). Then read them for the org context:
 
 ```sql
 SELECT DeveloperName, NamespacePrefix, IsVisibleByExternalUsers FROM ContentAsset

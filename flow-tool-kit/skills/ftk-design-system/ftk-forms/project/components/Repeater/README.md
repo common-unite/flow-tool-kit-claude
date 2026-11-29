@@ -4,7 +4,16 @@ Repeating records: the Form Repeater (`flowFormRepeat`) shows one copy of a form
 
 **Maps to:** `flowFormRepeat`. Each record renders the repeated form component (`c-flow-form`) with that record's values, so the fields inside a record are ordinary FlowToolKit fields on the 12-column grid. In a design, `columns` stands for the fields of that repeated form component.
 
-The repeater is not a table. An editable table of records is a different package component (`flowDataTable`, the Table section) and is not drawn in this design system yet; `layout: 'table'` is kept only so older mockups still render, and should not be used for new designs.
+The repeater is not a table. A table of records is a different package component, the Table section (`flowDataTable`), drawn here with `layout: 'table'`.
+
+## Table layout (the Table section)
+`layout: 'table'` draws the Table section the way `flowDataTable` renders it:
+- **Rows are read only.** `lightning-datatable` has no inline editing: New opens a window with the row's form (`newModalHeading`, `newModalSubheading`, the section's `Table_New_Action_Modal_Title__c` and `_Subtitle__c`), and Edit in the row's menu opens the same form for that row. Cancel discards a new row. The window asks every question of the row, `columns` with `visibility: 'hidden'` included, so a table can ask more than it shows.
+- **No required marks in the column headers.** Required is enforced in the window, which shows the marks.
+- **The buttons sit above the table, outside its border.** The table keeps its own border (`tableRowStyle` `hideBorders` removes it, as `Table_Row_Style__c` does).
+- **It opens with the rows it is given.** No blank rows are seeded up to `min`; the package enforces `min` when the form is submitted.
+- **No record-limit line.** The package draws only the footer (`hideTableFooter` removes it, as `Table_Hide_Footer__c` does). `hideLimit` is kept so older mockups still render.
+- `disableRowActionIndicators` (`Table_Disable_Row_Action_Indicators__c`) removes the change column and the green, yellow and red row tints.
 
 | Part | Renders |
 | --- | --- |

@@ -1249,7 +1249,6 @@ def main(argv=None):
             if report["record"]:
                 print(f"  sf apex run --file {work / 'create.apex'} --target-org <org-alias>")
             if report["metadata"]:
-                print(f"  sf project deploy start --manifest {work / 'package.xml'} --target-org <org-alias> --dry-run")
                 print(f"  sf project deploy start --manifest {work / 'package.xml'} --target-org <org-alias>")
             print(f"  sf apex run --file {work / 'repoint.apex'} --target-org <org-alias>")
             print(f"  python3 consolidate.py roundtrip {args.conversion} --target-org <org-alias>")

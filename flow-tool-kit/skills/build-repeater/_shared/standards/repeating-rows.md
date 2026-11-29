@@ -82,7 +82,7 @@ A Conversion Map Flow other than Default under Bypass converts nothing: set the 
 
 | Place | How it is built |
 |---|---|
-| A Form Template page section | The section's fields, written into `plan.json` for build-template (which keeps them on every rebuild), or onto an existing section record. Rows are Form Submissions |
+| A Form Template page section | The section's fields, written into `plan.json` for build-template (which keeps them on every rebuild), or onto an existing section record. In `plan.json` they are exactly what the build skill's `section` command wrote, with its `checked` record: build-template refuses a Repeater or Table section without it. Rows are Form Submissions |
 | A screen flow | The **Form (Repeater)** or **Form (Table)** component on a screen, with its properties as input parameters. Rows are any object the flow passes. Inside a Flow Section, build-flow-section owns the screen and its contract variables |
 
 ## The build spec

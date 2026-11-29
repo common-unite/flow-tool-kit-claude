@@ -1,6 +1,6 @@
 # Access: guest, portal and internal users
 
-A Flow Section runs **as the person filling the form**: a site guest on a public form, a community user on a portal, a staff member inside Salesforce. Plan its access per audience (the project config's `audiences`), and hand each guest or portal audience to **flow-access-fix**.
+A Flow Section runs **as the person filling the form**: a site guest on a public form, a community user on a portal, a staff member inside Salesforce. Plan its access per audience (the project config's `audiences`), and hand each guest or portal audience to **flow-access-fix** (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md).
 
 ## Running the flow at all
 

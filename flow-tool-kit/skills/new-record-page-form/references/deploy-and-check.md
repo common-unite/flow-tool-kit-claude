@@ -37,7 +37,7 @@ Add an item to a region of the object's record FlexiPage (`force-app/main/defaul
 </itemInstances>
 ```
 
-The `identifier` must be unique on the page. Deploy with `sf project deploy start --source-dir force-app/main/default/flexipages/<Page_Name>.flexipage-meta.xml --target-org <org-alias>` after `--dry-run`. A new page still needs activating in App Builder, unless the app's metadata already assigns it.
+The `identifier` must be unique on the page. Deploy with `sf project deploy start --source-dir force-app/main/default/flexipages/<Page_Name>.flexipage-meta.xml --target-org <org-alias>`, once, and only after the person says to deploy: writing the page file is not a yes to deploy it, and no validate-only deploy is run to check it. A new page still needs activating in App Builder, unless the app's metadata already assigns it.
 
 ## 4. Access, for every audience
 

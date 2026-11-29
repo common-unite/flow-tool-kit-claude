@@ -1,6 +1,6 @@
 ---
 name: form-migrate
-description: Reads any existing form into one normalized form description (ir.json) and a reviewable field plan for a Flow Tool Kit (FTK) Form Template. Sources: FormAssembly (link, export or API access), PDF forms (fillable or flat), Word documents, screenshots or photos of a paper form, a web form address or saved page, Google Forms, Microsoft Forms, Jotform, Typeform, Wufoo, Cognito or any other builder, a spreadsheet of questions, a .dc.html design file, an existing Form Template being cleaned up, or a brief for a form that does not exist yet. The step after ftk-start for "convert this form", "let's add this form to Salesforce" or "build a form template out of this PDF": when ftk-start has not run in this conversation, run it first. Records how it knows each claim, plans where each question is built by FTK edition, lists the decisions only the org's people can make, and hands the result to form-design. Works in claude.ai chat (with or without code execution) and Claude Code.
+description: Reads an existing form into a reviewable field plan for a Flow Tool Kit (FTK) Form Template: FormAssembly, a PDF or Word form, a screenshot or photo of a paper form, a web form, Google Forms, Microsoft Forms, Jotform, Typeform, a spreadsheet of questions or an existing Form Template. The step after ftk-start for "convert this form", "let's add this form to Salesforce" or "build a form template out of this PDF"; run ftk-start first when it has not run in this conversation.
 ---
 
 # Form Migrate
@@ -12,6 +12,8 @@ This skill answers one question about a form: **what does it actually do?** It r
 It is usually run by **ftk-start**, which reads the org first and records the setup answers. It can also be run on its own.
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Surface | What works |
 |---|---|
@@ -50,9 +52,16 @@ The checks skip whatever was not captured and say so, and an absent mapping coun
 
 Before any plan, show the person what was read, in a few lines, and ask them to confirm or correct it. Do not ask them for what the source already says.
 
-> Your form has 3 pages and 24 questions. Page 2 shows the fiscal sponsor questions only when "Registered nonprofit?" is No. The total on page 3 is a formula (amount times quantity). I could not see the connector, so where answers are saved is unknown. Correct?
+**A PDF is checked for fillable boxes first**, before any other read, with `python3 scripts/pdf_text.py --check form.pdf` as its own command ([references/sources/pdf.md](references/sources/pdf.md)). Say its line: a flat PDF "has no fillable boxes"; a fillable one's confirmation leads with its field count and split (text, choices, signatures, required). A fillable PDF without pypdf stops there: offer `pip install pypdf` and end the turn, and design nothing from the printed text unless the person declines.
 
-Every count in that message comes from the source, taken independently of the parser (each reference lists its counting commands), and every gap is named with its coverage state.
+> Your form has 3 pages and 24 questions. Page 2 shows the fiscal sponsor questions only when "Registered nonprofit?" is No. The total on page 3 is a formula (amount times quantity). I could not see the connector, so where answers are saved is unknown. Is that right?
+>
+> A. Yes, go on (recommended)
+> B. Some of it is wrong
+> Other: ...
+> Additional information (optional): ...
+
+Questions follow [_shared/standards/asking.md](_shared/standards/asking.md): multiple choice, at most 4 a round, and questions.md's items join the round already open rather than starting their own. Every count in that message comes from the source, taken independently of the parser (each reference lists its counting commands), and every gap is named with its coverage state.
 
 ## Reviewing the plan
 
@@ -60,7 +69,7 @@ The reviewer edits `mappings.csv` or `mappings.json` (first three columns: Decis
 
 ## Rules that govern the conversion, and the relay
 
-Before planning any conversion and before handing over to new-mapping-flow, read [references/conversion-rules.md](references/conversion-rules.md) (Rules that govern the conversion, The relay).
+Before planning any conversion and before handing over to new-mapping-flow (load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md), read [references/conversion-rules.md](references/conversion-rules.md) (Rules that govern the conversion, The relay).
 
 ## Common mistakes
 

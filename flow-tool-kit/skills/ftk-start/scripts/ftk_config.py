@@ -3,7 +3,7 @@
 
     python3 ftk_config.py show
     python3 ftk_config.py missing <org-id> [--site]
-    python3 ftk_config.py set-org <org-id> [--name N] [--alias A] [--edition paid|free]
+    python3 ftk_config.py set-org <org-id> [--name N] [--alias A] [--connector NAME] [--edition paid|free]
                                   [--edition-source asked|assumed] [--audiences guest,portal,internal]
                                   [--brand-kit use|update|new|none] [--brand-found TEXT]
                                   [--platform outbound_funds=true] [--catalog PATH]
@@ -130,7 +130,7 @@ def missing(data: dict, org_id: str, site: bool = False) -> list[str]:
 def set_org(data: dict, org_id: str, **values) -> dict:
     org_id = to_18(org_id)
     org = data["orgs"].setdefault(org_id, {})
-    for key in ("name", "alias", "edition", "edition_source", "catalog"):
+    for key in ("name", "alias", "connector", "edition", "edition_source", "catalog"):
         if values.get(key) is not None:
             org[key] = values[key]
     if values.get("edition") is not None and values.get("edition_source") is None:
@@ -174,6 +174,7 @@ def main(argv=None) -> int:
     s.add_argument("org_id")
     s.add_argument("--name")
     s.add_argument("--alias")
+    s.add_argument("--connector", help="the claude.ai Salesforce connector's name for this org")
     s.add_argument("--edition", choices=EDITIONS)
     s.add_argument("--edition-source", choices=EDITION_SOURCES)
     s.add_argument("--audiences", help="comma list: guest, portal, internal")
@@ -202,7 +203,7 @@ def main(argv=None) -> int:
             print(json.dumps({"org": to_18(a.org_id), "missing": needs}))
         elif a.cmd == "set-org":
             org = set_org(
-                data, a.org_id, name=a.name, alias=a.alias, edition=a.edition,
+                data, a.org_id, name=a.name, alias=a.alias, connector=a.connector, edition=a.edition,
                 edition_source=a.edition_source,
                 audiences=a.audiences.split(",") if a.audiences is not None else None,
                 brand_kit=a.brand_kit, brand_found=a.brand_found, platforms=a.platform, catalog=a.catalog,

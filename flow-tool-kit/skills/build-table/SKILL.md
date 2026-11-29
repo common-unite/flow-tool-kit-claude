@@ -1,13 +1,13 @@
 ---
 name: build-table
-description: Not a front door: when ftk-start has not run in this conversation, load ftk-start first and let it route here. Use when a Flow Tool Kit Table has to be built or changed, on a Form Template page section or as a Form (Table) component on a screen flow, after repeating-data chose a Table or when someone asks for one directly ("list the 20 volunteers in a table", "show the shifts as a compact table, edit each row in a pop-up"). Sets the table component with its key columns, the row form the New, Edit and Clone windows open, the bulk form, the actions, their labels and window wording, the display settings and the Section Tag a prefill flow fills, checks them against the package's property list, and writes them into plan.json, onto an existing section, or as the flow screen component. 
+description: Not a front door: when ftk-start has not run in this conversation, load `flow-tool-kit:ftk-start` with the Skill tool first. Builds or changes a Flow Tool Kit Table on a Form Template page section or a screen flow.
 ---
 
 # Build Table
 
 A **Table is a form component** (root type `table`) rendered through the Table component: a page section of type `Table`, or the **Form (Table)** flow screen component. The table shows a few key columns, one line per row; New, Edit and Clone open a window with the **row form**, a second form component holding every question of one row. Use it for many rows (about five or more) or many questions per row, and to keep a repeating section compact. Example (invented): 20 volunteers, the table shows First name, Last name and Email, and each row's Edit opens a window with their role, title, availability and demographics.
 
-**Called by** repeating-data (after the person chose a Table), build-template's report, and directly. **Hands off** the table component and the row form to build-form-component, the prefill flow and any custom row conversion to new-mapping-flow, and a Table inside a Flow Section to build-flow-section.
+**Called by** repeating-data (after the person chose a Table), build-template's report, and directly. **Hands off** the table component and the row form to build-form-component, the prefill flow and any custom row conversion to new-mapping-flow, and a Table inside a Flow Section to build-flow-section (load each with the Skill tool, `flow-tool-kit:build-form-component`, `flow-tool-kit:new-mapping-flow`, `flow-tool-kit:build-flow-section`; in chat, read its SKILL.md).
 
 Read first, beside this file:
 - [_shared/standards/repeating-rows.md](_shared/standards/repeating-rows.md): the rules both build skills follow and the spec's common keys.
@@ -15,6 +15,8 @@ Read first, beside this file:
 - Plugin standards: [_shared/standards/documentation.md](_shared/standards/documentation.md) (section 6 is Naming), [_shared/standards/component-shapes.md](_shared/standards/component-shapes.md), [_shared/standards/project-config.md](_shared/standards/project-config.md).
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -81,9 +83,9 @@ Then write it where it goes:
 
 | Where | Command | Then |
 |---|---|---|
-| A page section in a planned form | `python3 scripts/table.py section <spec.json> --out <file>` | Put the keys on the section in `plan.json` (with `component` naming the table component's entry) and rebuild with build-template. Never edit a planned section by hand |
+| A page section in a planned form | `python3 scripts/table.py section <spec.json> --out <file>` | Put the keys on the section in `plan.json` (with `component` naming the table component's entry) and rebuild with build-template. The output carries `checked`, the record that the check passed (the script, the keys it covered and a sha256 of their values): put it on the section with the other keys. build-template refuses a Table section without it, or with a covered key changed afterwards; change the spec and run `section` again instead. Never edit a planned section by hand |
 | An existing page section, no plan | `section --format record` (JSON for a connector update) or `section --format values` | Chat: update the section record through the connector. Claude Code: `sf data update record --sobject FlowToolKit__Form_Template_Page_Section__c --record-id <Id> --values "<output>" --target-org <org-alias>` |
-| A screen flow | `python3 scripts/table.py flow-screen <spec.json> --out <file>` | Paste the `<fields>` element into the screen in the flow file, beside the rows' record collection variable (`flow.rows_variable`), then deploy. Inside a Flow Section, hand it to build-flow-section |
+| A screen flow | `python3 scripts/table.py flow-screen <spec.json> --out <file>` | Paste the `<fields>` element into the screen in the flow file, beside the rows' record collection variable (`flow.rows_variable`), then deploy. Inside a Flow Section, hand it to build-flow-section (load `flow-tool-kit:build-flow-section` with the Skill tool; in chat, read its SKILL.md) |
 
 **The row form goes in two fields.** The form reads `Edit_FormQualifiedApiName__c`, while the Page Section Preview on a record page reads `Alternate_FormQualifiedApiName__c` (the package's own help text says the opposite). The script writes the same name into both, so both show the same window.
 
@@ -97,7 +99,7 @@ Say these plainly before the person relies on them:
 
 ## 6. Rows in and out
 
-The same as a Repeater (shared standard): a prefill flow fills the rows by the Section Tag (hand it to **new-mapping-flow**); a Pre-fill Template seeds new rows; a saved row the person removes goes back flagged `IsDeleted` and the save deletes it; each row converts by the section's Conversion Rule and Conversion Map Flow, Default running the packaged flow for the rule. Rows live only in their own section.
+The same as a Repeater (shared standard): a prefill flow fills the rows by the Section Tag (hand it to **new-mapping-flow**: load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md); a Pre-fill Template seeds new rows; a saved row the person removes goes back flagged `IsDeleted` and the save deletes it; each row converts by the section's Conversion Rule and Conversion Map Flow, Default running the packaged flow for the rule. Rows live only in their own section.
 
 On a flow screen: bind **Prefill Collection** to the rows variable; read **Insert**, **Update** and **Delete Collection** to save rows of the flow's own object; use **Active Row** or the Changed Trigger outputs for components that react while the person works.
 
@@ -132,7 +134,7 @@ A Table is built when this walk passes.
 ## Done when
 
 - The decision and both components' shapes were recommended with the reason and answered; the row form is a named component.
-- `scripts/table.py check` reports no errors and every warning was read to the person.
+- `scripts/table.py check` reports no errors and every warning was read to the person, and a planned section carries the `checked` record `section` wrote.
 - The settings are in `plan.json` and rebuilt, on the section record, or in the flow, and the org's own Table property list had every field used.
-- Prefill and conversion are handed to new-mapping-flow when planned, with the Section Tag.
+- Prefill and conversion are handed to new-mapping-flow when planned, with the Section Tag (load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md).
 - The Preview Form walk passed: New, Edit and Clone open the full row form, and a removed saved row is deleted.

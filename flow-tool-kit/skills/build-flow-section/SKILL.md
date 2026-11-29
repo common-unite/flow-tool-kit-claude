@@ -1,6 +1,6 @@
 ---
 name: build-flow-section
-description: Build a Flow Tool Kit Flow Section, the screen flow that runs inside a Form Template page section for logic a form component and a formula cannot do, such as picking from records already in the org, branching on org data, a short multi-step process inside one section, or calculating across records. Clones the shape of the packaged "(Form) Flow Section | Template", keeps its contract, returns only the fields it set, gives the page one button bar, and points the page section at the flow. Use when form-design, form-migrate or build-template hands over a section marked flow-section, or when someone asks to build, fix or upgrade a Flow Section.
+description: Builds a Flow Tool Kit Flow Section, the screen flow inside a Form Template page section, for logic a form component or formula cannot do: picking from records already in the org, branching on org data, a short multi-step process, or calculating across records. Use when someone asks to build, fix or upgrade a Flow Section.
 ---
 
 # Build Flow Section
@@ -13,14 +13,18 @@ A Flow Section is a screen flow that the form runs inside one of its page sectio
 
 Pick the lowest rung that does the job, and say why the rung below is not enough. A Flow Section reads the org when it opens and when the person moves between its screens; anything that must react on every keystroke is an LWC.
 
-**Called by** form-design and form-migrate (they mark the section `decision: flow-section` with the flow's name), handed over by build-template after the template is built, and directly ("build a flow section that picks the household's primary contact"). **Hands over** to flow-access-fix for every guest or portal audience, and to build-custom-lwc when a screen needs a component no flow screen has.
+**Called by** form-design and form-migrate (they mark the section `decision: flow-section` with the flow's name), handed over by build-template after the template is built, and directly ("build a flow section that picks the household's primary contact"). **Hands over** to flow-access-fix for every guest or portal audience, and to build-custom-lwc when a screen needs a component no flow screen has (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
+
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
 | claude.ai chat, with or without a Salesforce connector | Design the section, write its spec, and run `scripts/flowsection.py scaffold` and `check` in the code sandbox to produce a checked flow file the person can take to Claude Code. With a connector: read the org (the template, its sections, the records the flow will read), confirm the flow is active once someone has built it, and point the page section at it (a record update, step 6). **Chat cannot deploy or activate a flow.** Say so in one line, then either hand over the files for Claude Code, or give the person the Flow Builder steps in [references/flow-builder-steps.md](references/flow-builder-steps.md) to build it by hand from the gallery template. |
-| Claude Code, local or on the web, with the Salesforce CLI | Everything: scaffold, edit, check, deploy, activate, wire the section, hand over to flow-access-fix, and check it in the form. |
+| Claude Code, local or on the web, with the Salesforce CLI | Everything: scaffold, edit, check, deploy, activate, wire the section, hand over to flow-access-fix (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md), and check it in the form. |
 
 Read on demand, beside this file:
 - [references/contract.md](references/contract.md): **read first.** The form's side of the contract, each fact traced to the package source: how it launches the flow, every input and output, the button handoff (first-screen Back, middle screens, the last screen's label, who drives), records and rows in and out, repeaters, validation, Save Progress, review, guest prefill through the FLS Record(s) Sanitizer, and the traps.
@@ -42,7 +46,7 @@ Read on demand, beside this file:
    ```
 
    A flow already doing the job: **ask, naming it**: "Form Section | Shift Picker already lists open shifts on two templates. Reuse it here, or build a new one?" Never reuse or duplicate silently. In chat, run the same query through the connector.
-4. **Confirm the ladder.** State in one sentence why a native control or a formula cannot do it. If one can, stop and hand the section back to build-form-component.
+4. **Confirm the ladder.** State in one sentence why a native control or a formula cannot do it. If one can, stop and hand the section back to build-form-component (load `flow-tool-kit:build-form-component` with the Skill tool; in chat, read its SKILL.md).
 
 ## 2. Design the section
 

@@ -1,9 +1,11 @@
 """Read a fillable PDF's form fields (AcroForm widgets) with pypdf, when it is installed.
 
-pypdf is optional: nothing else in this skill needs it, and the standard
-library cannot read a compressed PDF object graph. ``read`` returns None when
-pypdf is missing, so a caller says so plainly instead of guessing the fields
-from the printed text.
+pypdf is optional: nothing else in this skill needs it. ``read`` returns None
+when pypdf is missing, so a caller says so plainly instead of guessing the
+fields from the printed text. ``scan`` needs no package at all: it tells a
+fillable PDF from a flat one, with a field count and split, before any read,
+so a fillable PDF without pypdf stops for the install instead of being
+designed from its printed text.
 
 Each field comes back once, by its fully qualified name, however many widgets
 draw it (a radio group is one field with one widget per choice):
@@ -21,6 +23,9 @@ draw it (a radio group is one field with one widget per choice):
 """
 
 from __future__ import annotations
+
+import re
+import zlib
 
 # Field flag bits (PDF 32000-1, table 221 onward), zero-based.
 _READ_ONLY = 1 << 0
@@ -170,3 +175,153 @@ def _kind(field_type: str, flags: int) -> str:
     if field_type == "/Sig":
         return "signature"
     return field_type.lstrip("/").lower() or "unknown"
+
+
+# What a field kind counts as in the split shown to the person before designing.
+_SPLIT = {
+    "text": "text", "textarea": "text",
+    "checkbox": "choices", "radio": "choices", "select": "choices", "multiselect": "choices", "list": "choices",
+    "signature": "signatures", "button": "buttons",
+}
+
+
+def split(fields: list[dict]) -> dict:
+    """The count and split of a field list (``read``'s or ``scan``'s): text, choices, signatures and required.
+    Push buttons are counted apart and left out of ``fields``: they are never questions."""
+    counts = {"fields": 0, "text": 0, "choices": 0, "signatures": 0, "other": 0, "required": 0, "buttons": 0}
+    for field in fields:
+        group = _SPLIT.get(field["kind"], "other")
+        if group == "buttons":
+            counts["buttons"] += 1
+            continue
+        counts[group] += 1
+        counts["fields"] += 1
+        counts["required"] += bool(field.get("required"))
+    return counts
+
+
+def describe(counts: dict) -> str:
+    """``43 fillable fields (26 text, 15 choices, 2 signatures; 9 required)``."""
+    choices, signatures = counts["choices"], counts["signatures"]
+    parts = [f"{counts['text']} text", f"{choices} choice{'' if choices == 1 else 's'}",
+             f"{signatures} signature{'' if signatures == 1 else 's'}"]
+    if counts["other"]:
+        parts.append(f"{counts['other']} other")
+    line = f"{counts['fields']} fillable fields ({', '.join(parts)}; {counts['required']} required)"
+    if counts["buttons"]:
+        line += f", plus {counts['buttons']} push button(s), which are not questions"
+    return line
+
+
+# The standard-library scan: no pypdf, no poppler. It finds the form's field objects in the file itself, those
+# packed in compressed object streams included, so a fillable PDF is told from a flat one on any machine.
+_OBJECT_RE = re.compile(rb"(\d+)\s+(\d+)\s+obj\b(.*?)\bendobj", re.S)
+_STREAM_RE = re.compile(rb"\bstream\r?\n(.*)", re.S)
+_FIELD_TYPE_RE = re.compile(r"/FT\s*/(Tx|Btn|Ch|Sig)\b")
+_FLAGS_RE = re.compile(r"/Ff\s+(\d+)")
+_FIELDS_RE = re.compile(r"/Fields\s*\[([^\]]*)\]")
+
+
+def _object_stream(head: bytes, data: bytes) -> list[tuple[int, str]]:
+    """The objects packed in one compressed object stream (/Type /ObjStm), as (number, text)."""
+    if b"/FlateDecode" not in head:
+        raise ValueError("not a Flate stream")
+    raw = zlib.decompressobj().decompress(data)
+    count = int(re.search(rb"/N\s+(\d+)", head).group(1))
+    first = int(re.search(rb"/First\s+(\d+)", head).group(1))
+    numbers = [int(n) for n in raw[:first].split()]
+    pairs = list(zip(numbers[0::2], numbers[1::2]))[:count]
+    objects = []
+    for index, (number, offset) in enumerate(pairs):
+        end = pairs[index + 1][1] if index + 1 < len(pairs) else len(raw) - first
+        objects.append((number, raw[first + offset:first + end].decode("latin-1")))
+    return objects
+
+
+def scan(path: str) -> dict:
+    """Whether a PDF has fillable fields, read with the standard library alone.
+
+    ``{"form": "AcroForm" | "XFA" | "none" | "unknown", "fields": [{"kind", "required"}, ...],
+    "tagged": bool, "read_by": "file scan"}``. ``unknown`` means part of the file could not be read (an
+    encrypted or unusually compressed object stream) and no field was found elsewhere: treat it as possibly
+    fillable. Kinds are :func:`read`'s. The count can differ from a full read in rare files (a field that
+    takes its type from a parent), so pypdf's count is the one the person confirms.
+    """
+    with open(path, "rb") as handle:
+        data = handle.read()
+    objects: dict[int, str] = {}
+    unreadable = 0
+    for match in _OBJECT_RE.finditer(data):
+        number, body = int(match.group(1)), match.group(3)
+        stream = _STREAM_RE.search(body)
+        head = body[:stream.start()] if stream else body
+        if stream and b"/ObjStm" in head:
+            try:
+                for packed_number, text in _object_stream(head, stream.group(1)):
+                    objects[packed_number] = text
+            except (ValueError, AttributeError, zlib.error):
+                unreadable += 1
+            continue
+        objects[number] = head.decode("latin-1")  # a later revision of an object replaces the earlier one
+    text = "\n".join(objects.values())
+    fields = []
+    for body in objects.values():
+        kind = _FIELD_TYPE_RE.search(body)
+        if not kind:
+            continue
+        flags_match = _FLAGS_RE.search(body)
+        flags = int(flags_match.group(1)) if flags_match else 0
+        fields.append({"kind": _kind("/" + kind.group(1), flags), "required": bool(flags & _REQUIRED)})
+    listed = any(group.strip() for group in _FIELDS_RE.findall(text))
+    if "/XFA" in text:
+        form = "XFA"
+    elif fields or ("/AcroForm" in text and listed):
+        form = "AcroForm"
+    elif unreadable:
+        form = "unknown"
+    else:
+        form = "none"
+    return {"form": form, "fields": fields, "tagged": "/StructTreeRoot" in text, "read_by": "file scan"}
+
+
+INSTALL = "pip install pypdf"
+
+
+def check(path: str) -> dict:
+    """The fillable check every PDF read starts with: ``{"form", "stop", "message", "counts", "read_by"}``.
+
+    ``form`` is ``scan``'s, or ``none`` when a full read finds no fields. ``stop`` is True when the read must
+    not go on yet: fillable (or unreadable without pypdf) with pypdf missing, or an XFA form. ``message`` is
+    the plain line for the person, the install offer included. ``counts`` is :func:`split`'s, from pypdf when
+    it is installed, else from the file scan.
+    """
+    found = scan(path)
+    form, read_by, fields = found["form"], found["read_by"], found["fields"]
+    if form in ("AcroForm", "unknown") and available():
+        fields, read_by = read(path)["fields"], "pypdf"
+        form = "AcroForm" if fields else "none"
+    counts = split(fields)
+    if form == "XFA":
+        message = ("This PDF is an XFA (LiveCycle) form, which neither this skill nor pypdf reads: ask for the "
+                   "original form or a flattened print. Design nothing from it yet.")
+        return {"form": form, "stop": True, "message": message, "counts": counts, "read_by": read_by}
+    if form == "none":
+        message = ("This PDF has no fillable boxes, so I'm reading the printed text. Say so in the first reply "
+                   "and in the capture's findings.")
+        return {"form": form, "stop": False, "message": message, "counts": counts, "read_by": read_by}
+    if read_by == "pypdf":
+        message = (f"Fillable PDF: {describe(counts)}, read by pypdf. Show this count and split to the person "
+                   "and ask them to confirm it before designing.")
+        return {"form": form, "stop": False, "message": message, "counts": counts, "read_by": read_by}
+    boxes = f"{counts['fields']} fillable boxes" if counts["fields"] else "fillable boxes"
+    if form == "unknown":
+        boxes = "what may be fillable boxes (part of the file cannot be read without pypdf)"
+    detail = f" (file scan: {describe(counts)})" if counts["fields"] else ""
+    message = (f"STOP: This PDF has {boxes}{detail}; reading them needs the pypdf package, which isn't "
+               f"installed. Ask the person in one line: \"This PDF has {boxes}; reading them needs the pypdf "
+               f"package, which isn't installed. Install it with `{INSTALL}`?\" and end the turn. On a yes, "
+               f"install it and run the read again. Design nothing from the printed text unless they decline; "
+               "then say the questions will come from the printed text and the boxes' types, choices and "
+               "required flags won't be read, and go on only on their word (pdf_text.py --printed-text-only, "
+               "or the adapter's printed_text_only=True).")
+    return {"form": form, "stop": True, "message": message, "counts": counts, "read_by": read_by}

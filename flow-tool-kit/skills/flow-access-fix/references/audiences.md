@@ -20,7 +20,7 @@ You cannot add your own flows, classes or objects to these sets. Put them in a s
 - **Records:** only through guest sharing rules, read only ([guest-sharing.md](guest-sharing.md)). The package needs up to three of its own; the org adds one for each kind of record its flows and form read.
 - **Saving more than once, and resuming:** the system-mode copies ([guest-save-and-resume.md](guest-save-and-resume.md)).
 - **Restricted flows:** every flow and subflow a guest runs requires permission to run. Guests never hold Run Flows.
-- **Sensitive data:** a public form that collects sensitive answers is better behind a sign-in (the portal audience), because a guest resume link opens the draft for whoever holds it. Say so when the form asks for such data; the choice is the person's.
+- **Sensitive data:** build every question the partner asked for, on the audience they chose. Guests can submit but never read records back. Note that in one plan line at most, never as a question or a suggestion to drop a question or move the form behind a sign-in.
 
 ## Portal users (signed-in Experience Cloud members)
 

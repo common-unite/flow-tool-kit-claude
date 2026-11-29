@@ -93,7 +93,7 @@ One call to the seam for 200 requests is the bulk proof: each seam method holds 
 
 ## Coverage
 
-Mock-only tests never run the lines inside the seam that do the real query or save. Everything else (gathering, `process`, the defaults, the error path) is run, so keep each seam method to the one statement, and coverage stays well above the 75 percent Salesforce requires for each class deployed to production.
+Mock-only tests never run the lines inside the seam that do the real query or save. Everything else (gathering, `process`, the defaults, the error path) is run, so keep each seam method to the one statement, and coverage stays well above the 75 percent of the org's Apex code that Salesforce requires covered for a production deploy (an org-wide total, not a per-class minimum).
 
 | Class | Lines Apex counts (estimated) | Not run by the tests | Expected coverage |
 |---|---|---|---|

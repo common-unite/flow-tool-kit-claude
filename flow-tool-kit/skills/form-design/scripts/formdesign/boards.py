@@ -95,8 +95,9 @@ def banner(ctx: Ctx) -> dict:
     return el("FTK.Banner", {
         "layout": b.get("layout") or planrules.banner_layout(ctx.plan), "placement": b.get("placement") or planrules.banner_placement(ctx.plan),
         "height": b.get("height") or "small", "title": f"<p>{esc(b.get('title') or ctx.title)}</p>",
-        "subtitle": f"<p>{esc(planrules.with_time(b.get('subtitle') or '', ctx.plan))}</p>" if b.get("subtitle") else None,
-        "tags": planrules.with_time(b["tags"] if isinstance(b.get("tags"), str) else "; ".join(b.get("tags") or []), ctx.plan) or None,
+        # The banner's text as stored, the words the build writes (normalize has already set an optimised plan's time)
+        "subtitle": f"<p>{esc(b.get('subtitle'))}</p>" if b.get("subtitle") else None,
+        "tags": planrules.banner_texts(ctx.plan)[1] or None,
         "image": image, "imageAlt": (b.get("imageAlt") or assets.get("banner_alt") or "") if image else None,
         "backgroundColor": BRAND, "scrimColor": b.get("scrimColor") or scrim, "tagColor": b.get("tagColor") or ctx.style["accent"],
         "logo": logo, "logoAlt": (b.get("logoAlt") or assets.get("logo_alt") or "") if logo else None,
@@ -106,6 +107,63 @@ def banner(ctx: Ctx) -> dict:
 # ---------------------------------------------------------------- fields and sections
 def field_options(field: dict) -> list:
     return [{"label": o["label"], "value": o["value"]} for o in conditions.options_of(field)]
+
+
+def kit_columns(columns):
+    """A plan's `columns` as the kit's Picklist and MultiPicklist take it: none (auto) and grow wrap at content width, a
+    number sets the columns (picklistColumnsSize__c, the same value build-template stores)."""
+    size = planrules.columns_size(columns)
+    return int(size.rsplit("-", 1)[1]) if size.startswith("size_1-of-") else size
+
+
+REPEAT_TYPES = {"NumberInput": "number", "TextArea": "textarea", "Picklist": "picklist", "MultiPicklist": "picklist"}
+
+
+def repeat_node(section: dict) -> dict:
+    """A Repeater or Table section (component_type) as the kit's Repeater: a Table keeps the source's column headers
+    (layout table, the package's flowDataTable), a Repeater draws each row as a card (flowFormRepeat). Its columns are the
+    section's fields, or repeater_design's columns; the add button, minimum and maximum come from the section."""
+    design = (section.get("repeater_design") or {}).get("repeater") or {}
+    table = section.get("component_type") == "Table"
+    cols = []
+    for n, f in enumerate(planrules.repeat_columns(section)):
+        if table and f.get("in_table") is False:
+            continue  # asked only in the add and edit window (columnVisibility__c hidden)
+        kind = f.get("type") or ("email" if f.get("variant") == "email" else REPEAT_TYPES.get(f.get("control"), "text"))
+        cols.append({"field": f.get("source_id") or f.get("field") or f"c{n}", "label": f.get("label"), "type": kind,
+                     "options": [o["label"] for o in conditions.options_of(f)] or None, "required": bool(f.get("required")),
+                     "widths": f.get("widths") if all(isinstance(w, int) for w in f.get("widths") or [None]) else [6, 6, 12]})
+    if table:
+        # Flow Tool Kit's Table (flowDataTable) shows rows read only, with no required marks in its column headers: a row is
+        # added and edited in a window, which asks every question and enforces required (table_window)
+        cols = [{**c, "editable": False, "required": False} for c in cols]
+    return el("FTK.Repeater", {"layout": "table" if table else "card", "columns": cols, "min": int(section.get("Min__c") or 1),
+                               "max": int(section.get("Max__c") or design.get("max") or 10),
+                               "newButtonLabel": section.get("New_Action_Button_Label__c") or design.get("newButtonLabel") or "Add",
+                               "recordTitle": design.get("recordTitle") or "", "allowNew": section.get("Enable_New_Action__c", True) is not False,
+                               "allowDelete": section.get("Enable_Delete_Action__c", True) is not False,
+                               "allowEdit": bool(section.get("Enable_Edit_Action__c")) if table else None,
+                               "newModalHeading": section.get("Table_New_Action_Modal_Title__c") if table else None,
+                               "editModalHeading": section.get("Edit_Action_Modal_Title__c") or None,
+                               "disableRowActionIndicators": bool(section.get("Table_Disable_Row_Action_Indicators__c")) if table else None,
+                               "tableRowStyle": section.get("Table_Row_Style__c") if table else None,
+                               "hideTableFooter": bool(section.get("Table_Hide_Footer__c")) if table else None,
+                               "showRowNumberColumn": bool(section.get("Table_Display_Row_Numbers__c")) if table else None})
+
+
+def table_window(section: dict, ctx: Ctx) -> dict:
+    """The window a Table section's New and Edit buttons open, drawn under the table: every question of a row, with its
+    required flag, including the ones asked only there (in_table false, columnVisibility__c hidden). A table keeps the
+    page short because a row can ask more than its columns show."""
+    fields = [f for f in section.get("fields") or [] if not planrules.is_address_part(f)]
+    label = section.get("New_Action_Button_Label__c") or "New"
+    heading = section.get("Table_New_Action_Modal_Title__c") or label
+    only = [f.get("label") for f in fields if f.get("in_table") is False]
+    caption = f"{label} and Edit open this window" + (f"; asked only here: {', '.join(only)}" if only else "")
+    body = [field_node({**f, "condition": None}, ctx, None, False) for f in fields]
+    window = el("FTK.Section", {"title": heading, "frame": "box", "headerStyle": "outlined", "titleColor": BRAND, "borderColor": BRAND,
+                                "borderSize": 1}, *[n for n in body if n])
+    return el("div", {"class": "fd-gate fd-window"}, tag(caption), window)
 
 
 def control_node(f: dict, hide_label: bool = False) -> dict | None:
@@ -118,17 +176,22 @@ def control_node(f: dict, hide_label: bool = False) -> dict | None:
         common["labelHidden"] = True
     cfg = f.get("config") or {}
     if c == "TextInput":
-        return el("FTK.TextInput", common)
+        return el("FTK.TextInput", {**common, "placeholder": f.get("placeholder") or None})
     if c == "FormattedInput":
         return el("FTK.FormattedInput", {"type": v, "phoneMask": "(xxx) xxx-xxxx" if v == "phone" else None, **common})
     if c == "Picklist":
-        return el("FTK.Picklist", {"variant": v, "options": field_options(f), "placeholder": "Select an option" if v == "standard" else None, **common})
+        return el("FTK.Picklist", {"variant": v, "options": field_options(f), "placeholder": "Select an option" if v == "standard" else None,
+                                   "columns": kit_columns(f["columns"]) if "columns" in f and v != "standard" else None, **common})
     if c == "MultiPicklist":
-        return el("FTK.MultiPicklist", {"variant": v, "options": field_options(f), "columns": 1, **common})
+        return el("FTK.MultiPicklist", {"variant": v, "options": field_options(f),
+                                        "columns": kit_columns(f.get("columns", planrules.choice_columns(f))), **common})
     if c == "Checkbox" and v == "attestation":
         text = re.sub(r'<a [^>]*href="https?://([^"]+)"[^>]*>([^<]+)</a>', r"\2 (\1)", f.get("attestation_text") or f.get("help") or "")
-        return el("FTK.Checkbox", {"variant": "attestation", "label": label, "labelHidden": True, "attestationTitle": label,
-                                   "attestationText": html.unescape(re.sub(r"<[^>]+>", " ", text)).strip() or None, "required": common.get("required")})
+        plain = html.unescape(re.sub(r"<[^>]+>", " ", text)).strip()
+        # One "I certify", never two: no bold title when the statement already opens with the label (build-template's fieldmap does the same)
+        repeats = bool(label) and " ".join(plain.split()).lower().startswith(" ".join(str(label).split()).lower().rstrip(".:"))
+        return el("FTK.Checkbox", {"variant": "attestation", "label": label, "labelHidden": True, "attestationTitle": None if repeats else label,
+                                   "attestationText": plain or None, "required": common.get("required")})
     if c == "Checkbox":  # standard is the package default, the toggle
         return el("FTK.Checkbox", {"variant": None if v == "standard" else v, **common})
     if c == "NumberInput":
@@ -202,8 +265,8 @@ def component_note(section: dict, ctx: Ctx) -> dict | None:
             text = None if shape == "json" else f"{SHAPE_WORDS[shape]}, this form only"
         else:
             text = (text + " · " if text else "") + SHAPE_WORDS[shape].lower()
-    if comp.get("object") and comp.get("object") not in ("Form_Submission__c", "FlowToolKit__Form_Submission__c") and comp.get("form_template_mapping"):
-        text = (text + " · " if text else "") + f"on {comp['object']}, mapped to Form Submission"
+    # Where a mapped component's answers land is build detail for the field audit and the design notes, not a caption on
+    # the artboard the partner reviews as their form ("on Contact, mapped to Form Submission" read as stray text there).
     if comp.get("decision") == "update":  # a change every other user of the component sees: a dark tag, not a quiet note
         n = len((comp.get("usage") or {}).get("consumers") or [])
         return tag(f"Updates shared component {name}, reaches {n} templates and components")
@@ -247,6 +310,9 @@ def section_body(section: dict, fields: list, ctx: Ctx) -> list:
                                            "html": planrules.display_markup(section["rich_text"], ctx.plan)})))
     if section.get("Component_Type__c") in ("Flow", "Lightning Web Component"):
         return body + placeholder_section(section, ctx)
+    if section.get("component_type") in planrules.REPEATING:
+        window = [el("FTK.Column", {"large": 12, "medium": 12, "small": 12}, table_window(section, ctx))] if section.get("component_type") == "Table" else []
+        return body + [el("FTK.Column", {"large": 12, "medium": 12, "small": 12}, repeat_node(section))] + window
     if section.get("inner_type") == "likertSection" and fields:
         ranking = section.get("matrix") == "ranking"
         mode = "Number" if ranking or section.get("Likert_Mode__c") == "Number" else "Picklist"
@@ -272,13 +338,24 @@ def section_node(section: dict, fields: list, ctx: Ctx, continued: bool = False)
         title = f"{title} (continued)"
     body = section_body({**section, "rich_text": None} if continued else section, fields, ctx)
     frame_name = section.get("Section_Frame__c") or ("box" if title else "clean")
-    if title:
+    band = planrules.section_band(ctx.plan)
+    if title and band:
+        # The source's colored section heading: a Classic header on the heading surface (Style Editor tokens)
+        node = el("FTK.Section", {"title": title, "subtitle": "" if continued else section.get("Header_Subtitle__c") or "",
+                                  "icon": section.get("Header_Icon_Name__c") or None, "frame": frame_name, "headerStyle": "classic",
+                                  "headerBackground": band["background"], "titleColor": band["text"], "subtitleColor": band["text"],
+                                  "iconColor": band["text"], "borderColor": BRAND, "borderSize": 2}, body)
+    elif title:
         node = el("FTK.Section", {"title": title, "subtitle": "" if continued else section.get("Header_Subtitle__c") or "",
                                   "icon": section.get("Header_Icon_Name__c") or "utility:form", "frame": frame_name,
                                   "headerStyle": section.get("Header_Style__c") or "outlined", "titleColor": BRAND, "borderColor": BRAND,
                                   "borderSize": 2, "iconColor": BRAND}, body)
     else:
         node = el("FTK.Section", {"frame": frame_name, "showHeader": False, "borderColor": BRAND, "borderSize": 2}, body)
+    if section.get("Field_Set_Show_Divider__c") and not continued:
+        # The section's own divider (Show Divider): above its fields at Divider Position top, else below them
+        rule = el("FTK.Divider", {"variant": section.get("Divider_Style__c") or "line", "label": section.get("Divider_Title__c") or None})
+        node = el("div", {}, rule, node) if section.get("Divider_Position__c") == "top" else el("div", {}, node, rule)
     note = None if continued else component_note(section, ctx)
     if section.get("condition"):
         node = el("div", {"class": "fd-gate"}, tag(conditions.describe(section["condition"], ctx.index)), node)
@@ -318,6 +395,9 @@ def field_height(f: dict) -> int:
 def section_height(section: dict, fields: list) -> int:
     if section.get("Component_Type__c") in ("Flow", "Lightning Web Component"):
         body = 160
+    elif section.get("component_type") in planrules.REPEATING:
+        body = 220 + 200 + sum(field_height(f) for f in fields) if section.get("component_type") == "Table" else 120 + 70 * math.ceil(
+            sum(w if isinstance(w, int) else 4 for w in ((c.get("widths") or [6])[0] for c in planrules.repeat_columns(section))) / 12)
     elif section.get("inner_type") == "likertSection":
         body = 70 + sum(46 + 22 * (len(f.get("label") or "") // 40) for f in fields) + (110 if section.get("Survey_Section__c") else 0)
     elif section.get("Survey_Section__c"):
@@ -327,7 +407,8 @@ def section_height(section: dict, fields: list) -> int:
         for f in fields:
             if planrules.is_address_part(f):
                 continue
-            w = (f.get("widths") or [12])[0]
+            w = planrules.large(f)
+            w = w if isinstance(w, int) else 4  # shrink: about a third of the row for the estimate
             if used + w > 12:
                 rows.append(row)
                 row, used = [], 0
@@ -350,7 +431,7 @@ def section_height(section: dict, fields: list) -> int:
 def split_section(section: dict, room: float) -> list:
     """A section taller than a part is split between its fields, its title repeated with "(continued)"."""
     fields = section.get("fields") or []
-    if section_height(section, fields) + 20 <= room or len(fields) < 2:
+    if section_height(section, fields) + 20 <= room or len(fields) < 2 or section.get("component_type") in planrules.REPEATING:
         return [(section, fields, False)]
     pieces, cur = [], []
     for f in fields:
@@ -462,11 +543,15 @@ def stages_board(ctx: Ctx) -> dict:
     for page in ctx.pages:
         titled = [{"title": s["Header_Title__c"], "description": s.get("Header_Subtitle__c") or ""} for s in page.get("sections") or [] if s.get("Header_Title__c")]
         stages.append({"title": page.get("Page_Label__c"), "description": page.get("Description__c") or "", "status": "todo",
-                       "hasStarted": False, "progress": 0, "time": planrules.page_minutes(page), "startLabel": page.get("Button_Label__c") or "Start",
+                       "hasStarted": False, "progress": 0, "time": page.get("Estimated_Time__c") or planrules.page_minutes(page),
+                       "startLabel": page.get("Button_Label__c") or "Start",
                        "substeps": titled if len(titled) >= 2 else []})  # the accordion lists sections only when two or more are titled
     height = int(math.ceil((520 + 170 * len(stages) + 44 * sum(len(s["substeps"]) for s in stages)) / 20) * 20)
     height = min(max(height, 1200), CAP)
-    subtitle = f"{len(ctx.pages)} steps, {planrules.minutes_range(planrules.form_seconds(ctx.plan))}. Save your progress and come back any time."
+    # The package's title and subtitle are the template's Name and Form_Template_Subtitle__c (the banner subtitle); with
+    # Stage_Mode_Layout__c Display Template Header the banner above stands in for the subtitle, so none is drawn twice
+    header = "Display Template Header" in str(ctx.template.get("Stage_Mode_Layout__c") or "")
+    subtitle = None if header else (plain_text(ctx.template.get("banner", {}).get("subtitle")) or None)
     tree = form_style(ctx, frame(FORM_WIDTH, height, source_line(ctx, " · stages mode with Save Progress"),
                                  el("div", {"class": "form-card"}, banner(ctx),
                                     el("div", {"class": "form-body"}, el("FTK.StagesOverview", {"title": ctx.title, "subtitle": subtitle, "stages": stages})))))
@@ -582,24 +667,43 @@ def sample_message(markup: str, plan: dict) -> str:
     return re.sub(r"\{\{(\w+)\}\}", lambda m: esc(sample.get(m.group(1), m.group(0))), markup or "")
 
 
+def plain_text(markup) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", " ", str(markup or ""))).strip()
+
+
 def confirmations_board(ctxs: list) -> dict:
+    """Each form's confirmation message, and under it the closed message (Offline_Message__c) the form shows when it is
+    not active, both as the build writes them."""
     ctx0 = ctxs[0]
 
     def card_h(markup):
         blocks = [html.unescape(re.sub(r"<[^>]+>", "", b[1])) for b in re.findall(r"<(p|li)\b[^>]*>(.*?)</\1>", markup or "", re.S)] or [markup or ""]
         return 260 + sum(36 * max(1, math.ceil(len(b) / 50)) + 24 for b in blocks)
+
+    def closed_h(markup):
+        return 420 + 26 * max(1, math.ceil(len(plain_text(markup)) / 50)) if markup else 0
     rows = [ctxs[i:i + 3] for i in range(0, len(ctxs), 3)]
-    h = int(math.ceil((96 + sum(max(card_h(c.template.get("Confirmation_Page_Message__c")) for c in row) + 32 for row in rows)) / 20) * 20)
+    h = int(math.ceil((96 + sum(max(card_h(c.template.get("Confirmation_Page_Message__c")) + closed_h(c.template.get("Offline_Message__c"))
+                                    for c in row) + 32 for row in rows)) / 20) * 20)
     h = min(max(h, 800), CAP)
+
+    def closed(c):
+        message = c.template.get("Offline_Message__c")
+        if not message:
+            return None
+        return [raw('<p style="margin: 16px 0 0; font-size: 14px; color: #353535">When the form is closed (Offline_Message__c)</p>'),
+                el("div", {"class": "form-card", "style": "padding: 8px"},
+                   el("FTK.TemplateState", {"state": "inactive", "templateName": c.template.get("Name") or c.title, "message": message}))]
     cards = [el("div", {"style": "display: flex; flex-direction: column; gap: 8px"},
                 raw(f'<h2 style="margin: 0; font-family: {esc(c.style["heading_font_css"])}; font-size: 28px; color: {c.style["heading_color"]}; font-weight: 400">'
                     f'{esc(c.title)}</h2>'),
                 el("div", {"class": "form-card", "style": "padding: 8px"},
-                   el("FTK.ConfirmationPage", {"message": sample_message(planrules.display_markup(c.template.get("Confirmation_Page_Message__c"), c.plan), c.plan)})))
+                   el("FTK.ConfirmationPage", {"message": sample_message(planrules.display_markup(c.template.get("Confirmation_Page_Message__c"), c.plan), c.plan)})),
+                closed(c))
              for c in ctxs]
     tree = form_style(ctx0, el("div", {"style": f"width: 1800px; min-height: {h}px; box-sizing: border-box; padding: 48px; display: grid; "
                                                 "grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; align-content: start"}, cards))
-    return {"name": "Confirmations.dc.html", "title": "Confirmation messages", "w": 1800, "h": h, "tree": tree}
+    return {"name": "Confirmations.dc.html", "title": "Confirmation and closed messages", "w": 1800, "h": h, "tree": tree}
 
 
 EMAIL_USES = (("confirmation", "Confirmation email (Email_Template_Name_Confirmation__c)"),
@@ -713,7 +817,9 @@ def brand_board(ctx: Ctx) -> dict | None:
 
 
 def design_notes(ctx: Ctx) -> str | None:
-    lines = [f"- {n}" for n in ctx.plan.get("notes") or []]
+    lines = [f"- Changed from your original: {c.get('change')} ({c.get('why')})"
+             for c in ctx.plan.get("changes_from_source") or [] if isinstance(c, dict)]
+    lines += [f"- {n}" for n in ctx.plan.get("notes") or []]
     for where, rule in conditions.iter_rules(ctx.plan):
         lines.append(f"- {where}: {conditions.describe(rule, ctx.index)}")
     payment = ctx.plan.get("payment")

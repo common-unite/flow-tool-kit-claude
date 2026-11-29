@@ -1,6 +1,6 @@
 ---
 name: form-design
-description: Designs a Flow Tool Kit (FTK) form before it is built: plan.json and a review canvas in the FlowToolKit Forms design system. Runs after form-migrate has read a source (FormAssembly, Google Forms, a PDF, a web page or an existing Form Template) or ftk-start's brief mode has turned a description into a form. Use for "mock up the registration form before we build anything", "what would this application look like", a design review, a handoff plan, or a review that changes a design to redraw. For a new form, when ftk-start has not run in this conversation, run it first; it reads the org and hands the form here.
+description: Designs a Flow Tool Kit (FTK) form before it is built: plan.json and a review canvas in the FlowToolKit Forms design system. Use for "mock up the registration form before we build anything", "what would this application look like", a design review, a handoff plan, or a review that changes a design to redraw. Runs after form-migrate or ftk-start; for a new form, run ftk-start first when it has not run in this conversation.
 ---
 
 # Form Design
@@ -14,7 +14,11 @@ Turns what a source form asks (form-migrate's `ir.json`, or brief mode's) and wh
 
 The plan is the source of truth and the canvas is drawn from it by `scripts/draw_plan.py`. A change goes into the plan and the canvas is redrawn; nobody edits the drawing by hand, so the build never ships something the review did not see.
 
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -41,13 +45,19 @@ It normalizes each plan (counted times, the row's settings, Continue buttons, se
 
 Start the canvas from the **Design** artifact type with the person's FlowToolKit Forms design system (the type's own instructions arrive with the create result), then publish the batches the run wrote. The canvas folder lives in the project beside `plan.json` (`_forms/<slug>/design/`), never in a temporary folder: anything a person reviews is a file in their project plus the canvas.
 
+## Tell the partner what changed
+
+When you show the first draft of a form with a source, open with "Here's what I changed from your original and why": every `changes_from_source` entry in one plain line each, changes the online form forces included. With `source_fidelity` `original` (the default) only those forced changes appear; Flow Tool Kit design changes only when the partner chose optimised. Nothing changed: say the draft follows the original as it is.
+
 ## Look at it before saying it is done
 
 In Claude Code, run `node scripts/check_render.cjs _forms/<slug>/design --write-heights`, open every screenshot it writes under `design/render/`, and fix what you see before publishing. In chat, open the published canvas and look at every artboard. Check at least: every section full width and none nested; the banner as the template header with no page header repeating the title; card and option labels visible; Yes or No, never TRUE or FALSE; no field names or internal notes in respondent copy; frames fitting their content; utility icons only; every button bar inside its artboard. Recheck after every publish, the last small one included.
 
 ## During the review
 
-Change `plan.json`, run `draw_plan.py` again and publish only the batches with changed files. Record each decision and its reason in the plan's `decisions`. Comments pinned on the canvas are the review: read every open one, apply each to the plan, then the canvas; read the artifact again right before publishing (a pinned comment makes a new version); resolve what you applied, and name every form a change touches when a shared block changes. When a comment states a general preference, propose it as a house rule.
+Change `plan.json`, run `draw_plan.py` again and publish only the batches with changed files. Record each decision and its reason in the plan's `decisions`. Comments pinned on the canvas are the review: read every open one, apply each to the plan, then the canvas; read the artifact again right before publishing (a pinned comment makes a new version); resolve what you applied, and name every form a change touches when a shared block changes. When a comment states a general preference, propose it as a house rule. When the form is already built as a draft in an org, a review change updates the plan and the canvas only: ask once whether to rebuild the draft; on a yes, in a later message, hand the plan to build-template (load `flow-tool-kit:build-template` with the Skill tool; in chat, read its SKILL.md), which rebuilds it.
+
+**form-design never builds.** It never runs `buildtemplate.py`, and never writes a template, page, section or component in the org. Every build and rebuild goes through build-template, loaded as a skill, so its checks run.
 
 ## Done when
 
@@ -55,15 +65,18 @@ Change `plan.json`, run `draw_plan.py` again and publish only the batches with c
 - Every source field is in the plan, or in `dropped` with its reason; the plan has no more show/hide rules than the source; every required flag is the source's, or the person confirmed the change in `required_change`, and each Address row is required exactly when one of its parts is (Flow Tool Kit enforces the row's flag on every part).
 - Every field has a target, a placement reason, a control with its stored variant name, widths at three sizes and a status; gaps are listed in `gaps`, not drawn as if they work.
 - The canvas and the plan agree, the canvas has been looked at, and the person has `plan.json`, `field-audit.csv` and the canvas link.
-- Flow Sections and custom LWCs are named for build-flow-section and build-custom-lwc; the next step is build-template.
+- Flow Sections and custom LWCs are named for build-flow-section and build-custom-lwc; the next step is build-template (load `flow-tool-kit:build-template` with the Skill tool; in chat, read its SKILL.md).
 
 ## Common mistakes
 
 | Mistake | Instead |
 |---|---|
-| Splitting a one-page form into several pages | Keep the page count; offer a change as a question |
+| Splitting a one-page form into several pages when the partner wants the original look | Keep the page count under `source_fidelity` `original`; offer a change as a question. Optimised follows the house structure |
+| Under the original look: separate Street, City and ZIP questions; a member table drawn as Repeater cards; rows regrouped by the house width rules; "(optional)" moved out of a label; subtitles or a Household name question the source does not have | The Address component always (the one exception); a Table section for a source table; the source's rows (`source_row`); the source's label words; nothing added, a needed value derived in the conversion |
 | Reusing a catalog component without asking | Ask reuse, extend or new, naming it; record the answer |
-| Choosing metadata, record or JSON for the person | Recommend a shape with the reason, ask, and record `shape` and `shape_asked` |
+| Building or rebuilding the template from here | Hand the plan to build-template (load `flow-tool-kit:build-template` with the Skill tool); form-design never builds |
+| Redrawing a source form in the Flow Tool Kit house design without saying so | Follow the original unless the partner chose optimised for Flow Tool Kit; list every change and why in `changes_from_source` and up front |
+| Asking "just for this form or shared components" on a single first form | Take the recommended shape, state it in one plan line, record `shape` and `shape_asked`; ask about sharing only when several related forms are coming |
 | Calling a Form Template reusable | A template is one whole form; reuse is of the Form Components placed in it |
 | Every question on Form Submission in a paid org | Components on the record's own object with Form Template Mapping |
 | Editing the canvas and forgetting the plan | Change the plan; the canvas is redrawn from it |

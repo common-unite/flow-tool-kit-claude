@@ -37,3 +37,5 @@ ftk-start asks once per org whether it runs the **paid** or the **free** Flow To
 | Drives the form, a long answer, rich text, a survey response, rarely reported | Form Submission | Read once in context; on a core object it becomes a field nobody maintains |
 
 When a field is new, take in order: a field on the target object (paid), a packaged Form Submission field (the Contact 1, Contact 2, address, organization, demographic, consent and signature blocks), a packaged generic slot, and only then a new field, proposed as a question.
+
+An existing or packaged field is used only when it genuinely fits the question: its type, its picklist values and its meaning all match. A donation frequency (One time, Monthly, Yearly) never goes on a Never to Always scale field, and a scale field is used only for a question that asks its whole scale. When nothing fits, propose the new field: a question is never left out of a draft because its field does not exist yet. build-template creates the new fields after one yes.

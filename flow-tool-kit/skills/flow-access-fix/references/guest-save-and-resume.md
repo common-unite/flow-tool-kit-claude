@@ -81,7 +81,6 @@ Found and inactive, and a guest form needs it: review it with the person, say wh
 Say it plainly, then ask; it is the org's security decision:
 - **The save override, first:** "Once this override is active, every save in the org runs through it in system mode: guests, portal users and staff, on every form, not only this one." It runs without sharing for anyone who can open any form in the org. It saves only the submission the form hands it, and should stay that way: no extra lookups or writes added to it.
 - **The resume copy** lets whoever holds a valid resume link open that one draft. The token is 128-bit random, used once, matched with its Form Template, cleared on submit and after 7 days, and each email carries a new one. A forwarded link still opens the draft for the first person who clicks it.
-- For forms that collect sensitive answers, a sign-in (portal users) is safer than guest resume links.
 
 ## Related emails
 

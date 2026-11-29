@@ -1,0 +1,9 @@
+# Building practices
+
+How every form is built, step by step. ftk-start's SKILL.md keeps the short form of each; read this when the design has a section marked `flow-section` or `custom-lwc`, for its hand-off.
+
+- **Look before building.** org-catalog runs first; every section in the design is marked reuse (an existing component, named), extend (an existing component plus fields) or new, and the person chooses. Never reuse silently.
+- **Sections local first.** Each section starts as its own section on its page; a shared component is made only when the design really repeats across forms (build-template's review pass proposes it).
+- **Draw before building.** The design is drawn with the FlowToolKit Forms design system and reviewed before anything is built, so it can be seen and changed cheaply.
+- **Flow Sections and custom LWCs.** form-design marks a section `flow-section` when it needs logic a flow does better (lookups, branching on org data, calculations across records) and `custom-lwc` when it needs an interaction no control covers (a live total over a table, a drawing). Hand each such section to **build-flow-section** or **build-custom-lwc** after the template is built (load `flow-tool-kit:build-flow-section` or `flow-tool-kit:build-custom-lwc` with the Skill tool; in chat, read its SKILL.md). Both need Claude Code; in chat, say so and list the sections.
+- **Describe everything you create** as `_shared/standards/documentation.md` says: a description on every field, flow and element when it is created.

@@ -2,14 +2,14 @@
 
 Use it when the request describes a form that does not exist yet ("a three-page form: an information page; contact, demographic and organization details; a release with an electronic signature"). It turns the brief into the same `ir.json` a conversion writes, through form-migrate's manual adapter, so form-design and the build skills run unchanged.
 
-## 1. Read the brief, then ask up to five questions at once
+## 1. Read the brief, then ask what is missing
 
-First write down what the brief already says: purpose, pages, blocks, who signs. Then ask only what is missing, in one message, each with a default and a recommendation:
+First write down what the brief already says: purpose, pages, blocks, who signs. Then ask only what is missing, multiple choice, at most 4 a round with the rest taken as their defaults and listed in one line (`_shared/standards/asking.md`). Each question is one line with 2 to 4 options, the recommended one first, then Other and Additional information:
 
-1. **Who fills it in**: guest, portal user, staff (skip if the project config has the audiences and the brief fits them).
+1. **Who fills it in**: A. The public, on a site B. Signed-in site users C. Your staff (skip if the project config has the audiences and the brief fits them).
 2. **Platform**, only for a grant or application: Outbound Funds, Nonprofit Cloud, or neither. Check the org first (org-catalog's `platforms`) and confirm what was found instead of asking.
-3. **One sitting or several**: decides Save Progress and stages for long forms.
-4. **Who signs**: the respondent, a parent or guardian, an authorized officer.
+3. **One sitting or several**: A. One sitting B. Several, with Save Progress (decides Save Progress and stages for long forms).
+4. **Who signs**: A. The respondent B. A parent or guardian C. An authorized officer.
 5. **Which records it creates**: Contact, Account, Funding Request, Individual Application, your own object. Default from the platform and the blocks.
 
 ## 2. Pick the form type and the blocks
@@ -38,4 +38,4 @@ The worked example is `_shared/examples/form-3-page-release/`: the brief, its `c
 
 ## 5. Confirm, then hand to form-design
 
-Show the pages, blocks, form type and targets in a few lines and ask to confirm or correct. Then run form-design with the `ir.json`, the catalog and the project config.
+Show the pages, blocks, form type and targets in a few lines and ask "Is that right? A. Yes, go on (recommended) B. Some of it is wrong", then Other and Additional information. Then run form-design with the `ir.json`, the catalog and the project config (load `flow-tool-kit:form-design` with the Skill tool; in chat, read its SKILL.md).

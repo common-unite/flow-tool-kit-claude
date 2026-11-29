@@ -1,6 +1,6 @@
 ---
 name: formassembly-capture
-description: Capture every form in an organization's FormAssembly account at once, to archive it or convert it to Flow Tool Kit (FTK). Reads each form's design, field aliases, calculations, show/hide rules and its Salesforce prefill and submit connectors, checks the capture is complete, and turns it into a readable archive, an account map (hand-offs, objects, shared sections), one shared conversion and prefill flow plan, checked plain-language summaries and review pages. Use when an organization is leaving FormAssembly with more than a few forms, or someone asks to archive, inventory or bulk-convert a FormAssembly account. Works from the FormAssembly API and saved exports with no browser; a browser sign-in is offered only for connector mappings, and only after asking. Runs in Claude Code, on your computer or on the web. For one form, or in claude.ai chat, use form-migrate.
+description: Captures every form in an organization's FormAssembly account at once (designs, rules, calculations and Salesforce connectors) to archive it or convert it to Flow Tool Kit (FTK). Use when an organization is leaving FormAssembly with more than a few forms, or someone asks to archive, inventory or bulk-convert a FormAssembly account. Needs Claude Code; for one form, or in chat, use form-migrate.
 ---
 
 # FormAssembly account capture
@@ -10,6 +10,8 @@ Capture every form in a FormAssembly account into the project, prove the capture
 This is the bulk companion to **form-migrate**. Both read FormAssembly with the same reader and parsers (form-migrate's `formassembly_api.py` and its FormAssembly source), so a form captured here and a form read by form-migrate give the same `ir.json`. Use form-migrate for one form; use this skill for an account.
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Surface | What works |
 |---|---|
@@ -58,6 +60,8 @@ The API lists every connector but returns its mapping as one stored definition t
 3. **Go on without them.** The archive is still built; each form without its connector pages carries connector coverage `not_captured` (unknown, never "none"), and its summary says so.
 
 ### Hand off
+
+Load each skill below with the Skill tool (`flow-tool-kit:form-design`, `flow-tool-kit:form-migrate`, `flow-tool-kit:new-mapping-flow`, `flow-tool-kit:org-catalog`, `flow-tool-kit:build-form-component`); in chat, read its SKILL.md.
 
 | What | Goes to |
 |---|---|

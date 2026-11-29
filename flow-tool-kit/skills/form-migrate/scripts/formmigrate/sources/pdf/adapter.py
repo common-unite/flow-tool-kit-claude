@@ -9,10 +9,10 @@ What a PDF gives up depends on how it was made:
                       drawn tick boxes) and the tree supplies reading order,
                       lists and tables. This is the common case and the one the
                       parser is built around.
-    AcroForm PDF      has real widgets with names and types. Detected and
-                      reported; widget extraction needs a PDF library that is
-                      not bundled, so it is declared ``not_captured`` rather
-                      than guessed from text.
+    AcroForm PDF      has real widgets with names and types, read with pypdf.
+                      Detected without it (``widgets.check``); with pypdf
+                      missing, ``build_from_file`` stops with the install offer
+                      rather than guessing the fields from the printed text.
     untagged flat PDF has no tree; only positioned text. Reported as a finding
                       and parsed from layout lines alone, with lower confidence.
 
@@ -46,8 +46,10 @@ finding so a person confirms it.
 A fillable (AcroForm) PDF declares its fields, so when pypdf is installed the
 fields come from the widgets themselves (``widgets.py``): name, question text
 from the tooltip, type, required flag and choices, all ``parsed``. Without
-pypdf they are declared ``not_captured`` and the printed text is read as for a
-flat PDF, with a finding that says how to close the gap.
+pypdf the read stops (:class:`PypdfNeeded`) with the install offer. Only when
+the person chooses to go on from the printed text (``printed_text_only``) are
+the fields declared ``not_captured`` and the printed text read as for a flat
+PDF, with a finding that says so.
 """
 
 from __future__ import annotations
@@ -68,6 +70,10 @@ _WIDGET_INPUT = {
 
 class PdfToolsMissing(RuntimeError):
     """Neither poppler nor (for a fillable PDF) pypdf is available to read the file."""
+
+
+class PypdfNeeded(PdfToolsMissing):
+    """The PDF is fillable and pypdf is missing: stop, say so and offer the install. The message is the line."""
 
 _PAGE_RE = re.compile(r"^SECTION\s+(\d+)\s*:\s*(.+)$", re.I)
 _SECTION_RE = re.compile(r"^(\d+\.\d+)\s+(.+)$")
@@ -116,12 +122,14 @@ def build(
     if fillable and widgets and widgets["fields"]:
         return _build_from_widgets(form_model, widgets, builder, form_id, form_name, source_url)
     findings = list(form_model.findings)
+    if form_model.form_type == "none":
+        findings.insert(0, "This PDF has no fillable boxes, so the questions come from the printed text.")
     if fillable and widgets is None:
         findings.append(
             "The PDF is fillable (AcroForm), but pypdf is not installed here, so its fields were NOT read: "
-            "questions were recognised from the printed text instead and coverage.fields is not_captured. "
-            "Install pypdf (pip install pypdf) and run this again, or run scripts/pdf_text.py where pypdf "
-            "is available and compare its pdf-fields.json with these questions."
+            "the person chose to go on from the printed text, so the boxes' types, choices and required flags "
+            "are not read and coverage.fields is not_captured. Install pypdf (pip install pypdf) and run this "
+            "again to read them."
         )
     elif fillable:
         findings.append(
@@ -219,8 +227,7 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             entry["read_only"] = True
         fields.append(entry)
 
-    boxes = len(fields)
-    groups = _group_checkboxes(fields, builder.blocks, used)
+    groups =_group_checkboxes(fields, builder.blocks, used)
     rules = printed_rules(builder.blocks)
     conditions = []
     for rule in rules:
@@ -263,9 +270,10 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
     findings = list(form_model.findings)
     _footer(document, form_model, findings)
     findings.append(
-        f"Read {boxes} fillable fields from the PDF itself (pypdf)"
-        + (f", {len(fields)} questions once the check boxes of each select-all list are one question" if groups else "")
-        + ", grouped by page. Their question "
+        f"Read {widgets_module.describe(widgets_module.split(widgets['fields']))} from the PDF itself (pypdf); "
+        "required counts the boxes' own flags. Show this count and split to the person to confirm before designing"
+        + (f"; {len(fields)} questions once the check boxes of each select-all list are one question" if groups else "")
+        + ". Grouped by page; their question "
         "text is each box's tooltip; the form's own section headings are in the printed text, so regroup "
         "the pages into sections in form-design."
     )
@@ -287,8 +295,8 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
         )
     if signatures:
         findings.append(
-            f"Signature field(s) {', '.join(signatures)}: rebuild as the form's signature step or a typed name "
-            "with a date, never a text box that claims to be a signature."
+            f"Signature field(s) {', '.join(signatures)}: rebuild as the built-in signature: printed name, date and the signature pad, "
+            "never a text box that claims to be a signature."
         )
     if buttons:
         findings.append(f"Push button(s) skipped, not questions: {', '.join(buttons)}.")
@@ -624,6 +632,10 @@ class _Builder:
             "section_id": (self.section or self.page or {}).get("id"),
             "order": self._next_order(),
         }
+        printed = _printed_label(label)
+        if printed and printed != clean_label:
+            # The label as the form prints it, "(optional)" and all: with the original look form-design keeps these words
+            entry["label_as_printed"] = printed
         if extra:
             entry.update(extra)
         self.fields.append(entry)
@@ -1031,6 +1043,13 @@ def _split_blanks(text: str) -> tuple[str, str]:
     return before.strip().rstrip(":").strip(), after.strip().strip("_").strip()
 
 
+def _printed_label(label: str) -> str:
+    """The label in the form's own words: only the required asterisk, the closing colon and extra spaces go. "Email
+    (optional):" stays "Email (optional)", where _clean_label moves the marker into help text."""
+    text = re.sub(r"\s+", " ", parser_module.normalize(label).lstrip("*")).strip().rstrip(":").strip()
+    return text[:1].upper() + text[1:]
+
+
 def _clean_label(label: str) -> tuple[str, bool, str]:
     """Strip optional markers and word limits into help text; return (label, optional, notes)."""
     text = parser_module.normalize(label).lstrip("*").strip()
@@ -1056,13 +1075,21 @@ def _clean_label(label: str) -> tuple[str, bool, str]:
 
 
 def build_from_file(path: str, form_id: str = "", form_name: str = "", source_url: str = "",
-                    exclude_pages: tuple[int, ...] = (), exclude_reason: str = "") -> dict:
+                    exclude_pages: tuple[int, ...] = (), exclude_reason: str = "",
+                    printed_text_only: bool = False) -> dict:
     """Parse a PDF and assemble its IR in one call.
 
     Uses poppler for the printed text and pypdf for fillable fields, each when
-    present. Raises :class:`PdfToolsMissing` when neither can read the file.
+    present. Raises :class:`PypdfNeeded` (with the install offer as its message)
+    when the PDF is fillable and pypdf is missing, unless the person chose to go
+    on from the printed text (``printed_text_only=True``), and
+    :class:`PdfToolsMissing` when nothing here can read the file.
     """
     widgets = widgets_module.read(path)
+    if widgets is None and not printed_text_only:
+        found = widgets_module.check(path)
+        if found["stop"] and found["form"] != "XFA":
+            raise PypdfNeeded(found["message"])
     if parser_module.poppler_available():
         model = parser_module.parse_file(path)
     elif widgets and widgets["fields"]:

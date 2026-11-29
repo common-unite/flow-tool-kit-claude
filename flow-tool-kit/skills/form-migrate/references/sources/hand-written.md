@@ -2,11 +2,13 @@
 
 For every form no script reads: Microsoft Forms, Jotform, Typeform, Wufoo, Cognito Forms, Formstack, SurveyMonkey and any other builder; a Word document once `docx_text.py` has listed it; screenshots; phone photos or scans of a paper form; a form someone describes from memory. Nothing is turned away for lack of an adapter.
 
+**Not a PDF with fillable boxes.** A PDF runs `pdf_text.py --check` first ([pdf.md](pdf.md)); a fillable one is read from its own fields with pypdf. It takes this route only when the person declined the pypdf install, and a refused command is never a reason to take it: say what was refused.
+
 The route has three steps, and it is the same in chat and in Claude Code:
 
 1. **Read the form faithfully.** Claude is the parser. List every section, question (in the source's own words, typos included), answer type, choice, required mark, help text and written rule. Mark whatever the source does not show as `unknown`, per question, never guessed.
 2. **Confirm, then write `capture.json`** in the manual adapter's format ([google-forms.md](google-forms.md), "The capture format"), and build `ir.json` from it. Every aspect is `hand_authored`.
-3. **Hand over to ftk-start's gap interview.** It reads the capture and asks only what a complete Form Template still needs, each with a default the person can accept; the unknowns are among its questions.
+3. **Hand over to ftk-start's gap interview** (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md). It reads the capture and asks only what a complete Form Template still needs, each with a default the person can accept; the unknowns are among its questions.
 
 ```python
 import sys; sys.path.insert(0, "<skill>/scripts")

@@ -255,6 +255,12 @@ def build(capture: dict) -> dict:
             }
         )
 
+        for key, ir_key in (("row", "row"), ("label_as_printed", "label_as_printed")):
+            # The line the source prints the question on, and its label word for word: form-design keeps both with the
+            # original look (source_row, the label "(optional)" and all)
+            if raw_field.get(key) not in (None, ""):
+                fields[-1][ir_key] = raw_field[key]
+
         if raw_field.get("note"):
             findings.append(
                 {"source": "capture", "message": f"{field_id}: {raw_field['note']}"}

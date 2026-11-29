@@ -1,6 +1,6 @@
 ---
 name: ftk-design-system
-description: The Flow Tool Kit plugin's design-system library, used by its other skills. Holds the FlowToolKit Forms and FlowToolKit Site Blocks kits (component bundles, stylesheets, tokens, block cards, the block schema and the packaged images) that form-design, design-to-blocks and ftk-start read to draw review canvases, write review pages, run render checks and install a person's own Design System. Those skills open its files themselves. Load it directly only when someone asks what the Flow Tool Kit design systems contain, which version this plugin ships, or how one of its tokens, block cards or packaged images is defined.
+description: The FlowToolKit Forms and Site Blocks design-system kits the other Flow Tool Kit skills draw with. Load it directly only when someone asks what the Flow Tool Kit design systems contain, which version this plugin ships, or how a token, block card or packaged image is defined.
 ---
 
 # Flow Tool Kit design systems

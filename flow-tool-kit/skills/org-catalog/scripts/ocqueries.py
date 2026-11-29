@@ -22,6 +22,10 @@ PLATFORM_OBJECTS = {
     "GiftTransaction": "nonprofit_cloud",
     "IndividualApplication": "nonprofit_cloud",
     "npsp__General_Accounting_Unit__c": "npsp",
+    "npe5__Affiliation__c": "npsp_objects",
+    "npe01__Contacts_And_Orgs_Settings__c": "npsp_objects",
+    "PartyRelationshipGroup": "party_groups",
+    "ContactContactRelation": "party_groups",
 }
 
 FIRST = [
@@ -36,6 +40,14 @@ FIRST = [
              "SubscriberPackageVersion.MinorVersion, SubscriberPackageVersion.PatchVersion, SubscriberPackageVersion.BuildNumber "
              "FROM InstalledSubscriberPackage",
      "why": "the installed Flow Tool Kit version"},
+    {"key": "conversion_flows", "optional": True,
+     "soql": "SELECT ApiName, NamespacePrefix, IsActive FROM FlowDefinitionView WHERE ApiName IN "
+             "('NPSP_Utility_Upsert_Affiliation', 'NPC_Utility_Upsert_Party_Relationship_Group')",
+     "why": "whether the Flow Tool Kit NPSP or Nonprofit Cloud extension's flows are in the org (the extensions share the package namespace)"},
+    {"key": "conversion_defaults", "optional": True,
+     "soql": f"SELECT DeveloperName, {NS}Flow_API_Name__c FROM {NS}Form_Template_Conversion_Mapping_Default__mdt "
+             "WHERE DeveloperName IN ('Controller', 'Account', 'Primary_Contact', 'Alternate_Contact')",
+     "why": "which flows every template on Default runs: an extension is wired in when the Controller names its flow"},
     {"key": "person_accounts", "optional": True,
      "soql": "SELECT Id FROM RecordType WHERE SobjectType = 'Account' AND IsPersonType = true LIMIT 1",
      "why": "person accounts on or off (Nonprofit Cloud forms convert to them)"},

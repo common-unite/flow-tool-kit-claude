@@ -1,0 +1,17 @@
+# Common mistakes
+
+Each row restates a rule in org-catalog's SKILL.md. Read it when a run went wrong or the person corrects a step.
+
+| Mistake | Instead |
+|---|---|
+| Designing from an old catalog file | Run org-catalog first, every time; `match` refuses a catalog older than 24 hours |
+| Reusing a component because its name fits | Compare fields; ask reuse, extend or new, naming the component and where it is used |
+| Picking metadata, record or JSON for the person | Recommend a shape with its reason, name the alternatives, and ask |
+| Saying a Form Template is reused | Templates are whole forms; reuse is of Form Components placed in many templates |
+| Extending a component by editing the original | Extend makes a new version with the added fields; the original, and every place it is used, never changes |
+| Treating a describe's field list as the truth | FieldDefinition through the Tooling API, or a metadata list |
+| Creating Submitted_By__c beside the packaged FlowToolKit__Submitted_By__c | `name-check` first; never name a field after a packaged one |
+| Reporting "no components" when no org is connected | Say no org is connected, in one line, and mark the catalog `no org` |
+| Counting a "No such column" error as a failure | An older Flow Tool Kit version; drop the column and rerun |
+| Reading submissions to see how a form is used | Configuration only; never respondent data |
+| Calling "used in" complete when flows, pages or sites were not read | Check `placements.complete`; name the kinds not read, and the run-time forms, in the update question |

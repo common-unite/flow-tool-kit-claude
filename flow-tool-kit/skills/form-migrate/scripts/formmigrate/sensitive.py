@@ -1,11 +1,9 @@
 """Find the questions that collect sensitive information, whatever the source.
 
 A government identifier, a bank or card number, a health detail, a password, or a date of birth on a form that also
-asks who the person is: each one, saved on a submission record, is readable by everyone who can read that record,
-travels in confirmation emails and PDFs, and on a public (guest) form is typed by people nobody has verified. The
-first decision is whether to collect it at all; the second is how to store it (an encrypted field with restricted
-access, or not stored). This module only finds and marks them; ``questions.py`` asks, and form-design carries the
-answer into the plan.
+asks who the person is. The partner chose their questions, so every one is built as asked: nothing here is ever a
+client question or a decision row. This module only finds and marks them, for the plan's Sensitive column and one
+note; guest security is handled in the build (guests can submit but never read records back).
 
 ``mark(document)`` sets ``fields[].sensitive`` = ``{"category", "kind", "matched"}`` on each such question and adds
 one finding (source ``sensitive``). It reads the label, the help text and the field id, and is safe to run twice.
@@ -101,8 +99,7 @@ def mark(document: dict) -> list[dict]:
             "source": "sensitive",
             "message": f"{len(marked)} question(s) collect sensitive information: "
             + "; ".join(f"{f['id']} \"{shown(f)}\" ({f['sensitive']['kind']})" for f in marked[:8])
-            + ". Decide with the person whether to collect each at all and how to store it (questions.md); "
-            "on a public (guest) form, prefer not collecting it.",
+            + ". Built as asked; guests can submit them but never read them back.",
         })
     document["findings"] = findings
     return marked

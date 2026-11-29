@@ -1,6 +1,6 @@
 ---
 name: new-mapping-flow
-description: Plan and build the flows that turn a submitted Flow Tool Kit Form Submission into Salesforce records, and the prefill flows that fill a form from existing records. Covers the shared mapping preference (packaged conversion flows plus Form Template Mapping on paid orgs, Transform rows on free orgs), when to override a packaged conversion flow and when to build a new one from the package's templates, wiring a new flow to Form Templates and sections through the Conversion Map Flow picklists, and building a new conversion rule with its controller when the package has no flow for the target object (for example a Nonprofit Cloud Individual Application). Use when build-template hands over a built form, or when someone asks to map a form's answers to Contacts, Accounts, Opportunities, Cases or their own objects, to add a conversion step, to fix a conversion that runs but writes nothing, or to write a prefill flow.
+description: Plans and builds the flows that turn a submitted Flow Tool Kit Form Submission into Salesforce records, and the prefill flows that fill a form from existing records. Use when someone asks to map a form's answers to Contacts, Accounts, Opportunities, Cases or their own objects, to add a conversion step, to fix a conversion that runs but writes nothing, or to write a prefill flow.
 ---
 
 # New Mapping Flow
@@ -9,9 +9,10 @@ Builds Flow Tool Kit conversion flows the way the package expects: on the platfo
 
 **Where it runs.** Building and deploying flows needs Claude Code with the Salesforce CLI (`sf`) connected to the org. In claude.ai chat this skill explains, plans and drafts: it reads the org through a connected Salesforce connector when one is present, runs `scripts/mapping_plan.py` in the code sandbox, writes the spec, the field map and the flow plan as files, and hands the deploy to Claude Code.
 
-**Called by** build-template (its last handover, after the template is built), ftk-start, form-migrate and formassembly-capture, and directly. **Hands over** to flow-access-fix for every prefill flow (or other flow a person runs), once per audience, and to new-invocable for any mapping step that needs Apex.
+**Called by** build-template (its last handover, after the template is built), ftk-start, form-migrate and formassembly-capture, and directly. **Hands over** to flow-access-fix for every prefill flow (or other flow a person runs), once per audience, and to new-invocable for any mapping step that needs Apex (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:new-invocable`; in chat, read its SKILL.md).
 
 Read on demand, beside this file:
+- [_shared/standards/org-types-and-households.md](_shared/standards/org-types-and-households.md): what Add to Account and householding mean in Sales Cloud, NPSP and Nonprofit Cloud, the extensions' values, the install plan links and the traps. `scripts/household_setup.py` is its code.
 - [references/work-list.md](references/work-list.md): what `scripts/mapping_plan.py` reads from the plan, the catalog and the project config, this skill's own `mapping-spec.json`, and the work list it writes.
 - [references/pipeline-architecture.md](references/pipeline-architecture.md): the event chain, the controller, the Setup and Log actions, rules and statuses, override mechanisms and the packaged flow inventory.
 - [references/exemplar-flows.md](references/exemplar-flows.md): how the packaged conversion flows are built, element by element, with excerpts of the Opportunity flow (the fullest current pattern).
@@ -22,7 +23,13 @@ Read on demand, beside this file:
 - `scripts/wiring_check.py`: checks a new flow's Conversion Map Flow values (value = the flow's API name) and the template and section settings that select them (Step 6, in references/build-deploy-and-prefill.md).
 - Plugin standards: `_shared/standards/mapping-preference.md`, `_shared/standards/documentation.md` (section 2, Flows: names, elements and descriptions; section 6, Naming), `_shared/standards/plan-format.md`, `_shared/standards/catalog-format.md`, `_shared/standards/project-config.md`. Where this skill and a standard disagree, the standard wins.
 
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+
 ## Step 0: Start from what exists
+
+**First, the org type and the people's conversion** ([_shared/standards/org-types-and-households.md](_shared/standards/org-types-and-households.md)). "Add a Contact to an Account" means Contact.AccountId in Sales Cloud, a Household Account or an Affiliation in NPSP, and an Account Contact Relation in a Nonprofit Cloud household. `scripts/mapping_plan.py` reads the catalog's `conversion` and writes `conversion_setup` into the work list: the template values (Conversion Type, Conversion Rules, record types, matching rules) and each member section's rule and Add to Account, for the org type and the extension's state. NPSP or Nonprofit Cloud with no extension: stop, recommend installing it with the plan link, and plan no people conversion until the partner chooses. `--apply-conversion` writes the values into plan.json, where build-template sets them. Regular Salesforce gets Account conversion plus Add to Account and no householding or household name question (a household form's Account is named from Contact 1's last name in a clone of the Account mapping flow, returned as `account_name`, never by a question the source does not ask); a declined extension gets no people conversion.
 
 1. **What the chain already decided.** When the form came through form-design, never ask again what its files answer. Run:
    ```bash

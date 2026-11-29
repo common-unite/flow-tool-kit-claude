@@ -75,7 +75,7 @@ Before creating any picklist field, list the org's Global Value Sets and the pic
 sf project retrieve start -m "GlobalValueSet:*" -m "CustomObject:Contact" -m "CustomObject:Account" -o <org-alias> --target-metadata-dir <tmp-dir> --unzip
 ```
 
-Look for value sets to reuse, older fields whose values overlap the new form (they rarely match word for word), and name collisions with the fields you plan (an existing `Contact.Gender__c`). A Global Value Set suits a picklist that lives on both a Form Submission field and its target field; global value sets are always restricted. An existing inline picklist cannot be switched to one. [staging-fields.md](staging-fields.md) covers which fields to create at all.
+Look for value sets to reuse, older fields whose values overlap the new form (they rarely match word for word), and name collisions with the fields you plan (an existing `Contact.Gender__c`). A Global Value Set suits a picklist that lives on both a Form Submission field and its target field; global value sets are always restricted. An existing inline picklist cannot be pointed at an existing Global Value Set; Setup's Promote to Global Value Set can only turn its own values into a new set, and that cannot be undone. [staging-fields.md](staging-fields.md) covers which fields to create at all.
 
 ## 7. Checking it
 

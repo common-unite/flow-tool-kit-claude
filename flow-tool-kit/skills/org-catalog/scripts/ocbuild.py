@@ -23,7 +23,7 @@ def now():
 def empty(status, note, taken_at=None, org=None):
     """A catalog with nothing in it, saying why: 'no org' or 'no package'."""
     return {"catalog_version": CATALOG_VERSION, "taken_at": taken_at or now(), "status": status, "status_note": note,
-            "source": None, "org": org, "package": None, "edition": None, "platforms": {}, "components": [], "templates": [],
+            "source": None, "org": org, "package": None, "edition": None, "platforms": {}, "conversion": {}, "components": [], "templates": [],
             "repeated_sections": [], "mapped_forms": [], "placements": {}, "run_time_forms": [], "filing": {"folders": {}, "tags": {}},
             "brand_kit": {"found": "none" if status == "no package" else "unknown",
                                                                         "summary": note},
@@ -564,6 +564,52 @@ def platforms(raw):
     return out
 
 
+EXTENSIONS = {
+    "npsp": {"name": "Flow Tool Kit: NPSP | Form Template Extension", "flow": "NPSP_Utility_Upsert_Affiliation",
+             "controller": "NPSP_Form_Submission_Convert_Process_Form_Submission"},
+    "npc": {"name": "Flow Tool Kit: NPC | Form Template Extension", "flow": "NPC_Utility_Upsert_Party_Relationship_Group",
+            "controller": "NPC_Form_Submission_Convert_Process_Form_Submission"},
+}
+
+
+def org_type(plat, read):
+    """npsp, nonprofit_cloud, sales_cloud, or unknown when the object read failed. NPSP wins when both look present:
+    an NPSP org can carry person accounts, and only NPSP's household model applies to it."""
+    if plat.get("npsp") or plat.get("npsp_objects"):
+        return "npsp"
+    if plat.get("nonprofit_cloud") or (plat.get("party_groups") and plat.get("person_accounts")):
+        return "nonprofit_cloud"
+    return "sales_cloud" if read else "unknown"
+
+
+def conversion(raw):
+    """What a household conversion plan needs first: the org type, and per extension whether it is installed (its package
+    by name, or its flow: a source-deployed dev org has the flows but no package row) and wired in (the Controller default
+    names its flow). Both extensions share the FlowToolKit namespace, so a namespace check cannot tell them apart."""
+    found = {}
+    for row in records(raw, "platform_objects"):
+        key = PLATFORM_OBJECTS.get(val(row, "QualifiedApiName"))
+        if key:
+            found[key] = True
+    plat = platforms(raw)
+    plat = {**plat, "npsp_objects": bool(found.get("npsp_objects")), "party_groups": bool(found.get("party_groups"))}
+    flows = {val(r, "ApiName") for r in records(raw, "conversion_flows") if val(r, "IsActive") in (True, "true", "True", None)}
+    defaults = {val(r, "DeveloperName"): val(r, f"{NS}Flow_API_Name__c") or "" for r in records(raw, "conversion_defaults")}
+    packages = {val(r, "SubscriberPackage.Name"): r for r in records(raw, "packages")}
+    out = {"org_type": org_type(plat, ran(raw, "platform_objects") and not failed(raw, "platform_objects")),
+           "defaults_read": ran(raw, "conversion_defaults") and not failed(raw, "conversion_defaults"),
+           "controller": defaults.get("Controller") or None, "extensions": {}}
+    for key, ext in EXTENSIONS.items():
+        row = packages.get(ext["name"])
+        evidence = (["package"] if row else []) + (["flow"] if ext["flow"] in flows else [])
+        version = None
+        if row:
+            version = ".".join(str(val(row, f"SubscriberPackageVersion.{k}")) for k in ("MajorVersion", "MinorVersion", "PatchVersion"))
+        out["extensions"][key] = {"installed": bool(evidence), "evidence": evidence, "version": version,
+                                  "wired": ext["controller"] in (defaults.get("Controller") or "")}
+    return out
+
+
 def person_accounts(raw):
     """True or False; None when not read. RecordType has no IsPersonType column until person accounts are turned on."""
     if not ran(raw, "person_accounts"):
@@ -599,7 +645,7 @@ def build(raw, edition=None):
         return empty("no org", "No Salesforce org was read, so this catalog is empty and every section is new.", taken_at)
     if not ftk_present(raw):
         catalog = empty("no package", f"Flow Tool Kit is not installed in {org['name']}, so there is nothing to reuse.", taken_at, org)
-        catalog.update(source=raw.get("source"), platforms=platforms(raw))
+        catalog.update(source=raw.get("source"), platforms=platforms(raw), conversion=conversion(raw))
         return catalog
     problems, warnings = [], []
     index, durable, twins = field_index(raw)
@@ -685,7 +731,7 @@ def build(raw, edition=None):
     note = f"Some reads were refused ({', '.join(essential)}); what they hold is missing from this catalog" if essential else None
     return {"catalog_version": CATALOG_VERSION, "taken_at": taken_at, "status": "partial" if essential else "ok",
             "status_note": note, "source": raw.get("source"), "org": org, "package": package(raw), "edition": edition,
-            "platforms": platforms(raw), "components": components, "templates": templates, "repeated_sections": repeats,
+            "platforms": platforms(raw), "conversion": conversion(raw), "components": components, "templates": templates, "repeated_sections": repeats,
             "mapped_forms": mapped, "placements": places, "run_time_forms": dynamic, "filing": filing(components),
             "brand_kit": brand_kit(raw, templates), "fields_index": fields_index,
             "counts": counts, "problems": problems, "warnings": warnings}
@@ -703,6 +749,20 @@ def used_in_text(component):
     if inside:
         parts.append(f"{inside} component(s)")
     return ", ".join(parts)
+
+
+def conversion_summary(conv):
+    if not conv:
+        return "not read."
+    label = {"npsp": "NPSP", "nonprofit_cloud": "Nonprofit Cloud", "sales_cloud": "Sales Cloud (no NPSP or Nonprofit Cloud found)",
+             "unknown": "not known (the object read failed)"}[conv["org_type"]]
+    ext = (conv.get("extensions") or {}).get(
+        {"npsp": "npsp", "nonprofit_cloud": "npc"}.get(conv["org_type"], ""), {})
+    if not ext:
+        return f"{label}. No conversion extension applies."
+    state = ("installed and wired in" if ext["wired"] else "installed, not wired in (the Controller default still names the base flow)") \
+        if ext["installed"] else "not installed"
+    return f"{label}. The Flow Tool Kit extension is {state}."
 
 
 # ---- the readable summary --------------------------------------------------------------------------------------------
@@ -727,7 +787,8 @@ def markdown(catalog):
         f"| Form Templates | {c['templates']} ({c['pages']} pages, {c['sections']} sections, {c['custom_sections']} with their own JSON form) |",
         f"| Sections repeated across templates | {c['repeated_sections']} |",
         f"| Mapped forms on other objects | {c['mapped_forms']} |", "",
-        f"**Brand kit:** {catalog['brand_kit']['summary']}", ""]
+        f"**Brand kit:** {catalog['brand_kit']['summary']}", "",
+        f"**Org type and conversion extension:** {conversion_summary(catalog.get('conversion') or {})}", ""]
     own = [x for x in catalog["components"] if not x["packaged"]]
     if own:
         lines += ["## Your components", "", "| Component | Shape | Object | Fields | Used in | Built from | Folder | Tags |",
