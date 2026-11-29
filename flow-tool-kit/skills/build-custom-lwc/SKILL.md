@@ -1,15 +1,19 @@
 ---
 name: build-custom-lwc
-description: Use when a Flow Tool Kit form section needs behavior no native control or Flow Section can give, such as a live total or fee as the person types, a calculator display, a picker or widget the package has no control for, or a custom way to manage child rows, and a custom Lightning web component must be built for it. Also for every custom-lwc section build-template, form-design, form-migrate or build-form-component hands over, and when someone asks to build, fix or restyle a component for a Form Template page section or a Form Component section.
+description: Builds a custom Lightning web component for a Flow Tool Kit form section when no native control or Flow Section can do it: a live total or fee as the person types, a calculator, a picker or widget the package lacks, or a custom way to manage child rows. Use when someone asks to build, fix or restyle a component for a Form Template page section or a Form Component section.
 ---
 
 # Build Custom LWC
 
 Some sections need behavior Flow Tool Kit's controls and a Flow Section cannot give well: a fee that updates as the person types, a calculator display, a widget the package has no control for, a custom way to add and remove child rows. This skill builds a Lightning web component for such a section on Flow Tool Kit's section contract, matched to the form's styles, tested, deployed and placed.
 
-**Called by** build-template for each `build-custom-lwc` entry in its `handoffs`, after the template is built; form-design, form-migrate and build-form-component name the same sections (`decision: custom-lwc`). Also directly: "build a component that shows the membership fee as they type". **Reads** `plan.json` (the section and its questions), the handoff (section title, component name, what it does) and the project's `flow-tool-kit.json`. **Hands off** the section's questions to build-form-component and guest access to flow-access-fix.
+**Called by** build-template for each `build-custom-lwc` entry in its `handoffs`, after the template is built; form-design, form-migrate and build-form-component name the same sections (`decision: custom-lwc`). Also directly: "build a component that shows the membership fee as they type". **Reads** `plan.json` (the section and its questions), the handoff (section title, component name, what it does) and the project's `flow-tool-kit.json`. **Hands off** the section's questions to build-form-component and guest access to flow-access-fix (load each with the Skill tool, `flow-tool-kit:build-form-component`, `flow-tool-kit:flow-access-fix`; in chat, read its SKILL.md).
+
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|

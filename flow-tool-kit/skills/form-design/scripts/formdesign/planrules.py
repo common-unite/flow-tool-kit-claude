@@ -3,8 +3,12 @@
 plan.json is the source of truth: a person (or Claude in chat) writes the design, and `normalize` fills in what the
 rules decide so nobody types it by hand: each page's Estimated_Time__c counted from its questions, the form-type row's
 template switches, the banner's layout and placement, the forward button label, section spacing, the Style Editor
-tokens, rich text scaled to the form's Text size, and the five parts of an address row on a standard address field
-(MailingAddress and the like), without which the package draws no address. It is idempotent: a second run changes nothing.
+tokens, rich text scaled to the form's Text size, a closed message when the plan has none, and the five parts of an
+address row on a standard address field (MailingAddress and the like), without which the package draws no address. It is
+idempotent: a second run changes nothing.
+
+With the original look (`is_original`) the source's text is kept word for word: the banner's time ("About 20 minutes")
+stays as the source prints it, and the counted page minutes are scaled so they add up to that stated total.
 
 A value the user chose on purpose is listed in plan["keep"] (a Form Template field API name, "banner.layout",
 "banner.placement", "Estimated_Time__c" or "Button_Label__c") and is never changed.
@@ -21,10 +25,12 @@ from . import conditions, tokens
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
+from originallook import fidelity, has_source_form, is_original  # noqa: E402,F401  the original-look test, shared with build-template
 
 LONG_KINDS = ("application", "grant")
 FORM_KINDS = ("survey", "application", "grant", "registration", "intake", "release", "request", "feedback", "other")
 PAGE_MARGIN_TOP = "slds-m-top_xx-large"   # 48px outside the frame plus its own 20px: frames sit 68px apart
+FIRST_MARGIN_TOP = "slds-m-top_none"     # the first section of a page sits right under the banner or page header
 PAGE_MARGIN_BOTTOM = "slds-m-bottom_none"  # a bottom margin lands inside a framed section, under its last field
 DEFAULT_STYLE = {"brand": "#0b5cab", "heading_color": "#032d60", "accent": "#fe9339", "background": "#f3f3f3",
                  "font": "Arial", "font_css": "Arial, Helvetica, sans-serif", "heading_font_css": "Arial, Helvetica, sans-serif",
@@ -50,7 +56,29 @@ def style(plan: dict) -> dict:
         s["heading_font_css"] = f"'{s['heading_font']}', Georgia, serif"
     s["form_style"] = {**tokens.DEFAULT_FORM_STYLE, **(s.get("form_style") or {})}
     s.setdefault("advanced", {"font-family-heading": s["heading_font_css"], "line-height": "1.875"})
+    s["advanced"] = {**band_heading(plan), **s["advanced"]}
     return s
+
+
+def band_heading(plan: dict) -> dict:
+    """The source's own section headings, as the Style Editor's heading tokens (Advanced, Headings): square corners unless
+    the source rounds them (style.section_band.radius, default 0px), and capitals and letter spacing when the source prints
+    its headings that way (uppercase, letter_spacing). Only for a section band under the original look; Flow Tool Kit's
+    Header corners otherwise fall back to the form's Corner radius, which rounds a band the paper draws square."""
+    band = (plan.get("style") or {}).get("section_band")
+    if not band or fidelity(plan) != "original":
+        return {}
+    band = band if isinstance(band, dict) else {}
+    out = {"header-radius": str(band.get("radius") or "0px")}
+    if band.get("font_size"):
+        # The heading size stays the theme's and Form Styles' (Classic: 1.25rem times the Text size) unless the source
+        # prints its headings at another size
+        out["font-size-heading"] = str(band["font_size"])
+    if band.get("uppercase"):
+        out["heading-text-transform"] = "uppercase"
+    if band.get("letter_spacing"):
+        out["heading-letter-spacing"] = str(band["letter_spacing"])
+    return out
 
 
 def text_scale(plan: dict) -> float:
@@ -142,9 +170,62 @@ def form_seconds(plan: dict) -> float:
     return branch_seconds(sections) + 15 * (len(pages(plan)) - 1)
 
 
+TIME = re.compile(r"(?:about |around )?\d+(?:\s*(?:to|-)\s*\d+)?\s*(?:minutes|mins|min)\b", re.I)
+
+
+def banner_texts(plan: dict) -> list[str]:
+    """The banner's subtitle and tags as the build writes them (tags joined with "; ")."""
+    banner = (plan.get("template") or {}).get("banner") or {}
+    tags = banner.get("tags")
+    return [str(banner.get("subtitle") or ""), tags if isinstance(tags, str) else "; ".join(tags or [])]
+
+
+def stated_minutes(plan: dict) -> int | None:
+    """The total time the source states in its banner, with the original look only: "About 20 minutes" is 20, and a range
+    ("10 to 15 minutes") counts as its larger number, so the pages never promise a quicker form than the source does."""
+    if not is_original(plan):
+        return None
+    for text in banner_texts(plan):
+        found = TIME.search(text)
+        if found:
+            return int(re.findall(r"\d+", found.group(0))[-1])
+    return None
+
+
+def scaled_minutes(counted: list[int], total: int) -> list[int]:
+    """The counted page minutes scaled to add up to `total` (largest remainder), each page at least 1 minute. With fewer
+    minutes than pages, every page gets 1, so the pages add up to more than the total."""
+    if not counted:
+        return []
+    if total <= len(counted):
+        return [1] * len(counted)
+    weight = sum(counted)
+    shares = [c * total / weight for c in counted]
+    out = [max(1, int(share)) for share in shares]
+    spare = total - sum(out)
+    by_remainder = sorted(range(len(out)), key=lambda i: (-(shares[i] - int(shares[i])), i))
+    for i in by_remainder[:max(spare, 0)]:
+        out[i] += 1
+    while spare < 0:  # a page raised to its 1 minute took a minute the others must give back: the most over its share gives
+        i = max((i for i in range(len(out)) if out[i] > 1), key=lambda i: (out[i] - shares[i], -i))
+        out[i] -= 1
+        spare += 1
+    return out
+
+
+def page_times(plan: dict) -> list[int]:
+    """Each page's Estimated_Time__c as normalize writes it: counted from its questions, scaled to the source's stated total
+    with the original look, or the stored values when the plan keeps them."""
+    if kept(plan, "Estimated_Time__c"):
+        return [int(p["Estimated_Time__c"]) if isinstance(p.get("Estimated_Time__c"), (int, float)) else page_minutes(p) for p in pages(plan)]
+    counted = [page_minutes(p) for p in pages(plan)]
+    total = stated_minutes(plan)
+    return scaled_minutes(counted, total) if total else counted
+
+
 def form_minutes(plan: dict) -> int:
-    """The pages' Estimated_Time__c added up, as the form-type rules count "long"."""
-    return sum(page_minutes(p) for p in pages(plan))
+    """The pages' Estimated_Time__c added up, as the form-type rules (and build-template) count "long"."""
+    return sum(page_times(plan))
 
 
 def minutes_range(seconds: float) -> str:
@@ -158,9 +239,9 @@ def minutes_range(seconds: float) -> str:
 
 
 def with_time(text: str | None, plan: dict) -> str:
-    """'10 minutes' or 'about 40 minutes' in a banner subtitle or tag becomes the counted range."""
-    return re.sub(r"(?:about |around )?\d+(?:\s*(?:to|-)\s*\d+)?\s*(?:minutes|mins|min)\b",
-                  lambda _: minutes_range(form_seconds(plan)), text or "", flags=re.I)
+    """'10 minutes' or 'about 40 minutes' in a banner subtitle or tag becomes the counted range. Optimised plans only:
+    normalize never runs it with the original look, where the source's own time stays word for word."""
+    return TIME.sub(lambda _: minutes_range(form_seconds(plan)), text or "")
 
 
 # ---------------------------------------------------------------- the form-type rules
@@ -215,14 +296,24 @@ def template_settings(plan: dict) -> dict:
         "Attach_PDF_Confirmation__c": long_form and sends_confirmation(plan),
         "Buttons_Position__c": button_position(plan),
         "Button_Alignment__c": "center" if long_form else "spread",
-        "Hide_Stage_Indicator__c": n <= 2 and not long_form,
+        # The indicator belongs to stages mode. Without it, the page indicator is hidden and each page of a multi-page
+        # form opens with its own page header (normalize), which reads better than the out-of-the-box base dots.
+        "Hide_Stage_Indicator__c": not long_form,
     }
     if long_form:
         out["Stage_Indicator_Type__c"] = "vertical"
         out["Stage_Mode_Layout__c"] = "Display Template Header"
-    elif n > 2:
-        out["Stage_Indicator_Type__c"] = "base"  # base shows on phones, where path hides
     return out
+
+
+def section_band(plan: dict) -> dict | None:
+    """style.section_band: the source's section headings drawn as colored bands ({"background", "text"}), or None.
+    Only with the original look; optimised forms keep the house Title on Border headers."""
+    band = (plan.get("style") or {}).get("section_band")
+    if not band or fidelity(plan) != "original":
+        return None
+    band = band if isinstance(band, dict) else {"background": style(plan)["brand"]}
+    return {"background": band.get("background") or style(plan)["brand"], "text": band.get("text") or "#ffffff"}
 
 
 def banner_layout(plan: dict) -> str:
@@ -232,6 +323,31 @@ def banner_layout(plan: dict) -> str:
 def banner_placement(plan: dict) -> str:
     """header only beside the vertical indicator (stages mode); any other form sits flush on the card, square bottom corners."""
     return "header" if is_long(plan) else "singleCardHeader"
+
+
+SHORT_SET, SHORT_LABEL = 4, 30
+TABLE_DEFAULTS = ("Table_Disable_Row_Action_Indicators__c", "Enable_New_Action__c", "Enable_Edit_Action__c", "Enable_Delete_Action__c")
+COLUMNS = re.compile(r"^(auto|grow|none|[1-9]|1[0-2])$")
+
+
+def choice_columns(field: dict) -> str | int:
+    """How a multi-select lays out its options (picklistColumnsSize__c), when the plan does not say: a short set (four or
+    fewer options, each a few words) side by side ("auto", the package's content-width wrap), a longer list one per row (1).
+    With the original look the plan's `columns` follows the source and is never changed."""
+    options = conditions.options_of(field)
+    short = len(options) <= SHORT_SET and all(len(str(o["label"])) <= SHORT_LABEL for o in options)
+    return "auto" if short else 1
+
+
+def columns_size(columns) -> str:
+    """A plan's `columns` as the package stores it: auto (or none) wraps at content width, grow fills one row, a number
+    is that many columns."""
+    value = str(columns if columns is not None else "auto").strip().lower()
+    if value in ("auto", "none", ""):
+        return "none"
+    if value == "grow":
+        return "grow"
+    return f"size_1-of-{int(value)}"
 
 
 # ---------------------------------------------------------------- normalize
@@ -264,6 +380,12 @@ def rich_text_targets(plan: dict):
         yield template, "Confirmation_Page_Message__c"
 
 
+def closed_message(name: str) -> str:
+    """The closed message (Offline_Message__c) when the plan has none, in both modes: general, no promise. The package
+    shows Offline_Message__c as it is stored, with no merge, so the form's name is written in."""
+    return f"<p>{html.escape(name, quote=False)} is not currently accepting responses. Contact us if you have any questions.</p>"
+
+
 def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
     """Write the rule-decided values into the plan in place. Returns what changed, one line each."""
     ch = Changes()
@@ -271,10 +393,16 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
     multipage = len(pages(plan)) > 1
     template = plan.setdefault("template", {})
 
+    times = page_times(plan)
     for p, page in enumerate(pages(plan)):
         where = f"pages[{p}]"
         if not kept(plan, "Estimated_Time__c"):
-            ch.set(page, "Estimated_Time__c", page_minutes(page), f"{where}.Estimated_Time__c")
+            ch.set(page, "Estimated_Time__c", times[p], f"{where}.Estimated_Time__c")
+        if multipage and not long_form and not page.get("header") and not kept(plan, "page_header") and page.get("Page_Label__c"):
+            # No indicator outside stages mode, so each page says where the respondent is with its own header
+            first = re.split(r"(?<=[.!?])\s", (page.get("Description__c") or "").strip(), maxsplit=1)[0]
+            ch.set(page, "header", {k: v for k, v in {"title": page["Page_Label__c"], "subtitle": first or None, "style": "classic"}.items() if v},
+                   f"{where}.header")
         if multipage and not long_form and p < len(pages(plan)) - 1 and not kept(plan, "Button_Label__c"):
             if page.get("Button_Label__c") in (None, "", "Next"):
                 ch.set(page, "Button_Label__c", "Continue", f"{where}.Button_Label__c")
@@ -295,10 +423,27 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
                 ch.set(section, "Section_Frame__c", "box" if titled else "clean", f"{here}.Section_Frame__c")
             if titled and not section.get("Header_Style__c"):
                 ch.set(section, "Header_Style__c", "outlined", f"{here}.Header_Style__c")
-            if not section.get("Top_Margin__c"):
-                ch.set(section, "Top_Margin__c", PAGE_MARGIN_TOP, f"{here}.Top_Margin__c")
+            if not section.get("Top_Margin__c") or (s == 0 and section.get("Top_Margin__c") == PAGE_MARGIN_TOP and not kept(plan, "Top_Margin__c")):
+                # The first section sits as close to the banner (or the page header) as it can; the 68px gap is between
+                # sections. Flow Tool Kit has no Form Styles setting for that gap yet, so it is a margin on each later section.
+                ch.set(section, "Top_Margin__c", FIRST_MARGIN_TOP if s == 0 else PAGE_MARGIN_TOP, f"{here}.Top_Margin__c")
             if not section.get("Bottom_Margin__c"):
                 ch.set(section, "Bottom_Margin__c", PAGE_MARGIN_BOTTOM, f"{here}.Bottom_Margin__c")
+            if section.get("divider_above"):
+                # A simple divider between groups of one block (contact details, address, language): the section's own
+                # divider, drawn above its fields (Show Divider, Divider Position top, Divider Style)
+                rule = section["divider_above"] if isinstance(section["divider_above"], str) else "line"
+                for key, value in (("Field_Set_Show_Divider__c", True), ("Divider_Position__c", "top"), ("Divider_Style__c", rule)):
+                    ch.set(section, key, value, f"{here}.{key}")
+            if section.get("component_type") == "Table" and section.get("source_table") and is_original(plan):
+                # A paper table shows no row colours or change column, and Flow Tool Kit's Table adds and edits rows in a
+                # window: indicators off, the New, Edit and Delete actions on, unless the plan says otherwise
+                for key in TABLE_DEFAULTS:
+                    if key not in section:
+                        ch.set(section, key, True, f"{here}.{key}")
+            for f, field in enumerate(section.get("fields") or []):
+                if field.get("control") == "MultiPicklist" and "columns" not in field:
+                    ch.set(field, "columns", choice_columns(field), f"{here}.fields[{f}].columns")
 
     ch.set(plan, "form_type", "long" if long_form else "short", "form_type")
     if not template.get("Submit_Button_Label__c"):
@@ -324,16 +469,19 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
 
     banner = template.setdefault("banner", {})
     if not kept(plan, "banner.layout") and banner.get("layout") != "split":
-        ch.set(banner, "layout", banner_layout(plan), "template.banner.layout")
+        # Section bands set the header title color to the band's text color, which Compact draws on white: use Overlay
+        ch.set(banner, "layout", "overlay" if section_band(plan) else banner_layout(plan), "template.banner.layout")
     if not kept(plan, "banner.placement"):
         ch.set(banner, "placement", banner_placement(plan), "template.banner.placement")
     if not banner.get("height"):
         ch.set(banner, "height", "small", "template.banner.height")
     if not banner.get("title") and template.get("Name"):
         ch.set(banner, "title", template["Name"], "template.banner.title")
-    for key in ("subtitle", "tags"):
+    for key in ("subtitle", "tags") if not is_original(plan) else ():  # the original look keeps the source's time word for word
         if banner.get(key) and with_time(banner[key], plan) != banner[key]:
             ch.set(banner, key, with_time(banner[key], plan), f"template.banner.{key}")
+    if not template.get("Offline_Message__c") and template.get("Name") and not kept(plan, "Offline_Message__c"):
+        ch.set(template, "Offline_Message__c", closed_message(template["Name"]), "template.Offline_Message__c")
     assets = plan.get("assets") or {}
     for key, asset in (("imageAsset", assets.get("banner")), ("logoAsset", assets.get("logo"))):
         if asset and not banner.get(key):
@@ -342,7 +490,14 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
     s = style(plan)
     form_style = {"Brand": s["brand"], "Field labels": "#353535", "Input text": "#181818", "Corner radius": s["Corner radius"],
                   "Font": s["font_css"], **s["form_style"]}
-    ch.set(plan, "styleTokens", {**tokens.style_tokens(form_style, s["advanced"]), **tokens.section_tokens(s["brand"])}, "styleTokens")
+    style_tokens = {**tokens.style_tokens(form_style, s["advanced"]), **tokens.section_tokens(s["brand"])}
+    band = section_band(plan)
+    if band:
+        # The source's colored section headings (a band with the section's name): the Style Editor's heading surface
+        # and title color, so an admin changes every band at once
+        style_tokens.update({"--ftk-heading-background": band["background"], "--ftk-header-title-color": band["text"],
+                             "--ftk-header-subtitle-color": band["text"]})
+    ch.set(plan, "styleTokens", style_tokens, "styleTokens")
 
     # Stored rich text is scaled by the form's Text size: the package's font scale reaches labels and inputs but not an
     # inline size, so 16px is stored as 24px at 150%. The canvas divides it back. rich_text_scale records what is stored.
@@ -372,3 +527,318 @@ def display_markup(markup: str | None, plan: dict) -> str:
     """Stored rich text at the size the canvas draws it: the stored sizes divided by rich_text_scale."""
     stored = float(plan.get("rich_text_scale") or 1)
     return scale_markup(markup or "", 1 / stored) if stored != 1 else (markup or "")
+
+
+FIDELITY = ("original", "optimised")
+CHANGE_KINDS = ("web", "design")
+
+
+def fidelity_problems(plan: dict) -> tuple[list[str], list[str]]:
+    """The source-fidelity rule: with a source form the first round asks "Do you want the form to look like your original
+    (the PDF), or optimised for Flow Tool Kit?" (intake.source_fidelity). Every departure from the original is listed in
+    changes_from_source with its reason; a Flow Tool Kit design change (kind design) only when the partner chose
+    optimised. A change the web forces (kind web) is always allowed, and listed."""
+    errors, warnings = [], []
+    if not has_source_form(plan):
+        return errors, warnings
+    answer = (plan.get("intake") or {}).get("source_fidelity")
+    if answer is None:
+        warnings.append('intake.source_fidelity is missing: ask in the first round "Do you want the form to look like your '
+                        'original (the PDF), or optimised for Flow Tool Kit?" (look like the original is recommended); '
+                        "treated as original")
+    elif str(answer).strip().lower() not in FIDELITY:
+        errors.append(f"intake.source_fidelity {answer!r} is not one of {', '.join(FIDELITY)}")
+    for n, change in enumerate(plan.get("changes_from_source") or [], 1):
+        where = f"changes_from_source[{n}]"
+        if not isinstance(change, dict) or not str(change.get("change") or "").strip():
+            errors.append(f"{where}: say what changed from the original in `change`")
+            continue
+        if not str(change.get("why") or "").strip():
+            errors.append(f"{where} ({change['change']}): give the reason in `why`; the partner reads every change and why")
+        kind = str(change.get("kind") or "").strip().lower()
+        if kind not in CHANGE_KINDS:
+            errors.append(f"{where} ({change['change']}): kind must be web (the online form forces it) or design "
+                          "(optimised for Flow Tool Kit)")
+        elif kind == "design" and fidelity(plan) != "optimised":
+            errors.append(f"{where} ({change['change']}): a Flow Tool Kit design change, but the partner wants the form to look "
+                          "like the original; follow the original here, or ask and record source_fidelity optimised")
+    return errors, warnings
+
+
+# ---------------------------------------------------------------- signatures and the source's own header
+SIGNATURE_WORDS = re.compile(r"\b(signature|signed|sign here|e-?signature)\b", re.I)
+SIGNATURE_FIELDS = {"pad": "Electronic_Signature__c", "print": "Electronic_Signature_Print__c", "date": "Electronic_Signature_Date__c"}
+
+
+def _bare(field_name: str | None) -> str:
+    return (field_name or "").split("__", 1)[1] if (field_name or "").startswith("FlowToolKit__") else (field_name or "")
+
+
+def signature_problems(plan: dict) -> list[str]:
+    """A signature in the source (a signature line, "electronic signature", "type your name to sign") is Flow Tool Kit's
+    built-in signature, all three parts in one section: Printed Name (Electronic_Signature_Print__c), Date
+    (Electronic_Signature_Date__c) and the signature pad (Electronic_Signature__c, control SignaturePad). Never a typed
+    name alone: the package draws a real signature pad."""
+    problems = []
+    for p, page in enumerate(pages(plan)):
+        for s, section in enumerate(page.get("sections") or []):
+            fields = section.get("fields") or []
+            names = {_bare(f.get("field")) for f in fields}
+            signs = [f for f in fields if _bare(f.get("field")) in SIGNATURE_FIELDS.values()
+                     or SIGNATURE_WORDS.search(f"{f.get('source_id') or ''} {f.get('label') or ''}".replace("_", " "))]
+            signs = [f for f in signs if f.get("variant") != "attestation"]
+            if not signs:
+                continue
+            missing = [part for part, name in SIGNATURE_FIELDS.items() if name not in names]
+            pad = next((f for f in fields if _bare(f.get("field")) == SIGNATURE_FIELDS["pad"]), None)
+            if pad and pad.get("control") != "SignaturePad":
+                missing.append("pad drawn as SignaturePad")
+            if missing:
+                problems.append(f"pages[{p}].sections[{s}] ({section.get('Header_Title__c') or section.get('Title__c') or 'untitled'}): "
+                                "the source signs here, so use the built-in signature in this section: Printed Name "
+                                "(Electronic_Signature_Print__c), Date (Electronic_Signature_Date__c) and the signature pad "
+                                f"(Electronic_Signature__c, control SignaturePad); missing: {', '.join(missing)}")
+    return problems
+
+
+def source_header_problems(plan: dict) -> list[str]:
+    """With a source form that has its own heading (source.header: organization, tagline, label, logo) and the original look,
+    the banner carries it: the organization's name and tagline in the title or subtitle, and its logo as an image asset
+    (images.logo or assets.logo, cut from the source when the brand kit has none). Warnings: the build still runs."""
+    head = (plan.get("source") or {}).get("header") or {}
+    if not head or not has_source_form(plan) or fidelity(plan) != "original":
+        return []
+    banner = (plan.get("template") or {}).get("banner") or {}
+    shown = " ".join(str(banner.get(k) or "") for k in ("title", "subtitle", "tags")).lower()
+    out = []
+    for key in ("organization", "tagline", "label"):
+        if head.get(key) and str(head[key]).lower().rstrip(".") not in shown:
+            out.append(f"source.header.{key} {head[key]!r} is not in the banner: the form should look like the original, so put it "
+                       "in template.banner (title, subtitle or tags)")
+    if head.get("logo") and not ((plan.get("images") or {}).get("logo") or (plan.get("assets") or {}).get("logo")):
+        out.append("the source shows a logo but the plan has none: cut it from the source into images.logo (brand-kit uploads it as "
+                   "an Asset File, and build-template sets the template's Logo Override)")
+    return out
+
+
+PAPER = ("photo", "image", "pdf", "paper", "docx", "word")
+
+
+def source_pages(ir: dict | None, platform: str = "") -> int:
+    """How many pages the source has: its page entries in ir.json's structure; a paper source (a photo, scan, PDF or
+    document) that names none is one page. 0 when unknown (a web form whose reader did not record pages)."""
+    if not ir:
+        return 0
+    n = sum(1 for part in ir.get("structure") or [] if part.get("tag") == "page")
+    return n or (1 if platform.lower() in PAPER else 0)
+
+
+def page_structure_problems(plan: dict, ir: dict | None) -> list[str]:
+    """With the original look (source_fidelity original) the plan keeps the source's page count: a one-page paper form is
+    one page. More pages than the source is a Flow Tool Kit design change, so it needs optimised (or the partner's own
+    request, recorded as plan["keep_pages"] with the reason). Optimised forms follow the house structure and are not checked."""
+    if not has_source_form(plan) or fidelity(plan) != "original" or plan.get("keep_pages"):
+        return []
+    n_source, n_plan = source_pages(ir, (plan.get("source") or {}).get("platform") or ""), len(pages(plan))
+    if n_source and n_plan > n_source:
+        return [f"{n_plan} pages, but the source has {n_source} and the partner wants the form to look like the original: keep "
+                f"{n_source} page{'s' if n_source > 1 else ''} (its blocks as sections), or ask; with their answer, set keep_pages "
+                "to the reason, or record source_fidelity optimised"]
+    return []
+
+
+# ---------------------------------------------------------------- the original look, checked (a paper form's review)
+REPEATING = ("Repeater", "Table")
+OTHER_VALUES = ("other", "other (please specify)", "other (specify)")
+
+
+def large(field: dict):
+    """The field's large width: a column count, or "shrink" (content width; the next field follows on the same row)."""
+    return (field.get("widths") or [12])[0]
+
+
+def _sections(plan: dict):
+    for p, page in enumerate(pages(plan)):
+        for s, section in enumerate(page.get("sections") or []):
+            yield p, s, page, section, f"pages[{p}].sections[{s}] ({section.get('Header_Title__c') or section.get('Title__c') or 'untitled'})"
+
+
+def _norm(text) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", str(text or ""))).split()).rstrip(":").strip().casefold()
+
+
+def row_problems(plan: dict) -> tuple[list[str], list[str]]:
+    """With the original look, the fields the source prints on one line stay on one grid row (field `source_row`, the
+    line's number on the page). A row whose large widths pass 12 splits the source's line; a row short of 12 lets the next
+    line's first field climb onto it. Known-length answers (a date, a phone, a ZIP) stay narrow so free text gets the room."""
+    errors, warnings = [], []
+    if not is_original(plan):
+        return errors, warnings
+    recorded = False
+    for _, _, _, section, where in _sections(plan):
+        runs: list[tuple] = []
+        for field in section.get("fields") or []:
+            if is_address_part(field):
+                continue
+            row = field.get("source_row")
+            recorded = recorded or row is not None
+            if runs and row is not None and runs[-1][0] == row:
+                runs[-1][1].append(field)
+            else:
+                runs.append((row, [field]))
+        for i, (row, run) in enumerate(runs):
+            if row is None or any(not isinstance(large(f), int) for f in run):
+                continue  # no source line recorded, or a shrink width: content decides the row
+            total = sum(large(f) for f in run)
+            labels = ", ".join(repr(f.get("label")) for f in run)
+            if total > 12:
+                errors.append(f"{where}: the source prints {labels} on one line (source_row {row}), but their large widths add up to {total} "
+                              "of 12, so the line splits; narrow the known-length answers (date, phone, ZIP) and let the free text take the rest")
+            nxt = runs[i + 1][0] if i + 1 < len(runs) else None
+            if total < 12 and nxt is not None and nxt != row:
+                errors.append(f"{where}: the source line {row} ({labels}) fills {total} of 12 columns, so the first field of line {nxt} "
+                              "joins it; widen the line's free-text field until it fills the row")
+    if not recorded and any(section.get("fields") for _, _, _, section, _ in _sections(plan)):
+        warnings.append("no field records its source_row: with the original look, give each field the number of the line the source prints "
+                        "it on, so the drawing keeps the source's rows (fields side by side stay side by side)")
+    return errors, warnings
+
+
+def address_problems(plan: dict) -> list[str]:
+    """Every address is Flow Tool Kit's Address component (its address section, with search), the one standing exception to
+    the original look: Street, City, ZIP typed as plain questions are stopped unless the partner asked for a custom
+    address (keep custom_address, with the reason in decisions)."""
+    if kept(plan, "custom_address"):
+        return []
+    problems = []
+    for _, _, _, section, where in _sections(plan):
+        loose = [(f, addressparts.loose_part(f)) for f in section.get("fields") or []]
+        loose = [(f, part) for f, part in loose if part]
+        if loose:
+            named = ", ".join(f"{f.get('label')!r} ({part})" for f, part in loose)
+            problems.append(f"{where}: {named} are address parts built as plain questions. Every address is the Address component (a row "
+                            "and its five parts in an address section), the original look included: it is the one exception to following the "
+                            "source. An apartment goes on the Street line; a part the component lacks, such as County, stays its own field "
+                            "beside it. Only a partner's request for a custom address keeps them apart: keep custom_address, with the reason")
+    return problems
+
+
+def address_section_problems(plan: dict) -> list[str]:
+    """An address and other questions in one section. The package draws an address only in its own address section (the
+    build splits it out), and County is never one of its parts, so a question beside the address is its own section,
+    as the form shows it. An error with the original look, a warning otherwise."""
+    problems = []
+    for _, _, _, section, where in _sections(plan):
+        fields = section.get("fields") or []
+        others = [f for f in fields if not addressparts.plan_variant(f)]
+        if others and any(addressparts.plan_variant(f) == "Address" for f in fields):
+            problems.append(f"{where}: {', '.join(repr(f.get('label')) for f in others)} sit in the address's section. An address section holds "
+                            "only its address (County is never one of its parts): put the other questions in their own section beside it")
+    return problems
+
+
+def approved_additions(plan: dict) -> set:
+    return {str(c.get("source_id")) for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("approved") and c.get("source_id")}
+
+
+def invented_problems(plan: dict, ir: dict | None = None) -> tuple[list[str], list[str]]:
+    """With the original look nothing is added that the source does not show: no question (a value the system needs, such as
+    a household's name, is derived in the conversion instead), no section subtitle, and no page description or help text of
+    our own. A question the partner agreed to add is listed in changes_from_source with its source_id and approved true;
+    a subtitle, description or help text the source does print is copied into subtitle_source, description_source or
+    help_source."""
+    errors, warnings = [], []
+    if not is_original(plan):
+        return errors, warnings
+    approved = approved_additions(plan)
+    source_ids = {str(f.get("id")) for f in (ir or {}).get("fields") or [] if f.get("id")} if ir else None
+    for p, _, page, section, where in _sections(plan):
+        if section.get("Header_Subtitle__c") and _norm(section.get("subtitle_source")) != _norm(section["Header_Subtitle__c"]):
+            errors.append(f"{where}: subtitle {section['Header_Subtitle__c']!r} is not on the source. With the original look a heading carries "
+                          "only the source's words: remove Header_Subtitle__c, or copy the source's own line into subtitle_source")
+        for field in section.get("fields") or []:
+            sid = str(field.get("source_id") or "")
+            unknown = source_ids is not None and sid and not any(sid == x or sid.startswith(x + "_") for x in source_ids)
+            if (field.get("added") or unknown) and sid not in approved:
+                errors.append(f"{where}: {field.get('label')!r} is not on the source. With the original look nothing is added: derive the value "
+                              "(the conversion can name a household from Contact 1's last name) or ask the partner; once they agree, list it in "
+                              "changes_from_source with its source_id and approved true")
+            if field.get("help") and field.get("variant") != "attestation" and _norm(field.get("help_source")) != _norm(field["help"]):
+                warnings.append(f"{where}: help text {field['help']!r} on {field.get('label')!r} is not on the source; with the original look "
+                                "remove it, or copy the source's own words into help_source")
+    for p, page in enumerate(pages(plan)):
+        if page.get("Description__c") and _norm(page.get("description_source")) != _norm(page["Description__c"]) and len(pages(plan)) > 1:
+            warnings.append(f"pages[{p}]: the description is not on the source; with the original look a page header shows only the source's "
+                            "words (description_source)")
+    return errors, warnings
+
+
+def label_problems(plan: dict, ir: dict | None = None) -> list[str]:
+    """With the original look a question keeps the label the source prints, "(optional)" and all (only a closing colon goes).
+    The source's words come from form-migrate (ir.json `label_as_printed`) or the plan's own `source_label`; a label the
+    partner changed records why in label_change."""
+    if not is_original(plan):
+        return []
+    printed = {str(f.get("id")): f.get("label_as_printed") for f in (ir or {}).get("fields") or [] if f.get("label_as_printed")}
+    problems = []
+    for _, _, _, section, where in _sections(plan):
+        for field in section.get("fields") or []:
+            source = field.get("source_label") or printed.get(str(field.get("source_id") or ""))
+            if source and _norm(source) != _norm(field.get("label")) and not field.get("label_change"):
+                problems.append(f"{where}: label {field.get('label')!r}, but the source prints {str(source).rstrip(':')!r}. With the original look "
+                                "keep the source's words, '(optional)' included; a change the partner asked for records why in label_change")
+    return problems
+
+
+def repeat_columns(section: dict) -> list:
+    """The questions one row of a Repeater or Table section asks: the section's fields, else repeater_design's columns."""
+    fields = [f for f in section.get("fields") or [] if not is_address_part(f)]
+    return fields or ((section.get("repeater_design") or {}).get("repeater") or {}).get("columns") or []
+
+
+def table_problems(plan: dict) -> list[str]:
+    """A Repeater or Table section draws only with its row's questions. With the original look, a block the source prints
+    as a table (source_table: a header row over blank rows) is a Table section, which keeps the column headers; a
+    Repeater's cards in its place are a design change."""
+    problems = []
+    for _, _, _, section, where in _sections(plan):
+        kind = section.get("component_type")
+        if kind in REPEATING and not repeat_columns(section):
+            problems.append(f"{where}: a {kind} section needs its row's questions (fields, or repeater_design.repeater.columns), or nothing draws")
+        if section.get("source_table") and is_original(plan) and kind != "Table":
+            problems.append(f"{where}: the source prints this block as a table, so with the original look it is a Table section "
+                            "(component_type Table: column headers, rows added with the New action); a Repeater's cards are a design change")
+        if section.get("source_table") and is_original(plan) and kind in REPEATING:
+            ids = [str(f.get("source_id") or "") for f in repeat_columns(section)]
+            split = sorted({i for i in ids for j in ids if i and j != i and j.startswith(i + "_")})
+            if split:
+                problems.append(f"{where}: the source prints {', '.join(split)} as one column, and the plan splits it. With the original look keep one "
+                                "column: a name is the record's Name (the table shows the full name, the add and edit window asks first and last "
+                                "name)")
+    return problems
+
+
+def band_warnings(plan: dict) -> list[str]:
+    """Capitals at the theme's heading size read larger than every other Flow Tool Kit heading (Classic is 1.25rem times
+    the Text size, 30px at 150%): say so, so the band's look is a choice and its size the source's."""
+    band = (plan.get("style") or {}).get("section_band")
+    if not isinstance(band, dict) or fidelity(plan) != "original" or not band.get("uppercase") or band.get("font_size"):
+        return []
+    return ["style.section_band.uppercase: capitals at the theme's heading size read larger than the house headings. Leave uppercase off, "
+            "or give the size the source prints its headings at in font_size; the size is the theme's otherwise"]
+
+
+def other_inline_problems(plan: dict) -> list[str]:
+    """An "Other" write-in sits on the same row as its choices: the choices at width shrink, the follow-up beside them with
+    its label hidden and a placeholder. Input sections line a row up at the bottom, so it sits level with the choices."""
+    warnings = []
+    for _, _, _, section, where in _sections(plan):
+        fields = section.get("fields") or []
+        for prev, field in zip(fields, fields[1:]):
+            conds = (field.get("condition") or {}).get("conditions") or []
+            if (len(conds) == 1 and str(conds[0].get("value") or "").strip().lower() in OTHER_VALUES
+                    and conds[0].get("field") == prev.get("field") and field.get("control") == "TextInput"):
+                if not (isinstance(large(prev), str) or large(prev) + (large(field) if isinstance(large(field), int) else 0) <= 12):
+                    warnings.append(f"{where}: {field.get('label')!r} is the write-in for {prev.get('label')!r} = Other; put it on the same row: "
+                                    "the choices at width shrink, the write-in beside them with label_hidden and a placeholder")
+    return warnings

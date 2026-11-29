@@ -1,6 +1,6 @@
 ---
 name: convert-to-metadata
-description: Use when a Flow Tool Kit Form Template that was prototyped in records mode is final and its new or extended components should become metadata components, so they live in source control and deploy to every org. Triggers include "convert this form to metadata", "the prototype is approved, make it metadata", "move the record components into the repo", "turn the JSON sections into components". Converts only the record components and JSON sections built for that template into Form__mdt components with their sections, fields, rules, conditions and Form Labels, after a dry run the person confirms, then repoints the template's sections at them. Components the template only references are left alone, and the original records are never deleted in the same run. The dry run works in chat; the deploy needs Claude Code.
+description: Converts a Flow Tool Kit Form Template prototyped in records mode into metadata components, so it lives in source control and deploys to every org, after a dry run the person confirms. Use for "convert this form to metadata", "the prototype is approved, make it metadata", "move the record components into the repo" or "turn the JSON sections into components".
 ---
 
 # Convert to Metadata
@@ -20,7 +20,11 @@ A Form Template prototyped in **records mode** has its new and extended componen
 
 **Called by** the person when the prototype is approved, usually after build-template built the template in records mode (`intake.build_mode: "records"`). **Reads** the template from the org, `plan.json` (every reuse, extend and new answer, and build-template's `built_shape` marks), build-template's build report (its `convert_later` list), org-catalog's `catalog.json` when it is fresh, and `flow-tool-kit.json` for the org's alias. **Uses** build-form-component's `scripts/component.py`, which writes the metadata record files and checks them, so a converted component is written exactly like one built as metadata from the start.
 
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -97,9 +101,8 @@ It writes the metadata record files into the project (`FlowToolKit__Form.<Name>.
 
 Each step with the person's yes:
 
-1. **Validate, then deploy** only the new records:
+1. **Deploy** only the new records, once, on the person's yes. No validate-only deploy first: the deploy itself fails whole, changing nothing, when something is wrong.
    ```bash
-   sf project deploy start --manifest _forms/<slug>/convert/package.xml --target-org <org-alias> --dry-run
    sf project deploy start --manifest _forms/<slug>/convert/package.xml --target-org <org-alias>
    ```
    Fields the components use must already be in the org; a deploy that names a missing field fails here, before anything changes.

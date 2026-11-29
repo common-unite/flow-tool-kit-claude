@@ -49,14 +49,15 @@ Work through these in order and stop at the first that fits:
 
 Metadata is not recommended for new work. Offer it as the alternative when the person keeps forms in source control, and point to convert-to-metadata for when the work is final.
 
-## Ask; never decide silently
+## Default first, ask on a signal
 
-The shape is the person's choice. Recommend one, give the reason in a few words, name the alternatives, and ask. Put it in the same message as the reuse, extend or new question, one numbered item per section:
+**The shape is not a question by default.** On a single first form, take the recommended shape for every section and state it in one plan line ("New sections are built just for this form; they can be shared later."). Record it in `shape_asked` with an empty `question` and the recommendation as the `answer`. Ask how sections are shared only on a signal: the person says they need several related forms ("five grant applications"), or they finish one form and start the next. Then ask how the new form connects to the forms already built, multiple choice ([asking.md](asking.md)).
 
-> 3. 'Main support contact' and the 'Additional contacts' Repeater ask the same questions. I recommend one **record component**, Support_Contact, built now: the section and the Repeater both reference it, so one change reaches both. **JSON** on each would mean two copies to keep in step, and **metadata** can come later through convert-to-metadata once the form is final. Record, JSON or metadata?
->
-> 4. 'Volunteer availability' is new, and nothing else in the plan asks it. I recommend **JSON on this section**: it is the simplest to build and change, and no shared component can change it. If other forms come to ask the same questions, they can be merged into one shared component then. A **record component** if you already know another place will use it. JSON or record?
+> 1. This is your second grant application. How should it share sections with the first?
+>    A. Share the matching sections as one record component each (recommended)
+>    B. Build its sections just for this form
+>    Other: ...
+>    Additional information (optional): ...
 
-- No answer means no shape. The next skill stops on that section until the person chooses; it never fills in its own default.
-- Record the recommendation, the reason and the answer (form-design's `plan.json`: `shape` and `shape_asked`).
+- Record the recommendation, the reason and the answer, or the default taken (form-design's `plan.json`: `shape` and `shape_asked`).
 - Changing a component's shape later (record to metadata, JSON to a shared component) is a new decision with its own question, because it changes who can edit the questions and what one change reaches.

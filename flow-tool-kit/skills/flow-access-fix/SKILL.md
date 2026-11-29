@@ -1,6 +1,6 @@
 ---
 name: flow-access-fix
-description: Fix "You do not have the level of access necessary to perform the operation you requested" (FLOW_ACCESS_RESTRICTED) on a screen flow, Flow Section or Flow Tool Kit form, for site guests, portal users and internal users, and wire every new flow so it never happens. Also sets up what a guest form needs around its flows - a read-only guest sharing rule for the records a guest flow or form reads (events, public Campaigns, programs), and the org's own system-mode copies of the save and prefill flows for guest Save Progress, Stages, Autosave and resume links. Use first whenever that message appears near a flow or form, a debug log stops at FLOW_CREATE_INTERVIEW_BEGIN, a guest cannot save progress or resume, a guest picker shows no records, or another skill hands over a flow and its audiences.
+description: Fixes "You do not have the level of access necessary to perform the operation you requested" (FLOW_ACCESS_RESTRICTED) on a screen flow, Flow Section or Flow Tool Kit form, for guests, portal and internal users, and sets up what a guest form needs around its flows. Use first whenever that message appears near a flow or form, a debug log stops at FLOW_CREATE_INTERVIEW_BEGIN, a guest cannot save progress or resume, or a guest picker shows no records.
 ---
 
 # Flow Access Fix
@@ -12,9 +12,11 @@ One message, "You do not have the level of access necessary to perform the opera
 
 This skill fixes both for each audience in the project (guest, portal, internal), then the access around the flow: the records it reads, and for guest forms, the save and resume flows.
 
-**Called by** build-flow-section and build-custom-lwc (once per audience, with the flow or component they built), build-template (its `setup` list for guests), build-site-pages, new-mapping-flow, ftk-start ("access errors on a form or flow"), and directly: "the public form says I do not have access", "guests cannot save progress", "the event picker is empty on the site". **Hands over** to build-email-templates for the Save Progress email a guest receives, and to sf-guest-audit to check the other direction: what guests can see that they should not.
+**Called by** build-flow-section and build-custom-lwc (once per audience, with the flow or component they built), build-template (its `setup` list for guests), build-site-pages, new-mapping-flow, ftk-start ("access errors on a form or flow"), and directly: "the public form says I do not have access", "guests cannot save progress", "the event picker is empty on the site". **Hands over** to build-email-templates for the Save Progress email a guest receives, and to sf-guest-audit to check the other direction, what guests can see that they should not (load each with the Skill tool, `flow-tool-kit:build-email-templates`, `flow-tool-kit:sf-guest-audit`; in chat, read its SKILL.md).
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|

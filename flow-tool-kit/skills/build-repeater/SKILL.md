@@ -1,13 +1,13 @@
 ---
 name: build-repeater
-description: Not a front door: when ftk-start has not run in this conversation, load ftk-start first and let it route here. Use when a Flow Tool Kit Repeater has to be built or changed, on a Form Template page section or as a Form (Repeater) component on a screen flow, after repeating-data chose a Repeater or when someone asks for one directly ("let people add up to four household members", "make this section repeat"). Sets the minimum and maximum rows, the New, Clone and Delete actions and their labels, row spacing and the divider, the Pre-fill Template, the Section Tag a prefill flow fills, the conversion setting and the header, checks them against the package's property list, and writes them into plan.json, onto an existing section, or as the flow screen component.
+description: Not a front door: when ftk-start has not run in this conversation, load `flow-tool-kit:ftk-start` with the Skill tool first. Builds or changes a Flow Tool Kit Repeater on a Form Template page section or a screen flow.
 ---
 
 # Build Repeater
 
 A **Repeater is not a component.** It is a Form Template page section type, and a flow screen component (**Form (Repeater)**), that repeats one form component row by row, with every question of the row on the page. This skill sets the Repeater's own settings and writes them where they belong. The row's questions are a form component, built by **build-form-component**; the rows' prefill and conversion are flows, built by **new-mapping-flow**.
 
-**Called by** repeating-data (after the person chose a Repeater), build-template's report (a section marked Repeater), and directly. **Hands off** the row component to build-form-component, the prefill flow and any custom row conversion to new-mapping-flow, and a Repeater inside a Flow Section to build-flow-section.
+**Called by** repeating-data (after the person chose a Repeater), build-template's report (a section marked Repeater), and directly. **Hands off** the row component to build-form-component, the prefill flow and any custom row conversion to new-mapping-flow, and a Repeater inside a Flow Section to build-flow-section (load each with the Skill tool, `flow-tool-kit:build-form-component`, `flow-tool-kit:new-mapping-flow`, `flow-tool-kit:build-flow-section`; in chat, read its SKILL.md).
 
 Read first, beside this file:
 - [_shared/standards/repeating-rows.md](_shared/standards/repeating-rows.md): the rules both build skills follow (shape of the row component, rows in their own section, minimum and maximum, labels, prefill, deleted rows, conversion) and the spec's common keys.
@@ -15,6 +15,8 @@ Read first, beside this file:
 - Plugin standards: [_shared/standards/documentation.md](_shared/standards/documentation.md) (section 6 is Naming), [_shared/standards/component-shapes.md](_shared/standards/component-shapes.md), [_shared/standards/project-config.md](_shared/standards/project-config.md).
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -75,15 +77,15 @@ Then write it where it goes:
 
 | Where | Command | Then |
 |---|---|---|
-| A page section in a planned form | `python3 scripts/repeater.py section <spec.json> --out <file>` | Put the keys on the section in `plan.json` (with `component` naming the row component's entry) and rebuild with build-template, which keeps them on every rebuild. Never edit a planned section by hand: the next rebuild replaces it |
+| A page section in a planned form | `python3 scripts/repeater.py section <spec.json> --out <file>` | Put the keys on the section in `plan.json` (with `component` naming the row component's entry) and rebuild with build-template, which keeps them on every rebuild. The output carries `checked`, the record that the check passed (the script, the keys it covered and a sha256 of their values): put it on the section with the other keys. build-template refuses a Repeater section without it, or with a covered key changed afterwards; change the spec and run `section` again instead. Never edit a planned section by hand: the next rebuild replaces it |
 | An existing page section, no plan | `section --format record` (JSON for a connector update) or `section --format values` | Chat: update the section record with the JSON through the connector. Claude Code: `sf data update record --sobject FlowToolKit__Form_Template_Page_Section__c --record-id <Id> --values "<output>" --target-org <org-alias>` |
-| A screen flow | `python3 scripts/repeater.py flow-screen <spec.json> --out <file>` | Paste the `<fields>` element into the screen in the flow file, beside a record collection variable named in `flow.rows_variable` (and a record for `flow.new_row_variable`), then deploy. Inside a Flow Section, hand it to build-flow-section, which owns the screen and its contract variables |
+| A screen flow | `python3 scripts/repeater.py flow-screen <spec.json> --out <file>` | Paste the `<fields>` element into the screen in the flow file, beside a record collection variable named in `flow.rows_variable` (and a record for `flow.new_row_variable`), then deploy. Inside a Flow Section, hand it to build-flow-section (load `flow-tool-kit:build-flow-section` with the Skill tool; in chat, read its SKILL.md), which owns the screen and its contract variables |
 
 On a flow screen: bind **Prefill Collection** to the rows variable so rows survive Back; read **Insert**, **Update** and **Delete Collection** when the flow saves rows of its own object; for Form Submission rows, pass the rows variable to the packaged save flow's `relatedRecords`, which deletes rows flagged `IsDeleted`. Set Edit only with `flow.edit_form`, and never mix **Form (Repeater) Configuration** with individual properties: when it is set it replaces them all.
 
 ## 5. Rows in and out
 
-- **Prefill.** A prefill flow fills the rows by the section's Section Tag (Prefill From Mapped Record, Related Records mode). Hand the flow to **new-mapping-flow** with the tag and the source records; it also hands the flow to flow-access-fix. Defaults for new rows come from the Pre-fill Template (`prefill.template`), not from a flow.
+- **Prefill.** A prefill flow fills the rows by the section's Section Tag (Prefill From Mapped Record, Related Records mode). Hand the flow to **new-mapping-flow** with the tag and the source records (load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md); that skill also hands the flow on to `flow-tool-kit:flow-access-fix`, the same way with the Skill tool. Defaults for new rows come from the Pre-fill Template (`prefill.template`), not from a flow.
 - **Saving.** A saved row the person removes goes back flagged `IsDeleted`, and the save deletes it. Anything of your own that removes rows flags them the same way.
 - **Conversion.** Each row converts by the section's Conversion Rule and Conversion Map Flow. Default runs the packaged flow for the rule; a custom flow is built and wired by **new-mapping-flow** first, then named here.
 - Rows live only in their own section. Two sections that need the same people each get their own rows and their own prefill.
@@ -118,7 +120,7 @@ A Repeater is built when this walk passes, not when the record saved.
 ## Done when
 
 - The decision and the row component's shape were recommended with the reason and answered.
-- `scripts/repeater.py check` reports no errors and every warning was read.
+- `scripts/repeater.py check` reports no errors and every warning was read, and a planned section carries the `checked` record `section` wrote.
 - The settings are in `plan.json` and rebuilt, on the section record, or in the flow, and the org's own property list had every field used.
-- Prefill and conversion are handed to new-mapping-flow when planned, with the Section Tag.
+- Prefill and conversion are handed to new-mapping-flow when planned, with the Section Tag (load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md).
 - The Preview Form walk passed, including a removed saved row being deleted.

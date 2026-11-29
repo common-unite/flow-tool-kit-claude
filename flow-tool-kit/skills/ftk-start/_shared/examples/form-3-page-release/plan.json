@@ -9,7 +9,6 @@
     "Allow_Save_Progress__c": false,
     "Enable_Review_Screen__c": false,
     "Non_Linear_Navigation__c": false,
-    "Stage_Indicator_Type__c": "base",
     "Buttons_Position__c": "Docked",
     "Submit_Button_Label__c": "Submit Registration",
     "Confirmation_Page_Message__c": "<p>Thank you, {{Contact1_First_Name__c}}. Your registration for Riverside Community Garden's growing workshops is in, and your signed release is saved with it.</p><p>These workshops are how neighbors learn to grow food together, and knowing who is coming lets us plan seeds, tools and space for everyone.</p><p>Within [two business days] we will email {{Contact1_Email__c}} with your workshop date, what to bring and where to meet. Questions in the meantime? Write to [program contact] and we will help.</p>",
@@ -18,7 +17,7 @@
     "Send_Save_Progress_Email__c": false,
     "Attach_PDF_Confirmation__c": false,
     "Button_Alignment__c": "spread",
-    "Hide_Stage_Indicator__c": false,
+    "Hide_Stage_Indicator__c": true,
     "Email_Template_Name_Confirmation__c": "Community_Program_Registration_Confirmation",
     "Send_Confirmation__c": true,
     "Recipients_Confirmation_Email__c": "Email",
@@ -63,6 +62,7 @@
   "pages": [
     {
       "Page_Label__c": "About the Program",
+      "header": {"title": "About the Program", "subtitle": "Read what the growing workshops offer and who they are for before you register.", "style": "classic"},
       "Description__c": "Read what the growing workshops offer and who they are for before you register. The registration that follows takes about six minutes.",
       "Estimated_Time__c": 1,
       "Button_Label__c": "Get Started",
@@ -73,6 +73,7 @@
     },
     {
       "Page_Label__c": "Your Details",
+      "header": {"title": "Your Details", "subtitle": "Tell us how to reach you, a little about yourself, and the organization you are with, if any.", "style": "classic"},
       "Description__c": "Tell us how to reach you, a little about yourself, and the organization you are with, if any. We use your contact details only for this program, and every demographic question can be skipped.",
       "Estimated_Time__c": 2,
       "Button_Label__c": "Continue",
@@ -122,7 +123,7 @@
             {"label": "Country", "object": "Form_Submission__c", "field": "Mailing_Country__c", "control": "Address", "variant": "Country", "widths": [12, 12, 12], "required": false, "placement": "submission: packaged mailing text field, a part of the Address component", "status": "supported", "condition": null}
           ],
           "Title__c": "Contact Information",
-          "Top_Margin__c": "slds-m-top_xx-large",
+          "Top_Margin__c": "slds-m-top_none",
           "Bottom_Margin__c": "slds-m-bottom_none"
         },
         {
@@ -173,7 +174,8 @@
               "placement": "submission: packaged Contact 1 block",
               "status": "supported",
               "condition": null,
-              "options": ["White", "Black or African American", "American Indian or Alaska Native", "Asian", "Native Hawaiian or Other Pacific Islander", "Hispanic", "Other", "Prefer not to say"]
+              "options": ["White", "Black or African American", "American Indian or Alaska Native", "Asian", "Native Hawaiian or Other Pacific Islander", "Hispanic", "Other", "Prefer not to say"],
+              "columns": 1
             }
           ],
           "Title__c": "About You",
@@ -212,6 +214,7 @@
     },
     {
       "Page_Label__c": "Release and Signature",
+      "header": {"title": "Release and Signature", "subtitle": "Read the program release, then agree to it and sign.", "style": "classic"},
       "Description__c": "Read the program release, then agree to it and sign. Your signature, printed name and date are saved with your registration.",
       "Estimated_Time__c": 1,
       "Button_Label__c": "Continue",
@@ -256,7 +259,7 @@
             {"source_id": "date", "label": "Date", "object": "Form_Submission__c", "field": "Electronic_Signature_Date__c", "control": "DateInput", "variant": "date", "widths": [4, 4, 12], "required": true, "placement": "submission: packaged electronic signature block", "status": "supported", "condition": null}
           ],
           "Title__c": "Release",
-          "Top_Margin__c": "slds-m-top_xx-large",
+          "Top_Margin__c": "slds-m-top_none",
           "Bottom_Margin__c": "slds-m-bottom_none"
         }
       ]

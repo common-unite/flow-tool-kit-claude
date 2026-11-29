@@ -9,7 +9,7 @@ import html
 import json
 import re
 
-from . import conditions, planrules, requiredness, sensitive
+from . import conditions, fieldfit, planrules, requiredness, sensitive
 
 CONTROLS = {"TextInput", "FormattedInput", "Picklist", "MultiPicklist", "Checkbox", "NumberInput", "TextArea", "Repeater",
             "Address", "DateInput", "SignaturePad", "ImageUpload", "FileUpload", "Lookup", "RichTextInput"}
@@ -42,7 +42,9 @@ STALE_RESUME = re.compile(r"pv9|[?&]recordId=", re.I)
 # A confirmation says thanks, why it matters, what happens next and when, and who to ask: two or three paragraphs
 CONTACT = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}|\[[^\]]{3,}\]|\bcontact\b|\bcall\b|\bemail\b|write to|"
                      r"reach (?:us|out)|\bcorreo\b|\bll[aá]me|\bescrib|comun[ií]quese|\bcontacte", re.I)
-NEXT = re.compile(r"\bnext\b|\bwill\b|\bwithin\b|we'll|\bexpect\b|\bsoon\b|\bsigue\b|\bpr[oó]xim", re.I)
+NEXT = re.compile(r"\bnext\b|\bwill\b|\bwithin\b|we'll|\bexpect\b|\bsoon\b|\bsigue\b|\bpr[oó]xim|first (?:visit|day|time)|\bbring\b|"
+                  r"when you (?:come|arrive|visit|get here)|at your (?:visit|appointment|first)|\bcall us\b|\bvisit us\b|\bcome in\b|"
+                  r"\bpick up\b|be in touch|look out for|\btraiga\b|primera visita", re.I)
 
 
 def plain(markup: str | None) -> str:
@@ -53,10 +55,39 @@ def sentences(text: str) -> int:
     return len(re.findall(r"[.!?](?:\s|$)", text.strip() + " "))
 
 
+def message_text(markup: str | None) -> str:
+    blocks = [plain(b[1]) for b in re.findall(r"<(p|li)\b[^>]*>(.*?)</\1>", markup or "", re.S)]
+    return " ".join(blocks) if blocks else plain(markup)
+
+
+def original_confirmation_problems(markup: str | None) -> list[str]:
+    """With the original look the confirmation uses only what is known (thanks, the form's purpose, the source's contact):
+    it must exist and give a contact, and it need not be long or say what happens next."""
+    text = message_text(markup).strip()
+    if not text:
+        return ["no confirmation message: thank the respondent, name the form's purpose and give the source's contact"]
+    if not CONTACT.search(text):
+        return ["no contact for questions (the source's name, mailbox or phone, or a [placeholder] listed in questions)"]
+    return []
+
+
+def promise_warnings(plan: dict) -> list[str]:
+    """With the original look: a confirmation or closed message that states a next step or a promise (a review, a call, a
+    time) is kept only when the source or the org confirms it; nothing in the org keeps a promise the copy invents."""
+    template = plan.get("template") or {}
+    out = []
+    for key in ("Confirmation_Page_Message__c", "Offline_Message__c"):
+        found = NEXT.search(message_text(template.get(key)))
+        if found:
+            out.append(f"template.{key} states a next step or promise ({found.group(0)!r}): keep it only if the source or the org "
+                       "confirms it; otherwise say thanks, the form's purpose and who to ask")
+    return out
+
+
 def confirmation_problems(markup: str | None) -> list[str]:
     blocks = [plain(b[1]) for b in re.findall(r"<(p|li)\b[^>]*>(.*?)</\1>", markup or "", re.S)]
     paragraphs = [b for b in blocks if len(b.split()) >= 4]
-    text = " ".join(blocks) if blocks else plain(markup)
+    text = message_text(markup)
     count, n_sentences = len(text.split()), sentences(text)
     problems = []
     if len(paragraphs) < 2:
@@ -107,12 +138,28 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         errors.append("the plan has no pages")
     if not (plan.get("source") or {}).get("url") and (plan.get("source") or {}).get("platform") not in ("brief", "pdf"):
         warnings.append("source.url is missing: reviewers compare the design with the live source form; give its link or the captured file")
+    found = planrules.fidelity_problems(plan)
+    errors += found[0]
+    warnings += found[1]
+    errors += planrules.signature_problems(plan)
+    warnings += planrules.source_header_problems(plan)
+    errors += planrules.address_problems(plan) + planrules.table_problems(plan)
+    warnings += planrules.other_inline_problems(plan) + planrules.band_warnings(plan)
+    found = planrules.row_problems(plan)
+    errors += found[0]
+    warnings += found[1]
+    original = planrules.is_original(plan)
+    (errors if original else warnings).extend(planrules.address_section_problems(plan))
 
     # Copy
-    problems = confirmation_problems(template.get("Confirmation_Page_Message__c"))
-    if problems:
-        errors.append("confirmation message too thin (two or three tailored paragraphs: thanks, why it matters, what happens next, a contact): "
-                      + "; ".join(problems))
+    if original:
+        errors += [f"confirmation message: {p}" for p in original_confirmation_problems(template.get("Confirmation_Page_Message__c"))]
+        warnings += promise_warnings(plan)
+    else:
+        problems = confirmation_problems(template.get("Confirmation_Page_Message__c"))
+        if problems:
+            errors.append("confirmation message too thin (two or three tailored paragraphs: thanks, why it matters, what happens next, a contact): "
+                          + "; ".join(problems))
     if not template.get("Offline_Message__c"):
         warnings.append("template.Offline_Message__c is empty: say the form is closed and how to reach the organization")
     for where, text in respondent_text(plan):
@@ -125,6 +172,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         errors.append(f"template.Submit_Button_Label__c {submit!r} is not in the package's list: {', '.join(SUBMIT_BUTTONS)}")
 
     # Pages and sections
+    components_by_key = {c.get("key"): c for c in plan.get("components") or []}
     for p, page in enumerate(planrules.pages(plan)):
         where = f"page {p + 1} ({page.get('Page_Label__c') or 'no label'})"
         label = page.get("Page_Label__c") or ""
@@ -133,7 +181,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         elif label.strip().lower() == "welcome":
             errors.append(f"{where}: never a page labelled Welcome; name it for its purpose (About the Program, Learn More)")
         description = plain(page.get("Description__c"))
-        if sentences(description) < 2:
+        if sentences(description) < 2 and not original:  # the original look adds no words of its own (invented_problems)
             errors.append(f"{where}: the page description needs at least two sentences (what the page asks, then why or what to have ready)")
         button = page.get("Button_Label__c")
         if button and button not in PAGE_BUTTONS:
@@ -147,7 +195,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
             sw = f"{where}, section {s + 1} ({section.get('Header_Title__c') or section.get('Title__c') or 'untitled'})"
             fields = section.get("fields") or []
             titled = bool(section.get("Header_Title__c"))
-            if titled and not section.get("Header_Subtitle__c"):
+            if titled and not section.get("Header_Subtitle__c") and not original:
                 errors.append(f"{sw}: every titled section has a one-line description (Header_Subtitle__c)")
             if not titled and fields and section.get("Section_Frame__c") not in (None, "clean"):
                 warnings.append(f"{sw}: a section without a header is a follow-up or a note on a highlight bar; give it the clean frame or a title")
@@ -162,8 +210,11 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
                 errors.append(f"{sw}: a Flow section needs FlowApiName__c (the flow build-flow-section builds)")
             if section.get("Component_Type__c") == "Lightning Web Component" and not section.get("lwcComponentName__c"):
                 errors.append(f"{sw}: a custom LWC section needs lwcComponentName__c (the component build-custom-lwc builds)")
+            component_object = (components_by_key.get(section.get("component")) or {}).get("object")
             for field in fields:
-                errors += field_problems(f"{sw}, field {field.get('label', '')!r}", field, types)
+                fw = f"{sw}, field {field.get('label', '')!r}"
+                errors += field_problems(fw, field, types)
+                errors += fieldfit.fit_problems(fw, field, field.get("object") or component_object or section.get("object"))
             for kind, run in planrules.addressparts.groups(fields):
                 if kind == "address":  # the package draws an address only with its row and all five parts
                     errors += planrules.addressparts.group_problems(run, sw)
@@ -181,6 +232,10 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         count += 1
         errors += conditions.rule_problems(where, rule)
     ir = planrules.load_ir(plan, base)
+    errors += planrules.page_structure_problems(plan, ir)
+    found = planrules.invented_problems(plan, ir)
+    errors += found[0] + planrules.label_problems(plan, ir)
+    warnings += found[1]
     if ir:
         coverage = ((ir.get("source") or {}).get("coverage") or {}).get("conditions")
         source_rules = len(ir.get("conditions") or [])
@@ -196,7 +251,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
                 continue
             if f.get("id") not in used and f.get("id") not in dropped:
                 errors.append(f"source field {f.get('id')} ({f.get('label')!r}) is neither in the plan nor in dropped with its reason")
-        # Sensitive questions form-migrate marked: asked about, then decided (sensitive.py)
+        # Sensitive questions form-migrate marked: built as asked, never a question (sensitive.py)
         found = sensitive.problems(plan, ir)
         errors += found[0]
         warnings += found[1]
@@ -400,8 +455,13 @@ def field_problems(where: str, field: dict, types=None) -> list[str]:
     if control not in CONTROLS and field.get("status") != "gap" and not unknown_to_kit:
         problems.append(f"{where}: control {control!r} is not a design system control ({', '.join(sorted(CONTROLS))}); mark it gap")
     widths = field.get("widths")
-    if not planrules.is_address_part(field) and not (isinstance(widths, list) and len(widths) == 3 and all(isinstance(w, int) and 1 <= w <= 12 for w in widths)):
-        problems.append(f"{where}: widths must be three column counts from 1 to 12 (large, medium, small)")
+    columns = lambda w: isinstance(w, int) and 1 <= w <= 12
+    if not planrules.is_address_part(field) and not (isinstance(widths, list) and len(widths) == 3 and (columns(widths[0]) or widths[0] == "shrink")
+                                                     and all(columns(w) for w in widths[1:])):
+        problems.append(f"{where}: widths must be three column counts from 1 to 12 (large, medium, small); large may be \"shrink\" "
+                        "(content width, so the next field follows on the same row)")
+    if "columns" in field and not planrules.COLUMNS.match(str(field["columns"]).strip().lower()):
+        problems.append(f"{where}: columns {field['columns']!r} is auto, grow or a number of columns from 1 to 12")
     if field.get("status") not in STATUSES:
         problems.append(f"{where}: status must be supported, verify or gap")
     placement = str(field.get("placement") or "")

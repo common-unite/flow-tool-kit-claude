@@ -10,11 +10,16 @@ A spec is one JSON object (see either build skill's SKILL.md, "The spec"). Two w
                                namespaced for a record update
     flow_field_xml(spec, ...)  the <fields> element for a flow screen, with its input parameters
 
+The section command's plan format also writes `checked` (lib/checked.py): the record that this script checked the
+spec, which build-template needs before it builds a Repeater or Table section.
+
 Python 3 standard library only. Works the same in claude.ai chat (code execution) and Claude Code.
 """
 import json
 import re
 from xml.sax.saxutils import escape
+
+import checked
 
 KINDS = ("repeater", "table")
 PLACES = ("section", "flow-screen")
@@ -551,6 +556,9 @@ def run_cli(argv, kind, check_kind, section_kind, flow_kind, doc):
         fields = section_kind(spec, record=args.format != "plan", namespace=args.namespace)
         if args.format != "plan":
             fields = apply_namespace(fields, args.namespace)
+        else:
+            # The check passed (errors stop above): record it, so build-template builds this section
+            fields["checked"] = checked.stamp("%s.py" % kind, fields)
         if args.format == "values":
             text = values_argument(fields) + "\n"
         else:

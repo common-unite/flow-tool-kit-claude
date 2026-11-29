@@ -64,6 +64,23 @@ def compound_parts(name: str | None) -> dict | None:
     return {part: prefix + part for part in PARTS}
 
 
+LOOSE_STANDARD = re.compile(r"^(?:Mailing|Other|Billing|Shipping|PersonMailing|PersonOther)?(Street|City|State|PostalCode|Country)$")
+LOOSE_TEXT = re.compile(r"^(?:Mailing_|Other_|Billing_|Shipping_)?(Street|City|State_Province|State|Postal_Code|Zip|Country)__c$")
+LOOSE_PART = {"State_Province": "State", "Postal_Code": "PostalCode", "Zip": "PostalCode"}
+
+
+def loose_part(field: dict) -> str | None:
+    """The address part a field stands for when it is built as a plain question instead of inside the Address component:
+    any control but Address on a standard address part (MailingStreet, BillingCity...) or on the packaged address text
+    set (Mailing_Street__c, Street__c, Postal_Code__c...). None for an Address row or part, and for any other field."""
+    if field.get("control") == "Address":
+        return None
+    bare = str(field.get("field") or "").split(".")[-1]
+    bare = bare.split("__", 1)[1] if bare.startswith("FlowToolKit__") else bare
+    match = LOOSE_STANDARD.match(bare) or LOOSE_TEXT.match(bare)
+    return LOOSE_PART.get(match.group(1), match.group(1)) if match else None
+
+
 def groups(fields: list, variant_of=plan_variant) -> list[tuple[str, list]]:
     """The fields in runs, in order: ("fields", [...]) and ("address", [...]). An address run starts at an Address row
     (or at a part with no row before it) and takes the parts after it; a second row, or a part it already has, starts

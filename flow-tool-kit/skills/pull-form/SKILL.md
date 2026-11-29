@@ -1,13 +1,15 @@
 ---
 name: pull-form
-description: Use when a Flow Tool Kit metadata form or component (a Form__mdt form built in Form Builder) has to be put into a Salesforce project, so it can be versioned, reviewed or deployed to another org. Triggers include "pull the scholarship form into the repo", "get our registration form into source control", "copy this form from the sandbox to production", "version our forms", and a metadata form changed in Form Builder that now has to reach another org. Retrieves the form with its sections, fields, conditional logic rules, conditions and Form Labels with their translations, names everything it depends on (other forms, image files, flows, Lightning web components) and pulls the org's own on request, fixes org-specific field Ids, and never replaces project files without asking. Claude Code only.
+description: Pulls a Flow Tool Kit metadata form or component (a Form__mdt form built in Form Builder), with everything it depends on, into a Salesforce project to version, review or deploy it to another org. Use for "pull the scholarship form into the repo", "get our registration form into source control", "copy this form from the sandbox to production" or "version our forms". Needs Claude Code.
 ---
 
 # Pull Form
 
 A Flow Tool Kit form built as metadata is not one record but a tree: the Form record, its sections, its fields, the conditional logic rules and their conditions, and the Form Labels its text uses, each translation a record of its own. Pulling it by hand misses pieces, and the piece that is missed only shows when the form is deployed somewhere else. This skill retrieves the whole tree with the Salesforce CLI into the person's own Salesforce project, checks it, and copies it into the project's package directory only when nothing there would be overwritten without a yes.
 
-**Called by** build-form-component, when a metadata component changed in Form Builder should live in the project, and directly by the person. **Reads** org-catalog's `catalog.json` to find the form by its label, and `flow-tool-kit.json` for the org's alias. **Hands off** the landed files to build-form-component's `component.py check`.
+**Called by** build-form-component, when a metadata component changed in Form Builder should live in the project, and directly by the person. **Reads** org-catalog's `catalog.json` to find the form by its label, and `flow-tool-kit.json` for the org's alias. **Hands off** the landed files to build-form-component's `component.py check` (load `flow-tool-kit:build-form-component` with the Skill tool; in chat, read its SKILL.md).
+
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
 

@@ -4,7 +4,9 @@ The `flow-tool-kit` plugin gives Claude the skills, standards and worked example
 
 It works against whichever Salesforce org you connect, on the free or paid Flow Tool Kit edition. Nothing in it names a particular org, computer or company, and it collects no data: everything runs in your own Claude session, against your own org and the websites you name.
 
-**Version 2.1.0**, 26 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, design-to-blocks, build-site-pages, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the two design systems the others draw with.
+**Version 2.2.0**, 26 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, design-to-blocks, build-site-pages, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the two design systems the others draw with.
+
+**New here? Start with [Getting started](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/getting-started):** install the plugin, connect your Salesforce org, check the org is ready, and design your first form.
 
 ## What you need
 
@@ -12,6 +14,7 @@ It works against whichever Salesforce org you connect, on the free or paid Flow 
 - Claude Code and the Salesforce CLI (`sf`) for deploys and anything that writes metadata to an org.
 - A Salesforce org with Flow Tool Kit installed. A scratch org or sandbox is the right place to start.
 - Python 3.
+- Opus 5.5, which we recommend whenever you design or convert a form: choose it in the model menu in claude.ai, or with `/model` in Claude Code.
 
 The plugin's own [README](flow-tool-kit/README.md) lists what each skill runs, sends and fetches, and how the one optional secret (a FormAssembly access token) is kept.
 
@@ -33,7 +36,7 @@ or inside a session:
 
 Each skill then runs as `/flow-tool-kit:<skill-name>`, or Claude picks it up when your request matches. If your computer has no GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` so installs and updates clone over HTTPS.
 
-**Turn on auto-update.** It is off for a marketplace you add yourself. Run `/plugin`, open **Marketplaces**, select `common-unite`, then **Enable auto-update**. An administrator can turn it on for everyone with `"autoUpdate": true` on the `common-unite` entry under `extraKnownMarketplaces` in managed settings. Without it, update with `/plugin marketplace update common-unite` in a session or `claude plugin update flow-tool-kit@common-unite` in your shell.
+**Turn on auto-update.** It is off by default for a third-party marketplace like this one. Run `/plugin`, open **Marketplaces**, select `common-unite`, then **Enable auto-update**. An administrator can turn it on for everyone with `"autoUpdate": true` on the `common-unite` entry under `extraKnownMarketplaces` in managed settings. Without it, run `claude plugin update flow-tool-kit@common-unite` in your shell. The new version loads in your next session, or after `/reload-plugins`. `claude plugin marketplace update` alone refreshes the listing but does not update the plugin.
 
 ## Install in claude.ai
 
@@ -43,7 +46,7 @@ A plugin added to your claude.ai account works in chat, in Cowork, and in Claude
 2. Paste `https://github.com/common-unite/flow-tool-kit-claude` and add it.
 3. Select the **flow-tool-kit** plugin and select **Install**. Open it to check that its 26 skills are listed (25 that do the work, and ftk-design-system, the design-system library they read).
 
-Updates come from the marketplace: select **Check for updates** on it to pull a new release, or turn on **Sync automatically**.
+Updates arrive on their own, Team included: the marketplace's **Sync automatically** switch is on, so each release reaches you with nothing to click. To see it, select **Add > Manage marketplaces** and open the **...** menu on `flow-tool-kit-claude`; **Check for updates** there pulls a release at once. An Owner can also give the plugin to a whole Team or Enterprise organization: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
 
 **Team and Enterprise:** an Owner may need to allow it. Members see the marketplace option in **Add** only while **User-created skills** is on in **Organization settings > Plugins & skills > Policy**, and an Owner can limit which marketplaces members add.
 
@@ -57,7 +60,7 @@ Cloud sessions load the skills enabled on your claude.ai account, so install the
 
 ## How updates reach you
 
-Every release raises `version` in `flow-tool-kit/.claude-plugin/plugin.json`, and the design-system kits inside the plugin come with it. Claude Code gives you a new copy only when that version changes.
+Every release raises `version` in `flow-tool-kit/.claude-plugin/plugin.json`, and the design-system kits inside the plugin come with it. Claude Code gives you a new copy only when that version changes. How each install gets it: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
 
 ## License
 

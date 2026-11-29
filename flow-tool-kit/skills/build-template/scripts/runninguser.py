@@ -15,8 +15,8 @@ the user (with --org: active, and a System Administrator), and prints the remain
     1. Deploy it: sf project deploy start --source-dir <project-dir>/force-app/main/default/platformEventSubscriberConfigs --target-org <org-alias>
     2. Setup, Platform Events, Form Submission Convert, Subscriptions, Manage next to Form_Submission_Convert:
        Suspend and confirm, then Resume and confirm. Resume processes any event that arrived meanwhile.
-    3. Check: the Subscriptions list shows the user in the User column, and a test submission's confirmation arrives
-       with the PDF attached.
+    3. Check: the Subscriptions list shows the user in the User column, and a test submission's confirmation is logged
+       with the PDF attached (to a fake example.org test recipient, read back from the org; never a real mailbox).
 
 If that user is ever deactivated, run this again with another one.
 """
@@ -73,7 +73,8 @@ def main(argv=None):
     print(json.dumps({"written": str(path), "next": [
         f"sf project deploy start --source-dir {path.parent} --target-org <org-alias>",
         "Setup, Platform Events, Form Submission Convert, Subscriptions, Manage: Suspend, then Resume",
-        "Check the User column shows the user, then submit a test form and open the confirmation email's PDF"]}, indent=1))
+        "Check the User column shows the user, then test with a fake example.org recipient (never a real mailbox) and read the "
+        "confirmation back from the org: it carries the PDF"]}, indent=1))
     return 0
 
 

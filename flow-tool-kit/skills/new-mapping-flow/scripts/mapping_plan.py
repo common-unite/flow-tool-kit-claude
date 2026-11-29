@@ -35,6 +35,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import household_setup  # noqa: E402  (beside this file)
 import wiring_check  # noqa: E402  (beside this file)
 
 N = "FlowToolKit__"
@@ -394,6 +395,19 @@ def work_list(plan: dict, catalog: dict, config: dict, report: dict, spec: dict,
         out["notes"].append("Attach PDF to Confirmation Email is on: if the org overrides (Form Submission) Convert | Utility | Send Email | "
                             "Overridable, copy the PDF steps into the override (references/traps.md).")
 
+    # --- the people's conversion, by org type (shared standard org-types-and-households.md)
+    setup = household_setup.conversion_setup(plan, catalog, spec, version=(spec.get("conversion") or {}).get("metadeploy_version"))
+    out["conversion_setup"] = setup
+    for title in ("problems", "questions", "warnings", "notes"):
+        out[title] += [f"Conversion setup: {text}" for text in setup[title]]
+    if setup["recommendation"]:
+        out["notes"].append("Conversion setup: " + setup["recommendation"])
+    if setup["template"]:
+        differs = [k for k, v in setup["template"].items() if (plan.get("template") or {}).get(k) != v]
+        if differs:
+            out["notes"].append("Conversion setup: the plan's template does not carry " + ", ".join(differs)
+                                + ". Run this script with --apply-conversion to write them into plan.json; build-template then sets them.")
+
     # --- how a new flow is wired to the template: picklist value = the flow's API name (wiring_check.py)
     if spec.get("wiring"):
         wiring = wiring_check.check(spec["wiring"])
@@ -444,6 +458,10 @@ def summary(work: dict) -> str:
         lines.append(f"- {item['object']}: " + (f"packaged {flow['name']}; {flow.get('change')}" if flow["kind"] == "packaged"
                                                 else f"new object rule ({flow['see']})")
                      + f"; {sum(len(m['fields']) for m in item['form_maps'])} mapped by the form, {len(item['transform_rows'])} Transform rows")
+    setup = work.get("conversion_setup") or {}
+    if setup:
+        lines.append(f"Conversion setup: {setup['status']} ({setup.get('org_type') or 'org type unknown'}; extension {setup['extension']['state']}; "
+                     f"the form reads as: {setup.get('kind') or 'unknown'})" + (f": {setup['template'].get('Conversion_Rules__c')}" if setup.get("template") else ""))
     lines.append(f"Stay on the submission: {len(work['stays_on_submission'])} fields")
     for p in work["prefill_flows"]:
         lines.append(f"Prefill flow: {p['flow']} (entry record {p.get('entry_object')})")
@@ -463,6 +481,8 @@ def main(argv=None) -> int:
     parser.add_argument("--report", help="build-template's report (buildtemplate.py --out)")
     parser.add_argument("--spec", help="this skill's mapping-spec.json (default: beside the plan, when present)")
     parser.add_argument("--out", help="write the work list as JSON to this file")
+    parser.add_argument("--apply-conversion", action="store_true",
+                        help="write the conversion setup (template and member-section values) into plan.json, for build-template to set")
     parser.add_argument("--json", action="store_true", help="print the JSON instead of the summary")
     parser.add_argument("--allow-stale-catalog", action="store_true", help="a catalog over 24 hours old is a warning, not a problem")
     args = parser.parse_args(argv)
@@ -478,6 +498,15 @@ def main(argv=None) -> int:
     paths = {"plan": str(plan_path), "catalog": catalog_path, "config": config_path, "report": args.report,
              "spec": str(spec_path) if spec else None}
     work = work_list(plan, catalog, config, report, spec, allow_stale=args.allow_stale_catalog, paths=paths)
+    if args.apply_conversion:
+        if not spec.get("conversion", {}).get("metadeploy_version") and work["conversion_setup"].get("recommendation"):
+            label = household_setup.fetch_latest_label()
+            if label:
+                work["conversion_setup"]["plan_url"] = household_setup.plan_url(work["conversion_setup"]["org_type"], label)
+        changes = household_setup.apply_to_plan(plan, work["conversion_setup"])
+        plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+        print(("Wrote " + str(len(changes)) + " conversion values into " + str(plan_path) + ":\n  " + "\n  ".join(changes)) if changes
+              else "The plan already carries the conversion setup.")
     if args.out:
         pathlib.Path(args.out).write_text(json.dumps(work, indent=1, ensure_ascii=False))
     print(json.dumps(work, indent=1, ensure_ascii=False) if args.json else summary(work))

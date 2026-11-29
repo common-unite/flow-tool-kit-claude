@@ -1,6 +1,6 @@
 ---
 name: field-audit
-description: Before an admin deletes, relabels or changes picklist values on a Form Submission landing field, shows which Flow Tool Kit (FTK) places it affects, the ones an admin cannot easily see: Form Templates, page sections, Form Components, page and section rules, URL parameter mappings, merge tokens in page, section and confirmation text, email templates, prefill values and templates, mappings (Form Template Mapping), and FTK flows (conversion, prefill, Flow Section screen flows, flows using FTK actions or components, and subflows). Writes a data dictionary with a verdict per custom field: Active with its places, or Unreferenced. Reads no submission data except named prefill template records. Use for "can I delete or rename this submission field?", before cleaning up fields, for a data dictionary, or at the end of a build (ftk-start runs it). Claude Code with the Salesforce CLI, or claude.ai chat with a Salesforce connector that runs SOQL.
+description: Shows every Flow Tool Kit (FTK) place a Form Submission field is used (templates, sections, components, rules, URL parameters, merge tokens, emails, prefill, mappings and flows) before an admin deletes, renames or changes its picklist values, and writes a data dictionary with a verdict per custom field. Use for "can I delete or rename this submission field?", before cleaning up fields, or for a data dictionary.
 ---
 
 # Field Audit
@@ -36,6 +36,8 @@ What it gives back:
 For a picklist change, the Snippet column of `template_references.csv` shows the value each page, section or payment rule compares against. The audit never changes the org and never reads submission data.
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Surface | How it reads the org |
 |---|---|

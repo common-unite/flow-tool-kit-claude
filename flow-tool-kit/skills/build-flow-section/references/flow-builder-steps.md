@@ -28,7 +28,7 @@ For when Claude Code is not available: in claude.ai chat, Claude designs the sec
 
 ## Finish
 
-13. For a public or portal form: **Advanced**, "Override default behavior and restrict access to enabled profiles or permission sets". Then run flow-access-fix.
+13. For a public or portal form: **Advanced**, "Override default behavior and restrict access to enabled profiles or permission sets". Then run flow-access-fix (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md).
 14. Add a description to every element and variable you added, then **Save** and **Activate**.
 15. Point the page section at the flow (Customize on the section, Component Type **Flow**, pick the flow), and **Reset Form Cache** in the Form Builder footer.
 16. Paste the flow's details back into the chat (or export it with Claude Code later) so Claude can check it; walk it in the form as SKILL.md step 8 says.

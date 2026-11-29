@@ -13,6 +13,7 @@ the fallback. An org whose Flow Tool Kit has no long twins gets the old 255-char
 from __future__ import annotations
 
 import json
+import re
 import pathlib
 import sys
 
@@ -37,6 +38,30 @@ SHORT_LIMIT = 255
 
 def _paragraph(text: str) -> str:
     return text if text.lstrip().startswith("<") else f"<p>{text}</p>"
+
+
+def _plain(markup: str) -> str:
+    """Text without tags, entities or extra spaces, lower case: what a reader sees, for comparing two pieces of copy."""
+    import html
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup or "")).split()).lower()
+
+
+def opens_with(statement: str, label: str) -> bool:
+    """True when the statement already starts with the label's words ("I certify" and "I certify that the information ..."),
+    so a bold title repeating the label would say it twice."""
+    label_words = _plain(label).rstrip(".:")
+    return bool(label_words) and _plain(statement).startswith(label_words)
+
+
+def columns_size(columns) -> str:
+    """A plan's `columns` as picklistColumnsSize__c stores it: auto (or none) is none, which wraps the options at content
+    width; grow fills one row; a number is that many columns (form-design's planrules.columns_size, the same table)."""
+    value = str(columns if columns is not None else "auto").strip().lower()
+    if value in ("auto", "none", ""):
+        return "none"
+    if value == "grow":
+        return "grow"
+    return f"size_1-of-{int(value)}"
 
 
 def package_keys(field: dict, long_text: bool = True, cut: list | None = None) -> dict:
@@ -64,9 +89,11 @@ def package_keys(field: dict, long_text: bool = True, cut: list | None = None) -
         keys["labelVariant__c"] = "none"
         statement = field.get("attestation_text") or field.get("help")
         if statement:
-            title = f"<p><strong>{field['label']}</strong></p>" if field.get("label") else ""
+            # One "I certify", never two: a label the statement already opens with is not repeated as a bold title
+            # above it, and help text that only repeats the statement is not written under the card.
+            title = f"<p><strong>{field['label']}</strong></p>" if field.get("label") and not opens_with(statement, field["label"]) else ""
             keys["Label_Rich_Text__c"] = title + _paragraph(statement)
-        if field.get("attestation_text") and field.get("help"):
+        if field.get("attestation_text") and field.get("help") and _plain(field["help"]) != _plain(field["attestation_text"]):
             keys["helpText__c"] = field["help"]
             keys["helpTextDisplay__c"] = field.get("helpTextDisplay") or "Below Field"
     elif field.get("help"):
@@ -76,8 +103,15 @@ def package_keys(field: dict, long_text: bool = True, cut: list | None = None) -
         # label-hidden hides the label on screen but keeps it for screen readers. The consent card above keeps none:
         # its statement inside the card is the label.
         keys["labelVariant__c"] = "label-hidden"
-    if control == "MultiPicklist":
-        keys["picklistColumnsSize__c"] = f"size_1-of-{int(field.get('columns') or 1)}"
+    if control == "MultiPicklist" or (control == "Picklist" and "columns" in field):
+        # The plan's columns: auto (the package's none, which wraps at content width), grow, or a number of columns. A
+        # multi-select the plan leaves unset keeps one per row
+        keys["picklistColumnsSize__c"] = columns_size(field.get("columns", 1))
+    if field.get("placeholder"):
+        keys["placeholder__c"] = field["placeholder"]
+    if field.get("in_table") is False:
+        # A Table section's question asked only in its add and edit window, not shown as a column
+        keys["columnVisibility__c"] = "hidden"
     values = [str(o.get("value", o.get("label"))) if isinstance(o, dict) else str(o) for o in field.get("options") or []]
     if values and (control in ("Picklist", "MultiPicklist") or "Yes_No_Question" in (field.get("field") or "")):
         # The form shows only the planned options, in the plan's order: a field (a packaged one, or a new one several

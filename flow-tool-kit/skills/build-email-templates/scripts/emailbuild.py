@@ -6,6 +6,7 @@
     python3 emailbuild.py check  <plan.json> [more plans] [same options]       checks only, writes nothing
     python3 emailbuild.py check-images <build.json>                            fetches every image address (needs network)
     python3 emailbuild.py render-apex <template DeveloperName> <Form Submission Id>   prints Apex that renders without sending
+    python3 emailbuild.py test-submission "<Form Template Name>" [--id <Form Template Id>]   the values of a test submission
     python3 emailbuild.py verify <build.json> --template <DeveloperName> --emails rows.json [--logs rows.json] [--expect text ...]
 
 Input: form-design's plan.json (its "emails", "template", "style", "assets" keys), or a small file with only those keys.
@@ -30,7 +31,9 @@ import urllib.request
 from xml.sax.saxutils import escape as xml_escape
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_shared", "lib"))
 import letterhead as lh  # noqa: E402
+from originallook import is_original  # noqa: E402  the original-look test, shared with form-design and build-template
 
 SUBMISSION = lh.SUBMISSION
 EM_DASH = chr(0x2014)  # written as a code point so no editor rewrites it
@@ -40,7 +43,9 @@ DEV_NAME = re.compile(r"^[A-Za-z](?:[A-Za-z0-9]|_(?!_))*$")
 # A confirmation says what happens next and who to ask (the same measure form-design uses on the confirmation page)
 CONTACT = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}|\bcontact\b|\bcall\b|\bemail\b|write to|reply|"
                      r"reach (?:us|out)|\bcorreo\b|\bll[aá]me|\bescrib|comun[ií]quese|\bcontacte", re.I)
-NEXT = re.compile(r"\bnext\b|\bwill\b|\bwithin\b|we'll|\bexpect\b|\bsoon\b|\bsigue\b|\bpr[oó]xim", re.I)
+NEXT = re.compile(r"\bnext\b|\bwill\b|\bwithin\b|we'll|\bexpect\b|\bsoon\b|\bsigue\b|\bpr[oó]xim|first (?:visit|day|time)|\bbring\b|"
+                  r"when you (?:come|arrive|visit|get here)|at your (?:visit|appointment|first)|\bcall us\b|\bvisit us\b|\bcome in\b|"
+                  r"\bpick up\b|be in touch|look out for|\btraiga\b|primera visita", re.I)
 ALWAYS_FIELDS = {"Name", "Id", "CreatedDate", "LastModifiedDate", "OwnerId"}
 
 # Each kind of email: the Form Template field that names it, and what sends it
@@ -57,6 +62,12 @@ USES = {
               "sent": "sent to staff addresses by this form's own notification flow when a submission is received"},
 }
 LINK_USES = ("saved", "resume", "start")
+
+# A test email never goes to a real mailbox: not the person's, an admin's, a client's or one found in the org. The test
+# recipient is always this address, on a domain reserved for examples (RFC 2606), which no one can receive mail at.
+TEST_RECIPIENT = {"first": "Test", "last": "Recipient", "email": "ftk.test.recipient@example.org"}
+RESERVED_MAIL = re.compile(r"(?:^|\.)(?:example\.(?:com|org|net)|example|invalid|test)$", re.I)
+ADDRESS = re.compile(r"[\w.+'-]+@([\w-]+(?:\.[\w-]+)*)")
 
 
 class InputError(Exception):
@@ -214,8 +225,25 @@ def template_flags(plan: dict) -> dict:
     t = plan.get("template") or {}
     return {"stages": bool(t.get("Stages_Mode__c")), "save": bool(t.get("Allow_Save_Progress__c")),
             "anonymous": any(str(f.get("field", "")).endswith("Anonymous__c") for f in iter_fields(plan)),
-            "collects_email": any(re.search(r"(?:Contact1_Email|(?<![A-Za-z])Email)__c$", str(f.get("field", "")))
-                                  for f in iter_fields(plan))}
+            "collects_email": collects_email(plan)}
+
+
+EMAIL_FIELD = re.compile(r"(?:^|\.)Email$|(?<![A-Za-z])Email__c$")
+
+
+def collects_email(plan: dict) -> bool:
+    """True when the form asks for an address the confirmation can go to: a Form Submission email field (Contact 1 Email or
+    any Email field), or a question on Contact or Lead's own Email whose component maps it to Form Submission (Form
+    Template Mapping, as paid orgs build it)."""
+    if any(EMAIL_FIELD.search(str(f.get("field", ""))) for f in iter_fields(plan)):
+        return True
+    holders = list(plan.get("components") or [])
+    holders += [s for page in plan.get("pages") or [] for s in page.get("sections") or []]
+    for holder in holders:
+        mapping = (holder.get("form_template_mapping") or {}).get("fields") or {}
+        if any(EMAIL_FIELD.search(str(k)) or EMAIL_FIELD.search(str(v)) for k, v in mapping.items()):
+            return True
+    return False
 
 
 def iter_fields(plan: dict):
@@ -278,10 +306,20 @@ def check_email(use: str, email: dict, plan: dict, fields: set | None) -> list:
                 out.append(("error", f"{where}: {{{{{m}}}}} is not a Form Submission field in this org"))
     if use == "confirmation":
         text = plain(" ".join([email.get("heading", ""), *map(str, email.get("body") or [])]))
+        original = is_original(plan)
         if paragraphs(email.get("body")) < 2:
-            out.append(("error", f"{where}: at least two paragraphs (thanks and what was received, then what happens next and who to ask)"))
-        if not NEXT.search(text):
-            out.append(("error", f"{where}: say what happens next and when"))
+            out.append(("error", f"{where}: at least two paragraphs (thanks and what was received, then "
+                                 + ("who to ask)" if original else "what happens next and who to ask)")))
+        if original:
+            # The original look writes only what is known (thanks, the form's purpose, the source's contact): no next step
+            # is asked for, and one the copy states is kept only when the source or the org confirms it
+            found = NEXT.search(text)
+            if found:
+                out.append(("warning", f"{where}: states a next step or promise ({found.group(0)!r}); keep it only if the source "
+                                       "or the org confirms it, otherwise say thanks, what was received and who to ask"))
+        elif not NEXT.search(text):  # a warning, never a refusal: the partner's approved wording is never blocked
+            out.append(("warning", f"{where}: no next step found (what happens next and when, or what to bring); "
+                                   "keep the partner's approved wording if it says so in other words"))
         if not CONTACT.search(text) and not (plan.get("emails") or {}).get("letterhead", {}).get("email"):
             out.append(("error", f"{where}: give a contact for questions (a mailbox or phone in the body or the letterhead)"))
     if use == "staff":
@@ -347,7 +385,7 @@ FIELD_LABELS = {"confirmation": "Email Template Name (Confirmation)", "saved": "
                 "resume": "Email Template Name (Resume Form)", "start": "Email Template Name (Start Form)"}
 
 
-def description(uses: list, forms: list) -> str:
+def description(uses: list, forms: list, images: bool = False) -> str:
     """Summary first, then what uses it and its limits (the plugin's documentation standard). One template can serve the
     Save Progress and the stages resume fields at once, since both merge the same link."""
     where = f" for {', '.join(forms)}" if forms else ""
@@ -356,7 +394,8 @@ def description(uses: list, forms: list) -> str:
     named = [FIELD_LABELS[u] for u in uses if u in FIELD_LABELS]
     tail = (f" Named in the Form Template's {' and '.join(named)} field{'s' if len(named) > 1 else ''}." if named
             else " Rendered by the form's staff notification flow.")
-    return (f"{whats}{where}: {sent}.{tail} Merges direct Form Submission fields only; the images are Public Asset Files.")[:1000]
+    pictures = "; the images are Public Asset Files" if images else ""
+    return (f"{whats}{where}: {sent}.{tail} Merges direct Form Submission fields only{pictures}.")[:1000]
 
 
 def meta_xml(t: dict) -> str:
@@ -715,7 +754,7 @@ def build(plans: list, org: dict, catalog: dict, brand: dict) -> dict:
         forms.append({"slug": slug, "form_template": form, "id": tpl.get("Id"), "settings": settings,
                       "attach_pdf": bool(tpl.get("Attach_PDF_Confirmation__c"))})
     for t in templates.values():
-        t["description"] = description(t["uses"], t["forms"])
+        t["description"] = description(t["uses"], t["forms"], bool(t.get("images")))
         if len(t["forms"]) > 1 and not t["label_given"]:
             t["label"] = t["name"].replace("_", " ")[:80]  # shared by several forms: named for itself, not the first form
     return {"templates": templates, "forms": forms, "flows": flows, "problems": problems, "org": org or {}}
@@ -845,6 +884,38 @@ System.debug('RENDER HTML ' + m.getHtmlBody());""")
     return 0
 
 
+def real_addresses(*values) -> list:
+    """Every address in the values (To, Cc, Bcc of an email row) that is not on a reserved example domain, so could be
+    a real mailbox."""
+    found = []
+    for value in values:
+        for m in ADDRESS.finditer(str(value or "")):
+            if not RESERVED_MAIL.search(m.group(1)) and m.group(0) not in found:
+                found.append(m.group(0))
+    return found
+
+
+def cmd_test_submission(a) -> int:
+    """The one way a test submission's values are made, so the recipient is never typed by hand."""
+    values = {"FlowToolKit__Contact1_First_Name__c": TEST_RECIPIENT["first"],
+              "FlowToolKit__Contact1_Last_Name__c": TEST_RECIPIENT["last"],
+              "FlowToolKit__Contact1_Email__c": TEST_RECIPIENT["email"],
+              "FlowToolKit__Status__c": "Submitted"}
+    if a.id:
+        values = {"FlowToolKit__Form_Template__c": a.id, **values}
+    print(json.dumps({
+        "object": SUBMISSION, "form_template": a.form, "values": values,
+        "also_set": ([] if a.id else ["FlowToolKit__Form_Template__c (the Form Template's Id)"])
+                    + ["FlowToolKit__Submission_Date__c (now)", "the form's required answers, all invented"],
+        "recipient": TEST_RECIPIENT["email"],
+        "rule": "The test recipient is always this address. Never put a real mailbox on a test record, even one the person "
+                "offers: no one receives mail at example.org, and the email is read back from the org instead.",
+        "creates": "Saving it with Status Submitted starts the real conversion, which creates or matches a Contact named "
+                   "Test Recipient. Say so before creating it, and remove the submission and the Contact afterwards.",
+    }, indent=1))
+    return 0
+
+
 LOG_HINTS = (
     ("Email Template not found", "no template by that developer name on Form Submission: deploy it, and check the Form Template field matches"),
     ("No primary contact or lead", "the conversion set no Contact 1 or Lead 1, so there is no one to send to: check the form maps "
@@ -880,6 +951,11 @@ def cmd_verify(a) -> int:
         body, subject = str(latest.get("HtmlBody") or ""), str(latest.get("Subject") or "")
         print(f"email: {subject!r} to {latest.get('ToAddress')} (cc {latest.get('CcAddress') or 'none'}), status {latest.get('Status')}, "
               f"attachment {latest.get('HasAttachment')}")
+        real = real_addresses(latest.get("ToAddress"), latest.get("CcAddress"), latest.get("BccAddress"))
+        if real:
+            fails.append(f"the test email went to a real mailbox ({', '.join(real)}): a test recipient is only ever "
+                         f"{TEST_RECIPIENT['email']} (emailbuild.py test-submission). Remove the test submission and its "
+                         "Contact or Lead, tell the person which address was used, and test again")
         for token in ("{{{", "{!"):
             if token in body or token in subject:
                 fails.append(f"an unmerged field ({token}...) is in the sent email")
@@ -914,10 +990,14 @@ def main(argv=None) -> int:
     p = sub.add_parser("render-apex")
     p.add_argument("template")
     p.add_argument("submission")
+    p = sub.add_parser("test-submission")
+    p.add_argument("form", help="the Form Template's Name")
+    p.add_argument("--id", help="the Form Template's Id, when known")
     p = sub.add_parser("verify")
     p.add_argument("build")
     p.add_argument("--template", required=True)
-    p.add_argument("--emails", required=True, help="EmailMessage rows (Subject, HtmlBody, ToAddress, CcAddress, Status, HasAttachment)")
+    p.add_argument("--emails", required=True,
+                   help="EmailMessage rows (Subject, HtmlBody, ToAddress, CcAddress, BccAddress, Status, HasAttachment)")
     p.add_argument("--logs", help="Form Submission Conversion Log rows (Status__c, Log_Message__c)")
     p.add_argument("--expect", action="append", help="text the sent email must contain, such as a merged answer")
     p.add_argument("--attachment", action="store_true", help="the email must carry the answers PDF")
@@ -925,7 +1005,8 @@ def main(argv=None) -> int:
     try:
         if a.cmd in ("build", "check"):
             return cmd_build(a, write=a.cmd == "build")
-        return {"check-images": cmd_check_images, "render-apex": cmd_render_apex, "verify": cmd_verify}[a.cmd](a)
+        return {"check-images": cmd_check_images, "render-apex": cmd_render_apex, "test-submission": cmd_test_submission,
+                "verify": cmd_verify}[a.cmd](a)
     except InputError as e:
         print(f"ERROR: {e}")
         return 2

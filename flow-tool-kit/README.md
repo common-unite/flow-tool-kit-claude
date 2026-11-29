@@ -2,6 +2,8 @@
 
 Turn any form you already have into a working Salesforce form. Bring Flow Tool Kit a FormAssembly link, a PDF, a Word document, a Google Form or just a description, and Claude reads it, asks only what is missing, draws the design for your review, and builds the Form Template, the emails and the flows that save every answer to the right records. The same skills build record-page interfaces, Experience Cloud pages and sites, and advanced Flow screen solutions on Flow Tool Kit, in any Salesforce org. These are the skills the makers of Flow Tool Kit use in their own client work. They work with the free and paid editions.
 
+**New here? Start with [Getting started](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/getting-started):** install the plugin, connect your Salesforce org, check the org is ready, and design your first form.
+
 ## What you need
 
 - **A Claude plan** with skills, and code execution turned on for claude.ai chat.
@@ -19,6 +21,8 @@ claude plugin install flow-tool-kit@common-unite
 
 Each skill then runs as `/flow-tool-kit:<skill-name>`, or Claude picks it up when your request matches.
 
+**Turn on auto-update.** It is off by default for a third-party marketplace like this one. Run `/plugin`, open **Marketplaces**, select `common-unite`, then **Enable auto-update**. An administrator can turn it on for everyone with `"autoUpdate": true` on the `common-unite` entry under `extraKnownMarketplaces` in managed settings. Without it, run `claude plugin update flow-tool-kit@common-unite` in your shell. The new version loads in your next session, or after `/reload-plugins`. `claude plugin marketplace update` alone refreshes the listing but does not update the plugin.
+
 ## Install in claude.ai
 
 A plugin added to your claude.ai account works in chat, in Cowork, and in Claude Code signed in to the same account. Install it from its marketplace:
@@ -27,7 +31,7 @@ A plugin added to your claude.ai account works in chat, in Cowork, and in Claude
 2. Paste `https://github.com/common-unite/flow-tool-kit-claude` and add it.
 3. Select the **flow-tool-kit** plugin and select **Install**. Open it to check that its 26 skills are listed (25 that do the work, and ftk-design-system, the design-system library they read).
 
-Updates come from the marketplace: select **Check for updates** on it to pull a new release, or turn on **Sync automatically**.
+Updates arrive on their own, Team included: the marketplace's **Sync automatically** switch is on, so each release reaches you with nothing to click. To see it, select **Add > Manage marketplaces** and open the **...** menu on `flow-tool-kit-claude`; **Check for updates** there pulls a release at once. An Owner can also give the plugin to a whole Team or Enterprise organization: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
 
 **Team and Enterprise:** an Owner may need to allow it. Members see the marketplace option in **Add** only while **User-created skills** is on in **Organization settings > Plugins & skills > Policy**, and an Owner can limit which marketplaces members add.
 
@@ -58,7 +62,7 @@ Everything runs in your own Claude session, against your own Salesforce org, you
 - **Salesforce:** the Salesforce CLI (`sf`) and Salesforce APIs, run as you, against the org you signed in to (`*.salesforce.com`, `*.force.com`, `*.site.com`, `*.salesforce-sites.com`). In chat, the Salesforce connector you added does the same reads.
 - **Review canvases:** published as Design artifacts in your own claude.ai account, from design systems installed into that same account. Never from or to anyone else's account.
 - **Google Fonts:** the review canvases and review pages load their web fonts from `fonts.googleapis.com` and `fonts.gstatic.com`.
-- **Optional tools, installed only if you choose to:** Playwright `1.47.2` (pinned, `npx -y playwright@1.47.2 install chromium`, which downloads Chromium from `playwright.azureedge.net`) for headless checks; Pillow for image resizing; `pypdf` or poppler's `pdftotext` for PDF forms; the Salesforce CLI from npm. Without them a skill skips that step and says so.
+- **Optional tools, installed only if you choose to:** Playwright `1.47.2` (pinned, `npx -y playwright@1.47.2 install chromium`, which downloads Chromium from `playwright.azureedge.net`) for headless checks; Pillow for image resizing; `pypdf` for fillable PDF forms (form-migrate offers `pip install pypdf` when a PDF has fillable boxes) and poppler's `pdftotext` for printed ones; the Salesforce CLI from npm. Without them a skill skips that step and says so.
 
 **By skill**
 

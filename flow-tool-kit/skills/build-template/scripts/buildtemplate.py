@@ -11,7 +11,8 @@ The plan's intake.build_mode picks the build mode: "metadata" (the default, and 
 each component in the shape the plan names and hands metadata components to build-form-component; "records" builds
 records and JSON only, so the whole build can run from claude.ai chat with a Salesforce connector: a component the plan
 marks metadata becomes a record component (recorded as components[].built_shape for convert-to-metadata), and what
-needs a deploy (new fields, Flow Sections, custom LWCs, the PDF running user) is listed as a follow-up for Claude Code.
+needs a deploy (Flow Sections, custom LWCs, the PDF running user) is listed as a follow-up for Claude Code. New fields
+the org lacks stop the build before any write: Claude Code asks once and creates them; chat hands the draft to Claude Code.
 
 Rerunnable. The first run writes build.template_id, build.key, build.prefix and build.form_ids back into plan.json.
 Later runs update the template and its pages in place (pages are matched by ExternalId__c within this template),
@@ -34,7 +35,9 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
 import brandstyles  # noqa: E402
+import checked  # noqa: E402  the record a specialist skill's check leaves in plan.json
 import fieldmap  # noqa: E402
 import formlabels  # noqa: E402
 import formnames  # noqa: E402
@@ -42,6 +45,7 @@ import header  # noqa: E402
 import newfields  # noqa: E402
 import picklists  # noqa: E402
 import recordcomponents  # noqa: E402
+from originallook import is_original  # noqa: E402  the original-look test, one copy shared with form-design
 from sforg import BuildError, Org, quoted  # noqa: E402
 
 N = "FlowToolKit__"
@@ -96,8 +100,8 @@ def owned_name(c: dict, family: str, form_ids: dict) -> str:
     return c.get("name") or formnames.form_name(family, c.get("key"), form_ids)
 
 
-# Build modes (intake.build_mode, asked in ftk-start's and form-design's gap round: "Build as metadata, or load as records
-# for fast prototyping?"). metadata: each component in the shape the plan names. records: records and JSON only, never
+# Build modes (intake.build_mode, picked by ftk-start and form-design without asking and stated in one plan line).
+# metadata: each component in the shape the plan names. records: records and JSON only, never
 # a metadata deploy, so the whole build can run from chat; a component this plan builds as metadata is built as a
 # record component instead. A plan without the key (every plan before modes) builds as metadata, exactly as before.
 BUILD_MODES = ("metadata", "records")
@@ -166,7 +170,8 @@ DESIGN_ONLY_KEYS = {"Likert_Mode__c"}  # plan keys that shape the inner form, no
 URL_PARAMETERS = {f"pv{i}" for i in range(1, 10)} | {"utm_source", "utm_content", "utm_medium", "utm_term", "utm_campaign", "payment_intent", "eventType"}
 FLOW_API_NAME = re.compile(r"^([A-Za-z][A-Za-z0-9]*__)?[A-Za-z][A-Za-z0-9_]*$")
 SECTION = N + "Form_Template_Page_Section__c"
-NOT_BUILT_CONTROLS = {"Repeater": "a repeating section: build the repeated form with build-form-component, then set the section to Repeater in Form Builder"}
+NOT_BUILT_CONTROLS = {"Repeater": "a repeating field: load `flow-tool-kit:repeating-data` with the Skill tool (in chat, read its SKILL.md), "
+                                   "which writes the Repeater or Table spec, then put the section keys build-repeater or build-table writes on its section"}
 
 
 # ---------------------------------------------------------------- names
@@ -277,20 +282,24 @@ def check_rule(condition: dict, where: str) -> list[str]:
 
 def check_copy(plan: dict) -> list[str]:
     """Every page needs a description of two or more sentences; every titled section a Title__c, header title and subtitle.
-    Stage cards show the page description, and the stages accordion lists each section's title and subtitle."""
+    Stage cards show the page description, and the stages accordion lists each section's title and subtitle.
+    A match-the-original plan (originallook.is_original) keeps the source's own wording: no page description or subtitle
+    is asked for, since one the source lacks is invented copy, and each section needs only its Title__c (the source's heading)."""
     problems = []
+    original = is_original(plan)
     for page in plan.get("pages") or []:
         label = page.get("Page_Label__c") or "?"
         description = (page.get("Description__c") or "").strip()
         sentences = [s for s in re.split(r"(?<=[.!?])\s+", plain(description)) if s]
         # A Form Label token ({{$Label.X}}, from a translated plan) stands for copy already checked in the source language.
-        if len(sentences) < 2 and not re.fullmatch(r"\{\{\$Label\.[A-Za-z0-9_]+\}\}", description):
+        if not original and len(sentences) < 2 and not re.fullmatch(r"\{\{\$Label\.[A-Za-z0-9_]+\}\}", description):
             problems.append(f"page {label}: Description__c needs at least two sentences built from the page's questions")
         for section in page.get("sections") or []:
             if section.get("Component_Type__c") in ("Flow", "Lightning Web Component") and section.get("Title__c"):
                 continue
             # A headerless section (a follow-up, a lone question, a note) still needs its name in the section list
-            wanted = ("Title__c",) if section.get("Show_Header__c") is False or not section.get("Header_Title__c") else ("Title__c", "Header_Title__c", "Header_Subtitle__c")
+            headerless = section.get("Show_Header__c") is False or not section.get("Header_Title__c")
+            wanted = ("Title__c",) if original or headerless else ("Title__c", "Header_Title__c", "Header_Subtitle__c")
             missing = [k for k in wanted if not section.get(k)]
             if missing:
                 problems.append(f"page {label}, section {section.get('Header_Title__c') or section.get('component') or '?'}: missing {', '.join(missing)}")
@@ -380,6 +389,53 @@ def _counted_long(plan: dict) -> bool:
 
 
 # ---------------------------------------------------------------- component JSON
+class NewFieldsNeeded(BuildError):
+    """Records mode in Claude Code: the plan's new fields are not in the org, so the draft would be missing their questions.
+    Drafts are complete: the build writes nothing and hands back the one ask (every field with its label, API name, type
+    and object) and every question that waits on it. On the yes the fields are created and the build runs again; without
+    it, the person may choose a draft with those questions missing (leave_out_new_fields)."""
+
+    def __init__(self, plan: dict, missing: set):
+        self.fields = newfields.summary(plan, missing)
+        self.questions = [q for row in self.fields for q in row["questions"]]
+        self.ask = newfields.ask(plan, self.fields)
+        super().__init__(
+            f"Nothing was written: {len(self.questions)} question{'s' if len(self.questions) != 1 else ''} would be missing from the draft, "
+            f"because {len(self.fields)} new field{'s are' if len(self.fields) != 1 else ' is'} not in the org yet. Drafts are complete, so ask once, "
+            "in its own message, and end the turn there:\n" + self.ask + "\n"
+            "On the yes: python3 scripts/newfields.py <plan.json> --out <project-dir>, deploy what it writes, assign the permission set, then "
+            "build again; every question and every rule is then in the draft.\n"
+            "Without the yes nothing is created. These questions would be missing: " + "; ".join(self.questions) + ". Build a draft "
+            "without them only if the person chooses that (--leave-out-new-fields), and report it as not complete.")
+
+
+class NewFieldsNeedClaudeCode(NewFieldsNeeded):
+    """Records mode in claude.ai chat (a dry run with --missing-fields): the plan's new fields are not in the org, and chat
+    cannot create fields. Drafts are complete and chat never builds a short one, so the build writes nothing and hands the
+    whole draft to Claude Code: every new field with its label, API name, type and object, and every question that waits
+    on it. There is no leave-out choice here: chat never builds a short draft."""
+
+    def __init__(self, plan: dict, missing: set):
+        self.fields = newfields.summary(plan, missing)
+        self.questions = [q for row in self.fields for q in row["questions"]]
+        self.ask = None  # nothing is asked in chat: the one ask comes in Claude Code
+        self.handoff = (
+            f"Nothing was written to your org. This draft needs {len(self.fields)} new field{'s' if len(self.fields) != 1 else ''} before "
+            f"every question can be in it, and chat cannot create fields, so the draft is built in Claude Code instead:\n"
+            + "\n".join(f"- {r['label']}: {r['api_name']}, {r['type']}, on {r['object']}" for r in self.fields)
+            + "\nThe questions that wait on them: " + "; ".join(self.questions) + ".\n"
+            "Open the project in Claude Code with plan.json and flow-tool-kit.json; the same files build there without edits. "
+            "Claude Code lists these fields, asks once before creating them, and then builds the complete draft.")
+        BuildError.__init__(self, "Stop: claude.ai chat cannot create the new fields this draft needs, and chat never builds a draft "
+                            "without their questions. Write no record from any earlier dry run. Tell the person, in these words, "
+                            "and end the turn:\n" + self.handoff)
+
+    def report(self) -> dict:
+        """What --out holds after the stop, in place of an earlier dry run's records, so none of them can be written."""
+        return {"stopped": "new fields need Claude Code", "nothing_written": True, "complete": False, "fields": self.fields,
+                "missing_questions": self.questions, "handoff": self.handoff}
+
+
 class Build:
     """One build: the plan, the names it resolves, and what it learns from the org."""
 
@@ -390,6 +446,7 @@ class Build:
         self.mode = mode
         self.pending: set[str] = set()   # records mode: proposed new fields the org lacks, left out until deployed
         self.left_out: list[str] = []
+        self.missing_questions: list[dict] = []  # the questions a draft without its new fields is missing, each named
         self.parked: list[dict] = []     # records mode: page, section and field rules that read a left-out field
         build = plan.setdefault("build", {})
         self.form_ids = build.setdefault("form_ids", {})
@@ -461,9 +518,11 @@ class Build:
         return False
 
     def leave_out(self, where: str, field: dict) -> None:
-        note = f"{where}: {field.get('field')} (a new field, not in the org yet)"
+        question = field.get("label") or field.get("field")
+        note = f"{where}: the question {question!r} ({field.get('field')}, a new field, not in the org yet)"
         if note not in self.left_out:
             self.left_out.append(note)
+            self.missing_questions.append({"question": question, "field": field.get("field"), "where": where})
 
     def buildable(self, fields: list, where: str) -> list:
         out = []
@@ -767,6 +826,30 @@ def written_fields(plan: dict, components: dict, names: Names):
                     yield section_where(section), obj, f
 
 
+CONVERSION_PICKLISTS = ("Conversion_Type__c", "Conversion_Rules__c", "Account_Record_Type__c", "Contact_Record_Type__c", "Contact_Matching_Rules__c")
+
+
+def conversion_value_gaps(org, template: dict) -> list[str]:
+    """The Form Template's conversion values (Conversion Type, each Conversion Rule, the record types, the matching rules, a
+    Conversion Map Flow) that the org's restricted picklists lack. The NPSP and Nonprofit Cloud extensions' install plans add
+    them on a first install (`_shared/standards/org-types-and-households.md`), so a missing one means that setup did not run
+    here. Never added in silence: a restricted picklist rejects the template's save, and a value added by hand hides the gap."""
+    gaps = []
+    for key, value in template.items():
+        if key not in CONVERSION_PICKLISTS and not key.startswith("Conversion_Map_Flow_"):
+            continue
+        offered = org.picklist_values(N + "Form_Template__c", N + key)
+        if offered is None:
+            offered = org.picklist_values(N + "Form_Template__c", key)
+        if offered is None:
+            continue
+        wanted = [v for v in str(value or "").split(";") if v] if key == "Conversion_Rules__c" else [str(value)] if value else []
+        missing = [v for v in wanted if v not in offered]
+        if missing:
+            gaps.append(f"{key}: {', '.join(repr(v) for v in missing)}")
+    return gaps
+
+
 def check_picklists(org, choices: list, wanted: str | None, report: dict) -> list[dict]:
     """Each planned choice field's options against the org's values for the record type the form uses (picklists.py).
     A planned value the field lacks never shows: it is reported (warnings, setup, and a records-mode follow-up), never
@@ -869,9 +952,12 @@ def header_choice(plan: dict) -> dict:
 
 
 def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = None, out_dir: pathlib.Path | None = None,
-          on_template=None, refresh_headers: bool = False, missing_fields=None) -> dict:
+          on_template=None, refresh_headers: bool = False, missing_fields=None, leave_out_new_fields: bool = False) -> dict:
     """missing_fields (records mode, a dry run): the plan's proposed new fields the org does not have yet, which chat
-    found through its connector; they are left out of the forms and named as a follow-up."""
+    found through its connector. Chat cannot create them and never builds a short draft, so the build stops with the
+    hand-off to Claude Code (NewFieldsNeedClaudeCode) and writes nothing.
+    leave_out_new_fields (records mode, Claude Code only): the person chose a draft without the questions whose new fields
+    the org lacks. Without it the build stops before writing anything and hands back the one ask (NewFieldsNeeded)."""
     settings = settings or {"edition": "paid", "audiences": [], "brand_kit": None}
     started = time.time()
     out_dir = out_dir or pathlib.Path.cwd()
@@ -883,6 +969,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
                                                         (plan.get("template") or {}).get("Name"))
     formnames.check_family(build_info["prefix"])
     mode = build_mode(plan)
+    specialist_gate(plan, mode)
     run = Build(plan, names, edition, mode)
     report = {"created": {}, "updated": {}, "deleted": {}, "warnings": [], "setup": [], "handoffs": [], "edition": edition, "build_mode": mode}
     if not settings.get("known"):
@@ -900,6 +987,8 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         report["warnings"].append("--missing-fields is for records mode; in metadata mode create the new fields first (newfields.py)")
     if problems:
         raise BuildError("The plan cannot be built exactly:\n  " + "\n  ".join(problems))
+    if run.pending and not leave_out_new_fields:
+        raise NewFieldsNeedClaudeCode(plan, run.pending)
     if run.pending:
         planned = plan_problems(plan, edition, mode, run.pending)[3]
     report["rules"] = planned
@@ -1016,6 +1105,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         report["handoffs"] = handoffs(plan, components, run)
         if mode == "records":
             report["left_out"] = run.left_out
+            report.update(completeness(run))
             report["follow_ups"] = follow_ups(plan, components, run, template_fields, report["handoffs"], proposed, dry_run=True)
         return {"template": template_fields, "pages": pages, "sections": [dict(s, page_key=k) for k, s in sections], **report}
 
@@ -1044,8 +1134,12 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         raise BuildError(f"Objects not in this org: {sorted(missing_objects)}. Package objects carry the FlowToolKit__ namespace; "
                          "the org's own keep their names (Form_Submission__c in the plan becomes FlowToolKit__Form_Submission__c).")
     if new_fields and mode == "records":
-        # Records mode never deploys: the form leaves the new fields out until Claude Code creates them, then a rebuild adds them
-        run.pending = {bare_field(name.split(".", 1)[1]) for name in new_fields}
+        # Drafts are complete: the build never drops a question on its own. It stops here, before anything is written, with the
+        # one ask for the fields; only the person's choice of a draft without them (leave_out_new_fields) builds one
+        missing = {bare_field(name.split(".", 1)[1]) for name in new_fields}
+        if not leave_out_new_fields:
+            raise NewFieldsNeeded(plan, missing)
+        run.pending = missing
         report["rules"] = planned = plan_problems(plan, edition, mode, run.pending)[3]
     elif new_fields:
         raise BuildError("The plan's new fields are not in the org yet: " + ", ".join(sorted(set(new_fields))) + ". Create them first: "
@@ -1053,6 +1147,13 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     if missing_fields:
         raise BuildError("Fields the plan names are not in this org, or this user cannot see them: " + ", ".join(sorted(set(missing_fields))))
     run.picklist_gaps = check_picklists(org, choices, (plan.get("intake") or {}).get("record_type"), report)
+
+    gaps = conversion_value_gaps(org, template)
+    if gaps:
+        raise BuildError("The Form Template's conversion values are not offered by this org: " + "; ".join(gaps) + ". In an NPSP or Nonprofit Cloud "
+                         "org the Flow Tool Kit extension's install plan adds them (and the Conversion Rules dependencies) on a first install: install "
+                         "or re-run it, never add a value by hand (_shared/standards/org-types-and-households.md, section 2). In another org, "
+                         "check the value's spelling and the Conversion Type that offers it.")
 
     # Section Tags: a restricted picklist sharing the Data Conversion Tag(s) value set, so each tag must be a value there
     tags = section_tags(plan)
@@ -1273,6 +1374,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         build_info.pop("left_out", None)
     if mode == "records":
         report["left_out"] = run.left_out
+        report.update(completeness(run))
         report["follow_ups"] = follow_ups(plan, components, run, template_fields, report["handoffs"], proposed)
     else:
         for c in components.values():
@@ -1294,6 +1396,49 @@ def remove_prefill(org, prefill_id: str) -> bool:
             return False
     org.delete([prefill_id])
     return True
+
+
+# The specialist checks. A Repeater or Table section, and a new shared or extended record component, are built only with
+# the record their own skill's script leaves in plan.json (_shared/lib/checked.py), so that skill's rules run however
+# the route reached this build: never from keys written by hand, or from a skill read as a plain file and skipped.
+SPECIALIST_SECTIONS = {"Repeater": ("build-repeater", "repeater.py"), "Table": ("build-table", "table.py")}
+NEW_RECORD_COMPONENTS = {"shared-new": "a new shared", "extend": "an extended (new version)"}
+
+
+def specialist_problems(plan: dict, mode: str = "metadata") -> list[str]:
+    """Each Repeater or Table section, and each shared-new or extend component built as a record component, whose
+    owning script has not checked it, or whose plan entry changed since that check. Each names the skill and the command."""
+    problems = []
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            kind = section.get("Component_Type__c") or section.get("component_type")
+            if kind not in SPECIALIST_SECTIONS:
+                continue
+            skill, script = SPECIALIST_SECTIONS[kind]
+            reason = checked.problem(section, script)
+            if reason:
+                problems.append(f"{section_where(section)} is a {kind} section, and {reason}. Load `flow-tool-kit:{skill}` with the "
+                                f"Skill tool (in chat, read its SKILL.md), then run: python3 {skill}/scripts/{script} check <spec.json>, "
+                                f"then python3 {skill}/scripts/{script} section <spec.json> --out <file>, and put every key it writes "
+                                "(checked included) on this section")
+    for c in plan.get("components") or []:
+        decision = c.get("decision")
+        if decision not in NEW_RECORD_COMPONENTS or built_shape(c, mode) != "record":
+            continue
+        reason = checked.problem(c, "component.py", checked.component_basis(plan, c))
+        if reason:
+            problems.append(f"component {c.get('key')} is {NEW_RECORD_COMPONENTS[decision]} record component, and {reason}. Load "
+                            "`flow-tool-kit:build-form-component` with the Skill tool (in chat, read its SKILL.md), ask its reuse "
+                            "question, then run: python3 build-form-component/scripts/component.py check-plan <plan.json> "
+                            f"--component {c.get('key')} --catalog <catalog.json>")
+    return problems
+
+
+def specialist_gate(plan: dict, mode: str = "metadata") -> None:
+    """Refuse the build, before anything is read or written, while a specialist check is missing."""
+    problems = specialist_problems(plan, mode)
+    if problems:
+        raise BuildError("Not built: a specialist skill's check is missing, so its rules never ran:\n  " + "\n  ".join(problems))
 
 
 def write_pages_and_sections(org, template_id: str, pages: list, sections: list, report: dict) -> None:
@@ -1366,13 +1511,24 @@ def mark_records_mode(components: dict, run, report: dict) -> None:
                                       "component instead (convert-to-metadata converts it later)")
 
 
+def completeness(run) -> dict:
+    """Records mode: whether every question is in the draft. A draft missing a question is never reported as complete,
+    and each missing question is named, so the reply can name them too."""
+    out = {"complete": not run.missing_questions, "missing_questions": run.missing_questions}
+    if run.missing_questions:
+        out["incomplete"] = (f"This draft is not complete: {len(run.missing_questions)} question{'s are' if len(run.missing_questions) != 1 else ' is'} "
+                             "missing until their new fields are created: " + "; ".join(q["question"] for q in run.missing_questions) + ".")
+    return out
+
+
 def follow_ups(plan: dict, components: dict, run, template_fields: dict, handoff_list: list, proposed: dict, dry_run: bool = False) -> list[dict]:
     """Records mode: what cannot be done without a metadata deploy, named for Claude Code instead of failing the build.
     Nothing here is done by this build."""
     out = []
     if run.pending:
         out.append({"follow_up": "new fields", "names": sorted(proposed.get(f, f) for f in run.pending), "skill": "build-template (scripts/newfields.py)",
-                    "what": "Create the fields and their permission set, deploy them, then rebuild: until then the form leaves them out (left_out), "
+                    "what": "Ask once (newfields.py --list prints the fields and the ask), and on the yes create the fields and their permission "
+                            "set, deploy them, then rebuild: until then the draft is not complete, the form leaves them out (missing_questions), "
                             "and any rule that reads them waits for them."})
         if run.parked:
             out.append({"follow_up": "rules waiting for new fields", "skill": "build-template (rebuild once the new fields are deployed)",
@@ -1381,8 +1537,9 @@ def follow_ups(plan: dict, components: dict, run, template_fields: dict, handoff
                                 "section from drawing, so the build left the rule out: until the rebuild, what it shows or hides always shows."})
     elif dry_run and proposed:
         out.append({"follow_up": "new fields", "names": sorted(proposed.values()), "skill": "build-template (scripts/newfields.py)",
-                    "what": "The plan proposes these fields. Check each in the org (FieldDefinition through the connector); run the dry run again "
-                            "with --missing-fields naming the ones it lacks, so the form leaves them out, and create them from Claude Code."})
+                    "what": "The plan proposes these fields. Check each in the org (FieldDefinition through the connector) before writing any "
+                            "record; if it lacks any, run the dry run again with --missing-fields naming them: it stops with the hand-off "
+                            "to Claude Code, which creates them after one yes and builds the complete draft. Never write a draft without them."})
     if run.picklist_gaps:
         out.append({"follow_up": "picklist values", "skill": "Setup, Object Manager: the field's values, then the record type's picklist values",
                     "names": [f"{g['field']}: {', '.join(g['missing'])} ({g['record_type']} record type)" for g in run.picklist_gaps],
@@ -1547,7 +1704,11 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true", help="no org: print every record and component the build would write")
     parser.add_argument("--out", help="write the full report (with --dry-run, every record) to this file")
     parser.add_argument("--refresh-headers", action="store_true", help="rewrite the org's Compact or Split header component from the current settings")
-    parser.add_argument("--missing-fields", help="records mode, with --dry-run: comma-separated proposed new fields the org lacks (left out until deployed)")
+    parser.add_argument("--missing-fields", help="records mode, with --dry-run (chat): comma-separated proposed new fields the org lacks; "
+                                                 "the build writes nothing and hands the draft to Claude Code")
+    parser.add_argument("--leave-out-new-fields", action="store_true",
+                        help="records mode, Claude Code only, never in chat: only when the person chose a draft without the questions "
+                             "whose new fields the org lacks")
     args = parser.parse_args(argv)
     path = pathlib.Path(args.plan)
     plan = json.loads(path.read_text())
@@ -1559,7 +1720,12 @@ def main(argv=None):
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
 
     missing = [x.strip() for x in (args.missing_fields or "").split(",") if x.strip()]
-    report = build(plan, org, args.dry_run, settings, path.parent, remember, args.refresh_headers, missing)
+    try:
+        report = build(plan, org, args.dry_run, settings, path.parent, remember, args.refresh_headers, missing, args.leave_out_new_fields)
+    except NewFieldsNeedClaudeCode as stop:
+        if args.out:  # replace an earlier dry run's records, so none of them can be written from chat
+            pathlib.Path(args.out).write_text(json.dumps(stop.report(), indent=1, ensure_ascii=False))
+        raise
     if not args.dry_run:
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))  # keeps build.prefix and form_ids, so a rebuild keeps every name
     text = json.dumps(report, indent=1, ensure_ascii=False)

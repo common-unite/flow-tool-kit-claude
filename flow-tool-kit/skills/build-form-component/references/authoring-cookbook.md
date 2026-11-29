@@ -108,7 +108,7 @@ Leave out `accordionOpen__c` to start collapsed.
  {"*__fieldName__c": "*__Mailing_Postal_Code__c",   "*__addressFieldType__c": "PostalCode"},
  {"*__fieldName__c": "*__Mailing_Country__c",       "*__addressFieldType__c": "Country"}]}
 ```
-On a Form Submission (or any custom object) with text address fields, the `Address` row binds to `Id`, as the packaged Address component does. On Contact, use the standard parts (`MailingAddress`, `MailingStreet`, `MailingCity`, `MailingState`, `MailingPostalCode`, `MailingCountry`). Bind a compound custom address field only when the org has State and Country picklists turned on and the people who run it accept that the setting is permanent: its state and country take codes only, so prefill and conversion maps written with names fail.
+On a Form Submission (or any custom object) with text address fields, the `Address` row binds to `Id`, as the packaged Address component does. On Contact, use the standard parts (`MailingAddress`, `MailingStreet`, `MailingCity`, `MailingState`, `MailingPostalCode`, `MailingCountry`). Bind a custom compound Address field only when the org already stores the address in one; never ask the person to choose. Its state and country take codes only and depend on the org's configured State and Country/Territory picklists, so prefill and conversion maps written with names fail. Standard address fields work with or without the picklists.
 
 ### 2.13 Rules: reveal, suppress, require
 The element's own `displayType__c` is the action applied while its rule matches.

@@ -53,7 +53,7 @@ Component blocks also have:
 - `search_evidence`: what you searched in the catalog and what you found;
 - `candidates`: `{id, fit, reason}`, fit `compatible`, `partial` or `incompatible` (partial is never treated as compatible);
 - `asked`: `{question, answer}`, the reuse question put to the person and their answer, whenever there is a candidate;
-- `shape`: `metadata`, `record` or `json`, and `shape_asked`: `{recommended, why, question, answer}`, required for create and extend (the answer equals `shape`). JSON is never an extend. For reuse and update, `shape`, when given, must equal the selected component's shape in the catalog;
+- `shape`: `metadata`, `record` or `json`, and `shape_asked`: `{recommended, why, question, answer}`, required for create and extend (the answer equals `shape`; an empty `question` records a default taken without asking). JSON is never an extend. For reuse and update, `shape`, when given, must equal the selected component's shape in the catalog;
 - `mappings`: `{source_id, target_field}` for every question the block owns;
 - `proposed_fields`: fields a create, extend or update would add (not permission to create them; check them against the field plan and the org);
 - `extra_fields`: the selected component's fields the source does not ask, each with what happens to it. Never add required questions silently;

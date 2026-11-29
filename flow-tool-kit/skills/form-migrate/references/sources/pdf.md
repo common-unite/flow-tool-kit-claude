@@ -1,11 +1,30 @@
 # PDF forms
 
+## First, check for fillable boxes (every PDF, before anything else)
+
+```bash
+python3 <skill>/scripts/pdf_text.py --check form.pdf
+```
+
+Run it on its own, as its own command: never chained with `pdfinfo`, `cp` or anything else, since one refused part of a chained command stops the whole call. It needs no package and no poppler (it scans the file itself), so it runs wherever Python does. Say its line to the person in your first reply about the source:
+
+| It prints | Do this |
+| --- | --- |
+| `This PDF has no fillable boxes, so I'm reading the printed text.` (exit 0) | Say that line, and put it in the capture's findings (the adapter writes it into `ir.json` itself). Read the printed text as below |
+| `Fillable PDF: 43 fillable fields (26 text, 15 choices, 2 signatures; 7 required), read by pypdf.` (exit 0) | Read the fields (the adapter, or `pdf_text.py` for `pdf-fields.json`), then show that count and split beside the number of questions the printed text suggests, and ask the person to confirm it **before any design**. The required count is the boxes' own flags; a printed asterisk the flags lack is a finding to confirm |
+| `STOP: This PDF has N fillable boxes ...; reading them needs the pypdf package, which isn't installed.` (exit 3) | **Stop.** Ask in one line: "This PDF has N fillable boxes; reading them needs the pypdf package, which isn't installed. Install it with `pip install pypdf`?" and end the turn. On a yes, install it (where pip refuses an externally managed Python, a virtual environment or `--user`, and say which) and run the check again. Design nothing from the printed text unless the person declines; then say the questions will come from the printed text and the boxes' types, choices and required flags won't be read, and go on only on their word with `--printed-text-only` (or `printed_text_only=True`) |
+| `This PDF is an XFA (LiveCycle) form ...` (exit 3) | Ask for the original form or a flattened print |
+
+A refused command or a missing tool is said in the reply, by name. It is never a reason to switch to transcribing a fillable PDF by hand: the check and the read are plain `python3` calls, and the hand-written route is only for a person who declined the install.
+
+## Reading it
+
 `sources.pdf` reads a PDF form into the IR. Two optional tools, each used when present:
 
 | Tool | Reads | Without it |
 |---|---|---|
 | poppler (`pdfinfo`, `pdftotext`) | the printed text: questions from written markers, sections, instructions | a fillable PDF is still read from its fields; a flat PDF raises `PdfToolsMissing` with the next step |
-| pypdf (`pip install pypdf`) | a fillable PDF's own fields: name, question text (the box's tooltip), type, required flag and choices, all `parsed` | the fields are declared `not_captured` and a finding says so plainly; questions come from the printed text |
+| pypdf (`pip install pypdf`) | a fillable PDF's own fields: name, question text (the box's tooltip), type, required flag and choices, all `parsed` | a fillable PDF stops with the install offer (`PypdfNeeded`, the check's STOP line). A flat PDF never needs it |
 
 ```python
 from formmigrate.sources.pdf import adapter
@@ -16,23 +35,25 @@ document = adapter.build_from_file(
 )
 ```
 
+Run it in its own `python3` call too. Its first finding for a fillable PDF is the count and split to confirm.
+
 ## When poppler is missing (a chat sandbox, a bare machine)
 
 ```bash
 python3 <skill>/scripts/pdf_text.py form.pdf _forms/pdf-community-grant
 ```
 
-It writes `pdf-text.txt` with whatever is there (pdftotext, else the pypdf library) and, when pypdf is installed, `pdf-fields.json` with each fillable field's name, question text, kind, required flag, choices and page. When pypdf is missing it prints that a fillable PDF's boxes were not read. Read both, transcribe the form into `capture.json` for the manual adapter ([google-forms.md](google-forms.md), the capture format) using the markers below, and declare coverage `hand_authored`. With no code execution, read the uploaded PDF directly: [../chat-extraction.md](../chat-extraction.md).
+It runs the same check first and stops the same way (exit 3, nothing written) for a fillable PDF without pypdf. Otherwise it writes `pdf-text.txt` with whatever is there (pdftotext, else the pypdf library) and, when pypdf is installed, `pdf-fields.json` with each fillable field's name, question text, kind, required flag, choices and page. Read both, transcribe the form into `capture.json` for the manual adapter ([google-forms.md](google-forms.md), the capture format) using the markers below, keep each box's `pdf_field_name`, and declare coverage `hand_authored`. With no code execution, read the uploaded PDF directly: [../chat-extraction.md](../chat-extraction.md).
 
-## First, find out what kind of PDF it is
+## What kind of PDF it is
 
-Run `pdfinfo form.pdf` and read two lines:
+The check says whether it is fillable; the adapter's findings say whether it is tagged (`pdfinfo` prints both as `Tagged` and `Form` where poppler is installed and allowed):
 
-| `Tagged` | `Form` | What you get |
+| Tagged | Form | What you get |
 | --- | --- | --- |
 | yes | none | **The common case** (Word, Google Docs, InDesign exports). Structure tree with headings, lists and real tables; questions recognised from the written markers. Best result. |
 | no | none | Printed or scanned-then-OCR'd. Positioned lines only: tables and option lists are reconstructed from layout. Check every table and list by hand. |
-| any | AcroForm | Real form fields exist. With pypdf, each field becomes a question (`parsed`), grouped by page, with its tooltip as the question text; read the printed text for section headings and regroup the pages in form-design. Without pypdf, the fields are `not_captured` and the questions come from the printed text. An AcroForm with no fields (common in Word exports) is read as a flat PDF. |
+| any | AcroForm | Real form fields exist. With pypdf, each field becomes a question (`parsed`), grouped by page, with its tooltip as the question text; read the printed text for section headings and regroup the pages in form-design. Without pypdf, the stop and the install offer above; only on the person's word are the fields `not_captured` and the questions taken from the printed text. An AcroForm with no fields (common in Word exports) is a flat PDF: the check says it has no fillable boxes. |
 | any | XFA | A dynamic LiveCycle form. The PDF usually renders only a "please wait" page; ask for the original form or a flattened print. |
 
 ## What the parser reads as a question
@@ -63,7 +84,7 @@ With pypdf, the read reports as findings: fields with no tooltip (the question t
 
 The printed text is read alongside the boxes (when poppler is installed), so what the boxes do not carry survives:
 
-- **The "If yes" rule.** A printed `If yes, ...` after a yes/no question is tied to the boxes: the question to the radio group or check box whose tooltip matches it, and each printed label under the rule to the box after it whose tooltip matches. Each becomes a condition with `"inferred": true` and `source_text`. `coverage.conditions` is `parsed` then, `not_captured` when a stated rule cannot be tied to a box or the PDF has JavaScript, and `none_exist` only when the printed text states no rule and no script exists. Without pypdf the fields are unread, so a stated rule is `not_captured` too, never `parsed` with nothing in it.
+- **The "If yes" rule.** A printed `If yes, ...` after a yes/no question is tied to the boxes: the question to the radio group or check box whose tooltip matches it, and each printed label under the rule to the box after it whose tooltip matches. Each becomes a condition with `"inferred": true` and `source_text`. `coverage.conditions` is `parsed` then, `not_captured` when a stated rule cannot be tied to a box or the PDF has JavaScript, and `none_exist` only when the printed text states no rule and no script exists. When the person declined pypdf the fields are unread, so a stated rule is `not_captured` too, never `parsed` with nothing in it.
 - **Select-all lists.** A fillable PDF draws each choice as its own check box. Boxes in a row whose tooltips share a prefix (`Days available: Monday`) or whose tooltips are the choice lines printed under a `select all that apply` question become one multi-select question (`choice-group`, validation `checkbox`), labelled with the printed question, each option keeping its box's `pdf_field_name` (the group lists them in `pdf_field_names`).
 - **The footer.** The line at the foot of every page is `form.footer_text`.
 

@@ -207,23 +207,14 @@ def places_in_design(section, sections, twins, threshold):
 
 
 SHAPE_WORDS = {"metadata": "a metadata component", "record": "a record component", "json": "JSON on this section"}
-SHAPE_NAMES = {"metadata": "metadata", "record": "record", "json": "JSON"}
-
-
-def shape_use(kind, recommended):
-    """How an alternative shape is offered, in a few words."""
-    if kind == "metadata":
-        return "metadata if you keep forms in source control and want it deployed (or later, through convert-to-metadata once it is final)"
-    if kind == "record":
-        return ("a record component if you already know another place will use these questions" if recommended == "json"
-                else "record to build it straight in the org with no deploy (shared the same way)")
-    return "JSON on this section if these questions must stay fixed to it"
 
 
 def recommend_shape(section, candidates, similar, also_here=()):
     """The shape to recommend if the person extends or builds new, with the reason (the component shapes standard).
 
-    A recommendation only: `answer` starts empty and the person chooses. Reuse keeps the component's own shape. An extended
+    Taken as the default on a single first form (`answer` is the recommendation, `question` empty) and stated in one plan
+    line as `note`; the person is asked about sharing only when several related forms are coming (the component shapes
+    standard). Reuse keeps the component's own shape. An extended
     component stays in the original's shape. A new section whose reuse is known at design time (the design asks the same
     questions in another section or a Repeater, or the org already has them built in place on other templates) is one
     record component, built now and referenced by every place. Anything else is JSON on the section: the default. Metadata
@@ -246,25 +237,30 @@ def recommend_shape(section, candidates, similar, also_here=()):
         recommended = "json"
         why = ("only this section asks these questions; JSON is the simplest and cannot conflict with a shared component, and if "
                "other forms ask them later they can be merged into one shared component then")
-    others = [k for k in ("json", "record", "metadata") if k != recommended]
-    lead = {"covers": "If you build new", "extend": "If you extend or build new"}.get(top["fit"] if top else None, "Shape")
-    text = (f"{lead}: I recommend {SHAPE_WORDS[recommended]} ({why}). "
-            f"Or {shape_use(others[0], recommended)}, or {shape_use(others[1], recommended)}. "
-            f"{SHAPE_NAMES[recommended].capitalize() if recommended != 'json' else 'JSON'}, {SHAPE_NAMES[others[0]]} or {SHAPE_NAMES[others[1]]}?")
+    note = f"Built as {SHAPE_WORDS[recommended]} ({why})."
     if top and top["fit"] == "covers":
-        text = f"Reuse keeps it {SHAPE_WORDS[top['kind']]}. " + text
-    return {"recommended": recommended, "why": why, "question": text, "answer": None}
+        note = f"Reuse keeps it {SHAPE_WORDS[top['kind']]}. If built new: {SHAPE_WORDS[recommended]} ({why})."
+    elif recommended == "json":
+        note += " Metadata can come later through convert-to-metadata."
+    return {"recommended": recommended, "why": why, "question": "", "answer": recommended, "note": note}
+
+
+def choices(options):
+    """A multiple-choice question body (the asking standard): lettered options, the recommended first, then Other and an
+    optional Additional information line."""
+    lines = [f"   {chr(65 + n)}. {o}" for n, o in enumerate(options)]
+    return "\n" + "\n".join(lines + ["   Other: ...", "   Additional information (optional): ..."])
 
 
 def question(section, candidates, similar, shape=None):
-    """The reuse, extend or new question for one section, naming the component, its fields and where it is used, and the
-    shape recommended for an extend or a new build."""
-    shape_text = f" {shape['question']}" if shape else ""
+    """The reuse, extend or new question for one section, multiple choice, naming the component, its fields and where it
+    is used. The shape is not part of it: the recommended shape is the default (recommend_shape)."""
     if not candidates:
         if similar:
             group = similar[0]
             return (f"'{section['title']}' is new: no component matches. The same section already sits on {group['templates']} "
-                    f"templates ({'; '.join(group['where'][:3])}); build it new here, or make it one shared component?{shape_text}")
+                    f"templates ({'; '.join(group['where'][:3])}). How should it be built?"
+                    + choices(["One shared component that all of them use (recommended)", "New, just on this form"]))
         return None
     top = candidates[0]
     used = [f"{top['templates']} template(s)" if top["templates"] else "no template yet"]
@@ -280,23 +276,25 @@ def question(section, candidates, similar, shape=None):
             f"({pct(top['by_field'])} by field, {pct(top['exact'])} with labels; used in {', '.join(used)}). ")
     if top["fit"] == "covers":
         extra = f" It also has {', '.join(top['existing_only'][:4])}." if top["existing_only"] else ""
-        text += f"It already has every field this section needs.{extra} Reuse it, or build new?"
+        text += f"It already has every field this section needs.{extra}"
+        options = [f"Reuse {top['component']} as it is (recommended)", "Build this section new"]
     else:
         what = "those fields" if len(top["design_adds"]) > 1 else "that field"
         kept = "the original and every place it is used stay as they are" if top["templates"] or top["inside_components"] or elsewhere else "the original stays as it is"
-        text += (f"It lacks {', '.join(top['design_adds'][:4])}. Extend it (a new version of {top['component']} with {what}; {kept}), "
-                 f"reuse it as is, or build new?")
+        text += f"It lacks {', '.join(top['design_adds'][:4])}."
+        options = [f"Extend it: a new version of {top['component']} with {what}; {kept} (recommended)",
+                   "Reuse it as is", "Build this section new"]
     if len(candidates) > 1:
         text += " Other matches: " + ", ".join(f"{c['component']} ({pct(c['by_field'])})" for c in candidates[1:]) + "."
     if similar:
         text += f" The same section is also built in place on {similar[0]['templates']} templates."
-    return text + shape_text
+    return text + " Use it here?" + choices(options)
 
 
 def match_markdown(result):
     lines = [f"## Reuse check against {result['org'] or 'no org'}", "",
              f"Catalog taken {result['catalog_taken_at']}. A section is a match at {pct(result['threshold'])} of shared fields over the "
-             "larger set, with labels or without. Nothing is reused until you choose reuse, extend or new for each line, and the shape (metadata, record or JSON) for anything extended or new.", "",
+             "larger set, with labels or without. Nothing is reused until you choose reuse, extend or new for each line. The shape column is the default for anything extended or new, stated in the plan, not asked.", "",
              "| Section | Best match | By field | With labels | Fit | Used in | Shape if new or extended |", "|---|---|---|---|---|---|---|"]
     for s in result["sections"]:
         top = (s["candidates"] or [None])[0]
@@ -305,7 +303,7 @@ def match_markdown(result):
                          f"{pct(top['exact'])} | {top['fit']} | {top['templates']} template(s) | {s['shape']['recommended']} (recommended) |")
         else:
             lines.append(f"| {s['id']} {s['title']} | none | | | new | | {s['shape']['recommended']} (recommended) |")
-    asks = [s["question"] or f"'{s['title']}' is new: no component matches. {s['shape']['question']}" for s in result["sections"]]
+    asks = [s["question"] for s in result["sections"] if s["question"]]
     if asks:
         lines += ["", "### Questions", ""]
         lines += [f"{n}. {q}" for n, q in enumerate(asks, 1)]

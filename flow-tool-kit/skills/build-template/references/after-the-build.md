@@ -16,7 +16,7 @@ Set it once per org:
    It writes `platformEventSubscriberConfigs/Form_Submission_Convert_Running_User.platformEventSubscriberConfig-meta.xml`, consumer `FlowToolKit__Form_Submission_Convert`. Salesforce has no Setup screen that creates one.
 3. Deploy it, once the person agrees: `sf project deploy start --source-dir <project-dir>/force-app/main/default/platformEventSubscriberConfigs --target-org <org-alias>`.
 4. Setup, Platform Events, **Form Submission Convert**, Subscriptions, **Manage** next to `Form_Submission_Convert`: **Suspend** and confirm, then **Resume** and confirm. Without this Salesforce can take an unspecified time to use the new user; Resume processes any event that arrived meanwhile.
-5. Check: the Subscriptions list shows the user in the User column, and a test submission's confirmation arrives with the PDF.
+5. Check: the Subscriptions list shows the user in the User column, and a test submission's confirmation is logged with the PDF attached (build-email-templates sends it to its fake test recipient and reads it back from the org; never to a real mailbox).
 
 What changes: records the conversion creates show that user as Created By and owner, and the Conversion Log rows are created by that user. The trigger still runs in system context. If the user is deactivated, run the steps again with another.
 

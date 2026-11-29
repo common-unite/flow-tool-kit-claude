@@ -2,6 +2,39 @@
 
 How `catalog.py match` decides that a section of a new design looks like something the org already has, and what it hands form-design. The code is `scripts/ocmatch.py`; its tests are in `tests/`.
 
+## Running a match: reuse, extend or new
+
+form-design runs this for every section of its plan, before drawing components into the design.
+
+```bash
+python3 scripts/catalog.py check ftk-catalog/<org Id>/catalog.json --org-id <org Id>   # exit 0 fresh, 2 stale, 3 another org
+python3 scripts/catalog.py match ftk-catalog/<org Id>/catalog.json plan.json --out match.json
+```
+
+`match` refuses a catalog older than 24 hours (exit 2): take the catalog again. A section matches an existing component when they share at least 80% of the larger set of fields, counted twice: with labels and with labels ignored. It compares each component on its own fields together with the components placed inside it, and, for a component with a Form Template Mapping, on the Form Submission fields its map writes, so a free-edition design on Form Submission fields still finds a Contact form mapped to them. The measure and its edge cases: [The measure](#the-measure), below.
+
+For each section with a candidate, `match` writes a reuse question that names the component, its shape, its fields and where it is used; every section, matched or not, gets a shape recommendation (`shape` in `match.json`). Ask the reuse questions in the current round, multiple choice ([_shared/standards/asking.md](../_shared/standards/asking.md)), and record each answer in the design plan:
+
+> 1. 'Your details' matches your component Household Contact (every field this section needs; used in 2 templates). Use it here?
+>    A. Reuse Household Contact as it is (recommended)
+>    B. Build this section new
+>    Other: ...
+>    Additional information (optional): ...
+> 2. 'Where you live' matches your component Mailing Address, which lacks Neighborhood. Use it here?
+>    A. Extend it: a new version with Neighborhood; the original stays as it is (recommended)
+>    B. Reuse it as it is, without Neighborhood
+>    C. Build this section new
+>    Other: ...
+>    Additional information (optional): ...
+
+**The shape is not a question by default.** On a single first form, take the recommended shape for every section and state it in one plan line ("New sections are built just for this form; they can be shared later."). Record it in `shape_asked` with an empty `question` and the recommendation as the `answer`. Ask how sections are shared only on a signal: the person says they need several related forms ("five grant applications"), or they finish one form and start the next. Then ask how the new form connects to the forms already built, multiple choice ([asking.md](../_shared/standards/asking.md)).
+
+- **Never decide silently.** A match is a question, never a decision. Every `decision` in `match.json` starts empty, and a question with no answer stays unanswered: the next skill stops on that section until the person chooses. Hand the matches on to it (load `flow-tool-kit:form-design` for a form, or `flow-tool-kit:build-form-component` for a component on its own, with the Skill tool; in chat, read its SKILL.md), which asks reuse, extend or new by name.
+- **Recommend the shape, with the reason, and take it as the default** ([_shared/standards/component-shapes.md](../_shared/standards/component-shapes.md)). **JSON on the section** is the default for a new section: the easiest, and it cannot conflict with a shared component. **Record** only when reuse is known at design time: the design asks the same questions in more than one place (a section and a Repeater, several sections, several forms in the plan) or the org already has them built in place on other templates; one record component is built right away and every place references it. **Metadata** is not recommended for new work: it comes later through convert-to-metadata once the work is final, or when the person asks. A reused component keeps its shape and an extended one keeps the original's. Reuse found later is consolidated then, never guessed up front.
+- **Reuse** puts the existing component in the section as it is, in its own shape. **Extend** makes a new version of the named component with the added fields, and this section uses the new version; the original is never changed, so every template and component that uses it (the question lists them) keeps working as before. **New** builds the section on its own.
+- A section with no component match but the same design already built in place on other templates is listed too: build it new here, or make one shared component.
+- Never change a design to force a match. Layout and styling are not scored.
+
 ## The measure
 
 For two sections, take the fields both have and divide by the size of the larger section. Count it twice:
@@ -39,14 +72,14 @@ Rules that keep it honest:
 | `candidates` | Up to three components, best first (one that covers every design field before one that would need extending; then the higher score). Each has `component`, `label`, `kind`, `packaged`, `object`, `compared_on`, `by_field`, `exact`, `fit`, `fields`, `design_adds`, `existing_only`, `relabelled`, `lookup_field`, `templates`, `inside_components`, `where_used` |
 | `fit` | `covers`: the component has every field the section needs (reuse fits). `extend`: the section adds fields (`design_adds`), so reuse would drop them and extend would put them in a new version of the component |
 | `similar_sections` | Repeated template sections (built in place, not as components) that match this section |
-| `question` | The sentence to ask, naming the component, its fields, its shape and where it is used, then the shape question. Empty when nothing matches and nothing repeats; `catalog.md`'s Questions then asks the shape question alone |
-| `shape` | `{recommended, why, question, answer}`: the shape (metadata, record or JSON) recommended for this section if it is extended or built new, the reason, and the question. `answer` is always empty: the person chooses |
+| `question` | The reuse question, multiple choice (`_shared/standards/asking.md`): names the component, its fields, its shape and where it is used, then lettered options with the recommended one first, Other and Additional information. Empty when nothing matches and nothing repeats |
+| `shape` | `{recommended, why, question, answer, note}`: the shape (metadata, record or JSON) for this section if it is extended or built new, and the reason. On a single first form it is the default, not a question: `question` is empty, `answer` is the recommendation and `note` is the one plan line that states it. Ask about sharing only when several related forms are coming |
 | `also_in_design` | The titles of the other sections in the same design that ask these questions (the same fields at the threshold, or the same plan `component` key): reuse known at design time |
 | `decision` | Always empty. The person decides |
 
 ## Asking
 
-Ask every question at once, in one message, numbered, each with a recommendation for reuse, extend or new and for the shape. Record each answer in the design plan (the shape in `shape` and `shape_asked`); never default to reuse because the score is high. There is no default: a question with no answer stays unanswered, and form-design and build-form-component stop on that section until the person chooses.
+Ask the reuse questions in the current round (`_shared/standards/asking.md`), each with a recommendation for reuse, extend or new. Record each answer in the design plan, and the shape default in `shape` and `shape_asked`; never default to reuse because the score is high. A reuse question with no answer stays unanswered, and form-design and build-form-component stop on that section until the person chooses. A block that is not in a form-design plan (a component on its own, a Repeater's row, a Table's row form) is offered reuse, extend or new by build-form-component: hand it over (load `flow-tool-kit:build-form-component` with the Skill tool; in chat, read its SKILL.md), which asks the question by name and records the answer.
 
 - **Reuse**: the section shows the existing component.
 - **Extend**: a new version of the named component with `design_adds` added, used by this section. The original is never changed, so everything in `where_used` keeps working as before; the question names those places so the person sees what stays as it is.

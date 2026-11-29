@@ -1301,7 +1301,6 @@ def command_build(args):
           (f" ({len(report['unchanged'])} already the same)" if report["unchanged"] else ""))
     print(f"wrote package.xml, repoint.apex and rollback.apex{', labels.xml' if report['labels'] else ''} to {work}")
     print("Next, with the person's yes for each:")
-    print(f"  sf project deploy start --manifest {work / 'package.xml'} --target-org <org-alias> --dry-run")
     print(f"  sf project deploy start --manifest {work / 'package.xml'} --target-org <org-alias>")
     if report["labels"]:
         print(f"  sf project retrieve start --manifest {work / 'labels.xml'} --target-org <org-alias>")

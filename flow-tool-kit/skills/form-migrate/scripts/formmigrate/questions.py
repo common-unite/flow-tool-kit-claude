@@ -6,16 +6,16 @@ workbook, not in a list the client has to work through.
 
 Each question carries a recommendation. Asking a nonprofit admin to choose
 between options with no guidance is not consultation, it is offloading.
+
+Every question is multiple choice (the asking standard, ``_shared/standards/asking.md``):
+2 to 4 one-line options with the recommended one first, then Other and an optional
+Additional information line. At most 4 are asked in a round; the rest are taken as
+their recommended option and listed in one line.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field as dataclass_field
-
-from . import sensitive
-
-ADDRESS_LABEL = re.compile(r"\b(address|street|city|state|province|zip|postal)\b", re.IGNORECASE)
 
 
 @dataclass
@@ -59,54 +59,8 @@ def build(document: dict, proposals, validation: list[dict],
             "The free edition builds every question on the submission itself.",
             "Answer from Setup, Installed Packages, or from the answer you gave when "
             "this project started.",
-            options=["Paid", "Free"],
+            options=["Paid (recommended if you are not sure)", "Free"],
             evidence=[f"{p.field_id} \"{p.label}\" -> {p.component_object}" for p in unplaced[:6]],
-        )
-
-    # 0b. Sensitive information - whether to collect it at all comes before where it is stored.
-    flagged = [f for f in document["fields"] if f.get("sensitive")]
-    if flagged:
-        add(
-            "Sensitive information",
-            f"This form asks for {len(flagged)} piece(s) of sensitive information. Should the new form collect "
-            "each one at all, and if so, how should it be stored?",
-            "A government identifier, an account number, a health detail or a password saved on the submission is "
-            "readable by everyone who can read that record, travels in confirmation emails and PDFs, and on a "
-            "public (guest) form is typed by people nobody has verified. Not collecting it is the strongest "
-            "protection.",
-            "We recommend not collecting it on the form unless a law or your process requires it (ask for the last "
-            "four digits, or collect it in person). If it is required: an encrypted field (Shield Platform "
-            "Encryption, or an encrypted text field) that only the people who need it can read, left out of "
-            "confirmation emails, PDFs and prefill, and a guest-access review before a public form goes live.",
-            options=[
-                "Do not collect it (recommended unless it is required)",
-                "Collect it, in an encrypted field with restricted access",
-                "Collect it in an ordinary field (not recommended)",
-            ],
-            evidence=[f"{f['id']} \"{sensitive.shown(f)}\": {f['sensitive']['kind']}" for f in flagged[:10]],
-        )
-
-    # 1. Address storage - decides the field type of every address, so it is asked before any plan.
-    address_fields = [f for f in document["fields"] if ADDRESS_LABEL.search(f.get("label") or "")]
-    if address_fields:
-        add(
-            "Address storage",
-            "Does your Salesforce org have State and Country/Territory Picklists turned on, "
-            "or do you plan to turn them on?",
-            "A combined Salesforce address field only accepts state and country codes (MO, "
-            "US). Filling it from existing records whose State and Country are typed text "
-            "(Missouri, USA) needs a translation step for every mapping, and any value it "
-            "misses makes the submission fail when it saves. Turning the picklists on is "
-            "permanent, and a check-only deploy never turns the setting on, so every "
-            "combined address field fails validation until it is on. Separate text fields "
-            "accept whatever the existing records hold.",
-            "We recommend separate Street, City, State, Postal Code and Country fields unless "
-            "the picklists are already on or you are committed to turning them on.",
-            options=[
-                "Separate text fields (recommended unless the picklists are on)",
-                "Combined address field - the picklists are on, or will be before launch",
-            ],
-            evidence=[f["label"] for f in address_fields[:6]],
         )
 
     # 2. Ambiguous source labels - the connector cannot say which field it reads.
@@ -123,6 +77,7 @@ def build(document: dict, proposals, validation: list[dict],
             "silently file one section's answers (a second address, say) as another's.",
             "We have matched each mapping to the section whose name fits it best; please "
             "confirm the pairs listed below.",
+            options=["Use the pairs we matched (recommended)", "Swap some pairs"],
             evidence=[f["message"] for f in ambiguous[:4]],
         )
 
@@ -137,6 +92,7 @@ def build(document: dict, proposals, validation: list[dict],
             "replaces it, and it would be rebuilt as an unlabelled box.",
             "Its answer choices and where it is saved are listed below; tell us the "
             "question it asks.",
+            options=["Keep it, labelled after the field it saves to (recommended)", "Leave it out of the new form"],
             evidence=[f"Internal reference {proposal.field_id}."],
         )
 
@@ -152,6 +108,7 @@ def build(document: dict, proposals, validation: list[dict],
             "forward would rebuild something that has not worked in a long time.",
             "We recommend dropping them unless you recognise them as something that "
             "should be working.",
+            options=["Drop them (recommended)", "Reinstate them"],
             evidence=[finding["message"]],
         )
 
@@ -168,6 +125,7 @@ def build(document: dict, proposals, validation: list[dict],
             "submissions.",
             "We recommend stopping and flagging. In practice these are rare, and a "
             "wrong merge is far more costly to unpick than a short review queue.",
+            options=["Stop and flag it for a person (recommended)", "Update one of the matches, as today"],
             evidence=[f["message"] for f in multi],
         )
 
@@ -185,6 +143,7 @@ def build(document: dict, proposals, validation: list[dict],
             "the form they did. Not saving them keeps the record smaller.",
             "We recommend saving them - they are cheap to store and they explain the "
             "shape of every submission.",
+            options=["Save them on the submission (recommended)", "Leave them unsaved"],
             evidence=[finding["message"]],
         )
 
@@ -225,6 +184,7 @@ def build(document: dict, proposals, validation: list[dict],
             "every submission, and nothing says so.",
             "We kept the field for the closer match and proposed another field for the other question, listed "
             "below; confirm the pairs or swap them.",
+            options=["Keep the pairs we chose (recommended)", "Swap some pairs"],
             evidence=[f"{p.field_id} \"{p.label}\" shares with {p.collided_with} \"{labels.get(p.collided_with, '')}\"; "
                       f"proposed {p.staging_field}" for p in shared[:8]],
         )
@@ -239,6 +199,7 @@ def build(document: dict, proposals, validation: list[dict],
             "Reusing the wrong field silently merges two different questions into one "
             "place, which is expensive to unpick after data has been collected.",
             "Our suggestion is listed per row in the mappings file; most are safe reuses.",
+            options=["Use the suggestions in the mappings file (recommended)", "I will mark changes in the mappings file"],
             evidence=[
                 f"{p.field_id} \"{p.label}\" -> closest existing field: {p.staging_label}"
                 for p in asks[:8]
@@ -259,29 +220,43 @@ def build(document: dict, proposals, validation: list[dict],
             "address section with Salesforce address checking replaces them.",
             "We recommend migrating them as-is now and reviewing them later, so the "
             "move does not also change what respondents can select.",
+            options=["Carry them across as they are (recommended)", "Review them first"],
             evidence=[f"{f['label']}: {len(f['options'])} values" for f in big],
         )
 
     return questions
 
 
+ROUND = 4  # at most this many questions a round (asking.md); the rest are taken as their default
+
+
+def _options(q: Question) -> list[str]:
+    """The question's options, the recommended one first and marked."""
+    options = list(q.options)
+    if options and "recommended" not in options[0].lower():
+        options[0] += " (recommended)"
+    return options
+
+
 def to_markdown(form_name: str, questions: list[Question]) -> str:
+    asked, defaults = questions[:ROUND], questions[ROUND:]
     lines = [
         f"# Decisions We Need - {form_name}\n",
-        "Each item below is a decision only your team can make. We have included what "
-        "we recommend and why, so most should be a quick yes.\n",
-        f"**{len(questions)} decisions.**\n",
+        "Pick one letter for each. The first option is our recommendation.\n",
     ]
-    for q in questions:
+    for q in asked:
         lines.append(f"\n## {q.number}. {q.topic}\n")
-        lines.append(f"**{q.question}**\n")
-        lines.append(f"{q.why}\n")
-        lines.append(f"> **We recommend:** {q.recommendation}\n")
-        if q.options:
-            lines.append("\nOptions:\n")
-            lines.extend(f"- {o}\n" for o in q.options)
+        lines.append(f"**{q.question}**\n\n")
+        lines.extend(f"{chr(65 + i)}. {o}\n" for i, o in enumerate(_options(q)))
+        lines.append("Other: ...\n")
+        lines.append("Additional information (optional): ...\n")
+        lines.append("\n<details><summary>Why we ask</summary>\n\n")
+        lines.append(f"{q.why}\n\n**We recommend:** {q.recommendation}\n")
         if q.evidence:
-            lines.append("\n<details><summary>Detail</summary>\n\n")
+            lines.append("\n")
             lines.extend(f"- {e}\n" for e in q.evidence)
-            lines.append("\n</details>\n")
+        lines.append("\n</details>\n")
+    if defaults:
+        taken = "; ".join(f"{q.topic}: {_options(q)[0] if q.options else q.recommendation}" for q in defaults)
+        lines.append(f"\n**Unless you say otherwise:** {taken}.\n")
     return "".join(lines)

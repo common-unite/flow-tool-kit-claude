@@ -1,6 +1,6 @@
 ---
 name: build-site-pages
-description: Builds pages designed with the Flow Tool Kit (FTK) Site Blocks design system into a real Experience Cloud site (LWR first, Aura too) and proves they render. Turns design-to-blocks' page.json and site.json into the site's views and routes, applies the brand (branding set, head design tokens, web font) from the site file or the brand kit, puts FlowToolKit LWR Support in the Theme Footer, deploys, sets up guest access, publishes, and checks every page headless as a logged-out visitor at desktop and phone width. Use after design-to-blocks, when someone says "build these pages in our site", "put this design on the portal" or "publish the landing page", or whenever block JSON must reach a site without placing each block by hand in Experience Builder. Deploying and publishing need Claude Code.
+description: Builds pages designed with the Flow Tool Kit (FTK) Site Blocks design system (design-to-blocks' page.json) into a real Experience Cloud site, LWR or Aura, publishes it and checks every page as a logged-out visitor. Use after design-to-blocks, or for "build these pages in our site", "put this design on the portal" or "publish the landing page". Needs Claude Code.
 ---
 
 # Build Site Pages
@@ -13,6 +13,8 @@ Four facts decide most of what goes wrong with an LWR site. Hold them through ev
 2. **Builder's preview is not proof.** It renders from the draft, signed in, inside a frame. The proof is the published page, loaded logged out (Step 7).
 3. **FlowToolKit LWR Support goes in the Theme Footer of every LWR site that shows a form, then publish.** Since Winter '27 the LWR publisher bundles only components a page reaches by a static reference, and Flow Tool Kit loads its forms, modals and repeaters by name. Without it a form fails to load ("could not be loaded", LWR3008).
 4. **Your own components that a form loads by name need their own support component beside it.** A custom section component (build-custom-lwc) is invisible to the publisher too: a small component that imports each one goes in the Theme Footer next to LWR Support.
+
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
 
@@ -75,8 +77,8 @@ The manifest is `{"folder": "<Asset Library folder>", "photos": [{"name", "label
 ## Step 4: Deploy
 
 1. Compare the fresh pull with your copy (Step 1). If someone changed the site in between, merge their change into the bundle before going on.
-2. Show the person what changes: `diff -rq _site/<slug>/backups/<date>/digitalExperiences force-app/main/default/digitalExperiences`, usually the page's view and route, plus the theme layout, branding set, head markup and site for an `--entire-site` run. Confirm the org they want it in.
-3. Deploy with the command the generator printed, validating first with `--dry-run`. In an org with source tracking (a scratch org), a deploy can stop on "conflicts detected" when the org's copy changed since the pull. Pull again and compare: when only `_meta.json` files differ (a newer API version adds a `contentKey`), take the new `_meta.json` files and deploy with `--ignore-conflicts`; when content differs, merge it first.
+2. Show the person what changes: `diff -rq _site/<slug>/backups/<date>/digitalExperiences force-app/main/default/digitalExperiences`, usually the page's view and route, plus the theme layout, branding set, head markup and site for an `--entire-site` run. Confirm the org they want it in, ask whether to deploy, and end the turn there: the request to put the page on the site is not the yes.
+3. Deploy with the command the generator printed, once, after the person's yes to step 2. No validate-only deploy first. If the deploy is refused or fails, report its exact message, list the deploy as a follow-up and stop; never try another command or tool. In an org with source tracking (a scratch org), a deploy can stop on "conflicts detected" when the org's copy changed since the pull. Pull again and compare: when only `_meta.json` files differ (a newer API version adds a `contentKey`), take the new `_meta.json` files and deploy with `--ignore-conflicts`; when content differs, merge it first.
 
 On LWR a page deploys on its own: its view and route folders change only that page, and pages your folder lacks stay in the org. Never deploy an incomplete whole-site folder (`DigitalExperienceBundle:site/<Site1>` or the site folder as a source dir): that sends every file, so every file must be there. An Aura site deploys as one bundle, so the whole pulled and compared folder goes. The navigation menu deploys after the pages it links to.
 

@@ -1,0 +1,5 @@
+# When the build approach is open
+
+The routing row for a request with no source form and no clear build approach ("a screen flow for sign-ups", "a new flow form", "we need a form for our food pantry in Salesforce", "a page where families update their info"). ftk-start reads this at step 6 for such a request.
+
+Ask one multiple-choice question about the use case, then route from the answer yourself: "How will people use this form? A. On its own, like an application or sign-up (recommended) B. As one step inside a process your team already runs as a flow", then Other and Additional information. A form on its own: a Form Template, through the route for its source or brief above (the default). A step in an existing flow: Flow Tool Kit form components on the flow's screen (build-form-component, and repeating-data for rows); a Flow Section inside a Form Template page is build-flow-section. A handful of staff-only fields with nothing Flow Tool Kit adds: say a standard Flow screen is enough and that no skill here builds standalone flows

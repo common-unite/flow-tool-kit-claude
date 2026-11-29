@@ -666,7 +666,8 @@ export interface RepeaterProps {
   /** An SLDS utility: icon. */
   icon?: string;
   headerHelpText?: string;
-  /** Default "card". */
+  /** Default "card" (flowFormRepeat). "table" is the Table section (flowDataTable): read-only rows, no required marks in the
+   * headers, New and Edit open the row's form in a window, its buttons above the table outside its border. */
   layout?: 'card' | 'table';
   columns: RepeaterColumn[];
   rows?: Record<string, unknown>[];
@@ -740,8 +741,13 @@ export interface RepeaterProps {
   treeHideCollapseButtons?: boolean;
   /** Draws the table shadow (--ftk-table-shadow). */
   tableShadow?: boolean;
-  /** Hides the "n of max records" line under a table. */
+  /** Kept so older mockups still render: no record-limit line is drawn (the package shows none). */
   hideLimit?: boolean;
+  /** Table: the New window's heading and subheading (Table_New_Action_Modal_Title__c, _Subtitle__c). Default the New button's label. */
+  newModalHeading?: string;
+  newModalSubheading?: string;
+  /** Table drawn as the custom lookup's search table (LookupSearchTable): its buttons sit inside the table's border and New adds no window. */
+  formLookup?: boolean;
   /** Mockups: open a row's action menu, or the bulk menu. */
   rowMenuOpen?: number;
   bulkMenuOpen?: boolean;

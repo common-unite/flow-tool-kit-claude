@@ -1,6 +1,6 @@
 ---
 name: brand-kit
-description: Builds an organization's optional brand kit for Flow Tool Kit (FTK) forms and sites from its website (logos, colors, fonts, corner style, photos and tone of voice), has the person pick from everything found, and saves the confirmed kit in their Salesforce org for reuse: images as public Asset Files in the Asset Library, the brand's style values in the org's Form Style defaults (only where blank), and brand-kit.json beside them. Use when ftk-start's brand kit question gets a yes, when a saved kit needs updating because the website or brand changed, or when someone asks to "pull the branding from this website", "scan our site for colors and logos", "set up our brand for forms" or "use a different brand for this form". Works in Claude Code and in claude.ai chat.
+description: Collects an organization's brand for Flow Tool Kit (FTK) forms and sites from its website (logos, colors, fonts, photos, tone of voice) and saves it in their Salesforce org. Use for "pull the branding from this website", "scan our site for colors and logos", "set up our brand for forms" or "use a different brand for this form", when a saved kit needs updating, or when ftk-start's brand kit question gets a yes.
 ---
 
 # Brand Kit
@@ -10,6 +10,8 @@ The look and voice of one organization, gathered once from its website, chosen b
 The kit is saved **the moment it is confirmed**, in one step, before any form is designed. It never waits for a form. Its format and where each part lives are in `_shared/standards/brand-kit.md`; this skill is the one that writes it.
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Surface | What it does |
 |---|---|
@@ -23,7 +25,7 @@ Python 3. `site_crawl.py`, `site_styles.py`, `brandkit.py`, `make_site_copy.py` 
 
 1. **Was it chosen?** ftk-start asks once per org and saves the answer in `flow-tool-kit.json` (`orgs.<org Id>.brand_kit.choice`: `use`, `update`, `new` or `none`; format in `_shared/standards/project-config.md`). Run this skill for `new` and `update`, or when the person asks directly. For `use`, nothing runs: the other skills read the saved kit.
 2. **Is a kit already saved?** org-catalog's catalog says (`brand_kit.found`: `saved`, `partial`, `logo only` or `none`). For an update, start from the saved `brand-kit.json` (`--previous`), so the person changes only what changed.
-3. **The two addresses**: the organization's main website, and the page for the program the form serves (the program page's words lead the form's copy). Ask only for what you do not have. Confirm what you found rather than asking open questions: "I'll read www.example.org and its Volunteer page at /volunteer/. Right?"
+3. **The two addresses**: the organization's main website, and the page for the program the form serves (the program page's words lead the form's copy). Ask only for what you do not have. Confirm what you found rather than asking open questions, multiple choice ([_shared/standards/asking.md](_shared/standards/asking.md)): "I'll read www.example.org and its Volunteer page at /volunteer/. A. Yes (recommended) B. Use other pages", with the addresses in Other.
 
 Work in the project folder `_brand/<slug>/`, where `<slug>` is the brand's name in lowercase with hyphens (`_brand/riverside-community-garden/`). One folder per brand; an org with several brands has several folders. If the project is under version control, keep `brand-kit.json`, `picks.json` and `site-copy.md`, and leave out the generated `brand-picker.html` (it embeds every thumbnail), `canvas/` and the crawl files.
 
@@ -37,7 +39,7 @@ python3 scripts/make_site_copy.py _brand/<slug>/site-crawl.json _brand/<slug>/si
 
 - **The whole site, never a sample.** The crawl follows every page the navigation links to (header and footer menus, every level) and keeps every image, tagged with its page, measured, grouped (logo, banners, site photos, people, partner logos, icons, documents) and given a size fit (banner, tile, square). Never trim the page list to "the important ones"; the picker is where the list narrows.
 - **Colors and fonts from the stylesheets, no browser.** `site_styles.py` reads the site's own CSS: where each color is used, the fonts by role, button and input corners, heading weight. It leaves out a site platform's untouched preset palette and lists what it left out.
-- **A rendered-page scan is optional and asked first**: "Do you want exact colors and fonts from the rendered page? That needs a headless browser in Claude Code (or a browser tool you allow)." Only on a yes; how: [references/site-scan.md](references/site-scan.md).
+- **A rendered-page scan is optional and asked first**: "Exact colors and fonts from the rendered page? It needs a headless browser in Claude Code, or a browser tool you allow. A. No, the page source is enough (recommended) B. Yes, render the page" Only on a yes; how: [references/site-scan.md](references/site-scan.md).
 - **Exit code 3** from either script means the site cannot be reached from here (usual in a chat sandbox). Use the web fetch path in [references/site-scan.md](references/site-scan.md).
 - A site that answers slowly or with 429 is crawled more slowly by itself; a 403 on images means bot protection, handled at the download step.
 
@@ -68,7 +70,7 @@ It writes `brand-kit.json` in the shared format and `picked-files.json` (each pi
 - **People in photos.** A picked photo of an identifiable person needs the organization's permission before it goes public. Ask.
 - **Fonts.** A web font shows only where the page loads it. On an Experience Cloud site, add the font link to the site's head markup; in Lightning pages the fallback in the stack (Arial or Georgia) shows. The kit stores the full stack for that reason.
 
-Show the person a short summary (name, colors with their roles, fonts, which images, tone) and ask "Save this kit to your org?". `brandkit.py validate` must pass before saving.
+Show the person a short summary (name, colors with their roles, fonts, which images, tone) and ask "Save this kit to your org? A. Yes, save it (recommended) B. Change something first", then Other and Additional information. `brandkit.py validate` must pass before saving.
 
 ## 4. Download the images
 
@@ -108,7 +110,7 @@ Then record the choice in `flow-tool-kit.json` (`brand_kit.choice` and `found`),
 
 ## Program voice, per form
 
-The brand kit is the organization's look and general voice, saved once per org. Each form also serves a **program**, and ftk-start's gap round asks for it: "What program is this form for?", with the program page's address if they have one. When they name one, write that program's voice so the form, its emails and any site blocks sound like the program, not only like the organization:
+The brand kit is the organization's look and general voice, saved once per org. Each form also serves a **program**, and ftk-start's gap round asks for it, multiple choice: which program this form is for, the likeliest from the org and the source first, with the program page's address in Additional information. When they name one, write that program's voice so the form, its emails and any site blocks sound like the program, not only like the organization:
 
 1. **Read the program page.** If the kit's crawl already has it (`site-copy.md`, "Program page, in full"), use that. Otherwise read the page with the web fetch path in [references/site-scan.md](references/site-scan.md), or, for a page on the organization's site, crawl again with `--program <address>` and rerun `make_site_copy.py`.
 2. **Write `_brand/<slug>/programs/<program-slug>.md`**: the program's own name and the names it uses for people, steps and things (applicants or participants, sessions or shifts); three or four "do" and "avoid" lines; and sample copy in its words for an intro description, a short blurb, a site or form block heading, question labels and help text, and a confirmation message. Quote or closely follow the page; never invent claims, dates, prices or contacts it does not state.

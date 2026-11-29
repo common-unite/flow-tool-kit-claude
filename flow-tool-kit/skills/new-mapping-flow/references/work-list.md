@@ -41,7 +41,7 @@ Write it from the spec (SKILL.md Step 7) when the mapping needs any of these. Ev
 
 | Key | Rule |
 |---|---|
-| `derived` | Calculated or combined values: a Transform row each. `how`: `combined`, `formula` or `apex` (a step Flow cannot do well, handed to new-invocable) |
+| `derived` | Calculated or combined values: a Transform row each. `how`: `combined`, `formula` or `apex` (a step Flow cannot do well, handed to new-invocable: load `flow-tool-kit:new-invocable` with the Skill tool; in chat, read its SKILL.md) |
 | `record_types` | The record type each conversion sets: a Get Records on RecordType by DeveloperName, then a Transform row. Form Submission's record type fields are never map targets |
 | `campaign_members` | Campaign Member values: Transform rows, because the maps do not apply to Campaign Member conversion yet |
 | `targets` | Free edition: the org's own Form Submission fields that reach a record, as `Object.Field`. Without an entry a field stays on the submission |
@@ -101,4 +101,8 @@ Problems: a value that is not exactly its flow's API name (the cause named: a la
 - **Packaged staging fields** (`Contact1_`, `Contact2_`, `Company`, `Website`) name the rule that converts them; the packaged step's Transform decides the target, so read it before promising one.
 - **Transform rows** come only from `derived`, `record_types`, `campaign_members`, a `RecordTypeId` or Campaign Member field in the plan, the free-edition fallback and free-edition `targets`.
 - **Two maps on one object to different lookups** mean two records of it: the second is a new rule with its own lookup and status pair.
-- **Conversion flows hand nothing to flow-access-fix:** they run as the Automated Process user or the named running user, not as the person filling in the form. Prefill flows run as that person, so each goes to flow-access-fix for every audience.
+- **Conversion flows hand nothing to flow-access-fix:** they run as the Automated Process user or the named running user, not as the person filling in the form. Prefill flows run as that person, so each goes to flow-access-fix for every audience (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md).
+
+## The conversion setup (`conversion_setup`)
+
+From `scripts/household_setup.py`, built from the catalog's `conversion` (org type and extension state), the plan's people sections and `mapping-spec.json`'s optional `conversion` answers (`account`: `household`, `organization` or `none`; `account_answers`; `second_person`; `relationships`; `extension`: `declined`; `metadeploy_version`). Keys: `org_type`; `extension.state` (`wired`, `installed-not-wired`, `missing`, `declined`, `not-applicable`); `kind`; `status` (`ready`, `needs-wiring`, `extension-needed`, `own-build`, `org-type-unknown`); `template` (the Form Template values); `sections` (per member section, `Conversion_Rule__c` and `Add_to_Account__c`); `recommendation` and `plan_url` when the extension is missing. Its problems, questions, warnings and notes are merged into the work list's, prefixed `Conversion setup:`. `mapping_plan.py <plan> --apply-conversion` writes `template` and `sections` into plan.json, and prints what changed.

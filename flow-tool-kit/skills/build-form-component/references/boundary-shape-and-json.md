@@ -50,7 +50,7 @@ Metadata is not recommended for new work. **Recommend one, give the reason, name
 >
 > 'Volunteer availability' is new, and nothing else in the plan asks it. I recommend **JSON on this section**: the simplest to build and change, and no shared component can change it. A **record component** if you already know another place will use it. JSON or record?
 
-No answer means no shape: stop on that block until the person chooses, and record the answer (`shape`, `shape_asked` in `plan.json` or the composition plan). Changing an existing component's shape later is its own question.
+On a single first form the recommended shape is taken as the default and stated in one plan line, not asked; ask about sharing only when several related forms are coming (`_shared/standards/component-shapes.md`). Record the answer or the default taken (`shape`, `shape_asked` in `plan.json` or the composition plan). Changing an existing component's shape later is its own question.
 
 ## Author the JSON
 
@@ -94,4 +94,4 @@ Write them when the component is created, in the same step, to [_shared/standard
 
 ## Sections that need a flow or custom code
 
-A section that looks up org data, branches on records or calculates across records is a **Flow Section**: hand it to **build-flow-section** (page section `Component_Type__c` `Flow`). An interaction no control covers is a **custom LWC section**: hand it to **build-custom-lwc** (`Component_Type__c` `Lightning Web Component`). The plan names them (`decision: flow-section` or `custom-lwc`). Build the component's ordinary questions here, and leave a marked placeholder in your notes for the section the other skill builds; never imitate a flow or script with hidden fields and rules.
+A section that looks up org data, branches on records or calculates across records is a **Flow Section**: hand it to **build-flow-section** (page section `Component_Type__c` `Flow`; load `flow-tool-kit:build-flow-section` with the Skill tool; in chat, read its SKILL.md). An interaction no control covers is a **custom LWC section**: hand it to **build-custom-lwc** (`Component_Type__c` `Lightning Web Component`; load `flow-tool-kit:build-custom-lwc` with the Skill tool; in chat, read its SKILL.md). The plan names them (`decision: flow-section` or `custom-lwc`). Build the component's ordinary questions here, and leave a marked placeholder in your notes for the section the other skill builds; never imitate a flow or script with hidden fields and rules.

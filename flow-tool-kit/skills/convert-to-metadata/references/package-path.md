@@ -22,7 +22,7 @@ None of these turns a design into metadata for an org's own Apex, so the skill w
 | Changed Form Labels and their translations (`Form_Label__mdt`, `Form_Label_Translation__mdt`) | A record component's labels already are metadata in the org, so nothing new is created. `labels.xml` retrieves the org's own labels and translations the components use into the project, so the components deploy to any org |
 | Changed Themes | Not needed: a theme a design names already exists as metadata |
 | A record that remembers the builder's last open form for the user | Not written: it is the builder's own session state |
-| The deploy, enqueued from inside the package | `sf project deploy start --manifest package.xml`, validated first with `--dry-run` |
+| The deploy, enqueued from inside the package | `sf project deploy start --manifest package.xml`, once, on the person's yes |
 
 ## What a record component's stored design carries that metadata never does
 

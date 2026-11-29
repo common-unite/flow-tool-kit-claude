@@ -8,6 +8,10 @@ Check a component before it is written (component JSON, or a folder of custom me
 Turn a plan's Form Template Mapping into the package's Submission Field Map (keyed by Form Submission field):
     python3 component.py map <plan.json> --component <key> [--into <component.json>]
 
+Check a new shared component (shared-new) or an extend copy in plan.json before build-template creates it as a record
+component, and record the check on its entry (components[].checked), which build-template needs to create it:
+    python3 component.py check-plan <plan.json> [--component <key> ...] [--catalog catalog.json]
+
 Extend a component: a new version under its own name with the added fields; the original is never changed:
     python3 component.py extend <original.json> --name <New_Name> --add <added-fields.json> --out <new.json>
 
@@ -30,6 +34,7 @@ from xml.sax.saxutils import escape
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
+import checked  # noqa: E402  the record of a passing check, which build-template reads
 
 NS = "FlowToolKit__"
 STAR = "*__"
@@ -947,6 +952,83 @@ def submission_map(plan, key):
     return {"lookupField": lookup, "fields": out}
 
 
+# ---- plan check: a new shared or extended component, before build-template creates it ----------------------------
+
+NEW_DECISIONS = ("shared-new", "extend")
+NEW_ANSWERS = {"shared-new": {"new", "create", "build new", "shared-new"}, "extend": {"extend"}}
+LIKELY_MATCH = 0.5  # an existing component on the same object with at least half the planned fields (two or more)
+
+
+def likely_matches(catalog_data, obj, fields):
+    """(name, shared field count) for each catalog component on obj holding most of the planned fields."""
+    planned = {bare(f) for f in fields if f}
+    out = []
+    for item in (catalog_data or {}).get("components") or []:
+        if canonical_object(item.get("object")) != canonical_object(obj):
+            continue
+        theirs = {bare(f.get("field")) for f in item.get("fields") or [] if isinstance(f, dict)}
+        shared = len(planned & theirs)
+        if shared >= 2 and shared >= LIKELY_MATCH * len(planned):
+            out.append((item.get("name"), shared))
+    return out
+
+
+def plan_check(plan, key, catalog_data=None):
+    """Findings for one shared-new or extend component in plan.json: the reuse question asked by name and answered,
+    an extend that makes a new version, and fields the org has or the plan proposes."""
+    components = {c.get("key"): c for c in plan.get("components") or [] if c.get("key")}
+    if key not in components:
+        raise ValueError(f"plan.json has no component with key {key!r}; keys: {', '.join(components)}")
+    c = components[key]
+    findings = []
+    where = f"component {key}"
+
+    def add(severity, check, message):
+        findings.append({"severity": severity, "check": check, "where": where, "message": message})
+
+    decision = c.get("decision")
+    if decision not in NEW_DECISIONS:
+        add("error", "decision", f"check-plan checks a new shared component (shared-new) or an extend copy; {decision!r} is not "
+                                 "created as a new component")
+        return findings
+    obj = c.get("object") or "Form_Submission__c"
+    fields = checked.design_fields(checked.component_design(plan, c))
+    added = [f.get("field") if isinstance(f, dict) else f for f in c.get("add_fields") or []]
+    match = c.get("catalog_match") or {}
+    answer = str((c.get("asked") or {}).get("answer") or "").strip().lower()
+    if match and not answer:
+        add("error", "reuse-question", f"the org has a matching component, {match.get('name')}, and the reuse question has no "
+                                       "answer in asked: ask it by name (extend it, reuse it as is, or build a new component) and "
+                                       "record the answer")
+    elif match and answer not in NEW_ANSWERS[decision]:
+        add("error", "reuse-answer", f"asked.answer {answer!r} does not match decision {decision}")
+    if catalog_data is None:
+        add("warning", "no-catalog", "no catalog given, so the org's components were not searched for a match; run org-catalog "
+                                     "and pass --catalog")
+    else:
+        known = {bare(match.get("name") or ""), bare(c.get("name") or "")}
+        for name, shared in likely_matches(catalog_data, obj, fields + added):
+            if bare(name or "") not in known:
+                add("error", "reuse-question", f"{name} on {bare(obj)} already holds {shared} of these fields, and the plan "
+                                               "records no reuse question for it: ask by name (A. extend it, a new version "
+                                               "B. reuse it as is C. build a new component), then record catalog_match and asked")
+        catalog = Catalog(catalog_data)
+        planned = planned_fields(plan)
+        for name in fields + added:
+            if not name or not catalog.knows(obj):
+                continue
+            if catalog.field(obj, name) is None and catalog.field(obj, NS + bare(name)) is None and \
+                    (canonical_object(obj), full(name)) not in planned:
+                add("error", "field", f"{name} is not on {bare(obj)} in the catalog, and the plan does not propose it as a new field")
+    if decision == "extend":
+        if not added:
+            add("error", "extend", "extend needs add_fields, the fields the new version adds")
+        if c.get("new_name") and bare(c["new_name"]) == bare(c.get("name") or ""):
+            add("error", "extend-in-place", "extend builds a new version under its own new_name, never the original's name; "
+                                            "changing the original is update")
+    return findings
+
+
 # ---- command line ----------------------------------------------------------------------------------------------------
 
 def load_json(path):
@@ -995,6 +1077,36 @@ def command_check(args):
     for name, findings in results:
         errors += print_findings(findings, name)
     return 1 if errors else 0
+
+
+def command_check_plan(args):
+    path = pathlib.Path(args.plan)
+    plan = load_json(path)
+    catalog_data = load_json(args.catalog) if args.catalog else None
+    keys = args.component or [c.get("key") for c in plan.get("components") or [] if c.get("decision") in NEW_DECISIONS]
+    if not keys:
+        print("no shared-new or extend component in the plan; nothing to check")
+        return 0
+    errors = 0
+    for key in keys:
+        try:
+            findings = plan_check(plan, key, catalog_data)
+        except ValueError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
+        count = print_findings(findings, f"component {key}")
+        errors += count
+        entry = next(c for c in plan["components"] if c.get("key") == key)
+        if count:
+            entry.pop("checked", None)  # an old record never outlives a failing check
+        else:
+            entry["checked"] = checked.stamp("component.py", checked.component_basis(plan, entry))
+    path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
+    if errors:
+        print("not recorded: fix the errors, then run check-plan again; build-template creates none of these until it passes")
+        return 1
+    print(f"recorded components[].checked in {path} for {', '.join(keys)}; build-template can now create them")
+    return 0
 
 
 def command_extend(args):
@@ -1065,6 +1177,12 @@ def main(argv=None):
     check.add_argument("--edition", choices=["paid", "free"])
     check.add_argument("--json", action="store_true")
     check.set_defaults(func=command_check)
+    cp = sub.add_parser("check-plan", help="check a shared-new or extend component in plan.json and record the check there")
+    cp.add_argument("plan")
+    cp.add_argument("--component", action="append", help="the component's key in plan.json (repeat it; default: every "
+                                                          "shared-new and extend component)")
+    cp.add_argument("--catalog", help="org-catalog's catalog.json")
+    cp.set_defaults(func=command_check_plan)
     ex = sub.add_parser("extend", help="a new version of a component with added fields; the original is never changed")
     ex.add_argument("component", help="the original component's JSON (its Export token)")
     ex.add_argument("--name", required=True, help="the new version's API name")

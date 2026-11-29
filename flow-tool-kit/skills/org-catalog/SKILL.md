@@ -1,6 +1,6 @@
 ---
 name: org-catalog
-description: Reads a Salesforce org's Flow Tool Kit (FTK) Form Components (metadata and record, including JSON ones), Form Templates with their pages and sections, the layers between them (components built from other components, sections repeated across templates), every place each component is used (templates, flows, Lightning pages, site pages), mapped forms on other objects and any brand kit, into a catalog file in the project that form-design and build-template read. ftk-start runs it before any design or build. Use it directly for "what form components do we already have?", "can this form reuse our address block?", "which sections repeat across our templates?", "refresh the catalog", or whether a new field name is free on Form Submission. Never reuses silently: offers each matching section as reuse, extend or new, and recommends a shape (metadata, record or JSON) with its reason. Works in Claude Code with the Salesforce CLI and in claude.ai chat with a Salesforce connector.
+description: Catalogs a Salesforce org's Flow Tool Kit (FTK) Form Components and Form Templates, where each is used, and the sections repeated across templates, so new forms reuse what exists; ftk-start runs it before any design or build. Use directly for "what form components do we already have?", "can this form reuse our address block?", "which sections repeat across our templates?", "refresh the catalog", or whether a field name is free on Form Submission.
 ---
 
 # Org Catalog
@@ -12,6 +12,8 @@ It never changes the org, and it never decides reuse. When a new design has a se
 It reads configuration only: components, templates, field definitions, style settings and file names. It never reads a Form Submission or any respondent's answers.
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Surface | How it reads the org |
 |---|---|
@@ -67,6 +69,8 @@ What each query and retrieve reads and why: [references/reading-the-org.md](refe
 
 ### 3. Save where the other skills find it
 
+The catalog also carries `conversion`: the org type (NPSP, Nonprofit Cloud, Sales Cloud or unknown) and, per Flow Tool Kit extension, whether it is installed and wired in (`_shared/standards/org-types-and-households.md`, section 1). Every skill that plans a conversion reads it first; the two extensions share the package namespace, so they are told apart by package and flow name.
+
 Both paths write `ftk-catalog/<org Id>/catalog.json` and `catalog.md` (and `raw.json` in Claude Code). The catalog records the time it was taken (`taken_at`, UTC) so form-design can refuse a stale one. Put the catalog's path in `flow-tool-kit.json` under this org (`orgs.<org Id>.catalog`), and its `platforms` there too, so ftk-start does not ask what the org already says. In chat, write the files to the outputs folder and suggest adding them to the claude.ai Project's files, so the next chat reads them.
 
 The format, key by key: [_shared/standards/catalog-format.md](_shared/standards/catalog-format.md).
@@ -81,7 +85,7 @@ Say plainly when the catalog is `partial` (an essential read was refused) and wh
 
 ### 5. No org
 
-With no org connected (chat without a Salesforce connector, or the CLI cannot reach an org), say so in one line and write an empty catalog:
+With no org connected (chat without a Salesforce connector, or the CLI cannot reach an org), say so in one plan line, including that reuse against the org's components was not checked, and write an empty catalog. In claude.ai chat, reading the org needs the Salesforce connector set up first:
 
 ```bash
 python3 scripts/catalog.py empty
@@ -95,60 +99,21 @@ If the org is reachable but Flow Tool Kit is not installed, the catalog's status
 
 ## Where each component is used
 
-`components[].used_in` is every place that names the component, and the list build-form-component reads before it asks to update a shared component in place:
-
-- **Form Templates**: a page section, a section's table, bulk edit or edit form, a header or footer, or inside a section's own JSON.
-- **Flows**: Form (Component), Form (Repeater), Form (Table) and Form (Lookup) screen components, by their form name inputs, including a constant or variable with a fixed value, and components placed inside a form's own JSON in the flow.
-- **Lightning pages**: Form (Component) on a record, app or Home page.
-- **Experience Cloud pages**: Form (Dynamic Component) or Form (Component), on Aura and LWR sites.
-- **Wrapper components**: the org's own Lightning web components that render the package's form and name it (as new-record-page-form writes them). One that holds a copy of the form's JSON is marked `copy`: a change to the component does not reach it until the copy is made again.
-
-Components inside components are in `used_by_components` (sections, table forms, bulk table forms, lookup fields). A form chosen at run time (a flow input from a formula or an input variable) cannot be tied to one component; it is listed in `run_time_forms`. When `placements.complete` is false, say which kinds of place were not read before any update in place. Components can also be found by the component browser's folder and tags (`folder`, `tags`, and the `filing` index).
+`components[].used_in` is every place that names the component: Form Templates, flows, Lightning pages, Experience Cloud pages and the org's own wrapper components. What each kind covers, the components inside components, the forms chosen at run time, and what to say before any update in place: [references/where-used.md](references/where-used.md), read when someone asks where a component is used or before a shared component is updated in place. When `placements.complete` is false, say which kinds of place were not read before any update in place.
 
 ## Matching a design: reuse, extend or new
 
-form-design runs this for every section of its plan, before drawing components into the design.
-
-```bash
-python3 scripts/catalog.py check ftk-catalog/<org Id>/catalog.json --org-id <org Id>   # exit 0 fresh, 2 stale, 3 another org
-python3 scripts/catalog.py match ftk-catalog/<org Id>/catalog.json plan.json --out match.json
-```
-
-`match` refuses a catalog older than 24 hours (exit 2): take the catalog again. A section matches an existing component when they share at least 80% of the larger set of fields, counted twice: with labels and with labels ignored. It compares each component on its own fields together with the components placed inside it, and, for a component with a Form Template Mapping, on the Form Submission fields its map writes, so a free-edition design on Form Submission fields still finds a Contact form mapped to them. The measure and its edge cases: [references/matching.md](references/matching.md).
-
-For each section with a candidate, `match` writes a question that names the component, its shape, its fields and where it is used, then the shape question; every section, matched or not, gets a shape recommendation (`shape` in `match.json`). Ask them all at once, in one message, each with a recommendation, and record each answer in the design plan:
-
-> 1. 'Your details' matches your record component Household Contact on Contact through its Form Template Mapping (100% by field, 75% with labels; used in 2 templates). It already has every field this section needs. Reuse it, or build new? Reuse keeps it a record component. If you build new, I recommend JSON on this section (only this section asks these questions; JSON is the simplest and cannot conflict with a shared component). Or a record component if you already know another place will use these questions, or metadata if you keep forms in source control and want it deployed. JSON, record or metadata?
-> 2. 'Where you live' matches your metadata component Mailing Address on Contact (80% by field; used in no template yet, inside 2 other components). It lacks Neighborhood. Extend it (a new version of Mailing Address with that field; the original and every place it is used stay as they are), reuse it as is, or build new? If you extend, I recommend a metadata component: a new version stays in Mailing Address's shape, so one deployed update still reaches every form that uses it. Or JSON on this section if these questions must stay fixed to it, or a record component to build it straight in the org with no deploy.
-> 3. 'Main support contact' is new: no component matches. I recommend a record component (this design asks the same questions in 'Additional contacts' too, a Repeater for more contacts, so one record component built now and referenced by each keeps them in step). Or JSON on this section if these questions must stay fixed to it, or metadata later through convert-to-metadata once the form is final. Record, JSON or metadata?
-> 4. 'Availability' is new: no component matches. I recommend JSON on this section (only this section asks these questions; if other forms ask them later they can be merged into one shared component then). Or a record component if you already know another place will use these questions, or metadata if you keep forms in source control. JSON, record or metadata?
-
-- **Never decide silently.** A match is a question, never a decision. Every `decision` in `match.json` starts empty, and a question with no answer stays unanswered: the next skill (form-design, build-form-component) stops on that section until the person chooses.
-- **Recommend the shape, with the reason, and ask** ([_shared/standards/component-shapes.md](_shared/standards/component-shapes.md)). **JSON on the section** is the default for a new section: the easiest, and it cannot conflict with a shared component. **Record** only when reuse is known at design time: the design asks the same questions in more than one place (a section and a Repeater, several sections, several forms in the plan) or the org already has them built in place on other templates; one record component is built right away and every place references it. **Metadata** is not recommended for new work: it comes later through convert-to-metadata once the work is final, or when the person asks. A reused component keeps its shape and an extended one keeps the original's. Reuse found later is consolidated then, never guessed up front. A shape with no answer stays unanswered.
-- **Reuse** puts the existing component in the section as it is, in its own shape. **Extend** makes a new version of the named component with the added fields, and this section uses the new version; the original is never changed, so every template and component that uses it (the question lists them) keeps working as before. **New** builds the section on its own.
-- A section with no component match but the same design already built in place on other templates is listed too: build it new here, or make one shared component.
-- Never change a design to force a match. Layout and styling are not scored.
+form-design runs this for every section of its plan, before drawing components into the design: `catalog.py check`, then `catalog.py match`. Before running them, read [references/matching.md](references/matching.md): the commands, the reuse questions, the shape default, and what reuse, extend and new each mean. A match is a question, never a decision: every `decision` in `match.json` starts empty, and the person chooses.
 
 ## Name check before any new field
 
-Before any skill creates a field on Form Submission (or any object the catalog read), check the name:
-
-```bash
-python3 scripts/catalog.py name-check ftk-catalog/<org Id>/catalog.json --object Form_Submission__c --field Shirt_Size__c
-```
-
-It answers `free`, `exists` (reuse it), or `twin`: a name that matches a packaged Form Submission field without its prefix, such as your Submitted_By__c beside FlowToolKit__Submitted_By__c. The Conversion Setup action leaves such a field out of the record it hands a flow, because inside the package the bare name means the packaged field; never create one, and read an existing one with your own Get Records.
+Before any skill creates a field on Form Submission (or any object the catalog read), check the name with `catalog.py name-check`, and never create a `twin` (a name that matches a packaged Form Submission field without its prefix): the command, its answers and why are in [references/name-check.md](references/name-check.md).
 
 Field existence comes from FieldDefinition (Tooling API) or a metadata list of CustomField, never from a describe: a describe silently leaves out any field the running user cannot read, so a field you cannot see looks like a field that does not exist.
 
 ## The brand kit it detects
 
-A saved brand kit lives in two places, and the catalog reads both:
-
-- **The org's Form Style defaults** (the Form Style Defaults setting, org-level row): a brand color (`Color_Primary__c`) or a default logo (`Default_Logo__c`) means styles were saved. The setting is protected; if the read is refused, the Logo formula on a template without its own Logo Override still shows the default logo, and the Global Styles tab shows the rest.
-- **`brand-kit.json` in the Asset Library**: the brand file with tone of voice, asset names by role and the confirmed colors and fonts. Several brands mean several files.
-
-`brand_kit.found` is `saved` (styles and a file), `partial` (one of them; styles alone carry no tone), `logo only`, `none` or `unknown` (nothing found and the styles could not be read). ftk-start uses `brand_kit.summary` to ask "use your saved brand kit, update it, or ignore it?"
+The catalog reads a saved brand kit from the org's Form Style defaults and from `brand-kit.json` in the Asset Library, and ftk-start uses `brand_kit.summary` to ask "use your saved brand kit, update it, or ignore it?" What each source holds and what each `brand_kit.found` value means: [references/brand-kit-detection.md](references/brand-kit-detection.md), read when the catalog found a kit or the person asks about one.
 
 ## Done when
 
@@ -159,16 +124,4 @@ A saved brand kit lives in two places, and the catalog reads both:
 
 ## Common mistakes
 
-| Mistake | Instead |
-|---|---|
-| Designing from an old catalog file | Run org-catalog first, every time; `match` refuses a catalog older than 24 hours |
-| Reusing a component because its name fits | Compare fields; ask reuse, extend or new, naming the component and where it is used |
-| Picking metadata, record or JSON for the person | Recommend a shape with its reason, name the alternatives, and ask |
-| Saying a Form Template is reused | Templates are whole forms; reuse is of Form Components placed in many templates |
-| Extending a component by editing the original | Extend makes a new version with the added fields; the original, and every place it is used, never changes |
-| Treating a describe's field list as the truth | FieldDefinition through the Tooling API, or a metadata list |
-| Creating Submitted_By__c beside the packaged FlowToolKit__Submitted_By__c | `name-check` first; never name a field after a packaged one |
-| Reporting "no components" when no org is connected | Say no org is connected, in one line, and mark the catalog `no org` |
-| Counting a "No such column" error as a failure | An older Flow Tool Kit version; drop the column and rerun |
-| Reading submissions to see how a form is used | Configuration only; never respondent data |
-| Calling "used in" complete when flows, pages or sites were not read | Check `placements.complete`; name the kinds not read, and the run-time forms, in the update question |
+The usual mistakes and what to do instead, each a rule stated above: [references/common-mistakes.md](references/common-mistakes.md). Read it when a run went wrong or the person corrects a step.

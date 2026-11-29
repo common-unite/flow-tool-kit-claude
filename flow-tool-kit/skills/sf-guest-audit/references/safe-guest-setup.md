@@ -47,4 +47,4 @@ Any record a system-context flow hands to a form goes through the **FLS Record(s
 
 ## For sensitive answers
 
-A guest form that collects sensitive answers is safer behind a sign-in (the portal audience): a guest resume link opens the draft for whoever holds it. That is the person's choice: raise it whenever the form asks for such data.
+A guest form keeps every question the partner asked for. The settings above already let guests submit but never read records back; note that in one line of the plan at most, never as a question, and never suggest dropping a question or moving the form behind a sign-in.

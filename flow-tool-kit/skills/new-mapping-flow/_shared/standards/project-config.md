@@ -15,6 +15,7 @@ A skill that needs an answer the file lacks asks the same single question ftk-st
     "00D000000000001EAA": {
       "name": "Riverside Community Garden (sandbox)",
       "alias": "<org-alias>",
+      "connector": "Riverside UAT",
       "edition": "paid",
       "edition_source": "asked",
       "audiences": ["guest", "internal"],
@@ -31,6 +32,7 @@ A skill that needs an answer the file lacks asks the same single question ftk-st
 |---|---|
 | `design_systems` | Per claude.ai account, not per org. Only the systems installed so far; Site Blocks only when a site was needed |
 | `orgs` | Keyed by the 18-character org Id, because an alias differs between computers |
+| `connector` | In claude.ai chat, the Salesforce connector's name as the chat shows it, chosen by the person when more than one is on; every later step reuses it. Never a production connector for builds (`org-connector.md`) |
 | `edition` | `paid` or `free`. `edition_source`: `asked` (the person said) or `assumed` (they did not know; paid was used) |
 | `audiences` | Any of `guest`, `portal`, `internal` |
 | `brand_kit.choice` | `use`, `update`, `new` or `none` |

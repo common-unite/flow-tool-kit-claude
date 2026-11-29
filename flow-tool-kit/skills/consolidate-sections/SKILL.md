@@ -1,6 +1,6 @@
 ---
 name: consolidate-sections
-description: Optional, and only when asked (or offered once after a build). Use when the same questions have been built as separate sections on several Flow Tool Kit Form Templates and should become one shared component. Triggers include "these forms all ask the same emergency contact questions", "merge the repeated sections", "make this section shared", "which sections repeat across our forms", "consolidate our templates". Runs on the whole org, any time: groups the templates' JSON sections and one-off record components that ask the same questions (org-catalog's repeated-sections finding), shows what each group shares and where its members differ, recommends one shared record component, and on a yes creates it and repoints each section, after a dry run the person approves. Every difference is settled by the person, never changed silently. Never a required step.
+description: Optional, only when asked: merges the same questions built as separate sections on several Flow Tool Kit Form Templates into one shared component, after a dry run the person approves. Use for "these forms all ask the same emergency contact questions", "merge the repeated sections", "make this section shared", "which sections repeat across our forms" or "consolidate our templates".
 ---
 
 # Consolidate Sections
@@ -9,9 +9,13 @@ description: Optional, and only when asked (or offered once after a build). Use 
 
 Every new section starts as **JSON on the section**: its own questions, the simplest shape to build and change. A shared **record component** is used from the start only when reuse is known at design time, and **metadata** comes later through convert-to-metadata ([_shared/standards/component-shapes.md](_shared/standards/component-shapes.md)). So reuse found later shows up as the same questions built several times. This skill finds those repeats across the org, and for the ones the person wants merged it builds one shared component and points each section at it. Each section keeps its own title, header and rules; only where its questions come from changes.
 
-**Reads** org-catalog's `catalog.json` (its `repeated_sections` finding, the same measure the reuse questions use; this skill never measures sections a second way) and the member sections from the org. **Writes** the shared component through build-form-component's writer (`scripts/component.py`, beside this skill in the plugin), so it is written exactly like any other component. **Hands on** to convert-to-metadata when a shared record component is final and should become metadata.
+**Reads** org-catalog's `catalog.json` (its `repeated_sections` finding, the same measure the reuse questions use; this skill never measures sections a second way) and the member sections from the org. **Writes** the shared component through build-form-component's writer (`scripts/component.py`, beside this skill in the plugin), so it is written exactly like any other component. **Hands on** to convert-to-metadata when a shared record component is final and should become metadata (load `flow-tool-kit:convert-to-metadata` with the Skill tool; in chat, read its SKILL.md).
+
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -48,11 +52,16 @@ Nothing changes in the org. It lists every **group**: sections on **two or more 
 - **Each member** and where it differs from that: a question it asks that the shared component would not (**loses**), a question it would gain, a label, required, choices or options, a rule that shows or hides a question, or its Form Template Mapping.
 - **The recommendation**: one shared **record component**, named for its purpose (`In_Case_Of_Emergency`, offer a better name), with the reason: it is built in the org with no deploy, and one change reaches every section that shows it. Metadata only when the person asks (Claude Code), or later through convert-to-metadata.
 
-### Ask, all in one message
+### Ask, multiple choice
 
-Read the groups to the person in plain words, one numbered item per group, each with your recommendation, and ask only what the run raises:
+Read the groups to the person in plain words, one numbered multiple-choice item per group, the recommendation first, at most 4 a round with the rest taken as their recommendation and listed in one line ([_shared/standards/asking.md](_shared/standards/asking.md)), and ask only what the run raises:
 
-> 1. **In case of emergency** is built three times: Volunteer Application, Youth Camp Registration and Garden Plot Application. The first two ask the same four questions; Garden Plot also asks **Alternate phone**. I recommend one shared record component, In_Case_Of_Emergency, used by all three, with Alternate phone added (Volunteer Application and Youth Camp would then ask it too). Or merge the first two and keep Garden Plot's section as it is. Merge, and add Alternate phone or keep Garden Plot separate?
+> 1. **In case of emergency** is built three times: Volunteer Application, Youth Camp Registration and Garden Plot Application. The first two ask the same four questions; Garden Plot also asks **Alternate phone**. I recommend one shared record component, In_Case_Of_Emergency, used by all three, with Alternate phone added (Volunteer Application and Youth Camp would then ask it too). 
+>    A. Merge all three, adding Alternate phone (recommended)
+>    B. Merge the first two; keep Garden Plot's section as it is
+>    C. Leave all three as they are
+>    Other: ...
+>    Additional information (optional): ...
 
 Then record the answers and run the dry run again:
 
@@ -88,7 +97,7 @@ It writes, beside `consolidation.json`: `components/<Name>.json` (each shared co
 
 Each step on the person's yes:
 
-1. **Create the shared component.** Record: `sf apex run --file _forms/consolidate-<date>/create.apex --target-org <org-alias>` (in chat, the connector, or **Import Form Component** with the JSON). Metadata: `sf project deploy start --manifest .../package.xml --target-org <org-alias> --dry-run`, then without `--dry-run`, then **Reset Form Cache** in Form Builder.
+1. **Create the shared component.** Record: `sf apex run --file _forms/consolidate-<date>/create.apex --target-org <org-alias>` (in chat, the connector, or **Import Form Component** with the JSON). Metadata: `sf project deploy start --manifest .../package.xml --target-org <org-alias>`, once (no validate-only deploy first), then **Reset Form Cache** in Form Builder.
 2. **Repoint**: `sf apex run --file _forms/consolidate-<date>/repoint.apex --target-org <org-alias>`. It is all or nothing: it stops and changes nothing when a shared component is missing or a section changed since the dry run. Each section switches to component mode and keeps its old JSON in its configuration until cleanup, as the section editor does; its title, header, page and rules are not touched.
 3. **The round trip**:
    ```bash
@@ -105,7 +114,7 @@ Never in the same run. Only after the person has checked the templates and asks:
 python3 scripts/consolidate.py cleanup _forms/consolidate-<date>/consolidation.json --target-org <org-alias>
 ```
 
-It needs a passed round trip. It lists the old JSON each merged section still carries, and each one-off record component that **nothing uses any more**, and writes `cleanup.apex`. Ask *"Remove the old JSON kept on the three merged sections, and delete the Garden Day Details record component nothing uses now?"* and only on a yes run it. The Apex checks again and changes nothing if a section no longer shows its shared component or a template still uses a record component.
+It needs a passed round trip. It lists the old JSON each merged section still carries, and each one-off record component that **nothing uses any more**, and writes `cleanup.apex`. Ask *"Remove the old JSON kept on the three merged sections, and delete the Garden Day Details record component nothing uses now? A. Yes, clean up (recommended) B. Not yet"* and only on a yes run it. The Apex checks again and changes nothing if a section no longer shows its shared component or a template still uses a record component.
 
 ## The plan route: templates rebuilt from plan.json
 

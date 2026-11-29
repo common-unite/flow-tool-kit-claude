@@ -1,6 +1,6 @@
 ---
 name: new-invocable
-description: Build an Invocable Action, the Apex class a flow calls as an Action element, for a step Flow cannot do well, such as totals from an aggregate query, text parsing, sorting or matching across many records, or a call to an outside service. Writes the class in the standard shape (InvokedRequest and InvokedResult inner classes, one process method, bulk-safe, with sharing and user-mode queries), labels and descriptions an admin can read in Flow Builder, every query and save behind a small data-access seam, and always its test class, which runs on in-memory records and a mock of the seam so it creates no data and passes in any org, including a 200-request bulk test; then deploys it and runs the tests. Use when someone asks for "an invocable", "an Apex action for my flow" or "make an action that formats this address", or when build-flow-section or new-mapping-flow finds a step that needs Apex.
+description: Builds an Invocable Action, the Apex class a flow calls as an Action, with its test class, for a step Flow cannot do well: totals from an aggregate query, text parsing, sorting or matching across many records, or a call to an outside service. Use when someone asks for "an invocable", "an Apex action for my flow" or "make an action that formats this address".
 ---
 
 # New Invocable Action
@@ -18,7 +18,11 @@ If a Get Records, a formula, a Transform or an existing action does the job, say
 
 **Called by** build-flow-section and new-mapping-flow when a step needs Apex, and directly. **Hands back** to the skill or person that asked, with the action's label and its inputs and outputs, ready for the Action element.
 
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+
 ## Where it runs
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -103,7 +107,7 @@ The test class is never optional, and it touches no data: it builds records in m
 
 Fill it in from [references/testing.md](references/testing.md): the main case, each default, nothing found, the flow built wrong, a thin record when a record is an input, and the 200-request bulk test, which checks each of the 200 results, that the seam was called once for all of them, and that no query or DML reached the org.
 
-**Coverage, said plainly.** Mock-only tests never run the lines inside the seam that do the real query or save. Keep each seam method to that one statement and the rest of the class is fully covered, well above the 75 percent Salesforce requires per class for a production deploy. Expected for the example: about 90 percent (the 4 lines of its aggregate query are the only ones not run); for a fresh scaffold with `--object`, about 93 percent, and about 89 percent with `--saves`. These are estimates by line count: tell the person the expected figure, then the real one from step 6.
+**Coverage, said plainly.** Mock-only tests never run the lines inside the seam that do the real query or save. Keep each seam method to that one statement and the rest of the class is fully covered, well above the 75 percent of the org's Apex code that Salesforce requires covered for a production deploy (an org-wide total, not a per-class minimum). Expected for the example: about 90 percent (the 4 lines of its aggregate query are the only ones not run); for a fresh scaffold with `--object`, about 93 percent, and about 89 percent with `--saves`. These are estimates by line count: tell the person the expected figure, then the real one from step 6.
 
 **A database test only on request.** If the person wants the seam's own lines run, offer one test that inserts its few records and runs the real query: an Apex test's DML is rolled back when the test ends and is never visible in the org. It has to survive the org's validation rules and required fields, so it is not added by default ([references/testing.md](references/testing.md), "If the person asks for a database test").
 

@@ -7,7 +7,7 @@ Moved from this skill's SKILL.md, read on demand: Pick a source, Where files go,
 | Source | How it is read | Reference |
 |---|---|---|
 | **FormAssembly**: exports, a public link, or API access | `sources.formassembly`; `capture_public.py` for a public link; `formassembly_api.py` with an access token | [formassembly.md](sources/formassembly.md) |
-| **PDF form**, fillable or flat | `sources.pdf`: fillable fields from the PDF itself when pypdf is installed, printed questions through poppler; `pdf_text.py` when neither full read can run | [pdf.md](sources/pdf.md) |
+| **PDF form**, fillable or flat | First `pdf_text.py --check` on its own: it says whether the PDF has fillable boxes, and stops with the `pip install pypdf` offer when it does and pypdf is missing. Then `sources.pdf`: fillable fields from the PDF itself with pypdf, printed questions through poppler; `pdf_text.py` when neither full read can run. Never the hand-written route for a fillable PDF unless the person declined the install | [pdf.md](sources/pdf.md) |
 | **Brief** for a form that does not exist yet | `sources.manual` with `"platform": "brief"` | [brief.md](sources/brief.md) |
 | **Word** document (.docx) | `docx_text.py` lists paragraphs, tables and form controls in order; Claude writes `capture.json` | [docx.md](sources/docx.md) |
 | **Custom web form**, by address or a saved page (hand-built, WordPress, Gravity Forms, Visualforce) | `capture_html.py` fetches or reads the page and warns when the form is drawn by script | [html.md](sources/html.md) |
@@ -41,13 +41,14 @@ In chat, write these to the outputs folder (or into the reply when files cannot 
 
 ## Running it
 
-Python 3 standard library only; nothing to install. Two optional tools widen the PDF read: poppler (`pdfinfo`, `pdftotext`) for printed questions and pypdf (`pip install pypdf`) for a fillable PDF's own fields; each script says plainly what it could not read without them. Run the scripts by their path in this skill folder.
+Python 3 standard library only; nothing to install. Two optional tools widen the PDF read: poppler (`pdfinfo`, `pdftotext`) for printed questions and pypdf (`pip install pypdf`) for a fillable PDF's own fields, which a fillable PDF needs before it is read (the check offers it); each script says plainly what it could not read without them. Run the scripts by their path in this skill folder, one script per command.
 
 ```bash
 # 1. Read the source into _forms/<slug>/ir.json (one of)
 python3 scripts/capture_public.py 1234567 _forms/formassembly-1234567 "Volunteer Application"
 python3 scripts/formassembly_api.py 1234567 _forms/formassembly-1234567 "Volunteer Application"
 python3 scripts/capture_google_form.py "<viewform address>" _forms/google-volunteer [--html <saved page>]
+python3 scripts/pdf_text.py --check form.pdf               # every PDF, first: fillable or flat, pypdf needed or not
 python3 scripts/pdf_text.py form.pdf _forms/pdf-grant      # when the pdf adapter cannot run
 python3 scripts/docx_text.py form.docx _forms/word-intake  # then write capture.json from docx-text.txt
 python3 scripts/capture_html.py "<page address or saved .html>" _forms/html-intake "Volunteer Intake"

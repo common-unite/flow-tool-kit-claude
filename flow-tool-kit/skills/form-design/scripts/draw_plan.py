@@ -192,8 +192,11 @@ def main(argv=None) -> int:
         print("review.html not written: " + NO_KIT)
     print(f"{len(everything)} artboards in {out / 'project'}; tallest {max(b['h'] for b in everything)}px")
     for slug, plan, _ in triples:
+        stated = planrules.stated_minutes(plan)
         print(f"  {slug}: {len(planrules.pages(plan))} page(s), row {planrules.form_row(plan)}, {plan.get('form_type')}, "
-              f"{planrules.minutes_range(planrules.form_seconds(plan))}")
+              f"{planrules.form_minutes(plan)} minutes written to the pages "
+              + (f"(the source's total; counted {planrules.minutes_range(planrules.form_seconds(plan))})" if stated
+                 else f"(counted {planrules.minutes_range(planrules.form_seconds(plan))})"))
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
     if pending:

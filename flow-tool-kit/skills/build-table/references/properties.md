@@ -313,3 +313,7 @@ The **Form (Table)** component on a screen. `object` and `formQualifiedApiName` 
 | `interviewStartDateTime` | The interview's start | Always `{!$Flow.InterviewStartTime}` |
 | `serverURL` | The server address, for the Experience Cloud path | Always `{!$Api.Enterprise_Server_URL_140}` |
 | `elementApiName` | A key that tells two components on one screen apart | Two tables on one screen |
+
+## Rows that are people
+
+What Add to Account does depends on the org type (`_shared/standards/org-types-and-households.md`). Sales Cloud or a custom org: it sets `Contact.AccountId` to the converted Account, and nothing makes a household. NPSP or Nonprofit Cloud with the Flow Tool Kit extension: the rows convert through the Contact 2 fields, so the section's Conversion Rule is `Contact2` and Add to Account is on; the extension then joins each row to the household (NPSP: the Household Account, or an affiliation for an Organization; Nonprofit Cloud: an Account Contact Relation). Never set an Organization as a person's `AccountId` in an NPSP org. new-mapping-flow's `--apply-conversion` writes these values.
