@@ -5,6 +5,7 @@ Each row restates a rule in org-catalog's SKILL.md. Read it when a run went wron
 | Mistake | Instead |
 |---|---|
 | Designing from an old catalog file | Run org-catalog first, every time; `match` refuses a catalog older than 24 hours |
+| Answering "can we reuse our address block?" from the catalog alone | After the counts, load `flow-tool-kit:ftk-start` and `flow-tool-kit:build-form-component` with the Skill tool; the person sees reuse, extend and new, one recommended |
 | Reusing a component because its name fits | Compare fields; ask reuse, extend or new, naming the component and where it is used |
 | Picking metadata, record or JSON for the person | Recommend a shape with its reason, name the alternatives, and ask |
 | Saying a Form Template is reused | Templates are whole forms; reuse is of Form Components placed in many templates |

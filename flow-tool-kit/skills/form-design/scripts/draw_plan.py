@@ -11,8 +11,10 @@ Steps, in order:
 2. check: the design checks (references/drawing.md, The design checks), the colour contrast of the plan's colours, and
    every control, banner key and drawn component against the kit's types (index.d.ts). Any error stops here with every
    message listed.
-3. draw: <out>/project/*.dc.html and canvas.json, <out>/publish-batches.json for the mode, <out>/uploads.json (images
-   still to upload to the canvas), <out>/review.html (the self-contained fallback page) and field-audit.csv beside each plan.
+3. draw: <out>/project/*.dc.html and canvas.json, <out>/publish-batches.json for the mode, <out>/review.html (the
+   self-contained fallback page) and field-audit.csv beside each plan. Images: in code mode <out>/uploads.json lists the ones
+   still to upload to the canvas; in chat mode the run writes every image into <out>/project/ itself and lists it in the
+   batches, so nothing is uploaded or copied by hand and no second run is needed.
 
 The design system link comes from flow-tool-kit.json (design_systems.forms.url), found next to the first plan or in a
 folder above it. Without it, plan.json, the field audit and review.html are still written, and the run says to install
@@ -88,7 +90,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("plans", nargs="+", help="plan.json files; one canvas holds them all")
     ap.add_argument("--mode", choices=("code", "chat"), default="code",
-                    help="code: Claude Code copies the design system server side; chat: files from the bundled kit, 16 a call")
+                    help="code: Claude Code copies the design system server side and uploads the images; chat: files from the "
+                         "bundled kit and every image as a canvas file, 16 a call, nothing uploaded")
     ap.add_argument("--out", help="the canvas folder (default: design/ beside the first plan)")
     ap.add_argument("--config", help=f"the project config (default: {CONFIG_NAME} next to the first plan or above it)")
     ap.add_argument("--kit", help="the FlowToolKit Forms kit folder holding project/ (default: ftk-forms/ in the plugin's ftk-design-system skill)")
@@ -146,7 +149,10 @@ def main(argv=None) -> int:
         slugs.append(slug)
     triples = [(slug, plan, path.parent) for slug, (path, plan) in zip(slugs, plans)]
     files = publish.local_images(triples, kit)
-    urls, pending = publish.canvas_urls(out, files)
+    if args.mode == "chat":  # every image rides in the batches: no upload, no blobs.json, no second run
+        (urls, placed), pending = publish.canvas_files(files, kit), []
+    else:
+        (urls, pending), placed = publish.canvas_urls(out, files), {}
     measured_path = out / "measured-heights.json"
     measured = json.loads(measured_path.read_text()) if measured_path.exists() else {}
 
@@ -181,7 +187,10 @@ def main(argv=None) -> int:
             writer.writerow(boards.AUDIT_COLUMNS)
             writer.writerows(form_rows)
     result = publish.write_canvas(out, everything, groups, style, fonts, ds, measured, title)
-    publish.write_uploads(out, pending, plans[0][1].get("canvas_url"))
+    if args.mode == "code":
+        publish.write_uploads(out, pending, plans[0][1].get("canvas_url"))
+    else:
+        (out / "uploads.json").unlink(missing_ok=True)  # an earlier code-mode run's list: chat uploads nothing
     if kit:
         _, standalone, _ = draw(publish.image_refs(files))
         for b in standalone:
@@ -211,8 +220,11 @@ def main(argv=None) -> int:
     if args.mode == "chat" and not kit:
         print("Chat publishing writes the design system files from the kit, and " + NO_KIT + ".")
         return 3
-    batches = publish.publish_batches(out, result["written"], result["stale"], args.mode, ds, kit)
+    batches = publish.publish_batches(out, result["written"], result["stale"], args.mode, ds, kit, placed)
     print(f"publish-batches.json: {len(batches['batches'])} call(s) of at most {batches['per_call']} files, in order, to the canvas")
+    if placed:
+        print(f"{len(placed)} image(s) written into the canvas folder and listed in the batches: " + ", ".join(sorted(files))
+              + ". Nothing to upload or copy: publish the batches as written.")
     return 0
 
 

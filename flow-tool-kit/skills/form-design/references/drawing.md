@@ -41,7 +41,10 @@ The Design canvas takes artboards up to 8000px tall. A taller page is split at s
 
 ### Images
 
-The canvas shows an image only as an upload to the canvas. The run lists every image that has none yet in `design/uploads.json`: the plan's logo and banner, each source screenshot and, when there is no banner, the package's forest photo. Upload them to the canvas as assets, write each returned url with its listed sha1 into `design/blobs.json` (`{"banner": {"url": "<returned url>", "sha1": "<listed sha1>"}}`) and run again. Until then the banner draws in the brand color and the brand board shows a labelled placeholder; nothing is drawn with an empty image. A changed file (new sha1) is listed again.
+The canvas draws the plan's logo and banner, each source screenshot and, when there is no banner, the package's forest photo. How they reach the canvas depends on the mode; an image is never inlined as a `data:` url on the canvas, and never drawn with an empty source.
+
+- **claude.ai chat (`--mode chat`):** the run writes every image into the canvas folder itself and lists it in the publish batches as a local file, the way it writes the design system files: the package photo at `design/project/ds/ftk/assets/...` (the path the design system keeps it at, as the Design type installs a design system's images), the organization's own images and source screenshots at `design/project/images/`. Nothing is uploaded, nothing is copied by hand, there is no `blobs.json` and no second run: publish the batches as written. Never copy or write anything in the plugin's own folder; the run only reads it. An image the plan no longer draws is removed from the folder and published as a removal.
+- **Claude Code (`--mode code`):** the run lists every image that has no upload yet in `design/uploads.json`. Upload them to the canvas as assets, write each returned url with its listed sha1 into `design/blobs.json` (`{"banner": {"url": "<returned url>", "sha1": "<listed sha1>"}}`) and run again. Until then the banner draws in the brand color and the brand board shows a labelled placeholder. A changed file (new sha1) is listed again.
 
 ### What a person drew
 
@@ -114,7 +117,8 @@ Notes and shapes a person added on the canvas are kept across runs, and so are c
 | `_forms/<slug>/field-audit.csv` | One row per field, for the admin |
 | `design/project/*.dc.html`, `design/project/canvas.json` | The artboards and the canvas layout |
 | `design/publish-batches.json` | The publish, in order, as `files` maps (root `design/`), each within the per-call limit |
-| `design/uploads.json` | Images still to upload to the canvas |
+| `design/uploads.json` | Images still to upload to the canvas (Claude Code only) |
+| `design/project/ds/ftk/`, `design/project/images/` | The design system files and every image, as canvas files (chat only) |
 | `design/review.html` | The self-contained fallback page |
 | `design/render/*.png`, `design/render-check.json` | From the render check (Claude Code) |
 
@@ -128,7 +132,7 @@ Notes and shapes a person added on the canvas are kept across runs, and so are c
 
 ### claude.ai chat (`--mode chat`)
 
-Chat cannot copy files between artifacts, so the run copies the five design system files from the FlowToolKit Forms kit the plugin ships (its ftk-design-system skill) into `design/project/ds/ftk/` and lists them in the batches as local files. Each batch holds at most 16 files, the most one chat call takes. Publish the batches in order, the same way, then give the person the canvas link, `plan.json` and `field-audit.csv` (as files they download, or add to their claude.ai Project).
+Chat cannot copy files between artifacts, so the run copies the five design system files from the FlowToolKit Forms kit the plugin ships (its ftk-design-system skill) into `design/project/ds/ftk/` and lists them in the batches as local files. It does the same with every image (see Images above), so there is no upload step and no second run: create the canvas, record its link as `canvas_url`, and publish the batches. Each batch holds at most 16 files, the most one chat call takes. Publish the batches in order, the same way, then give the person the canvas link, `plan.json` and `field-audit.csv` (as files they download, or add to their claude.ai Project). The only commands a chat run needs are the plugin's own `draw_plan.py` runs: no `cp`, no file written by hand, nothing written in the plugin's folder. If a publish refuses an image file, tell the person which image is missing from the canvas; do not upload it or copy it some other way.
 
 ### No Design type
 

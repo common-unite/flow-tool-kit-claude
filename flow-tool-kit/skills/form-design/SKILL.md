@@ -22,7 +22,7 @@ The plan is the source of truth and the canvas is drawn from it by `scripts/draw
 
 | Runtime | What works |
 |---|---|
-| claude.ai chat (code execution on) | Everything: write `plan.json`, run `draw_plan.py --mode chat`, publish the canvas in calls of 16 files. Give the person `plan.json`, `field-audit.csv` and the canvas link. No render check (no browser): look at the canvas yourself before saying it is done |
+| claude.ai chat (code execution on) | Everything: write `plan.json`, run `draw_plan.py --mode chat`, publish the canvas in calls of 16 files (the run puts the design system files and every image in the batches: no upload, no copy by hand). Give the person `plan.json`, `field-audit.csv` and the canvas link. No render check (no browser): look at the canvas yourself before saying it is done |
 | Claude Code, local or on the web | Everything, plus the headless render check (`check_render.cjs`) and server-side copying of the design system (`--mode code`) |
 
 Without the Design type (some organizations turn it off) the run still writes `plan.json`, `field-audit.csv` and `design/review.html`, one self-contained page with the same components. That page is a fallback: it has passed a headless render in Claude Code, but it has not been tried as a published artifact in chat yet. Tell the person that when you hand it over.

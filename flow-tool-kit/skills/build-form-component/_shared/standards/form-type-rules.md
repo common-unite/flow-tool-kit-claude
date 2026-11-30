@@ -84,7 +84,7 @@ Defaults for every form: apply them on the first run, and depart from one only w
 - **Inputs need edges people can find**: Style Editor Borders `#8A8A8A` and Border thickness 150% on every first run. Section frames keep their brand border through the section tokens, so this changes inputs only.
 - **Text and inputs at 150%, field spacing 125%** unless the brand kit says otherwise.
 - **Templates keep the default theme.** The brand goes in Form Style values, never a new Form Theme record.
-- **Sample images come from the package's photos** (the design system's `assets/`), never an empty image slot or an outside photo; the organization's own photos replace them once chosen. The canvas shows an image only as an upload to the canvas.
+- **Sample images come from the package's photos** (the design system's `assets/`), never an empty image slot or an outside photo; the organization's own photos replace them once chosen. How an image reaches the canvas is form-design's job (its drawing reference, Images): in Claude Code as an upload to the canvas, in claude.ai chat as a canvas file the drawing script writes into the publish batches itself, never an upload or a copy by hand.
 
 ### The banner is the template header
 
