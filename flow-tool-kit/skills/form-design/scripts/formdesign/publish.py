@@ -8,6 +8,12 @@ from the person's own copy of the design system (its link is in flow-tool-kit.js
 - chat cannot copy server side, so the files are written from the kit the plugin ships (its ftk-design-system skill), at most 16
   files a call.
 
+Images: Claude Code uploads each one to the canvas (uploads.json, then blobs.json). Chat uploads nothing: the run writes every
+image into the canvas folder itself and lists it in the batches as a local file, a package photo at the path the design
+system keeps it (project/ds/ftk/assets/...), as the Design type installs a design system's images, and the organization's own
+images and source screenshots under project/images/. An upload is a separate claude.ai permission prompt in chat, and the
+package photo exists only in the plugin's synced folder, which the person must never be asked to change.
+
 When the account has no Design type, review.html is one self-contained page with the same components, built from the
 kit (React, bundle.js, bundle.css and only the icons the boards use).
 """
@@ -37,6 +43,9 @@ REACT_FILES = ("project/components/lib/react.production.min.js", "project/compon
 PACKAGE_BANNER = {"asset": "FlowToolKit__Background_Forest_Sunbeams", "path": "project/assets/Backgrounds/Background_Forest_Sunbeams.jpg"}
 BATCH = {"code": 255, "chat": 16}
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
+# Chat: where the run writes the images, below the canvas folder (design/)
+OWN_IMAGES = "project/images"
+KIT_IMAGES = f"project/ds/{DS_NAMESPACE}/assets"
 
 HEAD = """<!doctype html>
 <html lang="en">
@@ -114,6 +123,26 @@ def canvas_urls(design: pathlib.Path, files: dict) -> tuple[dict, list]:
         else:
             pending.append({"name": key, "file": str(file.resolve()), "sha1": sha1(file)})
     return urls, pending
+
+
+def canvas_files(files: dict, kit: pathlib.Path | None) -> tuple[dict, dict]:
+    """Chat: every image as a file of the canvas, so nothing is uploaded and nothing waits for a second run.
+
+    Returns (urls, placed): each image's url relative to an artboard (artboards sit in project/), and {canvas path: local
+    file} for publish_batches to copy into the canvas folder and list. A file of the kit (the package photo) lands where the
+    design system keeps it, project/ds/ftk/<its path below project/>, as the Design type installs a design system's images;
+    the organization's own images and source screenshots land in project/images/<key><ext>."""
+    urls, placed = {}, {}
+    own = (kit / "project").resolve() if kit else None
+    for key, file in files.items():
+        source = file.resolve()
+        if own and source.is_relative_to(own) and source.relative_to(own).parts[0] == "assets":
+            path = f"project/ds/{DS_NAMESPACE}/{source.relative_to(own).as_posix()}"
+        else:
+            path = f"{OWN_IMAGES}/{re.sub(r'[^A-Za-z0-9_-]+', '-', key).strip('-') or 'image'}{file.suffix.lower()}"
+        placed[path] = source
+        urls[key] = path[len("project/"):]
+    return urls, placed
 
 
 IMAGE_REF = "fdimg:"
@@ -235,11 +264,14 @@ def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: di
     return {"written": sorted(written), "stale": stale}
 
 
-def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str, ds: dict, kit: pathlib.Path | None) -> dict:
+def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str, ds: dict, kit: pathlib.Path | None,
+                    images: dict | None = None) -> dict:
     """design/publish-batches.json: the publish as `files` maps (root design/), in order, each within the mode's per-call limit.
 
     code: the design system copied server side from the person's own artifact. chat: its files written from the kit,
-    copied first into design/project/ds/ftk/. canvas.json goes in the last batch, so the canvas opens on a complete set."""
+    copied first into design/project/ds/ftk/, and every image of `images` (canvas_files) copied into the canvas folder and
+    listed the same way; an image an earlier run placed and this one does not is removed. Only the run reads the plugin's
+    files: everything it writes is under design/. canvas.json goes in the last batch, so the canvas opens on a complete set."""
     entries = [(f"project/{name}", f"project/{name}") for name in written]
     if mode == "code":
         if not ds.get("url"):
@@ -254,6 +286,18 @@ def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str,
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(kit / src, target)
             entries.append((path, path))
+        images = images or {}
+        for path, source in sorted(images.items()):
+            target = design / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            entries.append((path, path))
+        for folder in (OWN_IMAGES, KIT_IMAGES):
+            for old in sorted((design / folder).rglob("*")) if (design / folder).is_dir() else []:
+                path = old.relative_to(design).as_posix()
+                if old.is_file() and path not in images:
+                    old.unlink()
+                    entries.append((path, None))
     entries += [(f"project/{name}", None) for name in stale]
     size = BATCH[mode] - 1
     batches = [dict(entries[i:i + size]) for i in range(0, len(entries), size)] or [{}]
@@ -264,6 +308,7 @@ def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str,
 
 
 def write_uploads(design: pathlib.Path, pending: list, canvas_url: str | None) -> list:
+    """Claude Code: design/uploads.json, the images still to upload as canvas assets."""
     paths = [p["file"] for p in pending]
     (design / "uploads.json").write_text(json.dumps({"canvas": canvas_url, "files": pending,
                                                      "file_paths": [paths[i:i + 25] for i in range(0, len(paths), 25)]}, indent=1) + "\n")

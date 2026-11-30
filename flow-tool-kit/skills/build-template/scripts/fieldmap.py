@@ -118,6 +118,8 @@ def package_keys(field: dict, long_text: bool = True, cut: list | None = None) -
         # forms share) holds more values than one form offers. A value the record type lacks is skipped by the package,
         # which the build reports (picklists.py)
         keys["picklistOptionOverrides__c"] = ";".join(values)
+    if control == "NumberInput":
+        keys.update(number_keys(field, variant))
     for name, value in (field.get("config") or {}).items():
         if name.endswith("__c") or name.endswith("__r"):
             keys[name.replace(N, "").replace(STAR, "")] = value
@@ -125,6 +127,35 @@ def package_keys(field: dict, long_text: bool = True, cut: list | None = None) -
     if descriptions:
         keys["picklistOptionSettings__c"] = descriptions
     return fit_long_text(keys, long_text, cut)
+
+
+def amount_label(value, number_format: str | None) -> str:
+    """A preset's button text as the design draws it: $35 or $12.50 for currency, 35% for percent, 35 otherwise."""
+    number = float(value)
+    shown = f"{int(number):,}" if number == int(number) else f"{number:,.2f}"
+    return {"currency": f"${shown}", "percent": f"{shown}%"}.get(number_format or "number", shown)
+
+
+def number_keys(field: dict, variant: str) -> dict:
+    """A NumberInput's own settings (the design system's presets, allowCustom, min, max and step props) as the package
+    keys flowFormNumberInput reads. Preset amounts go into numberPresets__c as {"enableCustomValues", "options":
+    [{label, value}]}; without it the package draws only the Other box. The package offers Other only when
+    enableCustomValues is exactly true, so allowCustom (default true, as the design draws it) is written as a boolean."""
+    config = field.get("config") or {}
+    keys: dict = {}
+    presets = config.get("presets") if config.get("presets") is not None else field.get("presets")
+    if variant == "presetamounts" and presets:
+        number_format = config.get("format") or field.get("format")
+        allow = config.get("allowCustom", field.get("allowCustom", True))
+        keys["numberPresets__c"] = json.dumps({"enableCustomValues": allow is not False,
+                                               "options": [{"label": amount_label(v, number_format), "value": v} for v in presets]},
+                                              separators=(",", ":"))
+    if variant in ("stepper", "slider"):
+        for prop in ("min", "max", "step"):
+            value = config.get(prop, field.get(prop))
+            if value is not None and value != "":
+                keys[f"{prop}__c"] = str(value)
+    return keys
 
 
 def fit_long_text(keys: dict, long_text: bool = True, cut: list | None = None) -> dict:

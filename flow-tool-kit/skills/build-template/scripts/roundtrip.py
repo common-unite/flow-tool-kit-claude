@@ -56,6 +56,18 @@ def text(value) -> str:
     return re.sub(r"\s+", " ", bt.plain(str(value or ""))).strip()
 
 
+def json_value(value):
+    """A JSON-valued key (stored as a string, or already parsed) for comparing content, not spacing; None when blank."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
 def read_choices(org, plan: dict) -> dict:
     """{(object, field id): (record type name, [(value, label)])}: the org's values, for the record type the form uses,
     of every planned choice field the build writes. A field whose values cannot be read is left out (and noted)."""
@@ -196,6 +208,12 @@ def compare_fields(where: str, planned: list[dict], built: list[dict], rows: lis
             have = (get(b, long) or get(b, key)) if long else get(b, key)
             if want is not None and text(want) != text(have):
                 miss(f"{spot} {key.removesuffix('__c')}", want, have)
+        for key in ("numberType__c", "min__c", "max__c", "step__c"):
+            if keys.get(key) is not None and text(keys[key]) != text(get(b, key)):
+                miss(f"{spot} {key.removesuffix('__c')}", keys[key], get(b, key))
+        if keys.get("numberPresets__c") is not None and json_value(keys["numberPresets__c"]) != json_value(get(b, "numberPresets__c")):
+            # The preset buttons: without them the package draws only the Other box
+            miss(f"{spot} preset amounts", keys["numberPresets__c"], get(b, "numberPresets__c"))
         if f.get("variant") == "attestation" and text(keys.get("Label_Rich_Text__c")) != text(get(b, "Label_Rich_Text__c")):
             miss(f"{spot} consent wording", text(keys.get("Label_Rich_Text__c"))[:60], text(get(b, "Label_Rich_Text__c"))[:60])
         if bool(f.get("condition")) != bool(get(b, "conditionalLogic__c")):

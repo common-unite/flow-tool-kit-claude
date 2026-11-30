@@ -38,6 +38,7 @@ Run the **org-catalog** skill before any planning or design, on every request, e
 
 - No org connected (chat without a Salesforce connector): say so in one plan line, including that reuse against the org was not checked, keep going, and mark every Salesforce target in the design `verify`. The design is still complete; the targets are checked when an org is connected.
 - Record the org's Id and name in the project config before the questions.
+- When org-catalog already ran in this conversation (the person asked it first and it sent the question on here), use the catalog it just took; do not take it again.
 
 ### 2b. Org type and the conversion extension, before conversion is planned
 
@@ -100,7 +101,7 @@ Right after form-migrate (or brief mode) and before form-design, check what a co
 | Clean up, redesign or merge existing Form Templates | org-catalog, form-migrate (Form Template source), form-design, build-template, field-audit |
 | Make forms into reusable form components | org-catalog, form-migrate per form, build-form-component (boundaries and reuse), build-template's review pass |
 | The build approach is open ("a screen flow for sign-ups", "a new flow form", "we need a form for our food pantry in Salesforce", "a page where families update their info", with no source form) | Ask one multiple-choice question about the use case and route from the answer yourself: the question, its options and each route are in [references/open-approach.md](references/open-approach.md) |
-| A reusable block of questions, a Repeater or a Table ("can we build a form component?", "let families add everyone in the household", "show the shifts as a table") | org-catalog, then build-form-component, or repeating-data for repeating rows (it hands over to build-repeater or build-table: load `flow-tool-kit:build-repeater` or `flow-tool-kit:build-table` with the Skill tool; in chat, read its SKILL.md) |
+| A reusable block of questions, a Repeater or a Table ("can we build a form component?", "what reusable pieces do we already have? I don't want to rebuild the address block", "let families add everyone in the household", "show the shifts as a table") | org-catalog, then build-form-component, or repeating-data for repeating rows (it hands over to build-repeater or build-table: load `flow-tool-kit:build-repeater` or `flow-tool-kit:build-table` with the Skill tool; in chat, read its SKILL.md) |
 | Build, rebuild or check a Form Template from an approved design | org-catalog, build-template, then the steps after it above |
 | One section of an existing form needs org data or a custom control ("applicants pick their school from our Accounts", "branch on whether they already have a membership", "a running total as people pick tickets") | org-catalog, then build-flow-section (records, branching, several steps) or build-custom-lwc (a live total, a widget) straight away; no redesign unless the form does not exist yet |
 | Save answers to records, fix a conversion | org-catalog, new-mapping-flow |

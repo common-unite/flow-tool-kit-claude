@@ -9,7 +9,7 @@ Turns `plan.json` into a draft Form Template (one whole form, end to end) someon
 
 It builds exactly what the plan says. Anything it cannot build exactly stops the build with a list of what to fix in the plan; it never guesses and never leaves a rule for someone to finish in Form Builder.
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way; another route needs its own explicit yes that names it, and a vague go-ahead is not one ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
 
 ## Build modes
 
@@ -34,11 +34,12 @@ Python 3 standard library only. Run the scripts by their path in this skill fold
 3. **New fields** (both modes). Drafts are complete: if the plan proposes fields (`new_field: true`, listed in its questions and answered), create them before the build, so every question and every rule is in the draft. Never leave a question out on your own.
    - Check that each name is free with org-catalog's `name-check`.
    - Ask once, in its own message, and end the turn there. `python3 scripts/newfields.py _forms/<slug>/plan.json --list` prints the one list to show: every new field with its label, API name, type and object, the questions that use it, and the permission set. A build that finds them missing stops before writing anything and prints the same ask.
-   - On the yes, write them, deploy them (`sf project deploy start`), and assign the permission set to the site guest user, portal users or staff who fill in the form. Then build:
+   - On the yes, write them, deploy them (`sf project deploy start`), and assign the permission set (`sf org assign permset`) to the site guest user, portal users or staff who fill in the form. Then build:
      ```bash
      python3 scripts/newfields.py _forms/<slug>/plan.json --out <project-dir>
      ```
      It writes each field with its description (the documentation standard: `_shared/standards/documentation.md`) and one permission set that grants the form's respondents Read and Edit on all of them.
+   - **If the deploy or the assign is refused, stop.** Report the exact message and the command that would do it, do not build, and end the turn. Never make the same change another way: no PermissionSetAssignment through `sf data create record`, an import, Apex or the API. "Go with your recommendation" or "continue" after the refusal is not a yes to another route: repeat the stop and end the turn. Only a yes that names the route opens it (`asking.md`, Changes in the org).
    - Without the yes, nothing is created: name every question that would be missing. A records-mode draft without them is built only when the person chooses one (`--leave-out-new-fields`). Its report says `complete: false` and lists `missing_questions`; name each one in the reply, and never call that draft complete. In metadata mode the build stops while a planned field is missing, because the form silently draws nothing for an unknown field.
    - In claude.ai chat, which cannot create fields, nothing is written and no short draft is offered: the build stops and hands the draft to Claude Code with every new field and the questions that wait on them ([references/chat-build.md](references/chat-build.md), step 2).
 4. **Form Labels** (metadata mode). If the plan's words use `{{$Label.X}}` tokens, each needs a Form Label in the org (and a Form Label Translation per language): `python3 scripts/formlabels.py _forms/<slug>/plan.json --out <project-dir>` writes the ones the plan defines under `form_labels`; deploy them once the person agrees. The build stops while one is missing, because the package shows nothing for an unknown label.

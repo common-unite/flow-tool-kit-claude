@@ -27,7 +27,7 @@ Python 3 standard library only; nothing to install. Run the script by its path i
 
 ### 1. Find the org
 
-In Claude Code use the org the project points at: the alias in `flow-tool-kit.json` for this org if ftk-start saved one, otherwise the Salesforce CLI's default org. In chat, look for a Salesforce connector with a query tool. If there is none, go to step 5.
+In Claude Code use the org the project points at: the alias in `flow-tool-kit.json` for this org if ftk-start saved one, otherwise the Salesforce CLI's default org. In chat, look for a Salesforce connector with a query tool. If there is none, go to step 6.
 
 ### 2. Read it
 
@@ -83,7 +83,11 @@ Lead with the counts, then what is reusable, then anything that needs attention.
 
 Say plainly when the catalog is `partial` (an essential read was refused) and what is missing, and when flows, Lightning pages, site pages or wrapper components were not read, or were read in part because a retrieve listed more files than arrived (`placements.note`, a warning with both counts; run collect again with no other retrieve against that org at the same time): "used in" is then not every place a component is used. Problems and warnings are listed at the end of `catalog.md`; the ones worth saying out loud are a section pointing at a missing component, a component on another object placed in a template without a Form Template Mapping (nothing it collects reaches the submission), and twin field names.
 
-### 5. No org
+### 5. A reuse question goes on to build-form-component
+
+When the person asked about reusing, extending or building a form piece ("can we reuse our address block?", "I don't want to rebuild it again", "what pieces do we have for a new form?"), the catalog is never the whole answer. After the few lines of step 4, in the same reply, load `flow-tool-kit:ftk-start` with the Skill tool when it has not run in this conversation, then `flow-tool-kit:build-form-component` with the Skill tool (in chat, read each SKILL.md). Never answer the reuse part from here. ftk-start uses this catalog instead of taking it again, and build-form-component names the best match for each piece asked about, its fields and where it is used, and lays out three choices with one recommended: **reuse** it as it is, **extend** it (a new version with the extra fields; the original stays as it is), or build **new**. Nothing is built until the person chooses. Only a refresh, a count or a field-name check ends at org-catalog.
+
+### 6. No org
 
 With no org connected (chat without a Salesforce connector, or the CLI cannot reach an org), say so in one plan line, including that reuse against the org's components was not checked, and write an empty catalog. In claude.ai chat, reading the org needs the Salesforce connector set up first:
 
@@ -120,6 +124,7 @@ The catalog reads a saved brand kit from the org's Form Style defaults and from 
 - `catalog.json` and `catalog.md` are saved in the project with the time they were taken, or an empty catalog marked `no org` or `no package`.
 - The person has heard the counts, the reusable components, and the problems worth acting on, in a few lines.
 - `flow-tool-kit.json` points to the catalog and holds the org's platforms.
+- A question about reusing, extending or building a form piece went on to build-form-component (through ftk-start), and the person saw reuse, extend and new as three choices with one recommended.
 - When a design was matched: every matching section has its question asked, every extended or new section has its shape recommended with the reason and asked, and no decision was made for the person.
 
 ## Common mistakes
