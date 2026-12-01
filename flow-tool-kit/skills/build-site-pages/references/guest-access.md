@@ -39,7 +39,7 @@ Guests see a record only through a guest sharing rule (`sharingGuestRules` in `<
 
 - Public access on the site: `authenticationType` `AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED` (in `site.json`, written by the `--entire-site` run).
 - The site must be active (Status Live), or its public address sends visitors to a login page. Activate it in Setup, All Sites, or deploy its Network (`networks/<Site name>.network-meta.xml`, retrieved as `Network:<Site name>`) with `<status>Live</status>` and `<sendWelcomeEmail>false</sendWelcomeEmail>`, so members get no welcome email when it goes live. Guest file access (`enableGuestFileAccess`) is set in the same file.
-- The guest user needs Flow Tool Kit's flow permission set once a form or repeater is on a page: `FlowToolKit__Form_Flow_User`, plus any guest permission set the org's own setup added (an org set up with Flow Tool Kit's installer may have **Form Flow (Guest User)**). `_shared/sf/guest_site_setup.py` assigns what the guest lacks, deploys the guest sharing rules from `--sharing`, then publishes.
+- The guest user needs Flow Tool Kit's flow permission set once a form or repeater is on a page: `FlowToolKit__Form_Flow_User`, plus any guest permission set the org's own setup added (an org set up with Flow Tool Kit's installer may have **Form Flow (Guest User)**). [_shared/sf/guest_site_setup.py](../_shared/sf/guest_site_setup.py) assigns what the guest lacks, deploys the guest sharing rules from `--sharing`, then publishes.
 
 ## 5. Prove it
 

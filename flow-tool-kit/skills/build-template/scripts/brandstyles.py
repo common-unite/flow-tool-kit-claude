@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Brand styles and the logo, added to the org's Form Style defaults only where they are blank.
+"""Brand styles and the logo: on this form's Form Template, or org-wide when the person asked for that.
 
 The org's Form Style defaults (the Form Builder's Global Styles tab, stored in the Form Style Defaults custom setting)
-are the styles every Form Template inherits. A brand kit belongs there, so every form in the org shares it. The rule is
-add-only, for each brand value:
+are the styles every Form Template inherits, so writing them changes every form. That happens only when the person, asked
+for this build, says org-wide (`--brand-org-wide`). Any other answer, or none, keeps the brand on this template: a saved
+brand kit choice is not an answer. Org-wide is add-only, for each brand value:
 
     org value blank          the brand value is added to the org defaults
     org value the same       nothing
     org value different      the org value stays; the brand value goes on this template's Style Overrides only
 
-Only brand values go org-wide (colors, fonts, corner radius), and only when the project config says the brand kit is
-the org's own (brand kit choice use, update or new). Layout values from the house rules (text and input size,
-spacing, borders) and every value of a form without a brand kit stay on the template, so building one form never
-restyles the others.
+Only brand values go org-wide (colors, the heading color, fonts, corner radius). Layout values from the house rules (text
+and input size, spacing, borders) always stay on the template, and so does a section band's title color.
 
 The logo works the same way: the org Default Logo when it is blank, otherwise the template's Logo Override.
 
@@ -30,14 +29,18 @@ import json
 import pathlib
 import sys
 
-from sforg import BuildError
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
+import header  # noqa: E402
+from sforg import BuildError  # noqa: E402
 
 N = "FlowToolKit__"
 SETTING = N + "Form_Style_Defaults__c"
 BRAND_TOKENS = ("--ftk-color-primary", "--ftk-color-primary-hover", "--ftk-color-primary-active", "--ftk-color-on-primary",
-                "--ftk-font-family", "--ftk-font-family-heading", "--ftk-font-weight-heading",
+                "--ftk-header-title-color", "--ftk-font-family", "--ftk-font-family-heading", "--ftk-font-weight-heading",
                 "--ftk-radius-small", "--ftk-radius-medium", "--ftk-radius-large", "--ftk-input-radius", "--ftk-button-radius")
-ORG_WIDE_CHOICES = ("use", "update", "new")
+# What a brand kit sets that the drawing's styles do not carry: plan.style key (brandkit.py plan-style) -> style token
+KIT_STYLES = {"heading_color": "--ftk-header-title-color", "button_radius": "--ftk-button-radius", "heading_weight": "--ftk-font-weight-heading"}
+BAND = "--ftk-heading-background"  # a section band: its title color is the band's text, never the brand's heading color
 LOGO = {"logo": "Default_Logo__c", "logoAlt": "Default_Logo_Alt_Text__c"}
 TEMPLATE_LOGO = {"logo": "Logo_Override__c", "logoAlt": "Logo_Alt_Text_Override__c"}
 IMPORT_FILE = "global-styles-import.json"
@@ -53,16 +56,51 @@ def token_of(field: str) -> str:
     return "--ftk-" + field.removeprefix(N).removesuffix("__c").replace("_", "-").lower()
 
 
-def org_wide(brand_kit_choice: str | None) -> bool:
-    return (brand_kit_choice or "").lower() in ORG_WIDE_CHOICES
+def org_wide(answer) -> bool:
+    """Only the person's own org-wide answer for this build, True. Anything else, a saved choice included, is no."""
+    return answer is True
 
 
-def split(tokens: dict, brand_kit_choice: str | None) -> tuple[dict, dict]:
+def plan_tokens(plan: dict) -> dict:
+    """Every style value the build sets: the drawn ones, then what only the brand kit carries (a plan whose style came from
+    a kit has style.brand_kit). An advanced value set in the plan wins, and a section band keeps its own title color."""
+    tokens, style = dict(plan.get("styleTokens") or {}), plan.get("style") or {}
+    if not style.get("brand_kit"):
+        return tokens
+    advanced = {"--ftk-" + k.removeprefix("--ftk-").lstrip("-") for k in style.get("advanced") or {}}
+    for key, token in KIT_STYLES.items():
+        if style.get(key) and token not in advanced and not (key == "heading_color" and BAND in tokens):
+            tokens[token] = str(style[key])
+    return tokens
+
+
+def org_row(org) -> dict | None:
+    """The org's saved brand styles, for the round trip; None when this user cannot read the setting."""
+    try:
+        fields = sorted({style_field(t) for t in BRAND_TOKENS} & set(org.fields(SETTING)))
+        org_id = org.query("SELECT Id FROM Organization")[0]["Id"]
+        rows = org.query(f"SELECT {', '.join(['Id', *fields])} FROM {SETTING} WHERE SetupOwnerId = '{org_id}'")
+    except (BuildError, LookupError):
+        return None
+    return rows[0] if rows else {}
+
+
+def missing_tokens(plan: dict, overrides: dict, org_row: dict | None) -> list[tuple[str, str, str]]:
+    """The round trip's brand check: (token, planned, shown) for each brand value the built form does not show. A form shows
+    its Style Overrides, else the org default (org_row; None or empty when there is none)."""
+    rows = []
+    own = (plan.get("template") or {}).get("Style_Overrides__c") or {}  # the plan's own overrides win in the build too
+    for token, value in {**plan_tokens(plan), **(json.loads(own) if isinstance(own, str) else own)}.items():
+        shown = str(overrides.get(token) or (org_row or {}).get(style_field(token)) or "").strip()
+        if token in BRAND_TOKENS and shown.lower() != str(value).strip().lower():
+            rows.append((token, str(value), shown or "not set"))
+    return rows
+
+
+def split(tokens: dict, answer) -> tuple[dict, dict]:
     """(candidates for the org defaults, template-only values)."""
-    if not org_wide(brand_kit_choice):
-        return {}, dict(tokens)
-    candidates = {t: v for t, v in tokens.items() if t in BRAND_TOKENS}
-    return candidates, {t: v for t, v in tokens.items() if t not in BRAND_TOKENS}
+    goes = {t for t in tokens if t in BRAND_TOKENS and not (t == "--ftk-header-title-color" and BAND in tokens)} if org_wide(answer) else set()
+    return {t: v for t, v in tokens.items() if t in goes}, {t: v for t, v in tokens.items() if t not in goes}
 
 
 def add_only(candidates: dict, current: dict, known: set) -> tuple[dict, list, dict]:
@@ -114,22 +152,23 @@ def _paste_files(out_dir: pathlib.Path, additions: dict, current: dict | None) -
     return {"file": str(path), "steps": steps + " Set the Default Logo in the same tab's Logo group with Select Image."}
 
 
-def apply(org, tokens: dict, logo: dict, brand_kit_choice: str | None, report: dict, out_dir: pathlib.Path,
+def apply(org, tokens: dict, logo: dict, answer, report: dict, out_dir: pathlib.Path,
           has_logo_fields: bool, logo_on_banner: bool = False) -> tuple[dict, dict]:
-    """Write the add-only org styles and logo. Returns (template style overrides, template logo fields, unprefixed).
+    """Write the brand on the template, and org-wide (add-only) only on the person's org-wide answer. Returns (template style overrides, template logo fields, unprefixed).
     logo_on_banner: an org without the Logo fields whose header carries the logo itself (header.py), so nothing is lost."""
-    candidates, template_only = split(tokens, brand_kit_choice)
+    candidates, template_only = split(tokens, answer)
     logo = {k: v for k, v in (logo or {}).items() if v}
     styles = report.setdefault("styles", {})
-    styles["org_wide"] = org_wide(brand_kit_choice)
+    styles["org_wide"] = org_wide(answer)
     if not has_logo_fields and logo:
         if not logo_on_banner:
             report["warnings"].append("This org's Flow Tool Kit has no Logo fields on Form Template yet, so no logo was set. "
                                       "Upgrade Flow Tool Kit and rebuild to show the logo in the banner.")
         logo = {}
     as_template_logo = lambda keys: {TEMPLATE_LOGO[k]: logo[k] for k in keys}
-    if not org_wide(brand_kit_choice):
-        styles.update(template_only=sorted(template_only), note="no brand kit saved for this org: every value stays on this template")
+    if not org_wide(answer):
+        styles.update(template_only=sorted(template_only),
+                      note="no org-wide answer for this build, so the brand is on this Form Template only and no other form changes")
         return template_only, as_template_logo(logo)
 
     known = org.fields(SETTING)
@@ -151,7 +190,7 @@ def apply(org, tokens: dict, logo: dict, brand_kit_choice: str | None, report: d
         existing = str(current.get(field) or "").strip()
         if field in known and not existing:
             to_add[field] = value
-        elif field not in known or existing != value:
+        elif field not in known or (header.asset_name(existing) if key == "logo" else existing) != value:
             template_logo[TEMPLATE_LOGO[key]] = value
     logo_fields = {N + f for f in LOGO.values()}
     added = sorted(token_of(f) for f in to_add if f not in logo_fields) + sorted(f.removeprefix(N) for f in to_add if f in logo_fields)

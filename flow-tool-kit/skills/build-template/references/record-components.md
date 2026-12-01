@@ -8,12 +8,13 @@ Id componentId = FlowToolKit.FormComponentImport.createRecordComponent(component
 
 The build calls it through anonymous Apex (`scripts/recordcomponents.py`) for every record component the plan owns, **before** it touches the template: a failed call stops the build with the package's own message, and no template changed.
 
+- **Always active.** The JSON carries `Active__c` true, because the field starts off: an inactive component does not draw, and a guest sharing rule that shares active components hides it ("Form Name is Not Valid", Form Load Error).
 - **All or nothing.** The errors name the missing field or object, or the component that already owns a child name.
 - **Same API name, same component.** Calling it again with the same name replaces the component's contents in place (same Id), so every template that uses it shows the change. Design settings left out of the JSON reset. A metadata component of that name is never overwritten.
 - **Child names are unique across the org.** Every section, field and rule name starts with the component's name.
 - **Where it is used.** A page section points at it in component mode: `FormQualifiedApiName__c` `<name>_v0`, `Form_Component__c` its Id, and `FormConfigJSON__c` `{"formSelectionMode":"component","object":"<object>","formQualifiedApiName":"<name>_v0"}`. A header uses `<name>_v0` in `FormQualifiedApiName_Header__c`. The plain name renders nothing.
 - **Who can run it.** Form Builder (Administrator), or Form Builder (Manager) listed in the component's Form Managers to update it. Open a created component in Form Builder through the record's Edit.
-- **Without Apex** (claude.ai chat): the same JSON goes in through Form Builder's Form Component **Import** button. The dry run writes each component's JSON.
+- **In claude.ai chat** the connector runs no Apex, so no record component is created: the design goes on its section as JSON, and a reusable component is offered afterwards, through Form Builder's Form Component **Import** button.
 
 ## Extend: a new version, the original unchanged
 

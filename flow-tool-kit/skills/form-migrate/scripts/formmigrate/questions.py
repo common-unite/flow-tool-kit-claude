@@ -9,13 +9,15 @@ between options with no guidance is not consultation, it is offloading.
 
 Every question is multiple choice (the asking standard, ``_shared/standards/asking.md``):
 2 to 4 one-line options with the recommended one first, then Other and an optional
-Additional information line. At most 4 are asked in a round; the rest are taken as
-their recommended option and listed in one line.
+Additional information line. None is a round of its own: each is taken as its
+recommended option and listed under the draft as an assumption to correct.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field as dataclass_field
+
+from . import signers
 
 
 @dataclass
@@ -224,10 +226,26 @@ def build(document: dict, proposals, validation: list[dict],
             evidence=[f"{f['label']}: {len(f['options'])} values" for f in big],
         )
 
+    # 10. What an application should carry that the source does not ask: shown as a suggestion, never added silently.
+    suggested = signers.suggestions(document)
+    if suggested:
+        names = {"signature": "the built-in signature", "certify": "one \"I certify\" statement",
+                 "county": "County in its own section"}
+        add(
+            "Suggested additions",
+            "Your form does not ask for " + ", ".join(names[s["kind"]] for s in suggested)
+            + ". Show them on the design as suggestions?",
+            "Applications usually close with a signature and a certification, and County sits beside an address. "
+            "Nothing is added unless you approve it.",
+            "Show them marked as suggestions, so you approve or decline each one on the design.",
+            options=["Show them as suggestions (recommended)", "Leave them out"],
+            evidence=[s["message"] for s in suggested],
+        )
+
     return questions
 
 
-ROUND = 4  # at most this many questions a round (asking.md); the rest are taken as their default
+ROUND = 4  # this many are written out in full; the rest are one line. All are taken as their recommendation (asking.md, Draft first)
 
 
 def _options(q: Question) -> list[str]:
@@ -242,7 +260,7 @@ def to_markdown(form_name: str, questions: list[Question]) -> str:
     asked, defaults = questions[:ROUND], questions[ROUND:]
     lines = [
         f"# Decisions We Need - {form_name}\n",
-        "Pick one letter for each. The first option is our recommendation.\n",
+        "Each is taken as its first option, our recommendation, unless you pick another.\n",
     ]
     for q in asked:
         lines.append(f"\n## {q.number}. {q.topic}\n")

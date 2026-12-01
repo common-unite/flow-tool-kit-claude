@@ -17,13 +17,32 @@
 | A picker, list or choice is empty for guests and full for staff | Record access: no guest sharing rule for those records, or no Read on the object | [guest-sharing.md](guest-sharing.md) |
 | The fix is in place and it still fails | The guest session started before the fix | A new private window, or `https://<site domain>/<site path>/secur/logout.jsp` |
 
+## The refusal without a browser
+
+`flowaccess.py reproduce --url <form page>` asks the site what a logged-out visitor asks, and reads the answer. Nothing is submitted, no session is used, and nothing in the org changes, so it needs no yes.
+
+| It prints | Read it as |
+|---|---|
+| `page stop ... sign in` | The page is not public. Flow access is not the cause: the page's access, or the site's guest access |
+| `page stop ... HTTP 4xx or 5xx` | The address is wrong, or the site or page is not published or active |
+| `page ok` | The page opens for a guest. The refusal, if any, comes from what the page then runs |
+| `flow refused` (Aura) | That flow is the cause: steps one and two, on the flow that runs |
+| `flow started` (Aura) | A guest can start that flow: its subflows, the save flow or record access are next |
+| `flow not run` | Its file shows a write, an action or a subflow before its first screen, or the site is LWR: the new-session walk covers it |
+| `form refused` (LWR) | A guest cannot read the form's record: [guest-sharing.md](guest-sharing.md) |
+
+A flow that starts from a record or a form's prefill is run by the form, not by a visitor: it is read with `diagnose`, never started.
+
 ## The debug log
+
+The last step, after the reproduction and the new-session walk. Setting a trace flag on the guest user changes the org, so it is its own question.
+
 
 A flow refused for access starts and stops at once: the log shows `FLOW_CREATE_INTERVIEW_BEGIN` (or a bare `FLOW_CREATE_INTERVIEW_END` when Apex started it) and nothing from the flow's elements. When the log says nothing useful, the error code is in the page's network response, not in the log. Either way, go to the two steps; do not read object or field access first.
 
 ## The checks as queries
 
-`python3 scripts/flowaccess.py queries --flow <Flow_Api_Name> --site <Site_Name> --object <Object>` prints all of them. Run them through the Salesforce connector in chat, or let `diagnose` run them in Claude Code. A packaged flow is named with its prefix (`FlowToolKit__Form_Submission_Upsert`); in queries, `ApiName` is the name without the prefix and `NamespacePrefix` holds the prefix.
+`python3 scripts/flowaccess.py queries --flow <Flow_Api_Name> --site <Site_Name> --object <Object>` prints all of them. In chat, send each through the Salesforce connector, or let `diagnose` run them in Claude Code. A packaged flow is named with its prefix (`FlowToolKit__Form_Submission_Upsert`); in queries, `ApiName` is the name without the prefix and `NamespacePrefix` holds the prefix.
 
 | Check | Query | Read it as |
 |---|---|---|

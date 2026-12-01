@@ -100,7 +100,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "carousel", "brandColor": "#53B95B", "carouselInterval": "5", "items": [{"iconImage": "FlowToolKit__Background_Volunteer_Team_Tables", "imageAlt": "Volunteer team sorting donation boxes", "eyebrow": "Programs", "title": "Pathways: sixteen weeks to a first offer", "link": "#"}, {"iconImage": "FlowToolKit__Background_Forest_Sunbeams", "imageAlt": "Sunlight through the forest canopy", "eyebrow": "Volunteer", "title": "Summer of Service: 5,000 neighbors by September", "link": "#"}, {"iconImage": "FlowToolKit__Background_Mountain_Meadow_Sunset", "imageAlt": "Sunrise over the valley", "eyebrow": "Funding", "title": "Community Resilience Fund: applications open", "link": "#"}]}
+{"sectionType": "carousel", "brandColor": "#53B95B", "carouselInterval": "5", "items": [{"iconImage": "FlowToolKit__Background_Volunteer_Team_Tables", "imageAlt": "Volunteer team sorting donation boxes", "eyebrow": "Programs", "title": "Example Pathway: sixteen weeks to a first offer", "link": "#"}, {"iconImage": "FlowToolKit__Background_Forest_Sunbeams", "imageAlt": "Sunlight through the forest canopy", "eyebrow": "Volunteer", "title": "Example Program 2030: 5,000 neighbors by September", "link": "#"}, {"iconImage": "FlowToolKit__Background_Mountain_Meadow_Sunset", "imageAlt": "Sunrise over the valley", "eyebrow": "Funding", "title": "Example Operating Fund: applications open", "link": "#"}]}
 ```
 
 ### Carousel 03: Navy with gold

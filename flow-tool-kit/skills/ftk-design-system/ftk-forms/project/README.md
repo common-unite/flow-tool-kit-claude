@@ -135,7 +135,7 @@ A good line looks like this: `Household size · Picklist · separatedbuttons · 
 
 Field text passes 4.5:1 on its ground: `text` 17.8:1, `label` 9.7:1, `placeholder` 4.7:1, `error` 4.7:1, `brand` 4.7:1 and `on-brand` on `brand` 4.7:1. A few values are kept because Salesforce or the package ships them, and they're flagged here rather than changed:
 
-- `help` is 3.1:1 on white, under the 4.5:1 text minimum. Prefer `Hover Bubble` for help that matters.
+- `help` (#939393) is 3.1:1 on white, under the 4.5:1 text minimum. Prefer `Hover Bubble` for help that matters.
 - The character counter draws `text` at 50% opacity, about 3.4:1.
 - `border` (#c9c9c9) is 1.7:1 and `toggle-off` (#aeaeae) is 2.2:1 on white, under the 3:1 guide for control edges. These are SLDS's own values.
 

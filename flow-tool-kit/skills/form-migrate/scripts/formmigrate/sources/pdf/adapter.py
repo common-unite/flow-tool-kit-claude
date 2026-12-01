@@ -223,6 +223,8 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             "help_text": "",
             "pdf_field_name": widget["name"],
         }
+        if widget["kind"] == "signature":
+            entry["source_kind"] = "signature"
         if widget["read_only"]:
             entry["read_only"] = True
         fields.append(entry)
@@ -296,7 +298,7 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
     if signatures:
         findings.append(
             f"Signature field(s) {', '.join(signatures)}: rebuild as the built-in signature: printed name, date and the signature pad, "
-            "never a text box that claims to be a signature."
+            "never a text box that claims to be a signature, nor a \"signed paper form received\" box when staff key the form in."
         )
     if buttons:
         findings.append(f"Push button(s) skipped, not questions: {', '.join(buttons)}.")

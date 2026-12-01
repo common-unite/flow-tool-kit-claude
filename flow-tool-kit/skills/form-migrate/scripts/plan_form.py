@@ -4,11 +4,16 @@
     python3 <skill>/scripts/plan_form.py <form_dir>
         [--org <alias> | --use-default-org | --describe-file <file>] [--force-app force-app]
         [--edition paid|free] [--org-id <00D...>] [--config flow-tool-kit.json]
-        [--compound-address] [--edits <mappings.csv|mappings.json>]
+        [--compound-address] [--edits <mappings.csv|mappings.json>] [--read-confirmed "<the person's words>"]
 
 The edition comes from flow-tool-kit.json, the project config ftk-start writes (found at or above the form
 folder or the working directory, the org's entry picked by org Id, alias, or as the only entry). --edition
 overrides it. With neither, placement stays open and the edition becomes the first question.
+
+The read comes first: the run prints what was read ("READ: ..."), and a fillable PDF's stops there (exit 3, nothing
+written) until the person has seen that line and confirmed it. --read-confirmed takes their answer and is kept in
+read-confirmed.txt, so later runs do not ask again. "Go with your recommendations" answers the questions it was sent
+for; it never confirms a read that was not shown.
 
 Reads <form_dir>/ir.json. Writes into <form_dir>:
     mappings.csv, mappings.json   one row per question; the reviewer edits the first three columns
@@ -42,6 +47,63 @@ _SCHEMA_SOURCE = {
     "force-app+snapshot": "the project's own fields plus the shipped snapshot (verify each)",
     "snapshot": "the snapshot shipped with the skill (verify each in the org)",
 }
+
+
+CONFIRMED_FILE = "read-confirmed.txt"
+
+
+def read_summary(document: dict) -> str:
+    """What was read, in one line the person can check: pages, questions by kind, required, rules."""
+    fields = document.get("fields") or []
+    # A select-all list is one question drawn as several boxes; the person counts the boxes.
+    boxes = sum(len(f.get("pdf_field_names") or [1]) for f in fields)
+    signs = sum(1 for f in fields if f.get("source_kind") == "signature")
+    choices = sum(len(f.get("pdf_field_names") or [1]) for f in fields
+                  if f.get("options") or (f.get("input_type") or "") == "checkbox")
+    pages = len([s for s in document.get("structure") or [] if s.get("tag") == "page"])
+    parts = (f"{pages} page{'' if pages == 1 else 's'}" if pages else
+             f"{len({f.get('section_path') for f in fields})} sections")
+    required = sum(1 for f in fields if f.get("required"))
+    what = "fillable fields" if is_fillable_pdf(document) else "questions"
+    text = (f"{parts}, {boxes} {what} ({boxes - choices - signs} text, {choices} choices, "
+            f"{signs} signature{'' if signs == 1 else 's'}), {required} required, "
+            f"{len(document.get('conditions') or [])} show-and-hide rules")
+    return text + (f", {len(fields)} questions once each select-all list is one" if boxes != len(fields) else "")
+
+
+def repeating_lines(document: dict) -> list[str]:
+    """One line per block that repeats: a printed table follows the look, anything else what a row is."""
+    fields, lines = document.get("fields") or [], []
+    for node in document.get("structure") or []:
+        if not node.get("repeat") and "repeat" not in (node.get("layout") or []):
+            continue
+        asked = [f for f in fields if node.get("id") in (f.get("section_id"), f.get("repeat_section"), f.get("section_path"))]
+        lines.append(f"REPEATS: {node.get('label') or node.get('name') or node.get('id')}, {len(asked)} questions a row. A block the "
+                     "source prints as a table is a Table in the original look, people included (source_table true); undecided until "
+                     "the look is answered. Optimised, or not printed as a table: a person typed in full is a Repeater, a record in "
+                     "short cells a Table. Load flow-tool-kit:repeating-data to decide, and say which and why.")
+    return lines
+
+
+def is_fillable_pdf(document: dict) -> bool:
+    """A PDF whose own boxes were read, by the adapter or from pdf-fields.json through a capture."""
+    return any(f.get("pdf_field_name") or f.get("pdf_field_names") for f in document.get("fields") or [])
+
+
+def read_gate(form_dir: str, confirmed: str | None = None) -> tuple[str, bool]:
+    """(the READ line, whether planning may go on). Keeps the person's confirmation beside the read."""
+    document = ir.load(os.path.join(form_dir, "ir.json"))
+    path = os.path.join(form_dir, CONFIRMED_FILE)
+    summary = read_summary(document)
+    if (confirmed or "").strip():
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(f"{summary}\n{confirmed.strip()}\n")
+    held = ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            held = handle.read()
+    open_ = not is_fillable_pdf(document) or held.startswith(summary + "\n")
+    return f"READ: {summary}.", open_
 
 
 def _latest_edits(form_dir: str, named: str | None) -> str | None:
@@ -176,12 +238,24 @@ def main(argv=None):
     args.add_argument("--compound-address", action="store_true",
                       help="only when the org already stores addresses in custom Address fields (state and country as codes)")
     args.add_argument("--edits", help="the edited mappings file to read back (default: the newer of the two)")
+    args.add_argument("--read-confirmed", metavar="WORDS",
+                      help="the person's answer to the READ line, once it was shown to them")
     options = args.parse_args(argv)
+    line, confirmed = read_gate(options.form_dir, options.read_confirmed)
+    print(line)
+    if not confirmed:
+        print("STOP: show the person that line, with the gaps and the count the printed text suggests, and ask \"Is that "
+              "right? A. Yes, go on (recommended) B. Some of it is wrong\". Ask the look in the same message, unless it is "
+              "already said: look like your original (the PDF), or optimised for Flow Tool Kit? End the turn there, in chat "
+              "too, before any plan or canvas. Then run this again with --read-confirmed \"<their words>\".")
+        return 3
     result = plan(options.form_dir, options.edition, options.org, options.use_default_org,
                   options.describe_file, options.force_app, options.compound_address, options.edits,
                   options.org_id, options.config)
     verify = sum(1 for p in result["proposals"] if p.verify)
     source = "argument" if options.edition else ("flow-tool-kit.json" if result["edition"] else "unknown, asked")
+    for line in repeating_lines(ir.load(os.path.join(options.form_dir, "ir.json"))):
+        print(line)
     print(f"edition: {result['edition'] or 'not set'} ({source}); "
           f"{len(result['proposals'])} rows ({', '.join(f'{k} {v}' for k, v in result['summary'].items())}); "
           f"schema: {result['schema_source']}; {verify} to verify in the org; "

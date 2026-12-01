@@ -16,12 +16,14 @@ Read first, beside this file:
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
 | claude.ai chat, no connector | Write the spec, run `scripts/repeater.py check`, `section` and `flow-screen` in the code sandbox, and hand over the files |
-| claude.ai chat with a Salesforce connector | The above, plus read the org's section fields (a describe or a FieldDefinition query), and update an existing page section record with the `record` output. A flow file still needs Claude Code to deploy |
+| claude.ai chat with a Salesforce connector | The above, plus read the org's section fields (a FieldDefinition query), and update an existing page section record with the `record` output, after a yes that names the org and the section, read back and compared. Not from chat yet: saving a flow that carries it ([_shared/standards/org-connector.md](_shared/standards/org-connector.md), Chat's routes). The person builds it in Flow Builder, or Claude Code deploys the file |
 | Claude Code, local or on the web | Everything: the org's describe, `sf data update record` for an existing section, build-template's rebuild for a planned one, and deploying a flow that carries the component |
 
 ## 1. Read before building
@@ -58,10 +60,10 @@ Invented example, a garden plot application asking for additional contacts:
 {"kind": "repeater", "where": "section", "title": "Additional contacts",
  "header": {"title": "Additional contacts", "subtitle": "Anyone else we may call about your garden plot."},
  "component": "Support_Contact_v0", "component_shape": "record",
- "rows": {"min": 0, "max": 4, "expected": 2}, "fields_per_row": 5,
+ "row_is": "person", "source_table": false, "rows": {"stated": "up to 4, optional", "min": 0, "expected": 2}, "fields_per_row": 5,
  "actions": {"new": "Add", "delete": "Remove"},
  "prefill": {"planned": true, "section_tag": "Contacts"},
- "conversion": {"rule": "Contact1", "map_flow": "Default", "add_to_account": true},
+ "conversion": {"rule": "Contact2", "map_flow": "Default", "add_to_account": true},
  "repeater": {"record_spacing": "small"}}
 ```
 
@@ -71,7 +73,7 @@ Invented example, a garden plot application asking for additional contacts:
 python3 scripts/repeater.py check <spec.json> --org-tags Default,Contacts,Tasks,Cases,Opportunities
 ```
 
-Fix every error; read every warning to the person when it changes what they will see. The check enforces the shared rules: the component is named or given as JSON, min and max are whole numbers from 0 to 999 with min never above max (and both set on purpose), every label is one the section editor offers (New, Add, Create, Insert; Clone, Copy, Duplicate; Delete, Remove, Clear), a planned prefill has a Section Tag the org has, a Conversion Map Flow is never set under Bypass, and every extra property is one the package has. It warns when the decision rule points to a Table instead, and when Edit is turned on for a page section (it has no effect there: rows are edited in place).
+Fix every error; read every warning to the person when it changes what they will see. The check enforces the shared rules: the component is named or given as JSON, min and max are whole numbers from 0 to 999 with min never above max (and both set on purpose), every label is one the section editor offers (New, Add, Create, Insert; Clone, Copy, Duplicate; Delete, Remove, Clear), the spec says what a row is (`row_is`) and whether the source prints the rows as a table (`source_table`; in the original look that is a Table, so a Repeater is refused), the prefill is decided (`planned` true, or `"none"` with a `reason`) and the Section Tag named, a planned prefill's tag is one the org has, a maximum is never below a count the request states, rows of people convert on a Contact2 rule with their questions on the Contact 2 fields (Contact1, the main person's, is refused in every org type), a Conversion Map Flow is never set under Bypass, and every extra property is one the package has. It prints the decision with its reason, for the reply. It warns when the limits differ from `rows.stated` (naming both), when the decision rule points to a Table instead, and when Edit is turned on for a page section (it has no effect there: rows are edited in place).
 
 Then write it where it goes:
 
@@ -106,10 +108,12 @@ A Repeater is built when this walk passes, not when the record saved.
 
 | Trap | What to do |
 |---|---|
+| Limits changed from what the person said | `rows.stated` in their words builds "1 to 8" as Min 1 and Max 8; other numbers only when they chose them |
 | Max left blank | The Repeater takes the default (5 on a new section, 10 once cleared on a saved one). Set min and max on purpose |
 | Min 1 on optional rows | It starts the section with one empty row. Use 0 |
 | Edit turned on for a page section | No Edit button appears. Rows are edited in place; a row that needs a window is a Table |
 | A label typed outside the allowed values | Form Builder cannot keep it. Use New, Add, Create, Insert; Clone, Copy, Duplicate; Delete, Remove, Clear |
+| A section planned earlier with Contact 1 on rows of people | Refused, and nothing is changed. Convert the rows still waiting, move the questions to the Contact 2 fields, set the Contact2 rule, run `section` again, rebuild |
 | A prefill flow fills nothing | The section has no Section Tag, the tag is not the one the flow passes, or the row component has no Form Template Mapping to the source object. The action's Skipped Mappings output says which |
 | A section tag the org lacks | A restricted picklist: add the value to Data Conversion Tag(s) first |
 | A removed row comes back after saving | Something removed it from the collection instead of flagging `IsDeleted` |

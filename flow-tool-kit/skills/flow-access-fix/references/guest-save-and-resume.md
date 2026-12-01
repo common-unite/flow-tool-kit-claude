@@ -72,7 +72,7 @@ Found and inactive, and a guest form needs it: review it with the person, say wh
 2. `python3 scripts/flowaccess.py guest-copy prefill packaged-source/flows/FlowToolKit__Form_Submission_Prefill.flow-meta.xml --templates guest-templates.json --out <project-dir>/force-app/main/default --write`: new label and description, System Context Without Sharing, status Draft, the template flag removed, "requires permission to run" kept.
 3. Add the picklist value: retrieve `CustomField:FlowToolKit__Form_Template__c.FlowToolKit__Prefill_Flow_Api_Name__c`, add a value whose API name is exactly `Form_Submission_Prefill_Guest` and label `(Form) Prefill | Guest Resume`, keep every existing value, and deploy the field with the flow. (Proven in a scratch org: an installed org can add a value to this packaged picklist by deploy.) Or add it in Setup.
 4. Grant it to the guest (`grant ... --flow Form_Submission_Prefill_Guest`) and deploy.
-5. Activate on the person's yes, then set **Prefill Flow** on each template whose guests resume (a record update; in chat, through the connector).
+5. Activate on the person's yes, then set **Prefill Flow** on each template whose guests resume (a record update, its own yes; in chat the person sets it on the Form Template, since nothing that runs in system mode is turned on from there).
 
 **A template that already names its own prefill flow:** that flow runs instead of the packaged one, so it needs the same treatment: the org's own copy of *that* flow in system context, restricted and granted. It must still match the token **and** the Form Template, and clear the token once used; never weaken that match.
 

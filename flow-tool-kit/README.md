@@ -8,7 +8,7 @@ Turn any form you already have into a working Salesforce form. Bring Flow Tool K
 
 - **A Claude plan** with skills, and code execution turned on for claude.ai chat.
 - **The Design feature on your claude.ai account** to see and comment on the review canvases. Without it the build still runs, and you get a plain review page instead of a canvas.
-- **Claude Code and the Salesforce CLI** (`sf`) for deploys and anything that writes metadata to an org. In claude.ai chat, a Salesforce connector added to your account reads the org, and the skills hand over the files for the steps that need Claude Code.
+- **To reach your org:** in claude.ai chat, a Salesforce connector added to your account. Chat reads the org and, each after your own yes, builds the form, its fields, the access to them and its email templates. **Claude Code and the Salesforce CLI** (`sf`) are for deploys and what chat does not do yet.
 - **A Salesforce org with Flow Tool Kit installed** (paid or free edition; Claude asks once per org which one). A scratch org or sandbox is the right place to start.
 - Python 3. Node.js only for the optional headless render checks.
 
@@ -59,8 +59,9 @@ Everything runs in your own Claude session, against your own Salesforce org, you
 
 **Across every skill**
 
-- **Salesforce:** the Salesforce CLI (`sf`) and Salesforce APIs, run as you, against the org you signed in to (`*.salesforce.com`, `*.force.com`, `*.site.com`, `*.salesforce-sites.com`). In chat, the Salesforce connector you added does the same reads.
+- **Salesforce:** the Salesforce CLI (`sf`) and Salesforce APIs, run as you, against the org you signed in to (`*.salesforce.com`, `*.force.com`, `*.site.com`, `*.salesforce-sites.com`). In chat, the Salesforce connector you added does the reads, and each change only after your own yes. Nothing is deleted from chat.
 - **Review canvases:** published as Design artifacts in your own claude.ai account, from design systems installed into that same account. Never from or to anyone else's account.
+- **Brand kits:** published as ordinary artifacts in the claude.ai account you are logged in to, private until you share them.
 - **Google Fonts:** the review canvases and review pages load their web fonts from `fonts.googleapis.com` and `fonts.gstatic.com`.
 - **Optional tools, installed only if you choose to:** Playwright `1.47.2` (pinned, `npx -y playwright@1.47.2 install chromium`, which downloads Chromium from `playwright.azureedge.net`) for headless checks; Pillow for image resizing; `pypdf` for fillable PDF forms (form-migrate offers `pip install pypdf` when a PDF has fillable boxes) and poppler's `pdftotext` for printed ones; the Salesforce CLI from npm. Without them a skill skips that step and says so.
 
@@ -68,16 +69,16 @@ Everything runs in your own Claude session, against your own Salesforce org, you
 
 | Skill | What it runs, sends or fetches |
 | :- | :- |
-| brand-kit | Reads the public website you name (its pages, stylesheets, images and linked fonts), optionally renders those pages in headless Playwright to read colors and fonts, and saves the kit you confirm into your org as Asset Files and Form Style values through the Salesforce API. |
+| brand-kit | Reads the public website you name (its pages, stylesheets, images and linked fonts), optionally renders those pages in headless Playwright to read colors and fonts, and publishes the kit you confirm as an artifact in your own claude.ai account. Into your org go only the pictures you say yes to, as Asset Files, and, only when you say org-wide, Form Style values, through the Salesforce API. It never writes a kit file there. |
 | form-migrate | Reads the source you give it: a public FormAssembly form page (`www.tfaforms.com` or your instance), the FormAssembly API with your own access token, a public Google Form (`docs.google.com`), or a web page you name. Reads your org's object and field definitions with `sf`. PDFs are read locally. |
 | formassembly-capture | Calls the FormAssembly API with your own access token: the form list, each form's definition and connector list, and only with `--response-check` one response per form to read its submission date (the answers are dropped at once). An optional browser step saves the Salesforce connector pages from a FormAssembly window you signed in to yourself. |
 | ftk-start, org-catalog, field-audit, repeating-data | Read your org's Flow Tool Kit records, metadata and object definitions with `sf`. ftk-start installs the design systems into your claude.ai account from the kits inside the plugin (nothing is downloaded). repeating-data only reads what the earlier skills wrote. |
 | form-design, design-to-blocks | Draw the review canvas in your claude.ai account and, in Claude Code, check it with headless Playwright on your own computer. design-to-blocks may read pages of your organization's website that you name, with Claude's web fetch tool or a headless browser. |
-| build-template, build-form-component, build-flow-section, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, new-mapping-flow, new-invocable | Read and write Flow Tool Kit records and metadata in your org with `sf` (queries, record updates, anonymous Apex, retrieves and deploys). |
+| build-template, build-form-component, build-flow-section, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, new-mapping-flow, new-invocable | Read and write Flow Tool Kit records and metadata in your org with `sf` (queries, record updates, anonymous Apex, retrieves and deploys). In Claude Code, build-template ends by opening the form it built on its public page in headless Playwright, signed out: it types made-up answers, never submits and stops every request that would save. |
 | build-custom-lwc, new-record-page-form | Deploy and retrieve the component with `sf`, and run its Jest tests in your project with `npx sfdx-lwc-jest`. |
-| build-email-templates | Deploys the templates and their flows with `sf`, and its image check requests each image address in the templates to confirm it loads. |
+| build-email-templates | Deploys the templates and their flows with `sf` (in chat, creates each template through your connector after a yes), and its image check requests each image address in the templates to confirm it loads. |
 | build-site-pages | Retrieves, deploys and publishes your Experience Cloud site with `sf`, uploads its images as Files, and checks the live preview at desktop and phone width with headless Playwright. |
-| flow-access-fix | Reads your org's flows, permissions and site settings with `sf`, deploys the fix you approve, and in Claude Code loads your form as a guest in a headless browser to prove it saves. |
+| flow-access-fix | Reads your org's flows, permissions and site settings with `sf`, deploys the fix you approve (in chat, adds access through your connector after a yes), and in Claude Code loads your form as a guest in a headless browser to prove it saves. |
 | sf-guest-audit | Reads your org's sharing and site setup with `sf`. Its optional outside probe sends unauthenticated requests to the public address of a site you name, the way a visitor's browser would, and keeps only counts and names, never record values. An optional headless Playwright pass loads the same site as a guest. Run it only on a site you own or are engaged to test. |
 
 **The FormAssembly token** is the plugin's one secret. Save it in the plugin's **FormAssembly access token** setting: it is marked sensitive, so Claude Code masks it and keeps it in your system's secure credential store, not in a settings file. The scripts read it from that setting where Claude Code passes it to them, and otherwise from the `FORMASSEMBLY_ACCESS_TOKEN` environment variable of your session. It is sent only to FormAssembly, never printed, never written to a file, and the capture's own check fails if any saved file contains it.

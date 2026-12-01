@@ -4,6 +4,8 @@ A Google Form has no export and no Salesforce connector, but its public page car
 
 ## Reading a link
 
+**Claude Code only, for a link.** In chat, or when it is not sure which this is, no script is run on a link: ask for the saved page first and pass the file with `--html`.
+
 ```bash
 python3 <skill>/scripts/capture_google_form.py "<viewform address>" _forms/google-<slug>
 python3 <skill>/scripts/capture_google_form.py "<viewform address>" _forms/google-<slug> --html saved-form.html
@@ -19,10 +21,11 @@ The first form downloads the page; the second reads a page the person saved (Sav
 | Linear scales | Choices 1 to N, with the end labels in `scale_labels` |
 | Title and description items | Content blocks, kept with their section |
 | Images and videos | `images` |
-| A choice that jumps to a section | A rule on that section: shown when that choice is chosen |
+| A choice that jumps to a section, a section that continues into the next, a section's own "After section: go to" end | One rule per section that ORs every path: each choice that leads there, and whatever leads to a section that flows into it. A section everyone reaches has no rule |
+| Paths that cannot be one rule (two branching questions in one section, a destination code never seen on a live form) | No rule: conditions are `not_captured` and a finding names every path |
 | A choice that submits the form, the Other choice | Findings: the rebuild needs the same early finish, or a text box shown when Other is chosen |
 
-Coverage: structure, fields, options, conditions and images `parsed`; validation `not_captured` (only the required flag is read, not response validation); connector and custom scripts `none_exist`.
+Coverage: structure, fields, options, conditions and images `parsed` (conditions `not_captured` when a section's paths could not be one rule); validation `not_captured` (only the required flag is read, not response validation); connector and custom scripts `none_exist`.
 
 **The data format is not documented by Google.** The parser reads only positions it is sure of and reports anything else (an unknown type code is read as text with a finding). Check every result against the live form before trusting it:
 
@@ -30,11 +33,13 @@ Coverage: structure, fields, options, conditions and images `parsed`; validation
 - the question count per section matches;
 - each branching question's choices and where they lead match the form's "go to section" settings.
 
-Google branching is navigation, not visibility: a section can also be reached by continuing from the one before it. Every branch rule is listed for confirmation.
+Google branching is navigation, not visibility, so a rule built from the jumps alone hides a section from everyone who arrives another way (`sources/google_forms/paths.py`). Every section reached by more than one path is a finding that names them. Confirm each rule with the person.
 
-With no scripts, read the link yourself: [../chat-extraction.md](../chat-extraction.md).
+With no scripts, read the saved page yourself: [../chat-extraction.md](../chat-extraction.md).
 
 ## The capture format (manual adapter)
+
+**An age in a rule** is written on the date of birth: `"show_when": "Date of Birth::under 18"` (also `18 or older`). The reader turns it into the package's calculated age (`age_rules` on the condition: not blank, and less than 18). Never write a birthdate compared with a date, and never add an "Are you under 18?" question to carry the rule.
 
 When a form gives up nothing machine-readable (Microsoft Forms, a paper form photographed on a phone, a PDF read without text tools, a page read in chat, a brief), a person or Claude writes `capture.json` and the manual adapter turns it into the same `ir.json` a parser would. Every aspect is declared `hand_authored`, so a reader always knows a person, not a parser, made the claim.
 
@@ -85,7 +90,7 @@ Everything mechanical is derived, because those are the things a person transcri
 - **Option ids are made up** as `<field id>::<option label>`.
 - **Types are read generously**: `multiple_choice`, `paragraph`, `linear_scale`, `checkboxes`, `dropdown`, `email`, `phone`, `date`, `currency`, `boolean`, `file` and their variants. An unknown type becomes text **and raises a finding**, never a silent guess.
 - Page `intro` is kept as a content block; page `repeat: true` with `repeat_label` marks a repeating section; field `help` is help text.
-- **`unknown` on a field lists what the source did not show**: any of `label`, `type`, `required`, `options`, `help`, `show_when` (a photo cut off at the edge, a drop-down shown closed). Each becomes a finding to confirm, and the field keeps the list, so a guess never reads as a fact. A `yes/no` question with no options gets Yes and No.
+- **`unknown` on a field lists what the source did not show**: any of `label`, `type`, `required`, `options`, `help`, `show_when` (a photo cut off at the edge, a drop-down shown closed). Each becomes a finding, listed with the draft as an unknown and never asked, and the field keeps the list, so a guess never reads as a fact. A `yes/no` question with no options gets Yes and No.
 - **Coverage may be declared** for `options`, `validation`, `conditions`, `connector`, `images` and `custom_scripts`; set any of them to `unknown` when the source did not settle it.
 
 ### Declare whether conditions exist

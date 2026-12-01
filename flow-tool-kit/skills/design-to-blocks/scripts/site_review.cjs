@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The design review's browser checks, one file with three commands. Claude Code only.
-//   node site_review.cjs check <site>/design                                  the self-contained review.html at both widths
+//   node site_review.cjs check <site>/design                                  the self-contained review.html, each artboard measured at its own width
 //   node site_review.cjs site <site>/design <dc-runtime.js> <screenshot folder> [--kit DIR]   every artboard as the canvas plays it
 //   node site_review.cjs measure <measure.json> <heights.json>                each artboard's tree with the kit bundle (build_site_review.py runs it)
 // Required as a module it exports launch(), how it finds Playwright and a headless Chromium, and kitsRoot(), where the kits are.
@@ -48,10 +48,160 @@ async function launch() {
 }
 
 
+// ---------- the layout measurements both checks take ----------
+// Runs in the page (Playwright serializes it), so it uses nothing outside itself; one line per failure, naming the section and element
+function layoutProblems({ width, tree }) {
+  const SLACK = 2;
+  const PHONE = 480; // below it a Repeater and a card grid are one across (flowFormRepeat's first breakpoint)
+  const found = [];
+  const kids = (el) => [...(el.shadowRoot ? el.shadowRoot.children : []), ...el.children];
+  const up = (el) => el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
+  const chain = (el) => { const out = []; for (let e = el; e; e = up(e)) out.push(e); return out; };
+  const all = [];
+  (function walk(el) { for (const c of kids(el)) { if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName)) continue; all.push(c); walk(c); } })(document.body);
+  const squash = (s) => String(s == null ? '' : s).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ').trim();
+  const text = (el) => { let s = ''; (function walk(n) { for (const c of [...(n.shadowRoot ? n.shadowRoot.childNodes : []), ...n.childNodes]) { if (c.nodeType === 3) s += c.data; else if (c.nodeType === 1 && !/^(SCRIPT|STYLE)$/.test(c.tagName)) { s += ' '; walk(c); s += ' '; } } })(el); return squash(s); };
+  const where = (el) => {
+    const path = chain(el);
+    const section = path.find((e) => e.getAttribute && e.getAttribute('data-section-id'));
+    const own = path.find((e) => e.classList && e.classList.length);
+    const words = text(el).slice(0, 60);
+    return `${section ? section.getAttribute('data-section-id') + ': ' : ''}${words ? `"${words}"` : (own || el).tagName.toLowerCase() + (own ? '.' + own.classList[0] : '')}`;
+  };
+  const shown = (el) => chain(el).every((e) => { const s = getComputedStyle(e); return s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.05; });
+  const forReadersOnly = (el) => chain(el).some((e) => { if (e.classList && e.classList.contains('skip-to-main')) return true; const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return s.position === 'absolute' && r.width <= 1.5 && r.height <= 1.5 && s.overflow === 'hidden'; });
+  const CUTS = /hidden|clip/;
+  const SCROLLS = /auto|scroll/;
+
+  // 1. past the edge: not inside a box that scrolls or cuts it off (a cut-off one matters only when it cuts text, next)
+  const past = [];
+  for (const el of all) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const over = Math.max(r.right - width, -r.left);
+    if (over <= SLACK) continue;
+    if (chain(el).slice(1).some((e) => e !== document.body && e !== document.documentElement && (CUTS.test(getComputedStyle(e).overflowX) || SCROLLS.test(getComputedStyle(e).overflowX)))) continue;
+    if (!shown(el) || forReadersOnly(el)) continue;
+    past.push({ el, over: Math.round(over), side: r.right - width > -r.left ? 'right' : 'left' });
+  }
+  for (const p of past.filter((p) => !past.some((q) => q !== p && chain(q.el).slice(1).includes(p.el) && q.over >= p.over - 1)).slice(0, 8)) {
+    found.push(`${where(p.el)} runs ${p.over}px past the ${p.side} edge`);
+  }
+
+  // 2. text cut off by a box that hides its overflow: partly inside it, so a carousel's waiting slide (wholly outside) passes
+  const cut = new Map();
+  const texts = [];
+  (function walk(n) { for (const c of [...(n.shadowRoot ? n.shadowRoot.childNodes : []), ...n.childNodes]) { if (c.nodeType === 3) { if (c.data.trim()) texts.push(c); } else if (c.nodeType === 1 && !/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|SVG)$/i.test(c.tagName)) walk(c); } })(document.body);
+  for (const node of texts) {
+    const el = node.parentElement || node.getRootNode().host;
+    if (!el || !shown(el) || forReadersOnly(el)) continue;
+    if (el.closest('.dxp-tab-bar-container')) continue; // an LWR site's tab bar shortens long tab names by itself
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1);
+    if (!rects.length) continue;
+    let moving = false;
+    for (const box of chain(el)) {
+      const s = getComputedStyle(box);
+      if (s.animationName !== 'none' && s.animationIterationCount === 'infinite' && s.animationPlayState === 'running') moving = true;
+      const cutsX = CUTS.test(s.overflowX), cutsY = CUTS.test(s.overflowY);
+      if (moving || (!cutsX && !cutsY)) { if (s.position === 'fixed') break; continue; }
+      const b = box.getBoundingClientRect();
+      const bad = rects.find((r) => {
+        const wholly = r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom;
+        if (wholly) return false;
+        if (cutsX && (r.right - b.right > SLACK || b.left - r.left > SLACK)) return true;
+        return cutsY && s.webkitLineClamp === 'none' && (r.bottom - b.bottom > r.height / 3 || b.top - r.top > r.height / 3);
+      });
+      if (bad) { const key = where(el); if (!cut.has(key)) cut.set(key, `${key} is cut off at the edge of its box`); break; }
+    }
+  }
+  found.push(...[...cut.values()].slice(0, 8));
+
+  // 3. one card across on a phone
+  const across = (items) => Math.max(0, ...items.map((a) => items.filter((b) => Math.abs(b.getBoundingClientRect().top - a.getBoundingClientRect().top) < 4).length));
+  if (width < PHONE) {
+    for (const el of all) {
+      const repeater = el.classList.contains('flowFormRepeater');
+      const block = !repeater && chain(el).find((e) => e.getAttribute && e.getAttribute('data-section-type'));
+      const grid = block && /^(cards|pricing|recordCard)$/.test(block.getAttribute('data-section-type')) && /grid|flex/.test(getComputedStyle(el).display)
+        && kids(el).length > 1 && kids(el).every((k) => [...k.classList].some((c) => /(^|-)card$|-card-/.test(c)) || k.querySelector(':scope > [class*="-card"]'));
+      if (!repeater && !grid) continue;
+      if (chain(el).some((e) => SCROLLS.test(getComputedStyle(e).overflowX))) continue;
+      const n = across(kids(el).filter((k) => k.getBoundingClientRect().width > 1));
+      if (n > 1) found.push(`${where(el)}: its cards are ${n} across at ${width}px; a phone draws one`);
+    }
+  }
+
+  // 4. what each component was given and did not draw
+  const given = (value) => { const s = squash(value); return s && !/\{\{|\{!/.test(s) ? s : ''; };
+  const list = (value) => { if (typeof value === 'string') { try { value = JSON.parse(value); } catch (e) { value = []; } } return Array.isArray(value) ? value : []; };
+  const has = (root, words) => {
+    const want = words.toLowerCase();
+    const inside = [root].concat(all.filter((e) => e !== root && chain(e).includes(root)));
+    return inside.some((e) => text(e).toLowerCase().includes(want) && kids(e).every((k) => !text(k).toLowerCase().includes(want)) && shown(e) && e.getBoundingClientRect().height > 0);
+  };
+  const expect = (root, sid, what, words) => {
+    if (!words) return;
+    if (!root || !has(root, words)) found.push(`${sid}: ${what} "${words.slice(0, 60)}" is not drawn`);
+  };
+  const parts = (root, sid, p, name) => {
+    const hold = p.sectionType === 'actionCard' ? 'the Action Card label' : `the ${name} heading`;
+    expect(root, sid, hold, given(p.heading));
+    list(p.buttons).forEach((b) => expect(root, sid, `the ${name} button`, given(b && b.label)));
+  };
+  const visit = (node, sid, pool) => {
+    if (node.c === 'SB.Block') { const p = node.p || {}; parts(pool.blocks.shift(), sid, p, p.sectionType || 'block'); return; }
+    if (node.c === 'SB.Repeater') {
+      const root = pool.repeaters.shift();
+      const p = node.p || {};
+      const cards = root ? [...root.querySelectorAll('.flowFormRepeater_item-padding')] : [];
+      (p.records || []).forEach((r, i) => {
+        ['title', 'value'].forEach((k) => expect(cards[i], sid, `card ${i + 1}'s ${k}`, given(r[k])));
+        list(r.buttons).forEach((b) => expect(cards[i], sid, `card ${i + 1}'s button`, given(b && b.label)));
+      });
+      if (!(p.records || []).length) expect(root, sid, 'the empty message', given(p.emptyMessage));
+      return;
+    }
+    if (node.c === 'SB.Tabs') {
+      const tabs = (node.p || {}).tabs || [];
+      const open = Math.max(0, tabs.findIndex((t) => t.tabKey === (node.p || {}).activeTab));
+      if (node.k[open]) visit(node.k[open], sid, pool);
+      return;
+    }
+    (node.k || []).forEach((k) => visit(k, sid, pool));
+  };
+  ((tree && tree.k) || []).forEach((wrapper) => {
+    const sid = (wrapper.p || {})['data-section-id'];
+    const root = sid && all.find((e) => e.getAttribute('data-section-id') === sid);
+    if (!root) { if (sid) found.push(`${sid}: the section is not drawn`); return; }
+    // an LWR site draws every tab's content and hides the closed ones; only the open tab is compared
+    const inside = all.filter((e) => e !== root && chain(e).includes(root) && chain(e).every((x) => getComputedStyle(x).display !== 'none'));
+    const pool = { blocks: inside.filter((e) => e.getAttribute('data-section-type')), repeaters: inside.filter((e) => e.tagName === 'FLOWTOOLKIT-FORM-DYNAMIC-REPEATER') };
+    visit(wrapper, sid, pool);
+  });
+  return found;
+}
+
+// A block's entrance waits until it is scrolled to; a person reviewing scrolls the whole page, so the render does too
+async function scrollThrough(tab) {
+  await tab.evaluate(async () => {
+    const wait = () => new Promise((done) => setTimeout(done, 60));
+    for (let y = 0; y < document.documentElement.scrollHeight; y += Math.max(200, Math.round(window.innerHeight / 3))) { window.scrollTo(0, y); await wait(); }
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await wait();
+    window.scrollTo(0, 0);
+    await wait();
+  });
+}
+
 // ---------- check: the self-contained design/review.html ----------
 function checkReviewPage() {
-  // Headless check of the self-contained design/review.html at both widths: console errors, unknown components, broken images,
-  // and a screenshot of every artboard. Works without the canvas runtime. Claude Code only.
+  // Headless check of the self-contained design/review.html. Each artboard is rendered alone in a window of its own width, so a
+  // phone artboard gets a real phone viewport, and measured: console errors, unknown components, broken images, anything past the
+  // edge, cut-off text, cards side by side on a phone, and text a component was given and did not draw. Then a screenshot of
+  // each. Works without the canvas runtime. Claude Code only.
   // Usage: node site_review.cjs check <site>/design
 
   (async () => {
@@ -62,34 +212,43 @@ function checkReviewPage() {
     const shots = path.join(design, 'render');
     fs.mkdirSync(shots, { recursive: true });
     let problems = 0;
-    for (const width of [1280, 390]) {
-      const tab = await browser.newPage({ viewport: { width: Math.max(width + 64, 900), height: 1000 } });
+    const first = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await first.goto('file://' + page + '#w=1280', { waitUntil: 'load' });
+    const all = await first.evaluate(() => (window.STATIC || []).map((b) => ({ name: b.name, w: b.w || 1280, page: false }))
+      .concat((window.BOARDS || []).map((b) => ({ name: b.name, w: b.w, page: true }))));
+    await first.close();
+    if (!all.length) { console.error(`${page} has no artboards: run build_site_review.py again`); process.exit(2); }
+    for (const board of all) {
+      const tab = await browser.newPage({ viewport: { width: board.w, height: board.w < 480 ? 844 : 900 }, reducedMotion: 'reduce' });
       const errors = [];
       tab.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
       tab.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 200)); });
-      await tab.goto('file://' + page + '#w=' + width, { waitUntil: 'load' });
-      await tab.waitForTimeout(2500);
-      const boards = await tab.evaluate(() => [...document.querySelectorAll('[data-board]')].map((sec) => ({
-        name: sec.getAttribute('data-board'),
-        unknown: [...sec.querySelectorAll('div')].filter((d) => /^Unknown component /.test(d.textContent)).length,
-        broken: [...sec.querySelectorAll('img')].filter((i) => i.complete && i.naturalWidth === 0).map((i) => (i.getAttribute('src') || '').slice(0, 60)),
-        height: Math.ceil(sec.getBoundingClientRect().height),
-      })));
-      const frames = await tab.$$('[data-board] .sr-frame');
-      for (let i = 0; i < frames.length; i++) {
-        await frames[i].screenshot({ path: path.join(shots, `${width}-${boards[i].name.replace(/\.dc\.html$/, '')}.png`) });
-      }
-      for (const b of boards) {
-        const bad = b.unknown || b.broken.length;
-        if (bad) problems++;
-        console.log(`${bad ? 'FIX ' : 'ok  '}${width} ${b.name}: ${b.height}px${b.unknown ? `, ${b.unknown} unknown components` : ''}${b.broken.length ? `, broken images ${b.broken.join(' ')}` : ''}`);
-      }
-      errors.forEach((e) => console.log(`console error at ${width}: ${e}`));
-      problems += errors.length;
+      await tab.goto(`file://${page}#w=${board.w}&board=${encodeURIComponent(board.name)}`, { waitUntil: 'load' });
+      await tab.evaluate(() => document.fonts.ready);
+      await tab.waitForTimeout(1500);
+      await scrollThrough(tab);
+      const b = await tab.evaluate(() => ({
+        unknown: [...document.querySelectorAll('div')].filter((d) => /^Unknown component /.test(d.textContent)).length,
+        broken: [...document.images].filter((i) => i.complete && i.naturalWidth === 0).map((i) => (i.getAttribute('src') || '').slice(0, 60)),
+        height: Math.ceil(document.documentElement.scrollHeight),
+        drawn: !!document.querySelector('[data-board] .sr-frame > *'),
+      }));
+      const tree = board.page ? await tab.evaluate((name) => (window.BOARDS.find((x) => x.name === name) || {}).tree, board.name) : null;
+      const lines = [].concat(
+        b.drawn ? [] : ['nothing is drawn'],
+        b.unknown ? [`${b.unknown} unknown components`] : [],
+        b.broken.map((src) => `broken image ${src || '(empty src)'}`),
+        errors.map((e) => `console error: ${e}`),
+        board.page ? await tab.evaluate(layoutProblems, { width: board.w, tree }) : []);
+      await tab.screenshot({ path: path.join(shots, `${board.page ? board.w + '-' : ''}${board.name.replace(/\.dc\.html$/, '')}.png`), fullPage: true });
+      problems += lines.length;
+      console.log(`${lines.length ? 'FIX ' : 'ok  '}${board.w}px ${board.name}: ${b.height}px tall${lines.length ? `, ${lines.length} problem(s)` : ''}`);
+      lines.forEach((l) => console.log(`    ${board.name} at ${board.w}px: ${l}`));
       await tab.close();
     }
     await browser.close();
-    console.log(`${problems} problem(s). Screenshots in ${shots}: look at each one.`);
+    console.log(`${problems} problem(s). 0 means every artboard passed every measurement: nothing past its edge, no cut-off text, one card across on a `
+      + `phone, and every heading, button, card value and empty message drawn. Screenshots in ${shots}: look at each one.`);
     process.exit(problems ? 1 : 0);
   })().catch((e) => { console.error(e.stack || String(e)); process.exit(2); });
 }
@@ -194,6 +353,8 @@ function checkSiteReview() {
       });
       await tab.goto(ORIGIN + file, { waitUntil: 'load' });
       await tab.waitForTimeout(2000);
+      await scrollThrough(tab);
+      const layout = file.includes('.dc.html') && kitRender[file] ? await tab.evaluate(layoutProblems, { width: frame.w, tree: null }) : [];
       const v = await tab.evaluate(() => ({
         height: Math.ceil(document.documentElement.scrollHeight),
         sections: document.querySelectorAll('[data-section-id]').length,
@@ -213,13 +374,14 @@ function checkSiteReview() {
       const expected = (kitRender[file] || {}).sections || {};
       const drift = Object.keys(expected).filter((id) => Math.abs((v.sectionHeights[id] || 0) - expected[id]) > 4).map((id) => `${id} ${v.sectionHeights[id] || 0} vs ${expected[id]}`);
       v.notUploaded.forEach((src) => notUploaded.add(src || '(empty src)'));
-      const bad = errors.length || missing.length || v.broken.length || notUploaded.size || v.placeholders || clipped || !v.text || drift.length;
+      const bad = errors.length || missing.length || v.broken.length || notUploaded.size || v.placeholders || clipped || !v.text || drift.length || layout.length;
       if (bad) failed++;
       console.log(`${bad ? 'FIX ' : 'ok  '}${file} ${frame.w}x${frame.h}: content ${v.height}px${clipped ? ' (CLIPPED)' : ''}, sections ${v.sections}, blocks ${v.blocks}`
         + (Object.keys(expected).length ? (drift.length ? `, differs from the kit render: ${drift.join(', ')}` : ', matches the kit render') : '')
         + (errors.length ? `, errors: ${errors.slice(0, 3).join(' | ')}` : '') + (missing.length ? `, missing: ${missing.slice(0, 4).join(' ')}` : '')
         + (v.broken.length ? `, broken images: ${v.broken.slice(0, 3).join(' ')}` : '')
         + (notUploaded.size ? `, images not uploaded to the canvas (design/uploads.json): ${[...notUploaded].slice(0, 4).join(' ')}` : '') + (v.placeholders ? `, unresolved x-imports ${v.placeholders}` : ''));
+      layout.forEach((l) => console.log(`    ${file} at ${frame.w}px: ${l}`));
       await tab.close();
     }
     await browser.close();
@@ -261,10 +423,10 @@ function measureSiteReview() {
     const client = Object.fromEntries(Object.keys(board.assets || {}).map((name) => [name, ORIGIN + 'client/' + encodeURIComponent(name)]));
     return `<!doctype html><html><head><meta charset="utf-8"><style>${tokensCss()} body{margin:0;background:#fff}</style>`
       + (board.fonts ? `<link rel="stylesheet" href="${board.fonts}">` : '')
-      + `<link rel="stylesheet" href="${ORIGIN}components/bundle.css">`
+      + (board.site === 'lwr' ? `<link id="sb-lwr-stylesheet" rel="stylesheet" href="${ORIGIN}components/bundle-lwr.css">` : `<link rel="stylesheet" href="${ORIGIN}components/bundle.css">`)
       + LIBRARIES.map((l) => `<script src="${ORIGIN}${l}"></script>`).join('')
       + `<script>window.SB = { assetBase: ${JSON.stringify(ORIGIN)} };</script><script src="${ORIGIN}components/bundle.js"></script>`
-      + `<script>(function(){var c=${JSON.stringify(client)},b=SB.assetUrl;SB.assetUrl=function(n){var k=String(n||'').replace(/^FlowToolKit__/,'');return c[k]||c[n]||b(n)};window.SiteBlocksAssetUrl=SB.assetUrl;})();SB.previewAt(${board.width});</script>`
+      + `<script>(function(){var c=${JSON.stringify(client)},b=SB.assetUrl;SB.assetUrl=function(n){var k=String(n||'').replace(/^FlowToolKit__/,'');return c[k]||c[n]||b(n)};window.SiteBlocksAssetUrl=SB.assetUrl;})();${board.site === 'lwr' ? 'SB.setSite("lwr");' : ''}SB.previewAt(${board.width});</script>`
       + `</head><body><div id="root"></div><script>
         var h = React.createElement;
         function el(n) {
@@ -329,4 +491,4 @@ if (require.main === module) {
   command();
 }
 
-module.exports = { launch, kitsRoot };
+module.exports = { launch, kitsRoot, layoutProblems, scrollThrough };

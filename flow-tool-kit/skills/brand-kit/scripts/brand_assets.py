@@ -3,7 +3,7 @@
 
     python3 brand_assets.py _brand/<slug> [--file logo=path/to/logo.png ...] [--focal 0.5,0.4]
 
-Reads brand-kit.json (the asset name of each role) and picked-files.json (each role's address on the site), both written
+Reads brand-kit.json (what each picture is for) and picked-files.json (each role's address on the site), both written
 by brandkit.py confirm, and writes into the brand folder:
 
 - assets/<role>.<ext>: the file to load into the org. A WebP or GIF becomes PNG or JPEG, because the Flow Tool Kit image
@@ -13,7 +13,7 @@ by brandkit.py confirm, and writes into the brand folder:
   through the subject. An SVG whose fills are CSS classes gets them written inline, because some viewers strip <style>
   and the logo would draw black.
 - assets/manifest.json: per role the file, its source address, MD5 (the org's file checksum, used to find a copy already
-  in the org), size, and the asset name.
+  in the org), size, and the name it would take in an org that does not have it yet.
 
 --file role=path uses a file the person supplied (an upload in chat, a file from the organization) instead of downloading.
 A site that refuses downloads (HTTP 403 from bot protection) needs this.
@@ -29,31 +29,20 @@ import pathlib
 import re
 import sys
 
-from webfetch import POLITE
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # found under python3 -I too
+import brandkit  # noqa: E402
+import brandvalues  # noqa: E402
+import picturecheck  # noqa: E402
+from webfetch import POLITE  # noqa: E402
 
 MAX_WIDTH = 2000
-EXT = {"image/svg+xml": ".svg", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
 PICKER_TYPES = (".png", ".jpg", ".jpeg", ".svg")
 
 
 def role_file(role):
-    """logoAlternate -> logo-alternate, photos/Riverside_Photo_Harvest -> photos/Riverside_Photo_Harvest."""
+    """logoAlternate -> logo-alternate, photos/harvest-day -> photos/harvest-day."""
     return role if role.startswith("photos/") else re.sub(r"(?<!^)([A-Z])", r"-\1", role).lower()
-
-
-def kind_of(data, url="", content_type=""):
-    head = data[:512].lstrip()
-    if head.startswith(b"<svg") or head.startswith(b"<?xml") and b"<svg" in data[:2048]:
-        return ".svg"
-    if data[:8] == b"\x89PNG\r\n\x1a\n":
-        return ".png"
-    if data[:2] == b"\xff\xd8":
-        return ".jpg"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return ".webp"
-    if data[:6] in (b"GIF87a", b"GIF89a"):
-        return ".gif"
-    return EXT.get(content_type) or pathlib.Path(url.split("?")[0]).suffix.lower() or ".bin"
 
 
 def inline_svg_fills(svg):
@@ -91,6 +80,8 @@ def prepare(data, ext, banner=False, focal=None):
     if ext == ".svg":
         text = data.decode("utf-8", "replace")
         canvas = inline_svg_fills(text) if "<style" in text else text
+        if canvas != text and picturecheck.svg_problem(canvas.encode("utf-8")):
+            canvas = text
         if canvas != text:
             notes.append("CSS fills written inline in the canvas copy")
         return data, ext, canvas.encode("utf-8"), ext, notes
@@ -142,6 +133,30 @@ def pixel_size(data, ext):
         return image_size(data)
 
 
+def store(folder, kit, role, data, source, focal=None):
+    """Write one picture's file and its canvas copy into the brand folder; its manifest entry."""
+    why = picturecheck.problem(data)
+    if why:
+        raise ValueError(f"{role}: {why}")
+    ext = picturecheck.content_kind(data)  # what the bytes say, never what the name or the site says
+    try:
+        file_bytes, out_ext, canvas_bytes, canvas_ext, notes = prepare(data, ext, banner=role == "banner", focal=focal)
+    except Exception as error:  # Pillow has its own for a damaged file, a huge one and a kind it was built without
+        raise ValueError(f"{role}: this picture can't be opened ({str(error)[:80]}). Send a PNG of it") from error
+    stem = role_file(role)
+    for directory in ("assets", "canvas"):
+        parent = folder / directory / pathlib.Path(stem).parent
+        parent.mkdir(parents=True, exist_ok=True)
+        for old in parent.glob(pathlib.Path(stem).name + ".*"):
+            old.unlink()
+    (folder / "assets" / (stem + out_ext)).write_bytes(file_bytes)
+    (folder / "canvas" / (stem + canvas_ext)).write_bytes(canvas_bytes)
+    width, height = pixel_size(file_bytes, out_ext)
+    return {"file": stem + out_ext, "canvas": "../canvas/" + stem + canvas_ext, "source": source,
+            "md5": hashlib.md5(file_bytes).hexdigest(), "width": width, "height": height,
+            "assetName": brandkit.image_name(kit, role), **({"notes": notes} if notes else {})}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("folder", help="the brand folder, _brand/<slug>")
@@ -154,42 +169,40 @@ def main(argv=None):
     picked = json.loads(picked_path.read_text(encoding="utf-8")) if picked_path.exists() else {}
     given = dict(item.split("=", 1) for item in a.file)
     focal = tuple(float(v) for v in a.focal.split(",")) if a.focal else (tuple(kit["bannerFocal"]) if kit.get("bannerFocal") else None)
-    names = dict(kit.get("assets") or {})
-    for name in names.pop("photos", []) or []:
-        names["photos/" + name] = name
     roles = sorted(set(picked) | set(given))
     (folder / "assets").mkdir(exist_ok=True)
     (folder / "canvas").mkdir(exist_ok=True)
     manifest_path = folder / "assets" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    problems = brandvalues.problems(kit)
+    if problems:
+        print("\n".join(problems), file=sys.stderr)
+        return 1
+    unknown = [r for r in given if r not in (kit.get("images") or {})]
+    if unknown:
+        print(f"{', '.join(unknown)}: not a picture of this kit ({', '.join(kit.get('images') or {}) or 'it has none'}).", file=sys.stderr)
+        return 1
     failed = []
     for role in roles:
         source = given.get(role) or picked.get(role)
         try:
             if role in given:
                 data = pathlib.Path(given[role]).read_bytes()
-                ext = kind_of(data, given[role])
             else:
-                data, content_type = POLITE.body(picked[role])
-                ext = kind_of(data, picked[role], content_type)
+                data, _ = POLITE.body(picked[role])
         except Exception as error:
             failed.append(role)
             print(f"{role}: {source} could not be read ({error}). Save the image and pass --file {role}=<path>.")
             continue
-        file_bytes, out_ext, canvas_bytes, canvas_ext, notes = prepare(data, ext, banner=role == "banner", focal=focal)
-        stem = role_file(role)
-        for directory in ("assets", "canvas"):
-            parent = folder / directory / pathlib.Path(stem).parent
-            parent.mkdir(parents=True, exist_ok=True)
-            for old in parent.glob(pathlib.Path(stem).name + ".*"):
-                old.unlink()
-        (folder / "assets" / (stem + out_ext)).write_bytes(file_bytes)
-        (folder / "canvas" / (stem + canvas_ext)).write_bytes(canvas_bytes)
-        width, height = pixel_size(file_bytes, out_ext)
-        manifest[role] = {"file": stem + out_ext, "canvas": "../canvas/" + stem + canvas_ext, "source": source,
-                          "md5": hashlib.md5(file_bytes).hexdigest(), "width": width, "height": height,
-                          "assetName": names.get(role), **({"notes": notes} if notes else {})}
-        print(f"{role}: assets/{stem}{out_ext} ({width}x{height}){' (' + '; '.join(notes) + ')' if notes else ''}")
+        try:
+            manifest[role] = entry = store(folder, kit, role, data, source, focal)
+        except ValueError as error:
+            failed.append(role)
+            manifest.pop(role, None)  # an earlier file is not this pick's
+            print(f"{error}. With a file: --file {role}=<path>.")
+            continue
+        notes = entry.get("notes")
+        print(f"{role}: assets/{entry['file']} ({entry['width']}x{entry['height']}){' (' + '; '.join(notes) + ')' if notes else ''}")
     manifest_path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     print(f"{manifest_path}: {len(manifest)} files" + (f"; {len(failed)} could not be read: {', '.join(failed)}" if failed else ""))
     return 1 if failed else 0

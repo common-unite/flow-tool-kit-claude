@@ -19,22 +19,24 @@ Write `_forms/brief-<slug>/capture.json`:
     {"name": "Applicant", "fields": [
       {"label": "First Name", "type": "text", "required": true},
       {"label": "Last Name", "type": "text", "required": true},
+      {"label": "Date of Birth", "type": "date", "required": true},
       {"label": "Email", "type": "email", "required": true},
       {"label": "Organization Name", "type": "text"},
       {"label": "Age Range", "type": "radio",
        "options": ["Under 18", "18 to 64", "65 or older", "Prefer not to answer"]},
       {"label": "Requested Amount", "type": "currency", "help": "Up to 5,000"}
     ]},
-    {"name": "Parent or Guardian", "show_when": "Age Range::Under 18", "fields": [
-      {"label": "Guardian Name", "type": "text", "required": true}
+    {"name": "Parent or Guardian", "show_when": "Date of Birth::under 18", "fields": [
+      {"label": "Guardian First Name", "type": "text", "required": true},
+      {"label": "Guardian Last Name", "type": "text", "required": true},
+      {"label": "Guardian Signature", "type": "signature", "required": true}
     ]},
     {"name": "Program Sites", "repeat": true, "repeat_label": "Add another site", "fields": [
       {"label": "Site Name", "type": "text"}
     ]},
     {"name": "Release and Signature", "intro": "<p>The release text, in full.</p>", "fields": [
       {"label": "I agree to the release above", "type": "boolean", "required": true},
-      {"label": "Signature", "type": "textarea", "required": true,
-       "note": "Electronic signature: a rich text field drawn with the signature pad."},
+      {"label": "Signature", "type": "signature", "required": true},
       {"label": "Date", "type": "date", "required": true}
     ]}
   ]
@@ -52,6 +54,17 @@ Write `_forms/brief-<slug>/capture.json`:
 
 Types, `show_when` syntax and ids follow the capture format in [google-forms.md](google-forms.md).
 
+## Keep to the brief
+
+The always rules hold ([form-type-rules.md](../../_shared/standards/form-type-rules.md), Always rules):
+
+- **The client's facts as written.** Copy dates, amounts, times and names letter for letter into `intro`, labels and help. A date that looks wrong is a `note`, kept as written and listed with the draft's assumptions, never a question and never "[start date]" in its place.
+- **A guardian who signs is on the form, as Contact 2.** Their own page section with `show_when` `"Date of Birth::under 18"`, and their own signature and consents; the plan gives them new fields named for the role, never the respondent's.
+- **Age rules** are written on the date of birth as above, so they become Age (Calculated) less than 18.
+- **An application** with no signature, "I certify" or County gets each as a suggestion (questions.md, Suggested additions), never silently. build-template stops until each is approved or declined.
+- **Nothing unconfirmed.** Offer only what the standards and references say Flow Tool Kit does.
+- **Income and other sensitive questions** are marked the same way as in any source.
+
 ## Then
 
 ```bash
@@ -60,7 +73,7 @@ python3 scripts/plan_form.py _forms/brief-<slug>        # plus --use-default-org
 
 What differs from a conversion:
 
-- **No connector, so no derived targets.** Which records the answers create comes from the person (ftk-start asks once) and from the platforms found in the org.
+- **No connector, so no derived targets.** Which records the answers create comes from the brief (else an assumption, shown for correction) and from the platforms found in the org.
 - **Every field still lands on a real Form Submission field.** Packaged first (the Contact 1, Contact 2, address and organization blocks, then the generic answer slots), a new field only when none fits, and then as a question. In a paid org, contact, organization and address questions are built on their own object's form with Form Template Mapping.
 - **With no org connected**, every target is marked Verify In Org. The design is still complete.
 - **Grant platforms.** Outbound Funds: a Funding Program links to the Form Template, and the conversion creates the Funding Request with the converted Contact. Nonprofit Cloud Individual Application: there is no packaged conversion, so keep the answers on Form Submission, mark the link to the application as a gap, and plan the conversion with new-mapping-flow (the application's account must be a person account).

@@ -40,9 +40,37 @@ def default_family(org_name: str | None, form_name: str | None) -> str:
         return "".join(w[0] for w in words).upper()[:limit] or "F"
     org = initials(re.sub(r"\(.*?\)", "", org_name or ""), 4)
     form = initials(form_name, 6)
-    family = f"{org}_{form}"
+    return _usable(org, form)
+
+
+def _usable(org: str, rest: str) -> str:
+    """ORG_FAMILY, with the organization part lengthened when both are too short for Form Builder to tell apart (F_F)."""
+    family = f"{org}_{rest}"
+    if form_tag(f"{family}x_y") != f"{family}x":
+        family = f"{(org + 'FTK')[:4]}_{rest}"
     check_family(family)
     return family
+
+
+def propose_family(requested: str, org_name: str | None = None) -> str:
+    """The nearest usable name family to the one the person asked for, to propose and never to use without their yes:
+    B1 for Riverside Community Garden -> RCG_B1; BT_F8_orig -> BT_F8orig; Wildflower_B3 -> RCG_B3."""
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", requested or "") if w]
+    org = default_family(org_name, "Any form").split("_")[0] if org_name else "FTK"
+    if len(words) > 1 and len(words[0]) <= 4:
+        org, words = words[0], words[1:]
+    elif len(words) > 1:
+        words = words[1:]
+    return _usable(org, "".join(words) or "F")
+
+
+def family_stop(requested: str, org_name: str | None = None) -> str:
+    """What the build says when it cannot use the name family the person asked for: the proposal, and the one line to ask."""
+    proposed = propose_family(requested, org_name)
+    return (f"The name family {requested!r} cannot be used: Form Builder reads a family as ORG_FAMILY, at most four characters before "
+            f"the underscore and no second underscore. Nothing was renamed. Ask in one line, and end the turn there: \"Form Builder "
+            f"can't use {requested} as a name family. The nearest one is {proposed}. Use it?\" Only on the yes, put {proposed} in the "
+            "plan's build.prefix and build again.")
 
 
 def form_name(family: str, key: str, registry: dict) -> str:
@@ -79,3 +107,24 @@ def part_name(form: str, kind: str, position: int = 0, index: int = 0) -> str:
     stem = f"{form_tag(form)}_{kind}{position}{index}" if kind != "FL" else f"{form_tag(form)}_FL{index}"
     digest = int(hashlib.sha1(f"{form}:{kind}:{position}:{index}".encode()).hexdigest(), 16)
     return (stem + _base25(digest))[:MAX_LENGTH]
+
+
+def main(argv=None) -> int:
+    """formnames.py <family> [--org <organization name>]: whether a name family the person asked for can be used, before
+    anything is named with it. Exit 0, or exit 1 with the proposal to ask about."""
+    import argparse
+    parser = argparse.ArgumentParser(description="Check a name family, or propose the nearest one Form Builder can read")
+    parser.add_argument("family")
+    parser.add_argument("--org", help="the organization's name, for its initials")
+    args = parser.parse_args(argv)
+    try:
+        check_family(args.family)
+    except ValueError:
+        print(family_stop(args.family, args.org))
+        return 1
+    print(f"{args.family} can be used as it is.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

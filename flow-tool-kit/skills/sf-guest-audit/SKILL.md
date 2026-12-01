@@ -17,12 +17,14 @@ Nothing here writes to the org. The live pass is a visitor; it may create a test
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | Live guest pass | Flow review | Setup audit |
 |---|---|---|---|
 | Claude Code, local or on the web | Headless: `scripts/guest_pass.cjs` (Node and Playwright with Chromium) | Retrieves the guest flows with the Salesforce CLI | One command with the Salesforce CLI, sharing rule criteria included |
-| claude.ai chat, with a Salesforce connector | No browser here: the person captures a HAR with their browser's developer tools and uploads it; the same parser reads it | Only on flow files the person uploads (a connector reads records, not flow metadata) | Query by query through the connector; sharing rule criteria from Setup or a screenshot |
+| claude.ai chat, with a Salesforce connector | No browser here: the person captures a HAR with their browser's developer tools and uploads it; the same parser reads it | Only on flow files the person uploads (the review reads a flow's file, which a connector does not return) | Query by query through the connector; sharing rule criteria from Setup or a screenshot |
 | claude.ai chat, no connector | The HAR path, as above | Uploaded flow files | Only from screenshots or files the person shares. Tell them plainly the audit needs the org |
 
 Read on demand, beside this file:
@@ -42,7 +44,7 @@ Say these to the person before the first pass, and keep to them.
 1. **Only a site you are authorized to test for your client.** The person confirms it in the interview; the plan file records `"authorized": true`, and the script refuses to run without it.
 2. **Prefer a sandbox site,** with test records. Test a live site only when the client asks, and then only with test records.
 3. **Ask before submitting a form.** The default is to fill in and step through to the last page, then stop without submitting. Offer that first. Submitting needs the person's yes for that form, `"submit": true` in the plan and `--allow-submit` on the command.
-4. **Obviously fake test data only** (`Guest Check`, `guest.check@example.com`, `555-0100`). Never payment, card, password or file fields. A form that saves as you go (Autosave, Save Progress, a flow that saves between screens) can create a test record even without a submit: say so, and name it for the client to delete.
+4. **Obviously fake test data only**, in the format each field accepts: text starts `BT_` wherever it can (`BT_Guest Check`), and the one email address is `ftk.test.recipient@example.org`, where no one receives mail. Never payment, card, password or file fields. A form that saves as you go (Autosave, Save Progress, a flow that saves between screens) can create a test record even without a submit: say so, and name it for the client to delete.
 5. **Never try to bypass a sign-in, a CAPTCHA or bot protection.** The pass stops there and says so.
 6. **Read only what the browser receives.** Use each prefill link exactly as given, for a test record the person chose. Never edit a link or guess a record Id to reach someone else's record.
 7. **Keep captured payloads in the project folder, and redact personal data in the report.** Captures go to `_audits/guest-pass-<yyyy-mm-dd>/captures/`, out of version control, and are deleted once the fix is confirmed. The reports hold field names and the kind of each value, never the value, and replace link parameter values with placeholders.
@@ -69,13 +71,15 @@ node scripts/guest_pass.cjs --plan _audits/guest-pass-<date>/guest-pass.json --o
 python3 scripts/exposure.py analyze _audits/guest-pass-<date>/captures/capture.json --out _audits/guest-pass-<date>
 ```
 
-Each form opens in a fresh logged-out browser. The script records every data response from the site (Aura and LWR endpoints, UI API, Apex REST, GraphQL, the page document), the names of the flow or Apex actions behind them, the console, and the text and input values each page showed, through shadow roots. Fields are filled with fake data and Next is pressed up to `advance` times; it stops at the last page, a sign-in page or bot protection.
+Each form opens in a fresh logged-out browser. The script records every data response from the site (Aura and LWR endpoints, UI API, Apex REST, GraphQL, the page document), the names of the flow or Apex actions behind them, the console, and the text and input values each page showed, through shadow roots. Each field is filled with a fake value of its own type and format, and Next is pressed up to `advance` times; it stops at the last page without submitting, a sign-in page or bot protection. A page it cannot leave is reported with the field that blocked it ("could not leave page 1: blocked by Date of birth (...)", exit 3): the later pages were not seen, so say so, and never call that form checked.
 
 **Chat:** give the person the developer tools steps in [references/live-pass.md](references/live-pass.md) (private window, Network tab, Preserve log, fill and step through, stop before submit, export the HAR, copy each page's text into `shown.txt`), then:
 
 ```bash
 python3 scripts/exposure.py analyze form.har --shown shown.txt --form "<form name>" --out <outputs folder>
 ```
+
+**Rated by what arrived, not by a field's name.** HIGH needs a real record's own value (or another person's record). The form's own setup, its Pre-fill Template, new-record defaults and empty fields are LOW: "sensitive-looking field, default or empty value".
 
 Either way, `exposure.md` lists per form every record and field the browser received, shown or not, what each looks like (date of birth, government id, financial, health, protected characteristic, internal note, secret or token, personal contact, owner or audit), and whether another person's record arrived. `--subject-id <id>` names the record a prefill link is for, when the link does not carry it.
 
@@ -91,6 +95,10 @@ python3 scripts/guest_audit.py audit --org <org-alias> [--site "<Site label>"] [
 python3 scripts/flow_review.py review --org <org-alias> --flow <Flow_Api_Name> [--flow ...] \
     --snapshot _audits/guest-exposure-<date>/snapshot.json --out _audits/guest-pass-<date>
 ```
+
+**Which site.** `--site` takes a site's exact name or its path (`/testing`). Anything else, or a word that fits more than one site, stops with the list and audits nothing: put that list to the person and ask which one. Never pick for them, and never guess from a partial name.
+
+**Incomplete is not clean.** When any query or fetch fails, the audit exits 3 and `findings.md` opens with "incomplete: N queries failed" and lists them. Report that first, run it again, and never report a count of findings, or "nothing found", from an incomplete run.
 
 In chat with a connector, the setup audit runs query by query ([references/what-it-reads.md](references/what-it-reads.md), "The chat path"), and the flow review runs on uploaded files: `python3 scripts/flow_review.py review <flow files> --guest-flow <name>`.
 
@@ -158,5 +166,8 @@ A guest-readable record can be fetched by anyone through the site's own data ser
 | Reading records to "see what is exposed" in the setup audit | Counts only. The object, the rule's criteria and the count say enough |
 | Treating the package's guest rules or the guest save copy as findings | They are the expected setup ([references/safe-guest-setup.md](references/safe-guest-setup.md)) |
 | Removing guest access before the form has been tested without it | Narrow, test as a guest, then remove |
+| `--site` with part of a name | The exact name or the path; on a list of sites, ask which |
+| Reporting findings from a run that says incomplete | Run it again first: a failed query is not a clean result |
+| HIGH because a field is called Disability Status | Was it a real record's own value? `exposure.md` says; a default or empty value is LOW |
 | "0 findings, so it is safe" | The checks are patterns. A pass with no prefill link never sees a prefilled record; the flow review needs every guest flow |
 | Pointing the pass or the probe at a site you are not authorized to test | Only your client's site, named, with their authorization; a sandbox first |

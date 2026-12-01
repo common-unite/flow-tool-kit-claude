@@ -9,12 +9,12 @@
   F.syncPreviewStyle();
   function Demo(name, child, wide) { return h('div', { className: 'pv-item' + (wide ? ' pv-wide' : ''), tabIndex: 0 }, h('span', { className: 'pv-name', role: 'tooltip' }, name), child); }
   var accounts = [
-    { label: 'Maple Street Farm', value: 'a1', sublabel: 'Riverside' },
-    { label: 'Northeast Neighborhood Trust', value: 'a2', sublabel: 'Riverside' },
-    { label: 'Maple Street Food Pantry', value: 'a3', sublabel: 'Maple Hill' },
-    { label: 'Westside Tenant Partners', value: 'a4', sublabel: 'Riverside' }
+    { label: 'Example Farm', value: 'a1', sublabel: 'Example City' },
+    { label: 'Example Neighborhood Trust', value: 'a2', sublabel: 'Example City' },
+    { label: 'Example Food Pantry', value: 'a3', sublabel: 'Example Town' },
+    { label: 'Example Tenant Partners', value: 'a4', sublabel: 'Example City' }
   ];
-  var contacts = [{ label: 'Maria Lopez', value: 'c1', sublabel: 'Program Director' }];
+  var contacts = [{ label: 'Sample Person', value: 'c1', sublabel: 'Program Director' }];
   ReactDOM.createRoot(document.getElementById('root')).render(h('div', { className: 'pv pv-grid' },
     Demo('standard · open, typing "north": matches in bold, secondary line, New action (allowNew)', h('div', { style: { minHeight: 236 } }, h(F.Lookup, { label: 'Organization', objectLabel: 'Account', objectIcon: 'standard:account', options: accounts, searchValue: 'north', open: true, allowNew: true, required: true }))),
     h('div', { style: { display: 'grid', gap: 8, alignContent: 'start' } },

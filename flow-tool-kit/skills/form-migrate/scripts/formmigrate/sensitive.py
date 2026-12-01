@@ -1,7 +1,7 @@
 """Find the questions that collect sensitive information, whatever the source.
 
-A government identifier, a bank or card number, a health detail, a password, or a date of birth on a form that also
-asks who the person is. The partner chose their questions, so every one is built as asked: nothing here is ever a
+A government identifier, a bank or card number, income or other financial circumstances, a health detail, a password,
+or a date of birth on a form that also asks who the person is. The partner chose their questions, so every one is built as asked: nothing here is ever a
 client question or a decision row. This module only finds and marks them, for the plan's Sensitive column and one
 note; guest security is handled in the build (guests can submit but never read records back).
 
@@ -31,6 +31,17 @@ CATEGORIES = [
     ("financial_account", "a bank or card account", re.compile(
         r"\bbank account\b|\baccount (number|no|#)|\brouting (number|no)\b|\biban\b|\bsort code\b|"
         r"\b(credit|debit) card\b|\bcard (number|no)\b|\bcvv\b|\bcvc\b|\bcard security code\b", re.I)),
+    # Asked about the person or household, never an amount they give, request or pay ("Donation amount").
+    ("financial_circumstances", "income or financial circumstances", re.compile(
+        r"\b(household|family|annual|yearly|monthly|weekly|gross|net|total|taxable|personal|combined|parental|parents?'?|"
+        r"current|your|adjusted gross) incomes?\b|\bincome (range|level|bracket|source|amount|verification|eligib\w+)\b|"
+        r"^\s*incomes?\b(?! (statement|tax))|\bsources? of income\b|\bsalary\b|\bwages?\b|\btake[- ]home pay\b|\bnet worth\b|"
+        r"\b(total|household|family|liquid) assets\b|\bsnap (benefits?|recipient)|\breceiv\w* snap\b|\bfood stamps?\b|"
+        r"\btanf\b|\bssi\b|\bssdi\b|\bunemployment (benefits?|compensation|insurance)\b|\bpublic (assistance|benefits)\b|"
+        r"\b(your|household|family|monthly|total|outstanding|student loan|credit card) debts?\b|"
+        r"\b(monthly|your|current) (rent|mortgage)\b|\b(rent|mortgage) (payment|amount)\b|"
+        r"\b(free (or|and|/) reduced|reduced)[- ]?(price|priced)? (school )?(lunch|meals?)\b|"
+        r"\bfinancial (need|hardship|circumstances|situation)\b|\bpell grant\b|\bpoverty level\b", re.I)),
     ("health", "health information", re.compile(
         r"\bdiagnos|\bmedical (condition|history|record|information)|\bhealth (condition|information|history|"
         r"insurance|issue)|\bmedications?\b|\bdisabilit|\ballerg|\bhiv\b|\bmental health\b|\bpregnan|\bmedicaid\b|"

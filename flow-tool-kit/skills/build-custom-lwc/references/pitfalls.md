@@ -79,7 +79,7 @@ These are recorded from real builds of custom section components on Flow Tool Ki
 |---|---|---|
 | The card ignores the template's brand | Hard-coded colors | `var(--ftk-color-primary, <fallback>)` |
 | The card has no border or the wrong font in an org with no Form Style settings | A variable used with no fallback | Always a fallback. **Checked** |
-| The look breaks after a package upgrade | A private `--_ftk-` name or an internal `--ftk-` name from the inspector | Only the Form Style settings in [style-variables.md](style-variables.md). **Checked** |
+| The look breaks after a package upgrade | A private `--_ftk-` name or an internal `--ftk-` name from the inspector | Only the Form Style settings in [style-settings.md](style-settings.md). **Checked** |
 | Text is enormous | A scale setting used as a length | `calc(1rem * var(--ftk-font-scale, 1))` |
 | The admin's color looks wrong | The component darkened, lightened or mixed it | Use an admin's color exactly; when it is unreadable as text, use plain dark or white text and keep the color for fills and borders |
 | A component recolors the whole template | It tried to set the template's brand from its own data | Keep a component's colors inside its own card |

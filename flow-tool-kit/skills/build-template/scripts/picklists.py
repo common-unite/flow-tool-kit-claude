@@ -15,6 +15,7 @@ Setup) and, through the round trip, every value missing, extra or labelled diffe
 """
 from __future__ import annotations
 
+import html
 import json
 
 N = "FlowToolKit__"
@@ -63,12 +64,13 @@ def record_type(org, obj: str, wanted: str | None = None) -> tuple[str, str, str
 
 
 def org_options(org, obj: str, field: str, record_type_id: str) -> list[tuple[str, str]] | None:
-    """The field's (value, label) for the record type, in the org's order; None when they cannot be read."""
+    """The field's (value, label) for the record type, in the org's order; None when they cannot be read.
+    The UI API returns them HTML-escaped (Where it&#39;s needed most), so each is unescaped before anything compares it."""
     try:
         data = org.rest("GET", f"/ui-api/object-info/{obj}/picklist-values/{record_type_id}/{field}") or {}
     except Exception:  # noqa: BLE001
         return None
-    return [(str(v.get("value")), str(v.get("label"))) for v in data.get("values") or []]
+    return [(html.unescape(str(v.get("value"))), html.unescape(str(v.get("label")))) for v in data.get("values") or []]
 
 
 def gap(options: list, offered: list) -> dict | None:

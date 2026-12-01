@@ -35,9 +35,9 @@ Headers are matched ignoring case, spaces and punctuation, so `Question Text`, `
 Columns it does not recognise are listed in a finding, never silently used.
 
 - **Choices** are split on `|`, `;` or a line break inside the cell, never on commas ("Yes, I agree" is one choice).
-- **Required** is true for yes, y, true, 1, x, required or mandatory. With no Required column at all, validation coverage is `unknown` and a finding says to ask.
+- **Required** is true for yes, y, true, 1, x, required or mandatory. With no Required column at all, validation coverage is `unknown` and a finding lists it with the draft.
 - **Type** takes the capture's type words (`short text`, `long text`, `email`, `phone`, `date`, `number`, `dropdown`, `radio`, `checkboxes`, `yes/no`, `file` and the rest). A row with no type is a choice when it has choices and text otherwise, marked `"unknown": ["type"]`. An unrecognised type word becomes text with a finding.
 - **Show when** uses the capture's form: `Question label::Choice`, for example `Have you taken a class with us before?::Yes`.
 - **Pages** follow the sheet's order: by Page, then Section under it (`Page/Section`). A row with both cells blank stays on the page above, the way merged cells read. With neither column, every question goes on one page named after the form.
 
-Without a Show When column the sheet cannot say whether the form has rules, so conditions stay `unknown`; pass `--no-conditions` only when someone has checked that it has none. Everything is `hand_authored`: a person wrote the sheet. Hand the result to **ftk-start**'s gap interview like any other capture (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md).
+Without a Show When column the sheet cannot say whether the form has rules, so conditions stay `unknown`; pass `--no-conditions` only when someone has checked that it has none. Everything is `hand_authored`: a person wrote the sheet. Hand the result to **ftk-start**'s step 8 like any other capture (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md).

@@ -20,7 +20,13 @@ sys.dont_write_bytecode = True  # keep _shared/ exactly as the sync script wrote
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import repeating as rp  # noqa: E402
 
-ROW_STYLES = ("hideBorders", "slds-table_striped", "slds-table_col-bordered")
+# plain is the package's own row look: no stripes and no column borders, a blank Row Style
+ROW_STYLES = ("plain", "hideBorders", "slds-table_striped", "slds-table_col-bordered")
+
+# What every Table gets, at any fidelity, unless the person chose otherwise. form-design reads section_defaults() and
+# never keeps a copy. The footer (the row count) is not here on purpose: it stays as the package shows it.
+TABLE_DEFAULTS = {"disable_row_action_indicators": True, "row_style": "plain"}
+ACTION_DEFAULTS = ("new", "edit", "delete")
 
 # Table display settings: spec key -> (page section field, flow screen property)
 DISPLAY = {
@@ -43,6 +49,8 @@ MODALS = {
     ("delete", "modal_subtitle"): ("Table_Delete_Action_Modal_Subtitle__c", "deleteModalSubheading"),
     ("delete", "modal_body"): ("Table_Delete_Action_Modal_Body__c", "deleteModalBody"),
 }
+
+SPEC_ONLY = ("row_form", "bulk_form", "component_has_row_form", "bulk_edit", "columns", "row_fields", "split_name")
 
 # Page section fields a Table section reads (references/properties.md).
 SECTION_FIELDS = {
@@ -206,9 +214,77 @@ FLOW_PROPERTIES = {
 }
 
 
+def with_defaults(spec):
+    """The spec with the Table defaults under whatever it sets itself."""
+    actions = dict({name: True for name in ACTION_DEFAULTS}, **(spec.get("actions") or {}))
+    return dict(spec, actions=actions, table=dict(TABLE_DEFAULTS, **(spec.get("table") or {})))
+
+
+def section_defaults(section):
+    """The Table defaults a plan section does not set yet, as page section fields: what form-design draws a Table with."""
+    values = {DISPLAY[key][0]: _style(value) for key, value in TABLE_DEFAULTS.items()}
+    values.update({rp.SECTION_ACTION_FIELDS[name][0]: True for name in ACTION_DEFAULTS})
+    return {key: value for key, value in values.items() if key not in section}
+
+
+def _style(value):
+    return None if value == "plain" else value  # null, not "": form-design's canvas and the org both read it as none
+
+
+def _labels(value):
+    return value if isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value) else None
+
+
+def _json_keys(node, ending):
+    """Every (dict, value) whose key ends with ending, whatever its namespace prefix."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == ending or key.endswith("__" + ending):
+                yield node, value
+            yield from _json_keys(value, ending)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _json_keys(item, ending)
+
+
+def check_window(spec):
+    """The table shows its columns under headers, and the window is never blank."""
+    out, table = [], spec.get("table") or {}
+    columns, row_fields = _labels(table.get("columns")), _labels(table.get("row_fields"))
+    if not columns:
+        out.append(rp.error("columns", "table.columns lists the key columns, each by the header people read; a Table with "
+                            "no columns, or one with a blank header, shows nothing to tell rows apart"))
+    elif {"first name", "last name"} <= {c.strip().lower() for c in columns} and not table.get("split_name"):
+        out.append(rp.error("columns", "a person's name is one column (the record's Name; the window asks first and last "
+                            "name). table.split_name true only when the person asked for two"))
+    if any(rp.action(spec, name)[0] for name in ("new", "edit", "clone")) and not row_fields:
+        out.append(rp.error("row_fields", "the New and Edit window would open blank: table.row_fields lists every question "
+                            "of one row, which the row form asks"))
+    if row_fields and len(row_fields) < len(columns or []):
+        out.append(rp.error("row_fields", "the window asks %d question(s) and the table shows %d columns: the row form asks "
+                            "every question of the row, the columns' included" % (len(row_fields), len(columns))))
+    per_row = spec.get("fields_per_row")
+    if row_fields and isinstance(per_row, int) and len(row_fields) < per_row:
+        out.append(rp.error("row_fields", "a row has %d questions and the window asks %d of them: list them all in "
+                            "table.row_fields, and put them all in the row form" % (per_row, len(row_fields))))
+    component = spec.get("component_json")
+    if isinstance(component, dict):
+        for _, parts in [found for found in _json_keys(component, "sections__r") if found[0] is component]:
+            if not any(values for _, values in _json_keys((parts or [{}])[0], "fields__r")):
+                out.append(rp.error("columns", "the table reads its columns from the component's first section only, and that "
+                                    "section has no fields (a text block, for example): put the columns first, and the text "
+                                    "in header.text"))
+        if any(value is True for _, value in _json_keys(component, "required__c")):
+            out.append(rp.error("columns", "a column is required in the table component, which marks its header: required "
+                                "belongs to the row form's questions"))
+    return out
+
+
 def check(spec, org_tags=None):
+    chosen = spec.get("table") or {}  # display switches the spec itself sets, not the defaults
+    spec = with_defaults(spec)
     out = rp.check_common(spec, org_tags)
-    table = spec.get("table") or {}
+    table = spec["table"]
     section = spec["where"] == "section"
     if spec.get("repeater"):
         out.append(rp.error("kind", "repeater settings on a Table spec; a Repeater is built by build-repeater"))
@@ -231,8 +307,13 @@ def check(spec, org_tags=None):
     if table.get("row_style") is not None and table["row_style"] not in ROW_STYLES:
         out.append(rp.error("layout", "table.row_style is one of %s" % ", ".join(ROW_STYLES)))
     for key in table:
-        if key not in DISPLAY and key not in ("row_form", "bulk_form", "component_has_row_form", "bulk_edit"):
+        if key not in DISPLAY and key not in SPEC_ONLY:
             out.append(rp.error("table", "table.%s is not a Table setting" % key))
+    for name in ACTION_DEFAULTS:
+        if not rp.action(spec, name)[0]:
+            out.append(rp.warning("actions", "%s is off, and every Table has it on unless the person asked for it off: tell them, "
+                                  "or leave it out of actions" % name.capitalize()))
+    out += check_window(spec)
     for (name, key), _ in MODALS.items():
         on, settings = rp.action(spec, name)
         if settings.get(key) and not on:
@@ -247,7 +328,7 @@ def check(spec, org_tags=None):
         for name in (spec.get("extra") or {}):
             if name in READ_ONLY_SECTION_FIELDS:
                 out.append(rp.error("extra", "%s is calculated by the package; never write it" % name))
-        shown = [key for key in DISPLAY if key in table]
+        shown = [key for key in DISPLAY if key in chosen]
         if shown:
             out.append(rp.warning("display", "the form itself does not apply %s in the package version these notes "
                                   "were read from (only the Page Section Preview on a record page does): set them, "
@@ -267,8 +348,9 @@ def check(spec, org_tags=None):
 
 
 def section(spec, record=False, namespace=rp.DEFAULT_NAMESPACE):
+    spec = with_defaults(spec)
     fields = rp.section_fields(spec, record=record, namespace=namespace)
-    table = spec.get("table") or {}
+    table = spec["table"]
     if table.get("row_form"):
         # The form reads Edit_FormQualifiedApiName__c; the Page Section Preview reads Alternate. Write both.
         fields["Edit_FormQualifiedApiName__c"] = table["row_form"]
@@ -277,18 +359,23 @@ def section(spec, record=False, namespace=rp.DEFAULT_NAMESPACE):
         fields["Bulk_FormQualifiedApiName__c"] = table["bulk_form"]
     for key, (field, _) in DISPLAY.items():
         if key in table:
-            fields[field] = table[key]
+            fields[field] = _style(table[key])
     for (name, key), (field, _) in MODALS.items():
         on, settings = rp.action(spec, name)
         if on and settings.get(key):
             fields[field] = settings[key]
     fields.update(spec.get("extra") or {})
+    if not record:
+        # A plan section's rich_text is built as the component's first inner section, and the table reads its columns from
+        # the first one only: no headers. Written as null, and covered by checked, so the text goes in header.text instead.
+        fields["rich_text"] = None
     return fields
 
 
 def flow_screen(spec, namespace=rp.DEFAULT_NAMESPACE):
+    spec = with_defaults(spec)
     flow = spec.get("flow") or {}
-    table = spec.get("table") or {}
+    table = spec["table"]
     params = rp.flow_params_common(spec, namespace)
     if table.get("row_form"):
         params.append(("overrideTableFormName", "String", table["row_form"]))
@@ -297,7 +384,7 @@ def flow_screen(spec, namespace=rp.DEFAULT_NAMESPACE):
     if table.get("bulk_edit"):
         params.append(("allowBulkEdit", "Boolean", True))
     for key, (_, prop) in DISPLAY.items():
-        if key in table:
+        if key in table and _style(table[key]) is not None:
             params.append((prop, "String" if key == "row_style" else "Boolean", table[key]))
     for (name, key), (_, prop) in MODALS.items():
         on, settings = rp.action(spec, name)

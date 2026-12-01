@@ -64,3 +64,11 @@ Claude Code's `collect` runs exactly this loop with the Salesforce CLI, so both 
 ## The snapshot
 
 `snapshot.json` holds every result by key (`results`), every refused query (`errors`), the site filter and the date. `collect` replaces each Apex body with the facts the analysis needs (`facts`), so the snapshot carries no code. In chat the bodies arrive through the connector; `analyze` reads them, and the findings file holds none of it.
+
+## Identical sharing rules
+
+Two guest rules on the same object, for the same guest user, with the same criteria and access, share the same records. The audit counts them once and lists them as an INFO cleanup note: keep one, delete the rest. Without the rules' criteria (chat, before they are read) the count can include both.
+
+## Incomplete runs
+
+`audit` and `analyze` exit 3 when any query or fetch failed or was never run, the sharing rules' retrieve included. `findings.md` then opens with "incomplete: N queries failed" and the list, and shows no zero counts. Run it again before reporting anything. A `--site` value that is not one site's exact name or path exits 2 with the list and writes nothing.

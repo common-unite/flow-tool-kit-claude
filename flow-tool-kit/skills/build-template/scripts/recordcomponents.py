@@ -69,7 +69,7 @@ def component_rows(org, names) -> list[dict]:
     names = sorted({n[:-3] if n.endswith("_v0") else n for n in names if n})
     if not names:
         return []
-    return org.query(f"SELECT Id, {N}QualifiedApiName__c, {N}FormConfigJSON__c, {N}Version__c, {N}ObjectApiName__c, RecordType.DeveloperName "
+    return org.query(f"SELECT Id, {N}QualifiedApiName__c, {N}FormConfigJSON__c, {N}Version__c, {N}ObjectApiName__c, {N}Active__c, RecordType.DeveloperName "
                      f"FROM {N}Form_Component__c WHERE {N}QualifiedApiName__c IN ({quoted(names)})")
 
 
@@ -85,6 +85,13 @@ def component_kinds(org, names) -> dict:
         else:
             kinds.setdefault(name, ("metadata", None))
     return kinds
+
+
+def inactive(org, names) -> list[str]:
+    """The record components among these that are not active: the form cannot draw one for a guest ("Form Name is Not
+    Valid", Form Load Error), because a guest sharing rule shares only active components."""
+    return sorted({row[N + "QualifiedApiName__c"] for row in component_rows(org, names)
+                   if (row.get("RecordType") or {}).get("DeveloperName") == RECORD and row.get(N + "Active__c") is False})
 
 
 def component_design(org, name: str) -> dict | None:
@@ -155,6 +162,9 @@ def extend_design(design: dict, new_name: str, added: list[dict], label: str, de
     """The new version an `extend` answer asks for: the named component copied as it is, plus the added fields at the end
     of its last input section. `added` holds field JSON already built by buildtemplate.field_json."""
     root = copy_design(design, new_name)
+    for key in [k for k in root if _bare(k) == "Active__c"]:
+        root.pop(key)
+    root[STAR + "Active__c"] = True  # the new version is this form's, whatever the original is
     root["Label"] = label[:80]
     root[STAR + "Description__c"] = description[:255]
     sections = next((v for k, v in root.items() if _bare(k) == "sections__r"), None)
@@ -202,6 +212,6 @@ def create_components(org, specs: list[dict], namespace_prefix: str = "FlowToolK
 
 
 def import_file_text(component_json: dict) -> str:
-    """The JSON to paste into the Form Component Import button when no Apex can run (claude.ai chat)."""
+    """The JSON to paste into the Form Component Import button, where no Apex can run."""
     return json.dumps(component_json, indent=2, ensure_ascii=False)
 

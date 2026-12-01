@@ -12,7 +12,7 @@ Aura is the base and LWR the second site type. Each has its own pinned styleshee
 
 ## Aura and LWR
 
-Design every page once, drawn as an Aura page; the cards have no site-type switch. The conversion scripts (`/design-to-blocks`, `/build-site-pages`, `tools/design_to_site.py`) place the same design on an Aura or an LWR site. `Page`'s `site` prop can still draw a page as LWR when a design must show LWR-only markup. Blocks are the same component with the same JSON on both. What differs is the page around them: LWR sections and columns instead of Flexible Layout, the Build Your Own (LWR) theme layout, the LWR names of the standard components, and theme hooks from the branding set. Each card's README ends with an **On LWR** section saying where that component differs.
+Design every page once. The cards draw it as an Aura page and have no site-type switch; `/design-to-blocks` draws its review as the site's own type, with that type's stylesheet. The conversion scripts (`/design-to-blocks`, `/build-site-pages`, `tools/design_to_site.py`) place the same design on an Aura or an LWR site. `Page`'s `site` prop can still draw a page as LWR when a design must show LWR-only markup. Blocks are the same component with the same JSON on both. What differs is the page around them: LWR sections and columns instead of Flexible Layout, the Build Your Own (LWR) theme layout, the LWR names of the standard components, and theme hooks from the branding set. Each card's README ends with an **On LWR** section saying where that component differs.
 
 ## How a site page is drawn
 

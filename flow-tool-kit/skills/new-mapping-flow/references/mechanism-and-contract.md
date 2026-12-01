@@ -4,7 +4,7 @@ Moved from this skill's SKILL.md, read on demand: Step 1: The mapping preference
 
 ## Step 1: The mapping preference (paid and free)
 
-How a form's answers reach a record depends on the edition. Full standard: `_shared/standards/mapping-preference.md`.
+How a form's answers reach a record depends on the edition. Full standard: [_shared/standards/mapping-preference.md](../_shared/standards/mapping-preference.md).
 
 **Paid edition (the default):**
 - Place forms built on the **target object** (an Account form, an Opportunity form, a form on your own object) in the Form Template's page sections, and map each field to a Form Submission field on the Form Builder's **Form Template Mapping** tab. Choose **Apply these mappings to**: all records of that object, or one Form Submission lookup when the submission converts to two records of the same object.

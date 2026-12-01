@@ -44,13 +44,13 @@ Every component is built in one of three shapes ([_shared/standards/component-sh
 3. New, and its reuse is known at design time (the plan places the same block in more than one place, even within one form, or org-catalog shows the same questions already built in place on other templates): **one record component**, built right away and referenced by every place.
 4. Otherwise: **JSON on the section**. No shared shape on a guess; if the same questions turn up elsewhere later, they are merged into one shared component then.
 
-Metadata is not recommended for new work. **Recommend one, give the reason, name the alternatives, and ask**, in the same message as the reuse question:
+Metadata is not recommended for new work. **Recommend one, give the reason and name the alternatives, in the reply.** On a single first form it is taken as the default, in that one line; when several related forms are coming it is asked, in the same message as the reuse question:
 
 > 'Main support contact' is new, and the 'Additional contacts' Repeater on the same form asks the same questions. I recommend one **record component**, Support_Contact, built now: the section and the Repeater both reference it, so one change reaches both. **JSON** on each would mean two copies to keep in step, and **metadata** can come later through convert-to-metadata once the form is final. Record, JSON or metadata?
 >
 > 'Volunteer availability' is new, and nothing else in the plan asks it. I recommend **JSON on this section**: the simplest to build and change, and no shared component can change it. A **record component** if you already know another place will use it. JSON or record?
 
-On a single first form the recommended shape is taken as the default and stated in one plan line, not asked; ask about sharing only when several related forms are coming (`_shared/standards/component-shapes.md`). Record the answer or the default taken (`shape`, `shape_asked` in `plan.json` or the composition plan). Changing an existing component's shape later is its own question.
+On a single first form the recommended shape is taken as the default and stated in one plan line, not asked; ask about sharing only when several related forms are coming ([_shared/standards/component-shapes.md](../_shared/standards/component-shapes.md)). Record the answer or the default taken (`shape`, `shape_asked` in `plan.json` or the composition plan). Changing an existing component's shape later is its own question.
 
 ## Author the JSON
 

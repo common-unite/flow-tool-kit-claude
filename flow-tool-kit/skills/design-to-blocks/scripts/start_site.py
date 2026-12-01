@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start a site folder from what the project already knows: the org's answers, the saved brand kit and org-catalog's platforms.
+"""Start a site folder from what the project already knows: the org's answers, the brand kit and org-catalog's platforms.
 
     python3 -I start_site.py --slug riverside-fund --title "Riverside Community Fund" \
         --page home="Home" --page funding="Funding" --page fund="Fund page:/funding/:recordId:Funding_Opportunity__c" \
@@ -12,10 +12,11 @@ writes pages/: each page starts from the closest Page example card in the design
 - flow-tool-kit.json (ftk-start writes it, format in _shared/standards/project-config.md): the org's edition, its audiences
   (guest, portal, internal) and its platforms (org-catalog finds them). The edition decides which objects a record page or
   repeater can use; the audiences decide what the HTML Editor may show; the platforms suggest the pages.
-- brand-kit.json (brand-kit writes it, format in _shared/standards/brand-kit.md): the palette, fonts, button corners, logo,
-  photos, tone and sample headings. Images are listed in site.json assets with the canvas copies brand-kit wrote
-  (assets/manifest.json, its "canvas" files), so the review canvas uploads them. No brand kit: the palette is the design
-  system's default and the brand board says what is unconfirmed.
+- brand-kit.json (read from the kit's artifact into _brand/<slug>/, format in _shared/standards/brand-kit.md): the palette,
+  fonts, button corners, logo, photos, tone and sample headings. A picture is named as this org serves it
+  (flow-tool-kit.json); one the org does not have yet gets the name it would take, and is listed. Images are listed in
+  site.json assets with the canvas copies (assets/manifest.json, its "canvas" files), so the review canvas uploads them. No
+  brand kit: the palette is the design system's default and the brand board says what is unconfirmed.
 
 --page urlName="Title[:route[:recordObject]]", repeated, in navigation order. The route defaults to /urlName (/ for home).
 Python 3 standard library only.
@@ -26,6 +27,10 @@ import json
 import os
 import pathlib
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+import brandimages  # noqa: E402
+import brandvalues  # noqa: E402
 
 CONFIG_NAME = "flow-tool-kit.json"
 DEFAULT_PALETTE = {"brand": "#2e844a", "accent": "#F4BE45", "deep": "#032D60", "tint": "#EEF1F4"}
@@ -78,9 +83,14 @@ def org_entry(config, org_id=None):
     return next(iter(orgs.values())) if len(orgs) == 1 else {}
 
 
-def brand_from_kit(kit, kit_path, site_dir):
-    """site.json palette, brand and assets from a confirmed brand-kit.json; image files are written relative to the site folder"""
-    colors, fonts, style, assets, voice = (kit.get(k) or {} for k in ("colors", "fonts", "style", "assets", "voice"))
+def brand_from_kit(kit, kit_path, site_dir, names=None):
+    """site.json palette, brand and assets from a confirmed brand-kit.json, and the pictures this org has no name for yet; image files
+    are written relative to the site folder. names: this org's Asset File names by role."""
+    colors, fonts, style, pictures, voice = (kit.get(k) or {} for k in ("colors", "fonts", "style", "images", "voice"))
+    manifest_path = kit_path.parent / "assets" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+    names = names or {}
+    called = {role: names.get(role) or (manifest.get(role) or {}).get("assetName") for role in pictures}
     primary = colors.get("primary") or DEFAULT_PALETTE["brand"]
     heading = colors.get("heading")
     palette = {"brand": primary}
@@ -91,7 +101,7 @@ def brand_from_kit(kit, kit_path, site_dir):
     roles = {"brand": "buttons, links, the brand band", "accent": "one bright highlight", "deep": "serious bands with white text",
              "tint": "quiet bands"}
     brand = {
-        "logo": assets.get("logo"),
+        "logo": called.get("logo"),
         "theme": {k: v for k, v in {"brand": primary, "accent": colors.get("accent"), "font": fonts.get("bodyStack"),
                                     "headingFont": fonts.get("headingStack")}.items() if v},
         "colors": [{"name": name.title(), "hex": hexv, "role": roles[name]} for name, hexv in palette.items()],
@@ -100,19 +110,17 @@ def brand_from_kit(kit, kit_path, site_dir):
         "buttonRadius": style.get("buttonRadius") or style.get("cornerRadius") or "4px",
         "tone": ". ".join(filter(None, [", ".join(voice.get("adjectives") or []).capitalize()] + list(voice.get("do") or []))) or None,
         "copy": list(voice.get("sampleHeadings") or [])[:3],
-        "images": [{"asset": name, "alt": "", "caption": "Picked in the brand kit"} for name in assets.get("photos") or []],
+        "images": [{"asset": called[role], "alt": "", "caption": "Picked in the brand kit"} for role in pictures if role.startswith("photos/") and called[role]],
     }
     brand = {k: v for k, v in brand.items() if v}
     site_assets = {}
-    manifest_path = kit_path.parent / "assets" / "manifest.json"
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
-    for entry in manifest.values():
-        name, rel = entry.get("asset"), entry.get("canvas") or entry.get("file")
+    for role, entry in manifest.items():
+        name, rel = called.get(role), entry.get("canvas") or entry.get("file")
         if name and rel:
             file = (manifest_path.parent / rel).resolve()
             if file.exists():
                 site_assets[name] = {"file": os.path.relpath(file, site_dir)}
-    return palette, brand, site_assets
+    return palette, brand, site_assets, sorted(role for role in pictures if role not in names)
 
 
 def parse_page(spec):
@@ -139,7 +147,7 @@ def main(argv=None):
     ap.add_argument("--brand-kit", help="brand-kit.json (default: the only _brand/*/brand-kit.json in the project, if there is one)")
     ap.add_argument("--config", help=f"the project config (default: {CONFIG_NAME} here or in a folder above)")
     ap.add_argument("--org", help="the org's 18-character Id in the config (default: the only org there)")
-    ap.add_argument("--site-type", choices=("lwr", "aura"), default="lwr")
+    ap.add_argument("--site-type", choices=("lwr", "aura"), help="the type of the site the pages go to, from the org or the person's answer: the canvas is drawn as it (not given: lwr, and said)")
     ap.add_argument("--out", default="_site")
     ap.add_argument("--force", action="store_true", help="replace an existing site.json")
     args = ap.parse_args(argv)
@@ -166,7 +174,16 @@ def main(argv=None):
         if len(found) > 1:
             notes.append(f"{len(found)} brand kits in _brand/; pass --brand-kit for this site's brand")
     if kit_path and kit_path.exists():
-        palette, brand, assets = brand_from_kit(json.loads(kit_path.read_text()), kit_path.resolve(), site_dir)
+        kit = json.loads(kit_path.read_text())
+        wrong = brandvalues.problems(kit)
+        if wrong:
+            print(f"{kit_path}: " + "\n".join(wrong), file=sys.stderr)
+            return 1
+        slug = kit.get("slug") or kit_path.resolve().parent.name
+        palette, brand, assets, unnamed = brand_from_kit(kit, kit_path.resolve(), site_dir, brandimages.names_in_org(config, slug, args.org))
+        if unnamed:
+            notes.append(f"Not known in this org yet: the kit's {', '.join(unnamed)}. They are drawn under the name each would take; before the pages are "
+                         "built, load them into the org (brand-kit, asked first) and put the names it gives in site.json and the pages")
         notes.append(f"Brand from {kit_path}: {', '.join(f'{k} {v}' for k, v in palette.items())}; {len(assets)} images to upload to the canvas")
     else:
         palette, brand, assets = dict(DEFAULT_PALETTE), {"tone": "[CONFIRM: tone paragraph]", "copy": ["[CONFIRM: general copy]"]}, {}
@@ -177,13 +194,16 @@ def main(argv=None):
     for page in pages:
         if audiences:
             page["audience"] = audiences
-    site = {"slug": args.slug, "title": args.title, "canvasTitle": f"{args.title} site review", "siteType": args.site_type,
+    site = {"slug": args.slug, "title": args.title, "canvasTitle": f"{args.title} site review", "siteType": args.site_type or "lwr",
             "edition": org.get("edition") or "paid", "audiences": audiences, "pages": pages, "palette": palette, "brand": brand,
             "page": {"siteName": args.title, "navItems": [p["title"] for p in pages if not p.get("recordObject")]}}
     if brand.get("logo"):
         site["page"]["logo"] = brand["logo"]
     if assets:
         site["assets"] = assets
+    if not args.site_type:
+        notes.append("Site type not given: drawn as LWR. Ask whether the site is LWR or Aura (Setup, All Sites, or org-catalog's site list) and set "
+                     "siteType in site.json, since the canvas loads that type's stylesheet")
     if org.get("edition_source") == "assumed":
         notes.append("The edition was assumed paid; ask once which edition the org has before designing record pages")
     if not audiences:

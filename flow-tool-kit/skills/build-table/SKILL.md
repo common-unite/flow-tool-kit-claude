@@ -5,7 +5,7 @@ description: Not a front door: when ftk-start has not run in this conversation, 
 
 # Build Table
 
-A **Table is a form component** (root type `table`) rendered through the Table component: a page section of type `Table`, or the **Form (Table)** flow screen component. The table shows a few key columns, one line per row; New, Edit and Clone open a window with the **row form**, a second form component holding every question of one row. Use it for many rows (about five or more) or many questions per row, and to keep a repeating section compact. Example (invented): 20 volunteers, the table shows First name, Last name and Email, and each row's Edit opens a window with their role, title, availability and demographics.
+A **Table is a form component** (root type `table`) rendered through the Table component: a page section of type `Table`, or the **Form (Table)** flow screen component. The table shows a few key columns, one line per row; New, Edit and Clone open a window with the **row form**, a second form component holding every question of one row. Use it for short records, with many rows (about five or more) or many questions per row, for more than about ten people, and to keep a repeating section compact. A table the source prints stays a Table in the original look, people included. Otherwise a few people typed in full are a Repeater. Example (invented): 20 volunteers, the table shows Name, Email and Role, and each row's Edit opens a window with their role, title, availability and demographics.
 
 **Called by** repeating-data (after the person chose a Table), build-template's report, and directly. **Hands off** the table component and the row form to build-form-component, the prefill flow and any custom row conversion to new-mapping-flow, and a Table inside a Flow Section to build-flow-section (load each with the Skill tool, `flow-tool-kit:build-form-component`, `flow-tool-kit:new-mapping-flow`, `flow-tool-kit:build-flow-section`; in chat, read its SKILL.md).
 
@@ -16,12 +16,14 @@ Read first, beside this file:
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
 | claude.ai chat, no connector | Write the spec, run `scripts/table.py check`, `section` and `flow-screen` in the code sandbox, and hand over the files |
-| claude.ai chat with a Salesforce connector | The above, plus read the org's section fields, and update an existing page section record with the `record` output. A flow file still needs Claude Code to deploy |
+| claude.ai chat with a Salesforce connector | The above, plus read the org's section fields (a FieldDefinition query), and update an existing page section record with the `record` output, after a yes that names the org and the section, read back and compared. Not from chat yet: saving a flow that carries it ([_shared/standards/org-connector.md](_shared/standards/org-connector.md), Chat's routes). The person builds it in Flow Builder, or Claude Code deploys the file |
 | Claude Code, local or on the web | Everything: the org's describe, `sf data update record` for an existing section, build-template's rebuild for a planned one, and deploying a flow that carries the component |
 
 ## 1. Read before building
@@ -35,7 +37,7 @@ Read first, beside this file:
 
 | Component | Holds | Shape |
 |---|---|---|
-| **The table component** (root type `table`) | The key columns only: three or four fields that tell rows apart (First name, Last name, Email), with column widths in pixels | JSON on the section by default; a record component when reuse is known at design time |
+| **The table component** (root type `table`) | The key columns only: three or four fields that tell rows apart (Name, Role, Email), a person's name as one column, none required (required marks belong to the window), with column widths in pixels | JSON on the section by default; a record component when reuse is known at design time |
 | **The row form** | Every question of one row, in the order people answer them, with its required questions and rules | A **record component** (`<Name>_v0`) or an existing metadata component: the window loads it **by name**, so it is never JSON |
 
 Both are built by **build-form-component**, on the same object (Form Submission on a page section, or the row object on a flow screen), headerless. The row form may reuse a component the form already has: the same Volunteer Details component can be a Field Set section for the main contact and the row form here. Recommend each shape with the reason and ask; never decide silently.
@@ -49,12 +51,26 @@ One JSON file per Table (`_forms/<slug>/repeating/<section>.json`), with the com
 | Key | What |
 |---|---|
 | `kind` | `table` |
+| `table.columns` | The key columns, each by the header people read. A person's name is one column (`table.split_name` true only when the person asked for two) |
+| `table.row_fields` | Every question of one row, as the row form asks them. Empty, or fewer than the row has, and the window would open blank or short: the check fails |
 | `table.row_form` | The row form by name. Required when New, Edit or Clone is on, unless `table.component_has_row_form` |
 | `table.bulk_form` | Flow screen: the form for changing several selected rows at once |
 | `table.bulk_edit` | Flow screen: turns on bulk edit (needs `bulk_form` and Edit) |
 | `table.row_numbers`, `table.hide_column_headers`, `table.hide_footer`, `table.prevent_column_resize`, `table.disable_row_action_indicators` | Display switches (true or false) |
-| `table.row_style` | `hideBorders`, `slds-table_striped` or `slds-table_col-bordered` |
+| `table.row_style` | `plain` (the default: no stripes, no column borders), `hideBorders`, `slds-table_striped` or `slds-table_col-bordered` |
 | `actions.<name>.modal_title`, `.modal_subtitle` | The window's wording for New, Edit, Clone and Delete; `actions.delete.modal_body` the confirmation's message |
+
+**The defaults, for every Table at any fidelity** (`table.py` writes them; form-design reads the same ones for the canvas). Set a key only to change one, because the person asked:
+
+| Setting | Default |
+|---|---|
+| Row action indicators | Off (`Table_Disable_Row_Action_Indicators__c` true) |
+| Row style | `plain` (`Table_Row_Style__c` written as null) |
+| New, Edit and Delete | On; New and Edit open a window with every question of the row |
+| Name | One column |
+| Required marks | None in the headers; required questions are marked in the window |
+| Footer (the row count) | Shown, as the package does. No default hides it, and "0 of 0" on an empty table is that footer |
+| Minimum and maximum | Only what the person stated (`rows.stated`). Both are always written, 0 for no limit, so a new section never takes the field defaults 1 and 5 |
 
 Invented example, a volunteer roster on an event sign-up form:
 
@@ -62,13 +78,14 @@ Invented example, a volunteer roster on an event sign-up form:
 {"kind": "table", "where": "section", "title": "Volunteer roster",
  "header": {"title": "Your volunteers", "subtitle": "Add each person who will help on the day."},
  "component": "Volunteer_Roster_Table_v0", "component_shape": "record",
- "rows": {"expected": 20}, "fields_per_row": 9,
+ "row_is": "person", "source_table": false, "rows": {"stated": "about 20 volunteers"}, "fields_per_row": 6,
  "actions": {"new": {"label": "Add", "modal_title": "Add a volunteer"},
              "edit": {"label": "Edit", "modal_title": "Volunteer details"},
              "delete": {"label": "Remove", "modal_title": "Remove this volunteer?"}},
  "prefill": {"planned": true, "section_tag": "Contacts"},
- "conversion": {"rule": "Contact1", "map_flow": "Default"},
- "table": {"row_form": "Volunteer_Details_v0"}}
+ "conversion": {"rule": "Contact2", "map_flow": "Default"},
+ "table": {"row_form": "Volunteer_Details_v0", "columns": ["Name", "Email", "Role"],
+           "row_fields": ["Name", "Email", "Role", "Title", "T-shirt size", "Availability"]}}
 ```
 
 ## 4. Check, then write
@@ -77,7 +94,7 @@ Invented example, a volunteer roster on an event sign-up form:
 python3 scripts/table.py check <spec.json> --org-tags Default,Contacts,Tasks,Cases,Opportunities
 ```
 
-Fix every error; read every warning to the person when it changes what they will see. On top of the shared rules (component named or JSON, min and max, allowed labels, Section Tag for a planned prefill, conversion values), it fails a Table whose New, Edit or Clone has no row form, a row form given as JSON or equal to the table component, an unknown row style, and bulk edit without a bulk form. It warns when the decision rule points to a Repeater instead, when min or max are set (the Table does not enforce them), when display switches are set on a page section, and when a bulk form is set on a page section.
+Fix every error; read every warning to the person when it changes what they will see. On top of the shared rules (component named or JSON, min and max, allowed labels, what a row is and whether the source prints a table, a prefill decision and a Section Tag, conversion values, a maximum never below a count the request states, rows of people on a Contact2 rule and the Contact 2 fields, never the main person's Contact1), it fails a Table with no columns or a blank header, a New or Edit window with no questions or fewer than the row has, a table component whose first section has no fields or whose column is required, a Table whose New, Edit or Clone has no row form, a row form given as JSON or equal to the table component, an unknown row style, and bulk edit without a bulk form. It prints the decision with its reason, for the reply. It warns when the limits differ from `rows.stated` (naming both), when the decision rule points to a Repeater instead, when min or max are set (the Table does not enforce them), when display switches are set on a page section, and when a bulk form is set on a page section.
 
 Then write it where it goes:
 
@@ -120,10 +137,13 @@ A Table is built when this walk passes.
 
 | Trap | What to do |
 |---|---|
+| A section planned earlier with Contact 1 on rows of people | Refused, and nothing is changed. Convert the rows still waiting, move the questions to the Contact 2 fields, set the Contact2 rule, run `section` again, rebuild |
 | New or Edit opens an empty window | No row form: set `table.row_form` (both row form fields) or the table component's default row form |
 | The row form given as JSON | The window loads by name only. Build it as a record component |
 | The table component used as the row form | The window then shows only the key columns. The row form is its own form component with every question |
 | Row numbers, row style or hidden headers do not show on the form | Applied only by the Page Section Preview in this package version. Check Preview Form, and tell the person |
+| 20 shifts and a maximum of 5 | The field default, taken when nothing was written. `rows.stated` holds the request's words, and the check fails a maximum below its count |
+| Column headers missing | The table reads its columns from its component's **first** section only. A text block above the rows (`rich_text` on the plan's section) becomes that first section: put the words in `header.text`. `section` writes `rich_text` as null and the build refuses it added back |
 | A maximum that does nothing | The Table does not enforce Min or Max. Use a Repeater for a hard limit |
 | Bulk edit missing on a page section | Not offered there. Use a flow screen, or edit rows one by one |
 | `enableFilter` set to "false" still shows the filter | It is a text input; any value turns it on. Leave it out to keep it off |

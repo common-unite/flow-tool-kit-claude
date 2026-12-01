@@ -26,6 +26,7 @@ import hashlib
 import json
 
 PASS = "pass"
+REPEATING = ("repeater.py", "table.py")
 # Keys build-template itself writes back onto a component entry after a build, never part of what was checked
 WRITTEN_BY_BUILD = ("checked", "built_name", "built_shape")
 
@@ -59,6 +60,11 @@ def problem(entry: dict, by: str, basis: dict | None = None) -> str | None:
         return f"it changed since {by} checked it ({', '.join(missing)} gone)"
     if fingerprint({k: basis[k] for k in keys}) != record.get("sha256"):
         return f"it changed since {by} checked it (one of {', '.join(keys)})"
+    if by in REPEATING and str(entry.get("Conversion_Rule__c") or "").startswith("Contact1") and entry.get("row_is") != "record":
+        # Checked before rows of people moved to Contact 2: refused, never changed here
+        return (f"its rows convert on {entry['Conversion_Rule__c']}, the main person's rule, and {by} checked it before rows of people "
+                "moved to Contact 2. Nothing was changed. In its spec say what one row is (row_is); for people set a Contact2 rule "
+                "and put the row's questions on the Contact 2 fields. Records its rows already became stay as they are")
     return None
 
 

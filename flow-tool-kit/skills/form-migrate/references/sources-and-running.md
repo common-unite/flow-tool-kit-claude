@@ -17,9 +17,9 @@ Moved from this skill's SKILL.md, read on demand: Pick a source, Where files go,
 | **Screenshots or photos** of a form, paper included | The hand-written route, reading each image as in [Reading from images](chat-extraction.md#reading-from-images) | [hand-written.md](sources/hand-written.md) |
 | **Existing Form Template** (clean-up, redesign, merge) | `sources.formtemplate` | [formtemplate.md](sources/formtemplate.md) |
 | **Design file** (`.dc.html`) | `sources.claude_design` | [claude-design.md](sources/claude-design.md) |
-| **Anything else** | The hand-written route: read the form faithfully, mark what you cannot see as unknown, then the gap interview | [hand-written.md](sources/hand-written.md) |
+| **Anything else** | The hand-written route: read the form faithfully, mark what you cannot see as unknown, then the draft | [hand-written.md](sources/hand-written.md) |
 
-Every hand-written capture is declared `hand_authored`, and whatever a question did not show (its choices, whether it is required, a rule) is marked `unknown` rather than guessed. After the capture, **ftk-start**'s gap interview asks only what a complete Form Template still needs. A new adapter is worth writing only when the same platform will be read again and again ([source-adapter-contract.md](source-adapter-contract.md)); it is never the answer for a form in front of you.
+Every hand-written capture is declared `hand_authored`, and whatever a question did not show (its choices, whether it is required, a rule) is marked `unknown` rather than guessed. After the capture, the draft then takes a recommendation for whatever is missing and lists it as an assumption. A new adapter is worth writing only when the same platform will be read again and again ([source-adapter-contract.md](source-adapter-contract.md)); it is never the answer for a form in front of you.
 
 Read the source's reference before collecting inputs: several have a "get this export, not that one" rule that costs a round trip if missed.
 
@@ -44,7 +44,7 @@ In chat, write these to the outputs folder (or into the reply when files cannot 
 Python 3 standard library only; nothing to install. Two optional tools widen the PDF read: poppler (`pdfinfo`, `pdftotext`) for printed questions and pypdf (`pip install pypdf`) for a fillable PDF's own fields, which a fillable PDF needs before it is read (the check offers it); each script says plainly what it could not read without them. Run the scripts by their path in this skill folder, one script per command.
 
 ```bash
-# 1. Read the source into _forms/<slug>/ir.json (one of)
+# 1. Read the source into _forms/<slug>/ir.json (one of). A link or an address: Claude Code only. In chat, the saved page (--html)
 python3 scripts/capture_public.py 1234567 _forms/formassembly-1234567 "Volunteer Application"
 python3 scripts/formassembly_api.py 1234567 _forms/formassembly-1234567 "Volunteer Application"
 python3 scripts/capture_google_form.py "<viewform address>" _forms/google-volunteer [--html <saved page>]
@@ -82,7 +82,7 @@ open("_forms/brief-arts-fund/ir.json", "w").write(ir.to_json(document))
 | `questions.py` | The decisions only the org's people can make, each with a recommendation |
 | `mappings.py`, `decisions.py` | The mappings file, and reading the reviewer's edits back |
 | `review.py` | Mechanical naming fixes |
-| `fieldmeta.py` | Field metadata for new Form Submission fields, with descriptions |
+| `fieldmeta.py` | Field metadata for new Form Submission fields, with descriptions, for a review only; what is deployed is written by build-template's `newfields.py` |
 | `componentcheck.py`, `configcheck.py` | Checks on a built component (see The relay) |
 
 ## Reading the org
@@ -95,7 +95,7 @@ A describe silently leaves out every field the reading user cannot see, so a hid
 
 ## Where each question is built: the mapping preference
 
-The edition decides it (full standard: `_shared/standards/mapping-preference.md`):
+The edition decides it (full standard: [_shared/standards/mapping-preference.md](../_shared/standards/mapping-preference.md)):
 
 - **Paid**: contact, organization and address questions are built as a form on their own object (a Contact or Account form) placed in the page section, with Form Builder field mapping (the Form Template Mapping tab) landing each answer on an existing Form Submission field, packaged first (the Contact 1, Contact 2, address and organization blocks). The packaged conversion flows apply those maps (Apply Submission Field Maps) for Account, Contact, Lead, Case and Opportunity. Transform rows stay only for calculated or combined values, Campaign Members and record types.
 - **Free**: every question is on a Form Submission form and reaches its target through the conversion flow's Transform, as before.

@@ -8,6 +8,10 @@ field as ``required_change``, the person's reason in a few words:
     {"source_id": "q4", "label": "Date of birth", "required": false,
      "required_change": "the person keeps it optional: some volunteers never give it"}
 
+A signature is required, an assumption listed with the draft: ``assume_signatures`` writes it on every signature pad the
+plan draws, unless the source says it is optional or the person answered (``required_change``). A source that only leaves
+the mark off does not say so, and is no difference to ask about.
+
 A source field in ``dropped`` is already decided. ``problems(plan, ir)`` returns (errors, warnings).
 """
 from __future__ import annotations
@@ -17,9 +21,35 @@ import re
 
 from . import conditions, sensitive
 
+SAYS_OPTIONAL = re.compile(r"\b(optional|not required|if you (wish|like|choose|want)|may be left blank)\b", re.I)
+SIGNATURE_ASSUMED = "signature_required"
+
 
 def word(required: bool) -> str:
     return "required" if required else "optional"
+
+
+def says_optional(source: dict | None) -> bool:
+    """True when the source's own words say the question may be left blank. A missing required mark says nothing."""
+    return any(SAYS_OPTIONAL.search(str((source or {}).get(key) or "")) for key in ("label", "label_as_printed", "help_text"))
+
+
+def assume_signatures(plan: dict, ir: dict | None) -> list[str]:
+    """Every signature pad is required, in place, and listed as an assumption. Returns one line per pad changed. A pad in a
+    component the org already has keeps that component's own setting."""
+    sources = {f.get("id"): f for f in (ir or {}).get("fields") or []}
+    existing = {c.get("key") for c in plan.get("components") or [] if c.get("decision") in ("reuse", "update")}
+    lines = []
+    for _, section, field in conditions.iter_fields(plan):
+        if (field.get("control") != "SignaturePad" or field.get("required") or section.get("component") in existing
+                or str(field.get("required_change") or "").strip() or says_optional(sources.get(field.get("source_id")))):
+            continue
+        field["required"] = True
+        lines.append(f"{field.get('field')}: required True (a signature is required: an assumption, listed with the draft)")
+        taken = plan.setdefault("intake", {}).setdefault("gap", {}).setdefault("defaults_taken", [])
+        if SIGNATURE_ASSUMED not in taken:
+            taken.append(SIGNATURE_ASSUMED)
+    return lines
 
 
 def problems(plan: dict, ir: dict | None) -> tuple[list[str], list[str]]:
@@ -36,6 +66,8 @@ def problems(plan: dict, ir: dict | None) -> tuple[list[str], list[str]]:
             continue  # the source does not say, or the source-field check reports a question neither placed nor dropped
         if bool(field.get("required")) == wanted or str(field.get("required_change") or "").strip():
             continue
+        if field.get("control") == "SignaturePad" and field.get("required") and not says_optional(source):
+            continue  # required as an assumption (assume_signatures): the source only leaves the mark off
         where = (f"source field {source['id']} ({sensitive.shown(source)!r}) is {word(wanted)} in the source and "
                  f"{word(not wanted)} in the plan")
         if re.search(rf"(?<!\w){re.escape(source['id'])}(?!\w)", asked):

@@ -18,18 +18,20 @@ Four facts decide most of what goes wrong with an LWR site. Hold them through ev
 
 ## Where it runs
 
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
 | Where | What this skill can do |
 |---|---|
 | Claude Code, local or on the web, with the Salesforce CLI and Node | Everything: pull the site, generate, deploy, guest access, publish, the headless render check |
 | claude.ai chat | Read and check `page.json`, explain what the build will write, convert photos (`scripts/asset_files.py convert` runs in the sandbox), and generate the site files when the person attaches the retrieved site folder as a zip. Say plainly, in one line, that **deploying and publishing need Claude Code**, and hand over the files |
 
-On Claude Code on the web, install what is missing first: `npm install --global @salesforce/cli`, sign in with `sf org login web` (or `sf org login sfdx-url` when no browser can open), and `npx -y playwright@1.47.2 install chromium` for the render check (allow the npm registry in the environment's network settings).
+On Claude Code on the web, install what is missing first: `npm install --global @salesforce/cli`, sign the CLI in as the runtime standard says (from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation: [_shared/standards/runtime.md](_shared/standards/runtime.md), Signing in to Salesforce), and `npx -y playwright@1.47.2 install chromium` for the render check (allow the npm registry in the environment's network settings).
 
 ## Before you start
 
 - **The design.** `_site/<slug>/site.json` and one `_site/<slug>/pages/<urlName>.json` per page, from design-to-blocks. A folder of block files (`blocks/<page>/NN-name.json`) also works. The format, and how each key reaches the site: [references/inputs.md](references/inputs.md).
 - **The project config.** Read `flow-tool-kit.json` at the project root (`_shared/standards/project-config.md`): the org's edition and its audiences. A page for guests needs Step 5; a page only for signed-in members does not. Ask only what the file lacks, and save the answer there.
-- **The brand.** `site.json` carries the palette and theme design-to-blocks drew with. When it does not, pass the brand kit's `brand-kit.json` (`_shared/standards/brand-kit.md`): its colors, fonts and button corners fill the gaps.
+- **The brand.** `site.json` carries the palette and theme design-to-blocks drew with. When it does not, pass the brand kit's `brand-kit.json`, read from its artifact into `_brand/<slug>/` (`_shared/standards/brand-kit.md`, never from the org): its colors, fonts and button corners fill the gaps.
 - **The site exists** in the org (Setup, All Sites), Flow Tool Kit is installed, and the person has named the org to build in. The skill builds in that org; it never chooses one. Experience Builder sites are created in Setup or with `sf community create --name "<Site name>" --template-name "Build Your Own (LWR)" --url-path-prefix <prefix> --target-org <org-alias>`.
 - **Forms on the page.** A Form Slot builds only once its Form Template exists (form-design, then build-template). Until then the generator leaves it out and says so.
 - **A simple form or a record display.** A Contact Us form creating a Case, a mailing-list signup creating a Lead, or Account or Campaign details on a page need no Form Template: follow new-record-page-form's pattern and place the package's Form (Dynamic Component) as a `component` item (`FlowToolKit:lightningRecordFormDynamicDisplay`, its settings under `properties`).
@@ -62,11 +64,11 @@ What it writes, and why:
 - **The Theme Footer** holds FlowToolKit LWR Support once (and a Section to hold it, on a new site whose footer has none).
 - **The brand.** The branding set's accent (and its darker shades) is the brand color the blocks read; the `--ftk-site-*` tokens go in one `<style>` in the head, the web font in one `<link>`; both are replaced on every run, never stacked.
 
-It refuses, naming the section, a Repeater without its object and card and a section whose columns are not one to four adding to 12. It prints the files it wrote, how many Flow Tool Kit components the page should show (Step 7 checks that number), the page's audience from `site.json`, the images it names (the organization's own must be public Asset Files in the org), the deploy and publish commands, and each **Deviation**: something the site cannot take as drawn, including a record page or repeater the free edition will not show. Every deviation goes in the report.
+It refuses, naming the section, a Repeater without its object and card and a section whose columns are not one to four adding to 12. It prints the files it wrote, how many Flow Tool Kit components the page should show (Step 7 checks that number), the page's audience from `site.json`, the images it names (the organization's own must be public Asset Files in the org), the deploy and publish commands, the lines every report carries (Step 8), and each **Deviation**: something the site cannot take as drawn, including a record page or repeater the free edition will not show. Every deviation goes in the report.
 
 ## Step 3: Photos the page needs
 
-Photos a guest loads must be public Asset Files. A brand kit's images already are. For new ones:
+Photos a guest loads must be public Asset Files. A brand kit's images are, once brand-kit has loaded them into this org (asked first); a name that only another org has shows guests a broken picture. For new ones:
 
 ```bash
 python3 <skill>/scripts/asset_files.py --manifest _site/<slug>/photos.json --assets-dir force-app/main/default/contentassets convert <photo folder>
@@ -117,7 +119,11 @@ Then look at the screenshots, every page at both widths, top to bottom: each sec
 
 - The pages built, with their public addresses, and the render check table.
 - Each deviation the generator printed, and each FAIL left open with its reason.
-- What the person still owns: content to collect (photos, copy marked `[CONFIRM: ...]`), Trusted URLs for a web font, and that every later change or upgrade needs a publish.
+- **The lines the generator prints under "Say in the report and in every follow-up list"**, word for word. They are in every report and every list of next steps, whether the site was deployed, declined or only generated, and whether or not the page has a form. On an LWR site they are:
+  1. The FlowToolKit LWR Support status. In the Theme Footer; or, for a page with no form yet, not added yet, and it goes in the Theme Footer, followed by a publish, as soon as a form is added.
+  2. "Using an LWR site? Publish it again after every Flow Tool Kit upgrade so it picks up the latest package code from the LWR cache."
+  3. The check's widths: the published page, logged out, at desktop 1440 px and phone 390 px. A follow-up that says only "desktop and phone width" is not finished. (An Aura site has only this line.)
+- What the person still owns: content to collect (photos, copy marked `[CONFIRM: ...]`), Trusted URLs for a web font, and that every later change needs a publish.
 - Anything new learned about the site (a value a block refused, a step done by hand twice) in `_site/<slug>/notes.md`, so the next build does not rediscover it.
 
 ## LWR and Aura

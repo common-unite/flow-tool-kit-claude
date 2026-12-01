@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Headless render check of design/review.html: node check_render.cjs <design folder> [--write-heights] (usage: references/drawing.md, Publishing the canvas).
+// Headless render check of design/review.html: node check_render.cjs <design folder> [--write-heights] (usage: references/claude-code.md, The render check).
 const fs = require("fs");
 const os = require("os");
 const path = require("path");

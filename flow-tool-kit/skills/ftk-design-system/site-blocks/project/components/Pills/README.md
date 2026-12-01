@@ -189,7 +189,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "pills", "background": "#EEF1F4", "backgroundTexture": "grid", "brandColor": "#2E844A", "pillTicker": true, "heading": "Neighborhoods we serve", "items": [{"title": "Riverside", "style": "outline"}, {"title": "Ash Street", "style": "outline"}, {"title": "Maple Street", "style": "outline"}, {"title": "Old Mill", "style": "outline"}, {"title": "Harbor View", "style": "outline"}, {"title": "Maple Hill", "style": "outline"}, {"title": "Eastside", "style": "outline"}, {"title": "Cedar Hills", "style": "outline"}]}
+{"sectionType": "pills", "background": "#EEF1F4", "backgroundTexture": "grid", "brandColor": "#2E844A", "pillTicker": true, "heading": "Neighborhoods we serve", "items": [{"title": "Area 1", "style": "outline"}, {"title": "Area 2", "style": "outline"}, {"title": "Area 3", "style": "outline"}, {"title": "Area 4", "style": "outline"}, {"title": "Area 5", "style": "outline"}, {"title": "Area 6", "style": "outline"}, {"title": "Area 7", "style": "outline"}, {"title": "Area 8", "style": "outline"}]}
 ```
 
 ## Column limits

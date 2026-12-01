@@ -57,17 +57,17 @@ Every property a Table uses, read from the Flow Tool Kit package source: the For
 |---|---|---|---|
 | `Table_Display_Row_Numbers__c` | A numbered first column | Page Section Preview only | Set if wanted, then check Preview Form: the form does not apply it in this package version |
 | `Table_Hide_Column_Headers__c` | Hides the column header row | Page Section Preview only | The same |
-| `Table_Hide_Footer__c` | Hides the footer with the row count | Page Section Preview only | The same |
+| `Table_Hide_Footer__c` | Hides the footer with the row count | Page Section Preview only | Only when the person asks: the footer stays by default |
 | `Table_Prevent_Column_Resize__c` | Stops people dragging column widths | Page Section Preview only | The same |
-| `Table_Row_Style__c` | Row look: `hideBorders`, `slds-table_striped` or `slds-table_col-bordered` | Page Section Preview only | The same |
-| `Table_Disable_Row_Action_Indicators__c` | Removed rows disappear instead of staying, marked, with a way to undo | Page Section Preview; the form always behaves as if it were on | The same |
+| `Table_Row_Style__c` | Row look: `hideBorders`, `slds-table_striped` or `slds-table_col-bordered`; blank is plain rows | Page Section Preview only | table.py writes it null (plain) unless asked |
+| `Table_Disable_Row_Action_Indicators__c` | Removed rows disappear instead of staying, marked, with a way to undo | Page Section Preview; the form always behaves as if it were on | table.py writes it true unless asked |
 | `Bottom_Margin__c` | Space below the whole section | Both | Only when the page's spacing needs it |
 
 ### Conversion (decided by new-mapping-flow)
 
 | Property | What it does | Read by | When to set it |
 |---|---|---|---|
-| `Conversion_Rule__c` | What each row converts into: Bypass (default), Contact1, Contact2 (each also with Set Mailing Address and Set Other Address), Lead1, Lead2, Case | Conversion | When the rows become records |
+| `Conversion_Rule__c` | What each row converts into (rows of people: Contact2, never Contact1): Bypass (default), Contact1, Contact2 (each also with Set Mailing Address and Set Other Address), Lead1, Lead2, Case | Conversion | When the rows become records |
 | `Conversion_Map_Flow__c` | The flow for this section's rows, dependent on the rule. Default runs the rule's packaged default flow, not the template's | Conversion | Default, or the flow's API name new-mapping-flow added and wired |
 | `Add_to_Account__c` | Links each converted Contact to the Account the conversion produced | Conversion | Contacts who belong to the submitting organization |
 | `Add_to_Campaign__c` | Adds each converted Contact or Lead to the submission's Campaign | Conversion | Event and campaign sign-ups |
@@ -316,4 +316,4 @@ The **Form (Table)** component on a screen. `object` and `formQualifiedApiName` 
 
 ## Rows that are people
 
-What Add to Account does depends on the org type (`_shared/standards/org-types-and-households.md`). Sales Cloud or a custom org: it sets `Contact.AccountId` to the converted Account, and nothing makes a household. NPSP or Nonprofit Cloud with the Flow Tool Kit extension: the rows convert through the Contact 2 fields, so the section's Conversion Rule is `Contact2` and Add to Account is on; the extension then joins each row to the household (NPSP: the Household Account, or an affiliation for an Organization; Nonprofit Cloud: an Account Contact Relation). Never set an Organization as a person's `AccountId` in an NPSP org. new-mapping-flow's `--apply-conversion` writes these values.
+What Add to Account does depends on the org type ([_shared/standards/org-types-and-households.md](../_shared/standards/org-types-and-households.md)). Sales Cloud or a custom org: it sets `Contact.AccountId` to the converted Account, and nothing makes a household. NPSP or Nonprofit Cloud with the Flow Tool Kit extension: the rows convert through the Contact 2 fields, so the section's Conversion Rule is `Contact2` and Add to Account is on; the extension then joins each row to the household (NPSP: the Household Account, or an affiliation for an Organization; Nonprofit Cloud: an Account Contact Relation). Never set an Organization as a person's `AccountId` in an NPSP org. new-mapping-flow's `--apply-conversion` writes these values.

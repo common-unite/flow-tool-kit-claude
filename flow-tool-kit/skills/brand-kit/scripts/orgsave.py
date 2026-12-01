@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Save a confirmed brand kit to the org, in one step: images as public Asset Files in the Asset Library, the brand's
-style values into the org's Form Style defaults (add-only), and brand-kit.json as a private file beside them.
+"""Put a confirmed brand kit's pictures in the org, asked first: public Asset Files in the Asset Library. With --org-wide, only
+on the person's org-wide answer for this save, also the brand's style values into the org's Form Style defaults (add-only),
+which changes every form. The kit itself is an artifact in the person's Claude organization (kit_artifact.py): no kit file is
+ever written, updated or deleted in an org.
 
 Claude Code (the Salesforce CLI):
     python3 orgsave.py collect --org <org-alias> --out _brand/<slug>/org-state.json
     python3 orgsave.py plan _brand/<slug> --state _brand/<slug>/org-state.json            # what would happen; changes nothing
     python3 orgsave.py apply _brand/<slug> --org <org-alias> [--state ...]                # do it; writes org-save.json
+    (add --org-wide to plan and apply when the person said org-wide)
 
 claude.ai chat (a Salesforce connector, no CLI):
     python3 orgsave.py queries                       # the reads to run through the connector, and the state file shape
@@ -17,43 +20,51 @@ The rules:
 - A new image is uploaded as a file in the Asset Library with the asset flag on (ContentVersion IsAssetEnabled), then
   its Asset File is renamed, labelled and made public (IsVisibleByExternalUsers). Proven in a scratch org; the Flow Tool
   Kit image picker's own query lists the result.
-- Style values go into the org's Form Style defaults only when this kit is the org's default brand (orgDefault), and
-  only into blank fields: the same value does nothing, a different value stays and is reported (build-template then puts
+- Nothing is saved from a kit with a placeholder name or one the person has not confirmed.
+- An Asset File's name is saved as the org serves it, with the asset's own prefix when it has one: a packaged asset's, or
+  the org's namespace in a namespaced org. An org with no namespace adds none.
+- Style values go into the org's Form Style defaults only with --org-wide, and only into blank fields: the same value does nothing, a different value stays and is reported (build-template then puts
   the brand on that template's Style Overrides). The logo goes into Default Logo the same way.
 - If the org refuses the setting write or read, nothing is lost: global-styles-import.json is written for Form Builder's
   Global Styles, Import (the org's current values first, because Import replaces every saved org style).
-- brand-kit.json is saved last, with the real asset names, as a private file in the Asset Library titled brand-kit
-  (or brand-kit-<slug> for a brand that is not the org default). Saving again adds a version to the same file.
+- The names the org serves the pictures by are printed as `images` and written in org-save.json, for flow-tool-kit.json
+  (ftk_config.py set-brand-kit --images). They differ in every org, so they never go in the kit.
+
+An older kit file in an org (brand-kit or brand-kit-<slug>, from before the kit was an artifact) is read once, when the person
+says yes to bringing it in, and is never changed:
+    python3 orgsave.py older-file --org <org-alias> --id <ContentVersion Id> --out _brand/older-kit.json
 
 Python 3 standard library; the CLI commands call `sf`.
 """
 import argparse
 import base64
+import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import brandkit  # noqa: E402
+import picturecheck  # noqa: E402
 
 API = "v62.0"
 LIBRARY_DEVELOPER_NAME = "sfdc_asset_company_assets"
 ROLE_WORDS = {"logo": "logo", "logoAlternate": "logo, alternate", "favicon": "favicon", "banner": "banner", "tile": "tile"}
 
 QUERIES = {
-    "org": "SELECT Id FROM Organization",
+    "org": "SELECT Id, NamespacePrefix FROM Organization",
     "library": f"SELECT Id, Name, DeveloperName, RootContentFolderId FROM ContentWorkspace WHERE DeveloperName = '{LIBRARY_DEVELOPER_NAME}' OR Name = 'Asset Library'",
     "assets": "SELECT Id, DeveloperName, MasterLabel, NamespacePrefix, IsVisibleByExternalUsers, ContentDocumentId FROM ContentAsset",
     "checksums": "SELECT ContentDocumentId, Checksum, FileExtension FROM ContentVersion WHERE IsLatest = true AND ContentDocumentId IN (SELECT ContentDocumentId FROM ContentAsset)",
     "libraryDocs": "SELECT ContentDocumentId FROM ContentWorkspaceDoc WHERE ContentWorkspaceId = '<library Id>'",
     "styleRow": "SELECT <every field of the setting> FROM FlowToolKit__Form_Style_Defaults__c WHERE SetupOwnerId = '<org Id>'",
-    "brandFiles": "SELECT Id, ContentDocumentId, Title FROM ContentVersion WHERE IsLatest = true AND FileExtension = 'json' AND Title LIKE 'brand-kit%'",
     "folders": "SELECT Id, Name FROM ContentFolder WHERE ParentContentFolderId = '<root folder Id>' (only when the library has a RootContentFolderId)",
 }
 STATE_SHAPE = {
-    "orgId": "00D000000000001AAA", "namespace": "FlowToolKit__",
+    "orgId": "00D000000000001AAA", "orgNamespace": None, "namespace": "FlowToolKit__",
     "library": {"Id": "058000000000001AAA", "RootContentFolderId": None},
     "assets": [{"Id": "03S000000000001AAA", "DeveloperName": "Riverside_Logo", "NamespacePrefix": None, "IsVisibleByExternalUsers": True,
                 "ContentDocumentId": "069000000000001AAA", "Checksum": "<md5>"}],
@@ -61,8 +72,11 @@ STATE_SHAPE = {
     "folders": [{"Id": "07H000000000001AAA", "Name": "Riverside Community Garden"}],
     "styleFields": ["FlowToolKit__Color_Primary__c", "..."],
     "styleRow": {"Id": "a00000000000001AAA", "FlowToolKit__Color_Primary__c": None},
-    "brandFiles": [{"Id": "068000000000001AAA", "ContentDocumentId": "069000000000002AAA", "Title": "brand-kit", "content": {"brandName": "..."}}],
 }
+
+
+LOCAL_FILE = re.compile(r"(?:photos/)?[a-z0-9][a-z0-9-]*\.(?:png|jpe?g|svg)")
+ORG_WIDE_HELP = "only when the person, asked for this save, said org-wide: it changes every form"
 
 
 class OrgError(Exception):
@@ -106,7 +120,8 @@ def rest(method, path, org, body=None, workdir=None):
 
 def collect(org):
     """The org state a plan needs, read through the CLI."""
-    org_id = query(QUERIES["org"], org)[0]["Id"]
+    organization = query(QUERIES["org"], org)[0]
+    org_id = organization["Id"]
     libraries = query(QUERIES["library"], org)
     library = next((l for l in libraries if l.get("DeveloperName") == LIBRARY_DEVELOPER_NAME), libraries[0] if libraries else None)
     assets = query(QUERIES["assets"], org)
@@ -118,8 +133,8 @@ def collect(org):
     folders = []
     if library and library.get("RootContentFolderId"):
         folders = [{"Id": r["Id"], "Name": r["Name"]} for r in query(QUERIES["folders"].replace("<root folder Id>", library["RootContentFolderId"]), org)]
-    state = {"orgId": org_id, "library": {k: library.get(k) for k in ("Id", "Name", "RootContentFolderId")} if library else None,
-             "assets": assets, "libraryDocs": docs, "folders": folders, "namespace": None, "styleFields": None, "styleRow": None, "brandFiles": []}
+    state = {"orgId": org_id, "orgNamespace": organization.get("NamespacePrefix"), "library": {k: library.get(k) for k in ("Id", "Name", "RootContentFolderId")} if library else None,
+             "assets": assets, "libraryDocs": docs, "folders": folders, "namespace": None, "styleFields": None, "styleRow": None}
     for namespace in ("FlowToolKit__", ""):
         try:
             described = sf(["sobject", "describe", "--sobject", f"{namespace}Form_Style_Defaults__c"], org)
@@ -133,82 +148,93 @@ def collect(org):
         except OrgError as error:
             state["styleReadError"] = str(error)[:200]
         break
-    for row in query(QUERIES["brandFiles"], org):
-        row.pop("attributes", None)
-        try:
-            text = subprocess.run(["sf", "api", "request", "rest", f"/services/data/{API}/sobjects/ContentVersion/{row['Id']}/VersionData",
-                                   "--target-org", org], capture_output=True, text=True).stdout
-            row["content"] = json.loads(text[text.find("{"):])
-        except (ValueError, json.JSONDecodeError):
-            row["content"] = None
-        state["brandFiles"].append(row)
     return state
+
+
+def older_file(org, version_id):
+    """The text of one older kit file, read and left as it is."""
+    if not re.fullmatch(r"068[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?", version_id):
+        raise OrgError(f"{version_id!r} is not a file version's Id (it starts with 068)")
+    result = subprocess.run(["sf", "api", "request", "rest", f"/services/data/{API}/sobjects/ContentVersion/{version_id}/VersionData",
+                             "--target-org", org], capture_output=True, text=True)
+    text = result.stdout or ""
+    try:
+        data = json.loads(text[text.index("{"):])
+    except ValueError:
+        raise OrgError((result.stderr or text)[:300])
+    if not isinstance(data, dict) or "colors" not in data:
+        raise OrgError("that file is not a brand kit")
+    return data
 
 
 # ---- the plan (no org access: tested with invented states) -------------------------------------------------------------
 
 def served_name(asset):
+    """The asset's name with its own prefix, when it has one."""
     return f"{asset['NamespacePrefix']}__{asset['DeveloperName']}" if asset.get("NamespacePrefix") else asset["DeveloperName"]
 
 
-def file_title(kit):
-    return "brand-kit" if kit.get("orgDefault", True) else f"brand-kit-{kit.get('slug') or brandkit.slugify(kit['brandName'])}"
+def own_asset(asset, state):
+    """The org's own file: no prefix, or the prefix of a namespaced org. Any other prefix is a package's, left as it is."""
+    return (asset.get("NamespacePrefix") or None) in (None, state.get("orgNamespace") or None)
 
 
-def plan(kit, manifest, state):
-    """(ops, final kit, report). ops are in the order they must run; the final kit carries the real asset names."""
-    kit = json.loads(json.dumps(kit))
-    ops, report = [], {"reused": [], "uploaded": [], "styles": {}, "brandFile": None, "problems": [], "notes": []}
+def plan(kit, manifest, state, org_wide=False):
+    """(ops, names, report). ops are in the order they must run; names are the Asset File names this org serves the pictures by,
+    by role. org_wide is the person's answer for this save."""
+    ops, names, report = [], {}, {"reused": [], "uploaded": [], "images": {}, "styles": {}, "problems": [], "notes": []}
+    report["problems"] += brandkit.validate(kit) or brandkit.save_problems(kit)
+    if report["problems"]:
+        return ops, names, report
     library = state.get("library")
     if not library:
         report["problems"].append("No Asset Library in this org (ContentWorkspace sfdc_asset_company_assets). It comes with Salesforce "
                                   "CMS and Files; open the Files tab, Libraries, and check it exists before saving.")
-        return ops, kit, report
+        return ops, names, report
     by_sum = {}
     for asset in state.get("assets") or []:
         if asset.get("Checksum"):
             by_sum.setdefault(asset["Checksum"], asset)
     taken = {served_name(a).lower() for a in state.get("assets") or []}
     in_library = set(state.get("libraryDocs") or [])
-    names = kit.setdefault("assets", {})
     foldered = []
 
     def label(role):
         if role.startswith("photos/"):
-            return f"{kit['brandName']} photo, {role.split('/', 1)[1].split('_Photo_', 1)[-1].replace('_', ' ')}"
+            text = ((kit.get("images") or {}).get(role) or {}).get("label") or role.split("/", 1)[1].replace("-", " ")
+            return f"{kit['brandName']} photo, {text}"
         return f"{kit['brandName']} {ROLE_WORDS.get(role, role)}"
 
     for role, entry in sorted((manifest or {}).items()):
-        if not entry.get("assetName") and not role.startswith("photos/"):
-            continue
         existing = by_sum.get(entry.get("md5"))
         if existing:
             name = served_name(existing)
             report["reused"].append({"role": role, "asset": name})
-            if not existing.get("NamespacePrefix"):
+            if own_asset(existing, state):
                 foldered.append({"role": role, "contentDocumentId": existing["ContentDocumentId"]})
-            if not existing.get("IsVisibleByExternalUsers") and not existing.get("NamespacePrefix"):
+            if not existing.get("IsVisibleByExternalUsers") and own_asset(existing, state):
                 ops.append({"op": "make_public", "role": role, "assetId": existing["Id"], "asset": name})
-            if existing["ContentDocumentId"] not in in_library and not existing.get("NamespacePrefix"):
+            if existing["ContentDocumentId"] not in in_library and own_asset(existing, state):
                 ops.append({"op": "file_in_library", "role": role, "contentDocumentId": existing["ContentDocumentId"], "asset": name,
                             "libraryId": library["Id"]})
         else:
-            base = entry.get("assetName") or brandkit.asset_name(brandkit.short_name(kit["brandName"]), "Photo", role.split("/")[-1])
-            name, n = base, 2
-            while name.lower() in taken:
-                name = f"{base[:76]}_{n}"
+            base = entry.get("assetName") or brandkit.image_name(kit, role)
+            if "orgNamespace" not in state:
+                report["problems"].append("The state has no orgNamespace: read NamespacePrefix from Organization (null when the org has "
+                                          "none), so each new image is named as the org serves it.")
+                return [], {}, report
+            served = lambda developer_name: served_name({"DeveloperName": developer_name, "NamespacePrefix": state["orgNamespace"]})
+            own, n = base, 2
+            while served(own).lower() in taken:
+                own = f"{base[:76]}_{n}"
                 n += 1
+            name = served(own)
             taken.add(name.lower())
-            ops.append({"op": "upload_asset", "role": role, "file": "assets/" + entry["file"], "asset": name, "label": label(role)[:255],
+            ops.append({"op": "upload_asset", "role": role, "file": "assets/" + entry["file"], "asset": own, "label": label(role)[:255],
                         "libraryId": library["Id"]})
             report["uploaded"].append({"role": role, "asset": name})
             foldered.append({"role": role, "contentDocumentId": None})
-        if role.startswith("photos/"):
-            photos = names.setdefault("photos", [])
-            old = role.split("/", 1)[1]
-            names["photos"] = [name if p == old else p for p in photos] if old in photos else photos + [name]
-        else:
-            names[role] = name
+        names[role] = name
 
     if foldered and library.get("RootContentFolderId"):
         existing_folder = next((f for f in state.get("folders") or [] if f.get("Name") == kit["brandName"]), None)
@@ -219,33 +245,22 @@ def plan(kit, manifest, state):
         report["notes"].append("The Asset Library has no folders yet, so the images are not grouped; the image picker lists them all. "
                                "To group them by brand, create any folder in the Asset Library once (Files, Libraries) and save again.")
 
-    style_ops, styles = style_plan(kit, state)
+    style_ops, styles = style_plan(kit, state, names.get("logo"), org_wide)
     ops += style_ops
-    report["styles"] = styles
-    title = file_title(kit)
-    existing_file = next((f for f in state.get("brandFiles") or [] if f.get("Title") == title), None)
-    other = (existing_file or {}).get("content") or {}
-    if existing_file and other.get("brandName") and other["brandName"] != kit["brandName"] and kit.get("orgDefault", True):
-        report["problems"].append(f"The org's default brand file belongs to {other['brandName']}. Ask whether {kit['brandName']} replaces it "
-                                  "as the org default, or is saved as another brand (orgDefault false).")
-    ops.append({"op": "brand_file", "title": title, "contentDocumentId": (existing_file or {}).get("ContentDocumentId"),
-                "libraryId": library["Id"]})
-    report["brandFile"] = {"title": title, "newVersion": bool(existing_file)}
-    if kit.get("version", 1) > 1 and not existing_file:
-        report["notes"].append("This kit has a version above 1 but no saved brand file was found; it is saved as a new file.")
-    return ops, kit, report
+    report["styles"], report["images"] = styles, names
+    return ops, names, report
 
 
-def style_plan(kit, state):
+def style_plan(kit, state, logo=None, org_wide=False):
     """(ops, report) for the add-only write of the brand's style values and logo into the org's Form Style defaults."""
     namespace = state.get("namespace")
     wanted = {}
-    if kit.get("orgDefault", True):
+    if org_wide is True:
         wanted = {brandkit.style_field(t, namespace or ""): v for t, v in brandkit.tokens(kit).items()}
-        wanted.update(brandkit.logo_fields(kit, namespace or ""))
-    report = {"orgDefault": kit.get("orgDefault", True), "added": [], "same": [], "keptOrgValue": [], "notInThisVersion": [], "fallback": None}
+        wanted.update(brandkit.logo_fields(kit, logo, namespace or ""))
+    report = {"orgWide": org_wide is True, "added": [], "same": [], "keptOrgValue": [], "notInThisVersion": [], "fallback": None}
     if not wanted:
-        report["note"] = "Not the org's default brand: style values stay with each template (build-template sets them)."
+        report["note"] = "Not org-wide: no other form changes. build-template puts the brand on this form's Form Template."
         return [], report
     known = set(state.get("styleFields") or [])
     if namespace is None or not known or state.get("styleRow") is None:
@@ -273,7 +288,7 @@ def style_plan(kit, state):
              "setting": f"{namespace}Form_Style_Defaults__c"}], report
 
 
-def rest_calls(op, folder, kit, inline=False):
+def rest_calls(op, folder, inline=False):
     """The REST calls one op makes, for a connector to run in order. <...> marks a value from an earlier call's result."""
     data = lambda path: base64.b64encode((folder / path).read_bytes()).decode() if inline else f"<base64 of {path}>"
     if op["op"] == "upload_asset":
@@ -293,14 +308,6 @@ def rest_calls(op, folder, kit, inline=False):
     if op["op"] == "style_defaults":
         path = f"/sobjects/{op['setting']}" + (f"/{op['id']}" if op["method"] == "PATCH" else "")
         return [{"method": op["method"], "path": path, "body": op["fields"]}]
-    if op["op"] == "brand_file":
-        text = json.dumps(kit, indent=1, ensure_ascii=False) + "\n"
-        body = {"PathOnClient": "brand-kit.json", "VersionData": base64.b64encode(text.encode()).decode() if inline else "<base64 of brand-kit.json>"}
-        if op.get("contentDocumentId"):
-            body.update(ContentDocumentId=op["contentDocumentId"], ReasonForChange=f"Brand kit version {kit.get('version')}")
-        else:
-            body.update(Title=op["title"], FirstPublishLocationId=op["libraryId"])
-        return [{"method": "POST", "path": "/sobjects/ContentVersion", "body": body}]
     if op["op"] == "brand_folder":
         calls = [] if op.get("folderId") else [{"method": "POST", "path": "/sobjects/ContentFolder",
                                                  "body": {"Name": op["name"], "ParentContentFolderId": op["parentId"]}, "result": "the folder Id"}]
@@ -328,7 +335,7 @@ def current_tokens(state):
     return out
 
 
-def write_fallback(folder, kit, state, reason):
+def write_fallback(folder, kit, state, reason, logo=None):
     exported = current_tokens(state) if state.get("styleRow") is not None else None
     merged, added, kept = brandkit.global_styles_import(kit, exported)
     path = folder / "global-styles-import.json"
@@ -338,7 +345,6 @@ def write_fallback(folder, kit, state, reason):
              "The org's current styles could not be read, so this file holds only the brand. In Form Builder, Global Styles, Export "
              "first and save it as exported.json, then run brandkit.py global-styles brand-kit.json --export exported.json --out "
              "global-styles-import.json and paste that file into Import.")
-    logo = (kit.get("assets") or {}).get("logo")
     return {"file": str(path), "reason": reason, "added": added, "keptOrgValue": kept,
             "steps": steps + (f" Set the Default Logo to {logo} in the same tab (Logo, Select Image)." if logo else "")}
 
@@ -360,11 +366,31 @@ def file_in_folder(op, documents, org, workdir, report):
         return "brand_folder skipped"
 
 
-def apply(folder, org, state):
+def picture_problems(folder, manifest):
+    """Why a picture's file cannot go to an org, or be made public there: every one, also those the org has already."""
+    problems = []
+    for role, entry in sorted((manifest or {}).items()):
+        name = entry.get("file") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not LOCAL_FILE.fullmatch(name) or not (folder / "assets" / name).is_file():
+            problems.append(f"{role}: its file is not in {folder / 'assets'}. Read it from the kit, or pass it: brand_assets.py --file {role}=<path>")
+            continue
+        data = (folder / "assets" / name).read_bytes()
+        if hashlib.md5(data).hexdigest() != entry.get("md5"):
+            problems.append(f"{role}: {name} is not the file that was picked. Run brand_assets.py again")
+            continue
+        why = picturecheck.problem(data, pathlib.Path(name).suffix)
+        if why:
+            problems.append(f"{role}: {why}")
+    return problems
+
+
+def apply(folder, org, state, org_wide=False):
     kit = json.loads((folder / "brand-kit.json").read_text(encoding="utf-8"))
     manifest_path = folder / "assets" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
-    ops, final, report = plan(kit, manifest, state)
+    wrong = picture_problems(folder, manifest)
+    ops, names, report = plan(kit, {} if wrong else manifest, state, org_wide)
+    report["problems"] += wrong
     if report["problems"]:
         return report, 1
     done, documents = [], {}
@@ -374,51 +400,74 @@ def apply(folder, org, state):
                 done.append(file_in_folder(op, documents, org, folder, report))
                 continue
             if op["op"] == "upload_asset":
-                calls = rest_calls(op, folder, final, inline=True)
+                calls = rest_calls(op, folder, inline=True)
                 created = rest("POST", calls[0]["path"], org, calls[0]["body"], folder)
                 version = rest("GET", f"/sobjects/ContentVersion/{created['id']}?fields=ContentDocumentId", org)
                 document = rest("GET", f"/sobjects/ContentDocument/{version['ContentDocumentId']}?fields=ContentAssetId", org)
                 rest("PATCH", f"/sobjects/ContentAsset/{document['ContentAssetId']}", org, calls[3]["body"], folder)
                 documents[op["role"]] = version["ContentDocumentId"]
             elif op["op"] == "global_styles_import":
-                report["styles"]["fallback"] = write_fallback(folder, final, state, op["reason"])
+                report["styles"]["fallback"] = write_fallback(folder, kit, state, op["reason"], names.get("logo"))
             else:
-                for call in rest_calls(op, folder, final, inline=True):
+                for call in rest_calls(op, folder, inline=True):
                     rest(call["method"], call["path"], org, call.get("body"), folder)
             done.append(op["op"] + (f" {op.get('asset')}" if op.get("asset") else ""))
         except OrgError as error:
             if op["op"] == "style_defaults":
                 report["styles"]["added"] = []
-                report["styles"]["fallback"] = write_fallback(folder, final, state, str(error))
+                report["styles"]["fallback"] = write_fallback(folder, kit, state, str(error), names.get("logo"))
                 continue
             report["problems"].append(f"{op['op']} {op.get('asset') or ''}: {error}")
             report["done"] = done
             return report, 1
-    (folder / "brand-kit.json").write_text(json.dumps(final, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     report["done"] = done
     return report, 0
 
 
 def main(argv=None):
+    """A refusal ends with exit code 1, whatever refused it."""
+    try:
+        return command(argv)
+    except (OrgError, ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        print(f"refused: {str(error)[:400]}", file=sys.stderr)
+        return 1
+
+
+def command(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("collect")
     p.add_argument("--org", required=True)
     p.add_argument("--out", required=True)
     sub.add_parser("queries")
+    p = sub.add_parser("older-file")
+    p.add_argument("--org", required=True)
+    p.add_argument("--id", required=True, help="the file version's Id, from org-catalog's brand_kit.older_files")
+    p.add_argument("--out", required=True)
     p = sub.add_parser("plan")
     p.add_argument("folder")
     p.add_argument("--state", required=True)
+    p.add_argument("--org-wide", action="store_true", help=ORG_WIDE_HELP)
     p.add_argument("--inline", action="store_true", help="put each file's base64 data in the calls (for a connector)")
     p = sub.add_parser("apply")
     p.add_argument("folder")
     p.add_argument("--org", required=True)
+    p.add_argument("--org-wide", action="store_true", help=ORG_WIDE_HELP)
     p.add_argument("--state", help="an org-state.json from collect (default: read the org now)")
     a = parser.parse_args(argv)
     if a.command == "queries":
         print(json.dumps({"queries": QUERIES, "describe": "the field names of FlowToolKit__Form_Style_Defaults__c (styleFields)",
-                          "brandFiles": "for each brand file, its text from /sobjects/ContentVersion/<Id>/VersionData as content",
                           "stateShape": STATE_SHAPE}, indent=1))
+        return 0
+    if a.command == "older-file":
+        try:
+            data = older_file(a.org, a.id)
+        except OrgError as error:
+            print(f"could not read the older file: {error}", file=sys.stderr)
+            return 1
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(a.out).write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"{a.out}: read; the file in the org is left as it is. Next: kit_artifact.py older {a.out}")
         return 0
     if a.command == "collect":
         try:
@@ -428,7 +477,7 @@ def main(argv=None):
             return 1
         pathlib.Path(a.out).write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
         print(f"{a.out}: {len(state['assets'])} asset files, style defaults "
-              f"{'readable' if state['styleRow'] is not None else 'not readable'}, {len(state['brandFiles'])} brand files")
+              f"{'readable' if state['styleRow'] is not None else 'not readable'}")
         return 0
     folder = pathlib.Path(a.folder)
     if a.command == "plan":
@@ -436,8 +485,11 @@ def main(argv=None):
         manifest_path = folder / "assets" / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
         state = json.loads(pathlib.Path(a.state).read_text(encoding="utf-8"))
-        ops, final, report = plan(kit, manifest, state)
-        out = {"report": report, "ops": [{**op, "calls": rest_calls(op, folder, final, a.inline)} for op in ops], "finalKit": final}
+        wrong = picture_problems(folder, manifest)
+        ops, _, report = plan(kit, {} if wrong else manifest, state, a.org_wide)
+        report["problems"] += wrong
+        ops = [] if wrong else ops
+        out = {"report": report, "ops": [{**op, "calls": rest_calls(op, folder, a.inline)} for op in ops]}
         print(json.dumps(out, indent=1, ensure_ascii=False))
         return 1 if report["problems"] else 0
     try:
@@ -445,7 +497,7 @@ def main(argv=None):
     except OrgError as error:
         print(f"could not read the org: {error}", file=sys.stderr)
         return 1
-    report, code = apply(folder, a.org, state)
+    report, code = apply(folder, a.org, state, a.org_wide)
     (folder / "org-save.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=1))
     return code

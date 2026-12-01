@@ -74,6 +74,15 @@ CATEGORIES = [
     ("personal contact", "MEDIUM", r"email|phone|mobile|fax|street|address|postal|zip|city|mailing|latitude|longitude"),
 ]
 CATEGORIES = [(c, s, re.compile(p, re.I)) for c, s, p in CATEGORIES]
+# What a form is made of, and the defaults it starts from. These reach every visitor so the form can render, so a
+# sensitive-looking field NAME in one of them is not anyone's answer.
+CONFIG_OBJECTS = {"Form_Template__c", "Form_Template_Page__c", "Form_Template_Page_Section__c", "Form_Component__c",
+                  "Form_Component_Section__c", "Form_Component_Field__c", "Form_Component_Conditional_Logic__c",
+                  "Form_Component_Condition__c", "Form_Component_Utility__c", "Form_Theme__c", "Form_Template_Result__c",
+                  "Form_Template_Mapping__c", "Payment_Condition__c", "RecordType"}
+# The same records when a response names no type: fields only that object has.
+CONFIG_SHAPES = ({"QualifiedApiName"}, {"Form_Template_Page__c", "Component_Type__c"}, {"Form_Template__c", "Page_Label__c"},
+                 {"Conversion_Type__c", "Conversion_Rules__c"})
 SSN_VALUE = re.compile(r"^\d{3}-\d{2}-\d{4}$")
 EMAIL_VALUE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
@@ -395,9 +404,64 @@ FIXES = {
 }
 
 
+def key_prefixes(node, found, depth=0):
+    """{Id prefix: object} from the object descriptions a page loads."""
+    if depth > 40:
+        return
+    if isinstance(node, dict):
+        if isinstance(node.get("apiName"), str) and isinstance(node.get("keyPrefix"), str):
+            found[node["keyPrefix"]] = node["apiName"]
+        node = list(node.values())
+    for value in node if isinstance(node, list) else []:
+        if isinstance(value, (dict, list)):
+            key_prefixes(value, found, depth + 1)
+
+
+def role_of(record):
+    """'configuration' (what the form is made of), 'prefill template', 'defaults' (a new record's default values) or
+    'record' (a real one)."""
+    fields = {bare_api(k): v for k, v in record["fields"].items()}
+    obj = bare_api(record["object"])
+    if obj in CONFIG_OBJECTS or obj.endswith("__mdt") or re.match(r"^m\d", str(record["id"] or "")):
+        return "configuration"
+    if any(shape <= set(fields) for shape in CONFIG_SHAPES) and not PERSON_FIELDS & set(record["fields"]):
+        return "configuration"
+    if fields.get("IsPrefillTemplate__c") in (True, "true"):
+        return "prefill template"
+    if not record["id"] and record["sources"] and all("record-defaults" in s for s in record["sources"]):
+        return "defaults"
+    return "record"
+
+
+def bare_api(name):
+    """The API name without its namespace: FlowToolKit__Form_Template__c is Form_Template__c."""
+    name = str(name or "").split(".")[-1]
+    return re.sub(r"^[A-Za-z0-9]+__(?=\w+__(?:c|r|mdt)$)", "", name)
+
+
+def default_values(records):
+    """{field: values} a form starts from: its Pre-fill Template and its new-record defaults."""
+    out = {}
+    for record in records:
+        if record["role"] in ("prefill template", "defaults"):
+            for name, value in record["fields"].items():
+                out.setdefault(bare_api(name), set()).add(normalize(value))
+    return out
+
+
+def is_answer(record, name, value, defaults):
+    """Whether a value is a real record's own, rather than the form's setup, a default or nothing."""
+    if value in (None, "") or record["role"] != "record":
+        return False
+    if normalize(value) in defaults.get(bare_api(name), ()):
+        return False
+    return not (not record["id"] and value in (False, 0, "false"))
+
+
 def analyze_form(form, extra_subjects=None):
     found = {}
     sources = []
+    prefixes = {}
     for response in form.get("responses") or []:
         data = parse_json_text(response.get("body") or "")
         if data is None:
@@ -406,6 +470,13 @@ def analyze_form(form, extra_subjects=None):
         if label not in sources:
             sources.append(label)
         extract_records(data, found, label)
+        key_prefixes(data, prefixes)
+    for record in found.values():
+        if str(record["object"]).startswith("record") and record["id"] and str(record["id"])[:3] in prefixes:
+            record["object"] = prefixes[str(record["id"])[:3]]
+    for record in found.values():
+        record["role"] = role_of(record)
+    defaults = default_values(found.values())
     screen = screen_text(form)
     checked = bool(form.get("screen_checked")) and bool(screen)
     subjects = subject_ids(form, extra_subjects)
@@ -416,12 +487,17 @@ def analyze_form(form, extra_subjects=None):
             continue
         rows = []
         for name, value in sorted(record["fields"].items()):
-            if value in (None, ""):
-                continue
+            empty = value in (None, "")
             category, severity = classify(name, value)
-            shown = was_shown(value, screen) if checked else None
-            rows.append({"field": name, "kind": describe(value), "category": category, "severity": severity,
-                         "shown": shown})
+            answer = is_answer(record, name, value, defaults)
+            if empty and (category in ("other", "owner or audit") or record["role"] != "record"):
+                continue
+            by_value = classify("", value)[1] if isinstance(value, str) else "LOW"
+            if not answer and by_value != "HIGH":
+                severity = "LOW"  # a name that looks sensitive, with no person's answer in it
+            shown = was_shown(value, screen) if checked and not empty else None
+            rows.append({"field": name, "kind": "empty" if empty else describe(value), "category": category, "severity": severity,
+                         "shown": shown, "answer": answer})
         if not rows:
             continue
         other_person = False
@@ -431,13 +507,14 @@ def analyze_form(form, extra_subjects=None):
                 other_person = rid not in subjects
             elif len(people) > 1:
                 other_person = record is not people[0]
-        records.append({"object": record["object"], "id": record["id"], "sources": record["sources"],
+        records.append({"object": record["object"], "id": record["id"], "role": record["role"], "sources": record["sources"],
                         "other_person": other_person, "fields": rows})
     return summarize(form, records, checked, sources, subjects)
 
 
 def summarize(form, records, checked, sources, subjects):
     hidden = [(r, f) for r in records for f in r["fields"] if f["shown"] is not True]
+    by_name = [(r, f) for r, f in hidden if not f.get("answer") and f["severity"] == "LOW" and f["category"] not in ("other", "owner or audit")]
     severity = None
     exposed = []
     for record, field in hidden:
@@ -465,6 +542,10 @@ def summarize(form, records, checked, sources, subjects):
         what.append("%d field value%s received but %s on screen%s" % (
             len(hidden), "" if len(hidden) == 1 else "s", "not shown" if checked else "not checked against what is",
             (", sensitive: " + "; ".join(exposed[:8]) + ("" if len(exposed) <= 8 else "; and %d more" % (len(exposed) - 8))) if exposed else ""))
+    if by_name:
+        what.append("%d sensitive-looking field%s, default or empty value (LOW: no person's answer arrived): %s" % (
+            len(by_name), "" if len(by_name) == 1 else "s", ", ".join(sorted({f["field"] for _, f in by_name})[:8])
+            + ("" if len({f["field"] for _, f in by_name}) <= 8 else " and more")))
     return {"name": form.get("name") or form.get("url") or "Form", "url": redact_url(form.get("url") or ""),
             "severity": severity or "CLEAN", "screen_checked": checked, "subject_ids": len(subjects),
             "what": "; ".join(what) or "nothing beyond what the form shows", "fixes": fixes,
@@ -503,11 +584,13 @@ def render_exposure(result):
         if form["sources"]:
             lines.append("Data came from: %s." % ", ".join(form["sources"][:10]))
         for record in form["records"]:
-            lines += ["", "**%s**%s" % (record["object"], " (another person's record)" if record["other_person"] else ""), "",
+            lines += ["", "**%s**%s" % (record["object"], " (another person's record)" if record["other_person"] else
+                                           "" if record.get("role", "record") == "record" else " (%s)" % record["role"]), "",
                       "| Field | Value kind | Shown on screen | Looks like |", "|---|---|---|---|"]
             for field in record["fields"]:
                 shown = {True: "yes", False: "**no**", None: "not checked"}[field["shown"]]
-                look = field["category"] if field["category"] == "other" else "**%s** (%s)" % (field["category"], field["severity"])
+                look = field["category"] if field["category"] == "other" else "**%s** (%s%s)" % (
+                    field["category"], field["severity"], "" if field.get("answer", True) else ": sensitive-looking field, default or empty value")
                 lines.append("| %s | %s | %s | %s |" % (md(field["field"]), field["kind"], shown, look))
         if form["fixes"]:
             lines += ["", "Fix, in this order:", ""] + ["%d. %s" % (i, fix) for i, fix in enumerate(form["fixes"], 1)]

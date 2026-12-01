@@ -37,7 +37,7 @@ A public form link has no alias export and no connector. `build_from_files` then
 python3 -I <skill>/scripts/capture_public.py <form_id> _forms/formassembly-<form_id> "<Form name>"   # downloads form.html if missing, writes ir.json
 ```
 
-If the sandbox cannot reach the address, save the page (Save Page As, Web Page HTML only) and pass it with `--html`. With no scripts at all, read the page yourself: [../chat-extraction.md](../chat-extraction.md).
+**Claude Code only, for a link.** In chat, or when it is not sure which this is, no script is run on a link: ask for the saved page first and pass the file with `--html`. In Claude Code, when the address cannot be reached, the same: save the page (Save Page As, Web Page HTML only) and pass it with `--html`. With no scripts at all, read the page yourself: [../chat-extraction.md](../chat-extraction.md).
 
 ## API access
 

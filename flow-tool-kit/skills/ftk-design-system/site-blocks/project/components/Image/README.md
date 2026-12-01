@@ -122,7 +122,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "image", "brandColor": "#53B95B", "imageCaption": "overlay", "hoverStyle": "lift", "heading": "Arbor Day planting", "subheading": "Sat, Oct 3 · 40 volunteers needed", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Tree_Planting_Autumn", "imageAlt": "Volunteers planting saplings", "imageStyle": "elevated", "backgroundTexture": "crosshatch", "background": "#EEF1F4"}
+{"sectionType": "image", "brandColor": "#53B95B", "imageCaption": "overlay", "hoverStyle": "lift", "heading": "Spring planting day", "subheading": "Sat, Oct 3 · 40 volunteers needed", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Tree_Planting_Autumn", "imageAlt": "Volunteers planting saplings", "imageStyle": "elevated", "backgroundTexture": "crosshatch", "background": "#EEF1F4"}
 ```
 
 ### Image 04: Glow with tilt

@@ -6,6 +6,8 @@ Each row restates a rule in org-catalog's SKILL.md. Read it when a run went wron
 |---|---|
 | Designing from an old catalog file | Run org-catalog first, every time; `match` refuses a catalog older than 24 hours |
 | Answering "can we reuse our address block?" from the catalog alone | After the counts, load `flow-tool-kit:ftk-start` and `flow-tool-kit:build-form-component` with the Skill tool; the person sees reuse, extend and new, one recommended |
+| Writing a script (inline, a heredoc or a file in `/tmp`) to search, group or count what is in `catalog.json` | `catalog.py find <catalog.json> "<the piece>"`; with no words, the summary. One command, no `cd`, no chain |
+| Running a refused read again in another wrapper (another folder or shell, a script saved to a file, a piece of a refused chain that is not the plugin's own command), or reading the org instead | Say what was refused in one line, then only the plugin's own command or Claude's file reader (Read, Glob, Grep), on the plugin's and the project's own files. Anything else waits for a yes that names it ([_shared/standards/asking.md](../_shared/standards/asking.md), A refused read) |
 | Reusing a component because its name fits | Compare fields; ask reuse, extend or new, naming the component and where it is used |
 | Picking metadata, record or JSON for the person | Recommend a shape with its reason, name the alternatives, and ask |
 | Saying a Form Template is reused | Templates are whole forms; reuse is of Form Components placed in many templates |

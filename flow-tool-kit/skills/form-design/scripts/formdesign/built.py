@@ -1,0 +1,139 @@
+"""What build-template will write, from the code build-template writes it with, so the canvas and the draft cannot differ.
+
+The drawing (boards.py), the rule text (conditions.py) and the parity check (parity.py) all take their values from here.
+A field's keys are fieldmap.package_keys, the one design-to-package table, read in place from the build-template skill
+beside this one (shared lib siblings.py). A rule, the template's switches and a page's header are the shared lib
+writtenform.py. Without the field table `missing()` is an error that stops the drawing, and the other checks still run.
+This module only reads: form-design never builds.
+
+Where a value the plan leaves out gets the package's default, the default is named with its source: the field's
+metadata in the Flow Tool Kit package, or the component that draws it. Python 3 standard library only.
+"""
+from __future__ import annotations
+
+import functools
+import importlib
+import json
+import pathlib
+import sys
+
+SKILL_DIR = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SKILL_DIR / "_shared" / "lib"))
+import siblings  # noqa: E402
+import writtenform  # noqa: E402  rules, switches and page headers as written, one copy for the drawing and the build
+
+ENV = "BUILD_TEMPLATE_SCRIPTS"
+N = "FlowToolKit__"
+# Form Template field defaults (the package's field metadata): what a new record holds when the plan writes no value
+TEMPLATE_DEFAULTS = {"Review_Page_Label__c": "Review", "Review_Page_Button_Label__c": "Continue to Review", "Stage_Indicator_Type__c": "vertical",
+                     "Hide_Stage_Indicator__c": False, "Allow_Save_Progress__c": False, "Enable_Review_Screen__c": False,
+                     "Stages_Mode__c": False}
+SELECT = "Select..."  # flowFormField.placeholder: the Select label and three dots, on a dropdown with no placeholder
+PHONE_MASK = "(xxx) xxx-xxxx"  # flowFormField.phoneMask: a phone with no phoneMask__c
+OTHER = "Other"  # flowFormNumberInput.presetRadioOptions: the choice that opens the box for any amount
+
+
+@functools.lru_cache(maxsize=1)
+def _load() -> tuple:
+    """(fieldmap, why not): build-template's field table, or the reason it cannot be read."""
+    try:
+        folder = siblings.find(str(SKILL_DIR), "build-template", subdir="scripts", markers=["fieldmap.py"], env=ENV)
+        if folder not in sys.path:
+            sys.path.append(folder)
+        module = importlib.import_module("fieldmap")
+        for name in ("package_keys", "amount_label"):
+            getattr(module, name)
+        return module, None
+    except Exception as why:  # noqa: BLE001 - whatever stops the read is one message, and the drawing stops on it
+        return None, str(why)
+
+
+def missing() -> list[str]:
+    """An error when the field table cannot be read: without it the canvas would be a guess at what gets built."""
+    why = _load()[1]
+    return [f"the canvas is drawn from what build-template writes, and its field table could not be read: {why}"] if why else []
+
+
+# ---------------------------------------------------------------- one field
+def keys(field: dict) -> dict:
+    """The package keys build-template writes for one plan field (unprefixed, such as placeholder__c)."""
+    fieldmap = _load()[0]
+    return fieldmap.package_keys(field) if fieldmap else {}
+
+
+def text(written: dict, key: str) -> str | None:
+    """A field's wording: the long twin when the build writes it (over 255 characters), else the short key."""
+    return written.get(key.replace("__c", "Long__c")) or written.get(key) or None
+
+
+def presets(written: dict) -> dict:
+    """A preset-amounts field's buttons as numberPresets__c stores them: {"options": [{label, value}], "other": bool}.
+    flowFormNumberInput draws exactly these, and Other only when enableCustomValues is true."""
+    try:
+        stored = json.loads(written.get("numberPresets__c") or "{}")
+    except ValueError:
+        stored = {}
+    return {"options": [o for o in stored.get("options") or [] if isinstance(o, dict)], "other": stored.get("enableCustomValues") is True}
+
+
+def amount_label(value, number_format: str | None) -> str:
+    fieldmap = _load()[0]
+    return fieldmap.amount_label(value, number_format) if fieldmap else str(value)
+
+
+def choices(written: dict) -> list[dict] | None:
+    """A choice field's options as built: the values in picklistOptionOverrides__c's order, with the labels in
+    picklistOptionSettings__c. None when the build writes none (the field's own values show)."""
+    values = written.get("picklistOptionOverrides__c")
+    if not values:
+        return None
+    try:
+        settings = json.loads(written.get("picklistOptionSettings__c") or "{}")
+    except ValueError:
+        settings = {}
+    return [{"value": v, "label": (settings.get(v) or {}).get("label") or v} for v in str(values).split(";")]
+
+
+# ---------------------------------------------------------------- one rule
+def rule(condition: dict, level: str = "section") -> dict:
+    """A rule as the build writes it: {"mode", "type", "logic", "conditions": [{"field", "operator", "value"}]}. A field's
+    rule (level "field") goes in the component's JSON, which only ever shows the field, so its mode is showWhen."""
+    given = {**condition, "label": condition.get("label") or "",
+             "conditions": [{**c, "field": c.get("field") or c.get("source_id") or ""} for c in condition.get("conditions") or []]}
+    if level == "field":
+        entry = {k.removeprefix(writtenform.STAR): v for k, v in writtenform.field_rule(given, "rule").items()}
+        conds = [{k.removeprefix(writtenform.STAR): v for k, v in c.items()} for c in entry["conditions__r"]]
+        return {"mode": "showWhen", "type": entry["conditionType__c"], "logic": entry.get("customLogic__c"),
+                "conditions": [{"field": c["fieldName__c"], "operator": c["operation__c"], "value": c.get("value__c")} for c in conds]}
+    entry = writtenform.record_rule(given, given.get("object") or "Form_Submission__c")
+    return {"mode": entry["ruleMode"], "type": entry["conditionType"], "logic": entry.get("customLogic"),
+            "conditions": [{"field": c["fieldApiName"], "operator": c["operator"], "value": c["value"]} for c in entry["conditions"]]}
+
+
+# ---------------------------------------------------------------- the template and its pages
+def template(plan: dict) -> dict:
+    """The Form Template as the build writes it, by bare field name: the plan's values, the switches build-template adds
+    for the keys the plan leaves out, and the package's defaults for the rest."""
+    given = plan.get("template") or {}
+    out = {k.removeprefix(N): v for k, v in given.items() if (k == "Name" or k.endswith("__c")) and not isinstance(v, (dict, list)) and v is not None}
+    switches, _ = writtenform.template_settings(plan)
+    out.update({k: v for k, v in switches.items() if k == "Send_Save_Progress_Email__c" or k not in out})
+    return {**TEMPLATE_DEFAULTS, **{k: v for k, v in out.items() if v is not None}}
+
+
+def page_header(page: dict) -> dict:
+    """A page's own header as the build writes it (Header_Title__c, Header_Subtitle__c...); {} when it has none."""
+    return writtenform.page_header(page)
+
+
+def indicator(written: dict, page_count: int) -> str | None:
+    """The progress indicator the form shows, or None. formTemplate (showVerticalIndicators, showHeaderIndicators,
+    showFooterIndicators): none when Hide_Stage_Indicator__c is on; vertical on any number of pages; base, path and the
+    two footer styles only with three or more, the review screen counted."""
+    if written.get("Hide_Stage_Indicator__c"):
+        return None
+    kind = written.get("Stage_Indicator_Type__c")
+    total = page_count + (1 if written.get("Enable_Review_Screen__c") else 0)
+    if kind == "vertical":
+        return kind
+    return kind if kind in ("base", "path", "footer base", "footer path") and total >= 3 else None

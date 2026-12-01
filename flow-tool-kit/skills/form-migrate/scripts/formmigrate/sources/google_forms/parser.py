@@ -14,8 +14,11 @@ Positions used (each checked before it is read; a missing one is a finding):
     item[4]         answer entries: [entry_id, options, required, extra, ...]
                     a grid has one entry per row, its row label in extra[0]
     option[0]       choice label
+    item[5]         on a section item: where the section BEFORE it goes at its end
+                    ("After section N"), a section item id; empty means it continues
     option[2]       the section item id a "go to section" choice jumps to;
-                    a negative number means "submit form"
+                    -3 means "submit form". No other negative code has been seen on
+                    a live form, so any other is reported, never guessed
     option[4]       1 for the "Other" choice with a text box
 """
 
@@ -43,6 +46,8 @@ TYPE_CODES = {
     18: "rating",
 }
 
+SUBMIT = -3
+
 _VAR_RE = re.compile(r"FB_PUBLIC_LOAD_DATA_\s*=\s*", re.S)
 
 
@@ -69,6 +74,8 @@ class Question:
     row_label: str = ""
     scale_labels: list[str] = dataclass_field(default_factory=list)
     section: str = ""
+    # The index of its section in the form, 0 for the first.
+    page: int = 0
 
 
 @dataclass
@@ -76,6 +83,8 @@ class Section:
     item_id: str
     title: str
     description: str = ""
+    # Where the section before this one goes at its end; None means it continues into this one.
+    previous_goes_to: int | None = None
 
 
 @dataclass
@@ -116,12 +125,17 @@ def _text(value) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def _destination(value) -> int | None:
+    """A section item id or a code such as SUBMIT; anything else is no destination."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def _choices(raw) -> list[Choice]:
     out = []
     for option in raw or []:
         if not isinstance(option, list) or not option:
             continue
-        go_to = option[2] if len(option) > 2 and isinstance(option[2], int) else None
+        go_to = _destination(_at(option, 2))
         is_other = bool(len(option) > 4 and option[4] == 1)
         label = _text(option[0]) or ("Other" if is_other else "")
         out.append(Choice(label=label, go_to=go_to, is_other=is_other))
@@ -156,7 +170,7 @@ def parse(page: str) -> GoogleFormModel:
             kind = "short_answer"
         if kind == "section":
             current = Section(item_id=item_id, title=title or f"Section {len(model.sections) + 1}",
-                              description=description)
+                              description=description, previous_goes_to=_destination(_at(item, 5)))
             model.sections.append(current)
             continue
         if kind == "title_and_description":
@@ -182,6 +196,7 @@ def parse(page: str) -> GoogleFormModel:
                 required=_at(entry, 2) == 1,
                 choices=_choices(_at(entry, 1)),
                 section=current.title,
+                page=len(model.sections) - 1,
             )
             if kind == "grid":
                 question.row_label = _text(_at(extra, 0)) if isinstance(extra, list) else ""

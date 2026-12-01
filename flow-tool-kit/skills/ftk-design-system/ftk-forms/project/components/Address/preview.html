@@ -11,15 +11,15 @@
   var countries = [{ label: 'United States', value: 'US' }, { label: 'Canada', value: 'CA' }];
   var provinces = { US: [{ label: 'Kansas', value: 'KS' }, { label: 'Missouri', value: 'MO' }], CA: [{ label: 'British Columbia', value: 'BC' }, { label: 'Ontario', value: 'ON' }] };
   var suggestions = [
-    { label: '100 Riverside Rd', sublabel: 'Riverside 00501, United States', address: { street: '100 Riverside Rd', city: 'Riverside', province: 'MO', postalCode: '00501', country: 'US' } },
-    { label: '100 Riverside Plaza', sublabel: 'Riverside 00501, United States', address: { street: '100 Riverside Plaza', city: 'Riverside', province: 'MO', postalCode: '00501', country: 'US' } }
+    { label: '100 Example Rd', sublabel: 'Example City 00000, United States', address: { street: '100 Example Rd', city: 'Example City', province: 'MO', postalCode: '00000', country: 'US' } },
+    { label: '100 Example Plaza', sublabel: 'Example City 00000, United States', address: { street: '100 Example Plaza', city: 'Example City', province: 'MO', postalCode: '00000', country: 'US' } }
   ];
   ReactDOM.createRoot(document.getElementById('root')).render(h('div', { className: 'pv pv-grid' },
     Demo('State and Country picklists on · address lookup open: Country moves to the top, Zip runs full width', h('div', { style: { minHeight: 330 } }, h(F.Address, { label: 'Mailing address', countries: countries, provinces: provinces, suggestions: suggestions, searchValue: '3000 Gill', open: true, defaultValue: { country: 'US' }, required: { street: true, city: true, postalCode: true } }))),
     Demo('State and Country picklists on · no country chosen yet: the State/Province field stays hidden', h(F.Address, { label: 'Mailing address', countries: countries, provinces: provinces })),
-    Demo('State and Country picklists on · filled: State/Province lists the chosen country\u2019s states', h(F.Address, { label: 'Home address', countries: countries, provinces: provinces, defaultValue: { street: '42 Maple Street', city: 'Riverside', province: 'MO', postalCode: '00501', country: 'US' } })),
-    Demo('Picklists off (stock Salesforce address): free-text State/Province and Country, City 8 + State 4, Zip 8 + Country 4', h(F.Address, { label: 'Site address', defaultValue: { street: '42 Maple Street', city: 'Riverside', province: 'MO', postalCode: '00501', country: 'United States' } })),
-    Demo('Read only: formatted address with static map', h(F.Address, { label: 'Billing address', readOnly: true, defaultValue: { street: '42 Maple Street', city: 'Riverside', province: 'MO', postalCode: '00501', country: 'United States' } }))
+    Demo('State and Country picklists on · filled: State/Province lists the chosen country\u2019s states', h(F.Address, { label: 'Home address', countries: countries, provinces: provinces, defaultValue: { street: '42 Example Street', city: 'Example City', province: 'MO', postalCode: '00000', country: 'US' } })),
+    Demo('Picklists off (stock Salesforce address): free-text State/Province and Country, City 8 + State 4, Zip 8 + Country 4', h(F.Address, { label: 'Site address', defaultValue: { street: '42 Example Street', city: 'Example City', province: 'MO', postalCode: '00000', country: 'United States' } })),
+    Demo('Read only: formatted address with static map', h(F.Address, { label: 'Billing address', readOnly: true, defaultValue: { street: '42 Example Street', city: 'Example City', province: 'MO', postalCode: '00000', country: 'United States' } }))
   ));
 </script>
 </body>

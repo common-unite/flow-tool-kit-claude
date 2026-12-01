@@ -36,7 +36,7 @@ Use when **reuse is known at design time**: the same block of questions is place
 Use when a shared component is **final** and should live in version control: one deployed update reaches every Form Template, flow and Lightning record page form that uses it, and the component deploys to every org with the rest of the project. New work does not start here: a prototype's record components and JSON sections become metadata through convert-to-metadata once they are final, or a component is built as metadata from the start only when the person asks for it.
 
 - Trade-off: a change is a deploy. It needs Claude Code (or another way to deploy metadata), and the Form Builder platform cache must be reset after each deploy (**Reset Form Cache**).
-- In claude.ai chat there is no deploy. Say so in one line and ask whether to build it as a record component now (it is shared the same way) or wait for Claude Code.
+- In claude.ai chat a metadata or a new record component is not created. Its questions go on the section as JSON, so the form is complete, and making it reusable is offered afterwards (the org connector standard, What chat builds). Asked for metadata in so many words: say it needs a deploy, and ask whether to build the form from here now (recommended) or wait for Claude Code.
 
 ## Which shape to recommend
 

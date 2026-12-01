@@ -5,7 +5,7 @@
 
 A build is not done until this prints 0 mismatches. It reads the template, its pages and sections, each section's own
 form JSON, and the record components the sections point at, and lists every difference from plan.json: the template's
-form-type switches and header, each page's label, description, button and rule, each section's title, header, frame,
+form-type switches, header and brand styles (on the template or the org's defaults), each page's label, description, button and rule, each section's title, header, frame,
 rule and form, and inside each form every field's name, order, widths, required, label, hidden label, consent wording
 and rule, every address the package could not draw or whose row and parts disagree on required (shared lib addressparts.py) and each address's header, and each choice field's options as
 the form draws them (the org's values for the form's record type, the field's option subset and labels) against the
@@ -25,9 +25,13 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import brandstyles  # noqa: E402
 import buildtemplate as bt  # noqa: E402
 import fieldmap  # noqa: E402
 import picklists  # noqa: E402
+import rendered  # noqa: E402
+import respondenttexts  # noqa: E402
+import reviewpage  # noqa: E402
 from sforg import BuildError, Org, quoted  # noqa: E402
 
 addressparts = fieldmap.addressparts  # the address rule (shared lib), loaded by fieldmap
@@ -88,7 +92,7 @@ def read_choices(org, plan: dict) -> dict:
 
 def read_org(org, template_id: str, plan: dict | None = None) -> dict:
     known = org.fields(N + "Form_Template__c")  # an older Flow Tool Kit lacks some switches
-    switches = [N + s for s in SWITCHES if N + s in known]
+    switches = [N + s for s in (*SWITCHES, "Style_Overrides__c", *respondenttexts.KEYS) if N + s in known]
     template = org.query(f"SELECT Id, Name, {', '.join(switches + [N + 'FormQualifiedApiName_Header__c'])} "
                          f"FROM {N}Form_Template__c WHERE Id = '{template_id}'")
     if not template:
@@ -105,16 +109,18 @@ def read_org(org, template_id: str, plan: dict | None = None) -> dict:
         config = json.loads(s.get(N + "FormConfigJSON__c") or "{}")
         if config.get("formSelectionMode") == "component":
             names.add((config.get("formQualifiedApiName") or "").removesuffix("_v0"))
-    components = {}
+    components, inactive = {}, set()
     if names:
-        for row in org.query(f"SELECT {N}QualifiedApiName__c, {N}FormConfigJSON__c, {N}Version__c FROM {N}Form_Component__c "
+        for row in org.query(f"SELECT {N}QualifiedApiName__c, {N}FormConfigJSON__c, {N}Version__c, {N}Active__c, RecordType.DeveloperName FROM {N}Form_Component__c "
                              f"WHERE {N}QualifiedApiName__c IN ({quoted(sorted(names))}) ORDER BY {N}Version__c"):
+            if row.get(N + "Active__c") is False and (row.get("RecordType") or {}).get("DeveloperName") == "Record_Component":
+                inactive.add(row[N + "QualifiedApiName__c"])
             try:
                 components[row[N + "QualifiedApiName__c"]] = json.loads(row.get(N + "FormConfigJSON__c") or "{}")
             except ValueError:
                 pass
-    return {"template": template[0], "pages": pages, "sections": sections, "components": components,
-            "choices": read_choices(org, plan) if plan else {}}
+    return {"template": template[0], "org_styles": brandstyles.org_row(org), "pages": pages, "sections": sections, "components": components,
+            "inactive": inactive, "choices": read_choices(org, plan) if plan else {}}
 
 
 def address_rows(spot: str, root: dict, own_json: bool) -> list[tuple]:
@@ -256,6 +262,17 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
     for key in SWITCHES:
         if key in template and N + key in record and template[key] != record.get(N + key):
             rows.append(("template", key.removesuffix("__c"), template[key], record.get(N + key)))
+    texts = {**bt.template_settings(plan)[0], **respondenttexts.fields(plan), **{k: respondenttexts.given(plan, k) for k in respondenttexts.KEYS if respondenttexts.given(plan, k) is not None}}
+    for key in respondenttexts.KEYS:
+        if N + key not in record:
+            continue
+        want, got = respondenttexts.plain(texts.get(key)), respondenttexts.plain(record[N + key])
+        if want != got or not got or respondenttexts.is_stock(key, got):  # a blank or stock text never passes, whatever the plan holds
+            rows.append(("template", key.removesuffix("__c"), want[:60] or "the plan's text", got[:60] or "blank"))
+    if N + "Style_Overrides__c" in record:
+        overrides = json_value(record[N + "Style_Overrides__c"]) or {}
+        rows += [("template", f"brand style {token}", planned, shown) for token, planned, shown in
+                 brandstyles.missing_tokens(plan, overrides, built.get("org_styles"))]
     if not record.get(N + "FormQualifiedApiName_Header__c"):
         notes.append("The template has no header form: the Banner needs a Flow Tool Kit release with the Banner header (see the build's warnings)")
     components = {c.get("key"): c for c in plan.get("components") or []}
@@ -300,12 +317,15 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
             # A component section: every shared, reused or extended one, and a one-off component (form-only in the record
             # or metadata shape, or built as a record in records mode)
             one_off = decision == "form-only" and bt.built_shape(component, mode) in ("record", "metadata")
-            if one_off or (decision in ("reuse", "update", "extend", "shared-new", "shared-record") and component.get("name")):
+            in_section = component.get("built_shape") == "json"  # chat builds no component: its design is the section's own JSON
+            if not in_section and (one_off or (decision in ("reuse", "update", "extend", "shared-new", "shared-record") and component.get("name"))):
                 wanted = bt.placed_name(component, build.get("prefix") or "", build.get("form_ids") or {}, mode)
                 got_name = (config.get("formQualifiedApiName") or "").removesuffix("_v0")
                 if config.get("formSelectionMode") != "component" or got_name != wanted:
                     rows.append((spot, "component", wanted, got_name or config.get("formSelectionMode")))
                     continue
+                if wanted in built.get("inactive", ()):
+                    rows.append((spot, f"component {wanted}", "active", "not active, so a guest sees Form Name is Not Valid"))
                 design = component.get("section") if decision == "shared-record" else section
                 stored = built["components"].get(wanted)
                 if not built_fields(stored or {}):
@@ -333,8 +353,9 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
     return rows
 
 
-def markdown(rows: list, gaps: list, notes: list | None = None, left: list | None = None, setup: list | None = None) -> str:
-    lines = ["# Round trip: plan vs built", "", f"{len(rows)} mismatches.", ""]
+def markdown(rows: list, gaps: list, notes: list | None = None, left: list | None = None, setup: list | None = None,
+             said: str | None = None) -> str:
+    lines = ["# Round trip: plan vs built", "", f"{len(rows)} mismatches.", "", said or bt.CHECK_IT, ""]
     if rows:
         lines += ["| Where | What | Plan | Built |", "|---|---|---|---|"]
         lines += [f"| {w} | {k} | {str(a).replace('|', '/')} | {str(b).replace('|', '/')} |" for w, k, a, b in rows]
@@ -368,9 +389,15 @@ def main(argv=None):
     rows = compare(plan, built, notes, setup)
     gaps, left = known_gaps(plan)
     out = path.parent / "roundtrip.md"
-    out.write_text(markdown(rows, gaps, notes, left, setup))
+    review = (plan.get("build") or {}).get("review_page") or {}
+    if review and not review.get("redrawn"):
+        notes.append(review.get("say") or reviewpage.STALE)
+    out.write_text(markdown(rows, gaps, notes, left, setup, rendered.say(plan)))
     print(f"{len(rows)} mismatches" + (f", {len(left)} left out until deployed" if left else "") +
           (f", {len(setup)} waiting for picklist values in Setup" if setup else "") + f" -> {out}")
+    if review and not review.get("redrawn"):
+        print(review.get("say") or reviewpage.STALE)
+    print(rendered.say(plan))
     return 1 if rows else 0
 
 

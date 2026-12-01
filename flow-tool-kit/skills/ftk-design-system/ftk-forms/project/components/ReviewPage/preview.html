@@ -10,7 +10,7 @@
   function Demo(name, child, cap) { return h('div', { className: 'pv-item', tabIndex: 0 }, h('span', { className: 'pv-name', role: 'tooltip' }, name), h('div', { className: 'pv-label' }, cap), child); }
   var pages = [
     { label: 'About you', sections: [{ title: 'Contact information', fields: [
-      { label: 'First name', value: 'Maria' }, { label: 'Last name', value: 'Lopez' }, { label: 'Email', type: 'email', value: 'maria@example.org' },
+      { label: 'First name', value: 'Sample' }, { label: 'Last name', value: 'Person' }, { label: 'Email', type: 'email', value: 'sample@example.org' },
       { label: 'Phone', type: 'tel', value: '(555) 555-0142' }, { label: 'Date of birth', type: 'date', value: '1988-04-12' }, { label: 'Preferred contact', value: '' }] }] },
     { label: 'Household', sections: [
       { title: 'Household', invalid: true, fields: [{ label: 'Household size', type: 'double', value: 4 }, { label: 'Do you rent your home?', type: 'boolean', value: true }, { label: 'Support needed', type: 'multipicklist', value: 'Rent help;Utilities;Food' }] },

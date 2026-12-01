@@ -1,10 +1,10 @@
-# Saving the kit to the org
+# Loading the kit's pictures into an org
 
-One step, right after the person confirms the kit: images, style values and the brand file. `orgsave.py` plans it from the org's current state, so a second run changes nothing that is already right.
+The kit is an artifact ([publishing-the-kit.md](publishing-the-kit.md)). An org gets only what the person said yes to: the pictures, and, org-wide, the style values. **No kit file is ever written, updated or deleted there.** `orgsave.py` plans it from the org's current state, so a second run changes nothing that is already right. In an org that does not have the pictures yet, they come from the kit (`kit_artifact.py read --images`), not from the website again.
 
 ## What the save needs
 
-- A user who can create files and Asset Files, and edit the Form Style Defaults setting: a System Administrator, or a user with Customize Application and access to the Asset Library.
+- A user who can create files and Asset Files, and, org-wide, edit the Form Style Defaults setting: a System Administrator, or a user with Customize Application and access to the Asset Library.
 - Flow Tool Kit installed. The Default Logo fields came with a recent release; on an older org the plan lists them under `notInThisVersion` and the logo stays on each template until Flow Tool Kit is upgraded.
 - The Asset Library (the Files library `sfdc_asset_company_assets`). Salesforce creates it; the plan stops if it is missing.
 
@@ -14,20 +14,31 @@ One step, right after the person confirms the kit: images, style values and the 
 
 | Read | Why |
 |---|---|
-| `SELECT Id FROM Organization` | The org row of the Form Style Defaults setting is keyed by the org Id |
-| The Asset Library (`ContentWorkspace`) | Where every image and the brand file go |
+| `SELECT Id, NamespacePrefix FROM Organization` | The org row of the Form Style Defaults setting is keyed by the org Id; the prefix (`orgNamespace` in the state, null in almost every org) is what a new image's name carries |
+| The Asset Library (`ContentWorkspace`) | Where every image goes |
 | Every `ContentAsset`, and the `Checksum` of each one's latest `ContentVersion` | `Checksum` is the file's MD5, so an image already in the org is found without downloading anything |
 | `ContentWorkspaceDoc` for the library | Which of those files are already in the library |
 | The fields of `FlowToolKit__Form_Style_Defaults__c` and its org row (`SetupOwnerId` = the org Id) | Add-only needs the current values. It is a protected setting; when the read is refused, the save falls back to the import file |
-| Brand files: `ContentVersion` titled `brand-kit...` with the `json` extension, and their text | A second save adds a version to the same file; a default brand file of another brand is a question, not an overwrite |
 
-In chat, put the results in `org-state.json` in the shape `orgsave.py queries` prints (`stateShape`), then run `orgsave.py plan _brand/<slug> --state org-state.json --inline`.
+In chat, put the results in `org-state.json` in the shape `orgsave.py queries` prints (`stateShape`), then run `orgsave.py plan _brand/<slug> --state org-state.json --inline`, with `--org-wide` only when the person answered org-wide for this save.
+
+The plan stops, with nothing to write, when the kit has a placeholder name or the person has not confirmed it (no `confirmedOn`).
 
 ## The writes, in order
 
 ### 1. Images: public Asset Files in the Asset Library
 
-For an image the org already has (same checksum), nothing is uploaded: the kit takes that Asset File's name. If it is not public, `IsVisibleByExternalUsers` is set to true; if it is outside the Asset Library, a `ContentWorkspaceDoc` files it there. A packaged asset keeps its namespace in the name (`FlowToolKit__Background_Forest_Sunbeams`).
+For an image the org already has (same checksum), nothing is uploaded: that Asset File's name is used. If it is not public, `IsVisibleByExternalUsers` is set to true; if it is outside the Asset Library, a `ContentWorkspaceDoc` files it there.
+
+**The name carries the asset's own prefix**, as the org reports it (`NamespacePrefix`), because that is the name a page serves the file by: without it a guest gets a 404. Three cases, never assumed:
+
+| The Asset File | Its name |
+|---|---|
+| The org's own, in an org with no namespace (almost every org) | `Riverside_Logo` |
+| The org's own, in a namespaced org (a package's development org) | `<org namespace>__Riverside_Logo` |
+| A packaged one | its package's prefix: `FlowToolKit__Background_Forest_Sunbeams` |
+
+An upload sends the bare name; Salesforce adds the org's prefix itself. A packaged file is only named, never made public or filed by the save. The names differ in every org, so `org-save.json` lists them (`images`) and they go in `flow-tool-kit.json`, never in the kit.
 
 A new image:
 
@@ -43,44 +54,35 @@ Only PNG, JPG and SVG files appear in the Flow Tool Kit image picker. `brand_ass
 
 **Folders.** The image picker groups images by their folder in the Asset Library. When the library already has folders (its `RootContentFolderId` is set), the save puts the brand's images in a folder named for the brand: it creates the folder under the library's root (or reuses one of that name), then moves each file by updating its `ContentFolderMember.ParentContentFolderId`. A library with no folders yet has no root to create one under through the API, so the images stay unfoldered and the plan says so; creating any folder once in Files, Libraries, Asset Library switches folders on. A folder failure is reported and stops nothing: the picker lists every image either way. Labels carry the brand's name, so brands stay easy to tell apart without folders too.
 
-### 2. Style values: the org's Form Style defaults, add-only
+### 2. Style values: the org's Form Style defaults, add-only, org-wide only
 
-Only for the org's default brand (`orgDefault: true`). Each value maps to one field of the setting, named after its Global Styles token (`--ftk-color-primary` is `FlowToolKit__Color_Primary__c`):
+Only with `--org-wide`: the person, asked for this save, said org-wide, because these values change every form. Without it nothing here runs, and build-template puts the brand on this form's Form Template. Each value maps to one field of the setting, named after its Global Styles token (`--ftk-color-primary` is `FlowToolKit__Color_Primary__c`):
 
 | Kit value | Token | Field |
 |---|---|---|
 | `colors.primary` | `--ftk-color-primary` | Color Primary |
 | white text on it | `--ftk-color-on-primary` | Color On Primary |
+| `colors.heading` | `--ftk-header-title-color` | Header Title Color |
 | `fonts.bodyStack` | `--ftk-font-family` | Font Family |
 | `fonts.headingStack` | `--ftk-font-family-heading` | Font Family Heading |
 | `style.headingWeight` | `--ftk-font-weight-heading` | Font Weight Heading |
 | `style.cornerRadius` | `--ftk-radius-medium` | Radius Medium |
 | `style.buttonRadius` (when it differs) | `--ftk-button-radius` | Button Radius |
-| `assets.logo`, `assets.logoAlt` | (not tokens) | Default Logo, Default Logo Alt Text |
+| The logo's name in this org, `images.logo.alt` | (not tokens) | Default Logo, Default Logo Alt Text |
 
 The hover and pressed shades follow the brand color by themselves. Layout values (text size, spacing, border thickness) are not brand values; build-template sets those on each template.
 
 For each field: blank takes the kit's value; the same value does nothing; a different value stays, and the plan reports it under `keptOrgValue`. The write is one `POST /sobjects/FlowToolKit__Form_Style_Defaults__c` (with `SetupOwnerId` = the org Id) when the org has no row yet, or one `PATCH` of the row.
 
-**When the org refuses** the read or the write, the save writes `global-styles-import.json` and carries on. In Form Builder, open **Global Styles**, select **Import**, paste the file, **Preview import**, then **Save org defaults**. Import replaces every saved org style, so the file holds the org's current values plus the brand. When even the current values could not be read, the file holds only the brand: export the Global Styles first, then `python3 scripts/brandkit.py global-styles brand-kit.json --export exported.json --out global-styles-import.json` merges them. Set Default Logo in the same tab with **Select Image**.
-
-### 3. The brand file
-
-`brand-kit.json`, with the real asset names, as a private file (not an Asset File: it holds words, not images) in the Asset Library:
-
-- Title `brand-kit` for the org's default brand, `brand-kit-<slug>` for another brand; `PathOnClient` `brand-kit.json`.
-- First save: `POST /sobjects/ContentVersion` with `FirstPublishLocationId` = the Asset Library.
-- Later saves: `POST /sobjects/ContentVersion` with the file's `ContentDocumentId`: a new version of the same file, so org-catalog always finds one.
-
-org-catalog finds a saved kit from the setting's Color Primary or Default Logo, and from this file.
+**When the org refuses** the read or the write, the save writes `global-styles-import.json` and carries on. In Form Builder, open **Global Styles**, select **Import**, paste the file, **Preview import**, then **Save org defaults**. Import replaces every saved org style, so the file holds the org's current values plus the brand. When even the current values could not be read, the file holds only the brand: export the Global Styles first, then `python3 scripts/brandkit.py global-styles brand-kit.json --org-wide --export exported.json --out global-styles-import.json` merges them. Set Default Logo in the same tab with **Select Image**.
 
 ## What was proven in an org
 
-In a scratch org (API version 62.0, a System Administrator): a version inserted with `IsAssetEnabled` and the Asset Library as its first location became an Asset File filed in the library; the rename, label and public flag took; the image picker's query listed it; a second save found both images by checksum, uploaded nothing and added version 2 to the brand file; the brand file's text read back through `/sobjects/ContentVersion/<Id>/VersionData`. The org reads (`collect`) ran against an org with Flow Tool Kit installed: the protected setting's fields and org row were readable through the API. Writing the setting through the API was proven by build-template in a subscriber org (insert, update, read). Not yet run in an org: the full save into a Flow Tool Kit org's setting, the brand folder step (no library in the test orgs had folders switched on; creating a folder with the library as its parent is refused), and a connector-driven save in chat.
+In a scratch org (API version 62.0, a System Administrator): a version inserted with `IsAssetEnabled` and the Asset Library as its first location became an Asset File filed in the library; the rename, label and public flag took; the image picker's query listed it; a second save found both images by checksum and uploaded nothing. The org reads (`collect`) ran against an org with Flow Tool Kit installed: the protected setting's fields and org row were readable through the API. Writing the setting through the API was proven by build-template in a subscriber org (insert, update, read). Not yet run in an org: the full save into a Flow Tool Kit org's setting, the brand folder step (no library in the test orgs had folders switched on; creating a folder with the library as its parent is refused), and a connector-driven save in chat.
 
 ## After the save
 
-- `org-save.json` lists what was uploaded, reused, added, kept and any fallback.
+- `org-save.json` lists what was uploaded, reused, added, kept and any fallback, and the names (`images`).
+- Record this org's names and the choice: `python3 <ftk-start folder>/scripts/ftk_config.py set-brand-kit <org Id> --images _brand/<slug>/org-save.json --slug <slug>`, and `set-org <org Id> --brand-kit use`.
 - Check the images with the image picker's own query (SKILL.md) and in Form Builder's image picker.
 - Open a site page or a guest form that shows the logo, to confirm guests can load it.
-- Record the choice in `flow-tool-kit.json`: `brand_kit.choice` (`new` or `update`) and `found` (what was saved).

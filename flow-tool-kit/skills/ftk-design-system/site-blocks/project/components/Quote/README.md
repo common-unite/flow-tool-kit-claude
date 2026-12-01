@@ -81,7 +81,7 @@ Buttons (`buttons`), badges (`badges`) and every Background, Border, Spacing, Mo
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "quote", "borderTop": true, "background": "#FFFFFF", "backgroundGradient": "off", "brandColor": "#53B95B", "description": "The LOI took an afternoon and the money paid our people. That should not be rare.", "attribution": "Executive Director, Valley Harvest Pantry", "attributionDetail": "2025 grantee", "entrance": "zoom", "backgroundImageSource": "asset", "backgroundImageAsset": "FlowToolKit__Background_Volunteer_Team_Tables", "backgroundOverlay": "tint", "backgroundEffect": "parallax", "backgroundParallaxSpeed": "0.25"}
+{"sectionType": "quote", "borderTop": true, "background": "#FFFFFF", "backgroundGradient": "off", "brandColor": "#53B95B", "description": "The LOI took an afternoon and the money paid our people. That should not be rare.", "attribution": "Executive Director, Example Harvest Pantry", "attributionDetail": "2025 grantee", "entrance": "zoom", "backgroundImageSource": "asset", "backgroundImageAsset": "FlowToolKit__Background_Volunteer_Team_Tables", "backgroundOverlay": "tint", "backgroundEffect": "parallax", "backgroundParallaxSpeed": "0.25"}
 ```
 
 ### Quote 02: Right-aligned on navy photo
@@ -106,7 +106,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "quote", "background": "#032D60", "brandColor": "#53B95B", "description": "The letter of interest took an afternoon, the reporting is one honest conversation a year, and the money paid our people. That should not be rare.", "attribution": "Executive Director, Valley Harvest Pantry", "attributionDetail": "2025 grantee", "backgroundImageSource": "asset", "backgroundImageAsset": "FlowToolKit__Background_Farmland_Aerial", "backgroundOverlay": "tint", "backgroundEffect": "parallax", "backgroundParallaxSpeed": "0.4", "blockHeight": "standard", "entrance": "zoom", "bodyAlign": "right"}
+{"sectionType": "quote", "background": "#032D60", "brandColor": "#53B95B", "description": "The letter of interest took an afternoon, the reporting is one honest conversation a year, and the money paid our people. That should not be rare.", "attribution": "Executive Director, Example Harvest Pantry", "attributionDetail": "2025 grantee", "backgroundImageSource": "asset", "backgroundImageAsset": "FlowToolKit__Background_Farmland_Aerial", "backgroundOverlay": "tint", "backgroundEffect": "parallax", "backgroundParallaxSpeed": "0.4", "blockHeight": "standard", "entrance": "zoom", "bodyAlign": "right"}
 ```
 
 ### Quote 03: Centered, gold on photo
@@ -132,7 +132,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "quote", "background": "#032D60", "brandColor": "#F4BE45", "description": "They didn't just fix our Salesforce. They made it so our two-person team could actually keep it running.", "attribution": "Executive Director, Community Trust", "attributionDetail": "12 fewer admin hours per week", "backgroundImageSource": "asset", "backgroundImageAsset": "FlowToolKit__Background_Shoreline_Cleanup_Sunset", "backgroundOverlay": "tint", "backgroundEffect": "parallax", "backgroundParallaxSpeed": "0.4", "blockHeight": "standard", "entrance": "zoom", "headingAlign": "left", "bodyAlign": "center"}
+{"sectionType": "quote", "background": "#032D60", "brandColor": "#F4BE45", "description": "They didn't just fix our Salesforce. They made it so our two-person team could actually keep it running.", "attribution": "Executive Director, Example Trust", "attributionDetail": "12 fewer admin hours per week", "backgroundImageSource": "asset", "backgroundImageAsset": "FlowToolKit__Background_Shoreline_Cleanup_Sunset", "backgroundOverlay": "tint", "backgroundEffect": "parallax", "backgroundParallaxSpeed": "0.4", "blockHeight": "standard", "entrance": "zoom", "headingAlign": "left", "bodyAlign": "center"}
 ```
 
 ### Quote 04: Coral rule, left aligned
@@ -157,7 +157,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "quote", "background": "#FFFFFF", "brandColor": "#F26B4A", "borderLeft": true, "borderWidth": 4, "borderColor": "#F26B4A", "sectionLabel": "In their words", "bodyAlign": "left", "headingAlign": "left", "description": "We stopped chasing paperwork and started spending Fridays with the families we serve.", "attribution": "Program Director, Eastside Youth Collective", "attributionDetail": "Grantee since 2023", "entrance": "blur"}
+{"sectionType": "quote", "background": "#FFFFFF", "brandColor": "#F26B4A", "borderLeft": true, "borderWidth": 4, "borderColor": "#F26B4A", "sectionLabel": "In their words", "bodyAlign": "left", "headingAlign": "left", "description": "We stopped chasing paperwork and started spending Fridays with the families we serve.", "attribution": "Program Director, Example Youth Collective", "attributionDetail": "Grantee since 2023", "entrance": "blur"}
 ```
 
 ### Quote 05: Centered on dots
@@ -179,7 +179,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "quote", "background": "#EEF1F4", "backgroundTexture": "dots", "brandColor": "#2E844A", "description": "I came for one Saturday. Two years later I run the packing line and I still learn something every shift.", "attribution": "Marisol T.", "attributionDetail": "38 shifts since 2024", "entrance": "rise", "bodyAlign": "center"}
+{"sectionType": "quote", "background": "#EEF1F4", "backgroundTexture": "dots", "brandColor": "#2E844A", "description": "I came for one Saturday. Two years later I run the packing line and I still learn something every shift.", "attribution": "Sample Person", "attributionDetail": "38 shifts since 2024", "entrance": "rise", "bodyAlign": "center"}
 ```
 
 ### Quote 06: Tall Ken Burns quote
@@ -203,7 +203,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "quote", "background": "#032D60", "brandColor": "#F4BE45", "backgroundImageSource": "asset", "backgroundImageAsset": "FlowToolKit__Background_Mountain_Meadow_Sunset", "backgroundOverlay": "bottom", "backgroundEffect": "kenburns", "blockHeight": "tall", "bodyAlign": "right", "headingAlign": "left", "description": "The grant was not the biggest we received. It was the only one that trusted us to decide what our community needed.", "attribution": "Executive Director, Riverside Food Network", "attributionDetail": "2024 Community Resilience Fund"}
+{"sectionType": "quote", "background": "#032D60", "brandColor": "#F4BE45", "backgroundImageSource": "asset", "backgroundImageAsset": "FlowToolKit__Background_Mountain_Meadow_Sunset", "backgroundOverlay": "bottom", "backgroundEffect": "kenburns", "blockHeight": "tall", "bodyAlign": "right", "headingAlign": "left", "description": "The grant was not the biggest we received. It was the only one that trusted us to decide what our community needed.", "attribution": "Executive Director, Example Food Network", "attributionDetail": "2024 Example Operating Fund"}
 ```
 
 ## Column limits

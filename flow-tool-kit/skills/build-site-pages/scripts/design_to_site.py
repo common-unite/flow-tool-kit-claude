@@ -32,6 +32,8 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(1, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+import brandvalues  # noqa: E402  what each value of a brand kit may be
 import site_views  # noqa: E402
 
 COLLECTIONS = {"items", "bullets", "stats", "buttons", "badges", "tableColumns", "columns"}
@@ -98,6 +100,9 @@ def brand_kit_values(kit):
 
 
 kit = read_json(args.brand_kit) if args.brand_kit else {}
+wrong_values = brandvalues.problems(kit)
+if wrong_values:
+    fail(f"{args.brand_kit}: " + "; ".join(wrong_values))
 kit_palette, kit_theme, kit_branding, kit_font_href = brand_kit_values(kit)
 raw_site_config = read_json(args.site_config) if args.site_config else {}
 palette = {**kit_palette, **(raw_site_config.get("palette") or {}), **(read_json(args.palette) if args.palette else {})}
@@ -600,6 +605,7 @@ def aura_site():
     if branding_file and (brand or design.get("logo")):
         branding = json.loads(branding_file.read_text())
         if brand: branding["values"].update({"ActionColor": brand, "LinkColor": brand})
+        # logo: the Asset File's name as the org serves it, its own prefix included
         if design.get("logo"): branding["values"]["CompanyLogo"] = f"/file-asset/{design['logo']}?v=1"
         write(branding_file, branding)
     if any(site_config.get(key) for key in ("headTokens", "branding", "authenticationType")):
@@ -639,6 +645,31 @@ def footer_support(regions):
     for name in missing:
         column.append({"attributes": {"dxpStyle": {}}, "definition": name, "id": make_id("footer-support", name), "type": "component"})
     notes.append("Theme footer: " + ", ".join(missing) + " added")
+
+
+def has_form(item):
+    """What Flow Tool Kit loads by name: a Form Slot (built, or still waiting for its template), a repeater or a form component"""
+    return item.get("kind") in ("formSlot", "repeater") or (item.get("kind") == "component" and "lightningRecordFormDynamicDisplay" in json.dumps(item))
+
+
+def report_lines():
+    """What the person is always told, so no report leaves it out: the LWR Support status and the republish line (every LWR site, form or
+    not) and the widths the published page is checked at"""
+    check = "Check the published page logged out at desktop 1440 px and phone 390 px"
+    if not lwr: return [check + "."]
+    form = any(has_form(item) for region in ("sections", "header", "footerContent") for _, item in all_items(design.get(region) or []))
+    try:
+        in_footer = f'"definition": "{LWR_SUPPORT}"' in inner_layout_file().read_text()
+    except (StopIteration, KeyError, OSError, ValueError):
+        in_footer = False
+    if in_footer:
+        status = "FlowToolKit LWR Support: in the Theme Footer" + ("." if form else "; this page has no form yet, and one added later is covered once the site is published.")
+    elif form:
+        status = "FlowToolKit LWR Support: not in the Theme Footer yet, and this page has a form or listing that needs it. Add it (the --entire-site run does), then publish the site."
+    else:
+        status = "FlowToolKit LWR Support: not added yet, because this page has no form. As soon as a form is added, put it in the Theme Footer and publish the site."
+    return [status, "Using an LWR site? Publish it again after every Flow Tool Kit upgrade so it picks up the latest package code from the LWR cache.",
+            check + ", after the publish."]
 
 
 def head_markup():
@@ -752,3 +783,5 @@ if images:
     own = [name for name in images if not name.startswith("FlowToolKit__")]
     print(f"Images: {len(images)} by Asset File name" + (f"; the organization's own, which must be public Asset Files in the org: {', '.join(own)}" if own else ", all packaged with Flow Tool Kit"))
 for deviation in deviations: print("Deviation: " + deviation)
+print("Say in the report and in every follow-up list:")
+for line in report_lines(): print("- " + line)

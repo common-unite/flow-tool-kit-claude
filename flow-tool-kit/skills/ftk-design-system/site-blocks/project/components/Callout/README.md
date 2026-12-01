@@ -76,7 +76,7 @@ Buttons (`buttons`), badges (`badges`) and every Background, Border, Spacing, Mo
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "callout", "background": "#EEF1F4", "brandColor": "#2E844A", "borderTop": true, "borderWidth": 4, "borderColor": "#F4BE45", "subheading": "\"I signed up alone for one Saturday and ended up coming back every month. The crew makes it easy, and you can see exactly who your work went to.\"", "footnote": "Marisol T. · 38 shifts since 2024"}
+{"sectionType": "callout", "background": "#EEF1F4", "brandColor": "#2E844A", "borderTop": true, "borderWidth": 4, "borderColor": "#F4BE45", "subheading": "\"I signed up alone for one Saturday and ended up coming back every month. The crew makes it easy, and you can see exactly who your work went to.\"", "footnote": "Sample Person · 38 shifts since 2024"}
 ```
 
 ### Callout 02: Documents checklist

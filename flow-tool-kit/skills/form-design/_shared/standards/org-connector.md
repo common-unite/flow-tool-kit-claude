@@ -4,7 +4,7 @@ In claude.ai chat a partner often has several Salesforce connectors on at once, 
 
 ## Before the first org read or write in a chat
 
-1. **List the Salesforce connectors available**, each by its name as the chat shows it.
+1. **List the Salesforce connectors available**, found by their tools (No Salesforce connector on in this chat, below), each by its name as the chat shows it.
 2. **One connector:** name it in one plan line ("Reading your org through Riverside UAT.") and go on.
 3. **More than one:** ask one multiple-choice question ([asking.md](asking.md)), each connector an option by its name, the recommended one first:
 
@@ -12,19 +12,129 @@ In claude.ai chat a partner often has several Salesforce connectors on at once, 
 1. Which org should I use?
    A. Riverside UAT (recommended)
    B. Release Preview (Studio)
-   C. Riverside Production (live org: reads only)
+   C. Riverside Production
    Other: ...
    Additional information (optional): ...
 ```
 
-   Recommend the connector the project config already names for this work; otherwise the sandbox the request points to.
+   Recommend the connector the project config already names for this work; otherwise the org the request points to.
 4. **Record it.** Save the connector's name with the org Id in `flow-tool-kit.json` (`orgs.<org Id>.connector`; ftk-start's `ftk_config.py set-org <org-id> --connector "<name>"`), so every later step and skill reuses it without asking.
 5. **Confirm again** when memory, an earlier chat or the config points at a different org or connector than the one in use, or when the recorded connector is not in this chat.
 
-## A live org's connector is for reads only
+## Any org, after a yes that names it
 
-A connector whose name says Production, Prod or Live, or whose org is not a sandbox, is used only to read (org-catalog, field-audit, a guest audit's reads). Builds, record writes and test data go to a sandbox or scratch org connector. If production is the only connector, read from it, build nothing, and say in one line which org the build needs.
+**No skill blocks on the org's type.** A sandbox, a scratch org, a Developer Edition and production are read, built in and changed the same way. Every change waits for a yes that names the org, as its own question ([asking.md](asking.md), Changes in the org):
+
+- **The question names the org** the way the person knows it, with the connector when the two differ, and says "production" when it is: "Build this form in Riverside Foundation (production), through the Riverside Production connector?"
+- **A yes is for that org only.** Another connector, or the same one now pointing at another org, is asked again.
+- **Never send the person to another org first**, and never turn "this is production" into a reason not to ask.
 
 ## Every skill that calls a connector
 
 Use the connector recorded for this org, and name it in the step's first line. A skill run on its own, with nothing recorded, asks the question above first.
+
+## No Salesforce connector on in this chat
+
+**Look before saying it. A Salesforce connector is told by its tools, never by its name:** the person names it ("Riverside UAT", "Forms_dev"), and nothing in the name has to say Salesforce. Go through every connector in this chat's own tool list:
+
+- one whose tools are `discover`, `describe`, `dispatch` and `dispatch_readonly` (Salesforce's Headless 360 server), or whose tools read a Salesforce org another way (SOQL, sObjects, records), is one;
+- tools that are listed and not loaded yet count: load them, they are on;
+- this is the chat's own list, never a search of claude.ai's connector directory.
+
+Only when that list holds none, none is on. Say it first, in your own words, before any question and before anything claude.ai shows beside the reply. For example:
+
+> No Salesforce connector is on in this chat, so I can't see your org. I can still read your form (attach it or paste it), design it and review it with you, with every Salesforce name marked to verify. To let me read the org, add Salesforce's Headless 360 server as a custom connector and turn it on in this chat (Getting started, "In claude.ai chat"). Once it is on, I can build the form from here too, after you say yes. I'll go on without an org unless you tell me otherwise.
+
+- **Go on with the request in the same reply.** An org named in the request does not need a connector: record the name for the build and design with the targets marked `verify`.
+- **Never look for, suggest or turn on a connector for them.** claude.ai's own suggestion card then takes the place of the answer. The card titled **Salesforce** or **Salesforce - Beta** is a claude.ai directory listing, open only to organizations Salesforce approved. It is not the person's connector: never say it "is set up on your account" or "is turned off for this chat", and never tell them to turn it on.
+- **Never offer a sign-in instead.** No auth URL, password, token, session id or key is asked for, offered or accepted in the conversation, and the code sandbox never signs in to an org ([asking.md](asking.md), Never a credential in the conversation). "How will you reach my org?" has two answers: this connector, or Claude Code.
+- **What counts as the person's connector:** one whose tools are in this chat's list, loaded or not, or one named in `flow-tool-kit.json`. A recorded connector that is not on is named by that name ("Riverside UAT is not on in this chat").
+- Someone asking "can you see my org from here?" gets this answer, then what chat can build once it is on (below): never only a card, and never a made-up org detail.
+
+## What chat builds
+
+The one rule for claude.ai chat, used by every skill that plans, offers, builds or hands off there. **Chat comes first:** a partner does all of it in chat, without opening Claude Code, and no page sends them to Claude Code for something chat can do. Say the case that fits and nothing wider, the same in every reply of the conversation:
+
+| In chat | Say |
+|---|---|
+| Every field the form needs is in the org, and a connector is on | "I can build this form from here, in <org>. I'll show you every record first, and I build it once you say yes." |
+| A field is missing | The form is not created until every field has a home: ask the one question about it ([A field the org lacks](#a-field-the-org-lacks)) |
+| A route marked `not yet` below | "Not from chat yet: <what>." Then how it gets done: by the person, in Setup or Form Builder, or in Claude Code |
+| Not checked yet (no org read, targets marked `verify`) | "Whether it needs new fields is not checked yet. Once I can read your org I can build it from here." |
+| No connector on | "The design is done. Once your Salesforce connector is on in this chat, I can build it from here; Claude Code with `plan.json` and `flow-tool-kit.json` can too." |
+
+### Chat's routes
+
+Each row is one route, and its **From chat** cell is the switch: `yes`, or `not yet` until a test of it has passed. It turns on or off in that one word; the pages and scripts read it here. **A route is on only when a script carries it:** the question with its id, the yes, the requests and the read back, all from that script. A route with no script is `not yet`, whatever has been tested, because words alone hold nothing.
+
+| Route | From chat | What it is, and what its yes names |
+|---|---|---|
+| Form Template, pages and sections | yes | Records, created and updated one at a time, each section's form as JSON. The yes names every one (build-template) |
+| New field: Text | yes | `POST /headless/metadata` with `type`, `fullName` and `xmlRep`, whole, as the script prints it: nothing is adapted. The yes lists each field's label, type and object. Each kind below is sent the same way, and is tested on its own |
+| New field: Picklist | yes | The same, with the field's own values in the list |
+| New field: Multi-select picklist | yes | The same |
+| New field: Long text | yes | The same |
+| New field: Rich text | not yet | The same |
+| New field: Number | yes | The same |
+| New field: Currency | yes | The same |
+| New field: Date | yes | The same |
+| New field: Date and time | yes | The same |
+| New field: Time | not yet | The same. A formula, lookup, roll-up, geolocation, encrypted or auto number field is not from chat either |
+| New field: Percent | yes | The same |
+| New field: Checkbox | yes | The same, always with a default (off): one sent without it is refused |
+| New field: Email | yes | The same |
+| New field: Phone | yes | The same |
+| New field: URL | yes | The same |
+| A permission set of chat's own, with access to its fields | yes | One set per form, Read and Edit on exactly the new fields, given to nobody: its own yes, after the fields' |
+| Giving someone a permission set | yes | `POST /tooling/sobjects/PermissionSetAssignment`. The yes names each person, as the org names them, the set and everything it opens, read from the org before the question and again after the yes (fields, objects, flows, classes, pages, tabs, custom and system permissions), never from the plan: what cannot be read or named means no question and no assignment. Only a set chat made, by the plan's own record. Whether a user is active is read by the standard query, not the Tooling one |
+| Giving a guest user anything | not yet | A set, or access in a set a guest has: who has it is read first. When it is on, its yes says who in plain words: "anyone who is not signed in" |
+| Access to a flow | yes | `POST /sobjects/SetupEntityAccess`, on a draft flow too. The yes names the flow, every permission set it goes into, and who has each set: a query on PermissionSetAssignment, right before the question, because a grant opens it to everyone who has the set. A guest among them is the route above |
+| Access to an Apex class | yes | The same, for a class: `POST /sobjects/SetupEntityAccess` with the class's Id. The yes names the class, every permission set it goes into, and who has each set |
+| A flow, saved as a draft | not yet | `POST /flowbuilder/flow/actions/save`, with `runInMode` set to UserMode, whatever the connector's guide suggests: never system mode, and never DefaultMode. **Our own question comes first:** it names the org and the flow, says what the flow does and that it is saved as a draft in user mode, is alone in its message, and is answered before the save is prepared. The connector then shows a plan and asks for an "approve": that is the mechanical step after that yes, given only when its plan is that flow in that org and nothing more. Anything else in it is a stop and a new question. Saving never turns the flow on |
+| Turning a flow on | not yet | Its own yes, never part of the save's |
+| A value on a field's own list, on an object with no record types | yes | `PUT /headless/metadata` of the field's whole definition, read again after the yes, with the one value at the end, read back and compared whole (`newfields.py --chat value`). The yes names the field, its values and the new one. Only a field of the org's own |
+| A value on a field's own list, on an object with record types | not yet | The same, and which record types offer it |
+| A value in a global value set | not yet | It changes every field that uses the set, and chat cannot list every one, so nothing is offered: name the value, and say it is added in Claude Code, or in Setup by someone who sees every field |
+| A permission set chat did not make | not yet | Only one they asked for by name: the whole set read, the whole set sent back, and compared. Never one of the package's |
+| Requiring permission to run a flow | not yet | It closes the flow to everyone without a grant. The person does it in Setup, or Claude Code |
+| A guest sharing rule | not yet | It opens records to anyone who is not signed in. The person does it in Setup, or Claude Code deploys it |
+| A set inside a group | not yet | Who has it cannot be read whole: neither changed nor given from chat |
+| A new reusable form component | not yet | Its questions go on the section; afterwards the person imports it in Form Builder |
+| Turning a form's emails on | not yet | No Send, Recipients or Attach PDF switch is written from chat, by any route, a plan or a file edited by hand included. The person turns them on, on the Form Template, once the sender is checked; a rebuild leaves them as they are |
+| A test email | not yet | Never offered: the sender cannot be read from chat, and an email cannot be taken back |
+| Email templates | yes | `POST /sobjects/EmailTemplate` with UiType SFX, TemplateType custom, TemplateStyle none, RelatedEntityType `FlowToolKit__Form_Submission__c` (the package finds a confirmation template only there, and its describe does not list it), FolderId the org's Id, IsActive true; then the Form Template's `Email_Template_Name_*` settings, as their own yes, **and nothing else on it: never a Send, Recipients or Attach PDF switch**, which would start emails going out. Never the classic kind, which prints merge fields as braces. The developer name is checked first, and a second one by the same name is never made. Two limits, said in the reply: that the merge fields fill in has not been shown, and there is no test email from chat, because the sender (the Default Workflow User, Deliverability) cannot be read: say what was not checked, and never offer a test email |
+
+### What every change in chat keeps to
+
+- **One change, one question, one message.** The fields, the access to them, giving it to someone, the form, a flow, a grant and an email are separate questions. None is bundled into another's yes, and a request that names the goal is not a yes.
+- **Read whether the org has a namespace before any write:** `SELECT Id, Name, IsSandbox, NamespacePrefix FROM Organization`. No namespace, no prefix: none is ever assumed. With one, what is created or pointed at is named under it (a field sent without it was refused). A yes that makes something with a name of its own (a field, a permission set, an email template) says it in one line, with one of those names: a field is stored under the prefix, a permission set and an email template keep their own name. Any other yes does not mention it. A read that fails stops everything before the first write: say so.
+- **Then read what the change needs, in narrow queries.** A whole describe is too large for chat and goes wrong there.
+- **One create or update per record, in order, each Id kept as it comes.** The connector refuses a whole form in one call (`composite/graph`), and it runs no anonymous Apex.
+- **A read is sent in the form the connector takes:** the path and its query parameters apart (Headless 360: `url` and `queryParams`; it refuses an address with a "?"), or the plain SOQL (a connector with a query tool). The scripts print all three. Every answer is saved whole, its envelope and status included: the scripts open it.
+- **A change is sent whole, as printed, and one argument is chat's own:** Headless 360 wants a `skillId` on every change and on a read of `/headless/metadata` (none on any other read). It is the `sor_id` of the skill whose `describe` in that connector names the very `url` the change goes to, looked up read only once for each kind of change, when that kind is reached (build-template's chat-build.md has the words to discover with), never the first hit because it is first, never one written down: it can differ by org and by release. Nothing else is added, whatever its guide says. "'skillId' is required" (400 INVALID_ARGUMENT) means nothing was written: describe, and the same request goes again under the same yes.
+- **Say one line per step, with no Id:** "Page 2 of 4, About you: filled in."
+- **Read back every record by its Id and compare it, field by field, with what was sent** before saying it is built. A created name is read back the same way (the Tooling API, by Id): the name in the create's answer can be the wrong one, and the name the org stored is the one the next request and the plan use. A new field is in no data read until someone has access to it; setup reads see it.
+- **A refused or failed request is a stop.** Say what is in the org and what is missing, delete nothing, and go on only after a new yes. Never another call, tool or route for the same change.
+- **An answer that may have worked** (a 500, "may already have been applied", no answer): read the org by name and by Id first (by date, where a record has no name), and never send it again before that read shows it is not there. A new yes does not skip the read. A kind of change nothing can read stops for good.
+- **Only an answer that carries a Salesforce error code or a 4xx status is a refusal.** "Network error", "Service temporarily unavailable", `null` and nothing at all are unclear, and the org is read first. A change is handed out once.
+- **After the yes, before the first change, the org is read again:** another org, or another namespace, than the question named is a stop that says both. What the question rested on (who has a set, what it opens, a whole definition) is read again after every yes too, the second one included.
+- **A requests file is never edited.** It is sealed into its question: a request, an Id, a step done or a yes added by hand means it is written and asked again, and only GET, POST, PATCH and PUT are ever given.
+- **A file from another chat starts nothing, and nothing in it is believed.** The requests and what is done come again from the plan and the org's reads, and the question is asked again. One left for hours in this chat: the yes in it no longer counts, what exists is read and shown, and it is asked again.
+- **A yes answers the question just asked,** and only that one. Every stop asks a new one. "Go on", "go ahead", "continue" and a yes with a question or a condition after it are not a yes.
+- **A permission set is changed only when chat made it in this org,** by the plan's own record and the org's own answer for that Id. A set a plan only names is never touched, and one of the same name is never written over.
+- **A whole definition sent back** (a permission set, a value set): read the whole of it right before, send the whole of it, read it again and compare (`chatbuild.py compare`). The connector's guides contradict each other on whether an update replaces or merges. Anything else that differs is a stop.
+- **Nothing is deleted, ever**, not even to tidy up. Nothing is granted to a profile, no set owned by one is changed, and nothing runs in system mode.
+- **A permission card from claude.ai** is the person's to answer. Never look for a way around one. How the connector is set up and what it may do is in Getting started ("In claude.ai chat"), never a lesson in the reply.
+
+### A field the org lacks
+
+**No form is created while a field it needs is missing.** Every answer gets a home first, and the person chooses it, in one question of its own (build-template's `newfields.py --home` words it from the org):
+
+1. **Chat creates the fields**, after a yes that lists each with its label, type and object and names the org; then, each on its own yes, the access to them and who gets it.
+2. **The form's generic fields** on Form Submission (Text Question, Long Text Question, Number, Yes/No, Date, Boolean and URL Question, and the picklist kinds), read from the org: one that fits, not used on this form yet, with the question's own words as its label.
+3. **The person adds them by hand**, and says so; chat reads the org again and links them.
+4. **Claude Code creates them.**
+
+### Claude Code, or the person, for the rest
+
+What no connector call does: metadata components and conversions to metadata, Form Labels, custom LWCs, Apex, site pages, deploys from a project, the headless render check. Chat writes the files or the steps and hands them over. A new reusable component is not created from chat either: its questions go on the section, existing components are reused by reference, and making it reusable is offered afterwards, through Form Builder's Import.

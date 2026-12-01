@@ -20,6 +20,8 @@ Describe each object first, then query with the real field list: orgs add their 
 6. **Form Submission.** Every staging field: API name, label, type, length, picklist values, packaged or added by the org. This is the left column of every map.
 7. **Each target object.** For every target the rules, sections and requirements imply: required createable fields with no default, types and lengths, picklist values, record types.
 
+8. **The count.** Save items 1 to 7 as `_forms/<slug>/template-fields.json` (the keys are at the top of `scripts/mapping_coverage.py`: the template's Conversion Rules, every field with its label, object and API name, each form's map, any Transform rows you read, and the target object's fields) and run `python3 scripts/mapping_coverage.py _forms/<slug>/template-fields.json --object <Object>`. Its line ("10 of 23 fields reach the Contact") and the fields that do not reach it open the reply, a conversion rule already there or not.
+
 ## Phase B: Educated guesses, in order of precedence
 
 1. **Packaged mappings win.** The packaged staging fields already have known targets: Contact 1 and Contact 2 names, email, phones, title, birthdate and salutation to the Contact; Company to Account Name; Company Phone and Website to the Account; the shared Street, City, State, Postal Code and Country to the address blocks gated by the `👉 Set ... Address` sub-rules; Campaign to the Campaign Member.

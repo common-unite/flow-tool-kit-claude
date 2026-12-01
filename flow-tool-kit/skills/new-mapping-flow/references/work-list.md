@@ -6,15 +6,15 @@
 python3 scripts/mapping_plan.py _forms/<slug>/plan.json --out _forms/<slug>/mapping-work.json
 ```
 
-Standard library only: it runs in Claude Code and in claude.ai chat's code sandbox on uploaded files. Exit 1 when there are problems.
+Standard library only, so claude.ai's code sandbox runs it too, on uploaded files. Exit 1 when there are problems.
 
 ## What it reads
 
 | File | Written by | What it takes |
 |---|---|---|
-| `_forms/<slug>/plan.json` (`_shared/standards/plan-format.md`) | form-design | `intake.edition`, `intake.audience`, `intake.org_id`, `intake.catalog`; each component's `object`, `decision`, `name` and `form_template_mapping`; each field's `object`, `field`, `control` and `placement`; `url_parameters`; `template.Attach_PDF_Confirmation__c`; `build.template_id` once build-template has run |
-| `catalog.json` (`_shared/standards/catalog-format.md`) | org-catalog | A reused component's own map (`submission_map`), the org's other mapped forms on the same object (`mapped_forms`), the Form Submission fields that exist (`fields_index`), `platforms`, `taken_at` (over 24 hours old stops the run unless `--allow-stale-catalog`) |
-| `flow-tool-kit.json` (`_shared/standards/project-config.md`) | ftk-start | `orgs.<org id>.edition`, `audiences` and `catalog`. A 15- or 18-character org Id matches the same org; with several orgs and no match, nothing is assumed |
+| `_forms/<slug>/plan.json` ([_shared/standards/plan-format.md](../_shared/standards/plan-format.md)) | form-design | `intake.edition`, `intake.audience`, `intake.org_id`, `intake.catalog`; each component's `object`, `decision`, `name` and `form_template_mapping`; each field's `object`, `field`, `control` and `placement`; `url_parameters`; `template.Attach_PDF_Confirmation__c`; `build.template_id` once build-template has run |
+| `catalog.json` ([_shared/standards/catalog-format.md](../_shared/standards/catalog-format.md)) | org-catalog | A reused component's own map (`submission_map`), the org's other mapped forms on the same object (`mapped_forms`), the Form Submission fields that exist (`fields_index`), `platforms`, `taken_at` (over 24 hours old stops the run unless `--allow-stale-catalog`) |
+| `flow-tool-kit.json` ([_shared/standards/project-config.md](../_shared/standards/project-config.md)) | ftk-start | `orgs.<org id>.edition`, `audiences` and `catalog`. A 15- or 18-character org Id matches the same org; with several orgs and no match, nothing is assumed |
 | build-template's report (`--report`, its `--out` file) | build-template | `edition`, only when the plan, the config and the catalog name none |
 | `_forms/<slug>/mapping-spec.json` (optional, beside the plan) | this skill | The answers the plan has no key for (below) |
 
@@ -58,11 +58,11 @@ Write it from the spec (SKILL.md Step 7) when the mapping needs any of these. Ev
   {"field": "Form_Template__c.Conversion_Map_Flow_Contact1__c", "flow": "Form_Submission_Convert_Process_Contact_Primary_Contact",
    "value": "Form_Submission_Convert_Process_Contact_Primary_Contact", "label": "Primary Contact"},
   {"field": "Form_Template_Page_Section__c.Conversion_Map_Flow__c", "flow": "Form_Submission_Convert_Process_Contact_Child_Minor",
-   "value": "Form_Submission_Convert_Process_Contact_Child_Minor", "label": "Child / Minor", "controlling_values": ["Contact1"]}
+   "value": "Form_Submission_Convert_Process_Contact_Child_Minor", "label": "Child / Minor", "controlling_values": ["Contact2"]}
  ],
  "existing_values": {"Form_Template__c.Conversion_Map_Flow_Controller__c": ["Form_Submission_Convert_Process_Form_Submission_Funding_Requests"]},
  "template": {"Conversion_Map_Flow_Contact1__c": "Form_Submission_Convert_Process_Contact_Primary_Contact"},
- "sections": [{"section": "Children", "component_type": "Repeater", "conversion_rule": "Contact1",
+ "sections": [{"section": "Children", "component_type": "Repeater", "conversion_rule": "Contact2",
                "conversion_map_flow": "Form_Submission_Convert_Process_Contact_Child_Minor"}]
 }
 ```
@@ -87,6 +87,7 @@ Problems: a value that is not exactly its flow's API name (the cause named: a la
 | `conversion_rules` | The Conversion Rules values the template needs, in order of first use |
 | `objects[]` | One per target: `rule`, `flow` (`packaged` with its name and `change`, or `new-object-rule`), `form_maps` (component, `apply_to`, fields, `source` `plan` or `org`), `transform_rows`, `packaged_fields` (packaged staging fields that name this rule) and `org_maps` (the org's other forms on the object) |
 | `transform_rows` | Every Transform row across objects: `object`, `target`, `source`, `why` |
+| `completeness[]` | Per target object, from `scripts/mapping_coverage.py`: `line` ("10 of 23 fields reach the Contact"), `reached` (each with how), `missing` (each with why), `rule_enabled` and the packaged `route` to name. Counted whether or not the template already has a conversion rule |
 | `stays_on_submission` | Fields that never leave Form Submission, with the placement reason |
 | `prefill_flows` | From `mapping-spec.json` `prefill` |
 | `handoffs` | `flow-access-fix` once per audience for each prefill flow; `new-invocable` for each `apex` value |
@@ -105,4 +106,4 @@ Problems: a value that is not exactly its flow's API name (the cause named: a la
 
 ## The conversion setup (`conversion_setup`)
 
-From `scripts/household_setup.py`, built from the catalog's `conversion` (org type and extension state), the plan's people sections and `mapping-spec.json`'s optional `conversion` answers (`account`: `household`, `organization` or `none`; `account_answers`; `second_person`; `relationships`; `extension`: `declined`; `metadeploy_version`). Keys: `org_type`; `extension.state` (`wired`, `installed-not-wired`, `missing`, `declined`, `not-applicable`); `kind`; `status` (`ready`, `needs-wiring`, `extension-needed`, `own-build`, `org-type-unknown`); `template` (the Form Template values); `sections` (per member section, `Conversion_Rule__c` and `Add_to_Account__c`); `recommendation` and `plan_url` when the extension is missing. Its problems, questions, warnings and notes are merged into the work list's, prefixed `Conversion setup:`. `mapping_plan.py <plan> --apply-conversion` writes `template` and `sections` into plan.json, and prints what changed.
+From `scripts/household_setup.py`, built from the catalog's `conversion` (org type and extension state), the plan's people sections and `mapping-spec.json`'s optional `conversion` answers (`account`: `household`, `organization` or `none`; `account_answers`; `second_person`; `relationships`; `extension`: `declined`; `metadeploy_version`). Keys: `org_type`; `extension.state` (`wired`, `installed-not-wired`, `missing`, `declined`, `not-applicable`); `kind`; `status` (`ready`, `needs-wiring`, `extension-needed`, `own-build`, `org-type-unknown`); `template` (the Form Template values); `sections` (per member section, `Conversion_Rule__c`, always `Contact2`, and `Add_to_Account__c`; a section already on `Contact1`, or asking the main person's fields, is a problem and is left as it is); `recommendation` and `plan_url` when the extension is missing. Its problems, questions, warnings and notes are merged into the work list's, prefixed `Conversion setup:`. `mapping_plan.py <plan> --apply-conversion` writes `template` and `sections` into plan.json, and prints what changed.

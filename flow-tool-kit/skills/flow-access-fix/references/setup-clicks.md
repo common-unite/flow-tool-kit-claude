@@ -1,6 +1,6 @@
 # The fixes as clicks
 
-For chat without a deploy, or a person who prefers Setup. Each step names where to click; menu labels can move between Salesforce releases, so describe what to look for when the person cannot find a label.
+For what is not from chat yet (requiring permission to run a flow, a guest sharing rule, anything for a guest user, any change in a set chat did not make), for a system-mode copy, and for a person who prefers Setup. In the set chat made for a form, it makes the grant and the assignment itself, each after its own yes (SKILL.md, From chat). Each step names where to click; menu labels can move between Salesforce releases, so describe what to look for when the person cannot find a label.
 
 ## Step one: restrict the flow
 

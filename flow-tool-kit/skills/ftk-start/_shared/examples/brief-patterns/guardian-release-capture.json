@@ -1,0 +1,36 @@
+{
+  "platform": "brief",
+  "form_name": "Lakeside Camp Release",
+  "captured_by": "brief",
+  "coverage": {"images": "none_exist"},
+  "pages": [
+    {"name": "Participant Details", "intro": "<p>Lakeside Camp runs July 7 to August 15, Tuesdays and Thursdays.</p>", "fields": [
+      {"label": "First Name", "type": "text", "required": true},
+      {"label": "Last Name", "type": "text", "required": true},
+      {"label": "Email", "type": "email"},
+      {"label": "Phone", "type": "phone"},
+      {"label": "Date of Birth", "type": "date", "required": true}
+    ]},
+    {"name": "Release and Signature", "intro": "<p>The liability release and the photo and video release, in full.</p>", "fields": [
+      {"label": "I agree to the liability release", "type": "boolean", "required": true, "id": "participant_liability"},
+      {"label": "I agree to the photo and video release", "type": "boolean", "required": true, "id": "participant_photo"},
+      {"label": "Printed Name", "type": "text", "required": true, "id": "participant_print"},
+      {"label": "Date", "type": "date", "required": true, "id": "participant_date"},
+      {"label": "Signature", "type": "signature", "required": true, "id": "participant_signature"}
+    ]},
+    {"name": "Parent or Guardian", "show_when": "Date of Birth::under 18", "fields": [
+      {"label": "First Name", "type": "text", "required": true, "id": "guardian_first_name"},
+      {"label": "Last Name", "type": "text", "required": true, "id": "guardian_last_name"},
+      {"label": "Email", "type": "email", "required": true, "id": "guardian_email"},
+      {"label": "Phone", "type": "phone", "id": "guardian_phone"},
+      {"label": "Relationship to the Participant", "type": "text", "id": "guardian_relationship"}
+    ]},
+    {"name": "Parent or Guardian Release and Signature", "show_when": "Date of Birth::under 18", "fields": [
+      {"label": "I agree to the liability release", "type": "boolean", "required": true, "id": "guardian_liability"},
+      {"label": "I agree to the photo and video release", "type": "boolean", "required": true, "id": "guardian_photo"},
+      {"label": "Printed Name", "type": "text", "required": true, "id": "guardian_print"},
+      {"label": "Date", "type": "date", "required": true, "id": "guardian_date"},
+      {"label": "Signature", "type": "signature", "required": true, "id": "guardian_signature"}
+    ]}
+  ]
+}

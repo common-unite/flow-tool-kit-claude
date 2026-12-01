@@ -23,13 +23,15 @@ import concurrent.futures
 import datetime
 import html as htmllib
 import json
+import pathlib
 import re
 import struct
 import sys
 import urllib.parse
 from html.parser import HTMLParser
 
-from webfetch import POLITE, NetworkUnavailable
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
+from webfetch import POLITE, NetworkUnavailable  # noqa: E402
 
 SKIP_LINK = re.compile(r"\.(pdf|jpe?g|png|gif|svg|webp|zip|docx?|xlsx?|pptx?|mp4|mov)$|/wp-(content|admin|json|login)|/feed|/tag/|/author/|/page/\d|/category/|\?|#|mailto:|tel:", re.I)
 SKIP_IMAGE = re.compile(r"/plugins/|/themes/[^/]+/(core|includes)/|fontawesome|emoji|gravatar|pixel|spacer|\.gif$|data:image|googleusercontent", re.I)

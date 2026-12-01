@@ -51,7 +51,7 @@ Every property a Repeater uses, read from the Flow Tool Kit package source: the 
 
 | Property | What it does | When to set it |
 |---|---|---|
-| `Conversion_Rule__c` | What each row converts into: Bypass (default), Contact1, Contact2 (each also with Set Mailing Address and Set Other Address), Lead1, Lead2, Case | When the rows become records |
+| `Conversion_Rule__c` | What each row converts into (rows of people: Contact2, never Contact1): Bypass (default), Contact1, Contact2 (each also with Set Mailing Address and Set Other Address), Lead1, Lead2, Case | When the rows become records |
 | `Conversion_Map_Flow__c` | The flow for this section's rows, dependent on the rule. Default runs the rule's packaged default flow, not the template's | Default, or the flow's API name new-mapping-flow added and wired |
 | `Add_to_Account__c` | Links each converted Contact to the Account the conversion produced | Contacts who belong to the submitting organization |
 | `Add_to_Campaign__c` | Adds each converted Contact or Lead to the submission's Campaign | Event and campaign sign-ups |
@@ -251,4 +251,4 @@ The **Form (Repeater)** component on a screen. Every input is optional unless th
 
 ## Rows that are people
 
-What Add to Account does depends on the org type (`_shared/standards/org-types-and-households.md`). Sales Cloud or a custom org: it sets `Contact.AccountId` to the converted Account, and nothing makes a household. NPSP or Nonprofit Cloud with the Flow Tool Kit extension: the rows convert through the Contact 2 fields, so the section's Conversion Rule is `Contact2` and Add to Account is on; the extension then joins each row to the household (NPSP: the Household Account, or an affiliation for an Organization; Nonprofit Cloud: an Account Contact Relation). Never set an Organization as a person's `AccountId` in an NPSP org. new-mapping-flow's `--apply-conversion` writes these values.
+What Add to Account does depends on the org type ([_shared/standards/org-types-and-households.md](../_shared/standards/org-types-and-households.md)). Sales Cloud or a custom org: it sets `Contact.AccountId` to the converted Account, and nothing makes a household. NPSP or Nonprofit Cloud with the Flow Tool Kit extension: the rows convert through the Contact 2 fields, so the section's Conversion Rule is `Contact2` and Add to Account is on; the extension then joins each row to the household (NPSP: the Household Account, or an affiliation for an Organization; Nonprofit Cloud: an Account Contact Relation). Never set an Organization as a person's `AccountId` in an NPSP org. new-mapping-flow's `--apply-conversion` writes these values.

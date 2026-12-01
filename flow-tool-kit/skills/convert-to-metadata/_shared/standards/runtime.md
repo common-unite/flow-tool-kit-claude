@@ -1,20 +1,22 @@
 # Runtime
 
-Where the skills run, how each place signs in to Salesforce, what the skills fetch from the internet, and the optional tools. Every skill follows this page; a skill's own page says only what it needs beyond it.
+Where the skills run, how each place signs in to Salesforce, what the skills fetch from the internet, and the optional tools. Every skill follows this page; a skill's own page says only what it needs beyond it. Which of these places a session is in: the claude.ai app is chat, whatever it has, and so is a session that is not sure ([asking.md](asking.md), Which surface this is).
 
 ## Signing in to Salesforce
+
+**A sign-in never comes through the conversation.** Each route below is set up by the person, outside it. No skill asks for, offers or accepts an auth URL, password, token, session id, consumer key or secret, as a question, a choice or an attachment ([asking.md](asking.md), Never a credential in the conversation).
 
 | Where | How | Never |
 |---|---|---|
 | Claude Code on your computer | The Salesforce CLI: `sf org login web --alias <org-alias>` once, in a browser on that computer. Then `--target-org <org-alias>` on each command, or the project's saved alias from `flow-tool-kit.json` ([project-config.md](project-config.md)) | |
-| Claude Code on the web (a cloud session) | The Salesforce CLI, signed in from a secret in the cloud environment, because the session has no browser. Either an SFDX auth URL: on a computer already signed in, `sf org display --target-org <org-alias> --verbose --json` shows `sfdxAuthUrl`; put it in the environment's variables as `SFDX_AUTH_URL`, and the session runs `echo "$SFDX_AUTH_URL" \| sf org login sfdx-url --sfdx-url-stdin --alias <org-alias> --set-default`. Or a JWT login (`sf org login jwt --client-id <consumer key> --jwt-key-file <key file> --username <user> --instance-url https://<your-domain>.my.salesforce.com --alias <org-alias>`) with the key file written from a secret at the start of the session | `sf org login web`: no browser can open there. Never paste the auth URL or a key into the chat or a project file. Anyone who uses an environment can read its variables, so keep the secret in your own environment, never a shared one, and sign in again when it is revoked |
-| claude.ai chat (and voice) | A Salesforce connector added to the account. Its query tool reads the org; each skill says which of its steps the connector can do and which need Claude Code | The CLI: chat has no shell that can reach the org. A skill that needs a deploy says so and hands over the files |
+| Claude Code on the web (a cloud session) | The Salesforce CLI, signed in from a secret in the cloud environment, because the session has no browser. The person stores it in the environment's settings before the session starts; the session never asks for it. Either an SFDX auth URL: in their own terminal, on a computer already signed in, they run `sf org display --target-org <org-alias> --verbose --json` themselves (Claude never runs it), take `sfdxAuthUrl` and save it in the environment's variables as `SFDX_AUTH_URL`; the session runs `echo "$SFDX_AUTH_URL" \| sf org login sfdx-url --sfdx-url-stdin --alias <org-alias> --set-default`. Or a JWT login (`sf org login jwt --client-id <consumer key> --jwt-key-file <key file> --username <user> --instance-url https://<your-domain>.my.salesforce.com --alias <org-alias>`) with the key file written from a secret at the start of the session | `sf org login web`: no browser can open there. Never paste the auth URL or a key into the chat or a project file. Anyone who uses an environment can read its variables, so keep the secret in your own environment, never a shared one, and sign in again when it is revoked |
+| claude.ai chat (and voice) | A Salesforce connector added to the account. It reads the org and, after a yes that names the org, changes it: what chat does and how is What chat builds in the org connector standard | The CLI: chat's code sandbox never signs in to an org, whatever it has installed, and a secret has no place to be stored there. Never ask how to sign in from chat. What only a deploy can do, a skill says and hands over |
 
 Without any sign-in, a skill still designs and writes files, marks every Salesforce name it could not check as to be verified, and says what to run once an org is connected.
 
 ## What the skills fetch
 
-On Claude Code on the web, choose **Limited** network access, keep **Allow package managers** on (npm and PyPI, for the Salesforce CLI, Playwright and Pillow), and allow these domains. On your computer and in chat nothing needs setting up.
+On Claude Code on the web, choose **Limited** network access, keep **Allow package managers** on (npm and PyPI, for the Salesforce CLI, Playwright and Pillow), and allow these domains. On your computer nothing needs setting up. In claude.ai chat no form is fetched from its link, whatever the builder: the skills ask for the saved page or a pasted copy at once, with no browser, web fetch, search or connector tried first.
 
 | Domains | Fetched by | For |
 |---|---|---|

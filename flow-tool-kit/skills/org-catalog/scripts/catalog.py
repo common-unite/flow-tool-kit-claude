@@ -7,16 +7,20 @@ Claude Code (Salesforce CLI):
 claude.ai chat with a Salesforce connector (no CLI): run the queries through the connector, one pass at a time.
     python3 catalog.py next-queries raw.json            # the queries still needed, as JSON; [] when done
     python3 catalog.py add raw.json --key <key> --records-file rows.json   # or --error "<message>"
-    python3 catalog.py add-brand-file raw.json --id <ContentVersion Id> --file brand-kit.json   # optional
     python3 catalog.py add-placements raw.json --dir <folder of retrieved metadata>             # optional
     python3 catalog.py build raw.json [--out <dir>] [--config flow-tool-kit.json]
 
 No org connected:
     python3 catalog.py empty [--out <dir>]
 
-Reading a catalog:
+Reading a catalog (never write a script for it):
+    python3 catalog.py find <catalog.json>                                 # what the org has, in a few lines
+    python3 catalog.py find <catalog.json> "address"                       # everything that asks for it, copies grouped
+        [--object Contact] [--shape metadata|record|json] [--limit 12] [--json]
     python3 catalog.py check <catalog.json> [--org-id <Id>] [--max-age-hours 24]   # exit 0 fresh, 2 stale, 3 other org
     python3 catalog.py match <catalog.json> <plan.json> [--out match.json] [--threshold 0.8]
+    python3 catalog.py meaning-check <catalog.json> --object Form_Submission__c --label "Preferred language" --type picklist
+    python3 catalog.py meaning-check <catalog.json> --plan plan.json       # every new field a plan proposes
     python3 catalog.py name-check <catalog.json> --object Form_Submission__c --field Submitted_By__c
 
 Writes catalog.json and catalog.md into --out (default ftk-catalog/<org Id>, or ftk-catalog/no-org). Python 3 standard
@@ -33,8 +37,11 @@ import tempfile
 from datetime import datetime, timezone
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "_shared" / "lib"))
 
+import fieldmeaning  # noqa: E402
 from ocbuild import build, empty, markdown, now  # noqa: E402
+from ocfind import find, find_text, summary_text  # noqa: E402
 from ocmatch import THRESHOLD, match_design, match_markdown  # noqa: E402
 from ocplaces import KINDS, scan_folder  # noqa: E402
 from ocqueries import MISSING_COLUMN, ftk_present, next_queries, without_missing_column  # noqa: E402
@@ -84,7 +91,7 @@ def one_line(catalog, folder):
             f"{c['mapped_forms']} mapped forms, {c.get('places_outside_templates', 0)} places outside templates (flows, Lightning "
             f"pages, site pages, wrapper components)" + ("" if (catalog.get("placements") or {}).get("complete") else
                                                         " [not every kind of place was read: see catalog.md]")
-            + f". Brand kit: {catalog['brand_kit']['found']}. Status {catalog['status']}, "
+            + f". Brand in the org's styles: {catalog['brand_kit']['found']}. Status {catalog['status']}, "
             f"{len(catalog['problems'])} problems. Saved to {folder / 'catalog.json'} and catalog.md.")
 
 
@@ -125,19 +132,6 @@ def run_query(query, org):
         dropped.append(MISSING_COLUMN.search(str(result)).group(1))
         soql = retry
     return {"error": "too many missing columns", "dropped_columns": dropped}
-
-
-def read_brand_files(raw, org):
-    content = raw.setdefault("brand_file_content", {})
-    for row in (raw["queries"].get("brand_files") or {}).get("records") or []:
-        if row.get("Id") in content:
-            continue
-        try:
-            done = subprocess.run(["sf", "api", "request", "rest", f"/services/data/{API_VERSION}/sobjects/ContentVersion/{row['Id']}/VersionData",
-                                   "--target-org", org], capture_output=True, text=True, timeout=120)
-            content[row["Id"]] = done.stdout if done.returncode == 0 else None
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            content[row["Id"]] = None
 
 
 # Metadata types holding the places a form is used outside Form Templates. SOQL cannot read them; a retrieve can.
@@ -202,8 +196,9 @@ def collect(args):
         if not todo:
             break
         for query in todo:
+            if query["key"].startswith("fields:"):  # descriptions help the meaning check; a connector's rows stay short without them
+                query = dict(query, soql=query["soql"].replace("DataType, DurableId", "DataType, DurableId, Description"))
             raw["queries"][query["key"]] = run_query(query, org)
-    read_brand_files(raw, org)
     if ftk_present(raw) and not args.skip_placements:
         read_placements(raw, org)
     org_row = ((raw["queries"].get("org") or {}).get("records") or [{}])[0]
@@ -242,15 +237,6 @@ def cmd_add(args):
     save(args.raw, raw)
     left = next_queries(raw)
     print(f"added {args.key}; {len(left)} queries left in this pass" if left else f"added {args.key}; all reads done, run build")
-    return 0
-
-
-def cmd_add_brand_file(args):
-    """The text of a brand-kit.json file the connector downloaded, keyed by its ContentVersion Id."""
-    raw = load(args.raw, None) or {"source": "connector", "taken_at": now(), "queries": {}}
-    raw.setdefault("brand_file_content", {})[args.id] = pathlib.Path(args.file).read_text(encoding="utf-8")
-    save(args.raw, raw)
-    print(f"added brand file {args.id}")
     return 0
 
 
@@ -322,6 +308,26 @@ def cmd_check(args):
     return code
 
 
+def cmd_find(args):
+    catalog = load(args.catalog)
+    if catalog is None:
+        print("No catalog file: run org-catalog first.")
+        return 2
+    if "components" not in catalog:
+        print(f"{args.catalog} is not a catalog: pass the catalog.json that collect or build wrote.")
+        return 2
+    if catalog.get("status") in ("no org", "no package"):
+        print(f"Catalog status is {catalog['status']}: nothing was read, so there is nothing to reuse yet.")
+        return 0
+    words = " ".join(args.words).strip()
+    if not (words or args.object or args.shape):
+        print(summary_text(catalog, args.limit))
+        return 0
+    groups = find(catalog, words, args.object, args.shape)
+    print(json.dumps(groups[:args.limit], indent=1, ensure_ascii=False) if args.json else find_text(catalog, words, groups, args.limit))
+    return 0
+
+
 def cmd_match(args):
     catalog, design = load(args.catalog), load(args.design)
     if catalog is None or design is None:
@@ -371,6 +377,10 @@ def cmd_name_check(args):
     return {"free": 0, "exists": 4, "twin": 5, "unknown": 6}[verdict]
 
 
+def cmd_meaning_check(args):
+    return fieldmeaning.run(args, args.stop)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="org-catalog: a reuse map of the org's Flow Tool Kit components and templates")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -390,11 +400,6 @@ def main(argv=None):
     p.add_argument("--records-file")
     p.add_argument("--error")
     p.set_defaults(fn=cmd_add)
-    p = sub.add_parser("add-brand-file", help="put a downloaded brand-kit.json into raw.json (optional)")
-    p.add_argument("raw")
-    p.add_argument("--id", required=True, help="the brand file's ContentVersion Id")
-    p.add_argument("--file", required=True)
-    p.set_defaults(fn=cmd_add_brand_file)
     p = sub.add_parser("add-placements", help="put the flows, pages and components in a folder of retrieved metadata into raw.json (optional)")
     p.add_argument("raw")
     p.add_argument("--dir", required=True)
@@ -412,6 +417,14 @@ def main(argv=None):
     p.add_argument("--org-id")
     p.add_argument("--max-age-hours", type=float, default=MAX_AGE_HOURS)
     p.set_defaults(fn=cmd_check)
+    p = sub.add_parser("find", help="what does the org already have like this? no words: a summary of the whole catalog")
+    p.add_argument("catalog")
+    p.add_argument("words", nargs="*", help="what the piece is for: address, emergency contact, date of birth")
+    p.add_argument("--object", help="only blocks on this object")
+    p.add_argument("--shape", choices=["metadata", "record", "json"])
+    p.add_argument("--limit", type=int, default=12)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_find)
     p = sub.add_parser("match", help="candidates for each section of a design (plan.json)")
     p.add_argument("catalog")
     p.add_argument("design")
@@ -420,6 +433,18 @@ def main(argv=None):
     p.add_argument("--max-age-hours", type=float, default=MAX_AGE_HOURS)
     p.add_argument("--allow-stale", action="store_true")
     p.set_defaults(fn=cmd_match)
+    p = sub.add_parser("meaning-check", help="does a field that means the same already exist? Run it before name-check")
+    p.add_argument("catalog")
+    p.add_argument("--object")
+    p.add_argument("--label", help="the question's words")
+    p.add_argument("--intent", default="", help="what the answer is for, in a few words")
+    p.add_argument("--type", dest="kind", help="text, longtext, number, picklist, multipicklist, checkbox, yes/no, date, email, phone, url, lookup")
+    p.add_argument("--options", help="the question's choices, separated by semicolons")
+    p.add_argument("--person", choices=["1", "2"], help="which person a Form Submission question is about (default: from its words, else 1)")
+    p.add_argument("--used", default="", help="Form Submission fields this form already saves other answers in, separated by commas")
+    p.add_argument("--plan", help="check every new field this plan.json proposes")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_meaning_check, stop=p.error)
     p = sub.add_parser("name-check", help="is a field name free on an object?")
     p.add_argument("catalog")
     p.add_argument("--object", required=True)

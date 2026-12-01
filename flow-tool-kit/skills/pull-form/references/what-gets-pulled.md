@@ -71,6 +71,7 @@ Nothing, except:
 | Change | When |
 |---|---|
 | A field reference holding an org Id (`00N...`, an Id pair, or `Object.00N...`) is replaced with the API name from the record's own `config__c` | Always, and each fix is reported. The configuration keeps the name the person chose in Form Builder |
+| The `FlowToolKit__` prefix written on file names, columns, packaged objects and fields, and references to records the pull did not bring | Only with `--prefix-names`, for files from the package's own namespaced org, and each is reported. A record pulled here keeps its plain name in references, because it becomes that org's own. Text is never rewritten: an unprefixed merge is reported as a check |
 | Form Managers (`Form_Managers__c`) cleared, in the column and in `config__c` | Only with `--clear-managers` |
 | Form Builder preview data (`prefill__c`) cleared, in the column and in `config__c` | Only with `--clear-prefill` |
 
@@ -103,5 +104,7 @@ If any file would change and `--overwrite` was not given, nothing at all is copi
 | 3 | Nothing to pull: a packaged form or a record component |
 | 4 | Project files differ from the org (`files.conflicts`, with `files.diffs`) |
 | 5 | An org Id in a field reference could not be fixed (`unfixed_ids`) |
+| 6 | Files from the package's own namespaced org lack the prefix (`rename_offer`, with every change it would make) |
+| 7 | No org saved for the project, or several (`orgs`, `recommended`); nothing was read |
 
 `--json` prints the whole result, including the counts, the dependency list and every fix, for a reader that is not a person.

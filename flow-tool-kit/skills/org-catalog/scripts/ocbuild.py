@@ -32,6 +32,40 @@ def empty(status, note, taken_at=None, org=None):
 
 # ---- fields ----------------------------------------------------------------------------------------------------------
 
+ADDRESS_PARTS = (("Street", "Text Area(255)"), ("City", "Text(40)"), ("State", "Text(80)"), ("PostalCode", "Text(20)"), ("Country", "Text(80)"))
+CODES_NEED = "State and Country/Territory Picklists are on"
+
+
+def compound_parts(obj, fields):
+    """The fields inside an object's compound Name and Address fields, which FieldDefinition leaves out and forms bind to:
+    {part: {label, type, compound_parent}}. `needs` marks a part an org has only with a setting on."""
+    out = {}
+
+    def add(name, label, kind, parent, needs=None):
+        out[name] = dict({"label": label, "type": kind, "compound_parent": parent}, **({"needs": needs} if needs else {}))
+
+    for parent, info in fields.items():
+        if info.get("type") == "Name" and (obj != "Account" or "IsPersonAccount" in fields):
+            add("FirstName", "First Name", "Text(40)", parent)
+            add("LastName", "Last Name", "Text(80)", parent)
+            if obj != "User":
+                add("Salutation", "Salutation", "Picklist", parent)
+            add("MiddleName", "Middle Name", "Text(40)", parent, "Middle Names are on (Setup, User Interface)")
+            add("Suffix", "Suffix", "Text(40)", parent, "Name Suffixes are on (Setup, User Interface)")
+        elif info.get("type") == "Address":
+            custom = re.match(r"^(.+)__c$", parent)
+            stem = custom.group(1) if custom else re.sub(r"Address$", "", parent)
+            label = (info.get("label") or "") if custom else re.sub(r"(?<=[a-z])(?=[A-Z])", " ", stem)
+            for part, kind in ADDRESS_PARTS:
+                words_ = {"PostalCode": "Zip/Postal Code", "State": "State/Province"}.get(part, part)
+                if custom and part in ("State", "Country"):
+                    continue  # a custom address holds codes only
+                add(f"{stem}__{part}__s" if custom else stem + part, f"{label} {words_}".strip(), kind, parent)
+            for part, words_ in (("StateCode", "State/Province Code"), ("CountryCode", "Country Code")):
+                add(f"{stem}__{part}__s" if custom else stem + part, f"{label} {words_}".strip(), "Picklist", parent, CODES_NEED)
+    return out
+
+
 def field_index(raw):
     """{object: {field: {label, type}}}, {durable id: (object, field)}, {object: [twin bare names]}."""
     by_object, durable = {}, {}
@@ -45,8 +79,12 @@ def field_index(raw):
             if not name:
                 continue
             fields[name] = {"label": val(row, "Label"), "type": val(row, "DataType")}
+            if val(row, "Description") and not name.startswith(NS):
+                fields[name]["description"] = plain(val(row, "Description"))[:500]
             if val(row, "DurableId"):
                 durable[val(row, "DurableId")] = (obj, name)
+        for name, part in compound_parts(obj, fields).items():
+            fields.setdefault(name, part)
     twins = {}
     for obj, fields in by_object.items():
         names = set(fields)
@@ -508,21 +546,16 @@ def brand_kit(raw, templates):
     libraries = {}
     for row in records(raw, "brand_file_libraries"):
         libraries.setdefault(val(row, "ContentDocumentId"), []).append(val(row, "ContentWorkspace.Name") or val(row, "ContentWorkspace.DeveloperName"))
-    files = []
+    older = []
     for row in records(raw, "brand_files"):
         doc = val(row, "ContentDocumentId")
-        content = parse_json((raw.get("brand_file_content") or {}).get(row.get("Id")))
         names = libraries.get(doc, [])
-        files.append({"title": val(row, "Title"), "content_version_id": row.get("Id"), "content_document_id": doc,
+        older.append({"title": val(row, "Title"), "content_version_id": row.get("Id"), "content_document_id": doc,
                       "libraries": names, "in_asset_library": any("asset" in str(n).lower() for n in names),
-                      "modified": val(row, "LastModifiedDate"), "read": bool(content),
-                      "brand_name": content.get("brandName") or content.get("brand_name") or content.get("name"),
-                      "colors": content.get("colors"), "fonts": content.get("fonts"), "voice": content.get("voice")})
+                      "modified": val(row, "LastModifiedDate")})
     has_style = bool(style.get("color_primary") or style.get("default_logo"))
-    if has_style and files:
-        found = "saved"
-    elif has_style or files:
-        found = "partial"
+    if has_style:
+        found = "styles"
     elif logo_seen:
         found = "logo only"
     else:
@@ -534,20 +567,16 @@ def brand_kit(raw, templates):
         parts.append(f"font {style['font_family']}")
     if style.get("default_logo") or logo_seen:
         parts.append(f"default logo {style.get('default_logo') or logo_seen}")
-    for f in files:
-        detail = ", ".join(str(v) for v in ((f.get("colors") or {}).get("primary"), (f.get("fonts") or {}).get("body")) if v) \
-            if isinstance(f.get("colors"), dict) and isinstance(f.get("fonts"), dict) else ""
-        parts.append(f"brand file {f.get('brand_name') or f['title']}" + (f" ({detail})" if detail else "")
-                     + ("" if f["in_asset_library"] else ", not in the Asset Library"))
-    lead = {"saved": "Saved brand kit", "partial": "Partial brand kit", "logo only": "Default logo only",
-            "none": "No saved brand kit", "unknown": "No brand file found"}[found]
-    summary = lead + (": " + "; ".join(parts) if parts else "") + "."
-    if has_style and not files:
-        summary += " No brand file, so no tone of voice."
+    lead = {"styles": "The org's styles have a brand", "logo only": "The org has a default logo",
+            "none": "No brand in the org's styles", "unknown": "No brand seen in the org's styles"}[found]
+    summary = lead + (": " + "; ".join(parts) if parts else "") + ". The brand kit itself is not in the org: it is an artifact in Claude."
+    if older:
+        summary += (f" The org has an older brand kit file ({', '.join(str(f['title']) for f in older)}), which nothing reads until the"
+                    " person says yes to bringing it in.")
     if not style["readable"]:
         summary += (" The org's Form Style defaults could not be read (a protected setting in an installed package);"
                     " the Global Styles tab shows them.")
-    return {"found": found, "summary": summary, "style_defaults": style, "default_logo_from_templates": logo_seen, "brand_files": files}
+    return {"found": found, "summary": summary, "style_defaults": style, "default_logo_from_templates": logo_seen, "older_files": older}
 
 
 def platforms(raw):
@@ -635,7 +664,9 @@ def org_info(raw):
     if not row:
         return None
     return {"id": row.get("Id"), "name": val(row, "Name"), "is_sandbox": val(row, "IsSandbox"),
-            "type": val(row, "OrganizationType"), "instance": val(row, "InstanceName")}
+            "type": val(row, "OrganizationType"), "instance": val(row, "InstanceName"),
+            # "" is an org with no namespace; None means the catalog did not read it
+            "namespace": (val(row, "NamespacePrefix") or "") if any(k.lower() == "namespaceprefix" for k in row) else None}
 
 
 def build(raw, edition=None):
@@ -710,7 +741,7 @@ def build(raw, edition=None):
                         section["shape"] = placed["kind"]
     mapped.sort(key=lambda m: (m["object"], m["component"]))
     repeats = repeated_sections(custom_sections, twins)
-    fields_index = {obj: {"read": True, "count": len(fields), "twins": twins.get(obj, []),
+    fields_index = {obj: {"read": True, "count": sum(1 for f in fields.values() if not f.get("compound_parent")), "twins": twins.get(obj, []),
                           "fields": {name: info for name, info in sorted(fields.items())}}
                     for obj, fields in sorted(index.items())}
     for key in (k for k in (raw.get("queries") or {}) if k.startswith("fields:") and failed(raw, k)):
@@ -787,7 +818,7 @@ def markdown(catalog):
         f"| Form Templates | {c['templates']} ({c['pages']} pages, {c['sections']} sections, {c['custom_sections']} with their own JSON form) |",
         f"| Sections repeated across templates | {c['repeated_sections']} |",
         f"| Mapped forms on other objects | {c['mapped_forms']} |", "",
-        f"**Brand kit:** {catalog['brand_kit']['summary']}", "",
+        f"**Brand:** {catalog['brand_kit']['summary']}", "",
         f"**Org type and conversion extension:** {conversion_summary(catalog.get('conversion') or {})}", ""]
     own = [x for x in catalog["components"] if not x["packaged"]]
     if own:

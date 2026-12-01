@@ -40,7 +40,14 @@ Commands (Python 3.9+, standard library only):
   diagnose --org ALIAS --flow API_NAME [--site SITE_NAME | --user USERNAME] [--json]
       Claude Code only (runs the Salesforce CLI): the two-step verdict for one
       flow and one running user, following an active override to the flow that
-      really runs.
+      really runs. When a step fails it names the flow and the exact grant.
+
+  reproduce --url PAGE_ADDRESS [--flow API_NAME --flow-file FLOW_FILE] [--json]
+      The refusal as a guest gets it, with no browser and no change to the org:
+      opens the public page as a logged-out visitor and reads what the server
+      answers. On an Aura site it can also start one screen flow as the guest,
+      only when its file shows nothing written before its first screen. On an
+      LWR site it reads the form's record as the guest. Submits nothing.
 
 Without --write, the editing commands print what they would change and touch
 nothing. Exit codes: 0 fine, 1 findings that block the audience or a refused
@@ -52,6 +59,9 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
 
 MD = "http://soap.sforce.com/2006/04/metadata"
@@ -817,6 +827,7 @@ def cmd_queries(args):
         print(soql)
     print("-- guest sharing rules: no SOQL reaches them. Retrieve SharingRules:<Object> (Claude Code), "
           "or read Setup, Sharing Settings, <Object> Sharing Rules (chat).")
+    print("-- a grant from chat has its own reads and its own question: chataccess.py")
     return 0
 
 
@@ -871,7 +882,7 @@ def diagnose(org, flow_name, site=None, user=None, query=sf_query):
     grants = query(org, "SELECT ParentId, Parent.Name, Parent.Label, Parent.IsOwnedByProfile, Parent.Profile.Name FROM SetupEntityAccess WHERE SetupEntityType = 'FlowDefinition' AND SetupEntityId = '%s'" % runs["DurableId"], False)
     granted_by = {g["ParentId"]: (g.get("Parent") or {}) for g in grants}
     granted_names = ", ".join(sorted((p.get("Name") or "?") for p in granted_by.values())) or "nothing"
-    running = None
+    running, assigned = None, []
     if site:
         sites = query(org, "SELECT Name, MasterLabel, GuestUserId, Status FROM Site WHERE Name = '%s' OR MasterLabel = '%s'" % (site, site), False)
         if not sites or not sites[0].get("GuestUserId"):
@@ -885,7 +896,7 @@ def diagnose(org, flow_name, site=None, user=None, query=sf_query):
     run_flows = False
     granting = []
     if running:
-        assigned = query(org, "SELECT PermissionSetId, PermissionSet.Name, PermissionSet.IsOwnedByProfile, PermissionSet.PermissionsRunFlow FROM PermissionSetAssignment WHERE AssigneeId = '%s'" % running, False)
+        assigned = query(org, "SELECT PermissionSetId, PermissionSet.Name, PermissionSet.NamespacePrefix, PermissionSet.IsOwnedByProfile, PermissionSet.PermissionsRunFlow FROM PermissionSetAssignment WHERE AssigneeId = '%s'" % running, False)
         run_flows = any((a.get("PermissionSet") or {}).get("PermissionsRunFlow") for a in assigned)
         granting = [(a.get("PermissionSet") or {}).get("Name") or "?" for a in assigned if a["PermissionSetId"] in granted_by]
     if restricted:
@@ -904,11 +915,33 @@ def diagnose(org, flow_name, site=None, user=None, query=sf_query):
         steps.append({"step": "granted", "ok": None if not running else bool(granting), "detail": "granted by: %s; restrict it first" % granted_names})
     if run_mode != "DefaultMode":
         notes.append("%s runs in %s." % (runs["ApiName"], run_mode))
+    fix = []
+    flow_name = (runs["NamespacePrefix"] + "__" if runs.get("NamespacePrefix") else "") + runs["ApiName"]
+    if any(s["step"] == "restricted" and s["ok"] is False for s in steps):
+        fix.append("%s: turn on Require permission to run (isAdditionalPermissionRequiredToRun)" % flow_name)
+    if running and not granting and runs.get("NamespacePrefix") and "Form_Flow_User" in {p.get("Name") for p in granted_by.values()}:
+        # A flow the package ships is granted by its own set already: the user needs the set, not a new grant.
+        fix.append("%s: assign the packaged permission set Form_Flow_User (Form (Flow User)) to this user; it already grants the flow" % flow_name)
+    elif running and not granting and not (not restricted and run_flows):
+        fix.append("%s: in permission set %s, add Flow Access (flowAccesses, flow %s, enabled true)" % (flow_name, grant_set(assigned, bool(site)), flow_name))
     ok = all(s["ok"] is not False for s in steps)
     verdict = ("both steps in place: look further (subflows, Apex actions, object, field and record access), and test in a new session"
                if ok else "fix the steps marked NO, then test in a new session")
     return {"flow": named["ApiName"], "runs": runs["ApiName"], "run_mode": run_mode, "ok": ok,
-            "verdict": verdict, "steps": steps, "notes": notes}
+            "verdict": verdict, "steps": steps, "notes": notes, "fix": fix}
+
+
+def grant_set(assigned, guest):
+    """The permission set that should carry the grant: the org's own set this user already holds, never a packaged one."""
+    own = sorted({(a.get("PermissionSet") or {}).get("Name") for a in assigned
+                  if not (a.get("PermissionSet") or {}).get("IsOwnedByProfile")
+                  and not (a.get("PermissionSet") or {}).get("NamespacePrefix")} - {None})
+    if "Form_Flow_Guest_User" in own:
+        return "Form_Flow_Guest_User"
+    if guest:
+        return "Form_Flow_Guest_User (Form Flow (Guest User): not assigned to this guest%s)" % (
+            "; it holds " + ", ".join(own) if own else "; create it if the org has none")
+    return " or ".join(own) if own else "of the org's own for this audience (this user holds none)"
 
 
 def cmd_diagnose(args):
@@ -923,8 +956,159 @@ def cmd_diagnose(args):
         for step in result.get("steps", []):
             mark = "yes" if step["ok"] else ("?" if step["ok"] is None else "NO")
             print("  %-10s %-3s %s" % (step["step"], mark, step["detail"]))
+        for line in result.get("fix", []):
+            print("  fix        %s" % line)
         print(result["verdict"])
     return 0 if result.get("ok") else 1
+
+
+# ---------------------------------------------------------------- reproduce as a guest, without a browser
+
+REFUSED = re.compile(r"do not have the level of access necessary to perform the operation|FLOW_ACCESS_RESTRICTED|"
+                     r"do not have permission to run this form's save process", re.I)
+LOGIN = re.compile(r"/login(/|$|\?)|/secur/|CommunitiesLogin|startURL=", re.I)
+WRITES = ("recordCreates", "recordUpdates", "recordDeletes", "actionCalls", "apexPluginCalls", "subflows", "waits", "orchestratedStages")
+
+
+def http(url, fields=None, timeout=45):
+    """(status, final address, body) as a visitor with no session. Any HTTP error is an answer, not a failure."""
+    data = urllib.parse.urlencode(fields).encode() if fields else None
+    headers = {"User-Agent": "Mozilla/5.0"}
+    if data:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as response:
+            return response.status, response.geturl(), response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        return error.code, error.geturl() or url, error.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError) as error:
+        raise InputError("could not reach %s: %s" % (url.split("?")[0], getattr(error, "reason", error)))
+
+
+def before_first_screen(path):
+    """(is a screen flow, what it may write before its first screen). Empty means starting it changes nothing."""
+    root = parse_xml(read_text(path), path)
+    if tag(root) != "Flow":
+        raise InputError("%s is not a flow file" % path)
+    elements = {child_text(e, "name"): e for e in root if child_text(e, "name")}
+    start = root.find("m:start", NS)
+    first = [t.text for t in (start.findall(".//m:targetReference", NS) if start is not None else [])]
+    if child_text(root, "startElementReference"):
+        first.append(child_text(root, "startElementReference"))
+    risky, seen, queue, screen = [], set(), list(first), False
+    while queue:
+        name = queue.pop()
+        if name in seen or name not in elements:
+            continue
+        seen.add(name)
+        element = elements[name]
+        if tag(element) == "screens":
+            screen = True
+            continue
+        if tag(element) in WRITES:
+            risky.append("%s (%s)" % (name, tag(element)))
+            continue
+        queue += [t.text for t in element.findall(".//m:targetReference", NS)]
+    return child_text(root, "processType", "") == "Flow" and (screen or bool(risky)), sorted(risky)
+
+
+def aura_context(body):
+    text = urllib.parse.unquote(body)
+    fwuid = re.search(r'"fwuid":"([^"]+)"', text)
+    app = re.search(r'"app":"(siteforce:[^"]+)"', text)
+    loaded = re.search(r'"(APPLICATION@markup://[^"]+)":"([^"]+)"', text)
+    if not (fwuid and app and loaded):
+        return None
+    return {"mode": "PROD", "fwuid": fwuid.group(1), "app": app.group(1), "loaded": {loaded.group(1): loaded.group(2)},
+            "dn": [], "globals": {}, "uad": False}
+
+
+def start_as_guest(url, body, flow, fetch):
+    """Starts one screen flow through the site's own Aura endpoint, the request its page makes, with no session."""
+    parts = urllib.parse.urlsplit(url)
+    base = re.match(r"^(.*?/s)(?:/|$)", parts.path)
+    if not base:
+        raise InputError("%s is not a page of an Aura site (no /s in its path)" % url.split("?")[0])
+    endpoint = urllib.parse.urlunsplit((parts.scheme, parts.netloc, base.group(1) + "/sfsites/aura", "", ""))
+    message = {"actions": [{"id": "1;a", "descriptor": "aura://FlowRuntimeConnectController/ACTION$startFlow", "callingDescriptor": "UNKNOWN",
+                            "params": {"flowDevName": flow, "arguments": "[]", "enableTrace": False, "enableRollbackMode": False}}]}
+    status, _, answer = fetch(endpoint, {"message": json.dumps(message), "aura.context": json.dumps(aura_context(body)),
+                                         "aura.pageURI": parts.path, "aura.token": "null"})
+    if REFUSED.search(answer):
+        return "refused", "the server refused %s for a guest, with the access message" % flow
+    try:
+        action = (json.loads(answer[answer.find("{"):]).get("actions") or [{}])[0]
+    except ValueError:
+        return "unclear", "the site answered %s with something that is not a flow response" % status
+    errors = "; ".join(str(e.get("message") or e.get("event") or "")[:160] for e in action.get("error") or [])
+    if action.get("state") == "SUCCESS":
+        return "started", "a guest can start %s: the refusal is not this flow's own access" % flow
+    return "unclear", "the site answered %s%s" % (action.get("state") or status, ": " + errors if errors else "")
+
+
+def reproduce(url, flow=None, flow_file=None, fetch=http):
+    """What a logged-out visitor gets from the page, read from the server's own answers. Changes nothing."""
+    if not url.startswith("https://"):
+        raise InputError("give the form page's public https address")
+    checks = []
+    status, final, body = fetch(url)
+    if LOGIN.search(final.split("?")[0]) or (final != url and LOGIN.search(final)):
+        return {"refused": False, "site": "unknown", "checks": [["page", "stop", "the page sends a guest to sign in: it is not public, so no flow "
+                "access is involved. Check that the page is public and the site lets guests in"]]}
+    if status >= 400:
+        checks.append(["page", "stop", "a guest gets HTTP %s for the page" % status])
+    else:
+        checks.append(["page", "ok", "the page opens for a guest (HTTP %s)" % status])
+    refused = bool(REFUSED.search(body))
+    if refused:
+        checks.append(["page", "refused", "the page itself carries the access message"])
+    context = aura_context(body)
+    lwr = not context and "/webruntime/" in body
+    kind = "Aura" if context else ("LWR" if lwr else "unknown")
+    if flow and kind == "Aura":
+        if not flow_file:
+            checks.append(["flow", "not run", "retrieve %s first (read only) and pass --flow-file: a flow is started only when its file shows "
+                                             "nothing written before its first screen" % flow])
+        else:
+            screen, risky = before_first_screen(flow_file)
+            if flow_api_name(flow_file) != split_ns(flow)[1] and flow_api_name(flow_file) != flow:
+                raise InputError("%s is not the file of %s" % (flow_file, flow))
+            if not screen:
+                checks.append(["flow", "not run", "%s is not a screen flow: the form runs it, a visitor never starts it" % flow])
+            elif risky:
+                checks.append(["flow", "not run", "%s may write or call something before its first screen (%s), so it was not started" % (flow, ", ".join(risky))])
+            else:
+                verdict, detail = start_as_guest(url, body, flow, fetch)
+                refused = refused or verdict == "refused"
+                checks.append(["flow", verdict, detail])
+    elif flow and kind != "Aura":
+        checks.append(["flow", "not run", "%s serves no request a flow can be started with outside its page; the new-session walk covers it" % (
+            "an LWR site" if lwr else "this page")])
+    record = re.search(r"/([a-zA-Z0-9]{18}|[a-zA-Z0-9]{15})(?=/|$|\?)", urllib.parse.urlsplit(url).path)
+    if lwr and record and re.search(r"\d", record.group(1)):
+        parts = urllib.parse.urlsplit(url)
+        version = re.search(r"/services/data/(v\d+\.\d+)", body)
+        prefix = re.match(r"^(.*?)/(?:s/)?[^/]+/" + record.group(1), parts.path)
+        api = "%s://%s%s/webruntime/api/services/data/%s/ui-api/records/%s?optionalFields=FlowToolKit__Form_Template__c.Name&asGuest=true" % (
+            parts.scheme, parts.netloc, prefix.group(1) if prefix else "", version.group(1) if version else "v62.0", record.group(1))
+        code, _, answer = fetch(api)
+        refused = refused or bool(REFUSED.search(answer))
+        checks.append(["form", "ok" if code < 400 else "refused", "a guest can read the form's record" if code < 400 else
+                       "a guest cannot read the form's record (HTTP %s): the Form Template's guest rule, or the template is not active" % code])
+    return {"refused": refused or any(c[1] == "refused" for c in checks), "site": kind, "checks": checks}
+
+
+def cmd_reproduce(args):
+    result = reproduce(args.url, args.flow, args.flow_file)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print("%s site, as a logged-out visitor. Nothing was submitted or changed." % result["site"])
+        for what, mark, detail in result["checks"]:
+            print("  %-5s %-8s %s" % (what, mark, detail))
+        print("reproduced: the server refuses a guest" if result["refused"] else
+              "not reproduced this way: walk the form in a new private session next; a debug log is its own question, after that")
+    return 1 if result["refused"] else 0
 
 
 # ---------------------------------------------------------------- CLI
@@ -990,6 +1174,13 @@ def build_parser():
     group.add_argument("--user")
     p.add_argument("--object", action="append")
     p.set_defaults(func=cmd_queries)
+
+    p = sub.add_parser("reproduce")
+    p.add_argument("--url", required=True, help="the form page's public address")
+    p.add_argument("--flow", help="a screen flow the page runs, to start as the guest (Aura sites)")
+    p.add_argument("--flow-file", help="that flow's retrieved file, which must show nothing written before its first screen")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_reproduce)
 
     p = sub.add_parser("diagnose")
     p.add_argument("--org", required=True)

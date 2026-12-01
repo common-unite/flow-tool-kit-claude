@@ -6,6 +6,8 @@ disk, or any platform whose "export" is really just View Source.
 
 ## By address or saved page: capture_html.py
 
+**Claude Code only, for a link.** In chat, or when it is not sure which this is, no script is run on a link: ask for the saved page first and pass the file in place of the address.
+
 ```bash
 python3 <skill>/scripts/capture_html.py "https://www.example.org/volunteer" _forms/html-volunteer "Volunteer Intake"
 python3 <skill>/scripts/capture_html.py saved-page.html _forms/html-volunteer "Volunteer Intake"

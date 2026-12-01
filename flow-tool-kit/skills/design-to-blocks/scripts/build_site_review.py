@@ -59,7 +59,9 @@ BATCH = {"code": 255, "chat": 16}
 
 # The design system's own files every artboard loads (React stays behind: the canvas has it)
 DS_FILES = ["components/bundle.css", "components/lib/slds-icons-2.30.7.js", "components/lib/ftk-illustrations.js", "components/bundle.js"]
+AURA_CSS = DS_FILES[0]
 LWR_CSS = "components/bundle-lwr.css"
+LWR_SHEET_ID = "sb-lwr-stylesheet"
 REACT_FILES = ["components/lib/react.production.min.js", "components/lib/react-dom.production.min.js"]
 # The bundle's own Asset File rules: a packaged image name to its file in the design system
 ASSET_GROUPS = [(re.compile(r"^Background_"), "Backgrounds", ".jpg"), (re.compile(r"^People_"), "People", ".jpg"), (re.compile(r"_Bear_\d+$"), "Bears", ".png")]
@@ -119,7 +121,7 @@ def default_kit(skill_dir=HERE.parent):
 def find_kit(arg=None):
     root = pathlib.Path(arg or os.environ.get("FTK_SITE_BLOCKS_KIT") or default_kit()).expanduser()
     kit = Kit(root)
-    missing = [p for p in ["tokens.json"] + DS_FILES + REACT_FILES if not kit.file(p)]
+    missing = [p for p in ["tokens.json", LWR_CSS] + DS_FILES + REACT_FILES if not kit.file(p)]
     if missing:
         raise SiteError(f"Site Blocks kit not found or incomplete at {root} (missing {', '.join(missing)}). The kits ship in "
                         "the plugin's ftk-design-system skill: install the whole Flow Tool Kit plugin, or pass --kit to use "
@@ -181,6 +183,18 @@ def merge_page(site, page):
     return merged
 
 
+def site_type(site):
+    """What every page is drawn as, "lwr" or "aura": the site's own type (siteType, from the org or the person's answer). drawAs
+    overrides it, for a site whose preview must show the other one. No type named: LWR, what start_site.py writes"""
+    for key in ("drawAs", "siteType"):
+        value = str(site.get(key) or "").strip().lower()
+        if value in ("lwr", "aura"):
+            return value
+        if value:
+            raise SiteError(f'site.json {key} is {site[key]!r}: use "lwr" or "aura", the type of the site the pages go to')
+    return "lwr"
+
+
 def audiences(site, entry):
     return tuple(entry.get("audience") or site.get("audiences") or ())
 
@@ -240,6 +254,22 @@ def markup_items(page):
                 yield sid, item
 
 
+def undrawn(item):
+    """What the package leaves off without a word, so the page would lose it on the canvas and on the live site alike"""
+    props = item.get("props") or {}
+    if item.get("kind") == "repeater":
+        cards = [item.get("card") or {}] + ((item.get("_design") or {}).get("sampleRecords") or [])
+        labels = {str(b.get("label")) for c in cards for b in c.get("buttons") or []
+                  if isinstance(b, dict) and not b.get("type") and not str(b.get("url") or "").replace("#", "").strip()}
+        return [f'the card button "{label}" has no address, and the package leaves such a button off the card. Give it the record\'s page '
+                '("/{{Id}}", or the page\'s path ending in {{Id}}), another address, or take it out' for label in sorted(labels)]
+    if item.get("kind") == "block" and props.get("sectionType") == "actionCard" and not props.get("deadline") \
+            and (props.get("progressCurrent") in (None, "") or not props.get("progressTotal")):
+        return ["the Action Card has no deadline and no progress count (progressCurrent with progressTotal), so the package draws no label "
+                "and no figure. Set one, or use a Callout or Cards"]
+    return []
+
+
 def validate(page_name, page, schema, site, entry):
     """Refuse what the build cannot take or must not ship, naming the section: an unknown block type, a column set that is
     not one to four adding to 12, a repeater without its object and card, markup that runs code or loads another document.
@@ -255,6 +285,7 @@ def validate(page_name, page, schema, site, entry):
         if not widths or len(widths) > 4 or (len(widths) > 1 and sum(widths) != 12):
             raise SiteError(f"{page_name} section {sid}: columns must be one to four adding up to 12, got {' + '.join(map(str, widths)) or 'none'}")
         for item in items_of(section):
+            warnings += [f"{page_name} section {sid}: {w}" for w in undrawn(item)]
             if item.get("kind") == "repeater" and not (item.get("object") and item.get("card")):
                 missing = " and ".join(k for k in ("object", "card") if not item.get(k))
                 raise SiteError(f"{page_name} section {sid}: the repeater has no {missing}. build-site-pages cannot build a listing drawn only from "
@@ -334,7 +365,7 @@ def stand_in(props, standin):
     return drawn
 
 
-REPEATER_KEYS = ("cardType", "columns", "largeColumns", "mediumColumns", "smallColumns", "brandColor", "accentColor")
+REPEATER_KEYS = ("cardType", "columns", "largeColumns", "mediumColumns", "smallColumns", "brandColor", "accentColor", "emptyMessage")
 
 
 def item_node(item, palette, empty_repeaters=False, standin=PHOTO_STAND_IN):
@@ -363,8 +394,8 @@ def item_node(item, palette, empty_repeaters=False, standin=PHOTO_STAND_IN):
         records = [] if empty_repeaters else ((item.get("_design") or {}).get("sampleRecords") or [])
         props = {k: item[k] for k in REPEATER_KEYS if item.get(k)}
         # a sample card is drawn the way the build's card template lays out every record: the template's fixed settings (no merge
-        # field) under the sample's own values, so a style set once on the card shows on every sample
-        template = {k: v for k, v in (item.get("card") or {}).items() if k != "link" and not any(merge_token(x) for x in strings(v))}
+        # field) and its buttons under the sample's own values, so a style set once on the card shows on every sample
+        template = {k: v for k, v in (item.get("card") or {}).items() if k != "link" and (k == "buttons" or not any(merge_token(x) for x in strings(v)))}
         return comp("SB.Repeater", dict(swap_palette(props, palette), records=swap_palette([stand_in(dict(template, **r), standin) for r in records], palette)))
     raise SiteError(f"{kind!r} is not a site component")
 
@@ -445,7 +476,7 @@ def page_tree(page, palette, empty_repeaters=False):
     page = dict(page, sections=[sample_section(s, record) for s in page.get("sections") or []])
     settings = {k: v for k, v in page.items() if k not in ("sections", "header", "footerContent", "_design")}
     settings = swap_palette(settings, palette)
-    settings.pop("site", None)  # drawn as Aura; the build places it on either site type (design system README, Aura and LWR)
+    settings.pop("site", None)  # the site's own type decides how every page is drawn (site_type)
     wrapped = []
     header = page.get("header") or []
     footer = page.get("footerContent") or []
@@ -488,15 +519,19 @@ def markup(node, vals):
     return f'<x-import component-from-global-scope="{node["c"]}" dc-props="{{{{{key}}}}}">' + "".join(markup(k, vals) for k in node["k"]) + "</x-import>"
 
 
+def stylesheet(lwr):
+    """The one Site Blocks stylesheet a page loads: what its site loads, never both"""
+    return LWR_CSS if lwr else AURA_CSS
+
+
 def head(title, width, lwr=False, fonts_href=None, sb=True):
     font = f'<link rel="stylesheet" href="{esc(fonts_href)}">\n' if fonts_href else ""
     if not sb:
         return ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
                 f'<title>{esc(title)}</title>\n<script src="./support.js"></script>\n</head>\n<body>\n<x-dc>\n<helmet>\n{font}'
                 "<style>\nbody{margin:0;background:#ffffff}\n</style>\n</helmet>\n")
-    links = "".join(f'<link rel="stylesheet" href="ds/{NS}/{f}">\n' for f in DS_FILES if f.endswith(".css"))
-    if lwr:
-        links += f'<link rel="stylesheet" href="ds/{NS}/{LWR_CSS}">\n'
+    sheet_id = f' id="{LWR_SHEET_ID}"' if lwr else ""  # the bundle's own id for it, so SB.setSite finds it instead of adding it again
+    links = f'<link{sheet_id} rel="stylesheet" href="ds/{NS}/{stylesheet(lwr)}">\n'
     scripts = "".join(f'<script src="ds/{NS}/{f}"></script>\n' for f in DS_FILES if f.endswith(".js"))
     return ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
             f'<title>{esc(title)}</title>\n<script src="./support.js"></script>\n<link rel="stylesheet" href="sb-tokens.css">\n{links}{scripts}'
@@ -957,9 +992,11 @@ def tokens_css(kit):
     return re.sub(r"\{([A-Za-z0-9_.-]+)\}", r"var(--\1)", ":root{" + "".join(lines) + "}")
 
 
-def site_js(image_urls, asset_base):
-    """Every image, packaged or the organization's, comes from image_urls (uploads on the canvas, data urls in review.html)"""
-    return ("// Every image, packaged or the organization's own, is an upload to the canvas (site.json assets)\n"
+def site_js(image_urls, asset_base, lwr=False):
+    """Every image, packaged or the organization's, comes from image_urls (uploads on the canvas, data urls in review.html). An
+    LWR site draws the LWR sections, columns and standard components, not only the LWR stylesheet"""
+    return (('SB.setSite("lwr");\n' if lwr else "") +
+            "// Every image, packaged or the organization's own, is an upload to the canvas (site.json assets)\n"
             f"SB.assetBase = {asset_base};\n(function () {{\n  var client = {json.dumps(image_urls)};\n  var base = SB.assetUrl;\n"
             "  SB.assetUrl = function (name) { var bare = String(name || '').replace(/^FlowToolKit__/, ''); return client[bare] || client[name] || base(name); };\n"
             "  window.SiteBlocksAssetUrl = SB.assetUrl;\n  var resource = SB.resourceUrl;\n"
@@ -981,7 +1018,7 @@ def publish_batches(design, files, stale, mode, ds_url, kit, lwr):
     the kit into design/project/ds/sb/ first. canvas.json goes in the last batch, so the canvas opens on a complete set.
     Images are never in a batch: they are uploads (uploads.json). Returns None when code mode has no design system link."""
     entries = [(f, f) for f in files]
-    ds = DS_FILES + ([LWR_CSS] if lwr else []) + ["tokens.json"]
+    ds = [stylesheet(lwr)] + DS_FILES[1:] + ["tokens.json"]
     if mode == "code":
         if not ds_url:
             (design / "publish-batches.json").unlink(missing_ok=True)
@@ -1009,12 +1046,13 @@ STANDALONE = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 {fonts}<style>{tokens}</style>
-<style>{bundle_css}</style>
+<style{sheet_id}>{bundle_css}</style>
 <style>body{{margin:0;background:#e9e9e9;font-family:system-ui,sans-serif}}
 .sr-bar{{position:relative;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;background:#181818;color:#fff;font-size:14px}}
 .sr-bar a{{color:#9fd4ff}}.sr-bar a[aria-current]{{color:#fff;font-weight:600;text-decoration:none}}
 .sr-board{{margin:24px 0 48px}}.sr-board>h2{{font-size:16px;font-weight:600;color:#353535;margin:0 16px 8px}}
-.sr-scroll{{overflow-x:auto;padding:0 16px}}.sr-frame{{display:inline-block;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)}}</style>
+.sr-scroll{{overflow-x:auto;padding:0 16px}}.sr-frame{{display:inline-block;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)}}
+.sr-solo .sr-bar,.sr-solo .sr-board>h2{{display:none}}.sr-solo .sr-board{{margin:0}}.sr-solo .sr-scroll{{overflow:visible;padding:0}}.sr-solo .sr-frame{{display:block;box-shadow:none}}</style>
 <script>{react}</script>
 <script>{react_dom}</script>
 <script>{icons}</script>
@@ -1049,7 +1087,10 @@ function frame(b) {{
   sec.innerHTML = '<h2></h2><div class="sr-scroll"><div class="sr-frame"></div></div>';
   sec.querySelector('h2').textContent = b.title; root.appendChild(sec); return sec.querySelector('.sr-frame');
 }}
-var shown = STATIC.slice(0, 1).concat(BOARDS.filter(function (b) {{ return b.w === width; }}), STATIC.slice(1));
+// #board=<name> draws that artboard alone, flush with the window: how site_review.cjs check gives each one a window of its own width
+var only = (/[#&]board=([^&]+)/.exec(location.hash) || [])[1];
+if (only) document.body.className = 'sr-solo';
+var shown = only ? STATIC.concat(BOARDS).filter(function (b) {{ return b.name === decodeURIComponent(only); }}) : STATIC.slice(0, 1).concat(BOARDS.filter(function (b) {{ return b.w === width; }}), STATIC.slice(1));
 shown.forEach(function (b, i) {{
   var box = frame(b);
   if (b.html !== undefined) {{ box.innerHTML = b.html; return; }}
@@ -1087,7 +1128,7 @@ def tree_json(node):
     return out
 
 
-def write_standalone(path, site, page_boards, static_boards, kit, site_dir, ds_path, fonts_href):
+def write_standalone(path, site, page_boards, static_boards, kit, site_dir, ds_path, fonts_href, lwr):
     """design/review.html: every artboard in one self-contained page (React, the bundle, its styles, only the icons used and the
     images drawn, inlined). For accounts without the Design type, and for a quick look in any browser."""
     images = {}
@@ -1100,10 +1141,10 @@ def write_standalone(path, site, page_boards, static_boards, kit, site_dir, ds_p
     page = STANDALONE.format(
         title=esc(site.get("canvasTitle") or f"{site.get('title', 'Site')} site review"), title_text=esc(site.get("title", "Site review")),
         fonts=f'<link rel="stylesheet" href="{esc(fonts_href)}">\n' if fonts_href else "",
-        tokens=tokens_css(kit), bundle_css=kit.file("components/bundle.css").read_text().replace("</style", "<\\/style"),
+        tokens=tokens_css(kit), sheet_id=f' id="{LWR_SHEET_ID}"' if lwr else "", bundle_css=kit.file(stylesheet(lwr)).read_text().replace("</style", "<\\/style"),
         react=safe(kit.file(REACT_FILES[0]).read_text()), react_dom=safe(kit.file(REACT_FILES[1]).read_text()),
         icons=safe(icon_subset(kit, [b["tree"] for b in page_boards])), illustrations=safe(kit.file("components/lib/ftk-illustrations.js").read_text()),
-        bundle_js=safe(kit.file("components/bundle.js").read_text()), site_js=safe(site_js(images, json.dumps("./"))),
+        bundle_js=safe(kit.file("components/bundle.js").read_text()), site_js=safe(site_js(images, json.dumps("./"), lwr)),
         boards=safe(json.dumps(boards, ensure_ascii=False)), static=safe(json.dumps(static_boards, ensure_ascii=False)))
     path.write_text(page)
     return len(page.encode())
@@ -1120,7 +1161,7 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None)
     warnings = [w for entry, page in pages for w in validate(entry["urlName"], page, schema, site, entry)]
     palette = site.get("palette") or {}
     ds_path, asset_url = asset_resolver(site, kit)
-    lwr = site.get("siteType") == "lwr" and site.get("drawAs") == "lwr"
+    lwr = site_type(site) == "lwr"
     fonts_href = ((site.get("brand") or {}).get("fonts") or {}).get("href")
     design = site_dir / "design"
     project = design / "project"
@@ -1145,7 +1186,7 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None)
             file = local_image(n, ds_path, kit, site, site_dir)
             if file:
                 assets[re.sub(r"^FlowToolKit__", "", n)] = str(file.resolve())
-        heights, why = measure(kit, [{"file": f, "width": w, "tree": t, "fonts": fonts_href, "assets": assets} for f, _, w, t, _, _ in boards_src], design)
+        heights, why = measure(kit, [{"file": f, "width": w, "tree": t, "fonts": fonts_href, "assets": assets, "site": "lwr" if lwr else "aura"} for f, _, w, t, _, _ in boards_src], design)
     if heights is None:
         warnings.append(f"Heights estimated, not measured ({why}); look at the bottom of every artboard")
 
@@ -1199,7 +1240,7 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None)
     # Support files: the design system's tokens as CSS, the site's image map, the preview widths
     (project / "sb-tokens.css").write_text(tokens_css(kit) + "\n")
     blobs = {k: v["blob"] for k, v in (site.get("assets") or {}).items() if v.get("blob")}
-    (project / "sb-site.js").write_text(site_js(blobs, f"new URL('ds/{NS}/', document.baseURI).href"))
+    (project / "sb-site.js").write_text(site_js(blobs, f"new URL('ds/{NS}/', document.baseURI).href", lwr))
     for w in (DESKTOP, PHONE):
         (project / f"sb-{w}.js").write_text(f"// Lay the page out at {w}px and settle every width media query there (the Page README, Preview at desktop width)\nSB.previewAt({w});\n")
 
@@ -1235,10 +1276,10 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None)
     def inline_url(name):
         file = None if str(name).startswith(("/_blob/", "http")) else local_image(str(name), ds_path, kit, site, site_dir)
         return data_url(file) if file else ""
-    statics = [{"name": "Main.dc.html", "title": boards["Main.dc.html"]["title"], "html": static_body(1600, bh, brand_inner(site, inline_url)[0])},
-               {"name": "SectionJobs.dc.html", "title": "Section jobs and handoff checklist", "html": static_body(1800, jh, jinner)},
-               {"name": "ContentToCollect.dc.html", "title": "Content to collect", "html": static_body(1400, ch, cinner)}]
-    size = write_standalone(design / "review.html", site, standalone_pages, statics, kit, site_dir, ds_path, fonts_href)
+    statics = [{"name": "Main.dc.html", "title": boards["Main.dc.html"]["title"], "w": 1600, "html": static_body(1600, bh, brand_inner(site, inline_url)[0])},
+               {"name": "SectionJobs.dc.html", "title": "Section jobs and handoff checklist", "w": 1800, "html": static_body(1800, jh, jinner)},
+               {"name": "ContentToCollect.dc.html", "title": "Content to collect", "w": 1400, "html": static_body(1400, ch, cinner)}]
+    size = write_standalone(design / "review.html", site, standalone_pages, statics, kit, site_dir, ds_path, fonts_href, lwr)
     if size > 15_000_000:
         warnings.append(f"review.html is {size // 1_000_000} MB, near the 16 MB page limit; fewer photos keep it smaller")
     if publish is None:
@@ -1247,7 +1288,7 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None)
     failing = [c for c in checks if c[0][2] == "Fix"]
     print(f"pages {len(pages)} artboards {len(boards)} sections {sum(len(p.get('sections') or []) for _, p in pages)} "
           f"to-collect {collect} handoff-fixes {len(failing)} errors {len(errors)} measured {'yes' if heights else 'no'} "
-          f"publish {'%d batch(es), %s mode' % (len(publish['batches']), mode) if publish else 'waiting for a design system link'}")
+          f"drawn as {'LWR' if lwr else 'Aura'} publish {'%d batch(es), %s mode' % (len(publish['batches']), mode) if publish else 'waiting for a design system link'}")
     for line in warnings + errors:
         print("  " + line)
     return {"boards": boards, "errors": errors, "warnings": warnings, "publish": publish, "checks": checks}

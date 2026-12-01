@@ -1,33 +1,36 @@
 ---
 name: brand-kit
-description: Collects an organization's brand for Flow Tool Kit (FTK) forms and sites from its website (logos, colors, fonts, photos, tone of voice) and saves it in their Salesforce org. Use for "pull the branding from this website", "scan our site for colors and logos", "set up our brand for forms" or "use a different brand for this form", when a saved kit needs updating, or when ftk-start's brand kit question gets a yes.
+description: Collects an organization's brand for Flow Tool Kit (FTK) forms and sites from its website (logos, colors, fonts, photos, tone of voice) and keeps it as a brand kit in their Claude account. Use for "pull the branding from this website", "scan our site for colors and logos", "set up our brand for forms" or "use a different brand for this form", when a brand kit needs updating, or when ftk-start's brand kit question gets a yes.
 ---
 
 # Brand Kit
 
-The look and voice of one organization, gathered once from its website, chosen by a person, and saved in the org so every later form, email and site page starts from it. It is **optional**: without a kit, forms use Flow Tool Kit's default style and nothing here runs.
+The look and voice of one organization, gathered once from its website, chosen by a person, and kept as an artifact in the Claude organization of whoever is logged in, so every later form, email and site page starts from it. It is **optional**: without a kit, forms use their own style and nothing here runs.
 
-The kit is saved **the moment it is confirmed**, in one step, before any form is designed. It never waits for a form. Its format and where each part lives are in `_shared/standards/brand-kit.md`; this skill is the one that writes it.
+The kit is published **the moment it is confirmed**, before any form is designed. It never waits for a form, and it needs no org. **No kit file is ever written, updated or deleted in a Salesforce org**: an org gets the pictures, asked first, and the style values only when the person says org-wide, which is **asked every time** (step 3). Its format, where it lives and how it is found are in [_shared/standards/brand-kit.md](_shared/standards/brand-kit.md); this skill is the one that writes it.
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Surface | What it does |
 |---|---|
-| Claude Code, on your computer or on the web | Everything: the whole-site crawl and stylesheet scan, an optional headless scan of the rendered page, thumbnails for the picker, the downloads, and the save to the org through the Salesforce CLI |
-| claude.ai chat with code execution | Everything the scripts do without reaching the site. The website is read with the web fetch tool when the sandbox cannot reach it ([references/site-scan.md](references/site-scan.md), "In chat"). The review is a file or an artifact. The save goes through a Salesforce connector that can create and update records; the scripts write each call for it |
-| No org connected | The kit is built and confirmed as files; save it to the org later with the same step |
+| Claude Code, on your computer or on the web | Everything: the whole-site crawl and stylesheet scan, an optional headless scan of the rendered page, thumbnails for the picker, the downloads, the kit's artifact, and the pictures' save to the org through the Salesforce CLI. It reads a kit only when it is signed in to the same Claude organization the kit was made in |
+| claude.ai chat with code execution | Everything the scripts do without reaching the site. The website is read with the web fetch tool when the sandbox cannot reach it ([references/site-scan.md](references/site-scan.md), "In chat"). The review is a file or an artifact, and the kit is an artifact. The pictures' save goes through a Salesforce connector that can create and update records; the scripts write each call for it |
+| No org connected | Everything but loading the pictures into an org, which is done later with the same step |
+| Cowork | Not tried |
 
-Python 3. `site_crawl.py`, `site_styles.py`, `brandkit.py`, `make_site_copy.py` and `orgsave.py` use the standard library only. Thumbnails, format conversion and the banner crop use Pillow (`pip install pillow`); without it the scripts say what they skipped. Run every script by its path in this skill's `scripts/` folder.
+Python 3. `site_crawl.py`, `site_styles.py`, `brandkit.py`, `kit_artifact.py`, `make_site_copy.py` and `orgsave.py` use the standard library only. Thumbnails, format conversion and the banner crop use Pillow (`pip install pillow`); without it the scripts say what they skipped. Run every script by its path in this skill's `scripts/` folder.
 
 ## Before you start
 
-1. **Was it chosen?** ftk-start asks once per org and saves the answer in `flow-tool-kit.json` (`orgs.<org Id>.brand_kit.choice`: `use`, `update`, `new` or `none`; format in `_shared/standards/project-config.md`). Run this skill for `new` and `update`, or when the person asks directly. For `use`, nothing runs: the other skills read the saved kit.
-2. **Is a kit already saved?** org-catalog's catalog says (`brand_kit.found`: `saved`, `partial`, `logo only` or `none`). For an update, start from the saved `brand-kit.json` (`--previous`), so the person changes only what changed.
+1. **Was it chosen?** ftk-start asks once per org and saves the answer in `flow-tool-kit.json` (`orgs.<org Id>.brand_kit.choice`: `use`, `update`, `new` or `none`; format in `_shared/standards/project-config.md`). Run this skill for `new` and `update`, or when the person asks directly. For `use`, only the reading runs: find the kit and read it (the standard, Finding a kit and reading it).
+2. **Is there a kit already?** Look as the standard says: the link in `flow-tool-kit.json`, then the account's artifacts by the title `<Organization> brand kit`. None or several: ask, never guess. For an update, start from its `brand-kit.json` as it is now (`--previous`), so the person changes only what changed. A link that does not open may be in another Claude organization: say so and take the kit file. Never look in the Salesforce org instead. An **older kit file** in the org (org-catalog's `brand_kit.older_files`) is offered once: [references/publishing-the-kit.md](references/publishing-the-kit.md).
 3. **The two addresses**: the organization's main website, and the page for the program the form serves (the program page's words lead the form's copy). Ask only for what you do not have. Confirm what you found rather than asking open questions, multiple choice ([_shared/standards/asking.md](_shared/standards/asking.md)): "I'll read www.example.org and its Volunteer page at /volunteer/. A. Yes (recommended) B. Use other pages", with the addresses in Other.
 
-Work in the project folder `_brand/<slug>/`, where `<slug>` is the brand's name in lowercase with hyphens (`_brand/riverside-community-garden/`). One folder per brand; an org with several brands has several folders. If the project is under version control, keep `brand-kit.json`, `picks.json` and `site-copy.md`, and leave out the generated `brand-picker.html` (it embeds every thumbnail), `canvas/` and the crawl files.
+Work in the project folder `_brand/<slug>/`, where `<slug>` is the brand's name in lowercase with hyphens (`_brand/riverside-community-garden/`). One folder per brand. If the project is under version control, keep `brand-kit.json`, `picks.json` and `site-copy.md`, and leave out the generated `brand-picker.html` (it embeds every thumbnail), `kit/`, `canvas/` and the crawl files.
 
 ## 1. Read the website
 
@@ -46,31 +49,58 @@ python3 scripts/make_site_copy.py _brand/<slug>/site-crawl.json _brand/<slug>/si
 ## 2. The review
 
 ```bash
-python3 scripts/make_picker.py _brand/<slug> [--rendered render-home.json] [--previous <saved brand-kit.json>]
+python3 scripts/make_picker.py _brand/<slug> --tone "warm, plain, neighborly" [--tone "<another>"] [--rendered render-home.json] [--previous <the kit read from its artifact>]
 ```
 
-It writes `candidates.json` (every candidate and a best guess for each pick), `brand-picker.html` and `brand-review.md`. Hand the person whichever fits where they are:
+**The first reply after the scan is one numbered list**, in the reply itself, never bullets or a table and never only a file. The script prints it (`brand-picks.md`): logos, colors with their contrast on white, fonts, corners, photos and tone, one run of numbers across them all, the recommended one marked in each. Paste it as it is and end the turn. Something to correct first (a logo the scan missed, a better recommendation)? Change `candidates.json` (`images`, `colors`, `defaults`) and run `make_picker.py _brand/<slug> --edited --tone "..."`, so the numbers in the reply and in the files are the same. The person answers with numbers:
+
+```bash
+python3 scripts/brandkit.py picks _brand/<slug>/candidates.json --numbers "2 8 11" --out _brand/<slug>/picks.json
+```
+
+A pick with no number keeps its recommendation. "Go with your recommendations" said before the list was shown does not skip it: show the list, say the recommended picks are used, then go on to step 3. Skip the list only when there is nothing to choose from, such as a person who gave the colors and fonts themselves and no website.
+
+Two files go with the list, for a person who wants to see more:
 
 - **`brand-picker.html`**: one self-contained page with every image embedded as a thumbnail. In Claude Code, tell them to open the file in their browser (it needs no server); where artifacts can be published, it can also be published as one. They pick, then **Copy my picks** (paste it back) or **Download picks** (`picks.json`).
-- **`brand-review.md`**: the same choices as a numbered list, for chat and voice: "logo 3, banner 12, brand color 2, heading font 1".
+- **`brand-review.md`**: everything the scan found, numbered within each kind: "logo 3, banner 12, brand color 2, heading font 1".
 
 The picks: logo, alternate logo, favicon, banner, tile, more photos to load, brand color, heading color, accent, background tint, body and heading fonts, corner roundness, button corners, and tone of voice. Details, and the picks file format: [references/review-and-picks.md](references/review-and-picks.md).
 
-Write the **voice** yourself from `site-copy.md` (a few adjectives, three or four "do" and "avoid" lines, sample headings and button labels in the site's own words) and show it with the picks for the person to correct. Never invent wording the site does not support.
+Write the **voice** yourself from `site-copy.md` (a few adjectives, three or four "do" and "avoid" lines, sample headings and button labels in the site's own words) and pass its adjectives as `--tone`, so the tone is in the list too. Never invent wording the site does not support.
 
 ## 3. Confirm the kit
 
 ```bash
-python3 scripts/brandkit.py confirm _brand/<slug>/candidates.json _brand/<slug>/picks.json --out _brand/<slug>/brand-kit.json [--previous <saved brand-kit.json>]
+python3 scripts/brandkit.py confirm _brand/<slug>/candidates.json _brand/<slug>/picks.json --out _brand/<slug>/brand-kit.json [--previous <the kit read from its artifact>]
 ```
 
-It writes `brand-kit.json` in the shared format and `picked-files.json` (each picked image's address), and prints notes to pass on:
+**Never invent the organization's name.** Not known from the site, the org or the person: ask for it. A placeholder ("Our Organization") is written with `"placeholder": true`, and a kit with one is not published.
+
+It writes `brand-kit.json` in the shared format (each picture by what it is for, no org's name for it) and `picked-files.json` (each picked image's address), and prints notes to pass on:
 
 - **Contrast.** The brand color and the heading color must reach **4.5:1 against white**, because white text sits on buttons and the banner and headings sit on white. A lighter color is darkened in the same hue until it does; the original is kept as the accent, unless the person picked an accent. Say so: "Your green #7fbf6a is too light for button text, so buttons use #3d6f31; #7fbf6a stays as the accent."
 - **People in photos.** A picked photo of an identifiable person needs the organization's permission before it goes public. Ask.
 - **Fonts.** A web font shows only where the page loads it. On an Experience Cloud site, add the font link to the site's head markup; in Lightning pages the fallback in the stack (Arial or Georgia) shows. The kit stores the full stack for that reason.
 
-Show the person a short summary (name, colors with their roles, fonts, which images, tone) and ask "Save this kit to your org? A. Yes, save it (recommended) B. Change something first", then Other and Additional information. `brandkit.py validate` must pass before saving.
+Show the person a short summary (name, colors with their roles, fonts, which images, tone). Then ask, in one question, whether to keep it and where the brand goes in the org. It is **asked every time**, for every kit and every update, and an earlier answer never stands in for it:
+
+> Keep this as your brand kit in Claude (private to you), and use it where?
+> A. This form only (recommended): its pictures go into the org's Asset Library, and no other form changes.
+> B. Org-wide: the same, and it becomes the org's default and changes every form that has no style of its own.
+> C. Keep the kit only: nothing goes into the org.
+> D. Change something first.
+
+Then Other and Additional information. With no org connected, or none recorded in `flow-tool-kit.json`, ask only A. Keep it (recommended) B. Change something first: the pictures wait for an org. Never recommend org-wide, and never take it from silence, an unclear reply, "go with your recommendations" or an answer given for another form: **only words that say org-wide mean org-wide; anything else is this form only.**
+
+| The answer | `confirm` again | Step 5 | Step 6 |
+|---|---|---|---|
+| A, or a yes that names none of them | with `--confirmed` | yes | without `--org-wide` |
+| B | with `--confirmed` | yes | with `--org-wide` |
+| C | with `--confirmed` | yes | not |
+| D | change the picks, show the summary again | not yet | not yet |
+
+`--confirmed` dates the kit (`confirmedOn`). It goes in only on the person's yes to this summary; without it the kit is a draft: it is not published, and nothing of it goes to an org. The answer about the org is never kept in the kit. `brandkit.py validate` must pass before publishing.
 
 ## 4. Download the images
 
@@ -78,9 +108,17 @@ Show the person a short summary (name, colors with their roles, fonts, which ima
 python3 scripts/brand_assets.py _brand/<slug> [--file logo=<path>]
 ```
 
-Only the picked files, into `assets/`, converted to PNG or JPEG when the site serves WebP (the Flow Tool Kit image picker lists PNG, JPG and SVG only), at most 2000px wide, with an MD5 for each. `canvas/` gets the review copies a design canvas uploads (the banner cropped to 3:1 around its focal point, SVG fills written inline). A site that refuses downloads (403): ask the person for the file and pass `--file role=path`. In chat, files the person uploads go in the same way.
+Only the picked files, into `assets/`, converted to PNG or JPEG when the site serves WebP (the Flow Tool Kit image picker lists PNG, JPG and SVG only), at most 2000px wide, with an MD5 for each. A kit read from its artifact needs no download: its pictures come from the kit. `canvas/` gets the review copies a design canvas uploads (the banner cropped to 3:1 around its focal point, SVG fills written inline). A site that refuses downloads (403): ask the person for the file and pass `--file role=path`. In chat, files the person uploads go in the same way.
 
-## 5. Save to the org, in one step
+## 5. Publish the kit
+
+```bash
+python3 scripts/kit_artifact.py publish _brand/<slug>
+```
+
+It writes the page (`index.html`), `brand-kit.json` and the pictures, and prints each publish call: chat's, as the command stands; Claude Code adds `--claude-code`. Publish them in order, each as it is, with the title it prints on every call, **read the title back and check it** (`kit_artifact.py title`), save the link with ftk-start's `ftk_config.py set-brand-kit`, and give it to the person. An update adds `--url` and `--previous`, the file exactly as it was read and never edited, and keeps the same link; an organization that was renamed is asked about, and has its own flag. How, in both cases, and what to do when a session cannot publish: [references/publishing-the-kit.md](references/publishing-the-kit.md), read before the first publish.
+
+## 6. Load the pictures into the org, when the person said so
 
 Claude Code:
 
@@ -90,37 +128,39 @@ python3 scripts/orgsave.py plan _brand/<slug> --state _brand/<slug>/org-state.js
 python3 scripts/orgsave.py apply _brand/<slug> --org <org-alias> --state _brand/<slug>/org-state.json
 ```
 
-Show the plan before applying: which images are new and which the org already has, which Form Style fields get the brand, which keep the org's own value, and the brand file. Apply when the person says go ahead. In chat with a Salesforce connector: `orgsave.py queries` lists the reads, `orgsave.py plan ... --inline` gives every write as a REST call to run in order. The details, and what was proven in an org: [references/saving-to-the-org.md](references/saving-to-the-org.md).
+Add `--org-wide` to `plan` and `apply` only when the person answered org-wide for this save (step 3).
+
+Show the plan before applying: which images are new and which the org already has, and, org-wide, which Form Style fields get the brand and which keep the org's own value. Apply when the person says go ahead. In chat with a Salesforce connector: `orgsave.py queries` lists the reads, `orgsave.py plan ... --inline` gives every write as a REST call to run in order. The details, and what was proven in an org: [references/saving-to-the-org.md](references/saving-to-the-org.md).
 
 What it does:
 
-1. **Images** become **public Asset Files** in the org's **Asset Library**, labelled so a person recognizes them, never static resources. An image the org already has (same file checksum) is reused, made public and filed in the library if it is not. Only then can the FTK image picker list it. When the library uses folders, the images go in a folder named for the brand, which the picker shows as a group.
-2. **Style values** go into the org's **Form Style defaults** (Form Builder's Global Styles), **add-only**: a blank field takes the brand's value, the same value does nothing, a different value stays and is reported. Only for the org's default brand (`orgDefault`). The logo goes into **Default Logo** and its alt text the same way, so every template without its own logo shows it.
-3. If the org refuses that write, the brand is not lost: `global-styles-import.json` is written for Form Builder, Global Styles, **Import**, with the org's current values first, because Import replaces every saved org style. The person also sets Default Logo there with Select Image.
-4. **`brand-kit.json`** is saved last, with the real asset names, as a private file in the Asset Library titled `brand-kit` (`brand-kit-<slug>` for a brand that is not the org default). Saving again adds a version.
+1. **Images** become **public Asset Files** in the org's **Asset Library**, labelled so a person recognizes them, never static resources. An image the org already has (same file checksum) is reused, made public and filed in the library if it is not. Only then can the FTK image picker list it. When the library uses folders, the images go in a folder named for the brand, which the picker shows as a group. Each name is saved with **its own prefix, read from the org**: a packaged image's, or the org's namespace in a namespaced org. Most orgs have none, so no prefix is ever assumed or typed in.
+2. **Org-wide only: style values** go into the org's **Form Style defaults** (Form Builder's Global Styles), **add-only**: a blank field takes the brand's value, the same value does nothing, a different value stays and is reported. The logo goes into **Default Logo** and its alt text the same way, so every template without its own logo shows it.
+3. Org-wide only: if the org refuses that write, the brand is not lost: `global-styles-import.json` is written for Form Builder, Global Styles, **Import**, with the org's current values first, because Import replaces every saved org style. The person also sets Default Logo there with Select Image.
+4. **The names this org serves the pictures by** are in `org-save.json` (`images`). Nothing else is written: no kit file.
 
-Then record the choice in `flow-tool-kit.json` (`brand_kit.choice` and `found`), and check the result as the image picker does: `SELECT ContentAsset.DeveloperName FROM ContentDocument WHERE Id IN (SELECT ContentDocumentId FROM ContentWorkspaceDoc WHERE ContentWorkspace.Name = 'Asset Library') AND ContentAsset.IsVisibleByExternalUsers = TRUE AND FileType IN ('PNG','JPG','JPEG','SVG') AND Owner.UserType = 'Standard'` lists every new asset.
+Then record them, `ftk_config.py set-brand-kit <org Id> --images _brand/<slug>/org-save.json --slug <slug>`, with the choice (`set-org <org Id> --brand-kit use`), and check the result as the image picker does: `SELECT ContentAsset.DeveloperName FROM ContentDocument WHERE Id IN (SELECT ContentDocumentId FROM ContentWorkspaceDoc WHERE ContentWorkspace.Name = 'Asset Library') AND ContentAsset.IsVisibleByExternalUsers = TRUE AND FileType IN ('PNG','JPG','JPEG','SVG') AND Owner.UserType = 'Standard'` lists every new asset.
 
-## 6. Hand off
+## 7. Hand off
 
-- **form-design**: `python3 scripts/brandkit.py plan-style _brand/<slug>/brand-kit.json --plan-dir _forms/<form-slug>` prints the `style`, `assets`, `images` and `brand_board` keys for `plan.json`, in its key names. The program voice (`programs/<program-slug>.md`) sets the form's words when there is one: page descriptions, section subtitles, question labels, help text and the confirmation message; otherwise the kit's voice and `site-copy.md` do.
-- **build-template** reads the plan's style and puts any value the org kept differently on that template's Style Overrides, and the logo on Logo Override when the org's Default Logo is another brand's.
-- **build-email-templates** reads `brand-kit.json` (colors, fonts, logo and banner names, brand name) for the letterhead.
-- **design-to-blocks** and **build-site-pages** use the same colors, fonts and Asset Files on a site.
+- **form-design**: `python3 scripts/brandkit.py plan-style _brand/<slug>/brand-kit.json --plan-dir _forms/<form-slug> --org <org Id>` prints the `style`, `assets`, `images` and `brand_board` keys for `plan.json`, in its key names. The picture names in `assets` are this org's; one it does not have yet is drawn, and loaded (step 6) before the build. Copy every key as printed: `style.brand_kit`, `heading_color`, `button_radius` and `heading_weight` are how the heading color and the button corners reach the built form. The program voice (`programs/<program-slug>.md`) sets the form's words when there is one: page descriptions, section subtitles, question labels, help text and the confirmation message; otherwise the kit's voice and `site-copy.md` do.
+- **build-template** puts the brand on this form's Form Template: the styles on Style Overrides and the logo on Logo Override. Org-wide is asked again for each build.
+- **build-email-templates** reads `brand-kit.json` (colors, fonts, brand name) for the letterhead, and the logo and banner under this org's names.
+- **design-to-blocks** and **build-site-pages** use the same colors, fonts and pictures on a site.
 
 ## Program voice, per form
 
-The brand kit is the organization's look and general voice, saved once per org. Each form also serves a **program**, and ftk-start's gap round asks for it, multiple choice: which program this form is for, the likeliest from the org and the source first, with the program page's address in Additional information. When they name one, write that program's voice so the form, its emails and any site blocks sound like the program, not only like the organization:
+The brand kit is the organization's look and general voice, kept once per organization. Each form also serves a **program**. When the source, the brief or the person names one, write that program's voice so the form, its emails and any site blocks sound like the program, not only like the organization:
 
 1. **Read the program page.** If the kit's crawl already has it (`site-copy.md`, "Program page, in full"), use that. Otherwise read the page with the web fetch path in [references/site-scan.md](references/site-scan.md), or, for a page on the organization's site, crawl again with `--program <address>` and rerun `make_site_copy.py`.
 2. **Write `_brand/<slug>/programs/<program-slug>.md`**: the program's own name and the names it uses for people, steps and things (applicants or participants, sessions or shifts); three or four "do" and "avoid" lines; and sample copy in its words for an intro description, a short blurb, a site or form block heading, question labels and help text, and a confirmation message. Quote or closely follow the page; never invent claims, dates, prices or contacts it does not state.
-3. **Show it** with the gap round's other answers, for the person to correct, then record its path in the plan's `intake` (`program`).
+3. **Show it** with the draft's assumptions, for the person to correct, then record its path in the plan's `intake` (`program`).
 
-No program named, or no page for it: the forms use the organization's general voice from the kit, and without a kit, warm and plain. This needs no saved kit: a program voice can be written for an org that chose no brand kit.
+No program named, or no page for it: the forms use the organization's general voice from the kit, and without a kit, warm and plain. This needs no kit: a program voice can be written where no brand kit was chosen.
 
-## Several brands in one org
+## Several brands
 
-The org's Form Style defaults hold one brand, the org default. Every other brand gets its own folder and its own saved `brand-kit-<slug>` file with `orgDefault: false`: its images are loaded and its file saved, but it changes no org style. A form for that brand gets its colors, fonts and logo on the template (Style Overrides, Logo Override) from build-template, never from a new Form Theme.
+Each brand is its own artifact and its own folder. An org's Form Style defaults hold one brand, the one the person said goes org-wide there, if any; the others change no org style. A form for another brand gets its colors, fonts and logo on the template (Style Overrides, Logo Override) from build-template, never from a new Form Theme.
 
 ## Common mistakes
 
@@ -129,9 +169,17 @@ The org's Form Style defaults hold one brand, the org default. Every other brand
 | Home page only, or a handful of pages | Every page in the navigation; the picker is where it narrows |
 | A platform's preset palette taken as the brand | `site_styles.py` leaves untouched presets out and lists them in the review |
 | A light brand color on white buttons | Darkened to 4.5:1 by `confirm`; the original kept as the accent |
-| Waiting for a form before saving the kit | Save at confirmation, in one step; a confirmed kit never waits |
+| Picks described in bullets or a table | One numbered list in the first reply; the answer is numbers |
+| Saving org-wide without being told to | Asked every time; only an answer that says org-wide changes every form |
+| A made-up organization name, or a date the person never confirmed | Ask for the name; `--confirmed` only on their yes |
+| `FlowToolKit__` typed in front of the org's own image | The prefix is read from each Asset File; most have none |
+| Waiting for a form, or an org, before publishing the kit | Publish at confirmation; a confirmed kit never waits |
+| A kit file saved in the Salesforce org, or looked for there | The kit is an artifact in Claude; an org gets only pictures and, org-wide, styles |
+| Copying the kit's files from its artifact | Read them by their path: a copy asks for permission and the reply stops |
+| Guessing between two kits, or taking another organization's | Ask which |
 | Brand images as static resources, or uploaded but outside the Asset Library | Public Asset Files in the Asset Library; check with the image picker's query |
 | Loading an image the org already has | `orgsave.py` matches checksums and reuses it |
+| An image's name in the kit, or one org's name used in another | Names are per org: `flow-tool-kit.json` and the plan |
 | Overwriting the org's style values | Add-only; a different org value stays and is reported |
 | A new Form Theme for a brand | Never: the default theme yields to the style values; a theme of its own would freeze them |
 | A web font that never shows | Load it in the site's head markup; the stack's fallback shows elsewhere |

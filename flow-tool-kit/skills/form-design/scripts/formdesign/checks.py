@@ -9,7 +9,7 @@ import html
 import json
 import re
 
-from . import conditions, fieldfit, planrules, requiredness, sensitive
+from . import built, conditions, fieldfit, planrules, requiredness, sensitive
 
 CONTROLS = {"TextInput", "FormattedInput", "Picklist", "MultiPicklist", "Checkbox", "NumberInput", "TextArea", "Repeater",
             "Address", "DateInput", "SignaturePad", "ImageUpload", "FileUpload", "Lookup", "RichTextInput"}
@@ -141,7 +141,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     found = planrules.fidelity_problems(plan)
     errors += found[0]
     warnings += found[1]
-    errors += planrules.signature_problems(plan)
+    errors += planrules.signature_problems(plan) + planrules.second_signer_problems(plan) + planrules.age_rule_problems(plan)
     warnings += planrules.source_header_problems(plan)
     errors += planrules.address_problems(plan) + planrules.table_problems(plan)
     warnings += planrules.other_inline_problems(plan) + planrules.band_warnings(plan)
@@ -191,6 +191,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         header = page.get("header") or {}
         if header.get("title") and PAGE_OF.search(header["title"]):
             errors.append(f"{where}: no 'Page N of M' heading; the indicator or the stage list already shows position")
+        above: dict = {}
         for s, section in enumerate(page.get("sections") or []):
             sw = f"{where}, section {s + 1} ({section.get('Header_Title__c') or section.get('Title__c') or 'untitled'})"
             fields = section.get("fields") or []
@@ -201,6 +202,12 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
                 warnings.append(f"{sw}: a section without a header is a follow-up or a note on a highlight bar; give it the clean frame or a title")
             if titled and fields and section.get("Section_Frame__c") == "clean":
                 warnings.append(f"{sw}: every section that holds fields has a frame (box)")
+            if not planrules.outside_frame(section, above):
+                above = section  # the next block is measured against the nearest section that is not cut off itself
+            else:
+                (errors if original else warnings).append(
+                    f"{sw}: its questions fall outside the frame of {above.get('Header_Title__c')!r} above, on the canvas and on the built form. Put them in "
+                    "that section's fields, or give this section its own title and frame")
             if not titled and not fields and not section.get("rich_text") and section.get("Component_Type__c") not in ("Flow", "Lightning Web Component"):
                 errors.append(f"{sw}: an empty section with no title, text or fields")
             icon = section.get("Header_Icon_Name__c")
@@ -232,7 +239,8 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         count += 1
         errors += conditions.rule_problems(where, rule)
     ir = planrules.load_ir(plan, base)
-    errors += planrules.page_structure_problems(plan, ir)
+    errors += planrules.page_structure_problems(plan, ir) + planrules.dropped_signature_problems(plan, ir)
+    warnings += planrules.suggestion_warnings(plan, ir)
     found = planrules.invented_problems(plan, ir)
     errors += found[0] + planrules.label_problems(plan, ir)
     warnings += found[1]
@@ -254,6 +262,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         # Sensitive questions form-migrate marked: built as asked, never a question (sensitive.py)
         found = sensitive.problems(plan, ir)
         errors += found[0]
+        warnings += sensitive.missing_marks(plan, ir)
         warnings += found[1]
         # Required flags kept as the source has them, or the change confirmed by the person (requiredness.py)
         found = requiredness.problems(plan, ir)
@@ -293,8 +302,16 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
             errors.append(f"{cw}: decision {decision!r} is not one of {', '.join(DECISIONS)}")
         match = comp.get("catalog_match")
         if match and not (comp.get("asked") or {}).get("answer"):
-            errors.append(f"{cw}: matches {match.get('name')!r} in the org catalog but the reuse question was never answered; "
-                          "ask reuse, extend or new, naming the component, and record it in asked")
+            # Draft first (the asking standard): the recommendation is drawn and asked about after the draft. Only the build
+            # waits for the answer (build-template's check_components and build-form-component's check-plan refuse it).
+            drawn = str((comp.get("asked") or {}).get("recommended") or "").strip().lower()
+            if drawn and drawn in ANSWERS.get(decision, ()) and decision != "update":
+                warnings.append(f"{cw}: drawn with the recommendation ({drawn}) and not answered yet; it matches {match.get('name')!r}, "
+                                "so ask reuse, extend or new after the draft. build-template refuses it until asked.answer is recorded")
+            else:
+                errors.append(f"{cw}: matches {match.get('name')!r} in the org catalog but the reuse question was never answered; "
+                              "draw your recommendation (asked.recommended, the same as the decision), ask reuse, extend or new "
+                              "after the draft, naming the component, and record it in asked")
         answer = str((comp.get("asked") or {}).get("answer") or "").strip().lower()
         if match and answer and decision in ANSWERS and answer not in ANSWERS[decision]:
             errors.append(f"{cw}: the person answered {answer!r} but the decision is {decision}")
@@ -471,6 +488,13 @@ def field_problems(where: str, field: dict, types=None) -> list[str]:
         problems.append(f"{where}: no Salesforce field (field)")
     if control in ("Picklist", "MultiPicklist") and not conditions.options_of(field) and field.get("status") != "gap":
         problems.append(f"{where}: a choice field with no options")
+    if any(isinstance(v, bool) or v is None for o in field.get("options") or [] for v in (o.values() if isinstance(o, dict) else [o])):
+        problems.append(f"{where}: its choices hold true, false or null, which the form would show as True, False or None; write the words people "
+                        "choose (Yes, No), or ask it as a Checkbox")
+    if control == "NumberInput" and field.get("variant") == "presetamounts" and not built.missing():
+        stored = built.presets(built.keys(field))
+        if not stored["options"]:
+            problems.append(f"{where}: preset amounts with no amounts, so the form shows no buttons; give presets ([35, 75, 150]), or numberPresets__c in config")
     if control == "Repeater" and not (field.get("repeater") or {}).get("columns"):
         problems.append(f"{where}: a Repeater lists its columns in repeater.columns")
     return problems

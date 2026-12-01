@@ -29,7 +29,7 @@ PLATFORM_OBJECTS = {
 }
 
 FIRST = [
-    {"key": "org", "soql": "SELECT Id, Name, IsSandbox, OrganizationType, InstanceName FROM Organization",
+    {"key": "org", "soql": "SELECT Id, Name, IsSandbox, OrganizationType, InstanceName, NamespacePrefix FROM Organization",
      "why": "which org this catalog describes"},
     {"key": "platform_objects",
      "soql": "SELECT QualifiedApiName, NamespacePrefix FROM EntityDefinition WHERE QualifiedApiName IN ("
@@ -93,11 +93,11 @@ FTK = [
     {"key": "style_defaults", "optional": True,
      "soql": f"SELECT SetupOwnerId, {NS}Color_Primary__c, {NS}Color_On_Primary__c, {NS}Font_Family__c, {NS}Font_Family_Heading__c, "
              f"{NS}Default_Logo__c, {NS}Default_Logo_Alt_Text__c FROM {NS}Form_Style_Defaults__c",
-     "why": "a saved brand kit in the org's Form Style defaults (a protected setting: an installed package may refuse this read)"},
+     "why": "the brand in the org's Form Style defaults (a protected setting: an installed package may refuse this read)"},
     {"key": "brand_files", "optional": True,
      "soql": "SELECT Id, ContentDocumentId, Title, FileExtension, LastModifiedDate FROM ContentVersion "
              "WHERE IsLatest = true AND FileExtension = 'json' AND Title LIKE 'brand-kit%'",
-     "why": "a saved brand kit file (brand-kit.json)"},
+     "why": "an older brand kit file, from before the kit was an artifact: listed, never read here"},
 ]
 
 
@@ -187,5 +187,5 @@ def next_queries(raw):
         later.append({"key": "brand_file_libraries", "optional": True,
                       "soql": "SELECT ContentDocumentId, ContentWorkspace.Name, ContentWorkspace.DeveloperName FROM ContentWorkspaceDoc "
                               f"WHERE ContentDocumentId IN ({soql_list(docs)})",
-                      "why": "whether each brand file is in the Asset Library"})
+                      "why": "whether each older kit file is in the Asset Library"})
     return later
