@@ -1,10 +1,14 @@
+![Flow Tool Kit by Common-Unite](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/flow-tool-kit-by-common-unite.png)
+
 # Flow Tool Kit for Claude
 
 The `flow-tool-kit` plugin gives Claude the skills, standards and worked examples the makers of Flow Tool Kit use in their own client work. Bring it a FormAssembly link, a PDF, a Word document, a Google Form or just a description, and Claude reads it, asks only what is missing, draws the design for your review, and builds the Form Template, the emails and the flows that save every answer to the right records. The same skills build record-page interfaces, Experience Cloud pages and advanced Flow screens on Flow Tool Kit.
 
 It works against whichever Salesforce org you connect, on the free or paid Flow Tool Kit edition. Nothing in it names a particular org, computer or company, and it collects no data: everything runs in your own Claude session, against your own org and the websites you name.
 
-**Version 2.2.2**, 26 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, design-to-blocks, build-site-pages, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the two design systems the others draw with.
+**Version 2.2.3**, 26 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, design-to-blocks, build-site-pages, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the two design systems the others draw with.
+
+By Common-Unite. **Support:** ask in our Slack community first, [https://common-unite.my.site.com/slack](https://common-unite.my.site.com/slack), or email support@common-unite.com.
 
 **New here? Start with [Getting started](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/getting-started):** install the plugin, connect your Salesforce org, check the org is ready, and design your first form.
 
@@ -53,6 +57,20 @@ Updates arrive on their own, Team included: the marketplace's **Sync automatical
 ## The design systems
 
 The review canvases draw with two design systems, FlowToolKit Forms and FlowToolKit Site Blocks. Both ship inside the plugin, in its **ftk-design-system** skill, at the version that matches the plugin: there is nothing to download, attach or unpack, in Claude Code or in claude.ai chat (Team and Enterprise included), and each plugin update brings the matching kits. The first time a request needs one, ftk-start installs your own copy into your claude.ai account from those files. Ask Claude to "check my Flow Tool Kit design systems" to see what is installed. Details, including what the status check reports: [The design systems](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#the-design-systems).
+
+## Flow Tool Kit videos
+
+Short Flow Tool Kit walkthroughs on Vimeo, showing what the skills build. Select a picture to play the video.
+
+[![Flow Tool Kit video: Page Sections, add, reorder and customize the sections on a Form Template page (1 min)](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/videos/customize-form-template-page-sections.jpg)](https://vimeo.com/1241863067)
+
+[![Flow Tool Kit video: put a Form Template on any record page (1 min)](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/videos/put-a-form-template-on-a-record-page.jpg)](https://vimeo.com/1241878134)
+
+[![Flow Tool Kit video: put a form on an Experience Cloud site for guests (3 min)](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/videos/put-a-form-on-an-experience-cloud-site.jpg)](https://vimeo.com/1242821145)
+
+[![Flow Tool Kit video: build a page section with a design block (1 min)](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/videos/build-a-page-section-with-a-design-block.jpg)](https://vimeo.com/1242892294)
+
+**Plugin walkthroughs:** videos of the plugin itself, from a source form to a built Form Template, are on the way and will be listed here.
 
 ## Claude Code on the web
 

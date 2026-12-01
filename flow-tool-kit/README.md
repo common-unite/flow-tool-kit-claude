@@ -1,6 +1,10 @@
+![Flow Tool Kit by Common-Unite](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/flow-tool-kit-by-common-unite.png)
+
 # Flow Tool Kit
 
 Turn any form you already have into a working Salesforce form. Bring Flow Tool Kit a FormAssembly link, a PDF, a Word document, a Google Form or just a description, and Claude reads it, asks only what is missing, draws the design for your review, and builds the Form Template, the emails and the flows that save every answer to the right records. The same skills build record-page interfaces, Experience Cloud pages and sites, and advanced Flow screen solutions on Flow Tool Kit, in any Salesforce org. These are the skills the makers of Flow Tool Kit use in their own client work. They work with the free and paid editions.
+
+By Common-Unite. **Support:** ask in our Slack community first, [https://common-unite.my.site.com/slack](https://common-unite.my.site.com/slack), or email support@common-unite.com.
 
 **New here? Start with [Getting started](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/getting-started):** install the plugin, connect your Salesforce org, check the org is ready, and design your first form.
 
@@ -51,6 +55,20 @@ Start with any of these. The first three need no org.
 
 The **ftk-start** skill is the front door: describe the job in plain words and it runs the right skills in the right order.
 
+## Flow Tool Kit videos
+
+Short Flow Tool Kit walkthroughs on Vimeo, showing what the skills build. Select a picture to play the video.
+
+[![Flow Tool Kit video: Page Sections, add, reorder and customize the sections on a Form Template page (1 min)](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/videos/customize-form-template-page-sections.jpg)](https://vimeo.com/1241863067)
+
+[![Flow Tool Kit video: put a Form Template on any record page (1 min)](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/videos/put-a-form-template-on-a-record-page.jpg)](https://vimeo.com/1241878134)
+
+[![Flow Tool Kit video: put a form on an Experience Cloud site for guests (3 min)](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/videos/put-a-form-on-an-experience-cloud-site.jpg)](https://vimeo.com/1242821145)
+
+[![Flow Tool Kit video: build a page section with a design block (1 min)](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/videos/build-a-page-section-with-a-design-block.jpg)](https://vimeo.com/1242892294)
+
+**Plugin walkthroughs:** videos of the plugin itself, from a source form to a built Form Template, are on the way and will be listed here.
+
 ## What it runs, sends and fetches
 
 **No run-time download.** The design-system kits (FlowToolKit Forms and FlowToolKit Site Blocks: component bundles, libraries and the package photos) ship inside the plugin, in the ftk-design-system skill, so nothing is downloaded to draw a design. They are built for previews (minified, only the files the canvases, review pages, render checks and your own Design System use); their third-party licences are in that skill's `THIRD_PARTY_NOTICES.md`.
@@ -82,11 +100,3 @@ Everything runs in your own Claude session, against your own Salesforce org, you
 | sf-guest-audit | Reads your org's sharing and site setup with `sf`. Its optional outside probe sends unauthenticated requests to the public address of a site you name, the way a visitor's browser would, and keeps only counts and names, never record values. An optional headless Playwright pass loads the same site as a guest. Run it only on a site you own or are engaged to test. |
 
 **The FormAssembly token** is the plugin's one secret. Save it in the plugin's **FormAssembly access token** setting: it is marked sensitive, so Claude Code masks it and keeps it in your system's secure credential store, not in a settings file. The scripts read it from that setting where Claude Code passes it to them, and otherwise from the `FORMASSEMBLY_ACCESS_TOKEN` environment variable of your session. It is sent only to FormAssembly, never printed, never written to a file, and the capture's own check fails if any saved file contains it.
-
-<!-- Screenshots to add (as committed images in this folder, shown with Markdown image syntax):
-- The review canvas for a three-page form, desktop and phone artboards
-- The field audit table beside the canvas
-- A built Form Template in the org's Form Builder
-- An Experience Cloud page built from site design blocks
-- The brand kit picker
--->
