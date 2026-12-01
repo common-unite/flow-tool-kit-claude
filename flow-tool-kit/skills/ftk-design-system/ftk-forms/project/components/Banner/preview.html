@@ -14,7 +14,7 @@
   ReactDOM.createRoot(document.getElementById('root')).render(h('div', { className: 'pv pv-stack' },
     Block('Single-page form · layout compact · placement singleCardHeader', 'The recommended banner for a one-page form: it is the top of the form card, with square bottom corners and the fields lined up with its text.',
       h('div', { className: 'pv-card' }, h(F.Banner, Object.assign({}, base, { layout: 'compact', placement: 'singleCardHeader' })),
-        h('div', { className: 'pv-card-body' }, h(F.TextInput, { label: 'First name', required: true, value: 'Rosa' })))),
+        h('div', { className: 'pv-card-body' }, h(F.TextInput, { label: 'First name', required: true, value: 'Sample' })))),
     Block('Multi-page form with the vertical page indicator · layout overlay, height small · placement header', 'Short, so the first step sits right under it. The scrim is the main brand color, with one or two tags.',
       h('div', { className: 'pv-stack', style: { gap: 12 } }, h(F.Banner, Object.assign({}, base, { layout: 'overlay', placement: 'header', scrimColor: '#2b3a1f', tags: 'About 10 minutes' })),
         h('div', { className: 'pv-steps' }, h('div', { className: 'pv-step' }, '1  Household', h('br'), '2  Contact', h('br'), '3  Garden'), h('div', { className: 'pv-step' }, 'Household and income')))),
@@ -25,10 +25,10 @@
     Block('logoShape square, circle, none · tagColor', 'None keeps the logo and drops its white card. A dark tag color turns the pill text white.',
       h('div', { className: 'pv-row' },
         h(F.Banner, Object.assign({}, base, { logoShape: 'square', placement: 'header', subtitle: '', title: '<p>Square</p>' })),
-        h(F.Banner, Object.assign),
+        h(F.Banner, Object.assign({}, base, { logoShape: 'circle', placement: 'header', subtitle: '', title: '<p>Circle</p>', tagColor: '#14532d' })),
         h(F.Banner, Object.assign({}, base, { logoShape: 'none', placement: 'header', subtitle: '', title: '<p>None</p>', tagColor: '#f0c040' })))),
     Block('No image · backgroundColor', 'Without a photo the banner shows the background color, or the brand.',
-      h(F.Banner, Object.assign)),
+      h(F.Banner, Object.assign({}, base, { image: '', imageAlt: '', placement: 'header', backgroundColor: '#1f4e5f' }))),
     Block('paddingTop large, paddingBottom medium, paddingHorizontal large', 'Section padding adds space inside the banner, around its text. Margin moves the whole banner.',
       h(F.Banner, Object.assign({}, base, { placement: 'header', paddingTop: 'slds-p-top_large', paddingBottom: 'slds-p-bottom_medium', paddingHorizontal: 'slds-p-horizontal_large' })))
   ));

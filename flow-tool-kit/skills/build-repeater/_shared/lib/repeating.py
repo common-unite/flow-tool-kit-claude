@@ -74,6 +74,9 @@ DEFAULT_MAX = 5            # Max__c's field default, and the flow component's
 SECTION_ZERO_MAX = 10      # a page section passes a Max__c of 0 (or one cleared on a saved section) as 10
 TABLE_ROWS = 5             # about this many rows or more: a Table
 TABLE_FIELDS = 8           # about this many questions per row or more: a Table with key columns
+PERSON_ROWS = 10           # people typed in full stay a Repeater up to about this many
+ROW_IS = ("person", "record")
+LOOKS = ("original", "optimised")  # source_fidelity's answers
 DEFAULT_NAMESPACE = "FlowToolKit"
 FORM_SUBMISSION = "Form_Submission__c"
 API_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
@@ -151,12 +154,79 @@ def namespaced_object(name, namespace=DEFAULT_NAMESPACE):
     return name
 
 
+# ---------------------------------------------------------------- the row limits, as the person stated them
+NUMBER_WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+                                           "fifteen sixteen seventeen eighteen nineteen twenty".split())}
+NUMBER_WORDS.update({"thirty": 30, "forty": 40, "fifty": 50, "hundred": 100})
+_N = r"(\d+|%s)" % "|".join(sorted(NUMBER_WORDS, key=len, reverse=True))
+_RANGE = re.compile(r"\b%s\s*(?:to|through|or|-)\s*%s\b|\bbetween\s+%s\s+and\s+%s\b" % (_N, _N, _N, _N), re.I)
+_OPEN = re.compile(r"\b%s\s+or\s+(?:more|fewer|less)\b|\b%s\s*\+" % (_N, _N), re.I)
+_MAX = re.compile(r"\b(?:up to|at most|no more than|not more than|maximum(?: of)?|max(?: of)?)\s+%s\b" % _N, re.I)
+_MIN = re.compile(r"\b(?:at least|no fewer than|no less than|minimum(?: of)?|min(?: of)?)\s+%s\b" % _N, re.I)
+_EXACT = re.compile(r"\b(?:exactly|only)\s+%s\b" % _N, re.I)
+_UNLIMITED = re.compile(r"\bno (?:limit|maximum)\b|\bas many\b|\bany number\b|\bunlimited\b", re.I)
+_ANY = re.compile(r"\b%s\b" % _N, re.I)
+
+
+def _number(text):
+    return int(text) if text.isdigit() else NUMBER_WORDS[text.lower()]
+
+
+def stated_limits(words):
+    """The person's own words about how many rows, as numbers: {min, max} for a limit ("from one to eight people"),
+    {about} for a usual count ("about 20 shifts"). A count is never a limit; words with no number give {}."""
+    words = str(words or "")
+    found = {}
+    match = _RANGE.search(words)
+    if match:
+        low, high = [_number(g) for g in match.groups() if g]
+        return {"min": min(low, high), "max": max(low, high)}
+    match = _OPEN.search(words)
+    if match:
+        key = "max" if re.search("fewer|less", match.group(0), re.I) else "min"
+        return {key: _number(next(g for g in match.groups() if g))}
+    match = _EXACT.search(words)
+    if match:
+        return {"min": _number(match.group(1)), "max": _number(match.group(1))}
+    for key, pattern in (("max", _MAX), ("min", _MIN)):
+        match = pattern.search(words)
+        if match:
+            found[key] = _number(match.group(1))
+    if not found:
+        match = _ANY.search(words)
+        if match:
+            found["about"] = _number(match.group(1))
+    return found
+
+
+def limits(spec):
+    """(min, max) the build writes: the spec's own numbers, else the person's stated ones, else None. A Table always
+    writes both, and 0 is no limit: left out, a new section would take the field defaults, 1 and 5, which nobody asked for."""
+    rows = spec.get("rows") or {}
+    stated = stated_limits(rows.get("stated"))
+    lo, hi = (rows[k] if rows.get(k) is not None else stated.get(k) for k in ("min", "max"))
+    if spec.get("kind") == "table":
+        lo, hi = (0 if v is None else v for v in (lo, hi))
+    return lo, hi
+
+
 # ---------------------------------------------------------------- the decision rule
-def recommend(expected_rows=None, fields_per_row=None, condensed=False):
-    """('repeater' or 'table', reason). The rule repeating-data asks with: a handful of fields and a few rows is a
-    Repeater; about five rows or more, many questions per row, or a section that must stay compact is a Table."""
+def recommend(expected_rows=None, fields_per_row=None, condensed=False, row_is=None, printed=False):
+    """('repeater' or 'table', reason). printed: the source prints these rows as a table and the look is the original's,
+    so it stays a Table, people included. Otherwise (no source, no printed table, or the optimised look) what a row is
+    comes first: people typed in full are a Repeater, up to about ten; a handful of fields and a few rows is a Repeater,
+    and about five rows or more, or many questions per row, is a Table. A section that must stay compact is a Table."""
+    if printed:
+        return "table", ("the source prints these rows as a table and the original look keeps it: a Table, with its column "
+                         "headers, each row added and edited in a window. Optimised, what a row is would decide")
     if condensed:
         return "table", "the section must stay compact: a Table shows one line per row and opens the rest in a window"
+    if row_is == "person":
+        if expected_rows is not None and expected_rows > PERSON_ROWS:
+            return "table", ("about %d people: a Repeater would be a long scroll, a Table shows the key columns and "
+                             "opens each person's questions in a window" % expected_rows)
+        return "repeater", ("each row is a person typed in full: every question stays on the page, person by person, "
+                            "with room for more, and the Repeater keeps the minimum and maximum")
     if expected_rows is not None and expected_rows >= TABLE_ROWS:
         return "table", ("about %d rows: a Repeater would be a long scroll, a Table shows the key columns and "
                          "opens each row's questions in a window" % expected_rows)
@@ -164,6 +234,42 @@ def recommend(expected_rows=None, fields_per_row=None, condensed=False):
         return "table", ("%d questions per row: a Table shows a few key columns and keeps the rest in the Edit "
                          "window" % fields_per_row)
     return "repeater", "a handful of questions and a few rows: every question stays on the page, row by row"
+
+
+def usual_rows(spec):
+    """How many rows people usually have, for the decision: expected, else the count they gave. A maximum is not a usual
+    count, so for people only a stated one counts; for other rows the maximum stands in when nothing else is known."""
+    rows = spec.get("rows") or {}
+    stated = stated_limits(rows.get("stated"))
+    for value in (rows.get("expected"), stated.get("about"), stated.get("max")):
+        if value is not None:
+            return value
+    return None if spec.get("row_is") == "person" else rows.get("max")
+
+
+def printed_table(spec):
+    """Whether a printed table decides: the source prints one and the person answered the original look."""
+    return spec.get("source_table") is True and spec.get("look") == "original"
+
+
+def look_open(spec):
+    """Whether the look has to be asked first: the source prints a table and no answer is recorded. Never a default taken."""
+    return spec.get("source_table") is True and spec.get("look") is None
+
+
+def decision(spec):
+    """('repeater' or 'table', reason), or (None, reason) while the look of a printed table is not answered."""
+    if look_open(spec):
+        return None, ("the source prints these rows as a table and the look is not answered: ask \"Do you want the form to look "
+                      "like your original, or optimised for Flow Tool Kit?\" (form-design does), and draw nothing until it is")
+    return recommend(usual_rows(spec), spec.get("fields_per_row"), spec.get("condensed", False), spec.get("row_is"),
+                     printed_table(spec))
+
+
+def propose_tag(title):
+    """The Section Tag proposed from the section's name: "Household members" is Household Members."""
+    words = re.findall(r"[A-Za-z0-9]+", str(title or ""))
+    return " ".join(w[:1].upper() + w[1:] for w in words[:4]) or "Rows"
 
 
 # ---------------------------------------------------------------- checks every build runs
@@ -193,28 +299,57 @@ def check_common(spec, org_tags=None):
 
     # minimum and maximum rows
     rows = spec.get("rows") or {}
-    lo, hi = rows.get("min"), rows.get("max")
+    lo, hi = limits(spec)
     for name, value in (("min", lo), ("max", hi)):
         if value is not None and (not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= ROW_LIMIT):
             out.append(error("rows", "rows.%s must be a whole number from 0 to %d" % (name, ROW_LIMIT)))
     good = lambda v: isinstance(v, int) and not isinstance(v, bool)
-    # Not set: a new page section takes the field defaults and the flow component its property defaults (1 and 5).
-    # A Max of 0 is read as 10 on a page section and as 5 on a flow screen.
+    # Not set on a Repeater: a new page section takes the field defaults and the flow component its property defaults
+    # (1 and 5). A Max of 0 is read as 10 on a page section and as 5 on a flow screen. On a Table 0 is no limit.
     eff_lo = lo if good(lo) else DEFAULT_MIN
-    eff_hi = hi if good(hi) and hi else (DEFAULT_MAX if hi is None else (SECTION_ZERO_MAX if section else DEFAULT_MAX))
+    if kind == "table":
+        eff_hi = hi if good(hi) and hi else ROW_LIMIT
+    else:
+        eff_hi = hi if good(hi) and hi else (DEFAULT_MAX if hi is None else (SECTION_ZERO_MAX if section else DEFAULT_MAX))
     if good(lo) and good(hi) and hi and lo > hi:
         out.append(error("rows", "rows.min (%d) is above rows.max (%d)" % (lo, hi)))
     elif eff_lo > eff_hi:
         out.append(error("rows", "rows.min (%d) is above the maximum the form will use (%d)" % (eff_lo, eff_hi)))
-    if kind == "repeater" and hi is None:
-        out.append(warning("rows", "rows.max is not set: the Repeater takes the default, %d rows; set min and max "
-                           "on purpose" % DEFAULT_MAX))
+    if kind == "repeater" and (hi is None or lo is None):
+        out.append(warning("rows", "rows.%s is not set: the Repeater takes the defaults, %d and %d; set min and max "
+                           "on purpose" % ("max" if hi is None else "min", DEFAULT_MIN, DEFAULT_MAX)))
     if kind == "repeater" and hi == 0:
         out.append(warning("rows", "rows.max 0 is read as %d rows%s" % (eff_hi, " on a page section" if section
                                                                         else "")))
     if kind == "table" and (lo or hi):
         out.append(warning("rows", "the Table does not enforce min or max in the package version these notes were "
                            "read from; if the count must be limited, use a Repeater or check it in the conversion"))
+    stated = stated_limits(rows.get("stated"))
+    if rows.get("stated") and not stated and not _UNLIMITED.search(str(rows["stated"])):
+        out.append(warning("rows", "rows.stated holds no number: %r. Write the person's own words about how many, or "
+                           "leave it out" % rows["stated"]))
+    wanted = max([v for v in (stated.get("max"), stated.get("about"), rows.get("expected")) if good(v)], default=None)
+    if wanted is not None and eff_hi < wanted:
+        out.append(error("rows", "the maximum the form will use (%d) is below the %d rows the request needs (%s): raise "
+                         "rows.max, or ask" % (eff_hi, wanted, rows.get("stated") or "rows.expected")))
+    built = {"min": lo, "max": hi}
+    differ = [k for k in ("min", "max") if k in stated and good(built[k]) and built[k] != stated[k]]
+    if differ:
+        out.append(warning("rows", "the request says %r (%s), and the spec builds %s: the person's own numbers are built "
+                           "unless they chose others" % (
+                               rows["stated"], ", ".join("%s %d" % (k, stated[k]) for k in ("min", "max") if k in stated),
+                               ", ".join("%s %s" % (k, built[k]) for k in ("min", "max") if k in stated))))
+
+    # what one row is
+    if spec.get("row_is") not in ROW_IS:
+        out.append(error("row_is", "say what one row is: row_is person (someone typed in full: a household member, a "
+                         "reference, a contact) or record (a short line: a shift, an activity, a cost). It decides "
+                         "Repeater or Table, except for a table the source prints, in the original look"))
+    if not isinstance(spec.get("source_table"), bool):
+        out.append(error("source_table", "say whether the source prints these rows as a table (a header row over blank or "
+                         "filled rows): source_table true or false; false when there is no source"))
+    if spec.get("look") is not None and spec["look"] not in LOOKS:
+        out.append(error("look", "look is the person's answer, original or optimised"))
 
     # actions and labels
     for name in ACTIONS:
@@ -234,13 +369,17 @@ def check_common(spec, org_tags=None):
             out.append(warning("labels", "the %s label is long for a button: %r" % (name, label)))
 
     # prefill
-    prefill = spec.get("prefill") or {}
-    tag = prefill.get("section_tag")
+    prefill = spec.get("prefill") if isinstance(spec.get("prefill"), dict) else {}
+    tag, planned = prefill.get("section_tag"), prefill.get("planned")
+    if planned is not True and not (planned == "none" and str(prefill.get("reason") or "").strip()):
+        out.append(error("prefill", "no prefill decision: prefill.planned is true (a flow fills the rows) or \"none\" with "
+                         "prefill.reason saying why they start empty; false, or nothing, settles neither"))
     if section:
-        if prefill.get("planned") and not tag:
-            out.append(error("section_tag", "a prefill flow will fill these rows: set prefill.section_tag, the "
-                             "Section Tag its Prefill From Mapped Record step (Related Records) names"))
-        if tag:
+        if not tag:
+            out.append(error("section_tag", "name this section's Section Tag in prefill.section_tag, the value a prefill "
+                             "flow's Prefill From Mapped Record step (Related Records) finds it by. From its name, "
+                             "propose %r: one value per section, unique within the template" % propose_tag(spec.get("title"))))
+        elif planned is True:
             allowed = tuple(org_tags) if org_tags else SHIPPED_SECTION_TAGS
             if tag not in allowed:
                 level = error if org_tags else warning
@@ -258,7 +397,7 @@ def check_common(spec, org_tags=None):
         if tag:
             out.append(warning("section_tag", "a Section Tag belongs to a page section; on a flow screen the rows "
                                "come in through the rows variable"))
-        if prefill.get("planned") and not flow.get("rows_variable"):
+        if planned is True and not flow.get("rows_variable"):
             out.append(error("prefill", "prefill is planned: name the flow's record collection in flow.rows_variable"))
 
     # conversion
@@ -271,6 +410,17 @@ def check_common(spec, org_tags=None):
         if rule not in CONVERSION_RULES:
             out.append(error("conversion", "conversion.rule %r is not a Conversion Rule value" % rule))
         flow_value = conv.get("map_flow", "Default")
+        if spec.get("row_is") == "person" and str(rule).startswith("Contact1"):
+            out.append(error("conversion", "rows of people convert on Contact 2, in every org type: Contact1 is the form's main "
+                             "person, and conversion.rule is %r. Set a Contact2 rule, put the row's questions on the Contact 2 "
+                             "fields, and include a row flow of your own under Contact2. Records these rows already became stay "
+                             "as they are" % rule))
+        if spec.get("row_is") == "person" and str(rule).startswith("Contact2"):
+            wrong = sorted(set(re.findall(r"\bContact1_\w+", re.sub(r"[A-Za-z*]+__(?=Contact1_)", "",
+                                                                    json.dumps(spec.get("component_json") or {})))))
+            if wrong:
+                out.append(error("conversion", "a Contact2 rule reads the Contact 2 fields, and the row asks %s, the main person's: "
+                                 "move each to its Contact 2 field, or the row converts without it" % ", ".join(wrong)))
         if flow_value != "Default":
             if rule == "Bypass":
                 out.append(error("conversion", "a Conversion Map Flow under Bypass converts nothing; set the rule"))
@@ -288,8 +438,13 @@ def check_common(spec, org_tags=None):
         out.append(error("layout", "bottom_margin is one of %s" % ", ".join(BOTTOM_MARGINS)))
 
     # the decision rule, as a second opinion
-    advised, reason = recommend(rows.get("expected", hi), spec.get("fields_per_row"), spec.get("condensed", False))
-    if advised != kind:
+    advised, reason = decision(spec)
+    if advised is None:
+        out.append(error("look", "%s. Then record the answer in look. A plan that already exists still builds as it is" % reason))
+    elif advised != kind and printed_table(spec):
+        out.append(error("decision", "%s. A Repeater only when the look is optimised (look optimised, the person's answer)"
+                         % reason))
+    elif advised != kind:
         out.append(warning("decision", "the rule points to a %s: %s. Keep the %s only if the person chose it"
                            % (advised.capitalize(), reason, kind.capitalize())))
 
@@ -335,11 +490,9 @@ def section_fields(spec, record=False, namespace=DEFAULT_NAMESPACE):
             f[field] = header[key]
     if header:
         f["Show_Header__c"] = header.get("show", bool(header.get("title")))
-    rows = spec.get("rows") or {}
-    if "min" in rows:
-        f["Min__c"] = rows["min"]
-    if "max" in rows:
-        f["Max__c"] = rows["max"]
+    for field, value in zip(("Min__c", "Max__c"), limits(spec)):
+        if value is not None:
+            f[field] = value
     for name in ACTIONS:
         on, settings = action(spec, name)
         switch, label = SECTION_ACTION_FIELDS[name]
@@ -349,7 +502,7 @@ def section_fields(spec, record=False, namespace=DEFAULT_NAMESPACE):
     prefill = spec.get("prefill") or {}
     if prefill.get("template"):
         f["Prefill_Template__c"] = prefill["template"]
-    if prefill.get("section_tag"):
+    if prefill.get("section_tag") and prefill.get("planned") is True:  # with no prefill, the tag waits in the spec
         f["section_tag" if not record else "Section_Tag__c"] = prefill["section_tag"]
     conv = spec.get("conversion") or {}
     if conv:
@@ -374,6 +527,8 @@ def section_fields(spec, record=False, namespace=DEFAULT_NAMESPACE):
             f["FormConfigJSON__c"] = json.dumps({"formSelectionMode": "custom", "object": obj,
                                                  "formJsonConfig": json.dumps(spec["component_json"])})
     f.update(spec.get("extra") or {})
+    if not record:  # plan keys: what a row is, and the printed table, which form-design holds the plan to
+        f.update({key: spec[key] for key in ("row_is", "source_table") if spec.get(key) is not None})
     return f
 
 
@@ -385,6 +540,8 @@ def values_argument(fields):
             text = "true" if value else "false"
         elif isinstance(value, (int, float)):
             text = str(value)
+        elif value is None:
+            text = "''"  # clears the field
         else:
             text = "'%s'" % str(value).replace("\\", "\\\\").replace("'", "\\'")
         pairs.append("%s=%s" % (name, text))
@@ -418,11 +575,9 @@ def flow_params_common(spec, namespace=DEFAULT_NAMESPACE):
         p.append(("prefillRecords", "ref", flow["rows_variable"]))
     if flow.get("new_row_variable"):
         p.append(("recordTemplate", "ref", flow["new_row_variable"]))
-    rows = spec.get("rows") or {}
-    if "min" in rows:
-        p.append(("min", "Integer", rows["min"]))
-    if "max" in rows:
-        p.append(("max", "Integer", rows["max"]))
+    for name, value in zip(("min", "max"), limits(spec)):
+        if value is not None and (value or spec["kind"] == "repeater"):
+            p.append((name, "Integer", value))
     for name in ACTIONS:
         on, settings = action(spec, name)
         switch, label = FLOW_ACTION_PROPS[name]
@@ -544,6 +699,9 @@ def run_cli(argv, kind, check_kind, section_kind, flow_kind, doc):
     findings = check_kind(spec, tags)
     for f in findings:
         print(f, file=sys.stderr if args.command != "check" else sys.stdout)
+    if args.command == "check":
+        named = {"repeater": "a Repeater", "table": "a Table", None: "not decided"}
+        print("DECISION: %s because %s" % (named[decision(spec)[0]], decision(spec)[1]))
     if errors(findings):
         return 1
     if args.command == "check":

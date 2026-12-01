@@ -231,15 +231,59 @@ def done(snap, key):
     return key in snap["results"] or key in snap["errors"]
 
 
-def matches_site(site, wanted):
+def site_names(site):
+    return {str(site.get(k) or "").lower() for k in ("Name", "MasterLabel")} - {""}
+
+
+def site_paths(site):
+    path = str(site.get("UrlPathPrefix") or "").lower().strip("/")
+    return {path, path[:-2] if path.endswith("/s") else path} - {""}
+
+
+def pick_sites(sites, wanted):
+    """The sites one --site value means: an exact name, or an exact URL path prefix. A site has two rows (the site and
+    its pages) with one guest user, so a match brings both. Anything that could mean another site, or that matches only
+    part of a name, is listed and refused: this never picks one."""
+    want = wanted.strip().lower()
+    path = want.strip("/")
+    sites = [s for s in sites if s.get("GuestUserId")]
+
+    def whole(found):
+        guests = {s["GuestUserId"] for s in found}
+        return [s for s in sites if s["GuestUserId"] in guests]
+    named = [s for s in sites if want in site_names(s)]
+    if named and len({s["GuestUserId"] for s in named}) == 1:
+        return whole(named)
+    on_path = [s for s in sites if path and path in site_paths(s)]
+    partial = [s for s in sites if path and any(path in n for n in site_names(s) | site_paths(s))]
+    guests = {s["GuestUserId"] for s in on_path}
+    if not named and len(guests) == 1 and (want.startswith("/") or {s["GuestUserId"] for s in partial} <= guests):
+        return whole(on_path)
+    candidates = named or partial or sites
+    lines = sorted({"%s (--site \"%s\", path /%s)" % (s.get("MasterLabel") or s.get("Name"), s.get("MasterLabel") or s.get("Name"),
+                                                     min(site_paths(s), key=len, default=""))
+                    for s in candidates})
+    raise InputError("--site \"%s\" %s. Nothing was audited. Ask which site, then run again with its exact name or its path:\n  %s" % (
+        wanted, "matches more than one site" if len({s["GuestUserId"] for s in candidates}) > 1 and (named or partial) else
+        "is not the exact name or path of a site", "\n  ".join(lines) or "(no site in this org has a guest user)"))
+
+
+def check_sites(snap):
+    """Refuse a --site value that does not name exactly one site, as soon as the sites are known."""
+    if "sites" in snap["results"]:
+        for wanted in snap.get("site_filter") or []:
+            pick_sites(rows(snap, "sites"), wanted)
+
+
+def matches_site(site, wanted, sites=None):
     if not wanted:
         return True
-    names = {str(site.get(k) or "").lower() for k in ("Name", "MasterLabel", "UrlPathPrefix")}
-    return any(w.lower() in names for w in wanted)
+    return any(site in pick_sites(sites if sites is not None else [site], w) for w in wanted)
 
 
 def guest_sites(snap):
-    return [s for s in rows(snap, "sites") if s.get("GuestUserId") and matches_site(s, snap.get("site_filter"))]
+    sites = rows(snap, "sites")
+    return [s for s in sites if s.get("GuestUserId") and matches_site(s, snap.get("site_filter"), sites)]
 
 
 def guest_ids(snap):
@@ -629,7 +673,43 @@ def shared_count(snap, obj, group):
         return None
     if key not in snap["results"]:
         return None
-    return sum(int(r.get("n") or r.get("expr0") or 0) for r in rows(snap, key) if r.get("UserOrGroupId") == group)
+    counts = [int(r.get("n") or r.get("expr0") or 0) for r in rows(snap, key) if r.get("UserOrGroupId") == group]
+    return distinct_count(counts, [r for r in snap.get("guest_rules") or [] if r["object"] == obj and r["guest_user"] in group_sites(snap, group)])
+
+
+def group_sites(snap, group):
+    guests = {g["RelatedId"] for g in rows(snap, "guest_groups") if g.get("Id") == group}
+    return {s["Name"] for s in rows(snap, "sites") if s.get("GuestUserId") in guests}
+
+
+def rule_key(rule):
+    criteria = [tuple(str(c.get(k) or "").lower() for k in ("field", "operation", "value")) for c in rule["criteria"]]
+    return (rule["object"], rule["guest_user"], str(rule.get("access") or "").lower(),
+            tuple(criteria if rule.get("boolean_filter") else sorted(criteria)), rule.get("boolean_filter") or "", bool(rule.get("include_hvu_owned")))
+
+
+def duplicate_rules(rules):
+    """Guest rules that share exactly the same records: same object, guest user, criteria and access."""
+    groups = {}
+    for rule in rules:
+        groups.setdefault(rule_key(rule), []).append(rule)
+    return [g for g in groups.values() if len(g) > 1]
+
+
+def distinct_count(counts, rules):
+    """Records shared, with identical rules counted once. The query answers one row per rule (396, 1 and 396 for two
+    identical rules and another), so each extra copy of a rule takes one row that repeats away; when the org adds the
+    rows up itself, only rules that are all identical can be divided."""
+    counts = sorted(counts)
+    for group in duplicate_rules(rules):
+        copies = len(group)
+        repeated = [n for n in sorted(set(counts)) if counts.count(n) >= copies]
+        if repeated:
+            for _ in range(copies - 1):
+                counts.remove(repeated[-1] if len(repeated) == 1 else repeated[0])
+        elif len(counts) == 1 and len(rules) == copies and counts[0] % copies == 0:
+            counts = [counts[0] // copies]
+    return sum(counts)
 
 
 def rule_text(rule):
@@ -788,6 +868,13 @@ def analyze_objects(snap, aud, findings, baseline, inventory):
                          ["Read from %s. Nothing is exposed now; one guest rule added later would expose those records at once." % "; ".join(perms["read"])]
                          + (["Create is granted too. Records a guest creates belong to the site's default owner, so the guest cannot read them back unless a rule shares them."] if perms["create"] else []),
                          [drop_read(label, perms)], obj=obj)
+
+    for group in duplicate_rules(rules):
+        names = [r["label"] or r["name"] for r in group]
+        findings.add("INFO", "Sharing rule", site,
+                     "%d guest rules on %s are identical" % (len(group), label_of(group[0]["object"], entities)),
+                     ["%s share the same records: %s. The shared count in this report counts them once." % (", ".join(names), rule_text(group[0]))],
+                     ["Cleanup: keep one and delete the other%s. What the guest can read does not change." % ("" if len(group) == 2 else "s")])
 
     readable = {o for o, p in access.items() if p["read"]}
     for r in rules:
@@ -1128,7 +1215,13 @@ def analyze(snap):
         "probe": probe_summary,
         "rules_read": "guest_rules" in snap,
         "query_errors": snap.get("errors", {}),
+        "not_run": sorted(k for k, _ in plan(snap)),
     }
+
+
+def failures(result):
+    """Every query or fetch the report is missing: the ones that failed and the ones that never ran."""
+    return ["%s: %s" % (k, v) for k, v in sorted(result["query_errors"].items())] + ["%s: not run" % k for k in result.get("not_run") or []]
 
 
 # ---------------------------------------------------------------- the findings file
@@ -1151,14 +1244,22 @@ def by_site(items):
 
 def render(result):
     org = result["org"]
-    out = ["# Guest exposure: %s" % (org.get("name") or "Salesforce org"), "",
+    failed = failures(result)
+    out = []
+    if failed:
+        out += ["incomplete: %d quer%s failed" % (len(failed), "y" if len(failed) == 1 else "ies"), ""] + ["- %s" % f for f in failed] + [
+            "", "What follows is only what could be read. No finding in an area is not a clean result: run the audit again.", ""]
+    out += ["# Guest exposure: %s" % (org.get("name") or "Salesforce org"), "",
            "Read-only audit of what the public can reach through each site's guest user, taken %s%s." % (
                result["taken_on"], "" if org.get("sandbox") is None else (" in a sandbox" if truthy(org["sandbox"]) else " in production")),
            "It read permission sets, sharing, site settings, flows and Apex that guests can reach, and only counts of records. It changed nothing.", ""]
     findings = result["findings"]
     counts = {s: sum(1 for f in findings if f["severity"] == s) for s in SEVERITIES}
-    out += ["| Severity | Findings |", "|---|---|"] + ["| %s | %d |" % (s, counts[s]) for s in SEVERITIES] + [""]
-    if not result["sites"]:
+    out += ["| Severity | Findings |", "|---|---|"] + [
+        "| %s | %s |" % (s, counts[s] if counts[s] or not failed else "not known (incomplete)") for s in SEVERITIES] + [""]
+    if not result["sites"] and failed:
+        out += ["No site was read, so nothing about the sites is known.", ""]
+    elif not result["sites"]:
         out += ["No site in this org has a guest user, so nothing is public through a site.", ""]
     else:
         out += ["## Sites", "", "| Site | Guest user | Permission sets |", "|---|---|---|"]
@@ -1169,7 +1270,7 @@ def render(result):
                 "Retrieve the sharing rules (Claude Code) or read them in Setup, Sharing Settings, to see each rule's criteria.", ""]
     out += ["## Findings", ""]
     if not findings:
-        out += ["No findings.", ""]
+        out += ["Not known: the run is incomplete.", ""] if failed else ["No findings.", ""]
     for f in findings:
         out += ["### %s. %s" % (f["id"], f["title"]), "",
                 "%s, %s%s%s" % (f["severity"], f["area"], ", " + f["site"] if f["site"] else "",
@@ -1212,8 +1313,6 @@ def render(result):
             out += ["Flows the pages reference, for manual review (the probe never runs a flow): "
                     + ", ".join(probe["flows"]) + ".", ""]
         out += ["Findings marked *proved by the outside probe* were reached both ways.", ""]
-    if result["query_errors"]:
-        out += ["## Queries that failed", ""] + ["- %s: %s" % (k, v) for k, v in sorted(result["query_errors"].items())] + [""]
     out += ["## Not covered", "",
             "- Signed-in members (the portal audience) and staff: this audit covers site guests only.",
             "- Records a guest reaches through Apex or a system-mode flow: the Apex and Flow findings point at the code to review; read it before you call it safe.",
@@ -1235,9 +1334,12 @@ def write_outputs(result, out_dir):
 
 def sf_json(cmd, timeout=600):
     try:
+        # A command that hangs or drops answers with an error, so the run is reported incomplete, never clean.
         done_ = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:
         raise InputError("the Salesforce CLI (sf) is not installed. In chat, use `queries` and the Salesforce connector instead.")
+    except subprocess.TimeoutExpired:
+        return {"status": 1, "message": "no answer after %d seconds" % timeout}
     text = done_.stdout
     try:
         return json.loads(text[text.find("{"):]) if "{" in text else {}
@@ -1251,6 +1353,8 @@ def sf_query(org, soql):
     data = sf_json(["sf", "data", "query", "--json", "-q", soql, "-o", org])
     if data.get("status", 1) != 0:
         raise RuntimeError((data.get("message") or "query failed").strip())
+    if not isinstance((data.get("result") or {}).get("records"), list):
+        raise RuntimeError("the answer held no records")
     return (data.get("result") or {}).get("records") or []
 
 
@@ -1305,6 +1409,7 @@ def collect(org, sites, snapshot_path, query=sf_query, rules=retrieve_guest_rule
             except RuntimeError as error:
                 store(snap, key, error=error)
                 log("  %s: %s" % (key, str(error)[:160]))
+        check_sites(snap)
     try:
         snap["guest_rules"] = rules(org, readable_objects(snap))
         snap["guest_rules_source"] = "metadata"
@@ -1331,6 +1436,7 @@ def cmd_queries(args):
         snap["site_filter"] = args.site
     if args.snapshot:
         save_snapshot(snap, args.snapshot)
+    check_sites(snap)
     batch = plan(snap)
     if args.json:
         print(json.dumps([{"key": k, "soql": q} for k, q in batch], indent=1))
@@ -1355,6 +1461,7 @@ def cmd_add(args):
             raise InputError("cannot read records from %s: %s" % (args.records, error))
         store(snap, args.key, data)
     save_snapshot(snap, args.snapshot)
+    check_sites(snap)
     left = plan(snap)
     print("stored %s. %d quer%s ready next." % (args.key, len(left), "y" if len(left) == 1 else "ies"))
     return 0
@@ -1384,16 +1491,22 @@ def cmd_probe(args):
 def report(result, out_dir):
     write_outputs(result, out_dir)
     counts = {s: sum(1 for f in result["findings"] if f["severity"] == s) for s in SEVERITIES}
+    failed = failures(result)
     print("findings: %s" % os.path.join(out_dir, "findings.md"))
-    print("  " + ", ".join("%s %d" % (s, counts[s]) for s in SEVERITIES))
+    if failed:
+        print("incomplete: %d quer%s failed. This is not a clean result: run it again." % (len(failed), "y" if len(failed) == 1 else "ies"))
+        for f in failed:
+            print("  " + f)
+    print("  " + ", ".join("%s %s" % (s, counts[s] if counts[s] or not failed else "not known") for s in SEVERITIES))
     for f in result["findings"]:
         if f["severity"] in ("HIGH", "MEDIUM"):
             print("  %s %s" % (f["id"], f["title"]))
-    return 1 if counts["HIGH"] else 0
+    return 3 if failed else 1 if counts["HIGH"] else 0
 
 
 def cmd_analyze(args):
     snap = load_snapshot(args.snapshot)
+    check_sites(snap)
     return report(analyze(snap), args.out or default_out())
 
 

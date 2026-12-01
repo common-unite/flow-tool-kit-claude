@@ -9,7 +9,7 @@
   F.syncPreviewStyle();
   function Demo(name, child, wide) { return h('div', { className: 'pv-item' + (wide ? ' pv-wide' : ''), tabIndex: 0 }, h('span', { className: 'pv-name', role: 'tooltip' }, name), child); }
   var cols = [{ field: 'name', label: 'Organization' }, { field: 'city', label: 'City' }, { field: 'type', label: 'Type' }];
-  var rows = [{ name: 'Eastside Seniors Society', city: 'Vancouver', type: 'Nonprofit' }, { name: 'Harbour Neighbourhood House', city: 'Victoria', type: 'Community centre' }, { name: 'Valley Peer Network', city: 'Kelowna', type: 'Nonprofit' }];
+  var rows = [{ name: 'Example Seniors Society', city: 'Sample City', type: 'Nonprofit' }, { name: 'Example Community House', city: 'Example Town', type: 'Community centre' }, { name: 'Example Peer Network', city: 'Example City', type: 'Nonprofit' }];
   ReactDOM.createRoot(document.getElementById('root')).render(h('div', { className: 'pv pv-stack' },
     Demo('FLOW SCREEN ONLY · customLookupHeader__c and customLookupSubheader__c over a single-select table: Filter Records, New (allowNew), radio selection; Save shows once a row is picked', h(F.LookupSearchTable, { header: 'Find your organization', subheader: 'Search by name, then choose one.', columns: cols, rows: rows, allowNew: true, newButtonLabel: 'New Organization', selectedIndex: 1 }), true),
     Demo('FLOW SCREEN ONLY · nothing selected yet: only Cancel in the footer', h(F.LookupSearchTable, { header: 'Choose a program', columns: [{ field: 'name', label: 'Program' }, { field: 'seats', label: 'Seats left', type: 'number' }], rows: [{ name: 'After-school tutoring', seats: 4 }, { name: 'Summer camp', seats: 12 }] }), true)

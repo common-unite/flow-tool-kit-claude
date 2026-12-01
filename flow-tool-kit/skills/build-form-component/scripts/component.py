@@ -35,6 +35,7 @@ from xml.sax.saxutils import escape
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
 import checked  # noqa: E402  the record of a passing check, which build-template reads
+import fieldmeaning  # noqa: E402  the meaning check: a field that already means the same is used before a new one
 
 NS = "FlowToolKit__"
 STAR = "*__"
@@ -332,6 +333,9 @@ class Checker:
                          "field without an error, so " + ("this question would vanish" if what == "field"
                                                            else f"this {what} would never work"))
             return None
+        if info.get("needs"):
+            self.add("warning", "field-setting", where, f"{full(name)} is part of {info.get('compound_parent')} and exists only when "
+                     f"{info['needs']}")
         if full(name) in self.catalog.twins.get(canonical_object(obj), set()):
             self.add("warning", "twin-field", where, f"{full(name)} has the same name as a packaged field; the conversion leaves "
                      "it out of the record it hands a flow. Prefer the packaged field or rename yours")
@@ -1020,6 +1024,8 @@ def plan_check(plan, key, catalog_data=None):
             if catalog.field(obj, name) is None and catalog.field(obj, NS + bare(name)) is None and \
                     (canonical_object(obj), full(name)) not in planned:
                 add("error", "field", f"{name} is not on {bare(obj)} in the catalog, and the plan does not propose it as a new field")
+        for line in fieldmeaning.plan_problems(catalog_data, plan, only=fields + added)[0]:
+            add("error", "field-meaning", line)
     if decision == "extend":
         if not added:
             add("error", "extend", "extend needs add_fields, the fields the new version adds")

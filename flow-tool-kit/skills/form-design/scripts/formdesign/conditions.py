@@ -9,11 +9,14 @@ A rule is the structured shape the build reads (_shared/standards/plan-format.md
 """
 from __future__ import annotations
 
-POSITIVE = ("==", "INCLUDES", "TRUE", "CONTAINS", "NOTBLANK")
-NEGATIVE = ("!=", "EXCLUDES", "FALSE", "BLANK")
+import re
+
+from . import built
+
 NO_VALUE = ("TRUE", "FALSE", "BLANK", "NOTBLANK")
 OPERATORS = ("==", "!=", "CONTAINS", "INCLUDES", "EXCLUDES", "<", ">", "<=", ">=") + NO_VALUE
 LABEL_MAX = 40
+AGE_WORDS = {"<": "less than", "<=": "at most", ">": "more than", ">=": "at least"}
 
 
 def options_of(field: dict) -> list[dict]:
@@ -77,41 +80,112 @@ def _short(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 3].rsplit(" ", 1)[0] + "..."
 
 
+# The package's operators in words: for a number or text, and for a date
+COMPARED = {"<": ("is less than", "is before"), ">": ("is more than", "is after"),
+            "<=": ("is at most", "is on or before"), ">=": ("is at least", "is on or after")}
+WORDS = {"CONTAINS": "contains", "INCLUDES": "includes", "EXCLUDES": "does not include"}
+ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+CHOSEN_BOOLEANS = ("radio", "radiobuttons", "picklist")  # a checkbox drawn as two choices (booleanType__c)
+
+
+def _bare(name) -> str:
+    return str(name or "").replace("*__", "FlowToolKit__").removeprefix("FlowToolKit__")
+
+
+def _controller(condition: dict, index: dict) -> dict | None:
+    """The question a condition reads: by its field, whichever way the plan spells the namespace. A source id stands in only
+    when the condition has no field: a rule on a calculated field (an age) reads no question of the form."""
+    name = condition.get("field")
+    if name:
+        return next((index[k] for k in (name, _bare(name), "FlowToolKit__" + _bare(name)) if k in index), None)
+    return index.get(condition.get("source_id"))
+
+
+def _boolean_words(controller: dict | None) -> tuple[str, str]:
+    if (controller or {}).get("control") == "Checkbox" and controller.get("variant") in CHOSEN_BOOLEANS:
+        pair = str(built.keys(controller).get("booleanPicklistTypeOverride__c") or "Yes/No").split("/")
+        if len(pair) == 2:
+            return f"is “{pair[0]}”", f"is “{pair[1]}”"
+    return "is checked", "is not checked"
+
+
+def _date(value) -> str | None:
+    found = ISO_DATE.match(str(value or ""))
+    if not found or not 1 <= int(found[2]) <= 12:
+        return None
+    return f"{MONTHS[int(found[2]) - 1]} {int(found[3])}, {found[1]}"
+
+
 def _value_label(controller: dict | None, value) -> str:
     for option in options_of(controller or {}):
         if str(option["value"]) == str(value):
             return str(option["label"])
-    if str(value).lower() == "true":
-        return "checked"
-    if str(value).lower() == "false":
-        return "not checked"
-    return str(value)
+    return _date(value) or str(value)
 
 
-def describe(rule: dict | None, index: dict) -> str:
-    """'Shows when "Interest" is "Volunteering" or "Mentoring"', the tag the canvas puts above a governed field or section."""
+def _said(condition: dict, controller: dict | None) -> str:
+    """One condition in words, with the operator and value the build writes."""
+    op, value = condition["operator"], condition.get("value")
+    yes, no = _boolean_words(controller)
+    boolean = str(value).lower() if op in ("==", "!=") and not options_of(controller or {}) else ""
+    if op == "TRUE" or (op, boolean) in (("==", "true"), ("!=", "false")):
+        return yes
+    if op == "FALSE" or (op, boolean) in (("==", "false"), ("!=", "true")):
+        return no
+    if op == "BLANK":
+        return "is blank"
+    if op == "NOTBLANK":
+        return "is not blank"
+    if op in COMPARED:
+        date = _date(value)
+        return f"{COMPARED[op][1 if date else 0]} {date or value}"
+    return f"{WORDS.get(op) or ('is not' if op == '!=' else 'is')} “{_short(_value_label(controller, value), 40)}”"
+
+
+def describe(rule: dict | None, index: dict, level: str = "section") -> str:
+    """'Shows when "Interest" is "Volunteering" or "Mentoring"', the tag the canvas puts above a governed field or section.
+    Its operators, values, logic and mode are the ones build-template writes (built.rule), not a second reading of the plan."""
     if not rule:
         return ""
-    groups: dict[tuple, list] = {}
-    for c in rule.get("conditions") or []:
-        negative = c.get("operator") in NEGATIVE
-        groups.setdefault((c.get("field") or c.get("source_id"), negative), []).append(c)
-    joiner = " and " if rule.get("type") == "AND" else " or "
-    parts = []
-    for (key, negative), conds in groups.items():
-        controller = index.get(key) or index.get(conds[0].get("source_id"))
-        label = _short((controller or {}).get("label") or key or "a question", 60)
-        values = [f"“{_short(_value_label(controller, c.get('value')), 40)}”" for c in conds]
-        if negative:
-            said = f"is not {values[0]}" if len(values) == 1 else "is none of " + ", ".join(values)
+    written = built.rule(rule, level)
+    opening = "Hides when" if written["mode"] == "hideWhen" else "Shows when"
+    conds = rule.get("conditions") or []
+    age = [c for c in conds if str(c.get("field") or "").endswith("_Age_Calculated__c")]
+    compared = [c for c in age if c.get("operator") in AGE_WORDS]
+    if len(compared) == 1 and len(age) == len(conds) and all(c is compared[0] or c.get("operator") == "NOTBLANK" for c in age):
+        return f"{opening} Age (Calculated) is {AGE_WORDS[compared[0]['operator']]} {compared[0].get('value')}"
+    joiner = " or " if written["type"] == "OR" else " and "
+    parts: list = []
+    for given, c in zip(rule.get("conditions") or [], written["conditions"]):
+        controller = _controller(given, index)
+        label = _short((controller or {}).get("label") or _bare(c["field"]).removesuffix("__c").replace("_", " ").strip() or "a question", 60)
+        said = _said(c, controller)
+        # Several values of one question read as one phrase: "is A or B"; "is none of A, B" when every one must hold
+        same = next((p for p in parts if p["field"] == c["field"] and p["operator"] == c["operator"]), None)
+        together = c["operator"] == "==" or (c["operator"] == "!=" and written["type"] == "AND")
+        if same and together and written["type"] != "CUSTOM" and "“" in said and "“" in same["said"][0]:
+            same["said"].append(said)
         else:
-            said = "is " + joiner.join(values)
-        parts.append(f"“{label}” {said}")
-    if not parts:
-        return "Shows when a rule is met"
-    if rule.get("type") == "CUSTOM" and rule.get("custom"):
-        return "Shows when " + "; ".join(f"({n}) {p}" for n, p in enumerate(parts, 1)) + f"; logic {rule['custom']}"
-    return "Shows when " + (joiner + "when ").join(parts)
+            parts.append({"field": c["field"], "operator": c["operator"], "label": label, "said": [said]})
+
+    def phrase(part: dict) -> str:
+        first, *rest = part["said"]
+        if rest and part["operator"] == "!=":
+            return f"“{part['label']}” is none of " + ", ".join(s.removeprefix("is not ") for s in part["said"])
+        return f"“{part['label']}” " + joiner.join([first] + [s.removeprefix("is ") for s in rest])
+
+    texts = [phrase(p) for p in parts]
+    if not texts:
+        return f"{opening} a rule is met"
+    if written["type"] == "CUSTOM" and written["logic"]:
+        return f"{opening} " + "; ".join(f"({n}) {t}" for n, t in enumerate(texts, 1)) + f"; logic {written['logic']}"
+    return f"{opening} " + (joiner + "when ").join(texts)
+
+
+def rule_level(where: str) -> str:
+    """The level of a rule iter_rules names: a field's rule is written into its component, the others onto their record."""
+    return "field" if " field " in where else "section"
 
 
 def alternatives(rule: dict | None):
@@ -131,8 +205,11 @@ def alternatives(rule: dict | None):
 
 
 def rule_problems(where: str, rule: dict) -> list[str]:
-    """What the build refuses: no label, a label over 40 characters, a condition without its field, operator or value."""
+    """What the build refuses: no label, a label over 40 characters, a condition without its field, operator or value. And
+    what it cannot write: a field's rule goes in the component, which only ever shows the field, so it cannot hide one."""
     problems = []
+    if rule.get("mode") == "hideWhen" and rule_level(where) == "field":
+        problems.append(f"{where}: a field's rule is always built as show when; write the opposite condition, or put the hide rule on its section")
     label = rule.get("label")
     if not label:
         problems.append(f"{where}: rule has no label (Form Builder lists rules by it; name the purpose, such as 'Volunteering chosen')")

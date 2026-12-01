@@ -7,25 +7,27 @@ description: Reads an existing form into a reviewable field plan for a Flow Tool
 
 This skill answers one question about a form: **what does it actually do?** It reads whatever the source gives up, normalizes it into one `ir.json`, and turns that into files a person can review: a mappings file, the questions only they can answer, and a discovery report. Designing the rebuild, building it and converting submissions belong to other skills (see The relay in references/conversion-rules.md).
 
-**Bring us whatever form you have.** FormAssembly and PDF forms get the deepest read (FormAssembly is the only source that also carries its Salesforce mapping). A brief for a form that does not exist yet works the same way. So do a Word document, a custom web form by its address or a saved page, any other form builder, screenshots or phone photos of a paper form, and a spreadsheet listing the questions. When no reader fits, Claude reads the form itself and writes down every question faithfully, marking what it cannot see as unknown; **ftk-start**'s gap interview then asks only what a complete Form Template still needs, each with a default. No source is turned away for lack of an adapter.
+**Bring us whatever form you have.** FormAssembly and PDF forms get the deepest read (FormAssembly is the only source that also carries its Salesforce mapping). A brief for a form that does not exist yet works the same way. So do a Word document, a custom web form by its address or a saved page, any other form builder, screenshots or phone photos of a paper form, and a spreadsheet listing the questions. When no reader fits, Claude reads the form itself and writes down every question faithfully, marking what it cannot see as unknown; the draft then takes a recommendation for whatever is missing and lists it as an assumption. No source is turned away for lack of an adapter.
 
 It is usually run by **ftk-start**, which reads the org first and records the setup answers. It can also be run on its own.
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Surface | What works |
 |---|---|
-| claude.ai chat, code execution off | Claude reads the source (a page, a PDF, a document, screenshots or photos) and lists every question, choice, rule and formula for confirmation, then writes `capture.json` and a mappings table in the reply. Follow [references/chat-extraction.md](references/chat-extraction.md) |
-| claude.ai chat, code execution on | Everything below except the Salesforce CLI. The sandbox may not reach the web: fetch the page with the session's web tools or ask for the saved page, then run the scripts on the file. Read the org through a Salesforce connector and save its describe to a file |
+| claude.ai chat, code execution off | Claude reads the source (a page, a PDF, a document, screenshots or photos) and lists every question, choice, rule and formula for correction, then writes `capture.json` and a mappings table in the reply. Follow [references/chat-extraction.md](references/chat-extraction.md) |
+| claude.ai chat, code execution on | Everything below except the Salesforce CLI. A form's link is never opened, fetched, searched or given to a capture script from chat, before or after an answer: ask for the saved page in the first reply, beside the look question when the look is not said ("open the form in your browser, choose Save Page As, Web Page HTML only, and attach the file"), then run the scripts on the file. Read the org through a Salesforce connector and save its describe to a file |
 | Claude Code, local or on the web | Everything, including reading the org and an existing Form Template through the Salesforce CLI (`sf`) |
 
 Say which runtime you are in when it limits the result (for example, "no org connected, so every Form Submission field is marked verify").
 
 ## Before you start
 
-1. **Read the project config.** ftk-start writes `flow-tool-kit.json` at the project root, one entry per org keyed by its org Id (in chat, look in the files attached to the conversation or the claude.ai Project). Take the org's **edition** (`paid` or `free`) and its platforms from it, and never ask those again. The scripts read it themselves; `--edition` overrides it. If the edition is missing, the plan leaves those questions unplaced and asks it first.
+1. **Read the project config.** ftk-start writes `flow-tool-kit.json` at the project root, one entry per org keyed by its org Id (in chat, look in the files attached to the conversation or the claude.ai Project). Take the org's **edition** (`paid` or `free`) and its platforms from it, and never ask those again. The scripts read it themselves; `--edition` overrides it. If the edition is missing, take paid (`--edition paid`) and list it as an assumption under the draft.
 2. **Know which org you can read.** In order of trust: the org through the Salesforce CLI, a describe of Form Submission saved from a Salesforce connector, retrieved metadata in `force-app`, or nothing. With nothing, the plan uses the packaged field list shipped with this skill and marks every row **Verify In Org**. The plan is still complete; the names are checked when an org is connected.
 
 ## Sources, files, running it and where each question is built
@@ -50,18 +52,32 @@ The checks skip whatever was not captured and say so, and an absent mapping coun
 
 ## Show what you extracted, then confirm
 
-Before any plan, show the person what was read, in a few lines, and ask them to confirm or correct it. Do not ask them for what the source already says.
+Before any plan, show the person what was read, in a few lines, for correction. Do not ask them for what the source already says. **A fillable PDF's read is the one that is asked and waited for;** every other source's read is shown and the work goes on, with whatever is missing taken as its recommendation and listed under the draft as an assumption ([_shared/standards/asking.md](_shared/standards/asking.md), Draft first).
 
-**A PDF is checked for fillable boxes first**, before any other read, with `python3 scripts/pdf_text.py --check form.pdf` as its own command ([references/sources/pdf.md](references/sources/pdf.md)). Say its line: a flat PDF "has no fillable boxes"; a fillable one's confirmation leads with its field count and split (text, choices, signatures, required). A fillable PDF without pypdf stops there: offer `pip install pypdf` and end the turn, and design nothing from the printed text unless the person declines.
+**For a fillable PDF this is a stop on every surface, claude.ai chat too.** The reply that follows the read shows the counts and asks "Is that right?", before any catalog, plan, field list or canvas. When the look is not said, the look question goes under it in the same message, and nothing else does; both answers come from the one reply, and neither is asked again. "Go with your recommendations" answers the questions it was sent for: it never confirms a read the person has not been shown. `plan_form.py` prints the counts as its READ line and, for a fillable PDF, stops (exit 3) until it is given the person's answer (`--read-confirmed "<their words>"`). Never pass your own words there.
 
-> Your form has 3 pages and 24 questions. Page 2 shows the fiscal sponsor questions only when "Registered nonprofit?" is No. The total on page 3 is a formula (amount times quantity). I could not see the connector, so where answers are saved is unknown. Is that right?
+**A PDF is checked for fillable boxes first**, before any other read, with `python3 scripts/pdf_text.py --check form.pdf` as its own command ([references/sources/pdf.md](references/sources/pdf.md)). Say its line: a flat PDF "has no fillable boxes"; a fillable one's confirmation leads with its field count and split (text, choices, signatures, required). A fillable PDF without pypdf stops there: offer `pip install pypdf`, beside the look question when the look is not said, and end the turn, and design nothing from the printed text unless the person declines.
+
+Another source, shown for correction:
+
+> Your form has 3 pages and 24 questions. Page 2 shows the fiscal sponsor questions only when "Registered nonprofit?" is No. The total on page 3 is a formula (amount times quantity). I could not see the connector, so where answers are saved is unknown. Tell me if any of that is wrong.
+
+A fillable PDF, the look not said, one message:
+
+> Your PDF has 2 pages and 43 fillable fields (26 text, 15 choices, 2 signatures; 7 required). Is that right?
 >
 > A. Yes, go on (recommended)
 > B. Some of it is wrong
 > Other: ...
 > Additional information (optional): ...
+>
+> Do you want the form to look like your original (the PDF), or optimised for Flow Tool Kit?
+>
+> A. Look like your original (recommended)
+> B. Optimised for Flow Tool Kit
+> Additional information (optional): ...
 
-Questions follow [_shared/standards/asking.md](_shared/standards/asking.md): multiple choice, at most 4 a round, and questions.md's items join the round already open rather than starting their own. Every count in that message comes from the source, taken independently of the parser (each reference lists its counting commands), and every gap is named with its coverage state.
+Questions follow [_shared/standards/asking.md](_shared/standards/asking.md): multiple choice, and only what blocks the build. questions.md's items are never a round: each is taken as its recommendation and listed under the draft. Every count in that message comes from the source, taken independently of the parser (each reference lists its counting commands), and every gap is named with its coverage state.
 
 ## Reviewing the plan
 
@@ -71,14 +87,21 @@ The reviewer edits `mappings.csv` or `mappings.json` (first three columns: Decis
 
 Before planning any conversion and before handing over to new-mapping-flow (load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md), read [references/conversion-rules.md](references/conversion-rules.md) (Rules that govern the conversion, The relay).
 
+A source question with no field, or a choice the field lacks, is planned as an extension of the org, after the meaning check, never dropped, never moved to values that differ and never a question of its own: [_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md).
+
 ## Common mistakes
 
 | Mistake | Instead |
 |---|---|
-| Asking how many pages or rules the form has | Read them and ask to confirm |
+| Asking how many pages or rules the form has | Read them and show them for correction |
+| Drawing the canvas with the read never shown | Show the counts first; a fillable PDF's are asked ("Is that right?") and waited for, in chat too |
+| A "signed paper form received" box because staff key the form in | The source signs, so plan the built-in signature ([_shared/standards/form-type-rules.md](_shared/standards/form-type-rules.md), Always rules) |
+| A guardian writing the applicant's signature or consent fields | The guardian is Contact 2, with signature and consent fields of their own |
+| An under-18 rule on a birthdate and a fixed date, or a new "Are you under 18?" question | Age (Calculated) less than 18 |
 | Declaring `none_exist` for something nobody read | `not_captured`, named in the confirmation |
 | Asking the edition again when the project config has it | Read `flow-tool-kit.json` |
 | Treating names from the shipped list as checked | Rows stay Verify In Org until an org is read |
 | A custom LWC where a formula would do | Lowest rung first; explain why a rung does not fit before climbing |
 | Treating a blank row in the mappings file as accepted | Blank means not reviewed |
 | A new field because a packaged picklist lacks values | Add the values in this org, when the field otherwise fits |
+| Asking to create or deploy new fields, or writing a field file, from here | Name each new field in the plan (`new_field: true`) and ask for nothing: build-template makes the one ask, with the permission set, from the finished plan, and only its `newfields.py` writes field files and the permission set. Load `flow-tool-kit:build-template` with the Skill tool for that step (in chat, read its SKILL.md). Never hand-write a `.field-meta.xml` |

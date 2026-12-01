@@ -58,6 +58,7 @@ The build reads form-design's `plan.json` as it is. It uses these keys and ignor
 - `org_id`: `SELECT Id FROM Organization`, 18 characters.
 - `instance_url`: the My Domain URL (references/brand-and-images.md).
 - `assets`: the ContentAsset rows, as the query returns them.
+- In chat, `chatemail.py context` writes this file from narrow reads. The list of every field is for Claude Code only.
 - `submission_fields`: `SELECT QualifiedApiName FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = 'FlowToolKit__Form_Submission__c'` (a Tooling or data query). Or pass org-catalog's catalog with `--catalog`, which carries the same list and the brand kit.
 
 Rows can be pasted as a connector returns them: a list, `{"records": [...]}` or `{"result": {"records": [...]}}`.
@@ -68,9 +69,9 @@ Rows can be pasted as a connector returns them: a list, `{"records": [...]}` or 
 |---|---|
 | `force-app/main/default/email/unfiled$public/<name>.email` and `.email-meta.xml` | Each template as metadata: a Lightning template (`uiType` SFX, type custom) on Form Submission, in the public unfiled folder |
 | `force-app/main/default/flows/Form_Submission_After_Save_Notify_Staff_<Form>.flow-meta.xml` | A staff notification flow, active, one per form that asks for one |
-| `_forms/<slug>/emails/build.json` | Every template with its `record` (the same template as an EmailTemplate record, for a connector), the Form Template `settings` to set per form, the flows and the warnings |
+| `_forms/<slug>/emails/build.json` | Every template with its `record` (the same template as an EmailTemplate record, which `chatemail.py` sends from chat after its own yes), the Form Template `settings` to set per form, the flows and the warnings |
 | `_forms/<slug>/emails/preview.html` | Every email with the sample values, for review; publish it as an artifact if the person wants a link |
 
 `--source-dir` moves the metadata (default `force-app/main/default`); `--out` moves `build.json` and `preview.html`.
 
-**Why the unfiled public folder.** A Lightning template in its own folder needs a Lightning email template folder, which a metadata deploy does not reliably create: a new folder can land Hidden and the template deploy then fails with "Cannot find folder". `unfiled$public` (shown as Public Email Templates) always exists. A record created by a connector goes to the same place with `FolderId` set to the org Id.
+**Why the unfiled public folder.** A Lightning template in its own folder needs a Lightning email template folder, which a metadata deploy does not reliably create: a new folder can land Hidden and the template deploy then fails with "Cannot find folder". `unfiled$public` (shown as Public Email Templates) always exists. A record made from chat goes to the same place, with `FolderId` set to the org Id.

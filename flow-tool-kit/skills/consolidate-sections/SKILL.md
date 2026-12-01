@@ -15,15 +15,17 @@ Every new section starts as **JSON on the section**: its own questions, the simp
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
-| claude.ai chat with a Salesforce connector | Everything in records mode: run the queries through the connector, the scripts in the code sandbox, and the Apex files through the connector when it runs anonymous Apex. Without Apex, the person imports `components/<Name>.json` in **Form Components, Import Form Component** and repoints each section in Form Builder (the dry run lists each one) |
+| claude.ai chat with a Salesforce connector | The groups, the questions and the dry run: run the queries through the connector and the scripts in the code sandbox. The connector runs no Apex, so the person imports `components/<Name>.json` in **Form Components, Import Form Component**; once it reads back, chat repoints the sections the dry run lists, one update each, after a yes that names the org and every section, each section's fields saved first and read back after ([_shared/standards/org-connector.md](_shared/standards/org-connector.md), What chat builds). Chat deletes nothing, so the cleanup is the person's, or Claude Code's |
 | Claude Code, local or on the web | Everything above, plus a shared component built as **metadata**: files written into the project and deployed with the Salesforce CLI |
-| claude.ai chat, no connector | Nothing to read the templates with. Say so in one line and stop |
+| claude.ai chat, no connector | Nothing to read the templates with, so nothing is merged: say so in one line. When the person asked for one reusable block ("can we make our contact details one block?"), go on in the same reply: load `flow-tool-kit:build-form-component` with the Skill tool (in chat, read its SKILL.md), which writes and checks the shared block with no org. Never stop at the missing connector |
 
-On the web the CLI signs in with `sf org login sfdx-url` or `sf org login jwt` ([_shared/standards/runtime.md](_shared/standards/runtime.md)). Every script is Python 3 standard library only; run it by its path in this skill folder. In chat the skill folder alone is copied into the sandbox, so org-catalog's and build-form-component's scripts are not beside it: grouping then uses the catalog's repeated JSON sections only (one-off record components are left out, and the dry run says so), and the build needs build-form-component's writer (use Claude Code, or have the person import the JSON the dry run describes).
+On Claude Code on the web the CLI is signed in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([_shared/standards/runtime.md](_shared/standards/runtime.md), Signing in to Salesforce). Every script is Python 3 standard library only; run it by its path in this skill folder. In chat the skill folder alone is copied into the sandbox, so org-catalog's and build-form-component's scripts are not beside it: grouping then uses the catalog's repeated JSON sections only (one-off record components are left out, and the dry run says so), and the build needs build-form-component's writer (have the person import the JSON the dry run describes, or use Claude Code).
 
 ## Before you start
 
@@ -97,7 +99,7 @@ It writes, beside `consolidation.json`: `components/<Name>.json` (each shared co
 
 Each step on the person's yes:
 
-1. **Create the shared component.** Record: `sf apex run --file _forms/consolidate-<date>/create.apex --target-org <org-alias>` (in chat, the connector, or **Import Form Component** with the JSON). Metadata: `sf project deploy start --manifest .../package.xml --target-org <org-alias>`, once (no validate-only deploy first), then **Reset Form Cache** in Form Builder.
+1. **Create the shared component.** Record: `sf apex run --file _forms/consolidate-<date>/create.apex --target-org <org-alias>` (in chat, the person, with **Import Form Component** and the JSON). Metadata: `sf project deploy start --manifest .../package.xml --target-org <org-alias>`, once (no validate-only deploy first), then **Reset Form Cache** in Form Builder.
 2. **Repoint**: `sf apex run --file _forms/consolidate-<date>/repoint.apex --target-org <org-alias>`. It is all or nothing: it stops and changes nothing when a shared component is missing or a section changed since the dry run. Each section switches to component mode and keeps its old JSON in its configuration until cleanup, as the section editor does; its title, header, page and rules are not touched.
 3. **The round trip**:
    ```bash

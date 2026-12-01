@@ -1,6 +1,6 @@
 # Names, labels and descriptions
 
-An admin meets your action in Flow Builder, months later, with no access to the code. Everything they see comes from the annotations, so the annotation text is written for them, in the shape `_shared/standards/documentation.md` section 1 sets for every description: summary first, detail only where it is needed, the bigger picture when it helps.
+An admin meets your action in Flow Builder, months later, with no access to the code. Everything they see comes from the annotations, so the annotation text is written for them, in the shape [_shared/standards/documentation.md](../_shared/standards/documentation.md) section 1 sets for every description: summary first, detail only where it is needed, the bigger picture when it helps.
 
 ## What the admin sees, and where it comes from
 

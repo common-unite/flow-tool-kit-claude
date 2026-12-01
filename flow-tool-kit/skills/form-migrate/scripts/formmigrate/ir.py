@@ -146,9 +146,11 @@ def finalize(document: dict, resolver=None) -> dict:
         entry.setdefault("reads_as", conditions_module.describe(tree, resolver))
 
     # Every source marks the questions that collect sensitive information the same way.
-    from . import sensitive
+    from . import sensitive, signers
 
     sensitive.mark(document)
+    # And who signs: the built-in signature, the guardian's own fields, and what an application lacks.
+    signers.mark(document)
     document["findings"] = list(document.get("findings", [])) + [
         {"source": "contract", "message": message}
         for message in validate_document(document)

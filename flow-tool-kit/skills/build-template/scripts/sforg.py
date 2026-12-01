@@ -3,8 +3,8 @@
     org = Org("<org-alias>")          # or Org(None) for the CLI's default org
     org.query("SELECT Id FROM Organization")
 
-claude.ai chat has no `sf` CLI: there the build runs as a dry run that writes the records, and Claude saves them with the
-Salesforce connector (references/chat-build.md). Python 3 standard library only.
+claude.ai chat has no `sf` CLI: there the build runs as a dry run (--dry-run --chat) that writes the requests, and Claude sends
+them one at a time through the Salesforce connector (references/chat-build.md). Python 3 standard library only.
 """
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ def _run(args: list[str]) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(["sf", *args], capture_output=True, text=True)
     except FileNotFoundError:
-        raise BuildError("The Salesforce CLI (sf) is not installed here. In claude.ai chat, run the build with --dry-run "
-                         "and save the records with the Salesforce connector (references/chat-build.md).")
+        raise BuildError("The Salesforce CLI (sf) is not installed here. In claude.ai chat, run the build with --dry-run --chat "
+                         "and send its requests through the Salesforce connector (references/chat-build.md).")
 
 
 def _sf(args: list[str]) -> dict:
@@ -53,6 +53,10 @@ class Org:
 
     def tooling_query(self, soql: str) -> list[dict]:
         return _sf(["data", "query", *_target(self.alias), "--use-tooling-api", "-q", soql]).get("records", [])
+
+    def tooling_result(self, soql: str) -> dict:
+        """A Tooling query's whole result, with totalSize and done, for a read that has to know whether it got every row."""
+        return _sf(["data", "query", *_target(self.alias), "--use-tooling-api", "-q", soql])
 
     def rest(self, method: str, path: str, body=None) -> object:
         args = ["api", "request", "rest", f"/services/data/{self.version}{path}", *_target(self.alias), "--method", method]

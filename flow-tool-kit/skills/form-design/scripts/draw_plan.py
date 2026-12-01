@@ -2,19 +2,22 @@
 """Draw one or more plan.json files as one review canvas, after checking them and filling in what the rules decide.
 
     python3 draw_plan.py _forms/<slug>/plan.json [more plan.json ...] [--mode code|chat] [--out DIR] [--config flow-tool-kit.json]
-                         [--kit DIR] [--check] [--title TEXT]
+                         [--kit DIR] [--check] [--edits FILE|-] [--verbose] [--title TEXT]
 
 Steps, in order:
+0. edits: with --edits, the fixes in a JSON list (from a file, or `-` for the command's input) go into plan.json, all or
+   none (formdesign/edits.py has their shape). So the errors one run listed are fixed, rechecked and drawn in one command.
 1. normalize: counted page times, the form-type row's template switches, banner, Continue buttons, section spacing,
    Style Editor tokens and rich text scaled to the Text size are written into each plan.json (each change is printed).
    --check changes nothing and fails when a plan is out of step.
 2. check: the design checks (references/drawing.md, The design checks), the colour contrast of the plan's colours, and
-   every control, banner key and drawn component against the kit's types (index.d.ts). Any error stops here with every
-   message listed.
+   every control, banner key and drawn component against the kit's types (index.d.ts). Then the parity check: every board
+   against the values build-template will write (formdesign/parity.py). Any error stops here with every message listed.
 3. draw: <out>/project/*.dc.html and canvas.json, <out>/publish-batches.json for the mode, <out>/review.html (the
    self-contained fallback page) and field-audit.csv beside each plan. Images: in code mode <out>/uploads.json lists the ones
    still to upload to the canvas; in chat mode the run writes every image into <out>/project/ itself and lists it in the
-   batches, so nothing is uploaded or copied by hand and no second run is needed.
+   batches, so nothing is uploaded or copied by hand and no second run is needed. A chat run also prints each publish
+   call's files and how to open the reply, and counts the values it wrote instead of listing them (--verbose lists them).
 
 The design system link comes from flow-tool-kit.json (design_systems.forms.url), found next to the first plan or in a
 folder above it. Without it, plan.json, the field audit and review.html are still written, and the run says to install
@@ -32,7 +35,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import boards, checks, colors, kittypes, planrules, publish  # noqa: E402
+from formdesign import boards, checks, colors, edits, kittypes, parity, planrules, publish, suggestions  # noqa: E402
 
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import siblings  # noqa: E402
@@ -97,10 +100,23 @@ def main(argv=None) -> int:
     ap.add_argument("--kit", help="the FlowToolKit Forms kit folder holding project/ (default: ftk-forms/ in the plugin's ftk-design-system skill)")
     ap.add_argument("--check", action="store_true", help="change nothing; exit 1 when a plan is out of step or fails a check")
     ap.add_argument("--title", help="the canvas title (default: the first form's name)")
+    ap.add_argument("--edits", metavar="FILE", help="JSON fixes for the plan, applied before the checks, all or none; - reads them from the command's input")
+    ap.add_argument("--verbose", action="store_true", help="chat mode: list every value written into the plan, not only their count")
     args = ap.parse_args(argv)
 
     paths = [pathlib.Path(p).resolve() for p in args.plans]
     plans = [(p, json.loads(p.read_text())) for p in paths]
+    if args.edits:
+        if args.check or len(plans) != 1:
+            ap.error("--edits changes one plan.json: give one plan, without --check")
+        try:
+            edited, lines = edits.apply(plans[0][1], edits.load(args.edits))
+        except edits.EditError as exc:
+            print(f"Stopped: {exc}. Nothing was changed.")
+            return 1
+        plans = [(paths[0], edited)]
+        paths[0].write_text(json.dumps(edited, indent=1, ensure_ascii=False) + "\n")
+        print(f"{paths[0]}: {len(lines)} edit(s) applied")
     config, config_path = find_config(paths[0].parent, args.config)
     kit = find_kit(args.kit)
     types_path = kit_file("project/components/index.d.ts", kit)
@@ -111,7 +127,7 @@ def main(argv=None) -> int:
     for path, plan in plans:
         base = path.parent
         trial = copy.deepcopy(plan)
-        changes = planrules.normalize(trial, base)
+        changes = planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
             failed = True
@@ -120,10 +136,11 @@ def main(argv=None) -> int:
             plan.update(trial)
             path.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
             print(f"{path}: updated {len(changes)} value(s)")
-        for line in changes:
+        for line in changes if args.mode == "code" or args.check or args.verbose else []:
             print(f"  {line}")
         errors, warnings = checks.check(trial, base, org_settings(config, trial), types)
-        for more in (colors.problems(trial), kittypes.problems(trial, base, types) if types else ([], [])):
+        for more in (colors.problems(trial), kittypes.problems(trial, base, types) if types else ([], []),
+                     parity.problems(trial, base)):
             errors += more[0]
             warnings += more[1]
         for w in warnings:
@@ -133,6 +150,8 @@ def main(argv=None) -> int:
         failed = failed or bool(errors)
     if failed:
         print("Stopped: fix the errors above in plan.json and run again. Nothing was drawn.")
+        if not args.check and len(plans) == 1:
+            print("Every error is listed: fix them all in one run, with --edits - and the JSON fixes as the command's input.")
         return 1
     if args.check:
         print("All plans pass.")
@@ -150,9 +169,9 @@ def main(argv=None) -> int:
     triples = [(slug, plan, path.parent) for slug, (path, plan) in zip(slugs, plans)]
     files = publish.local_images(triples, kit)
     if args.mode == "chat":  # every image rides in the batches: no upload, no blobs.json, no second run
-        (urls, placed), pending = publish.canvas_files(files, kit), []
+        (urls, placed, too_big), pending = publish.canvas_files(files, kit), []
     else:
-        (urls, pending), placed = publish.canvas_urls(out, files), {}
+        (urls, pending), placed, too_big = publish.canvas_urls(out, files), {}, {}
     measured_path = out / "measured-heights.json"
     measured = json.loads(measured_path.read_text()) if measured_path.exists() else {}
 
@@ -161,7 +180,7 @@ def main(argv=None) -> int:
         ctxs = []
         for slug, plan, base in triples:
             shot = files.get(f"source-{slug}")
-            ctx = boards.Ctx(plan, images, slug, planrules.load_ir(plan, base))
+            ctx = boards.Ctx(plan, images, slug, planrules.load_ir(plan, base), image_tags=args.mode == "chat")
             ctxs.append(ctx)
             form_boards = boards.form_boards(ctx, images.get(f"source-{slug}"), publish.pixel_size(shot) if shot else (0, 0))
             groups.append({"kind": "multi" if ctx.multipage else "single", "slug": slug, "title": ctx.title, "boards": form_boards,
@@ -186,7 +205,7 @@ def main(argv=None) -> int:
             writer = csv.writer(fh)
             writer.writerow(boards.AUDIT_COLUMNS)
             writer.writerows(form_rows)
-    result = publish.write_canvas(out, everything, groups, style, fonts, ds, measured, title)
+    result = publish.write_canvas(out, everything, groups, style, fonts, ds, measured, title, publish.drawn_version(args.mode, ds, kit))
     if args.mode == "code":
         publish.write_uploads(out, pending, plans[0][1].get("canvas_url"))
     else:
@@ -206,8 +225,15 @@ def main(argv=None) -> int:
               f"{planrules.form_minutes(plan)} minutes written to the pages "
               + (f"(the source's total; counted {planrules.minutes_range(planrules.form_seconds(plan))})" if stated
                  else f"(counted {planrules.minutes_range(planrules.form_seconds(plan))})"))
+        waiting = suggestions.proposed(plan)
+        if waiting:
+            print(f"    suggestions drawn, not part of the form: {', '.join(suggestions.name(k) for k in waiting)}. Ask the person to approve "
+                  "or decline each one (references/drawing.md, Suggestions)")
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
+    for key, size in too_big.items():
+        print(f"warning: the {key} image ({files[key].name}) is {size / 1048576:.1f} MB and the canvas shows pictures up to 2 MB, so it is "
+              "left out of the canvas. Ask the person for a smaller copy; do not upload it.")
     if pending:
         print(f"{len(pending)} image(s) to upload to the canvas (uploads.json): " + ", ".join(p["name"] for p in pending)
               + ". Upload them as canvas assets, record each url and sha1 in blobs.json, and run again; until then they draw as placeholders.")
@@ -217,15 +243,31 @@ def main(argv=None) -> int:
         print("No FlowToolKit Forms design system link in flow-tool-kit.json. Run ftk-start's design system step to install your "
               "own copy; then run this again to write the publish batches. " + ready)
         return 3
+    shipped = publish.shipped_version(kit)
+    if args.mode == "code" and shipped and ds.get("kit_version") != shipped:
+        print(f"warning: the installed FlowToolKit Forms copy is recorded as {ds.get('kit_version') or 'no version'} and this plugin ships "
+              f"{shipped}. The canvas draws with the copy's files: compare them with scripts/check_copy.py, and say so "
+              "when the copy is older.")
     if args.mode == "chat" and not kit:
         print("Chat publishing writes the design system files from the kit, and " + NO_KIT + ".")
         return 3
     batches = publish.publish_batches(out, result["written"], result["stale"], args.mode, ds, kit, placed)
     print(f"publish-batches.json: {len(batches['batches'])} call(s) of at most {batches['per_call']} files, in order, to the canvas")
     if placed:
-        print(f"{len(placed)} image(s) written into the canvas folder and listed in the batches: " + ", ".join(sorted(files))
-              + ". Nothing to upload or copy: publish the batches as written.")
+        print(f"{len(placed)} image(s) written into the canvas folder and listed in the batches: " + ", ".join(sorted(urls))
+              + ". Nothing to upload.")
+    if args.mode == "chat":
+        for line in publish.call_lines(batches, plans[0][1].get("canvas_url")):
+            print(line)
+        print("Make these calls one after another with no text to the person before, between or after them, not one working note. Then open the reply with: "
+              + opening(triples))
     return 0
+
+
+def opening(triples: list) -> str:
+    """The reply's own first sentence. Without one, claude.ai shows a line written between two steps as the heading."""
+    names = [(plan.get("template") or {}).get("Name") or slug for slug, plan, _ in triples]
+    return f'"The {names[0]} design is ready to review on its canvas."' if len(names) == 1 else '"The designs are ready to review on their canvas."'
 
 
 if __name__ == "__main__":

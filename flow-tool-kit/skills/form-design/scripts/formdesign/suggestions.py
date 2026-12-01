@@ -1,0 +1,200 @@
+"""What an application lacks, drawn for the partner to approve or decline and never as part of their form.
+
+plan `suggestions` holds each as {"kind": signature, certify or county, "status": proposed, approved or declined}
+(plan-format.md). A status that is neither approved nor declined is still proposed: nothing is approved by leaving it out.
+
+An unanswered suggestion stops the build (build-template's suggestion_gate), never the draft:
+
+- proposed: a marked card on the page where it would go, saying what approving and declining do. It is never in `pages`, so
+  it is not built, not counted, not on the review screen and not in the field audit. One whose section a plan put in `pages` before the
+  answer is drawn there inside the same marked box, left off the review screen and the audit, and warned about.
+- approved: its section is in `pages` and draws as part of the form. declined: not drawn, and not in `pages`.
+
+`problems` holds the two together, and parity.py reads every board without these cards. Python 3 standard library only.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+
+from . import planrules
+from .nodes import BRAND, el, esc, raw
+
+CERTIFY = re.compile(r"\bI (hereby )?(certify|attest|affirm|declare)\b", re.I)
+COUNTY = re.compile(r"\bcounty\b", re.I)
+WORDING = "I certify that the information in this form is true and complete."  # an example, said to be one
+KINDS = {"signature": "Signature", "certify": "I certify statement", "county": "County"}
+WHY = {"signature": "An application usually closes with a signature, and your form does not ask for one.",
+       "certify": "An application usually asks people to certify their answers, and your form does not. The wording shown is an "
+                  "example: it is yours to write.",
+       "county": "A form that asks for an address usually asks for the county too, and yours does not."}
+HEIGHTS = {"signature": 620, "certify": 400, "county": 350}
+
+
+def name(kind: str) -> str:
+    return KINDS[kind]
+
+
+def held(plan: dict) -> dict:
+    """Every suggestion of a known kind, by kind: proposed, approved or declined. The last entry of a kind counts."""
+    out = {}
+    for s in plan.get("suggestions") or []:
+        if isinstance(s, dict) and s.get("kind") in KINDS:
+            status = str(s.get("status") or "").strip().lower()
+            out[s["kind"]] = status if status in ("approved", "declined") else "proposed"
+    return out
+
+
+def proposed(plan: dict) -> list[str]:
+    """The kinds still waiting for an answer, in the order a form asks them: the statement, then the signature under it."""
+    waiting = held(plan)
+    return [k for k in ("county", "certify", "signature") if waiting.get(k) == "proposed"]
+
+
+def _bare(f: dict) -> str:
+    return str(f.get("field") or "").removeprefix("FlowToolKit__")
+
+
+def _asking(section: dict, kind: str) -> list[dict]:
+    """The questions of this section that ask what a suggestion of that kind would add."""
+    fields = section.get("fields") or []
+    if kind == "signature":
+        return [f for f in fields if _bare(f) in planrules.SIGNATURE_FIELDS.values()]
+    if kind == "county":
+        return [f for f in fields if COUNTY.search(f"{f.get('label') or ''} {_bare(f).replace('_', ' ')}")]
+    above = CERTIFY.search(str(section.get("rich_text") or ""))
+    return [f for f in fields if f.get("control") == "Checkbox"
+            and (above or CERTIFY.search(" ".join(str(f.get(k) or "") for k in ("label", "help", "attestation_text"))))]
+
+
+def early(plan: dict, section: dict) -> list[str]:
+    """The kinds nobody has answered that this section of the form already asks."""
+    return [k for k in proposed(plan) if _asking(section, k)]
+
+
+def unanswered(plan: dict) -> set[int]:
+    """The questions in `pages` that belong to an unanswered suggestion, by identity: not on the review screen, not in the audit."""
+    return {id(f) for page in planrules.pages(plan) for s in page.get("sections") or [] for k in early(plan, s) for f in _asking(s, k)}
+
+
+def propose_beside(plan: dict, base: pathlib.Path) -> list[str]:
+    """The suggestions of an ir.json beside the plan that the plan's own source.ir did not give it: the build stops on those
+    too (build-template reads that file), so the draft shows them. Changes the plan in place, one line per suggestion."""
+    try:
+        ir = json.loads((base / "ir.json").read_text())
+    except (OSError, ValueError):
+        return []
+    return planrules.propose(plan, ir) if isinstance(ir, dict) else []
+
+
+def _where(plan: dict, test) -> list[tuple[int, dict]]:
+    return [(n, s) for n, page in enumerate(planrules.pages(plan)) for s in page.get("sections") or [] if test(s)]
+
+
+def places(plan: dict) -> dict:
+    """{kind: (page index, the section its card is drawn under, what approving does)} for each proposed kind the form does
+    not already ask (`early`). County goes under the address, the statement under the signature the form has; the rest close the form."""
+    out, last = {}, (_where(plan, lambda s: True) or [None])[-1]
+    for kind in proposed(plan):
+        if _there(plan, kind):
+            continue
+        spot, effect = last, "it is added as the last section of your form, as drawn here"
+        if kind == "county":
+            address = _where(plan, lambda s: any(f.get("control") == "Address" for f in s.get("fields") or []))
+            spot = address[0] if address else last
+            effect = "it is added in its own section here, beside the address" if address else effect
+        elif kind == "certify":
+            signed = _where(plan, lambda s: _asking(s, "signature"))
+            spot = signed[-1] if signed else last
+            effect = "it is added " + ("to the signature section above" if signed else "at the end of your form") + ", with the wording you choose"
+        if spot:
+            out[kind] = (*spot, effect)
+    return out
+
+
+def under(plan: dict, page: dict, section: dict) -> list[str]:
+    """The kinds whose card is drawn under this section of this page."""
+    listed = planrules.pages(plan)
+    return [k for k, (n, s, _) in places(plan).items() if s is section and listed[n] is page]
+
+
+def _controls(kind: str) -> list:
+    def column(width, node):
+        return el("FTK.Column", {"large": width, "medium": width, "small": 12}, node)
+    if kind == "signature":
+        return [column(6, el("FTK.TextInput", {"label": "Printed Name"})), column(6, el("FTK.DateInput", {"label": "Date", "type": "date"})),
+                column(12, el("FTK.SignaturePad", {"label": "Signature", "required": True}))]
+    if kind == "certify":
+        return [column(12, el("FTK.Checkbox", {"variant": "attestation", "label": "I certify", "labelHidden": True, "attestationText": WORDING}))]
+    return [column(6, el("FTK.TextInput", {"label": "County"}))]
+
+
+def card(plan: dict, kind: str) -> dict:
+    """One suggestion, marked as one: what it is, what approving and declining do, then how it would look."""
+    effect = places(plan)[kind][2]
+    head = raw('<div class="fd-suggestion-head"><span class="fd-suggestion-pill">Suggestion: not part of your form</span>'
+               f'<p><strong>{esc(name(kind))}.</strong> {esc(WHY[kind])}</p>'
+               f'<p><strong>Approve:</strong> {esc(effect)}.<br><strong>Decline:</strong> it is not added, and your form stays as you have it.</p>'
+               '<p>Nothing is added until you approve it. Answer in a comment on this box, or in your reply.</p></div>')
+    heading = planrules.brand_kit_tokens(plan).get("--ftk-header-title-color") or BRAND
+    look = {"title": name(kind), "headerStyle": "outlined", "titleColor": heading} if kind != "certify" else {"showHeader": False}
+    section = el("FTK.Section", {**look, "frame": "box", "borderColor": BRAND, "borderSize": 1}, _controls(kind))
+    return {**el("div", {"class": "fd-suggestion"}, head, section), "suggestion": kind}
+
+
+def framed(kinds: list[str], node: dict) -> dict:
+    """A section put in `pages` before its suggestion was answered, marked: it is in the plan, and it is still a suggestion."""
+    head = raw('<div class="fd-suggestion-head"><span class="fd-suggestion-pill">Suggestion: not approved yet</span>'
+               f'<p><strong>{esc(" and ".join(name(k) for k in kinds))}.</strong> Your form does not ask for this; it is suggested here.</p>'
+               '<p><strong>Approve:</strong> it stays in your form.<br><strong>Decline:</strong> it is taken out.</p>'
+               '<p>Nothing is built until you answer. Answer in a comment on this box, or in your reply.</p></div>')
+    return {**el("div", {"class": "fd-suggestion"}, head, node), "early": list(kinds)}
+
+
+def without(node):
+    """A drawn tree with every suggestion card taken out: what is left is the form."""
+    if isinstance(node, list):
+        return [without(n) for n in node if not (isinstance(n, dict) and n.get("suggestion"))]
+    if isinstance(node, dict) and "c" in node:
+        return {**node, "c": without(node["c"])}
+    return node
+
+
+def _there(plan: dict, kind: str) -> list[str]:
+    return [page.get("Page_Label__c") or f"page {n}" for n, page in enumerate(planrules.pages(plan), 1)
+            for s in page.get("sections") or [] if _asking(s, kind)]
+
+
+def problems(plan: dict) -> list[str]:
+    """An answer and the form agree: a declined one is not in the pages, and an approved one is. No answer is never an error."""
+    out = []
+    for kind, status in held(plan).items():
+        there = _there(plan, kind)
+        if status == "declined" and there:
+            out.append(f"suggestions: {kind} is declined and {there[0]!r} still asks it, so it would be built. Take it out of the pages, or "
+                       "write approved once the person has said so")
+        elif status == "approved" and not there and not (kind == "certify" and _attested(plan)):
+            out.append(f"suggestions: {kind} is approved and no page asks it, so the form would be built without it. Add its section "
+                       "to the pages")
+    return out
+
+
+def warnings(plan: dict) -> list[str]:
+    """What is drawn all the same: an unanswered suggestion already in the pages, and an entry the design has no drawing for."""
+    out = [f"suggestions: {s!r} is not one the design draws ({', '.join(KINDS)}): tell the person about it in your reply"
+           for s in plan.get("suggestions") or [] if not (isinstance(s, dict) and s.get("kind") in KINDS)]
+    return out + [f"suggestions: {kind} is not answered and {_there(plan, kind)[0]!r} already asks it. It is drawn there as a suggestion and "
+                  "nothing is built until it is answered; keep it out of the pages until then" for kind in proposed(plan) if _there(plan, kind)]
+
+
+def _attested(plan: dict) -> bool:
+    """An approved statement in the partner's own words need not say "I certify"."""
+    return bool(_where(plan, lambda s: any(f.get("variant") == "attestation" for f in s.get("fields") or [])))
+
+
+def notes(plan: dict) -> list[str]:
+    spots = places(plan)
+    return [f"- Suggestion, not part of the form: {name(k)}. Approve: {spots[k][2]}. Decline: it is not added." if k in spots else
+            f"- Suggestion, not approved yet: {name(k)}. Approve: it stays in your form. Decline: it is taken out."
+            for k in proposed(plan) if k in spots or _there(plan, k)]

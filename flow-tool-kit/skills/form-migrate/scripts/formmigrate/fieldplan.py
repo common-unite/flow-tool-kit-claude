@@ -45,7 +45,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field as dataclass_field
 
-from . import dateparts
+from . import dateparts, signers
 
 # Which role a connector node implies. Node order decides slot 1 vs slot 2 when
 # a form collects two people.
@@ -344,6 +344,7 @@ def _similarity(left: str, right: str) -> float:
 
 # A label this bare says what kind of answer, not about what: "Date" under a signature, "Other:" after a choice.
 _BARE_WORDS = {"date", "other", "specify", "signed", "explain", "describe", "details", "if", "please", "yes", "no"}
+_GUARDIAN_WORDS = {"parent", "guardian"}
 _ID_SEGMENT = re.compile(r"^(tfa_\d+|page \d+)$", re.I)
 
 
@@ -398,8 +399,11 @@ def section_roles(document: dict) -> dict[str, str]:
     roles: dict[str, str] = {}
     people = 0
     by_section: dict[str, list[str]] = {}
+    guardians = signers.guardian_ids(document)
     for entry in document["fields"]:
-        by_section.setdefault(entry.get("section_path") or "", []).append(entry.get("label") or "")
+        # A parent or guardian beside another person is Contact 2 wherever they come on the form (guardian_roles).
+        if entry.get("id") not in guardians:
+            by_section.setdefault(entry.get("section_path") or "", []).append(entry.get("label") or "")
     for section, labels in by_section.items():
         if any(_PERSON_NAME.search(label) for label in labels):
             people += 1
@@ -414,6 +418,11 @@ def section_roles(document: dict) -> dict[str, str]:
         if "/" in parent and parent not in roles:
             roles[parent] = role
     return roles
+
+
+def guardian_roles(document: dict) -> dict[str, str]:
+    """Contact 2 for every question about a parent or guardian, when the form also asks about another person."""
+    return {field_id: "Contact2" for field_id in signers.guardian_ids(document)}
 
 
 _ORG_CONTACT = re.compile(r"\bcontact\b|'s\b|\btheir\b|\b(organi[sz]ation|company|agency|employer)\b", re.I)
@@ -514,7 +523,8 @@ def _condition_driver_ids(document: dict) -> set[str]:
     drivers: set[str] = set()
     for condition in document["conditions"]:
         for reference in condition["references"]:
-            drivers.add(option_parent.get(reference, reference))
+            # "<date of birth>::under 18" is driven by the date itself (conditions.age_comparison).
+            drivers.add(option_parent.get(reference, reference.partition("::")[0]))
     return drivers
 
 
@@ -636,6 +646,7 @@ def build(document: dict, schema, computed_ids: set[str] | None = None,
     roles_by_section = {} if connector_is_authoritative else section_roles(document)
     match_labels = _match_labels(document)
     org_roles = {} if connector_is_authoritative else organization_followers(document)
+    second_person = {} if connector_is_authoritative else guardian_roles(document)
 
     # A date asked as Month, Day and Year is one date question on its first part; the other two fold into it.
     date_groups = {}
@@ -667,7 +678,7 @@ def build(document: dict, schema, computed_ids: set[str] | None = None,
         proposal = _propose(
             asked, hits, schema, person_slots, label_to_ids, computed_ids,
             connector_is_authoritative,
-            org_roles.get(entry["id"]) or role_of(entry.get("section_path") or "", roles_by_section),
+            second_person.get(entry["id"]) or org_roles.get(entry["id"]) or role_of(entry.get("section_path") or "", roles_by_section),
             None if group else match_labels.get(entry["id"]),
         )
         _apply_target_shape(proposal, hits, force_app, shape_cache, org)
@@ -687,6 +698,9 @@ def build(document: dict, schema, computed_ids: set[str] | None = None,
             continue
         proposal.sensitive = kind
         proposal.notes.append(f"Sensitive: {kind}. Built as asked: guests can submit it but never read it back.")
+
+    # The signature is the built-in one, and a guardian's own answers never land on the respondent's fields.
+    signers.place(proposals, document)
 
     # Two questions never share one field: the weaker claim is moved and asked about.
     resolve_collisions(proposals, schema)
@@ -1088,6 +1102,9 @@ def _propose(entry, hits, schema, person_slots, label_to_ids, computed_ids,
     asked = _tokens(match_label or label)
     if section_role:
         asked = (asked - _section_words(entry.get("section_path") or "")) or asked
+        if section_role == "Contact2":
+            # "Parent or guardian email" outside a section of its own: the words that say whose, not what.
+            asked = (asked - _GUARDIAN_WORDS) or asked
     if match_label:
         notes.append(f'Matched as "{match_label}": the label alone says too little.')
 

@@ -53,7 +53,7 @@ The form reads and writes as the person using it. Ask which permission sets get 
 
 ## 5. Check it in the org
 
-It is not done until each of these is seen, not assumed. A headless browser in Claude Code can do them, signed in through `sf org open --url-only --path lightning/r/<Object>/<Record Id>/view --target-org <org-alias>`; otherwise list them for the person.
+It is not done until each of these is seen, not assumed. A headless browser in Claude Code can do them, signed in through `sf org open --url-only --path lightning/r/<Object>/<Record Id>/view --target-org <org-alias>` (the link it prints signs in: pass it to the browser, never repeat it in a reply or a file); otherwise list them for the person.
 
 1. **The page:** the form renders inside the record page, styled like the org's other Flow Tool Kit forms, with its Save button unless it was hidden.
 2. **A save:** change a field and press Save, then reload, or read it back (`sf data query -q "SELECT <Field> FROM <Object> WHERE Id = '<Record Id>'"`).

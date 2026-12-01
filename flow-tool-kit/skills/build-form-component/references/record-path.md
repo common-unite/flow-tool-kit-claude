@@ -1,16 +1,17 @@
 # Writing a Form Component record
 
-A record component is a Form Component record (record type Record Component): built as data right in the org, with no metadata deploy. It is the shape recommended when reuse is known at design time, such as a contact block asked in one section and again in a Repeater for more contacts (the component shapes standard, `_shared/standards/component-shapes.md`): it is built right away, and every template, flow and record page form that points at it picks up a change at once. A section only one form asks is JSON on the section instead. It is not version controlled; it moves between orgs by Export and Import.
+A record component is a Form Component record (record type Record Component): built as data right in the org, with no metadata deploy. It is the shape recommended when reuse is known at design time, such as a contact block asked in one section and again in a Repeater for more contacts (the component shapes standard, [_shared/standards/component-shapes.md](../_shared/standards/component-shapes.md)): it is built right away, and every template, flow and record page form that points at it picks up a change at once. A section only one form asks is JSON on the section instead. It is not version controlled; it moves between orgs by Export and Import.
 
 ## Create or update
 
 A record component's sections, fields, rules and conditions live on protected child objects that only the package writes. So it is always created through the package's import, never with a plain record insert (a bare `Form_Component__c` row draws nothing):
 
+The claude.ai app is chat, whatever it has, and so is a session that is not sure ([_shared/standards/asking.md](../_shared/standards/asking.md), Which surface this is).
+
 | Where | How |
 |---|---|
 | Claude Code | `sf apex run -o <org-alias> -f create_component.apex`, where the file holds `Id componentId = FlowToolKit.FormComponentImport.createRecordComponent(componentJson);` with the JSON as a string. For long JSON, build the string from pieces joined in Apex so no single literal is too long, and escape single quotes |
-| claude.ai chat, a connector that runs anonymous Apex | The same Apex through the connector |
-| claude.ai chat, a connector that only reads and writes records, or no connector | Give the person the checked JSON file. They open the **Form Components** tab, click **Import Form Component**, paste the JSON and click **Import Component**. They land on the component |
+| claude.ai chat | The connector runs no Apex. Give the person the checked JSON file. They open the **Form Components** tab, click **Import Form Component**, paste the JSON and click **Import Component**. They land on the component |
 
 The import:
 

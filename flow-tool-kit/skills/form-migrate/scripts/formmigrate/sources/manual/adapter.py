@@ -59,7 +59,7 @@ Capture shape (JSON)::
 of that question the source did not show clearly (``label``, ``type``,
 ``required``, ``options``, ``help``, ``show_when``): a photo with a cut-off
 edge, a smudged tick box, a screenshot that hides the choices. Each becomes a
-finding to confirm, and the field keeps the list, so a guess never reads as a
+finding listed with the draft, and the field keeps the list, so a guess never reads as a
 fact. A page may carry ``intro`` (text
 shown above its questions, kept as a content block), and ``repeat: true`` with
 ``repeat_label`` for a section that repeats once per record (a Repeater).
@@ -69,7 +69,9 @@ from a live form; nothing about it was observed, so every aspect stays
 ``show_when`` accepts a bare reference, or ``{"all": [...]}``, ``{"any": [...]}``
 and ``{"not": ...}`` nested freely. A reference is either a field id/label, or
 ``<field>::<option label>`` to mean "that field is set to that option" - the
-convention documented in ``formmigrate.conditions``.
+convention documented in ``formmigrate.conditions``. On a date of birth the second half may be an age:
+``"Date of Birth::under 18"`` (or ``"18 or older"``) is a rule on the package's calculated age, written out
+in the condition's ``age_rules``; a birthdate is never compared with a date.
 
 **Values are transcribed letter-for-letter, including suspected typos.** A typo
 is flagged for the client's content review, never silently corrected: a form
@@ -84,6 +86,7 @@ import re
 
 from ... import conditions as conditions_module
 from ... import ir
+from ... import signers
 
 # Types a capture may declare, normalized onto the IR's input-type vocabulary.
 _TYPE_ALIASES = {
@@ -255,7 +258,10 @@ def build(capture: dict) -> dict:
             }
         )
 
-        for key, ir_key in (("row", "row"), ("label_as_printed", "label_as_printed")):
+        if declared_type == "signature":
+            fields[-1]["source_kind"] = "signature"
+
+        for key, ir_key in (("row", "row"), ("label_as_printed", "label_as_printed"), ("pdf_field_name", "pdf_field_name")):
             # The line the source prints the question on, and its label word for word: form-design keeps both with the
             # original look (source_row, the label "(optional)" and all)
             if raw_field.get(key) not in (None, ""):
@@ -277,7 +283,7 @@ def build(capture: dict) -> dict:
                 {
                     "source": "capture",
                     "message": f"{field_id}: could not read {', '.join(parts)} from the "
-                    "source. Confirm with the person before planning; whatever is "
+                    "source. List it with the draft as an unknown; whatever is "
                     "written for it is a guess.",
                 }
             )
@@ -391,6 +397,7 @@ def build(capture: dict) -> dict:
             }
         )
 
+    ages = _age_references(conditions, fields)
     resolver = conditions_module.LabelResolver(
         {field["id"]: field["label"] for field in fields},
         {
@@ -398,8 +405,34 @@ def build(capture: dict) -> dict:
             for field in fields
             for option in field["options"]
         },
+        ages,
     )
     return ir.finalize(document, resolver=resolver)
+
+
+def _age_references(conditions: list[dict], fields: list[dict]) -> dict:
+    """The references that are ages of a date question, each written out on its condition as ``age_rules``.
+
+    The rule reads the submission's Age (Calculated), which is empty until the birthdate is answered, and an empty
+    number compares as 0: the Not Blank condition keeps the section hidden until then.
+    """
+    by_id = {field["id"]: field for field in fields}
+    ages: dict = {}
+    for entry in conditions:
+        for reference in conditions_module.references(entry["tree"]):
+            field_id, _, words = reference.partition("::")
+            field, compared = by_id.get(field_id), conditions_module.age_comparison(words)
+            if not (field and compared and field["input_type"] == "date"):
+                continue
+            operator, years = compared
+            ages[reference] = (field["label"], operator, years)
+            slot = "Contact2" if signers.about_guardian(field) else "Contact1"
+            age = f"FlowToolKit__{slot}_Age_Calculated__c"
+            entry.setdefault("age_rules", []).append({
+                "reference": reference, "type": "AND", "recalculate": field_id,
+                "conditions": [{"field": age, "operator": "NOTBLANK"},
+                               {"field": age, "operator": operator, "value": str(years)}]})
+    return ages
 
 
 def build_from_file(path: str) -> dict:

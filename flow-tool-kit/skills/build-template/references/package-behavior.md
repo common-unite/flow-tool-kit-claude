@@ -4,7 +4,7 @@ What the package does that trips up anyone building templates by script or by ha
 
 | Behavior | What the build does |
 |---|---|
-| A new template gets a default page, and every new page a default section (package triggers) | Deletes both: the default page has no `ExternalId__c`, and every section is recreated |
+| A new template gets a default page, and every new page a default section (package triggers) | In Claude Code, deletes both: the default page has no `ExternalId__c`, and every section is recreated. In chat, fills both by an update and deletes nothing |
 | A template saved with no Pre-fill Template (and Skip Prefill off) gets a new one: a Form Submission marked Is Pre-fill Template, auto-named, with no link back to the template. Deleting the template leaves it behind | Reports it (`created.prefill_template`, `prefill_template_id`) and keeps its Id in `build.prefill_template_id`. Deletes it with a new template a failed build removes, and when a rebuild finds its template gone, but only while no template or section names it. A Pre-fill Template the plan names is never touched |
 | A section's `ExternalId__c` is overwritten with its own Id on every save, so sections cannot be matched across builds | Deletes and recreates every section on each build; pages are matched by `ExternalId__c` and updated in place |
 | `Show_Header__c` on a section defaults to false, which hides a planned title, subtitle and icon | Turns it on whenever a header title is set |

@@ -26,6 +26,7 @@ from __future__ import annotations
 from ... import conditions as conditions_module
 from ... import ir
 from . import parser as parser_module
+from . import paths
 
 _INPUT_TYPES = {
     "short_answer": "text", "paragraph": "textarea", "multiple_choice": "choice-group",
@@ -116,55 +117,29 @@ def build(model, form_id: str = "", form_name: str = "", source_url: str = "") -
 
 
 def _branches(model, document) -> list[dict]:
-    """Each section reached by "go to section" choices, as a section condition.
-
-    Google Forms branching is navigation: a choice sends the respondent to a
-    section. A section with incoming jumps is shown when one of those choices was
-    made. A section can also be reached by simply continuing from the section
-    before it, so every rule is reported for confirmation.
-    """
-    by_id = {s.item_id: s for s in model.sections if s.item_id}
-    jumps: dict[str, list[str]] = {}
-    for question in model.questions:
-        for choice in question.choices:
-            if choice.go_to is None:
-                continue
-            if choice.go_to < 0:
-                document["findings"].append({
-                    "source": "google-forms",
-                    "message": f"Choosing \"{choice.label}\" on \"{question.title}\" submits the form "
-                               "straight away; the rebuild needs the same early finish."})
-                continue
-            target = by_id.get(str(choice.go_to))
-            if target is None:
-                document["findings"].append({
-                    "source": "google-forms",
-                    "message": f"\"{choice.label}\" on \"{question.title}\" jumps to unknown section "
-                               f"{choice.go_to}."})
-                continue
-            jumps.setdefault(target.title, []).append(f"{_field_id(question)}::{choice.label}")
+    """Each section's condition over every path that reaches it, with the findings (``paths.py``)."""
+    found = paths.read(model, _field_id)
+    document["findings"] += [{"source": "google-forms", "message": m} for m in found.findings]
     conditions = []
-    for title, references in jumps.items():
-        tree = (conditions_module.ref(references[0]) if len(references) == 1
-                else conditions_module.any_of([conditions_module.ref(r) for r in references]))
+    for index, rule in sorted(found.rules.items()):
+        title = model.sections[index].title
         conditions.append({
             "element_id": title, "governs": "section", "tag": "page",
-            "expression": " OR ".join(references), "tree": tree,
+            "expression": rule.expression, "tree": rule.tree,
             "references": [], "unresolved_references": []})
         for entry in document["structure"]:
             if entry["id"] == title:
                 entry["has_condition"] = True
-    if not conditions:
-        document["findings"].append({
-            "source": "google-forms",
-            "message": "The form data was read in full and no choice jumps to a section: "
-                       "this form has no branching."})
-    else:
-        document["findings"].append({
-            "source": "google-forms",
-            "message": "Branching in Google Forms is navigation (go to section), read here as "
-                       "section conditions. A section can also be reached by continuing from the "
-                       "one before it; confirm each rule before the rebuild."})
+    if found.unruled:
+        # The branching was read, but one section's rule could not be written: never stated as fact.
+        document["source"]["coverage"]["conditions"] = "not_captured"
+    document["findings"].append({
+        "source": "google-forms",
+        "message": "Branching in Google Forms is navigation (go to section), read here as section conditions over "
+                   "every path that reaches each section: a choice, the section before it, or a section's own "
+                   "\"go to\" end. Confirm each rule before the rebuild."
+        if found.branches else
+        "The form data was read in full and nothing jumps to a section: this form has no branching."})
     return conditions
 
 

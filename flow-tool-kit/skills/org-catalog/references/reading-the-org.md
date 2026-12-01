@@ -8,7 +8,7 @@ What org-catalog reads, in which order, and the Salesforce details behind each r
 |---|---|---|
 | 1 | `org`, `platform_objects`, `packages` (tooling, optional), `person_accounts` (optional) | Which org, and whether Flow Tool Kit is installed at all. `platform_objects` is an EntityDefinition query, so it works through a plain SOQL connector even without the Tooling API |
 | 2 | `forms_mdt`, `sections_mdt`, `fields_mdt`, `components`, `templates`, `pages`, `page_sections`, `fields:FlowToolKit__Form_Submission__c` (tooling), `style_defaults` (optional), `brand_files` (optional) | Everything the reuse map is made of. Runs only when Flow Tool Kit is installed |
-| 3 | `fields:<object>` for every object a component or section uses (tooling, optional); `component_fields` and `component_sections` only for record components whose JSON is blank; `brand_file_libraries` when a brand file was found | Depend on what pass 2 found |
+| 3 | `fields:<object>` for every object a component or section uses (tooling, optional); `component_fields` and `component_sections` only for record components whose JSON is blank; `brand_file_libraries` when an older kit file was found | Depend on what pass 2 found |
 | 4 | Claude Code only: a read-only retrieve of `Flow`, `FlexiPage`, `ExperienceBundle` and `DigitalExperienceBundle`, and `LightningComponentBundle` (the org's own components), into a temporary folder | Where else each component is used. Metadata, not records, so no SOQL reads it. `--skip-placements` leaves it out |
 
 Nothing reads a Form Submission, an answer, or any record a respondent created.
@@ -57,10 +57,10 @@ A name that is not in the org is a problem (a missing form); a wrapper's other s
 
 Newer fields do not exist in an org on an older version (for example the template Logo fields, which are newer than 5.2). A query that names one fails with `No such column 'FlowToolKit__Logo__c'`. That is normal: remove the column, rerun the query, and the catalog notes the left-out columns as a warning. `catalog.py collect` does this by itself.
 
-## The brand kit reads
+## The brand reads
 
 - **Style defaults.** `FlowToolKit__Form_Style_Defaults__c` is a protected hierarchy setting; only the org-level row (`SetupOwnerId` is the org Id) is used. Whether an installed package lets an admin read it through the API can differ by org; when the read is refused, the catalog records it and falls back to the template Logo formula, which shows the org default logo on any template without its own Logo Override.
-- **Brand file.** A ContentVersion titled `brand-kit` with the `json` extension, latest version only; `brand_file_libraries` says whether it sits in the Asset Library. In Claude Code the file's text is read through the REST API (`sf api request rest`) so the catalog can name the brand and its colors; a connector that cannot download files leaves the file listed but unread.
+- **An older kit file.** A ContentVersion titled `brand-kit...` with the `json` extension, latest version only; `brand_file_libraries` says whether it sits in the Asset Library. It is listed by title and Id, and its text is not read: the kit is an artifact in Claude now ([brand-kit-detection.md](brand-kit-detection.md)).
 
 ## The Tooling API and connectors
 

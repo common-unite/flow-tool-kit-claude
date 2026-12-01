@@ -162,7 +162,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "pricing", "background": "#F3FAF4", "brandColor": "#2E844A", "columns": "3", "entrance": "rise", "sectionLabel": "Tickets", "heading": "Harvest Dinner, October 24", "items": [{"title": "Community", "value": "$35", "description": "Pay what you can, starting here.", "link": "#", "linkLabel": "Get a ticket"}, {"title": "Standard", "value": "$75", "featured": true, "description": "Dinner and the farm tour.", "link": "#", "linkLabel": "Get a ticket"}, {"title": "Host", "value": "$150", "description": "Covers a Community seat for someone else.", "link": "#", "linkLabel": "Host a seat"}]}
+{"sectionType": "pricing", "background": "#F3FAF4", "brandColor": "#2E844A", "columns": "3", "entrance": "rise", "sectionLabel": "Tickets", "heading": "Example Dinner, October 24", "items": [{"title": "Community", "value": "$35", "description": "Pay what you can, starting here.", "link": "#", "linkLabel": "Get a ticket"}, {"title": "Standard", "value": "$75", "featured": true, "description": "Dinner and the farm tour.", "link": "#", "linkLabel": "Get a ticket"}, {"title": "Host", "value": "$150", "description": "Covers a Community seat for someone else.", "link": "#", "linkLabel": "Host a seat"}]}
 ```
 
 ### Pricing 06: Grant sizes on diagonal navy

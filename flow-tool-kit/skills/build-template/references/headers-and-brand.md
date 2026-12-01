@@ -11,7 +11,7 @@ Flow Tool Kit ships one Banner header, **Header (Banner)** (`Form_Header_Banner`
 | Title | `{{Name}}` | `template.Name` |
 | Subtitle | `{{FlowToolKit__Form_Template_Subtitle__c}}` | `template.banner.subtitle` |
 | Tags | `{{FlowToolKit__Header_Tags__c}}`, one pill per `;` | `template.banner.tags` |
-| Image | `{{FlowToolKit__Form_Banner_Image__c}}` | `assets.banner`, else the package's banner photo |
+| Image | `{{FlowToolKit__Form_Banner_Image__c}}` | `assets.banner` (an Asset File or an `https://` link), else the package's banner photo |
 | Logo Override Field | `{{FlowToolKit__Logo__c}}`: the template's Logo Override, else the org Default Logo | `assets.logo` (below) |
 | Logo Alt Text Override Field | `{{FlowToolKit__Logo_Alt_Text__c}}` | `assets.logo_alt` |
 | Fill | the brand color, `--ftk-color-primary` | the brand styles (below) |
@@ -33,12 +33,20 @@ A header form must be built on Form Template, never Form Submission: the templat
 
 The Logo and Logo Alt Text fields on Form Template are formulas: the template's **Logo Override** when it is set, otherwise the org's **Default Logo** from Form Builder's Global Styles tab. Both hold an Asset File name or an `https://` link.
 
-| The org's Default Logo | Brand kit saved for the org | The build |
+| The person's answer for this build | The org's Default Logo | The build |
 |---|---|---|
-| Blank | Yes | Sets the Default Logo (and alt text): every template on the Banner shows it |
-| The same logo | Yes | Nothing |
-| Another logo | Yes | Sets this template's Logo Override |
-| Any | No | Sets this template's Logo Override |
+| Org-wide (`--brand-org-wide`) | Blank | Sets the Default Logo (and alt text): every template on the Banner shows it |
+| Org-wide | The same logo | Nothing |
+| Org-wide | Another logo | Sets this template's Logo Override |
+| Anything else, or not asked | Any | Sets this template's Logo Override |
+
+**Asset File names.** The build looks up every logo, banner and tile the plan names and writes it with **that asset's own prefix**, read from its `NamespacePrefix` and never assumed: none for the org's own file in almost every org, the org's namespace in a namespaced org, the package's for a packaged image. The plan may give the bare name, the prefixed name or its `/file-asset/` address. A name the org does not have, one that means two files, or a file that is not public stops the build and names what the org has. The report's `brand_images` lists what was found. In chat, the dry run takes the rows the connector read (`--asset-rows`) and says which to read when it has none.
+
+**A picture the design draws and this org does not have.** The plan's `images` has it and `assets` has no name for it: the report asks for it to be loaded. A brand kit keeps the picture, never a name, because the name differs in every org. Ask first, load it with brand-kit (load `flow-tool-kit:brand-kit` with the Skill tool; in chat, read its SKILL.md; its step 6, the picture read from the kit, not from the website again), put the name it gives in `assets`, and build.
+
+**Links.** An `https://` link is used as given, for the logo and the banner, with no Asset File check: the Banner draws it. A link over 255 characters and a tile link are left off, and the report offers brand-kit's upload, after a yes. A site can block pictures from another host: if one is missing for a guest, add the host to Trusted URLs, or load the file.
+
+**Check it as a guest** once the form is on a site, signed out: `python3 scripts/header.py <site address> <each name in brand_images>` prints 200 for an image that shows.
 
 The Logo fields (`Logo_Override__c`, `Logo_Alt_Text_Override__c` and the `Logo__c` and `Logo_Alt_Text__c` formulas) came with Flow Tool Kit 5.4. On a 5.3 org the build puts the logo on the banner itself: the Banner's own logo image setting (`logoAsset`, with `logoAlt` for the alt text) in a header record component named after the logo, `HDR_Banner_<Layout>_<logo Asset File name>` (at most 40 characters), shared by every template with that logo. The packaged Overlay header cannot carry a logo there, so an Overlay form on 5.3 gets its own Overlay header the same way. After the upgrade a rebuild uses the Logo fields and the usual header. An org before 5.3 cannot create record components: the build sets no logo there and says to upgrade.
 
@@ -48,7 +56,9 @@ The Banner fills with the brand color, `--ftk-color-primary`, from the template'
 
 ## Brand styles: add-only
 
-The org's Form Style defaults (Global Styles tab, the Form Style Defaults custom setting) are what every template inherits. For each brand value in `styleTokens`:
+The org's Form Style defaults (Global Styles tab, the Form Style Defaults custom setting) are what every template inherits. So the brand goes on **this form's Form Template** (Style Overrides and Logo Override) unless the person says org-wide. **Ask for each build that carries a brand**: "Use this brand where? A. This form only (recommended) B. Org-wide: it changes every form". Only an answer that says org-wide adds `--brand-org-wide`; silence, an unclear reply, a brand kit or a saved `brand_kit.choice` is this form only. The round trip reports any brand value the built form does not show.
+
+Org-wide, for each brand value in `styleTokens` and the brand kit's heading color, button corners and heading weight (`style.heading_color`, `button_radius`, `heading_weight`, read when `style.brand_kit` is set):
 
 | The org's value | The build |
 |---|---|
@@ -56,7 +66,7 @@ The org's Form Style defaults (Global Styles tab, the Form Style Defaults custom
 | The same | Nothing |
 | Different | Keeps the org's value; the brand value goes on this template's Style Overrides |
 
-Only brand values go org-wide: the brand color with its hover, active and text-on colors, the fonts and heading weight, and the corner radii. Only when the project config says the brand kit is the org's own (`brand_kit.choice` use, update or new). Layout values from the house rules (text, input and border size, spacing, label and border colors, section frame colors) and every value of a form without a brand kit go on the template only, so building one form never restyles the others.
+Only brand values go org-wide: the brand color with its hover, active and text-on colors, the heading color, the fonts and heading weight, and the corner radii. Layout values from the house rules (text, input and border size, spacing, label and border colors, section frame colors) and a section band's title color go on the template only, whatever the answer.
 
 **Writing the setting.** It is a protected custom setting. Writing it through the REST API was tested in a subscriber org (Flow Tool Kit 5.2, a System Administrator): insert, update, read and delete all worked. If an org refuses the write or the read:
 

@@ -92,7 +92,7 @@ Every org that is not NPSP or Nonprofit Cloud is regular Salesforce. Add to Acco
 |---|---|---|
 | Any form that converts people (the default) | `Account` | `Account; Contact1; Contact1 👉 Add to Account` |
 | It also asks for a second person, or repeats people | `Account` | add `Contact2; Contact2 👉 Add to Account` |
-| Repeated people (members, attendees) | on the member section, `Conversion_Rule__c` = `Contact1` and **Add to Account** on | |
+| Repeated people (members, attendees) | on the member section, `Conversion_Rule__c` = `Contact2`, its questions on the Contact 2 fields, and **Add to Account** on, the same as NPSP and Nonprofit Cloud | |
 | The partner says no Account is wanted (`conversion.account` = `none`) | `Contact(s)` | `Contact1` (and `Contact2`) |
 
 - The Account rule names the new Account from the **Company** answer (there is no default name). A form about an organization with no Company or Account Name question gets a warning: add the question, or convert the people with no Account.
@@ -112,6 +112,7 @@ Every org that is not NPSP or Nonprofit Cloud is regular Salesforce. Add to Acco
 | A Contact matching rule on a Person Account | It never matches; use a person matching rule |
 | Writing a household's Name | NPSP and the Nonprofit Cloud extension name it; a typed name is left alone or overwritten |
 | One template for a household and an employer | One template builds one Account; the second is lost |
+| A member section planned or built on `Contact1` (2.2.0 and earlier set it on regular Salesforce) | The planner, `repeater.py`, `table.py` and the build refuse it and change nothing. Convert or reprocess the rows waiting, move the row's questions to the Contact 2 fields, set the `Contact2` rule in the spec, run `section` again and rebuild. The people its rows already became stay as they are |
 | A rebuild of the template while member rows are unconverted | Rows point at deleted sections and are skipped; convert or reprocess first |
 
 ## 6. Where these facts come from

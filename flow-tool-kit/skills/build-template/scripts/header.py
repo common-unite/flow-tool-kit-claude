@@ -25,10 +25,18 @@ such an org gets its own Overlay header the same way.
 """
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
+import pathlib
 import re
+import sys
+import urllib.error
+import urllib.request
 
-import formnames
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
+import formnames  # noqa: E402
+from sforg import BuildError, quoted  # noqa: E402
 
 N = "FlowToolKit__"
 STAR = "*__"
@@ -52,6 +60,139 @@ def shape_of(banner: dict, pages: int) -> str:
     return "overlay" if pages >= 2 else "compact"
 
 
+# An Asset File written any way a person or a record writes it (the same forms the package's Banner reads): its name, or
+# an address that ends in it
+ASSET_ADDRESS = re.compile(r"^(?:asset:|(?:/[^/?#]+)*?/(?:file-asset-public|file-asset|sfsites/c/file-asset)/)\s*([^/?#]+)/?(?:[?#].*)?$", re.I)
+SERVED_NAME = re.compile(r"^(?:([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*)__)?([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*)$")
+FIELD_LIMIT = 255  # Logo Override, Default Logo, Form Banner Image
+ROLES = ("logo", "banner", "tile")
+ASSET_QUERY = "SELECT DeveloperName, NamespacePrefix, IsVisibleByExternalUsers FROM ContentAsset WHERE DeveloperName IN ({names})"
+
+
+# ---------------------------------------------------------------- the logo, the banner and the tile: which image, by what name
+def is_link(value) -> bool:
+    return str(value or "").strip().lower().startswith("https://")
+
+
+def asset_name(value) -> str:
+    """The Asset File name in a value: FlowToolKit__Photo from /file-asset/FlowToolKit__Photo, asset:... or the name itself."""
+    text = str(value or "").strip()
+    address = ASSET_ADDRESS.match(text)
+    return address.group(1) if address else text
+
+
+def served_name(row: dict) -> str:
+    """The name a page serves the file by: this one asset's prefix, when it has one, then its name. A packaged asset has its
+    package's prefix, the org's own has the org's namespace in a namespaced org, and in any other org it has none."""
+    return f"{row['NamespacePrefix']}__{row['DeveloperName']}" if row.get("NamespacePrefix") else row["DeveloperName"]
+
+
+def find_asset(name: str, rows: list, org_namespace: str | None) -> tuple[dict | None, str | None]:
+    """(the Asset File a name means, or None and why). A prefix in the name must match. A bare name is the org's own asset
+    when there is one, otherwise the only asset with that name."""
+    parts = SERVED_NAME.match(name)
+    if not parts:
+        return None, f"{name!r} is not an Asset File name or an https:// link"
+    prefix, bare = parts.groups()
+    same = [r for r in rows if str(r.get("DeveloperName") or "").lower() == bare.lower()]
+    has = lambda r, namespace: str(r.get("NamespacePrefix") or "").lower() == str(namespace or "").lower()
+    found = [r for r in same if has(r, prefix)] if prefix else [r for r in same if has(r, org_namespace)] or same
+    if len(found) == 1:
+        return found[0], None
+    others = ", ".join(sorted(served_name(r) for r in same))
+    if found:
+        return None, f"{name} is more than one Asset File here ({others}); use the full name of the one you mean"
+    return None, f"{name} is not an Asset File in this org" + (f" (it has {others})" if others else "")
+
+
+def planned_images(plan: dict) -> dict:
+    """{role: what the plan names}: assets, then for the banner its own image setting."""
+    assets = plan.get("assets") or {}
+    banner = {**((plan.get("template") or {}).get("banner") or {}), **(plan.get("banner") or {})}
+    planned = {"logo": assets.get("logo"), "banner": assets.get("banner") or banner.get("imageAsset"),
+               "tile": assets.get("tile")}
+    return {role: str(value).strip() for role, value in planned.items() if value}
+
+
+def _link(role: str, value: str) -> tuple[bool, str]:
+    """(the field takes this link, what to tell the person)."""
+    loads = "brand-kit loads the picture as a public Asset File once you say yes."
+    if role == "tile":
+        return False, f"The tile image is a link, and Flow Tool Kit shows a tile only from an Asset File, so it was left off. {loads}"
+    if len(value) > FIELD_LIMIT:
+        return False, f"The {role} link is longer than the {FIELD_LIMIT} characters its field holds, so it was left off. {loads}"
+    host = re.match(r"https://([^/?#]+)", value, re.I).group(1)
+    return True, (f"The {role} is a link to {host}. Open the form as a guest: if the picture is missing, add https://{host} to Trusted URLs "
+                  "in Setup for images, or have brand-kit load it as a public Asset File." +
+                  (" The Form Banner Image URL formula field does not work with a link." if role == "banner" else ""))
+
+
+def brand_images(plan: dict, org=None, rows: list | None = None, org_namespace: str | None = None) -> tuple[dict, dict, list]:
+    """(the plan's assets with each image as the form must name it, what was found per image, warnings).
+
+    Each Asset File is looked up and its own NamespacePrefix goes in front of its name. The prefix is never assumed, so one
+    plan builds in an org with no namespace, in a namespaced one, and with a packaged image. An https:// link is used as
+    given. Without an org (a dry run) `rows` are the ContentAsset rows a connector read; with neither, names stay as the plan
+    has them and a warning says how to look them up."""
+    planned = planned_images(plan)
+    assets = {k: v for k, v in (plan.get("assets") or {}).items() if k not in ROLES}
+    found, warnings, problems = {}, [], []
+    names = {role: asset_name(value) for role, value in planned.items() if not is_link(value)}
+    bare = sorted({m.group(2) for m in map(SERVED_NAME.match, names.values()) if m})
+    if org is not None:
+        rows = org.query(ASSET_QUERY.format(names=quoted(bare))) if bare else []
+        if rows:
+            org_namespace = org.query("SELECT NamespacePrefix FROM Organization")[0].get("NamespacePrefix")
+    for role, value in planned.items():
+        if is_link(value):
+            taken, note = _link(role, value)
+            warnings.append(note)
+            if taken:
+                assets[role], found[role] = value, {"link": value}
+            continue
+        if rows is None:
+            assets[role], found[role] = names[role], {"asset": names[role], "checked": False}
+            continue
+        row, why = find_asset(names[role], rows, org_namespace)
+        if row is not None and row.get("IsVisibleByExternalUsers") is False:
+            row, why = None, f"{served_name(row)} is not public, so a guest sees no picture"
+        if row is None:
+            problems.append(f"{role}: {why}")
+            continue
+        assets[role], found[role] = served_name(row), {"asset": served_name(row), "prefix": row.get("NamespacePrefix") or None}
+    if problems:
+        raise BuildError("Brand images not loaded as public Asset Files: " + "; ".join(problems) +
+                         ". Load them first (brand-kit), give an https:// link, or remove them from assets.")
+    if rows is None and names:
+        warnings.append("The image names were not looked up, and a name without its prefix shows a broken picture. Read " +
+                        ASSET_QUERY.format(names=quoted(bare)) + " and SELECT NamespacePrefix FROM Organization, save both as "
+                        '{"assets": [<rows>], "namespace": <prefix or null>} and run again with --asset-rows <file>.')
+    for role, drawn in (plan.get("images") or {}).items():
+        if role in ("logo", "banner") and drawn and not planned.get(role):
+            warnings.append(f"The design draws a {role} ({drawn}) that the plan's assets do not name, so the form does not show it" +
+                            (" and shows Flow Tool Kit's photo" if role == "banner" else "") +
+                            f". Load the picture into this org with brand-kit (asked first; its name there goes in assets.{role}), or put an https:// link in assets.{role}.")
+    return assets, found, warnings
+
+
+def image_address(value: str) -> str:
+    """How the banner and tile fields name an image: a link as it is, an Asset File by its address."""
+    return value if is_link(value) else f"/file-asset/{asset_name(value)}"
+
+
+def guest_status(site_url: str, value: str, opener=urllib.request.urlopen) -> int:
+    """What a signed-out visitor gets for an image on a site: 200 when it shows, 0 when nothing answered. Aura and LWR sites
+    serve an Asset File at <site>/sfsites/c/file-asset/<name>; an Aura site's address may end in /s or not."""
+    url = value if is_link(value) else f"{site_url.rstrip('/')}/sfsites/c/file-asset/{asset_name(value)}"
+    try:
+        with opener(url, timeout=30) as response:
+            return int(response.status)
+    except urllib.error.HTTPError as error:
+        return int(error.code)
+    except OSError:
+        return 0
+
+
 NAME_LIMIT = 40  # a component name must still fit a custom metadata DeveloperName when it is converted later
 
 
@@ -62,7 +203,8 @@ def component_name(shape: str, logo_asset: str | None = None) -> str:
         raise ValueError(f"banner layout {shape!r} is not one of {', '.join(SHAPES)}")
     name = f"{FAMILY}_{shape.capitalize()}"
     if logo_asset:
-        tag = re.sub(r"[^A-Za-z0-9]+", "_", logo_asset).strip("_")
+        tag = ("Link_" + hashlib.sha1(logo_asset.encode()).hexdigest()[:8] if is_link(logo_asset)
+               else re.sub(r"[^A-Za-z0-9]+", "_", logo_asset).strip("_"))
         name = f"{name}_{tag}"[:NAME_LIMIT].rstrip("_")
     return name
 
@@ -75,7 +217,7 @@ def settings(shape: str, has_logo_fields: bool, brand_color_field: bool, logo: d
     if has_logo_fields:
         out.update(logo="{{" + N + "Logo__c}}", logoAlt="{{" + N + "Logo_Alt_Text__c}}")
     elif logo and logo.get("asset"):
-        out["logoAsset"] = logo["asset"]
+        out["logo" if is_link(logo["asset"]) else "logoAsset"] = logo["asset"]
         if logo.get("alt"):
             out["logoAlt"] = logo["alt"]
     if brand_color_field:
@@ -92,7 +234,7 @@ def component_json(shape: str, has_logo_fields: bool = True, brand_color_field: 
                STAR + "title__c": f"{shape.capitalize()} banner", STAR + "sectionType__c": "bannerSection", "isBannerSection": True,
                STAR + "position__c": 1, STAR + "showHeader__c": False, STAR + "Banner__c": json.dumps(settings(shape, has_logo_fields, brand_color_field, banner_logo)),
                STAR + "widthLarge__c": "12", STAR + "widthMedium__c": "12", STAR + "widthSmall__c": "12", STAR + "fields__r": []}
-    root = {"QualifiedApiName": name, "Label": f"Header ({shape.capitalize()} Banner)", STAR + "type__c": "form",
+    root = {"QualifiedApiName": name, "Label": f"Header ({shape.capitalize()} Banner)", STAR + "type__c": "form", STAR + "Active__c": True,
             STAR + "ObjectApiName__c": STAR + "Form_Template__c", STAR + "CategoryTag__c": "Template(s)",
             STAR + "Description__c": (f"Banner header in the {shape.capitalize()} layout, shared by every Form Template that uses it. It shows the "
                                       "template's name, subtitle, Header Tags, banner image and logo ("
@@ -114,7 +256,7 @@ def template_fields(banner: dict, template: dict, assets: dict | None) -> dict:
 
     The title is the template Name. Explicit template keys win. The banner image is the plan's banner asset, or the
     package's photo when the plan has none (the design draws that photo too); `banner.image: false` leaves it empty, so
-    the banner fills with the brand color."""
+    the banner fills with the brand color. `assets` comes from brand_images, so a name already carries its own prefix."""
     fields = {}
     subtitle = banner.get("subtitle")
     if subtitle and "Form_Template_Subtitle__c" not in template:
@@ -123,6 +265,20 @@ def template_fields(banner: dict, template: dict, assets: dict | None) -> dict:
     if tags and "Header_Tags__c" not in template:
         fields["Header_Tags__c"] = tags if isinstance(tags, str) else "; ".join(tags)
     if "Form_Banner_Image__c" not in template and banner.get("image") is not False:
-        asset = (assets or {}).get("banner") or banner.get("imageAsset")
-        fields["Form_Banner_Image__c"] = f"/file-asset/{asset}" if asset else f"/file-asset/{N}{PACKAGED_PHOTO}"
+        fields["Form_Banner_Image__c"] = image_address((assets or {}).get("banner") or N + PACKAGED_PHOTO)
     return fields
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Check that a signed-out visitor can load the form's images on a site")
+    parser.add_argument("site", help="the site's address, for example https://example.my.site.com/apply")
+    parser.add_argument("images", nargs="+", help="each image as the build report's brand_images names it, or a link")
+    args = parser.parse_args(argv)
+    results = {value: guest_status(args.site, value) for value in args.images}
+    for value, status in results.items():
+        print(f"{status} {value}" + ("" if status == 200 else " (a guest sees no picture)"))
+    return 0 if all(status == 200 for status in results.values()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

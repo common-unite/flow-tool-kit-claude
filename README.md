@@ -4,14 +4,14 @@ The `flow-tool-kit` plugin gives Claude the skills, standards and worked example
 
 It works against whichever Salesforce org you connect, on the free or paid Flow Tool Kit edition. Nothing in it names a particular org, computer or company, and it collects no data: everything runs in your own Claude session, against your own org and the websites you name.
 
-**Version 2.2.1**, 26 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, design-to-blocks, build-site-pages, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the two design systems the others draw with.
+**Version 2.2.2**, 26 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, design-to-blocks, build-site-pages, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the two design systems the others draw with.
 
 **New here? Start with [Getting started](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/getting-started):** install the plugin, connect your Salesforce org, check the org is ready, and design your first form.
 
 ## What you need
 
 - A Claude plan with skills, and code execution turned on for claude.ai chat.
-- Claude Code and the Salesforce CLI (`sf`) for deploys and anything that writes metadata to an org.
+- To reach your org: a Salesforce connector on your claude.ai account for chat, which builds the form there after your yes; Claude Code and the Salesforce CLI (`sf`) for deploys and what chat does not do yet.
 - A Salesforce org with Flow Tool Kit installed. A scratch org or sandbox is the right place to start.
 - Python 3.
 - Opus 5.5, which we recommend whenever you design or convert a form: choose it in the model menu in claude.ai, or with `/model` in Claude Code.

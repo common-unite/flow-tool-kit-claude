@@ -19,20 +19,23 @@ Pick the lowest rung that does the job, and say why the rung below is not enough
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
-| claude.ai chat, with or without a Salesforce connector | Design the section, write its spec, and run `scripts/flowsection.py scaffold` and `check` in the code sandbox to produce a checked flow file the person can take to Claude Code. With a connector: read the org (the template, its sections, the records the flow will read), confirm the flow is active once someone has built it, and point the page section at it (a record update, step 6). **Chat cannot deploy or activate a flow.** Say so in one line, then either hand over the files for Claude Code, or give the person the Flow Builder steps in [references/flow-builder-steps.md](references/flow-builder-steps.md) to build it by hand from the gallery template. |
+| claude.ai chat, with or without a Salesforce connector | Design the section, write its spec, and run `scripts/flowsection.py scaffold` and `check` in the code sandbox to produce a checked flow file. With a connector: read the org (the template, its sections, the records the flow will read). **Not from chat yet: saving the flow** (Chat's routes): say so, and give the person the Flow Builder steps below. When that route is on, save that flow **as a draft** after its own yes that names the org and the flow, asked and answered first, alone in its message (the connector's "approve" is only the mechanical step after it), always in user mode, and read it back by Id against the checked file ([_shared/standards/org-connector.md](_shared/standards/org-connector.md), Chat's routes). Not from chat yet: turning it on. The person activates it in Flow Builder; then chat points the page section at it, after its own yes (a record update, step 6). Until then, with no connector, or when the save is refused: give the person the Flow Builder steps in [references/flow-builder-steps.md](references/flow-builder-steps.md) to build it by hand from the gallery template, or the files for Claude Code. |
 | Claude Code, local or on the web, with the Salesforce CLI | Everything: scaffold, edit, check, deploy, activate, wire the section, hand over to flow-access-fix (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md), and check it in the form. |
 
 Read on demand, beside this file:
-- [references/contract.md](references/contract.md): **read first.** The form's side of the contract, each fact traced to the package source: how it launches the flow, every input and output, the button handoff (first-screen Back, middle screens, the last screen's label, who drives), records and rows in and out, repeaters, validation, Save Progress, review, guest prefill through the FLS Record(s) Sanitizer, and the traps.
+- [references/contract.md](references/contract.md): **read first.** The form's side of the contract, each fact traced to the package source: how it launches the flow, every input and output, the button handoff (first-screen Back, middle screens, the last screen's label, who drives), records and rows in and out, repeaters, validation, Save Progress, review, and guest prefill through the FLS Record(s) Sanitizer. The traps, the second host and the packaged template: [references/contract-traps.md](references/contract-traps.md), read with it.
 - [references/buttons-and-saving.md](references/buttons-and-saving.md): one button bar, Back and Save Progress routed by label, several screens in one section, Save Progress as a screen action, and handing saved Ids back.
 - [references/access.md](references/access.md): guest, portal and internal users; what the flow may read; when flow-access-fix runs.
 - [references/pitfalls.md](references/pitfalls.md): the traps, each with its symptom and fix.
 - [references/spec-format.md](references/spec-format.md): the section spec `scripts/flowsection.py` reads.
 - [examples/README.md](examples/README.md): four worked examples (a household contact picker, a two-step section, a custom LWC inside a section, packaged screen components inside a section).
+- [_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md): the meaning check before any new field, and what to offer when the org has no way to tell the right records apart (a field or record type), read in step 2.
 - Plugin standards: `_shared/standards/documentation.md` (section 2 is the flow standard: names, elements, descriptions; section 6, Naming), `_shared/standards/project-config.md`. Where this skill and a standard disagree, the standard wins, except where this page says the contract needs otherwise and why.
 
 ## 1. Start from what exists
@@ -52,8 +55,9 @@ Read on demand, beside this file:
 
 Write down, before any flow:
 - **What it reads** from the org, and as whom (step 7). Every record a guest or portal user sees through this flow is exposure: read only what the screen shows.
+- **How it finds the right records.** A filter reads a field that says what the record is: the meaning check first (an Account's Type, a record type, a field the org already has). When the org has no such field, offer to add one after a yes, as one lettered question with the choices to add (a County checkbox on Account, a County value of its Type, or a County record type) and the Flow Section's choices filtered on it. A filter on part of a name ("ends in County") also catches the wrong records (Bank of Harbor County): it is used only when the person turns the field down, and the reply says what it would catch.
 - **What it asks**: the screens, in order, each named for what it asks (`Choose_Primary_Contact`, never `Screen_2`).
-- **What it hands back**: the Form Submission fields it sets (only these), and rows if it manages a repeater or table, with every saved row it removes still in the collection, flagged `IsDeleted`.
+- **What it hands back**: the Form Submission fields it sets (only these; each through the meaning check, so an existing field that holds the answer, such as the packaged County, is the recommended choice, and a new lookup is offered only with what it adds), and rows if it manages a repeater or table, with every saved row it removes still in the collection, flagged `IsDeleted`.
 - **Who drives the buttons**: the page (one screen, the usual case) or the flow (several screens, or Save Progress that must keep the person on the screen). See [references/buttons-and-saving.md](references/buttons-and-saving.md).
 - **Save Progress**: on (the default when the template allows it) or off.
 
@@ -107,7 +111,7 @@ Errors stop the work; fix every one. It checks the contract (names, types, input
    sf data update record -s FlowToolKit__Form_Template_Page_Section__c -i <section Id> -v "FlowToolKit__Component_Type__c=Flow FlowToolKit__FlowApiName__c=<api_name>" -o <org-alias>
    ```
 
-   In chat, the connector can make the same update once the flow is active.
+   In chat, the connector makes the same update once the flow is active, after a yes that names the org, the section and the flow, and the section is read back and compared.
 5. **Reset Form Cache** (Form Builder footer) whenever the flow's input variables changed since the form last ran it: the form caches which inputs a flow declares, per flow name.
 
 ## 7. Access, for every audience

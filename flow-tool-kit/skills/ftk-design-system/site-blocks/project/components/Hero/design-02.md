@@ -15,7 +15,7 @@
 | `buttonAlign` | Buttons: Button Alignment | `left` (Left) |
 | `entrance` | Motion: Entrance | `cascade` (Cascade) |
 | `headingAlign` | Heading: Heading Alignment | `left` (Left) |
-| `imageAlt` | Media: Image Alt Text | `Map of the Riverside Community Kitchen entrance` |
+| `imageAlt` | Media: Image Alt Text | `Map of the Example Community Kitchen entrance` |
 | `imageFit` | Media: Image Fit | `fit` (Fit) |
 | `imageStyle` | Media: Image Style | `clean` (Clean) |
 | `showcaseItems` | Items: Item Display | `cards` (Cards) |
@@ -23,5 +23,5 @@
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "hero", "background": "#EEF1F4", "backgroundGradient": "off", "brandColor": "#032D60", "sectionLabel": "Where To Go", "headingAlign": "left", "bodyAlign": "left", "buttonAlign": "left", "heading": "Riverside Community Kitchen", "subheading": "1420 Riverside Avenue<br>Loading dock entrance, rear of the building<br>Riverside", "showcaseItems": "cards", "bullets": [{"title": "Parking", "description": "Free lot on the north side. Overflow street parking on Ash."}, {"title": "Transit", "description": "Bus 14 to Riverside and Ash, two minute walk."}, {"title": "Accessibility", "description": "Step-free entry at the dock. Accessible restrooms on the main floor."}], "buttons": [{"label": "Get directions", "url": "#", "style": "brand"}, {"label": "Add to calendar", "url": "#", "style": "outline"}], "reversed": true, "imageSource": "asset", "imageAlt": "Map of the Riverside Community Kitchen entrance", "imageStyle": "clean", "entrance": "cascade", "imageAsset": "FlowToolKit__Delightful_Bear_3", "imageFit": "fit"}
+{"sectionType": "hero", "background": "#EEF1F4", "backgroundGradient": "off", "brandColor": "#032D60", "sectionLabel": "Where To Go", "headingAlign": "left", "bodyAlign": "left", "buttonAlign": "left", "heading": "Example Community Kitchen", "subheading": "1420 Example Avenue<br>Loading dock entrance, rear of the building<br>Example City", "showcaseItems": "cards", "bullets": [{"title": "Parking", "description": "Free lot on the north side. Overflow parking on the street."}, {"title": "Transit", "description": "Bus 14 to Example Avenue, two minute walk."}, {"title": "Accessibility", "description": "Step-free entry at the dock. Accessible restrooms on the main floor."}], "buttons": [{"label": "Get directions", "url": "#", "style": "brand"}, {"label": "Add to calendar", "url": "#", "style": "outline"}], "reversed": true, "imageSource": "asset", "imageAlt": "Map of the Example Community Kitchen entrance", "imageStyle": "clean", "entrance": "cascade", "imageAsset": "FlowToolKit__Delightful_Bear_3", "imageFit": "fit"}
 ```

@@ -8,11 +8,13 @@ A set of tabs in a column, each holding its own components: blocks, rich text, a
 | --- | --- | --- |
 | `tabs` | Tabs | `[{ tabName, tabKey }]`, stored in `tabsetConfig.tabs`. `tabKey` is `tab1`, `tab2` and so on. |
 | `activeTab` | (the tab that opens first) | A `tabKey`. Default the first tab. |
-| `useOverflowMenu` | Show overflow menu | Tabs past the width go into a More menu. |
+| `useOverflowMenu` | Show overflow menu | Stored with the component, but it does not decide the More menu on an Aura site (see Notes). |
 | children | (each tab's region) | One child per tab, in order. Wrap a tab with several components in a `React.Fragment`. |
 
 ## Notes
 - On the site each tab is a region; the active tab underline and label colors come from the theme.
+- With two tabs or more, names that do not fit the row go into a More menu, whatever `useOverflowMenu` says: the open tab stays, the others are kept in order while they fit, and More lists the rest. The row is fitted again when its width changes. On a phone four names are usually two and More.
+- A name takes at most 30% of the row, on a phone too; a longer one is cut with an ellipsis.
 - In a narrow column (the 4 of an 8/4) the labels run out of room fast; keep them to one or two words.
 - Clicking a tab in the preview switches it, as on the site.
 

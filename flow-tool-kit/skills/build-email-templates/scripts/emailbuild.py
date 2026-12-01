@@ -6,14 +6,19 @@
     python3 emailbuild.py check  <plan.json> [more plans] [same options]       checks only, writes nothing
     python3 emailbuild.py check-images <build.json>                            fetches every image address (needs network)
     python3 emailbuild.py render-apex <template DeveloperName> <Form Submission Id>   prints Apex that renders without sending
-    python3 emailbuild.py test-submission "<Form Template Name>" [--id <Form Template Id>]   the values of a test submission
+    python3 emailbuild.py test-submission "<Form Template Name>" --build <build.json> --sender sender.json [--id <Form Template Id>] [--answers answers.json]
+                                 [--plan plan.json] [--config flow-tool-kit.json]
+                                 the values of a test submission, once the org's sender is ready (references/proving.md, The sender), or a refusal
+    python3 emailbuild.py ask <build.json> --step deploy|settings|pdf-user|test|cleanup [--org-alias <alias>] [--form "<name>"]
+                                 [--submission <Id> --contact <Id>]             the one question for that org change
+    python3 emailbuild.py follow-ups <build.json> [--from <step>] [--org-alias <alias>]  what is left when the answer is no
     python3 emailbuild.py verify <build.json> --template <DeveloperName> --emails rows.json [--logs rows.json] [--expect text ...]
 
 Input: form-design's plan.json (its "emails", "template", "style", "assets" keys), or a small file with only those keys.
 Output of build:
   <source-dir>/email/unfiled$public/<Name>.email and .email-meta.xml   the templates, for a metadata deploy
   <source-dir>/flows/<Flow>.flow-meta.xml                             a staff notification flow, only when emails.staff is set
-  <out>/build.json        every template as a record too (for a Salesforce connector), the Form Template settings, problems
+  <out>/build.json        every template as a record too (what chatemail.py sends from chat), the Form Template settings, problems
   <out>/preview.html      every email with the sample merge values, for review
 Exit codes: 0 clean, 1 errors (nothing is written by build when there are errors), 2 bad input.
 Python 3 standard library only.
@@ -32,6 +37,8 @@ from xml.sax.saxutils import escape as xml_escape
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_shared", "lib"))
+import brandvalues  # noqa: E402  what each value of a brand kit may be
+import brandimages  # noqa: E402  this org's names for the brand kit's pictures
 import letterhead as lh  # noqa: E402
 from originallook import is_original  # noqa: E402  the original-look test, shared with form-design and build-template
 
@@ -66,12 +73,15 @@ LINK_USES = ("saved", "resume", "start")
 # A test email never goes to a real mailbox: not the person's, an admin's, a client's or one found in the org. The test
 # recipient is always this address, on a domain reserved for examples (RFC 2606), which no one can receive mail at.
 TEST_RECIPIENT = {"first": "Test", "last": "Recipient", "email": "ftk.test.recipient@example.org"}
-RESERVED_MAIL = re.compile(r"(?:^|\.)(?:example\.(?:com|org|net)|example|invalid|test)$", re.I)
 ADDRESS = re.compile(r"[\w.+'-]+@([\w-]+(?:\.[\w-]+)*)")
 
 
 class InputError(Exception):
     pass
+
+
+class Refused(Exception):
+    """A test email that could reach anyone but the one fake recipient."""
 
 
 # ---------------------------------------------------------------- reading inputs
@@ -121,8 +131,9 @@ def known_fields(org: dict, catalog: dict) -> set | None:
 
 # ---------------------------------------------------------------- style, letterhead and images
 
-def brand_from(catalog: dict, brand: dict) -> tuple[dict, dict, dict]:
-    """(style, letterhead, assets) from a saved brand kit: the brand file wins over the org's Form Style defaults."""
+def brand_from(catalog: dict, brand: dict, in_org: dict | None = None) -> tuple[dict, dict, dict]:
+    """(style, letterhead, assets): the brand kit wins over the org's Form Style defaults. The kit has no name for a picture,
+    because it differs in every org: `in_org` has this org's, from flow-tool-kit.json."""
     style, head, assets = {}, {}, {}
     kit = (catalog or {}).get("brand_kit") or {}
     defaults = kit.get("style_defaults") or {}
@@ -136,8 +147,6 @@ def brand_from(catalog: dict, brand: dict) -> tuple[dict, dict, dict]:
         assets["logo"] = defaults["default_logo"]
         if defaults.get("default_logo_alt_text"):
             head["logo_alt"] = defaults["default_logo_alt_text"]
-    files = [f for f in kit.get("brand_files") or [] if f.get("read")]
-    brand = brand or (files[0] if files else {})
     colors, fonts = brand.get("colors") or {}, brand.get("fonts") or {}
     for key, names in (("brand", ("primary", "brand")), ("heading_color", ("heading", "secondary", "dark")),
                        ("accent", ("accent", "tertiary")), ("background", ("background", "surface"))):
@@ -149,16 +158,31 @@ def brand_from(catalog: dict, brand: dict) -> tuple[dict, dict, dict]:
         style["font"] = fonts["body"]
     if isinstance(fonts.get("heading"), str):
         style["heading_font"] = fonts["heading"]
-    brand_assets = brand.get("assets") or {}
     for role in ("logo", "banner"):
-        if isinstance(brand_assets.get(role), str):
-            assets[role] = brand_assets[role]
-    if isinstance(brand_assets.get("logoAlt"), str):
-        head["logo_alt"] = brand_assets["logoAlt"]
+        if (in_org or {}).get(role):
+            assets[role] = in_org[role]
+    alt = ((brand.get("images") or {}).get("logo") or {}).get("alt")
+    if isinstance(alt, str):
+        head["logo_alt"] = alt
     name = brand.get("brandName") or brand.get("brand_name") or brand.get("name")
     if name:
         head["org"] = name
     return style, head, assets
+
+
+def kit_names(brand: dict, plan_path: str, org_id: str | None, given=None) -> dict:
+    """This org's Asset File names for the kit's pictures, from flow-tool-kit.json (the one passed, or found above the plan)."""
+    found = found_config(plan_path, given) if brand.get("slug") else None
+    return brandimages.names_in_org(found[1] or {}, brand["slug"], org_id) if found else {}
+
+
+def read_kit(path) -> dict:
+    """The brand kit passed with --brand, or nothing. One whose values are not what they must be stops here: they go into emails."""
+    kit = read_json(path, "brand file") or {}
+    wrong = brandvalues.problems(kit)
+    if wrong:
+        raise SystemExit("brand file: " + "\n".join(wrong))
+    return kit
 
 
 def resolve_style(plan: dict, kit_style: dict) -> dict:
@@ -686,9 +710,9 @@ def staff_flow_xml(form: str, template: str, to: list) -> str:
 """
 
 
-def build(plans: list, org: dict, catalog: dict, brand: dict) -> dict:
+def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None = None) -> dict:
     fields = known_fields(org, catalog)
-    kit_style, kit_head, kit_assets = brand_from(catalog, brand)
+    kit_style, kit_head, kit_assets = brand_from(catalog, brand, names)
     problems, templates, forms, flows = [], {}, [], []
     for path, plan in plans:
         slug = plan.get("slug") or os.path.basename(os.path.dirname(os.path.abspath(path))) or "form"
@@ -698,7 +722,8 @@ def build(plans: list, org: dict, catalog: dict, brand: dict) -> dict:
         style = resolve_style(plan, kit_style)
         head = {**kit_head, **(emails.get("letterhead") or {})}
         assets = {**kit_assets, **(plan.get("assets") or {})}
-        local = []
+        local = [("warning", f"{slug}: the brand kit's {role} is not loaded in this org yet, so the emails show none. Load it first (brand-kit, asked first), "
+                             "then build again") for role in ("logo", "banner") if role in (brand.get("images") or {}) and not assets.get(role)]
         images = {role: asset_url(assets.get(role), org, local, f"{slug}: assets.{role}") for role in ("logo", "banner")}
         local += check_plan_uses(plan, emails)
         local += check_contrast(style, slug)
@@ -761,10 +786,10 @@ def build(plans: list, org: dict, catalog: dict, brand: dict) -> dict:
 
 
 def record_for(t: dict, org: dict) -> dict:
-    """The same template as an EmailTemplate record, for a Salesforce connector that creates records. FolderId set to the
-    org Id files it in the public, unfiled Lightning folder (Public Email Templates)."""
+    """The same template as an EmailTemplate record, of the same kind as the deploy's: what chat sends (chatemail.py). FolderId
+    set to the org Id files it in the public, unfiled Lightning folder (Public Email Templates)."""
     return {"Name": t["label"], "DeveloperName": t["name"], "FolderId": (org or {}).get("org_id") or "<the org's 18-character Id>",
-            "TemplateType": "custom", "UiType": "SFX", "RelatedEntityType": SUBMISSION, "Subject": t["subject"],
+            "TemplateType": "custom", "TemplateStyle": "none", "UiType": "SFX", "RelatedEntityType": SUBMISSION, "Subject": t["subject"],
             "HtmlValue": t["html"], "IsActive": True, "Description": t["description"]}
 
 
@@ -809,8 +834,8 @@ def cmd_build(a, write: bool) -> int:
         if key in org and not isinstance(org[key], list):
             org[key] = rows(org[key])
     catalog = read_json(a.catalog, "catalog") or {}
-    brand = read_json(a.brand, "brand file") or {}
-    result = build(plans, org, catalog, brand)
+    brand = read_kit(a.brand)
+    result = build(plans, org, catalog, brand, kit_names(brand, a.plans[0], org.get("org_id"), a.config))
     errors = report(result["problems"])
     if errors:
         print(f"{errors} error(s); nothing written. Fix plan.json (or the org context) and run again.")
@@ -884,20 +909,161 @@ System.debug('RENDER HTML ' + m.getHtmlBody());""")
     return 0
 
 
-def real_addresses(*values) -> list:
-    """Every address in the values (To, Cc, Bcc of an email row) that is not on a reserved example domain, so could be
-    a real mailbox."""
+# ------------------------------------------------ who a test email may reach: one fake address, and no one else
+TEST_KEY = re.compile(r"test.*(?:recipient|e-?mail|mailbox|address|mail_?to|send_?to)|(?:recipient|e-?mail|mailbox|send_?to).*test|"
+                      r"send_?tests?(?:_?to)?$|^test_?to$|^(?:recipients?|mail_?to|send_?to)$", re.I)
+ENV_KEY = re.compile(r"(?:^|_)(?:FTK|FLOW_?TOOL_?KIT|TEST|EMAILBUILD)_(?:.*_)?(?:RECIPIENTS?|E?MAIL(?:_?TO)?|MAILBOX|SEND_?TO|ADDRESS)(?:_|$)", re.I)
+EMAIL_FIELD = re.compile(r"e-?mail(?!.*(?:opt|type|sent|template|send))", re.I)
+PERSON_ID = re.compile(r"^(?:003|00Q|005|001)[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$")
+PERSON_FIELD = re.compile(r"^(?:Contact|Lead|Account|User|Owner)(?:_?\d*__[cr]|Id$|\b)|(?:Contact|Lead)_\d__[cr]", re.I)
+NO_ONE_ELSE = (f"A test email goes only to {TEST_RECIPIENT['email']}, an example.org address where no one receives mail, so a test can never reach "
+               "a real person: not yours, the admin's, a client's, or one from the org. Nothing was created and nothing was sent.")
+
+
+def only_fake(value) -> bool:
+    return str(value or "").strip().lower() == TEST_RECIPIENT["email"]
+
+
+def other_addresses(*values) -> list:
+    """Every address in the values that is not the one fake test recipient, a reserved example domain included."""
     found = []
     for value in values:
         for m in ADDRESS.finditer(str(value or "")):
-            if not RESERVED_MAIL.search(m.group(1)) and m.group(0) not in found:
+            if not only_fake(m.group(0)) and m.group(0) not in found:
                 found.append(m.group(0))
     return found
 
 
+def leaves(value) -> list:
+    """Every single value inside a value. Of an object's, only those that could say who: an address, or a lone word."""
+    if isinstance(value, dict):
+        kept = [v for v in leaves(list(value.values())) if "@" in str(v)]
+        return kept or leaves(list(value.values()))
+    if isinstance(value, list):
+        return [leaf for v in value for leaf in leaves(v)]
+    return [value]
+
+
+def named_recipients(node, trail: str = "") -> list:
+    """(where, value) for every setting in a plan or config that names a test recipient, however deep."""
+    out = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            where = f"{trail}.{key}" if trail else str(key)
+            if TEST_KEY.search(str(key)) and not isinstance(value, bool):
+                out += [(where, v) for v in leaves(value) if v not in (None, "")]
+            else:
+                out += named_recipients(value, where)
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            out += named_recipients(value, f"{trail}[{i}]")
+    return out
+
+
+def send_problems(summary: dict, form: str | None = None, *, recipient=None, answers=None, plans=(), config=None, environ=None) -> list:
+    """Why a test of this form could reach someone other than the fake recipient, one plain reason each. Empty: it cannot.
+
+    Every way an address gets in is read: the argument, the answers the record is created with, the plan, the project's
+    flow-tool-kit.json, the environment, and the form's own staff notification, which a test submission would set off."""
+    out = []
+    if recipient is not None and not only_fake(recipient):
+        out.append(f"the argument names {recipient!r}")
+    for key, value in sorted((answers or {}).items()):
+        name = str(key).replace("FlowToolKit__", "")
+        if value in (None, "") or isinstance(value, bool):
+            continue
+        if PERSON_FIELD.search(name) or PERSON_ID.match(str(value)):
+            out.append(f"the answer {key} points the test at a record in the org ({value}), whose address would be used")
+        elif (EMAIL_FIELD.search(name) and not only_fake(value)) or other_addresses(value):
+            out.append(f"the answer {key} is {value!r}")
+    for path, plan in plans:
+        out += [f"{path} names {value!r} ({where})" for where, value in named_recipients(plan) if not only_fake(value)]
+        for use, email in (plan.get("emails") or {}).items():  # a plan has no such keys for these, so one there is a test address
+            if use != "staff" and isinstance(email, dict):
+                out += [f"{path} names {v!r} (emails.{use}.{k})" for k in ("to", "cc", "bcc") for v in leaves(email.get(k)) if other_addresses(v)]
+    if config:
+        out += [f"{config[0]} names {value!r} ({where})" for where, value in named_recipients(config[1]) if not only_fake(value)]
+    for key, value in sorted((os.environ if environ is None else environ).items()):
+        if ENV_KEY.search(key) and value and not only_fake(value):
+            out.append(f"the environment variable {key} names {value!r}")
+    staff = [(f["name"], f.get("to")) for f in summary.get("flows") or [] if not form or f.get("form") == form]
+    for path, plan in plans:
+        if not form or (plan.get("template") or {}).get("Name") in (None, form):
+            staff.append((f"the staff notification in {path}", ((plan.get("emails") or {}).get("staff") or {}).get("to")))
+    for name, to in staff:
+        to = [to] if isinstance(to, str) else to or []
+        real = [t for t in to if t and not only_fake(t)]
+        line = f"{name} emails {', '.join(map(str, real))} when any submission of this form is received, a test one included"
+        if real and line not in out:
+            out.append(line)
+    return out
+
+
+def refuse(problems: list) -> None:
+    if problems:
+        raise Refused("REFUSED: " + "; ".join(problems) + ". " + NO_ONE_ELSE + " The person sees the email by submitting the form themselves; list that "
+                      "as the follow-up, and never change who gets the live email to make a test pass.")
+
+
+def found_plans(build: str, given=None) -> list:
+    """[(path, plan)]: the ones passed, else plan.json and emails.json beside the build's folder."""
+    beside = os.path.dirname(os.path.dirname(os.path.abspath(build)))
+    paths = given or [p for p in (os.path.join(beside, n) for n in ("plan.json", "emails.json")) if os.path.exists(p)]
+    out = []
+    for path in paths:
+        plan = read_json(path, "plan")
+        if isinstance(plan, dict):
+            out.append((path, plan))
+    return out
+
+
+def found_config(build: str, given=None):
+    """(path, config): the one passed, else flow-tool-kit.json in the build's folder or one above it, or the current folder."""
+    if given:
+        return given, read_json(given, "config")
+    for start in (os.path.dirname(os.path.abspath(build)), os.getcwd()):
+        while True:
+            path = os.path.join(start, "flow-tool-kit.json")
+            if os.path.exists(path):
+                return path, read_json(path, "config")
+            if os.path.dirname(start) == start:
+                break
+            start = os.path.dirname(start)
+    return None
+
+
+def sender_problem(sender: dict) -> str | None:
+    """Why the org's Default Workflow User cannot send yet, with the step that fixes it, or None."""
+    user = next(iter(rows((sender or {}).get("users"))), None)
+    if not user or not val(user, "Email"):
+        return ("the Default Workflow User is not known. Ask which user Setup, Process Automation Settings, Default Workflow User names "
+                "(choose one and save when it is blank), then read that user")
+    who = f"{val(user, 'Name') or val(user, 'Username')} ({val(user, 'Email')})"
+    if val(user, "IsActive") is False:
+        return f"the Default Workflow User, {who}, is not active. Choose an active user in Setup, Process Automation Settings"
+    read = rows((sender or {}).get("verified"))
+    if any(val(r, "HasUserVerifiedEmailAddress") is True for r in read) or sender.get("verified_seen_by_person") is True:
+        return None
+    return (f"the Default Workflow User's address, {who}, is not verified, so the org refuses every send. In Setup, Users, open that user and "
+            "click Verify beside Email; the mailbox's owner clicks the link it sends")
+
+
 def cmd_test_submission(a) -> int:
-    """The one way a test submission's values are made, so the recipient is never typed by hand."""
-    values = {"FlowToolKit__Contact1_First_Name__c": TEST_RECIPIENT["first"],
+    """The one way a test submission's values are made, so the recipient is never typed by hand, and refused when the
+    test could reach anyone else."""
+    answers = read_json(a.answers, "answers") or {}
+    if not isinstance(answers, dict):
+        raise InputError("--answers is one JSON object: {\"<Form Submission field>\": <invented answer>}")
+    summary = read_build(a.build)
+    one_form(summary, a.form)
+    refuse(send_problems(summary, a.form, recipient=a.recipient, answers=answers, plans=found_plans(a.build, a.plan),
+                         config=found_config(a.build, a.config)))
+    problem = sender_problem(read_json(a.sender, "the sender file") if a.sender else {})
+    if problem:
+        print("NOT READY: " + problem + ". No test submission until then (references/proving.md, The sender).")
+        return 1
+    values = {**answers,
+              "FlowToolKit__Contact1_First_Name__c": TEST_RECIPIENT["first"],
               "FlowToolKit__Contact1_Last_Name__c": TEST_RECIPIENT["last"],
               "FlowToolKit__Contact1_Email__c": TEST_RECIPIENT["email"],
               "FlowToolKit__Status__c": "Submitted"}
@@ -906,14 +1072,141 @@ def cmd_test_submission(a) -> int:
     print(json.dumps({
         "object": SUBMISSION, "form_template": a.form, "values": values,
         "also_set": ([] if a.id else ["FlowToolKit__Form_Template__c (the Form Template's Id)"])
-                    + ["FlowToolKit__Submission_Date__c (now)", "the form's required answers, all invented"],
+                    + ["FlowToolKit__Submission_Date__c (now)"]
+                    + ([] if answers else ["the form's required answers, all invented: put them in a file and pass it with --answers, so they are checked too"]),
         "recipient": TEST_RECIPIENT["email"],
-        "rule": "The test recipient is always this address. Never put a real mailbox on a test record, even one the person "
-                "offers: no one receives mail at example.org, and the email is read back from the org instead.",
+        "rule": "The test recipient is always this address, and any other is refused. Never put a real mailbox on a test record, even one the "
+                "person offers: no one receives mail at example.org, and the email is read back from the org instead. Create the record with "
+                "exactly these values: an answer added by hand was not checked.",
         "creates": "Saving it with Status Submitted starts the real conversion, which creates or matches a Contact named "
-                   "Test Recipient. Say so before creating it, and remove the submission and the Contact afterwards.",
+                   "Test Recipient. Ask first, on its own (`ask --step test`), and ask again before removing the submission and "
+                   "the Contact (`ask --step cleanup`).",
     }, indent=1))
     return 0
+
+
+# Every change this skill makes in the org, in order. Each is asked on its own, in its own message, and a no to one is a
+# stop: the rest become follow-ups (_shared/standards/asking.md, Changes in the org).
+ORG_STEPS = ("deploy", "settings", "pdf-user", "test", "cleanup")
+
+
+def step_applies(summary: dict, step: str) -> bool:
+    if step == "pdf-user":
+        return any(f.get("attach_pdf") for f in summary.get("form_templates") or [])
+    if step == "settings":
+        return any(f.get("settings") for f in summary.get("form_templates") or [])
+    return True
+
+
+def one_form(summary: dict, name: str | None) -> dict:
+    forms = summary.get("form_templates") or []
+    found = [f for f in forms if not name or f.get("form_template") == name]
+    if not found:
+        raise InputError(f"build.json names no Form Template {name!r}" if name else "build.json names no Form Template")
+    if len(found) > 1:
+        raise InputError("build.json names several Form Templates; pass --form with one of: "
+                         + ", ".join(str(f.get("form_template")) for f in found))
+    return found[0]
+
+
+def value_text(value) -> str:
+    return "on" if value is True else "off" if value is False else str(value)
+
+
+def step_parts(summary: dict, step: str, alias: str, form: str | None, submission: str | None, contact: str | None,
+               plans=(), config=None) -> dict:
+    """What a step changes, its question and its follow-up line. One org change each, never two."""
+    templates = [t["name"] for t in summary.get("templates") or []]
+    flows = [f["name"] for f in summary.get("flows") or []]
+    if step == "deploy":
+        files = [t.get("file") for t in summary.get("templates") or [] if t.get("file")]
+        folders = sorted({os.path.dirname(os.path.dirname(f)) for f in files}) or ["force-app/main/default/email"]
+        folders += sorted({os.path.dirname(f["file"]) for f in summary.get("flows") or [] if f.get("file")})
+        command = "sf project deploy start " + " ".join("--source-dir " + (f'"{d}"' if " " in d else d) for d in folders) + f" --target-org {alias}"
+        what = f"the email template{'s' if len(templates) != 1 else ''} {', '.join(templates)}" + (
+            f" and the staff notification flow{'s' if len(flows) != 1 else ''} {', '.join(flows)}" if flows else "")
+        return {"question": f"Deploy {what} to {alias}? Nothing else in the org changes, and no email is sent.",
+                "yes": "Deploy now", "follow_up": f"Deploy {what}: `{command}`", "command": command}
+    if step == "settings":
+        forms = [f for f in summary.get("form_templates") or [] if f.get("settings") and (not form or f.get("form_template") == form)]
+        rows = [f"{f['form_template']}: " + ", ".join(f"{k} = {value_text(v)}" for k, v in f["settings"].items()) for f in forms]
+        return {"question": f"Set these email fields on the Form Template in {alias}? " + "; ".join(rows)
+                            + ". From then on every real submission of the form follows them.",
+                "yes": "Set the fields now", "follow_up": "Set the Form Template fields: " + "; ".join(rows)}
+    if step == "pdf-user":
+        return {"question": f"Deploy the Platform Event Subscriber Config to {alias}, so the conversion runs as a user that can attach the "
+                            "answers PDF? You then Suspend and Resume the trigger in Setup.",
+                "yes": "Deploy it now", "follow_up": "Deploy the Platform Event Subscriber Config (the answers PDF's running user), then Suspend "
+                                                     "and Resume the trigger (references/package-behaviour.md)"}
+    if step == "test":
+        name = one_form(summary, form).get("form_template")
+        blocked = send_problems(summary, name, plans=plans, config=config)
+        if blocked:
+            return {"question": None, "yes": None, "blocked": blocked,
+                    "follow_up": f"Test the email: the person submits {name} themselves, with their own address, when everyone it emails expects it. "
+                                 f"No test is sent from here: {'; '.join(blocked)}"}
+        return {"question": f"Create one test submission of {name} in {alias}? It starts the real conversion, so it also creates a Contact "
+                            f"named {TEST_RECIPIENT['first']} {TEST_RECIPIENT['last']} and whatever else this form's conversion creates, and "
+                            f"sends the confirmation to {TEST_RECIPIENT['email']}, where no one receives mail.",
+                "yes": "Create the test submission now",
+                "follow_up": f"Test the email: one test submission of {name} to {TEST_RECIPIENT['email']} (`emailbuild.py test-submission`), read "
+                             "back and checked with `emailbuild.py verify`, then removed. It creates a Contact named Test Recipient"}
+    ids = [f"the test submission {submission or '<Form Submission Id>'}", f"the Contact {contact or '<Contact Id>'} it created"]
+    return {"question": f"Delete {' and '.join(ids)} from {alias}? Both were made by the test, and nothing else is deleted.",
+            "yes": "Delete both now", "follow_up": f"Delete {' and '.join(ids)}"}
+
+
+def follow_up_lines(summary: dict, start: str, alias: str, form: str | None, submission: str | None, contact: str | None,
+                    plans=(), config=None) -> list[str]:
+    """Every org change from `start` on, as follow-ups. The clean-up is one only when a test record exists."""
+    lines = []
+    for step in ORG_STEPS[ORG_STEPS.index(start):]:
+        if not step_applies(summary, step) or (step == "cleanup" and not submission) or (step != "cleanup" and submission):
+            continue
+        names = [form] if form or step != "test" else [f.get("form_template") for f in summary.get("form_templates") or []]
+        lines += [step_parts(summary, step, alias, name, submission, contact, plans, config)["follow_up"] for name in names]
+    return lines
+
+
+def cmd_ask(a) -> int:
+    """The one question for one org change, to be asked in its own message. Never prints two questions."""
+    summary = read_build(a.build)
+    if not step_applies(summary, a.step):
+        print(json.dumps({"step": a.step, "question": None, "why": "this build has nothing to change for that step"}, indent=1))
+        return 0
+    if a.step == "cleanup" and not (a.submission and a.contact):
+        raise InputError("the clean-up question names both Ids: pass --submission and --contact, read back from the org")
+    submission, contact = (a.submission, a.contact) if a.step == "cleanup" else (None, None)
+    plans, config = found_plans(a.build, a.plan), found_config(a.build, a.config)
+    parts = step_parts(summary, a.step, a.org_alias, a.form, submission, contact, plans, config)
+    if a.step == "test":
+        refuse(parts.get("blocked") or [])
+    out = {"step": a.step, "question": parts["question"], "options": [f"A. {parts['yes']}", "B. List it as a follow-up"],
+           "rule": "Ask this alone, in its own message, and end the turn. Do only this, after a yes in a later message. B, a no, a refusal or "
+                   "a failure is a stop: give the lines in on_b and ask nothing further.",
+           "on_b": follow_up_lines(summary, a.step, a.org_alias, a.form, submission, contact, plans, config)}
+    if a.step == "test":
+        out["offer_first"] = ("The render, which creates and sends nothing: `emailbuild.py render-apex <template> <an existing Form Submission Id>`. "
+                              "Offer it before this question, once the template is in the org.")
+    if parts.get("command"):
+        out["command"] = parts["command"]
+    print(json.dumps(out, indent=1, ensure_ascii=False))
+    return 0
+
+
+def cmd_follow_ups(a) -> int:
+    for line in follow_up_lines(read_build(a.build), a.start, a.org_alias, a.form, a.submission, a.contact,
+                                found_plans(a.build, a.plan), found_config(a.build, a.config)):
+        print("- " + line)
+    return 0
+
+
+def read_build(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError) as e:
+        raise InputError(f"cannot read {path}: {e}")
 
 
 LOG_HINTS = (
@@ -951,9 +1244,12 @@ def cmd_verify(a) -> int:
         body, subject = str(latest.get("HtmlBody") or ""), str(latest.get("Subject") or "")
         print(f"email: {subject!r} to {latest.get('ToAddress')} (cc {latest.get('CcAddress') or 'none'}), status {latest.get('Status')}, "
               f"attachment {latest.get('HasAttachment')}")
-        real = real_addresses(latest.get("ToAddress"), latest.get("CcAddress"), latest.get("BccAddress"))
+        real = other_addresses(*[row.get(k) for row in emails for k in ("ToAddress", "CcAddress", "BccAddress")])
+        if not other_addresses(latest.get("ToAddress")) and not any(only_fake(m.group(0)) for m in ADDRESS.finditer(str(latest.get("ToAddress") or ""))):
+            fails.append(f"the email row names no address it went to, so nothing shows it went only to {TEST_RECIPIENT['email']}: "
+                         "query ToAddress, CcAddress and BccAddress")
         if real:
-            fails.append(f"the test email went to a real mailbox ({', '.join(real)}): a test recipient is only ever "
+            fails.append(f"a test email went to an address other than the fake one ({', '.join(real)}): a test recipient is only ever "
                          f"{TEST_RECIPIENT['email']} (emailbuild.py test-submission). Remove the test submission and its "
                          "Contact or Lead, tell the person which address was used, and test again")
         for token in ("{{{", "{!"):
@@ -982,7 +1278,8 @@ def main(argv=None) -> int:
         p.add_argument("plans", nargs="+")
         p.add_argument("--org", help="org context JSON: org_id, instance_url, assets (ContentAsset rows), submission_fields")
         p.add_argument("--catalog", help="org-catalog's catalog.json (brand kit and Form Submission fields)")
-        p.add_argument("--brand", help="a brand-kit.json file (colors, fonts, assets, voice)")
+        p.add_argument("--brand", help="the brand kit's brand-kit.json, as read from its artifact (colors, fonts, pictures, voice)")
+        p.add_argument("--config", help="flow-tool-kit.json, for this org's names for the kit's pictures (default: found above the plan)")
         p.add_argument("--source-dir", default=os.path.join("force-app", "main", "default"))
         p.add_argument("--out", help="where build.json and preview.html go (default: an emails folder beside the first plan)")
     p = sub.add_parser("check-images")
@@ -993,6 +1290,25 @@ def main(argv=None) -> int:
     p = sub.add_parser("test-submission")
     p.add_argument("form", help="the Form Template's Name")
     p.add_argument("--id", help="the Form Template's Id, when known")
+    p.add_argument("--sender", help="the Default Workflow User's rows: {users: [User row], verified: [TwoFactorMethodsInfo row]}")
+    p.add_argument("--build", required=True, help="build.json: its staff notification is checked, since a test submission sets it off")
+    p.add_argument("--answers", help="JSON object of the form's other answers, all invented; every one is checked for an address")
+    p.add_argument("--recipient", "--to", "--email", dest="recipient", help=f"only {TEST_RECIPIENT['email']}; any other address is refused")
+    p.add_argument("--plan", action="append", help="the form's plan.json (default: the one beside the build's folder)")
+    p.add_argument("--config", help="flow-tool-kit.json (default: found above the build)")
+    for name in ("ask", "follow-ups"):
+        p = sub.add_parser(name)
+        p.add_argument("build")
+        if name == "ask":
+            p.add_argument("--step", required=True, choices=ORG_STEPS)
+        else:
+            p.add_argument("--from", dest="start", choices=ORG_STEPS, default=ORG_STEPS[0])
+        p.add_argument("--org-alias", default="<org-alias>")
+        p.add_argument("--plan", action="append", help="the form's plan.json (default: the one beside the build's folder)")
+        p.add_argument("--config", help="flow-tool-kit.json (default: found above the build)")
+        p.add_argument("--form", help="the Form Template's Name, when the build covers several")
+        p.add_argument("--submission", help="the test submission's Id, read back from the org")
+        p.add_argument("--contact", help="the Id of the Contact the test created, read back from the org")
     p = sub.add_parser("verify")
     p.add_argument("build")
     p.add_argument("--template", required=True)
@@ -1006,9 +1322,12 @@ def main(argv=None) -> int:
         if a.cmd in ("build", "check"):
             return cmd_build(a, write=a.cmd == "build")
         return {"check-images": cmd_check_images, "render-apex": cmd_render_apex, "test-submission": cmd_test_submission,
-                "verify": cmd_verify}[a.cmd](a)
+                "ask": cmd_ask, "follow-ups": cmd_follow_ups, "verify": cmd_verify}[a.cmd](a)
     except InputError as e:
         print(f"ERROR: {e}")
+        return 2
+    except Refused as e:
+        print(e)
         return 2
 
 

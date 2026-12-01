@@ -5,7 +5,7 @@ Commands:
     python3 pull_form.py list [--target-org <org-alias>] [--catalog catalog.json] [--search <text>] [--json]
     python3 pull_form.py pull <form> [--target-org <org-alias>] [--catalog catalog.json] [--package-dir <path>]
                               [--with-dependencies] [--overwrite] [--clear-managers] [--clear-prefill]
-                              [--allow-org-ids] [--dry-run] [--json]
+                              [--prefix-names | --keep-names] [--allow-org-ids] [--dry-run] [--json]
 
 <form> is the form's API name (with or without the FlowToolKit__ prefix) or its label as Form Builder shows it.
 
@@ -20,7 +20,10 @@ Run it from inside the Salesforce project (any folder below sfdx-project.json). 
 
 Exit codes: 0 done; 1 error; 2 the name matched no form or several; 3 nothing to pull (a packaged form or a record
 component); 4 files in the project would change (rerun with --overwrite once the person agrees); 5 org-specific Ids
-that could not be fixed (rerun with --allow-org-ids to land them anyway).
+that could not be fixed (rerun with --allow-org-ids to land them anyway); 6 the source org is the package's own
+namespaced org, so the files lack the FlowToolKit__ prefix: offer the rename (rerun with --prefix-names on a yes,
+--keep-names on a no); 7 no org is saved for this project: ask which one, then rerun with --target-org (a successful
+pull saves it in flow-tool-kit.json). On 4, 5, 6 and 7 nothing was copied; on 7 nothing was read from any org either.
 """
 import argparse
 import difflib
@@ -82,6 +85,19 @@ NIL = '<value xsi:nil="true"/>'
 ID_SUFFIX = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
 
 
+# Form Object records Flow Tool Kit itself ships (build-form-component, references/metadata-path.md): never landed as the
+# org's own when the names are prefixed, because the package already brings them.
+PACKAGED_FORM_OBJECTS = {"Form_Submission", "Form_Template", "Account"}
+# Columns that name another custom metadata record, with the record's type.
+RECORD_COLUMNS = {"Form__c": "Form", "Form_Section__c": "Form_Section", "conditionalLogic__c": "Form_Conditional_Logic",
+                  "formComponent__c": "Form", "Default_Table_Form__c": "Form", "Default_Table_Form_bulk__c": "Form",
+                  "referenceFormComponent__c": "Form", "Form_Object__c": "Form_Object", "Theme__c": "Form_Theme",
+                  "Form_Label__c": "Form_Label"}
+# A custom object or field name with no namespace: Text_Question_1__c, not FlowToolKit__X__c, npsp__X__c or Email.
+UNPREFIXED_RE = re.compile(r"^(?!\w+?__\w+__(?:c|r|mdt|e)$)[A-Za-z]\w*?__(?:c|r|mdt|e)$")
+MERGE_RE = re.compile(r"\{\{\{?[^{}]*?\b((?!FlowToolKit__)[A-Za-z]\w*__c)\b[^{}]*?\}\}")
+
+
 class PullError(Exception):
     """A stop with a message for the person, and the exit code that goes with it."""
 
@@ -99,7 +115,8 @@ def run_sf(args, cwd=None):
         proc = subprocess.run(["sf"] + args + ["--json"], capture_output=True, text=True, cwd=cwd)
     except FileNotFoundError:
         raise PullError("The Salesforce CLI (sf) is not installed or not on the PATH. Install it, sign in to the org "
-                        "(sf org login web, or sf org login sfdx-url where no browser is available) and run this again.")
+                        "(sf org login web on your computer, or the secret stored in the cloud environment's settings; never a login "
+                        "pasted into the conversation) and run this again.")
     out = (proc.stdout or "").strip()
     try:
         data = json.loads(out[out.index("{"):]) if "{" in out else {}
@@ -254,6 +271,83 @@ def project_files(project, dirs):
     return found
 
 
+# ---- which org -------------------------------------------------------------------------------------------------------
+
+CONFIG_NAME = "flow-tool-kit.json"
+
+
+def read_config(project):
+    path = project / CONFIG_NAME
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError) as error:
+        raise PullError(f"Cannot read {CONFIG_NAME}: {error}")
+    return data if isinstance(data, dict) else {}
+
+
+def saved_orgs(project):
+    """The orgs this project's flow-tool-kit.json records with a CLI alias."""
+    orgs = read_config(project).get("orgs") or {}
+    return [{"id": key, "alias": entry.get("alias"), "name": entry.get("name")} for key, entry in sorted(orgs.items())
+            if isinstance(entry, dict) and entry.get("alias")]
+
+
+def cli_orgs(sf, project):
+    """The orgs the Salesforce CLI is signed in to, the CLI's own default first."""
+    result = sf(["org", "list", "--skip-connection-status"], cwd=str(project))
+    kinds = (("sandboxes", "sandbox"), ("scratchOrgs", "scratch org"), ("devHubs", "Dev Hub"), ("nonScratchOrgs", "org"),
+             ("other", "org"))
+    out, seen = [], set()
+    for key, kind in kinds:
+        for row in (result.get(key) or []) if isinstance(result, dict) else []:
+            user = row.get("username")
+            if not user or user in seen or row.get("isExpired"):
+                continue
+            seen.add(user)
+            what = "sandbox" if row.get("isSandbox") else kind
+            out.append({"alias": row.get("alias") or user, "kind": what, "cli_default": bool(row.get("isDefaultUsername"))})
+    return sorted(out, key=lambda o: (not o["cli_default"], o["alias"]))
+
+
+def choose_org(project, target_org, sf):
+    """The alias to pull from: the one given, or the one this project records. Never the CLI's default on its own: with
+    none recorded (or several) the person is asked, and nothing is read from any org before they answer."""
+    if target_org:
+        return target_org
+    saved = saved_orgs(project)
+    if len(saved) == 1:
+        return saved[0]["alias"]
+    if saved:
+        raise PullError("This project records several orgs. Ask which one to pull from, then run again with --target-org.", code=7,
+                        details={"orgs": saved, "recommended": None})
+    orgs = cli_orgs(sf, project)
+    if not orgs:
+        raise PullError("No org is saved for this project and the Salesforce CLI is signed in to none. Sign in to the org the form "
+                        "is in, then run again with --target-org.", code=7, details={"orgs": [], "recommended": None})
+    default = next((o["alias"] for o in orgs if o["cli_default"]), None)
+    raise PullError("No org is saved for this project. Ask once which org to pull from, with these as the choices"
+                    + (f" and {default} (the CLI's default) recommended" if default else "")
+                    + ", then run again with --target-org. Nothing was read from any org.", code=7,
+                    details={"orgs": orgs, "recommended": default})
+
+
+def save_org(project, info):
+    """Record the org the person chose, so it is never asked again. Everything else in the file is kept."""
+    if not info.get("id") or not info.get("alias") or info["alias"] == "the default org":
+        return False
+    data = read_config(project)
+    orgs = data.setdefault("orgs", {})
+    key = next((k for k in orgs if k[:15] == info["id"][:15]), info["id"])
+    entry = orgs.setdefault(key, {})
+    if entry.get("alias"):
+        return False
+    entry["alias"] = info["alias"]
+    entry.setdefault("name", info.get("name"))
+    data.setdefault("config_version", 1)
+    (project / CONFIG_NAME).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return True
+
+
 # ---- record files ----------------------------------------------------------------------------------------------------
 
 class RecordFile:
@@ -374,6 +468,92 @@ def fix_org_ids(record):
         else:
             unfixed.append(where)
     return fixed, unfixed, warnings
+
+
+# ---- the FlowToolKit__ prefix, for files from the package's own namespaced org ----------------------------------------
+
+def prefixed(name):
+    """A custom object or field API name with the package's prefix; any other name as it is."""
+    return NS + name if isinstance(name, str) and UNPREFIXED_RE.match(name) else name
+
+
+def prefixed_path(value):
+    return ".".join(prefixed(part) for part in value.split("."))
+
+
+def is_field_column(column):
+    return column in ("fieldName__c", "Object__c", "Alternative_Object__c", "Alternative_Field__c") \
+        or column.endswith(("FieldName__c", "FieldReference__c"))
+
+
+def new_reference(column, value, pulled):
+    """What a reference value becomes in an org with the package installed: a record pulled here is the org's own (plain
+    name), any other record ships with the package (prefixed), and a custom object or field takes the prefix."""
+    if not isinstance(value, str) or not value.strip() or looks_like_id(value):
+        return value
+    if column in RECORD_COLUMNS:
+        name = bare(value)
+        return name if name in pulled.get(RECORD_COLUMNS[column], ()) else NS + name
+    return prefixed_path(value) if is_field_column(column) else value
+
+
+def prefix_names(records):
+    """The same records named for an org where Flow Tool Kit is installed.
+
+    Returns (records by new file name, renamed, left out, checks): every changed file name, column and reference in
+    renamed, the packaged records left out, and the text only a person can judge in checks."""
+    out, renamed, left_out, checks = {}, [], [], []
+    kept = {}
+    for name, record in records.items():
+        if record.type == "Form_Object" and bare(record.name) in PACKAGED_FORM_OBJECTS and not name.startswith(NS):
+            left_out.append(record.file_name)
+        else:
+            kept[name] = record
+    pulled = {}
+    for record in kept.values():
+        pulled.setdefault(record.type, set()).add(bare(record.name))
+    for name, record in sorted(kept.items()):
+        if name.startswith(NS):
+            out[name] = record
+            continue
+        new_name = f"{NS}{record.type}.{bare(record.name)}.md-meta.xml"
+        renamed.append({"file": new_name, "what": "file name", "from": name, "to": new_name})
+        columns = record.columns()
+        for column, (written, value) in columns.items():
+            new = new_reference(column, value, pulled) if value is not None else value
+            if new != value:
+                record.set(column, new)
+                renamed.append({"file": new_name, "what": column, "from": value, "to": new})
+        config = record.config()
+        if config is not None:
+            fixed = {}
+            for key, value in config.items():
+                new_key = prefixed(key)
+                new = new_reference(bare(key), value, pulled)
+                if key == "attributes" and isinstance(value, dict) and isinstance(value.get("type"), str):
+                    new = dict(value, type=prefixed(value["type"]))
+                if (new_key, new) != (key, value):
+                    renamed.append({"file": new_name, "what": f"config__c {bare(key)}",
+                                    "from": value if new_key == key else key, "to": new if new_key == key else new_key})
+                fixed[new_key] = new
+            if fixed != config:
+                colon = " : " if '" : ' in (record.get("config__c") or "") else ": "
+                record.set("config__c", json.dumps(fixed, indent=2, ensure_ascii=False, separators=(",", colon)))
+        tags = 0
+
+        def tag(m):
+            nonlocal tags
+            new = prefixed(m.group(2))
+            tags += new != m.group(2)
+            return m.group(1) + new + m.group(3) + m.group(4) + m.group(5)
+        record.text = VALUES_RE.sub(tag, record.text)
+        if tags:
+            renamed.append({"file": new_name, "what": "column names", "from": f"{tags} without the prefix", "to": f"{tags} with {NS}"})
+        for found in sorted(set(MERGE_RE.findall(html.unescape(record.text)))):
+            checks.append(f"{new_name}: its text merges {{{{{found}}}}} with no prefix; a packaged field is {{{{{NS}{found}}}}}.")
+        record.file_name, record.name = new_name, bare(record.name)
+        out[new_name] = record
+    return out, renamed, left_out, checks
 
 
 # ---- what a configuration names outside the form -------------------------------------------------------------------
@@ -927,8 +1107,10 @@ def land(records, project, dirs, dest, overwrite=False, dry_run=False, pulled_fo
     forms = {bare(f) for f in pulled_forms}
     rules = {bare(r) for r in pulled_rules}
     labels = {bare(n) for n in pulled_labels}
+    plan["old_names"] = sorted(str(path.relative_to(project)) for name, places in existing.items()
+                               if name not in records and NS + name in records for path in places)
     for name, places in sorted(existing.items()):
-        if name in records:
+        if name in records or NS + name in records:
             continue
         for path in places:
             try:
@@ -981,7 +1163,7 @@ def pull(args, sf=run_sf, cwd="."):
     data, dirs = read_project(project)
     dest = destination(project, dirs, args.package_dir)
     root = package_root(project, dirs, args.package_dir)
-    org = Org(args.target_org, str(project), sf)
+    org = Org(choose_org(project, args.target_org, sf), str(project), sf)
     info = org.info()
     catalog = load_catalog(args.catalog) if args.catalog else None
     notes = []
@@ -1004,7 +1186,12 @@ def pull(args, sf=run_sf, cwd="."):
                             "these files would deploy only to this org. Nothing was copied into the project. Open "
                             "each field in Form Builder, choose the field again, save, and pull again.", code=5,
                             details={"unfixed_ids": report["unfixed_ids"]})
-        landed = land(records, project, dirs, dest, args.overwrite, args.dry_run, plan.forms,
+        unprefixed = sorted(name for name in records if not name.startswith(NS))
+        prefixed_records, renamed, left_out, checks = prefix_names(records) if unprefixed and not args.keep_names else (records, [], [], [])
+        offer = bool(unprefixed) and not args.prefix_names and not args.keep_names
+        if args.prefix_names:
+            records = prefixed_records
+        landed = land(records, project, dirs, dest, args.overwrite, args.dry_run or offer, plan.forms,
                       plan.members["Form_Conditional_Logic"], plan.members["Form_Label"], files, root)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
@@ -1016,7 +1203,12 @@ def pull(args, sf=run_sf, cwd="."):
         "forms": plan.forms,
         "records": counts(records, files),
         "files": landed,
-        "landed": not landed["conflicts"] and not args.dry_run,
+        "landed": not landed["conflicts"] and not args.dry_run and not offer,
+        "rename_offer": {"files": unprefixed, "would_rename": renamed, "would_leave_out": left_out, "checks": checks} if offer else None,
+        "renamed": renamed if args.prefix_names else [],
+        "left_out": left_out if args.prefix_names else [],
+        "rename_checks": checks + ([f"{kind} {', '.join(sorted(names))}: pulled as the org's own; what it names inside itself is not renamed."
+                                    for kind, names in plan.files.items() if names] if unprefixed else []) if args.prefix_names else [],
         "dry_run": bool(args.dry_run),
         "dependencies": [dict(d, uses=sorted(d["uses"])) for d in plan.dependencies.values()],
         "retrieved_files": {kind: sorted(names) for kind, names in plan.files.items() if names},
@@ -1027,7 +1219,9 @@ def pull(args, sf=run_sf, cwd="."):
         "notes": notes,
         **report,
     }
-    return result, (4 if landed["conflicts"] else 0)
+    if args.target_org and not args.dry_run:
+        result["org_saved"] = result["landed"] and save_org(project, info)
+    return result, (6 if offer else 4 if landed["conflicts"] else 0)
 
 
 def list_forms(args, sf=run_sf, cwd="."):
@@ -1044,7 +1238,8 @@ def list_forms(args, sf=run_sf, cwd="."):
             project = str(find_project(cwd))
         except PullError:
             pass
-        org = Org(args.target_org, project, sf)
+        target = choose_org(pathlib.Path(project or cwd), args.target_org, sf)
+        org = Org(target, project, sf)
         info = org.info()
         cols = ["QualifiedApiName", "MasterLabel", "NamespacePrefix", f"{NS}Active__c", f"{NS}Delete__c",
                 rel("Form_Object__c")]
@@ -1066,7 +1261,7 @@ def list_forms(args, sf=run_sf, cwd="."):
 
 def print_pull(result):
     form, org, files = result["form"], result["org"], result["files"]
-    verb = "Would pull" if result["dry_run"] or files["conflicts"] else "Pulled"
+    verb = "Would pull" if not result["landed"] else "Pulled"
     print(f"{verb} {form['label']} ({form['name']}) from {org['alias']} ({org.get('name') or 'org'}).")
     if len(result["forms"]) > 1:
         print("Forms: " + ", ".join(result["forms"]))
@@ -1080,6 +1275,31 @@ def print_pull(result):
             print(f"  {path}")
             for line in files["diffs"].get(path, []):
                 print(f"    {line}")
+    if result["rename_offer"]:
+        offer = result["rename_offer"]
+        print(f"\n{org['alias']} builds under the {NS_NAME} namespace, so its files lack the {NS} prefix and will not deploy to an org "
+              f"with the package installed. Nothing was copied. Offer the rename and end the turn: \"Write the {len(offer['files'])} files "
+              f"with their {NS} names, so they deploy to an org with Flow Tool Kit installed?\" Yes: run again with --prefix-names. "
+              "No: --keep-names. It would change:")
+        for item in offer["would_rename"]:
+            print(f"  {item['file']}: {item['what']} {item['from']} -> {item['to']}")
+        for name in offer["would_leave_out"]:
+            print(f"  {name}: left out, it ships with Flow Tool Kit")
+        for line in offer["checks"]:
+            print(f"  Check: {line}")
+    if result["renamed"]:
+        print(f"\nRenamed for an org with Flow Tool Kit installed ({len(result['renamed'])}):")
+        for item in result["renamed"]:
+            print(f"  {item['file']}: {item['what']} {item['from']} -> {item['to']}")
+    for name in result["left_out"]:
+        print(f"Left out, it ships with Flow Tool Kit: {name}")
+    for line in result["rename_checks"]:
+        print(f"Check: {line}")
+    if files["old_names"]:
+        print("The project also holds these records under their unprefixed names, from an earlier pull (left as they are): "
+              + ", ".join(files["old_names"]))
+    if result.get("org_saved"):
+        print(f"Saved {org['alias']} in {CONFIG_NAME} as this project's org.")
     if files["only_in_project"]:
         print("\nIn the project but no longer in the org (left as they are; deleting them from another org needs a "
               "destructive deploy):")
@@ -1138,13 +1358,13 @@ def main(argv=None, sf=run_sf, cwd="."):
     parser = argparse.ArgumentParser(description="Pull a Flow Tool Kit metadata form into a Salesforce project.")
     sub = parser.add_subparsers(dest="command", required=True)
     ls = sub.add_parser("list", help="the org's own metadata forms")
-    ls.add_argument("--target-org", help="org alias or username; the Salesforce CLI's default org when left out")
+    ls.add_argument("--target-org", help="org alias or username; left out, the org flow-tool-kit.json records, else exit 7 with the choices")
     ls.add_argument("--catalog", help="org-catalog's catalog.json, instead of reading the org")
     ls.add_argument("--search", help="only names or labels containing this text")
     ls.add_argument("--json", action="store_true")
     pl = sub.add_parser("pull", help="pull one form into the project")
     pl.add_argument("form", help="API name (with or without FlowToolKit__) or label")
-    pl.add_argument("--target-org")
+    pl.add_argument("--target-org", help="org alias or username, once the person chose it; saved in flow-tool-kit.json after the pull")
     pl.add_argument("--catalog", help="org-catalog's catalog.json, to find the form by its label")
     pl.add_argument("--package-dir", help="the package directory to put new files in; the project's default if left out")
     pl.add_argument("--with-dependencies", action="store_true",
@@ -1153,6 +1373,10 @@ def main(argv=None, sf=run_sf, cwd="."):
     pl.add_argument("--overwrite", action="store_true", help="replace project files that differ from the org")
     pl.add_argument("--clear-managers", action="store_true", help="remove Form Managers user Ids from the files")
     pl.add_argument("--clear-prefill", action="store_true", help="remove Form Builder preview data from the files")
+    names = pl.add_mutually_exclusive_group()
+    names.add_argument("--prefix-names", action="store_true",
+                       help="write files from the package's own namespaced org with their FlowToolKit__ names (after a yes)")
+    names.add_argument("--keep-names", action="store_true", help="land them as retrieved, for that org alone (after a no)")
     pl.add_argument("--allow-org-ids", action="store_true", help="land files even when an org Id could not be fixed")
     pl.add_argument("--dry-run", action="store_true", help="retrieve and compare, but copy nothing into the project")
     pl.add_argument("--json", action="store_true")

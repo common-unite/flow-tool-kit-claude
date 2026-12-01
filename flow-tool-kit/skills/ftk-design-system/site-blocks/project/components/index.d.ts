@@ -27,7 +27,7 @@ export declare function Search(props: { placeholder?: string; buttonLabel?: stri
 /** Language Selector (forceCommunity:languagePicker; on LWR dxp_base:languageSelector). Draws nothing with one language. */
 export declare function LanguageSelector(props: { languages?: string[]; current?: string }): JSX.Element;
 /** formDynamicRepeater drawn as its grid of record cards. Each record is a Record Card's JSON. */
-export declare function Repeater(props: { cardType?: string; columns?: 1 | 2 | 3 | 4; records: Array<Record<string, any>> }): JSX.Element;
+export declare function Repeater(props: { cardType?: string; columns?: 1 | 2 | 3 | 4; mediumColumns?: 1 | 2 | 3 | 4; smallColumns?: 1 | 2 | 3 | 4; emptyMessage?: string; records: Array<Record<string, any>> }): JSX.Element;
 /** Any block by sectionType. */
 export declare function Block(props: BlockProps & { sectionType: string }): JSX.Element;
 

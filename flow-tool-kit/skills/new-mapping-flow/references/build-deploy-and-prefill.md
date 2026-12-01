@@ -32,7 +32,7 @@ Recipes for each are in [exemplar-flows.md](exemplar-flows.md) and [extension-pa
 3. A deployed flow lands as **Draft** unless the org deploys flows as active (Setup, Process Automation Settings). Activate each one after the deploy, or the previous version keeps running.
 4. Open every flow once in Flow Builder in Auto-Layout, save, retrieve it again and diff: Flow Builder can write raw field IDs and strip action outputs ([traps.md](traps.md), "Flow Builder round trip").
 5. **Wire every new flow** (an override needs no wiring) with the checklist below.
-6. Submit a test form with invented answers and an email at `example.org` (never a real mailbox), read the Conversion Log, and confirm the records changed (Step 5).
+6. **Prove it without a write of your own.** This skill never creates a Form Submission and never sends an email. The check is a follow-up the person does: they submit the form with invented answers and an email at `example.org` (never a real mailbox), and you then read the Conversion Log and the records it changed (Step 5), which is read only.
 
 ### The wiring checklist for a new flow
 
@@ -61,7 +61,7 @@ A new flow runs only where a **Conversion Map Flow** picklist names it. The pack
 
 | Field | What it does |
 |---|---|
-| Conversion Rule, `Conversion_Rule__c` | What each row converts into: `Bypass` (the default), `Contact1`, `Contact2` (each with Set Mailing Address and Set Other Address variants), `Lead1`, `Lead2`, `Case` |
+| Conversion Rule, `Conversion_Rule__c` | What each row converts into (rows of people: `Contact2`, never `Contact1`): `Bypass` (the default), `Contact1`, `Contact2` (each with Set Mailing Address and Set Other Address variants), `Lead1`, `Lead2`, `Case` |
 | Conversion Map Flow, `Conversion_Map_Flow__c` | The flow for this section's rows. A **dependent** picklist: Conversion Rule controls it |
 | FlowApiName (Related), `FlowApiName_Related__c` | Read-only: the flow the rows run. On `Default` it is the rule's **Form Template Conversion Mapping Default** flow, **not** the template's Conversion Map Flow: a Repeater left on `Default` ignores the template's custom Contact 1 flow |
 
@@ -80,9 +80,9 @@ Adding values through metadata instead: retrieve the field fresh, add the value 
 | Where | Field | Value (API name) | Label |
 |---|---|---|---|
 | Form Template | Conversion Map Flow (Contact1) | `Form_Submission_Convert_Process_Contact_Primary_Contact` | Primary Contact |
-| Form Template Page Section | Conversion Map Flow, included under Conversion Rule `Contact1` | `Form_Submission_Convert_Process_Contact_Child_Minor` | Child / Minor |
+| Form Template Page Section | Conversion Map Flow, included under Conversion Rule `Contact2` | `Form_Submission_Convert_Process_Contact_Child_Minor` | Child / Minor |
 | The Registration template | Conversion Map Flow (Contact1) | Primary Contact | |
-| Its Children section (Repeater) | Conversion Rule, then Conversion Map Flow | `Contact1`, then Child / Minor | |
+| Its Children section (Repeater) | Conversion Rule, then Conversion Map Flow | `Contact2`, then Child / Minor | |
 
 Both flows are clones of the Contact template (Step 3). Left on `Default`, the Children rows would run the packaged Contact flow, not Primary Contact and not Child / Minor.
 
@@ -115,7 +115,7 @@ A prefill flow fills a new submission from existing records before the form show
 
 ## Naming and descriptions
 
-Follow section 6 (Naming) and section 2 (Flows) of `_shared/standards/documentation.md`. In short:
+Follow section 6 (Naming) and section 2 (Flows) of [_shared/standards/documentation.md](../_shared/standards/documentation.md). In short:
 - **Conversion flow names stay in the package's pattern**: API `Form_Submission_Convert_Process_<Object>[_<Variant>_Default]_Overridable` or `Form_Submission_Convert_Upsert_<Object>_Overridable`, label `(Form Submission) Convert | Process | <Object> | Overridable` (Upsert flows say Upsert, never Process). The `flowLabel` input on every Log action reads `Convert | Process | <Object>` or `Convert | Upsert | <Object>`: it is what admins read in the log list. Utility subflows: label `Utility | <Action> <Object>`, API `Utility_<Action>_<Object>`.
 - **A clone of a template** (Step 3) keeps the template's label prefix and API name and replaces `Template` with its purpose: `(Form Submission) Convert | Process | Contact | Primary Contact`, API `Form_Submission_Convert_Process_Contact_Primary_Contact`; a project controller `(Form Submission) Convert | Process | Form Submission | Funding Requests`, API `Form_Submission_Convert_Process_Form_Submission_Funding_Requests`. Its Conversion Map Flow picklist label is the purpose alone ("Primary Contact"), its value the API name.
 - **Elements**: Get Records `get<WhatItReturns>`; every decision labelled `Switch`, the meaning in its outcome labels; Create, Update and Delete named after the object; `Assign_*` or `Set_*`; Transforms `*_Field_Map`; actions verb-named; `Log_Success_<Operation>`; faults `Fault_<Operation>` labelled "Log Error"; `Return_to_Controller`; `Process_<Object>` for a Convert to Record chain. A cloned packaged flow keeps the packaged element names; elements you add follow these.

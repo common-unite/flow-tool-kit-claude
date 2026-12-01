@@ -1,6 +1,6 @@
 # The three audiences
 
-The project config's `audiences` (`_shared/standards/project-config.md`) names who fills in the org's forms. Each audience runs the same flows as a different user and needs its access from a different place.
+The project config's `audiences` ([_shared/standards/project-config.md](../_shared/standards/project-config.md)) names who fills in the org's forms. Each audience runs the same flows as a different user and needs its access from a different place.
 
 ## The package's permission sets
 

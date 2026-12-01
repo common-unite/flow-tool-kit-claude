@@ -5,7 +5,7 @@ description: Catalogs a Salesforce org's Flow Tool Kit (FTK) Form Components and
 
 # Org Catalog
 
-A reuse map of what the org already has, taken before anything is designed. Reuse is about Form Components: the blocks of questions placed in the sections of many Form Templates. A Form Template is one whole form. It reads every Form Component (with its shape: metadata or record), every Form Template with its pages and sections (each section's shape: the component it places, or JSON fixed to that section), and how they connect, and every flow, Lightning page, Experience Cloud page and wrapper component that names a component, and writes `catalog.json` (for the other skills) and `catalog.md` (for people) into the project. It also finds the org's platforms, a saved brand kit, and Form Submission field names that would clash with packaged ones.
+A reuse map of what the org already has, taken before anything is designed. Reuse is about Form Components: the blocks of questions placed in the sections of many Form Templates. A Form Template is one whole form. It reads every Form Component (with its shape: metadata or record), every Form Template with its pages and sections (each section's shape: the component it places, or JSON fixed to that section), and how they connect, and every flow, Lightning page, Experience Cloud page and wrapper component that names a component, and writes `catalog.json` (for the other skills) and `catalog.md` (for people) into the project. It also finds the org's platforms, the brand in the org's styles, and Form Submission field names that would clash with packaged ones.
 
 It never changes the org, and it never decides reuse. When a new design has a section that looks like something the org already has, it names the existing component, its shape, its fields and where it is used, and the person chooses **reuse**, **extend** or **new**. For anything extended or new it also recommends a **shape**, with the reason, and asks: a metadata component, a record component or JSON ([_shared/standards/component-shapes.md](_shared/standards/component-shapes.md)).
 
@@ -13,7 +13,9 @@ It reads configuration only: components, templates, field definitions, style set
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Surface | How it reads the org |
 |---|---|
@@ -56,7 +58,7 @@ python3 scripts/catalog.py add raw.json --key <key> --error "<the error message>
 - An error that says **No such column 'X'**: the org runs an older Flow Tool Kit version. Remove that column from the SELECT, run it again and add the rows. Do the same for each further missing column.
 - Any other error: add it with `--error`. `optional` queries may fail; the catalog says what is missing.
 - Rows can be pasted as the connector returns them (a list, `{"records": [...]}` or `{"result": {"records": [...]}}`). Long JSON fields must arrive whole: if the connector truncates long text, page the query with `LIMIT` and `OFFSET`, or by Id, and add the pages together as one list.
-- Optional: if a brand file was found and the connector can download a file, save its text and run `catalog.py add-brand-file raw.json --id <ContentVersion Id> --file brand-kit.json`.
+
 - Optional: if the connector can retrieve metadata (Flow, FlexiPage, ExperienceBundle or DigitalExperienceBundle, LightningComponentBundle), or the person shares the project's source pulled from this org, put the files in one folder and run `catalog.py add-placements raw.json --dir <folder>`. Only the kinds whose files are in the folder count as read; a folder pulled earlier is only as current as that pull.
 
 Then build:
@@ -77,19 +79,31 @@ The format, key by key: [_shared/standards/catalog-format.md](_shared/standards/
 
 ### 4. Tell the person, in a few lines
 
+The script answers what the catalog holds. Run it as one command of its own, and never write a script, an inline `python3 -c` or a heredoc to read `catalog.json`:
+
+```bash
+python3 scripts/catalog.py find <catalog.json>                    # the whole org: counts, most used, what needs attention
+python3 scripts/catalog.py find <catalog.json> "address"          # what do we already have like this? copies grouped
+python3 scripts/catalog.py find <catalog.json> --shape metadata --limit 60   # every one of a shape (or --object)
+```
+
+`find` takes the words of the piece (address, emergency contact, date of birth) and matches them by name, title, filing and what the fields mean, across metadata components, record components and JSON built in place, each with its shape, object, fields and where it is used. `--object`, `--shape` and `--limit` narrow it. Something it cannot answer: read the line in `catalog.md` with the file reader, or say so.
+
+**When a read is refused** (a chained command, a listing, a script), write one line to the person saying what was refused before the next tool call: "Reading the catalog with a combined command was refused, so I'm running its own command." Then, with no yes, only the plugin's own command on its own, or the file reader (Read, Glob, Grep), each on the plugin's and the project's own files. Any read of the org, or anything else, needs their yes first ([_shared/standards/asking.md](_shared/standards/asking.md), A refused read).
+
 Lead with the counts, then what is reusable, then anything that needs attention. For example:
 
-> I cataloged Riverside Community Garden: 6 Form Components (3 metadata, 3 record) and 3 Form Templates. Household Contact, a record component, is used on 2 templates, the Volunteer Intake flow, the Contact record page and the Volunteer site page, and maps to the Form Submission's name, email and phone fields. Emergency Contact is JSON built in place on 2 templates. One template section points to a component that no longer exists, and your field Submitted_By__c sits beside the packaged one of the same name. Saved brand file found: Riverside Community Garden.
+> I cataloged Riverside Community Garden: 6 Form Components (3 metadata, 3 record) and 3 Form Templates. Household Contact, a record component, is used on 2 templates, the Volunteer Intake flow, the Contact record page and the Volunteer site page, and maps to the Form Submission's name, email and phone fields. Emergency Contact is JSON built in place on 2 templates. One template section points to a component that no longer exists, and your field Submitted_By__c sits beside the packaged one of the same name. Its styles have a brand: #2f6b3a, with your logo.
 
 Say plainly when the catalog is `partial` (an essential read was refused) and what is missing, and when flows, Lightning pages, site pages or wrapper components were not read, or were read in part because a retrieve listed more files than arrived (`placements.note`, a warning with both counts; run collect again with no other retrieve against that org at the same time): "used in" is then not every place a component is used. Problems and warnings are listed at the end of `catalog.md`; the ones worth saying out loud are a section pointing at a missing component, a component on another object placed in a template without a Form Template Mapping (nothing it collects reaches the submission), and twin field names.
 
 ### 5. A reuse question goes on to build-form-component
 
-When the person asked about reusing, extending or building a form piece ("can we reuse our address block?", "I don't want to rebuild it again", "what pieces do we have for a new form?"), the catalog is never the whole answer. After the few lines of step 4, in the same reply, load `flow-tool-kit:ftk-start` with the Skill tool when it has not run in this conversation, then `flow-tool-kit:build-form-component` with the Skill tool (in chat, read each SKILL.md). Never answer the reuse part from here. ftk-start uses this catalog instead of taking it again, and build-form-component names the best match for each piece asked about, its fields and where it is used, and lays out three choices with one recommended: **reuse** it as it is, **extend** it (a new version with the extra fields; the original stays as it is), or build **new**. Nothing is built until the person chooses. Only a refresh, a count or a field-name check ends at org-catalog.
+When the person asked about reusing, extending or building a form piece ("can we reuse our address block?", "I don't want to rebuild it again", "what pieces do we have for a new form?"), the catalog is never the whole answer. After the few lines of step 4, in the same reply, load `flow-tool-kit:ftk-start` with the Skill tool when it has not run in this conversation, then `flow-tool-kit:build-form-component` with the Skill tool (in chat, read each SKILL.md). Never answer the reuse part from here. ftk-start uses this catalog instead of taking it again, and build-form-component names the best match (from `catalog.py find`, run once per piece) for each piece asked about, its fields and where it is used, and lays out three choices with one recommended: **reuse** it as it is, **extend** it (a new version with the extra fields; the original stays as it is), or build **new**. Nothing is built until the person chooses. Only a refresh, a count or a field-name check ends at org-catalog.
 
 ### 6. No org
 
-With no org connected (chat without a Salesforce connector, or the CLI cannot reach an org), say so in one plan line, including that reuse against the org's components was not checked, and write an empty catalog. In claude.ai chat, reading the org needs the Salesforce connector set up first:
+With no org connected (chat without a Salesforce connector, or the CLI cannot reach an org), say so in one plan line, including that reuse against the org's components was not checked, and write an empty catalog. In claude.ai chat, the org is read through the person's own Salesforce connector and nothing else: name it as the way to connect, and never ask how to sign in or offer a login, an auth URL or a token as a choice ([_shared/standards/asking.md](_shared/standards/asking.md), Never a credential in the conversation):
 
 ```bash
 python3 scripts/catalog.py empty
@@ -109,15 +123,17 @@ If the org is reachable but Flow Tool Kit is not installed, the catalog's status
 
 form-design runs this for every section of its plan, before drawing components into the design: `catalog.py check`, then `catalog.py match`. Before running them, read [references/matching.md](references/matching.md): the commands, the reuse questions, the shape default, and what reuse, extend and new each mean. A match is a question, never a decision: every `decision` in `match.json` starts empty, and the person chooses.
 
-## Name check before any new field
+## Meaning check, then name check, before any new field
 
-Before any skill creates a field on Form Submission (or any object the catalog read), check the name with `catalog.py name-check`, and never create a `twin` (a name that matches a packaged Form Submission field without its prefix): the command, its answers and why are in [references/name-check.md](references/name-check.md).
+**First, does a field that means the same already exist?** Before any skill plans or creates a field, run `catalog.py meaning-check` with the question's words, its type and the object (or `--plan` for every field a plan proposes). It looks at the object's standard fields, the packaged fields and the org's own, and answers with the field to use and why, or the candidates to rule out. "Is this field name free?" gets this answer first: name the existing field and recommend it. Contact1 and Contact2 fields are two people, never duplicates of each other. The answers and how a plan records them: [references/name-check.md](references/name-check.md); the rule, and what is added to the org when nothing fits: [_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md).
+
+Then the name. Before any skill creates a field on Form Submission (or any object the catalog read), check the name with `catalog.py name-check`, and never create a `twin` (a name that matches a packaged Form Submission field without its prefix): the command, its answers and why are in [references/name-check.md](references/name-check.md).
 
 Field existence comes from FieldDefinition (Tooling API) or a metadata list of CustomField, never from a describe: a describe silently leaves out any field the running user cannot read, so a field you cannot see looks like a field that does not exist.
 
-## The brand kit it detects
+## The brand it sees in the org
 
-The catalog reads a saved brand kit from the org's Form Style defaults and from `brand-kit.json` in the Asset Library, and ftk-start uses `brand_kit.summary` to ask "use your saved brand kit, update it, or ignore it?" What each source holds and what each `brand_kit.found` value means: [references/brand-kit-detection.md](references/brand-kit-detection.md), read when the catalog found a kit or the person asks about one.
+The catalog reports the brand in the org's Form Style defaults (`brand_kit.found`, `summary`) and lists an older brand kit file without reading it (`older_files`). The brand kit itself is an artifact in Claude, found by the skill that uses it, never in the org. What each value means: [references/brand-kit-detection.md](references/brand-kit-detection.md), read when the catalog found styles or an older file, or the person asks about a brand kit.
 
 ## Done when
 

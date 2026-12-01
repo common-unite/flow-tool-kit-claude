@@ -20,8 +20,8 @@
     Demo('multiselectcheckbox · max 2 (limit reached, others disabled)', h(F.MultiPicklist, { label: 'Pick your top two', options: ['Mentoring', 'Tutoring', 'Events', 'Fundraising'], max: 2, defaultValue: ['Mentoring', 'Events'] })),
     Demo('separatedbuttons · multi-select, selected are brand fills', h(F.MultiPicklist, { label: 'Days available', variant: 'separatedbuttons', options: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], defaultValue: ['Tue', 'Thu'] }), true),
     Demo('multiselectbadge · slds-badge pills, selected brand', h(F.MultiPicklist, { label: 'Interests', variant: 'multiselectbadge', options: ['Arts', 'Sports', 'STEM', 'Music', 'Outdoors', 'Cooking'], defaultValue: ['STEM', 'Music'] }), true),
-    Demo('combobox · searchable, open: "N Option(s) Selected", brand checks', h('div', { style: { minHeight: 250 } }, h(F.MultiPicklist, { label: 'Counties served', variant: 'combobox', options: ['Jackson', 'Johnson', 'Wyandotte', 'Clay', 'Platte', 'Cass'], defaultValue: ['Jackson', 'Wyandotte'], open: true }))),
-    Demo('combobox · closed', h(F.MultiPicklist, { label: 'Counties served', variant: 'combobox', options: ['Jackson', 'Johnson', 'Wyandotte'], defaultValue: ['Johnson'] })),
+    Demo('combobox · searchable, open: "N Option(s) Selected", brand checks', h('div', { style: { minHeight: 250 } }, h(F.MultiPicklist, { label: 'Counties served', variant: 'combobox', options: ['County A', 'County B', 'County C', 'County D', 'County E', 'County F'], defaultValue: ['County A', 'County C'], open: true }))),
+    Demo('combobox · closed', h(F.MultiPicklist, { label: 'Counties served', variant: 'combobox', options: ['County A', 'County B', 'County C'], defaultValue: ['County B'] })),
     Demo('standard · lightning-dual-listbox (disable-reordering): Available and Chosen lists, move buttons at the top of their column', h(F.MultiPicklist, { label: 'Program areas', variant: 'standard', options: ['Housing', 'Food access', 'Education', 'Health', 'Workforce'], defaultValue: ['Education'] }), true)
   ));
 </script>

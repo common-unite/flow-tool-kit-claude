@@ -2,7 +2,7 @@
 
 The contract between skills: org-catalog writes this file and keeps this page current; every skill that reads the file reads this copy.
 
-The file org-catalog writes and the other skills read: form-design (reuse questions, and it refuses a stale catalog), build-template and build-form-component (which components exist and where they are used), ftk-start (platforms and the brand kit). `catalog.md` beside it is the same content for people.
+The file org-catalog writes and the other skills read: form-design (reuse questions, and it refuses a stale catalog), build-template and build-form-component (which components exist and where they are used), ftk-start (platforms and the brand in the org's styles). `catalog.md` beside it is the same content for people.
 
 Unknown keys are ignored, so a reader adds rather than renames. All object and field names are full API names with the package prefix written out (`FlowToolKit__Form_Submission__c`); component JSON's `*__` placeholder is replaced.
 
@@ -69,11 +69,10 @@ Unknown keys are ignored, so a reader adds rather than renames. All object and f
   "run_time_forms": [{"role": "flow", "place": "Plot_Renewal", "label": "Plot Renewal", "where": "screen Your plot, Plot_Form",
                       "via": "Form (Component)", "property": "formQualifiedApiName", "variable": "recordFormName"}],
   "filing": {"folders": {"Shared/People": ["Household_Contact"]}, "tags": {"People": ["Household_Contact"]}},
-  "brand_kit": {"found": "partial", "summary": "Partial brand kit: ...", "style_defaults": {"readable": false},
+  "brand_kit": {"found": "logo only", "summary": "The org has a default logo: ...", "style_defaults": {"readable": false},
                 "default_logo_from_templates": "riverside_logo",
-                "brand_files": [{"title": "brand-kit", "content_version_id": "068000000000001AAA", "content_document_id": "069000000000001AAA",
-                                 "libraries": ["Asset Library"], "in_asset_library": true, "read": true,
-                                 "brand_name": "Riverside Community Garden", "colors": {}, "fonts": {}, "voice": {}}]},
+                "older_files": [{"title": "brand-kit", "content_version_id": "068000000000001AAA", "content_document_id": "069000000000001AAA",
+                                 "libraries": ["Asset Library"], "in_asset_library": true}]},
   "fields_index": {"FlowToolKit__Form_Submission__c": {"read": true, "count": 345, "twins": ["Submitted_By__c"],
                                                        "fields": {"FlowToolKit__Email__c": {"label": "Email", "type": "Email"}}}},
   "counts": {"components": 6, "metadata_components": 3, "record_components": 3, "packaged_components": 1, "templates": 3,
@@ -113,8 +112,9 @@ Unknown keys are ignored, so a reader adds rather than renames. All object and f
 | `placements` | Which kinds of place outside templates were read: per kind `read`, `files`, `places` (and `error` when a retrieve was refused, `short` with `type`, `listed` and `arrived` when a retrieve listed more files than reached the folder); `complete` is true only when all four were read in full; `note` says what was not, or read in part. A catalog built from a SOQL connector alone has `complete: false` |
 | `run_time_forms` | Flow inputs or page properties that take the form from a formula, an input variable or a page binding: the form is chosen at run time, so it is not tied to one component. Name them in any update in place question |
 | `filing` | Component names by folder path and by tag |
-| `brand_kit.found` | `saved`, `partial`, `logo only`, `none` or `unknown`; `summary` is the sentence to say |
-| `fields_index` | Per object read: every field name with label and type (from FieldDefinition, so fields hidden from the running user are included), and `twins`: your own field names that match a packaged field without its prefix |
+| `brand_kit.found` | The brand in the org's own styles: `styles`, `logo only`, `none` or `unknown`; `summary` is the sentence to say. The brand kit itself is an artifact in Claude, never in the org (`brand-kit.md`) |
+| `brand_kit.older_files` | Kit files from before the kit was an artifact, by title and Id. Listed, never read: brand-kit offers once to bring one in |
+| `fields_index` | Per object read: every field name with label and type (from FieldDefinition, so fields hidden from the running user are included), with `description` on the org's own fields when the CLI read it. The parts of compound Name and Address fields, which FieldDefinition leaves out, are added, each with its `compound_parent` (`FirstName` in `Name`, `MailingStreet` in `MailingAddress`) and `needs` when the org has it only with a setting on (`MiddleName`, `MailingStateCode`); `count` leaves them out. Also `twins`: your own field names that match a packaged field without its prefix |
 | `problems` | Things to fix in the org: a section pointing at a missing component, a component on another object without a map placed in a template, an unresolved field reference |
 | `warnings` | Things the reader should know: refused reads, columns an older package lacks, twin fields |
 

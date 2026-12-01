@@ -24,11 +24,13 @@ Standard library only.
 import argparse
 import colorsys
 import json
+import pathlib
 import re
 import sys
 import urllib.parse
 
-from webfetch import POLITE, NetworkUnavailable
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
+from webfetch import POLITE, NetworkUnavailable  # noqa: E402
 
 MAX_SHEETS, MAX_BYTES = 30, 3_000_000
 SKIP_SHEET = re.compile(r"/wp-includes/|/wp-admin/|dashicons|admin-bar|font-?awesome|/plugins/(?!elementor)", re.I)

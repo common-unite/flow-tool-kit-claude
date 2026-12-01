@@ -16,7 +16,7 @@ Set it once per org:
    It writes `platformEventSubscriberConfigs/Form_Submission_Convert_Running_User.platformEventSubscriberConfig-meta.xml`, consumer `FlowToolKit__Form_Submission_Convert`. Salesforce has no Setup screen that creates one.
 3. Deploy it, once the person agrees: `sf project deploy start --source-dir <project-dir>/force-app/main/default/platformEventSubscriberConfigs --target-org <org-alias>`.
 4. Setup, Platform Events, **Form Submission Convert**, Subscriptions, **Manage** next to `Form_Submission_Convert`: **Suspend** and confirm, then **Resume** and confirm. Without this Salesforce can take an unspecified time to use the new user; Resume processes any event that arrived meanwhile.
-5. Check: the Subscriptions list shows the user in the User column, and a test submission's confirmation is logged with the PDF attached (build-email-templates sends it to its fake test recipient and reads it back from the org; never to a real mailbox).
+5. Check: the Subscriptions list shows the user in the User column, and, when the person asks build-email-templates for a test email (it asks before creating one, to its fake test recipient, never a real mailbox), the Conversion Log shows the confirmation with the PDF attached.
 
 What changes: records the conversion creates show that user as Created By and owner, and the Conversion Log rows are created by that user. The trigger still runs in system context. If the user is deactivated, run the steps again with another.
 
@@ -33,7 +33,8 @@ If the org overrides the send flow `(Form Submission) Convert | Utility | Send E
 
 | The template uses | The guest needs |
 |---|---|
-| Any record component (a created Compact or Split header, an extended or shared component) | A guest sharing rule on Form Component: Read, where Record Type is Record Component. Without it the header or section is blank and the form shows an error |
+| Any record component (a created Compact or Split header, an extended or shared component) | A guest sharing rule on Form Component that covers every component the form uses: Read, where Active is true, or where Record Type is Record Component. Without it the header or section is blank and the form shows an error ("Form Name is Not Valid", Form Load Error) |
+| A record component that is not active | Active turned on, after asking (other templates may use it). The build makes every component active and names any inactive one it only uses (`inactive_components`) |
 | Conditional payment | Read on Form Template's Payment Conditions, and on every field the rule reads. An unreadable rule blocks submission rather than waiving payment |
 | URL parameters | Edit on every Form Submission field a parameter fills |
 | Your own Form Template fields in the header (Brand_Color__c) | Read on them |

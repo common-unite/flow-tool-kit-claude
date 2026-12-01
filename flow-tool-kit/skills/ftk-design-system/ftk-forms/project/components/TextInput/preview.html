@@ -10,7 +10,7 @@
   function Demo(name, child, wide) { return h('div', { className: 'pv-item' + (wide ? ' pv-wide' : ''), tabIndex: 0 }, h('span', { className: 'pv-name', role: 'tooltip' }, name), child); }
   ReactDOM.createRoot(document.getElementById('root')).render(h('div', { className: 'pv pv-grid' },
     Demo('Default · required, empty', h(F.TextInput, { label: 'Organization name', placeholder: 'Your organization', required: true })),
-    Demo('Focus: brand border and focus-ring', h(F.TextInput, { label: 'Organization name', defaultValue: 'Riverside Community Garden', required: true, focused: true })),
+    Demo('Focus: brand border and focus-ring', h(F.TextInput, { label: 'Organization name', defaultValue: 'Example Community Garden', required: true, focused: true })),
     Demo('Error: error border, inset ring and message', h(F.TextInput, { label: 'Email', defaultValue: 'jordan@', type: 'email', required: true, error: 'Enter a valid email address.' })),
     Demo('Read only · displayType__c = READONLY', h(F.TextInput, { label: 'Account number', defaultValue: 'A-10442', readOnly: true })),
     Demo('helpTextDisplay = Hover Bubble (default): hover the info icon', h(F.TextInput, { label: 'Hover Bubble', placeholder: 'Default', helpText: 'Shown in a tooltip from the info icon.', helpTextDisplay: 'Hover Bubble' })),

@@ -13,9 +13,9 @@ Every prop is a key of the block's JSON (the Configure Properties value). Write 
 | Prop | Property Editor | Notes |
 | --- | --- | --- |
 | `heading` | Body: Label | The row label beside the big value, such as "Closes in" or "Seats remaining". |
-| `deadline` | Body: Deadline (date) | A date the card counts down to. Merge fields work, so {{Close_Date__c}} makes it record-driven. |
+| `deadline` | Body: Deadline (date) | Required, unless the progress pair is set. A date the card counts down to. Merge fields work, so {{Close_Date__c}} makes it record-driven. |
 | `opensOn` | Body: Opens (date) | Optional cycle start. With both dates the progress bar tracks the open window. |
-| `progressCurrent` | Body: Progress Current | Numeric alternative to the dates: the remaining count, such as seats left. |
+| `progressCurrent` | Body: Progress Current | Required with `progressTotal`, unless `deadline` is set. Numeric alternative to the dates: the remaining count, such as seats left. |
 | `progressTotal` | Body: Progress Total | The total the current value counts against. |
 | `footnote` | Footnote: Microcopy | The small line under the buttons, such as "Save and return any time". |
 
@@ -27,6 +27,8 @@ Every prop is a key of the block's JSON (the Configure Properties value). Write 
 | `backgroundGradient` | Background: Gradient | `off`, `banner`, `diagonal`, `vertical`, `horizontal`, `radial`, `spotlight`, `corner` |
 | `brandColor` | Background: Brand Color | color |
 | `cardStyle` | Bullets / Card Style: Card Style | `flat`, `outlined`, `elevated`, `deep`, `glow`, `topbar`, `siderule`, `gradient`, `ghost`, `inset`, `clean`, `joined` |
+
+**An Action Card needs a `deadline`, or `progressCurrent` with `progressTotal`.** With neither, the package draws no label and no figure, only the buttons and the footnote (nothing at all without those). For a card with no date and no count, use a Callout or Cards.
 
 Buttons (`buttons`), badges (`badges`) and every Background, Border, Spacing, Motion, Visibility and Images setting are shared by all blocks: see the Block card and the shared parts.
 
@@ -125,7 +127,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "actionCard", "background": "#FFFFFF", "brandColor": "#53B95B", "cardStyle": "topbar", "heading": "Summer of Service goal", "progressCurrent": "3180", "progressTotal": "5000", "buttons": [{"label": "Join a shift", "url": "#", "style": "brand"}, {"label": "Donate instead", "url": "#", "style": "link"}], "footnote": "Neighbors served so far"}
+{"sectionType": "actionCard", "background": "#FFFFFF", "brandColor": "#53B95B", "cardStyle": "topbar", "heading": "Example Program goal", "progressCurrent": "3180", "progressTotal": "5000", "buttons": [{"label": "Join a shift", "url": "#", "style": "brand"}, {"label": "Donate instead", "url": "#", "style": "link"}], "footnote": "Neighbors served so far"}
 ```
 
 ### Action Card 05: Final week, deep

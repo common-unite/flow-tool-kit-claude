@@ -81,7 +81,7 @@ The kit's primary and heading colors already pass 4.5:1 against white, so text i
 
 ## Images
 
-Blocks name images by Asset File name (`backgroundImageAsset`, `imageAsset`, `iconImage`, `logo`), never by file. The generator lists every name a page uses: packaged ones (`FlowToolKit__Background_Farmland_Aerial`) are in every org with Flow Tool Kit; the organization's own must already be public Asset Files in the org. brand-kit saved the originals there; the files in `_brand/<slug>/canvas/` are only cropped review copies for the canvas, so never upload those. New photos go through `scripts/asset_files.py` (SKILL.md, Step 3).
+Blocks name images by Asset File name (`backgroundImageAsset`, `imageAsset`, `iconImage`, `logo`), never by file. The generator lists every name a page uses: packaged ones (`FlowToolKit__Background_Farmland_Aerial`) are in every org with Flow Tool Kit; the organization's own must already be public Asset Files in the org, under the name this org serves them by. brand-kit loads the originals there when the person says so; the files in `_brand/<slug>/canvas/` are only cropped review copies for the canvas, so never upload those. New photos go through `scripts/asset_files.py` (SKILL.md, Step 3).
 
 ## A folder of block files
 

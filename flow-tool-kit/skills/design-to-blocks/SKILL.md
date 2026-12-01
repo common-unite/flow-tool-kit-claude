@@ -7,7 +7,7 @@ description: Designs Experience Cloud pages with the FlowToolKit Site Blocks des
 
 Designs Experience Cloud pages the way form-design designs forms: research and intake, a design as data, one review canvas drawn from it with the real components, review by comments pinned on the canvas, then the handoff.
 
-**Requirement: the Design feature on the person's claude.ai account.** Whatever Claude plan they are on, the review canvas is a Design artifact, so the person needs Design turned on for their claude.ai account (in an organization, an admin may have to enable it) to see the design and comment on it. Without it the build still runs from `page.json`, but there is no visual canvas review, only the plain fallback page described under Where it runs. Say this at the start, before drawing, so nobody finds out after the work is done.
+**Requirement: the Design feature on the person's claude.ai account.** Whatever Claude plan they are on, the review canvas is a Design artifact, so the person needs Design turned on for their claude.ai account (in an organization, an admin may have to enable it) to see the design and comment on it. Without it the build still runs from `page.json`, but there is no visual canvas review, only the plain fallback page described under Where it runs. Say this at the start, before drawing, so nobody finds out after the work is done. Check it then: a session with no Artifact tool, or whose tool lists no Design type, cannot publish the canvas, so say which of the two in one line, with where the canvas works (claude.ai chat, or Claude Code signed in to claude.ai), and never offer to publish it. With both, publish, and report a refusal in its own words before handing over the page.
 
 | Forms (form-design) | Sites (this skill) |
 |---|---|
@@ -23,6 +23,8 @@ The worked example is `examples/riverside-sample/` (an invented community fund):
 
 ## Where it runs
 
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
 | Runtime | What works |
 |---|---|
 | Claude Code, local or on the web | Everything: the generator, the headless measure of every artboard, the render checks, server-side copying of the design system into the canvas (`--mode code`) |
@@ -31,11 +33,13 @@ The worked example is `examples/riverside-sample/` (an invented community fund):
 
 Python 3 standard library for every script. Node and Playwright (`npx -y playwright@1.47.2 install chromium` once; on Claude Code on the web, allow the npm registry in the environment's network settings) for the measure and render checks; without them the generator estimates heights and says so. Run every script by its path in this skill's `scripts/` folder, with `python3 -I`.
 
+**Never a login in the conversation.** No question, choice or file asks for, offers or takes a password, token, session id, key or auth URL ([_shared/standards/asking.md](_shared/standards/asking.md), Never a credential in the conversation).
+
 ## Before drawing
 
 1. **The project config.** `flow-tool-kit.json` at the project root (in chat: among the conversation's or the claude.ai Project's files), written by ftk-start. It holds the link to the person's own **FlowToolKit Site Blocks** design system (`design_systems.site_blocks.url`) and, per org, the edition (paid or free), the audiences (guest, portal, internal), the platforms and the catalog. No Site Blocks link: run ftk-start's design system step, which installs the person's own copy from the plugin's files (Forms first, then Site Blocks). Never use a design system from anyone else's account. You can still write `page.json` and `review.html` meanwhile.
-2. **The org catalog.** org-catalog's `catalog.json` names the platforms (Outbound Funds, Nonprofit Cloud, NPSP, person accounts), the org's Form Templates (a Form Slot names one) and the saved brand kit. No catalog (no org connected): say so in one line and mark every Form Slot and Repeater object as a question.
-3. **The brand kit**, if the person chose one: brand-kit's `_brand/<slug>/brand-kit.json` and its `canvas/` images. `start_site.py` reads it. No kit is fine: the palette falls back to the design system's defaults and the brand board marks the tone and copy to confirm.
+2. **The org catalog.** org-catalog's `catalog.json` names the platforms (Outbound Funds, Nonprofit Cloud, NPSP, person accounts), and the org's Form Templates (a Form Slot names one). No catalog (no org connected): say so in one line and mark every Form Slot and Repeater object as a question.
+3. **The brand kit**, if the person chose one: an artifact in the Claude account that is logged in, found and read as [_shared/standards/brand-kit.md](_shared/standards/brand-kit.md) says (`brand-kit.json` and the pictures, by their paths, never copied and never looked for in the org) into `_brand/<slug>/`, with its `canvas/` images. `start_site.py` reads it. No kit is fine: the palette falls back to the design system's defaults and the brand board marks the tone and copy to confirm.
 4. **The design system.** In Claude Code read the person's design system (`project/README.md` and `project/Choosing-blocks.md` of the artifact in the config); in chat read `site-blocks/project/README.md` and `Choosing-blocks.md` in the plugin's **ftk-design-system** skill (its folder in any install layout: `python3 _shared/lib/siblings.py ftk-design-system`, run from this skill's folder). Each block card lists its numbered designs (Hero 01 to Hero 29 and so on), column limits and phone behaviour. A block, design or prop the README does not name cannot be built.
 5. **The rules.** [references/house-rules.md](references/house-rules.md) (rich block use is the norm), [references/mapping.md](references/mapping.md) (design shapes to blocks, page patterns, the palette), [references/html-editor.md](references/html-editor.md) (custom markup), and `_shared/standards/documentation.md` for anything the build will describe.
 
@@ -53,11 +57,11 @@ Write what you learn into `_site/<slug>/intake.md` before asking anything; the f
 1. **Start the site folder** from what the project already knows:
 
    ```bash
-   python3 -I scripts/start_site.py --slug <slug> --title "<Organization>" --page home="Home" --page funding="Funding" \
+   python3 -I scripts/start_site.py --slug <slug> --title "<Organization>" --site-type <lwr|aura> --page home="Home" --page funding="Funding" \
        --page fund="Fund page:/funding/:recordId:<Object_API_Name>"
    ```
 
-   It writes `_site/<slug>/site.json`: palette, fonts, logo and photos from the brand kit (the images listed in `assets` for upload), the edition, the audiences per page, and the navigation. It prints what it took from where and what is still open, including the pages the org's platforms suggest.
+   It writes `_site/<slug>/site.json`: the site type (LWR or Aura, from the org or the person's answer: every page is drawn with that type's own stylesheet), palette, fonts, logo and photos from the brand kit (the images listed in `assets` for upload), the edition, the audiences per page, and the navigation. It prints what it took from where and what is still open, including the pages the org's platforms suggest.
 2. **Write one `page.json` per page** under `_site/<slug>/pages/` ([references/page-json.md](references/page-json.md)). Start each page from the closest Page example card in the design system; give every section its `_design.job` and `_design.designCard`; copy the block JSON from that design card and change only words, images and palette colours. Header and footer go in `site.json` `page`, so one comment changes them on every page.
 3. **Generate:**
 
@@ -70,7 +74,7 @@ Write what you learn into `_site/<slug>/intake.md` before asking anything; the f
 
 ## 3. Look at it before saying it is done
 
-In Claude Code: `node scripts/site_review.cjs check _site/<slug>/design` renders `review.html` at both widths and screenshots every artboard into `design/render/`; after publishing, `scripts/site_review.cjs site` plays the canvas's own artboards ([references/canvas.md](references/canvas.md)). Open every screenshot: the checks measure, they do not judge. In chat, open the published canvas and look at every artboard. Check at least: every artboard top to bottom at both widths; section tags readable; the header and footer on every page; nothing cut off at the bottom; the HTML tag on each HTML Editor section and its markup fitting the phone width. Recheck after every publish, the last small one included.
+In Claude Code: `node scripts/site_review.cjs check _site/<slug>/design` draws every artboard at its own width (the phone at a real 390px), measures it and screenshots it into `design/render/`. It names each failure (past the edge, cut-off text, cards side by side on a phone, a heading, button, card value or empty message not drawn): fix every one in `page.json` before anyone sees the page, and never report the check as passed with a line left. After publishing, `scripts/site_review.cjs site` plays the canvas's own artboards ([references/canvas.md](references/canvas.md)). Open every screenshot: the checks measure, they do not judge. In chat, open the published canvas and look at every artboard. Check at least: every artboard top to bottom at both widths; section tags readable; the header and footer on every page; nothing cut off at the bottom; the HTML tag on each HTML Editor section and its markup fitting the phone width. Recheck after every publish, the last small one included.
 
 ## 4. Review
 
@@ -104,6 +108,7 @@ The standard **HTML Editor** component (LWR `community_builder:htmlEditor`, Aura
 |---|---|
 | Editing the canvas and forgetting `page.json` | Change `page.json`; redraw. Pull canvas edits back before a review round |
 | A page of block defaults | Start from a numbered design card and change only words, images and colours |
+| A card button linking to `#`, or an Action Card with no deadline or progress count | The package leaves them off: give the button the record's page (`/{{Id}}`), the Action Card a deadline or a count. The generator names each one |
 | Hand-written cards for records | A Repeater or record card on live records |
 | A photo copied into the canvas as a file | Upload it (`asset: true`) and record its `/_blob/` url |
 | Custom HTML where a block exists | A block; the HTML Editor only with a named reason, at most two a page |

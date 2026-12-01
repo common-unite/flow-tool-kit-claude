@@ -16,6 +16,9 @@ import json
 import re
 
 
+VOID = {"img"}  # written without a closing tag
+
+
 class _Brand:
     """The brand color, editable on the canvas (the board's `brand` property)."""
 
@@ -31,7 +34,7 @@ def el(tag: str, props: dict | None = None, *children) -> dict:
     for child in children:
         if child is None or child == "":
             continue
-        flat.extend(child) if isinstance(child, list) else flat.append(child)
+        flat.extend(c for c in child if c is not None) if isinstance(child, list) else flat.append(child)
     return {"t": tag, "p": {k: v for k, v in (props or {}).items() if v is not None}, "c": flat}
 
 
@@ -77,7 +80,7 @@ def _brandless(value, brand: str):
 def to_dc(node, vals: Vals, indent: int = 0) -> str:
     pad = "  " * indent
     if isinstance(node, str):
-        return pad + esc(node)
+        return pad + (f"{{{{{vals.bind(node)}}}}}" if "{{" in node else esc(node))
     if "raw" in node:
         return pad + node["raw"]
     tag, props, children = node["t"], node["p"], node["c"]
@@ -92,6 +95,8 @@ def to_dc(node, vals: Vals, indent: int = 0) -> str:
         open_tag = f'<x-import component-from-global-scope="{tag}"' + ("" if not attrs else " " + " ".join(attrs)) + ">"
         return pad + open_tag + (f"\n{inner}\n{pad}" if inner else "") + "</x-import>"
     attrs = "".join(f' {key}="{esc(value)}"' for key, value in props.items())
+    if tag in VOID:
+        return pad + f"<{tag}{attrs}>"
     return pad + f"<{tag}{attrs}>" + (f"\n{inner}\n{pad}" if inner else "") + f"</{tag}>"
 
 
@@ -99,7 +104,10 @@ def to_react(node, brand: str):
     """The tree as JSON for the fallback page: {"t", "p", "c"} with BRAND resolved, raw markup as {"raw"}."""
     if isinstance(node, str) or "raw" in node:
         return node
-    return {"t": node["t"], "p": _brandless(node["p"], brand), "c": [to_react(c, brand) for c in node["c"]]}
+    props = _brandless(node["p"], brand)
+    if not node["t"].startswith("FTK.") and "style" in props:  # a plain element's style names the brand as an artboard does
+        props["style"] = props["style"].replace("{{brand}}", brand)
+    return {"t": node["t"], "p": props, "c": [to_react(c, brand) for c in node["c"]]}
 
 
 def components_used(node, found: set | None = None) -> set:

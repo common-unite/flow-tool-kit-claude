@@ -21,5 +21,5 @@
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "hero", "background": "#032D60", "brandColor": "#53B95B", "heading": "Summer of Service", "subheading": "Five thousand neighbors reached between June and September.", "headingAlign": "left", "bodyAlign": "left", "badgePosition": "top", "badges": [{"title": "Summer of Service · 2026", "style": "accent"}], "backgroundImageSource": "asset", "backgroundImageAsset": "FlowToolKit__Background_Green_Leaves_Banner", "backgroundOverlay": "tint", "backgroundEffect": "kenburns", "blockHeight": "standard", "contentPosition": "bottom"}
+{"sectionType": "hero", "background": "#032D60", "brandColor": "#53B95B", "heading": "Example Program", "subheading": "Five thousand neighbors reached between June and September.", "headingAlign": "left", "bodyAlign": "left", "badgePosition": "top", "badges": [{"title": "Example Program · 2030", "style": "accent"}], "backgroundImageSource": "asset", "backgroundImageAsset": "FlowToolKit__Background_Green_Leaves_Banner", "backgroundOverlay": "tint", "backgroundEffect": "kenburns", "blockHeight": "standard", "contentPosition": "bottom"}
 ```

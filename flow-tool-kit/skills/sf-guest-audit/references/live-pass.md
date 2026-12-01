@@ -24,7 +24,7 @@ Needs Node and Playwright with Chromium (`npx -y playwright@1.47.2 install chrom
 }
 ```
 
-   `advance` is how many Next presses at most; `prefill` lists real prefill links (each opened as its own pass, named "(prefill link 1)" and so on); `submit` stays false unless the person said yes for that form.
+   `advance` is how many Next presses at most (set it above the form's page count, so the pass reaches the last page); `prefill` lists real prefill links (each opened as its own pass, named "(prefill link 1)" and so on); `submit` stays false unless the person said yes for that form.
 
 2. Run it, then read the capture:
 
@@ -39,6 +39,10 @@ What it records, per form, in a fresh logged-out browser (no cookies, service wo
 - **What each page showed:** the visible text and the values in visible inputs, read through every open shadow root (LWR components render inside them), after opening, after filling and after each Next.
 - **The console:** messages and page errors.
 - **Where it stopped:** the last page, a sign-in page, bot protection, or a page that would not open.
+
+**What it fills in.** Each field gets a fake value of its own type and format, read from the field's label, help text, sample ("Format: Dec 31, 2024"), mask (`(xxx) xxx-xxxx`), limits and the page's language: a date in that format and inside its limits, a phone in its mask, `ftk.test.recipient@example.org`, a number inside its minimum and maximum, the first real option of a picklist, radio group or checkbox group, and text that starts `BT_` wherever the field allows it. When a field rejects a value the next one is tried. Questions an answer reveals are filled too. Payment, card, password, file and search fields are never filled.
+
+**A page it cannot leave** is reported with the fields that blocked it and their messages, and the run exits 3. The pages after it were not seen: fill that form by hand (the steps below), or fix the field's cause, and run it again.
 
 Component data is covered by the responses: everything a component holds reached the browser through one of them or through the page document.
 
@@ -68,11 +72,11 @@ The same parser reads a HAR and the headless capture, so both paths produce the 
 
 | Severity | When |
 |---|---|
-| HIGH | A field that looks sensitive reached the browser and was not shown: a date of birth, a government id, financial, health, a protected characteristic, an internal note, a secret or token. Or **another person's record** reached the browser (a person record whose Id is not the one in the prefill link or `--subject-id`; with no Id given, more than one person's record) |
+| HIGH | A real record's own value, in a field that looks sensitive, reached the browser and was not shown: a date of birth, a government id, financial, health, a protected characteristic, an internal note, a secret or token. Or **another person's record** reached the browser (a person record whose Id is not the one in the prefill link or `--subject-id`; with no Id given, more than one person's record) |
 | MEDIUM | Personal contact details, or owner and audit fields (owner, created by, modified dates), received and not shown |
-| LOW | Other fields received and not shown: more than the form needs, nothing sensitive by name |
+| LOW | Other fields received and not shown: more than the form needs. Also a **sensitive-looking field, default or empty value**: its name matches, but the value is the form's own setup (Form Template, page, section, component), its Pre-fill Template, a new record's default, or nothing, so no person's answer arrived |
 | CLEAN | Nothing beyond what the form shows |
 
-"Looks sensitive" is by field name and by value shape (a Social Security number or card number pattern, an email address). Read the table for each form: a field named for the client's own business (a case worker's assessment, a household's income band) may need a human eye.
+"Looks sensitive" is by field name and by value shape (a Social Security number or card number pattern, an email address). A name alone is never HIGH: the value must be a real record's own, and not one the Pre-fill Template or the new-record defaults also carry. A Social Security or card number pattern stays HIGH wherever it sits, in a Pre-fill Template too. Read the table for each form: a field named for the client's own business (a case worker's assessment, a household's income band) may need a human eye.
 
 The fixes are in the report, in this order: pass the record through the **FLS Record(s) Sanitizer** action before the form, narrow the guest's field Read, query only the needed fields, avoid system context, scope prefill templates. The flow review ([flow-review.md](flow-review.md)) names the flow and element to change.

@@ -7,6 +7,8 @@
                                   [--edition-source asked|assumed] [--audiences guest,portal,internal]
                                   [--brand-kit use|update|new|none] [--brand-found TEXT]
                                   [--platform outbound_funds=true] [--catalog PATH]
+    python3 ftk_config.py set-brand-kit [<org-id>] [--artifact LINK --title "<Organization> brand kit"]
+                                  [--images org-save.json | older-images.json] [--slug <kit slug>] [--older brought-in|declined]
     python3 ftk_config.py set-design-system forms|site_blocks --url URL [--kit-version V]
     python3 ftk_config.py validate
 
@@ -20,6 +22,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 
 CONFIG_VERSION = 1
@@ -151,6 +154,28 @@ def set_org(data: dict, org_id: str, **values) -> dict:
     return org
 
 
+def set_brand_kit(data: dict, org_id: str | None, artifact=None, title=None, slug=None, images=None, older=None) -> dict:
+    """The kit's link and title (for an org, or for the project when no org is known), and one org's names for its pictures."""
+    if bool(artifact) != bool(title):
+        raise ConfigError("Give the kit's link and its title together (--artifact, --title)")
+    if artifact and not re.fullmatch(r"https://[!-~]{1,500}", artifact):
+        raise ConfigError("The kit's link is one address that starts with https://")
+    if title and (len(title) > 160 or not title.isprintable()):
+        raise ConfigError("The kit's title is one line, at most 160 characters")
+    if (images is not None or older) and not org_id:
+        raise ConfigError("Picture names and an older file belong to one org: give its Id")
+    if images is not None and not slug:
+        raise ConfigError("Whose pictures? Give the kit's slug (--slug)")
+    kit = (data["orgs"].setdefault(to_18(org_id), {}) if org_id else data).setdefault("brand_kit", {})
+    if artifact:
+        kit.update(artifact=artifact, title=title)
+    if images is not None:
+        kit.setdefault("images", {})[slug] = {role: name for role, name in images.items() if isinstance(name, str) and name}
+    if older:
+        kit["older_file"] = older
+    return kit
+
+
 def set_design_system(data: dict, key: str, url: str, kit_version: str | None = None) -> dict:
     if key not in DESIGN_SYSTEMS:
         raise ConfigError(f"Unknown design system {key!r}; use one of {', '.join(DESIGN_SYSTEMS)}")
@@ -182,6 +207,13 @@ def main(argv=None) -> int:
     s.add_argument("--brand-found")
     s.add_argument("--platform", action="append", help="name=true or name=false, repeatable")
     s.add_argument("--catalog")
+    b = sub.add_parser("set-brand-kit", help="the brand kit's artifact, and this org's names for its pictures")
+    b.add_argument("org_id", nargs="?", help="left out when no org is known: the link is saved for the project")
+    b.add_argument("--artifact", help="the kit's link")
+    b.add_argument("--title", help="its title: <Organization> brand kit")
+    b.add_argument("--images", help="orgsave.py's org-save.json, or kit_artifact.py's older-images.json: this org's picture names by role")
+    b.add_argument("--slug", help="the kit's slug (older-images.json has its own)")
+    b.add_argument("--older", choices=("brought-in", "declined"), help="the answer about an older kit file in this org, asked once")
     d = sub.add_parser("set-design-system")
     d.add_argument("key", choices=sorted(DESIGN_SYSTEMS))
     d.add_argument("--url", required=True)
@@ -210,6 +242,16 @@ def main(argv=None) -> int:
             )
             save(a.config, data)
             print(json.dumps(org, indent=2, ensure_ascii=False))
+        elif a.cmd == "set-brand-kit":
+            saved = {}
+            if a.images:
+                with open(a.images, encoding="utf-8") as handle:
+                    saved = json.load(handle)
+                if not isinstance(saved, dict) or not isinstance(saved.get("images"), dict):
+                    raise ConfigError(f"{a.images} has no images")
+            kit = set_brand_kit(data, a.org_id, a.artifact, a.title, a.slug or saved.get("slug"), saved.get("images"), a.older)
+            save(a.config, data)
+            print(json.dumps(kit, indent=2, ensure_ascii=False))
         elif a.cmd == "set-design-system":
             entry = set_design_system(data, a.key, a.url, a.kit_version)
             save(a.config, data)

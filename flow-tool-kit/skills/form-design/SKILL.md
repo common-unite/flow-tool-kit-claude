@@ -12,24 +12,36 @@ Turns what a source form asks (form-migrate's `ir.json`, or brief mode's) and wh
 
 **Requirement: the Design feature on the person's claude.ai account.** Whatever Claude plan they are on, the review canvas is a Design artifact, so the person needs Design turned on for their claude.ai account (in an organization, an admin may have to enable it) to see the design and comment on it. Without it the build still runs from `plan.json`, but there is no visual canvas review, only the plain fallback page described under Where it runs. Say this at the start, before drawing.
 
+**Check that this session can publish the canvas, before drawing.** It can when it has a tool that creates artifacts (the Artifact tool, or chat's own) and the types it lists include Design. A tool that only syncs design systems is not it.
+
+- It has both: draw, then publish. Never decide beforehand that publishing will not work. When a publish is refused, give the refusal in its own words, then hand over `design/review.html`.
+- It has not: say why in one line before drawing, with the real reason, and say where the canvas works. "This session has no artifact tool, so I can't publish the Design canvas; you'll get the review page as a file. The canvas works in claude.ai chat, or in Claude Code signed in to claude.ai." Or: "The Design type is turned off for your account, so you'll get the review page as a file. An admin can turn it on."
+- Never offer what the session cannot do: no "I can publish it if you want" without the tool.
+
 The plan is the source of truth and the canvas is drawn from it by `scripts/draw_plan.py`. A change goes into the plan and the canvas is redrawn; nobody edits the drawing by hand, so the build never ships something the review did not see.
 
 **Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**In claude.ai chat, read [references/chat.md](references/chat.md) first:** a chat reply has a limited number of steps, and a line written between two steps becomes the reply's heading. Publish only the local files the run wrote: no copy from another artifact, the person's installed design system included, because a copy asks the person for permission and the reply stops there. Skip the Design type's step that copies the design system: the run's files are that install.
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
-| claude.ai chat (code execution on) | Everything: write `plan.json`, run `draw_plan.py --mode chat`, publish the canvas in calls of 16 files (the run puts the design system files and every image in the batches: no upload, no copy by hand). Give the person `plan.json`, `field-audit.csv` and the canvas link. No render check (no browser): look at the canvas yourself before saying it is done |
+| claude.ai chat (code execution on) | Everything: write `plan.json`, run `draw_plan.py --mode chat`, publish the canvas in calls of 16 files (the run puts the design system files and every image in the batches: no upload, no copy by hand). Give the person `plan.json`, `field-audit.csv` and the canvas link. Then say the case that fits in What chat builds ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)) and nothing wider: the build goes on in this chat, after a yes that names the org. No render check (no browser): look at the canvas yourself before saying it is done |
 | Claude Code, local or on the web | Everything, plus the headless render check (`check_render.cjs`) and server-side copying of the design system (`--mode code`) |
 
 Without the Design type (some organizations turn it off) the run still writes `plan.json`, `field-audit.csv` and `design/review.html`, one self-contained page with the same components. That page is a fallback: it has passed a headless render in Claude Code, but it has not been tried as a published artifact in chat yet. Tell the person that when you hand it over.
 
 ## Before drawing
 
-Before drawing anything (the project config, the catalog, the source, the design system, the rules, the brand and the gap interview), read [references/before-drawing.md](references/before-drawing.md) (Before drawing).
+Before drawing anything (the project config, the catalog, the source, the design system, the rules, the brand and the gaps taken as recommendations), read [references/before-drawing.md](references/before-drawing.md) (Before drawing).
+
+Before a question gets a new field, run the meaning check (`python3 _shared/lib/fieldmeaning.py <catalog.json> --plan _forms/<slug>/plan.json`) and use the field that already means the same, and say which and why. A new field's question records each candidate ruled out in `meaning_check`. A missing choice is added to the field (`add_values`), never swapped for another, and "the package lacks X" is never the end of a reply: [_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md). None of it is asked: decide, draw it, and say it in one line of the assumptions.
 
 ## Decisions, in the order they constrain each other
 
@@ -38,16 +50,18 @@ While deciding the form type, layout, components and copy, read [references/deci
 ## Drawing the canvas
 
 ```bash
-python3 scripts/draw_plan.py _forms/<slug>/plan.json [more plans] [--mode chat]
+python3 scripts/draw_plan.py _forms/<slug>/plan.json [more plans] [--mode chat] [--edits FILE|-]
 ```
 
-It normalizes each plan (counted times, the row's settings, Continue buttons, section spacing, Style Editor tokens, rich text scaled to the Text size), checks it (including the colours' contrast and every control and prop against the kit's `index.d.ts`), and only then draws. Every error names its fix; correct `plan.json` and run again. What the canvas shows and why, the checks, and output and publishing: [references/drawing.md](references/drawing.md).
+It normalizes each plan (counted times, the row's settings, Continue buttons, section spacing, Style Editor tokens, rich text scaled to the Text size), checks it (including the colours' contrast and every control and prop against the kit's `index.d.ts`), and only then draws. Every error is listed at once and names its fix: correct them all in one run (`--edits -` takes the fixes as JSON, applies them, rechecks and draws), never one run per error, and never a `--check` before a run. An edit of `plan.json` was refused: [_shared/standards/asking.md](_shared/standards/asking.md), A refused write to a local file. What the canvas shows and why, the checks, and output and publishing: [references/drawing.md](references/drawing.md).
 
 Start the canvas from the **Design** artifact type with the person's FlowToolKit Forms design system (the type's own instructions arrive with the create result), then publish the batches the run wrote. The canvas folder lives in the project beside `plan.json` (`_forms/<slug>/design/`), never in a temporary folder: anything a person reviews is a file in their project plus the canvas.
 
-## Tell the partner what changed
+## Tell the partner what changed and what was assumed
 
-When you show the first draft of a form with a source, open with "Here's what I changed from your original and why": every `changes_from_source` entry in one plain line each, changes the online form forces included. With `source_fidelity` `original` (the default) only those forced changes appear; Flow Tool Kit design changes only when the partner chose optimised. Nothing changed: say the draft follows the original as it is.
+When you show the first draft of a form with a source, open with "Here's what I changed from your original and why": every `changes_from_source` entry in one plain line each, changes the online form forces included. With `source_fidelity` `original` (the answer when the person says look like the original) only those forced changes appear; Flow Tool Kit design changes only when the partner chose optimised. Nothing changed: say the draft follows the original as it is. When the canvas shows suggestions (a signature, an "I certify" statement, County), say they are not part of the form and ask for approve or decline on each; only the person's answer becomes the plan's status (references/drawing.md, Suggestions).
+
+Then the assumptions: every gap taken as its recommendation, one line each (`_shared/standards/asking.md`, Draft first). The look is not among them: with a source form it was asked before drawing. Then only what blocks the build, when something does, each with its recommendation already drawn. A matched section is drawn with `asked` `{question, recommended, answer: ""}`: the run warns, and build-template refuses it until the person answers.
 
 ## Look at it before saying it is done
 
@@ -85,5 +99,7 @@ Change `plan.json`, run `draw_plan.py` again and publish only the batches with c
 | Porting a source script line by line, or dropping it silently | Native control, Flow Section or custom LWC, offered as an add-on |
 | Drawing an unsupported feature as finished | Mark it `gap` and list it |
 | Pointing at someone else's design system | The person's own copy, installed by ftk-start |
-| Asking what the source already says, or asking gap questions one at a time | One gap round, only what is missing, each with a default |
-| Drawing with a missing confirmation idea, sender or Save Progress choice left unstated | Ask it in the gap round, or take the default and record it in `intake` |
+| Drawing a source form before the look is answered, or asking it again | `intake.source_fidelity` is the person's answer, asked once, before drawing; not asked when the request said which or when there is no source form |
+| A round of questions about the gaps before or after the draft, or asking what the source already says | Draft with every gap taken as its recommendation, list them as assumptions, ask only what blocks the build ([_shared/standards/asking.md](_shared/standards/asking.md)) |
+| Drawing with a missing confirmation idea, sender or Save Progress choice left unstated | Take the default, record it in `intake` and list it as an assumption |
+| Asking to create or deploy new fields from here, or writing a field file | Draw the design with the new fields marked (`new_field: true`), say how many there are, and hand the ask to build-template (load `flow-tool-kit:build-template` with the Skill tool; in chat, read its SKILL.md): one question, from `newfields.py --list`, with the permission set and who gets it. Only `newfields.py` writes field files and the permission set, never a hand-written `.field-meta.xml` |

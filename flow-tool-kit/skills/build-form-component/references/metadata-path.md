@@ -1,8 +1,8 @@
 # Metadata components in an org with Flow Tool Kit installed
 
-**Claude Code only.** A metadata component is a set of custom metadata records deployed with the Salesforce CLI from a project folder. In chat, say that plainly and ask whether to build a record component now ([record-path.md](record-path.md)) or wait for Claude Code.
+**Claude Code only.** A metadata component is a set of custom metadata records deployed with the Salesforce CLI from a project folder. In chat, say that plainly and ask whether to build the form now with the questions on their section, reusable afterwards through Import ([record-path.md](record-path.md)), or wait for Claude Code.
 
-Metadata (the component shapes standard, `_shared/standards/component-shapes.md`) is for a shared component that is final: one update reaches every Form Template, flow and Lightning record page form that uses it, it deploys to every org, moves with the rest of a release, and lives in version control. The price is that every change is a deploy and a **Reset Form Cache**. New work does not start here: it reaches metadata through convert-to-metadata once it is final, or is built as metadata from the start when the person asks for it. An extended metadata component stays metadata.
+Metadata (the component shapes standard, [_shared/standards/component-shapes.md](../_shared/standards/component-shapes.md)) is for a shared component that is final: one update reaches every Form Template, flow and Lightning record page form that uses it, it deploys to every org, moves with the rest of a release, and lives in version control. The price is that every change is a deploy and a **Reset Form Cache**. New work does not start here: it reaches metadata through convert-to-metadata once it is final, or is built as metadata from the start when the person asks for it. An extended metadata component stays metadata.
 
 ## 1. Before the first deploy
 

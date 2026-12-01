@@ -1,6 +1,33 @@
-# Name check before any new field
+# Meaning check, then name check, before any new field
 
-Before any skill creates a field on Form Submission (or any object the catalog read), check the name:
+## The meaning check
+
+Does a field that means the same already exist? Run it for each question before any field is planned or created, on any object:
+
+```bash
+python3 scripts/catalog.py meaning-check ftk-catalog/<org Id>/catalog.json --object Form_Submission__c \
+  --label "Preferred language" --intent "the applicant's language" --type picklist
+python3 scripts/catalog.py meaning-check ftk-catalog/<org Id>/catalog.json --plan plan.json
+```
+
+| Answer | Exit | Do |
+|---|---|---|
+| `reuse` | 4 | Use the field it names. Say it and why, in the plan and the reply: "Status: the standard Status field, same meaning, so no new field." |
+| `slot` | 8 | No field means it, but a packaged answer slot of the right type holds it (Yes/No Question, Text Question). Use it, or say why the answer needs a field of its own |
+| `choose` | 7 | Fields that may mean the same. Use one, or say why each does not fit: wrong type, wrong values, a different meaning |
+| `none` | 0 | A new field is right. Check its name (below) |
+| `unknown` | 6 | The object's fields are not in the catalog, so nothing was checked. Say so |
+
+- **Contact1 and Contact2 are two people.** The pair is never reported as duplicates; the answer is the right person's field, the applicant being Contact1. `--person 2` (or words such as "alternate" or "emergency contact") asks about the other person.
+- **Standard first:** a Status or Stage question is the object's standard Status or Stage field. Form Submission's own Status is the package's and never holds an answer.
+- **Types are read, values are not.** A picklist answer says to check its values on the record type the form uses; a missing value is added to the field, with a yes, and is no reason for a new field.
+- **The parts of compound fields are fields too.** FieldDefinition lists Name and MailingAddress and never FirstName or MailingStreet, so the catalog adds them to `fields_index`, each with its `compound_parent`, and with `needs` when the org has it only with a setting on (MiddleName, MailingStateCode).
+- **Descriptions** of the org's own fields are matched too when the catalog was collected in Claude Code; in chat the match is on labels and API names.
+- **In a plan**, a new field's question records each candidate ruled out, or `--plan` fails (exit 1): `"meaning_check": {"rejected": [{"field": "FlowToolKit__Quantity__c", "why": "a different meaning: one count, and this form has three"}]}`.
+
+## The name check
+
+Then, before any skill creates a field on Form Submission (or any object the catalog read), check the name:
 
 ```bash
 python3 scripts/catalog.py name-check ftk-catalog/<org Id>/catalog.json --object Form_Submission__c --field Shirt_Size__c

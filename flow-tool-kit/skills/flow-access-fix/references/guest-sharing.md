@@ -64,7 +64,7 @@ python3 scripts/flowaccess.py sharing-rule --object Campaign --site Riverside_Ga
   --out <project-dir>/force-app/main/default --write
 ```
 
-It merges into the retrieved file (other rules kept; the same name replaced), always Read Only, and refuses a rule with no criteria. Values are written as Setup shows them: `True` for a checkbox, the value's API name for a picklist, the record type's name for `RecordTypeId`. Give it a description that names the form it serves (`_shared/standards/documentation.md`). Deploy it; Salesforce then recalculates sharing, which on a large object can take a while before the guest sees the records. In chat, give the clicks in [setup-clicks.md](setup-clicks.md).
+It merges into the retrieved file (other rules kept; the same name replaced), always Read Only, and refuses a rule with no criteria. Values are written as Setup shows them: `True` for a checkbox, the value's API name for a picklist, the record type's name for `RecordTypeId`. Give it a description that names the form it serves ([_shared/standards/documentation.md](../_shared/standards/documentation.md)). Deploy it; Salesforce then recalculates sharing, which on a large object can take a while before the guest sees the records. In chat, give the clicks in [setup-clicks.md](setup-clicks.md).
 
 ## Worked proposals (invented)
 

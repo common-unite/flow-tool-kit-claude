@@ -105,7 +105,7 @@ Buttons (`buttons`), badges (`badges`) and every Background, Border, Spacing, Mo
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "statsBar", "background": "#032D60", "backgroundGradient": "off", "accentColor": "#8EE39A", "borderTop": true, "borderWidth": 1, "borderColor": "#FFFFFF", "borderColorOpacity": 14, "statsTreatment": "spread", "iconStyle": "tile", "bodyAlign": "left", "items": [{"title": "Date", "value": "Saturday, August 15", "iconType": "icon", "icon": "utility:clock"}, {"title": "Time", "value": "8:30 am to 12:30 pm", "iconType": "icon", "icon": "utility:settings"}, {"title": "Location", "value": "Riverside Community Kitchen", "iconType": "icon", "icon": "utility:search"}, {"title": "Crew size", "value": "24 volunteers, 9 spots open", "iconType": "icon", "icon": "utility:user"}], "countUp": true, "labelSize": "x-small", "valueSize": "x-small"}
+{"sectionType": "statsBar", "background": "#032D60", "backgroundGradient": "off", "accentColor": "#8EE39A", "borderTop": true, "borderWidth": 1, "borderColor": "#FFFFFF", "borderColorOpacity": 14, "statsTreatment": "spread", "iconStyle": "tile", "bodyAlign": "left", "items": [{"title": "Date", "value": "Saturday, August 15", "iconType": "icon", "icon": "utility:clock"}, {"title": "Time", "value": "8:30 am to 12:30 pm", "iconType": "icon", "icon": "utility:settings"}, {"title": "Location", "value": "Example Community Kitchen", "iconType": "icon", "icon": "utility:search"}, {"title": "Crew size", "value": "24 volunteers, 9 spots open", "iconType": "icon", "icon": "utility:user"}], "countUp": true, "labelSize": "x-small", "valueSize": "x-small"}
 ```
 
 ### Stats 02: Tiles

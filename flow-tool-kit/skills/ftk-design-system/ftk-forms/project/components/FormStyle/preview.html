@@ -9,7 +9,7 @@
   function C(key, l, child) { return h(F.Column, { key: key, large: l, medium: l, small: 12 }, child); }
   function Sample() {
     return h(F.Section, { title: 'Primary contact', subtitle: 'Who should we call about this application?', icon: 'utility:user', frame: 'box', headerStyle: 'outlined' },
-      C('a', 5, h(F.TextInput, { label: 'First name', required: true, defaultValue: 'Jordan' })),
+      C('a', 5, h(F.TextInput, { label: 'First name', required: true, defaultValue: 'Sample' })),
       C('b', 7, h(F.TextInput, { label: 'Last name', required: true })),
       C('c', 7, h(F.FormattedInput, { type: 'email', label: 'Email', required: true })),
       C('d', 5, h(F.Picklist, { label: 'Preferred contact', options: ['Email', 'Phone'], defaultValue: 'Email' })),

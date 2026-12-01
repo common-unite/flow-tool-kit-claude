@@ -142,7 +142,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "facts", "background": "#032D60", "brandColor": "#F4BE45", "factsDisplay": "rows", "headingAlign": "left", "sectionLabel": "At a glance", "heading": "Saturday food distribution", "items": [{"title": "Where", "value": "Riverside Community Kitchen"}, {"title": "When", "value": "Saturdays, 8:30 to 12:30"}, {"title": "Who", "value": "Ages 14 and up"}, {"title": "Cost", "value": "Free, lunch included"}], "entrance": "rise"}
+{"sectionType": "facts", "background": "#032D60", "brandColor": "#F4BE45", "factsDisplay": "rows", "headingAlign": "left", "sectionLabel": "At a glance", "heading": "Saturday food distribution", "items": [{"title": "Where", "value": "Example Community Kitchen"}, {"title": "When", "value": "Saturdays, 8:30 to 12:30"}, {"title": "Who", "value": "Ages 14 and up"}, {"title": "Cost", "value": "Free, lunch included"}], "entrance": "rise"}
 ```
 
 ### Facts 05: Spending bars on a photo

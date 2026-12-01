@@ -7,7 +7,7 @@
 | Key | What |
 |---|---|
 | `title`, `currentNav` | The page's title and its place in the navigation |
-| `layout`, `logo`, `siteName`, `navItems`, `searchPlaceholder`, `loginLabel`, `footer`, `theme`, `maxWidth` | The `SB.Page` settings (the design system's Page card). Shared ones go in `site.json` `page` once. `layout` and the navigation props are Aura only; an LWR header is built from Sections |
+| `layout`, `logo`, `siteName`, `navItems`, `searchPlaceholder`, `loginLabel`, `footer`, `theme`, `maxWidth` | The `SB.Page` settings (the design system's Page card). Shared ones go in `site.json` `page` once. `layout` and the navigation props are Aura only; an LWR header is built from Sections. `logo` is the Asset File's name as the org serves it, with its own prefix when it has one (`SELECT DeveloperName, NamespacePrefix FROM ContentAsset`) |
 | `header`, `footerContent` | Sections in the theme layout's header and footer regions. Shared ones go in `site.json` `page` |
 | `sections[]` | `{attributes, columns[{width, items[]}], _design}`, top to bottom; one to four columns adding up to 12 |
 | `_design` | `notes` (lines for the canvas's sticky note), `contentToCollect` (photos, copy, numbers still owed), `states` (extra artboards: `{id, title, emptyRepeaters}`, `{id, title, sections}`, or `{id, title, section, activeTab}` to draw one section with another tab open, one per tab after the first), `sampleRecord` (below) |
@@ -23,7 +23,7 @@ Each item has a `kind`:
 | `search`, `languageSelector` | `placeholder` |
 | `tabs` | `tabs[{tabName, tabKey, items}]`, `activeTab` |
 | `formSlot` | `form`, `formKind`, `formTemplate` once the Form Template exists |
-| `repeater` | `object`, `card` (the fields each card shows, as `{{Field}}` merge fields in the card's slots: `title`, `eyebrow`, `subtitle`, `badge`, `value`, `imageSource` with `imageUrl`, `items`, `buttons`), `cardType`, `columns`, `pageSize`, `filter` (`{"conditionType": "AND", "conditions": [{"position": 1, "fieldApiName": "Status__c", "operator": "eq", "value": "Open"}]}`; `{!recordId}` as the value for a record page's children), `sortField`, `sortDirection`, `emptyMessage`, and `_design.sampleRecords` (the cards the canvas draws; the build queries the object instead). The generator refuses a repeater without `object` and `card`: build-site-pages cannot build a listing drawn only from samples |
+| `repeater` | `object`, `card` (the fields each card shows, as `{{Field}}` merge fields in the card's slots: `title`, `eyebrow`, `subtitle`, `badge`, `value`, `imageSource` with `imageUrl`, `items`, `buttons`, whose address is the record's page (`/{{Id}}` or a path ending in `{{Id}}`), another page or a form: the package leaves off a card button with an empty address or `#`), `cardType`, `columns`, `pageSize`, `filter` (`{"conditionType": "AND", "conditions": [{"position": 1, "fieldApiName": "Status__c", "operator": "eq", "value": "Open"}]}`; `{!recordId}` as the value for a record page's children), `sortField`, `sortDirection`, `emptyMessage`, and `_design.sampleRecords` (the cards the canvas draws; the build queries the object instead). The generator refuses a repeater without `object` and `card`: build-site-pages cannot build a listing drawn only from samples |
 
 A section's `_design`: `id` (stable; names the section on its tag and in comments; default `sNN-<job>`), `job` (what the section is for, in a few words), `designCard` (the design it was chosen from: "Hero 14", "Cards 08", or "HTML Editor"), `source` (where its copy came from; a web address shows as a link on the tag), `photoStandIn` (the package image drawn in place of a record-field photo in this section; default `FlowToolKit__Background_Volunteer_Build_Day`), `photoStandIns` (several, which a record carousel's slides take in turn).
 
@@ -55,7 +55,8 @@ Copy the organization has not yet confirmed is written in place as `[CONFIRM: ..
 | Key | What |
 |---|---|
 | `pages` | The artboard order, and what the build needs per page: `route`, `recordObject` (a record page's object), `audience` (guest, portal, internal: who sees it, which the HTML Editor check reads) and `currentUrl` (the page it replaces, linked on the artboard) |
-| `siteType`, `edition`, `audiences` | The site's type, the org's Flow Tool Kit edition (paid or free) and the default audience, from `flow-tool-kit.json` |
+| `siteType` | `lwr` or `aura`, the type of the site the pages go to, from the org or the person's answer. The canvas, `review.html` and the checks draw every page as it, with that type's stylesheet, sections and standard components. `drawAs` overrides it only to preview the other type |
+| `edition`, `audiences` | The org's Flow Tool Kit edition (paid or free) and the default audience, from `flow-tool-kit.json` |
 | `palette` | Named colours; page.json refers to them as `"$name"`, and build-site-pages swaps them for the hex |
 | `brand` | What the Brand artboard shows: only what was chosen, never every candidate a site scan found |
 | `page` | Settings, header and footer every page shares |

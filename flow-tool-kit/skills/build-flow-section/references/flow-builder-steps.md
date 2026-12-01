@@ -1,6 +1,6 @@
 # Building a Flow Section by hand in Flow Builder
 
-For when Claude Code is not available: in claude.ai chat, Claude designs the section and writes these steps for the person, filled in with the section's own names. The result matches what `scripts/flowsection.py scaffold` writes. Claude cannot do these clicks from chat; the person does them in Setup.
+For when Claude Code is not available: in claude.ai chat, Claude designs the section and writes these steps for the person, filled in with the section's own names. The result matches what `scripts/flowsection.py scaffold` writes. Use them when the draft cannot be saved through the connector; turning the flow on is always these clicks, in Setup.
 
 ## Create it
 

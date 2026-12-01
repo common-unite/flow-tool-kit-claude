@@ -24,15 +24,17 @@ A Form Template prototyped in **records mode** has its new and extended componen
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
 | Claude Code, local or on the web, with the Salesforce CLI signed in | Everything below |
-| claude.ai chat with a Salesforce connector | The dry run: run the snapshot queries through the connector, then `plan` in the code sandbox, and walk the person through the list. Say in one line: "Deploying metadata needs Claude Code; open the project there with this conversion file and it carries on from the build." Hand over `conversion.json` |
+| claude.ai chat with a Salesforce connector | The dry run: run the snapshot queries through the connector, then `plan` in the code sandbox, and walk the person through the list. Say in one line: "Deploying metadata needs Claude Code; open the project there with this conversion file and it carries on from the build." Hand over `conversion.json`. The form itself never waits for this: it works as records, and chat goes on building and changing it |
 | claude.ai chat, no connector | Nothing to read the template with. Say the same line and stop |
 
-On the web the CLI signs in with `sf org login sfdx-url` or `sf org login jwt` ([_shared/standards/runtime.md](_shared/standards/runtime.md)). Every script is Python 3 standard library only; run it by its path in this skill folder.
+On Claude Code on the web the CLI is signed in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([_shared/standards/runtime.md](_shared/standards/runtime.md), Signing in to Salesforce). Every script is Python 3 standard library only; run it by its path in this skill folder.
 
 ## Why the skill writes files instead of calling the package
 

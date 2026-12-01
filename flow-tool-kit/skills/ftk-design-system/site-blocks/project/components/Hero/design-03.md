@@ -17,12 +17,12 @@
 | `countUp` | Items: countUp | `true` |
 | `entrance` | Motion: Entrance | `wipe` (Wipe Reveal) |
 | `headingAlign` | Heading: Heading Alignment | `left` (Left) |
-| `imageAlt` | Media: Image Alt Text | `Mascot presenting the Summer of Service campaign roadmap` |
+| `imageAlt` | Media: Image Alt Text | `Mascot presenting the Example Program campaign roadmap` |
 | `imageBleed` | Media: Image Bleed | `bottom` (Bleed Bottom) |
 | `imageStyle` | Media: Image Style | `mascot` (Mascot) |
 
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "hero", "background": "#032D60", "backgroundAccentColor": "#155091", "backgroundGradient": "horizontal", "brandColor": "#53B95B", "countUp": true, "sectionLabel": "This Shift Is Part Of", "headingAlign": "left", "bodyAlign": "left", "buttonAlign": "left", "heading": "Summer of Service 2026", "subheading": "Eleven weekends, nine partner organizations, one goal of 5,000 neighbors served. Sign up for one shift or follow the whole series. Your hours count toward the campaign total either way.", "stats": [{"value": "3,180", "title": "neighbors served so far"}, {"value": "742", "title": "volunteers this summer"}, {"value": "6", "title": "weekends remaining"}], "buttons": [{"label": "See all Summer of Service shifts", "url": "#", "style": "accent"}, {"label": "Follow the campaign", "url": "#", "style": "outline"}], "reversed": true, "imageSource": "asset", "imageAlt": "Mascot presenting the Summer of Service campaign roadmap", "imageStyle": "mascot", "imageBleed": "bottom", "entrance": "wipe", "imageAsset": "FlowToolKit__Just_Right_Bear_1"}
+{"sectionType": "hero", "background": "#032D60", "backgroundAccentColor": "#155091", "backgroundGradient": "horizontal", "brandColor": "#53B95B", "countUp": true, "sectionLabel": "This Shift Is Part Of", "headingAlign": "left", "bodyAlign": "left", "buttonAlign": "left", "heading": "Example Program 2030", "subheading": "Eleven weekends, nine partner organizations, one goal of 5,000 neighbors served. Sign up for one shift or follow the whole series. Your hours count toward the campaign total either way.", "stats": [{"value": "3,180", "title": "neighbors served so far"}, {"value": "742", "title": "volunteers this summer"}, {"value": "6", "title": "weekends remaining"}], "buttons": [{"label": "See all Example Program shifts", "url": "#", "style": "accent"}, {"label": "Follow the campaign", "url": "#", "style": "outline"}], "reversed": true, "imageSource": "asset", "imageAlt": "Mascot presenting the Example Program campaign roadmap", "imageStyle": "mascot", "imageBleed": "bottom", "entrance": "wipe", "imageAsset": "FlowToolKit__Just_Right_Bear_1"}
 ```

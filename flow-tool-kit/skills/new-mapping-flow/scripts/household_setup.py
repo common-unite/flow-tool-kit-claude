@@ -62,7 +62,7 @@ def member_sections(plan: dict) -> list[dict]:
             repeats = section.get("component_type") in ("Repeater", "Table") or section.get("repeater_design")
             obj = bare((components.get(section.get("component")) or {}).get("object"))
             design = section.get("repeater_design") or {}
-            if repeats and (obj in ("Contact", "") or bare(design.get("object")) == "Contact"):
+            if repeats and section.get("row_is") != "record" and (obj in ("Contact", "") or bare(design.get("object")) == "Contact"):
                 found.append({"page": pi, "section": si, "key": section.get("component"), "section_ref": section})
     return found
 
@@ -170,9 +170,9 @@ def sales_values(intent: dict) -> tuple[dict, str]:
     explicit spec answer (conversion.account = none) drops the Account."""
     if intent["no_account"]:
         rules = _pair(1, add=False) + (_pair(2, add=False) if intent["second_person"] else [])
-        return {"Conversion_Type__c": "Contact(s)", "Conversion_Rules__c": ";".join(rules)}, "Contact1"
+        return {"Conversion_Type__c": "Contact(s)", "Conversion_Rules__c": ";".join(rules)}, "Contact2"
     rules = ["Account"] + _pair(1) + (_pair(2) if intent["second_person"] else [])
-    return {"Conversion_Type__c": "Account", "Conversion_Rules__c": ";".join(rules)}, "Contact1"
+    return {"Conversion_Type__c": "Account", "Conversion_Rules__c": ";".join(rules)}, "Contact2"
 
 
 # ---------------------------------------------------------------- the setup
@@ -193,8 +193,22 @@ def conversion_setup(plan: dict, catalog: dict, spec: dict, *, version: str | No
     members = intent["members"]
 
     def sections(rule: str, add: bool) -> list[dict]:
-        return [{"page": m["page"], "section": m["section"], "key": m["key"],
-                 "keys": {"Conversion_Rule__c": rule, "Add_to_Account__c": add}} for m in members]
+        # A section already planned on the main person's rule, or asking the main person's fields, is refused and left as it is
+        found = []
+        for m in members:
+            section = m["section_ref"]
+            name = section.get("Title__c") or section.get("Header_Title__c") or m["key"]
+            kept, asks = str(section.get("Conversion_Rule__c") or ""), sorted({bare(f) for f in _field_names({}, [m]) if bare(f).startswith("Contact1_")})
+            if kept.startswith("Contact1") or asks:
+                why = f"converts on {kept}" if kept.startswith("Contact1") else f"asks {', '.join(asks)}"
+                out["problems"].append(f"section {name!r} is rows of people and {why}, the main person's. Rows of people convert on Contact 2 in "
+                                       "every org type. Nothing was changed: put its questions on the Contact 2 fields, set a Contact2 rule in its "
+                                       "spec, and run build-repeater's or build-table's section command again. Records its rows already became "
+                                       "stay as they are.")
+                continue
+            found.append({"page": m["page"], "section": m["section"], "key": m["key"],
+                          "keys": {"Conversion_Rule__c": rule, "Add_to_Account__c": add}})
+        return found
 
     if org_type == "sales_cloud":
         template, rule = sales_values(intent)

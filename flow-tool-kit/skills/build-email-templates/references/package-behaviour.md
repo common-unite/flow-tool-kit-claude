@@ -38,7 +38,7 @@ An admin's own flow creates draft submissions with a token for people to start a
 
 ## Staff notifications
 
-The package sends no staff alert. This skill builds one per form when the plan asks (`emails.staff`): a record-triggered flow on Form Submission that runs when a submission for that Form Template is received (Status becomes Submitted with a Submission Date, not a child row). It renders the staff template with the package's **Render Email Template** action, which needs no recipient, so a staff template merges Form Submission fields only. It sends from the Default Workflow User to the listed addresses, and runs after the respondent's save is committed, so a failed email never fails a submit. A failure is written to the submission's Conversion Log. Flows are metadata: Claude Code deploys it.
+The package sends no staff alert. This skill builds one per form when the plan asks (`emails.staff`): a record-triggered flow on Form Submission that runs when a submission for that Form Template is received (Status becomes Submitted with a Submission Date, not a child row). It renders the staff template with the package's **Render Email Template** action, which needs no recipient, so a staff template merges Form Submission fields only. It sends from the Default Workflow User to the listed addresses, and runs after the respondent's save is committed, so a failed email never fails a submit. A failure is written to the submission's Conversion Log. It is a deploy, so Claude Code makes it; from chat, hand over its file.
 
 ## One-time org setup
 

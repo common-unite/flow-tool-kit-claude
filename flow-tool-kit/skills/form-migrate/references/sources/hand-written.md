@@ -7,8 +7,8 @@ For every form no script reads: Microsoft Forms, Jotform, Typeform, Wufoo, Cogni
 The route has three steps, and it is the same in chat and in Claude Code:
 
 1. **Read the form faithfully.** Claude is the parser. List every section, question (in the source's own words, typos included), answer type, choice, required mark, help text and written rule. Mark whatever the source does not show as `unknown`, per question, never guessed.
-2. **Confirm, then write `capture.json`** in the manual adapter's format ([google-forms.md](google-forms.md), "The capture format"), and build `ir.json` from it. Every aspect is `hand_authored`.
-3. **Hand over to ftk-start's gap interview** (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md). It reads the capture and asks only what a complete Form Template still needs, each with a default the person can accept; the unknowns are among its questions.
+2. **Show it for correction, then write `capture.json`** in the manual adapter's format ([google-forms.md](google-forms.md), "The capture format"), and build `ir.json` from it. Every aspect is `hand_authored`.
+3. **Hand over to ftk-start's step 8** (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md). It reads the capture; the draft then takes a recommendation for whatever is missing and lists it as an assumption, with the unknowns beside them.
 
 ```python
 import sys; sys.path.insert(0, "<skill>/scripts")
@@ -25,7 +25,7 @@ open("_forms/jotform-volunteer/ir.json", "w").write(ir.to_json(document))
 | **Microsoft Forms** | The form's preview, one screenshot per section (branching shows as "Go to section" on each choice in the builder). The responses workbook (Open in Excel) has one column per question: save it as CSV and use [table.md](table.md) for the question list, then add choices from the screenshots |
 | **Jotform** | The form's own address (form.jotform.com/...) saved as a page and read with `capture_html.py`; it often holds the questions. Otherwise screenshots of each page, and the Conditions list from the builder's Settings |
 | **Typeform** | Screenshots of each question (one per screen), and of the builder's Logic panel for the branching |
-| **Wufoo, Formstack, Cognito Forms, Gravity Forms** | Try `capture_html.py` on the form's own address or a saved page first; a form drawn by script is reported and the script stops. Then screenshots of each page |
+| **Wufoo, Formstack, Cognito Forms, Gravity Forms** | Try `capture_html.py` on a saved page first (in Claude Code, on the form's own address too); a form drawn by script is reported and the script stops. Then screenshots of each page |
 | **Word document** | `docx_text.py`, then this route ([docx.md](docx.md)) |
 | **Spreadsheet of questions** | `capture_table.py` ([table.md](table.md)): it writes the capture for you |
 | **Paper form** | A photo or scan of every page, flat and in good light. A blank copy is better than a filled-in one |
@@ -44,7 +44,7 @@ Read images as [Reading from images](../chat-extraction.md#reading-from-images) 
 | Whether the form has show-and-hide rules | leave `coverage.conditions` undeclared: it stays `unknown` and is reported |
 | Where an online builder sends its answers | `"coverage": {"connector": "not_captured"}` |
 
-Every unknown becomes a finding, and the gap interview asks about it. Never fill a gap to make the capture look complete.
+Every unknown becomes a finding, listed with the draft as an unknown and never asked. Never fill a gap to make the capture look complete.
 
 ## Tips from builders
 

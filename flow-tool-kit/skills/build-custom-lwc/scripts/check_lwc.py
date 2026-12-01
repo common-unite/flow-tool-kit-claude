@@ -2,10 +2,13 @@
 """Check a custom section component against the Flow Tool Kit section contract and style rules.
 
 Usage:
-    python3 check_lwc.py <bundle-folder> [<bundle-folder> ...] [--json]
+    python3 check_lwc.py <bundle-folder> [<bundle-folder> ...] [--catalog catalog.json] [--json]
 
 A bundle folder is lwc/<componentName>. Prints one line per finding,
 "error|warning <file>:<line>: <message>", and exits 1 when any error is found.
+--catalog (org-catalog's catalog.json) also checks every imported object and field,
+and the form's tag, against the org's namespace and fields, and prints the section's
+full component name.
 Python 3 standard library only, so it runs in chat's code sandbox too.
 """
 import argparse
@@ -155,6 +158,79 @@ def check_meta(path, findings):
         findings.append(("warning", path, 1, "a section component needs no lightning__dynamicComponent capability; Flow Tool Kit's renderer has it"))
 
 
+PACKAGE = "FlowToolKit"
+N = PACKAGE + "__"
+PACKAGE_OBJECTS = ("Form_Submission__c", "Form_Template__c", "Form_Template_Page__c", "Form_Template_Page_Section__c",
+                   "Form_Component__c", "Form_Submission_Stage__c", "Form_Submission_Answer__c")
+
+
+def project_adds(folder, obj, field):
+    """Whether the project the bundle sits in carries this field's file (objects/ beside lwc/)."""
+    objects = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(folder))), "objects")
+    return any(os.path.isfile(os.path.join(objects, o, "fields", f + ".field-meta.xml"))
+               for o in {obj, obj.removeprefix(N)} for f in {field, field.removeprefix(N)})
+
+
+def check_names(folder, catalog):
+    """The imported objects and fields, and the form's tag, as this org spells them."""
+    findings = []
+    namespace = (catalog.get("org") or {}).get("namespace")
+    own_package = namespace == PACKAGE
+    if not catalog.get("org") or namespace is None:
+        findings.append(("warning", folder, 1, "the catalog has no org namespace, so your own names were checked as in an org without one. "
+                         "Run SELECT NamespacePrefix FROM Organization, or take the catalog again"))
+    if catalog.get("status") == "no package":
+        findings.append(("error", folder, 1, "Flow Tool Kit is not installed in this org: the form's tag and every packaged field will not resolve"))
+    index = {k: v.get("fields") for k, v in (catalog.get("fields_index") or {}).items() if v.get("read") and v.get("fields")}
+    unread = set()
+    for entry in sorted(os.listdir(folder)):
+        path = os.path.join(folder, entry)
+        if entry.endswith(".html"):
+            html = open(path, encoding="utf-8").read()
+            for match in re.finditer(r"<(c-flow-form|FlowToolKit-flow-form)\b", html, flags=re.I):
+                tag, line = match.group(1), line_of(html, match.start())
+                if tag.lower() == "c-flow-form" and not own_package:
+                    findings.append(("error", path, line, "<c-flow-form> is a component of this org's own; the packaged form is <FlowToolKit-flow-form>"))
+                if tag.lower() != "c-flow-form" and own_package:
+                    findings.append(("warning", path, line, "this org's own namespace is FlowToolKit (the package's development org), so the form's tag is not "
+                                     "proven by a deploy here for an org that installs the package, or the other way round: the report has to name that"))
+        if not entry.endswith(".js"):
+            continue
+        js = strip_comments(open(path, encoding="utf-8").read())
+        for match in re.finditer(r"['\"]@salesforce/schema/([\w.]+)['\"]", js):
+            parts, line = match.group(1).split("."), line_of(js, match.start())
+            obj = parts[0]
+            if obj in PACKAGE_OBJECTS and not own_package:
+                findings.append(("error", path, line, f"{obj} is a packaged object: write {N}{obj}"))
+            full = N + obj if obj in PACKAGE_OBJECTS else obj
+            if len(parts) != 2:
+                continue  # the object alone, or a path through a relationship
+            fields, name = index.get(full), parts[1]
+            if fields is None:
+                unread.add(full)
+                continue
+            mine = f"{namespace}__{name}" if namespace else name
+            if name in fields or mine in fields:
+                continue
+            if N + name in fields:
+                findings.append(("error", path, line, f"{full} has no {name}: the field there is the packaged {N}{name}"))
+            elif name.startswith(N) and name[len(N):] in fields:
+                findings.append(("error", path, line, f"{full} has no {name}: the field there is this org's own {name[len(N):]}, with no prefix"))
+            elif project_adds(folder, full, name):
+                if name.startswith(N) and not own_package:
+                    findings.append(("error", path, line, f"{name} is a new field of this org's own, so it carries no {N} prefix: {name[len(N):]}"))
+            else:
+                findings.append(("error", path, line, f"{full} has no {name}, and the project does not add it (objects/{full}/fields)"))
+    for obj in sorted(unread):
+        findings.append(("warning", folder, 1, f"{obj} fields are not in the catalog, so the imports from it were not checked"))
+    return findings
+
+
+def full_name(folder, catalog):
+    """The name a section stores: c:<name> with no namespace, <namespace>:<name> with one."""
+    return f"{(catalog.get('org') or {}).get('namespace') or 'c'}:{os.path.basename(os.path.normpath(folder))}"
+
+
 def check_bundle(folder, tokens, theme_vars, private_prefix):
     findings = []
     folder = os.path.normpath(folder)
@@ -186,12 +262,19 @@ def check_bundle(folder, tokens, theme_vars, private_prefix):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("bundles", nargs="+", help="lwc/<componentName> folders")
+    parser.add_argument("--catalog", help="org-catalog's catalog.json: check names against the org")
     parser.add_argument("--json", action="store_true", help="print the findings as JSON")
     args = parser.parse_args(argv)
     tokens, theme_vars, private_prefix = load_style_names()
+    catalog = None
+    if args.catalog:
+        with open(args.catalog, encoding="utf-8") as f:
+            catalog = json.load(f)
     findings = []
     for bundle in args.bundles:
         findings += check_bundle(bundle, tokens, theme_vars, private_prefix)
+        if catalog is not None and os.path.isdir(bundle):
+            findings += check_names(os.path.normpath(bundle), catalog)
     errors = sum(1 for f in findings if f[0] == "error")
     if args.json:
         print(json.dumps([{"level": l, "file": p, "line": n, "message": m} for l, p, n, m in findings], indent=1))
@@ -199,6 +282,8 @@ def main(argv=None):
         for level, path, line, message in findings:
             print(f"{level} {path}:{line}: {message}")
         print(f"{errors} error(s), {len(findings) - errors} warning(s)")
+        for bundle in args.bundles if catalog is not None else []:
+            print(f"the section's component name in this org: {full_name(bundle, catalog)}")
     return 1 if errors else 0
 
 

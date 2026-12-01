@@ -19,5 +19,5 @@
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "hero", "headingAlign": "left", "bodyAlign": "left", "background": "#032D60", "backgroundGradient": "diagonal", "brandColor": "#53B95B", "accentColor": "#F4BE45", "badges": [{"title": "Open", "style": "brand"}, {"title": "Closes Sept 30", "style": "accent"}], "badgePosition": "top", "heading": "Community Resilience Fund", "subheading": "General operating · $25,000 – $75,000 · 2-year term", "buttons": [{"label": "Start application", "url": "#", "style": "brand"}, {"label": "Save for later", "url": "#", "style": "outline"}]}
+{"sectionType": "hero", "headingAlign": "left", "bodyAlign": "left", "background": "#032D60", "backgroundGradient": "diagonal", "brandColor": "#53B95B", "accentColor": "#F4BE45", "badges": [{"title": "Open", "style": "brand"}, {"title": "Closes Sept 30", "style": "accent"}], "badgePosition": "top", "heading": "Example Operating Fund", "subheading": "General operating · $25,000 – $75,000 · 2-year term", "buttons": [{"label": "Start application", "url": "#", "style": "brand"}, {"label": "Save for later", "url": "#", "style": "outline"}]}
 ```

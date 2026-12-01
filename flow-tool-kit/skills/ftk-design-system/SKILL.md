@@ -1,6 +1,6 @@
 ---
 name: ftk-design-system
-description: The FlowToolKit Forms and Site Blocks design-system kits the other Flow Tool Kit skills draw with. Load it directly only when someone asks what the Flow Tool Kit design systems contain, which version this plugin ships, or how a token, block card or packaged image is defined.
+description: The FlowToolKit Forms and Site Blocks design-system kits the other Flow Tool Kit skills draw with. Load it directly only when someone asks what the Flow Tool Kit design systems contain, which version this plugin ships, to install or reuse one, whether an installed copy is current ("check my Flow Tool Kit design systems"), or how a token, block card or packaged image is defined.
 ---
 
 # Flow Tool Kit design systems
@@ -16,6 +16,10 @@ The files the other skills draw with. Nothing to download or attach: the kits sh
 | `images.json`, `images.html` | The packaged images by Content Asset name and preview size, and a contact sheet of the photos to show the person |
 | `THIRD_PARTY_NOTICES.md` | The licences of the bundled code and art |
 
+## Which surface
+
+The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure.
+
 ## Finding this folder from another skill
 
 The plugin's skills sit side by side, but the folder names differ by surface: `ftk-design-system/` in Claude Code and in claude.ai with the whole plugin, `<plugin name>:ftk-design-system/` where claude.ai mounts each skill on its own (Team and Enterprise chat). Each skill that reads the kits carries the shared sibling finder, `siblings.py`, in its shared library folder, and prints this folder's path in every layout by running it from its own folder with the argument `ftk-design-system`.
@@ -28,6 +32,38 @@ The scripts that read the kits (ftk-start's `ds_install.py`, form-design's `draw
 - A block card holds the props, the rules and a table of numbered designs. The larger cards (Hero, Cards) keep each design's settings and JSON in `design-NN.md` beside the card: read the table, pick a design, then read only that file.
 - Each token in `tokens.json` has a `layer` and `set_by`: `theme-field` and `site-token` values change through the Form Theme, Form Style or site field that `set_by` names; `block-setting` through one block's setting; `derived` follows the value it names; `slds-fixed`, `package-fixed` and `platform-fixed` never change in a design.
 - Name an image by its Content Asset name from `images.json` (`FlowToolKit__Background_Forest_Sunbeams` and so on). Show `images.html` when the person wants to see the photos.
+
+## Install or reuse: the link comes before any install
+
+Each account holds one copy of each kit, so whether one already exists is settled before an install is offered. Follow these in order and stop at the first that answers it:
+
+1. **A link in `flow-tool-kit.json`** (`design_systems.forms.url`, `design_systems.site_blocks.url`): reuse that copy.
+2. **The account can be listed** (this session has the Artifact tool and the listing works): list the person's artifacts made from the Design System type and look for the title **FlowToolKit Forms** (or **FlowToolKit Site Blocks**). Found: reuse it and save its link. An install is offered only when none is found.
+3. **It cannot be listed** (no Artifact tool, or the listing is refused or fails): say so plainly and ask for the link, in this shape. The reply ends at the question: no install option, steps or versions to compare come with it.
+
+   > I can't see your claude.ai artifacts from this session, so I can't check for an existing copy myself.
+   >
+   > Do you already have a **FlowToolKit Forms** design system in your claude.ai account? If so, paste its link.
+   >
+   > A. I have one (paste the link)
+   > B. No, install it (recommended if you're not sure)
+
+   Ask it once for the kit the request needs; when both are needed, name both in the one question.
+4. **A pasted link** is saved at once, with **ftk-start**'s `python3 <ftk-start>/scripts/ftk_config.py set-design-system forms --url <link>` (or `site_blocks`). Then check the copy (Is an installed copy current, below) and save again with `--kit-version <the version the check printed>`. When its files cannot be read in this session, the link is saved without a version and the reply says the copy was not checked.
+5. **Answer B, or a listing that found none**, is the only start to an install: load `flow-tool-kit:ftk-start` with the Skill tool (in chat, read its SKILL.md) and follow its design system step. A second copy is never made without the person saying none exists.
+
+## Is an installed copy current
+
+A copy is current only when its files are the shipped ones. Its title, its date, its README and its tokens prove nothing: an older copy can hold the same README and tokens and still draw with an older component bundle.
+
+1. Find the copies: the link in `flow-tool-kit.json`, then the person's artifacts made from the Design System type with the title FlowToolKit Forms (or FlowToolKit Site Blocks). Several can share one name and one file count.
+2. The check is **form-design**'s `scripts/check_copy.py` (this folder holds only the kits): `python3 <form-design>/scripts/check_copy.py --kit ftk-forms` (or `site-blocks`) lists the files to read. Read them from each copy in one call (the Artifact read takes all the paths), saved into a folder of that copy's own, at their published paths.
+3. `python3 <form-design>/scripts/check_copy.py --kit ftk-forms --copy <folder> [--copy <folder> ...]` compares every file by its checksum and gives one verdict per copy: **current**, **older** (the files that differ are named) or **not checked** (a listed file was not read).
+4. Tell the person what it printed, with the number of files compared. Never call a copy current, or exactly a version, on anything else. When the files cannot be read in this session, say the copy was not checked.
+5. Save `kit_version` in `flow-tool-kit.json` only when the script printed "kit_version to save", on the copy whose link is saved, in every chat and session alike. Otherwise save the link without a version, and remove a version that a check did not give.
+6. Several copies: say which one is current, by its link, use that one, and offer to tidy up the rest. Delete none without a yes that names it. None current: offer to install the shipped one as a new artifact (ftk-start's design system step).
+
+A canvas published from claude.ai chat draws with this plugin's own files whatever the copy is; one published from Claude Code draws with the installed copy's.
 
 ## Rules
 

@@ -5,7 +5,7 @@ Every email of an organization shares one letterhead: the brand bar with the log
 ## Where the look comes from (first match wins, key by key)
 
 1. The plan's own `style`, `assets` and `emails.letterhead` (form-design wrote them from the brand kit the person chose).
-2. The saved brand file, `brand-kit.json` in the Asset Library: `colors` (`primary`, `heading`, `accent`, `background`), `fonts` (`body`, `heading`), `assets` (`logo`, `logoAlt`, `banner`) and `brandName`. Pass it with `--brand`, or pass org-catalog's catalog with `--catalog` and the brand file it read is used.
+2. The brand kit's `brand-kit.json`, read from its artifact ([_shared/standards/brand-kit.md](../_shared/standards/brand-kit.md)): `colors` (`primary`, `heading`, `accent`, `background`), `fonts` (`body`, `heading`), `images.logo.alt` and `brandName`. Pass it with `--brand`. It has no name for the logo or banner, because the name differs in every org: those come from the plan's `assets`, or from `flow-tool-kit.json` for this org (found above the plan, or `--config`). One this org does not have yet is a warning, and is left out.
 3. The org's Form Style defaults (Brand color, Font, Heading font, Default Logo and its alt text), from the catalog.
 4. Flow Tool Kit's neutral palette, the same one form-design falls back to. No brand kit is fine.
 
@@ -19,12 +19,12 @@ A mail client loads an image from the open internet, without signing in. The add
 <My Domain URL>/file-asset-public/<asset name>?oid=<org Id>
 ```
 
-- `<My Domain URL>` is the org's address up to `.my.salesforce.com` (in a sandbox it includes the sandbox name). In Claude Code, `sf org display --target-org <org-alias>` shows it as the Instance Url. In chat, ask the person for it (Setup, My Domain).
+- `<My Domain URL>` is the org's address up to `.my.salesforce.com` (in a sandbox it includes the sandbox name). In Claude Code, `sf org display --target-org <org-alias>` shows it as the Instance Url (take that line only; never repeat the rest, which can hold an access token). In chat, ask the person for it (Setup, My Domain).
 - `<asset name>` is the Asset File's name. A packaged asset carries the namespace (`FlowToolKit__Background_Forest_Sunbeams`); the bare name redirects and draws nothing. The build adds it from the asset's NamespacePrefix.
 - The asset must be visible to external users (`IsVisibleByExternalUsers`). The build refuses one that is not.
 - The address contains the org's own domain and Id, so a template built for a sandbox shows the sandbox's images. **Build again for each org**, from that org's context, before deploying there.
 
-Put new images in the Asset Library first: brand-kit does this, as Public Asset Files (load `flow-tool-kit:brand-kit` with the Skill tool; in chat, read its SKILL.md). Then read them for the org context:
+Put new images in the Asset Library first: brand-kit does this, asked first, as Public Asset Files (load `flow-tool-kit:brand-kit` with the Skill tool; in chat, read its SKILL.md). Then read them for the org context:
 
 ```sql
 SELECT DeveloperName, NamespacePrefix, IsVisibleByExternalUsers FROM ContentAsset

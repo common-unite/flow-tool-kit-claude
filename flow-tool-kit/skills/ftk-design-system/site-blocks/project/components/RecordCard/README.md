@@ -86,7 +86,7 @@ Buttons (`buttons`), badges (`badges`) and every Background, Border, Spacing, Mo
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "mediaTop", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Volunteer_Team_Tables", "badge": "Organizational Support", "eyebrow": "Animal Welfare", "title": "Clean Kennels at Shelter", "subtitle": "Riverside Animal Shelter", "items": [{"title": "Where", "value": "Riverside"}, {"title": "When", "value": "Oct 5 to Dec 25, 2026"}], "buttons": [{"label": "Sign up", "url": "#", "style": "link"}]}
+{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "mediaTop", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Volunteer_Team_Tables", "badge": "Organizational Support", "eyebrow": "Animal Welfare", "title": "Clean Kennels at Shelter", "subtitle": "Example Animal Shelter", "items": [{"title": "Where", "value": "Example City"}, {"title": "When", "value": "Oct 5 to Dec 25, 2026"}], "buttons": [{"label": "Sign up", "url": "#", "style": "link"}]}
 ```
 
 ### Record Card 02: Photo overlay
@@ -105,7 +105,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "photoOverlay", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Shoreline_Cleanup_Sunset", "badge": "Environment", "badgeStyle": "accent", "eyebrow": "Sat, Oct 17, 9 am to 12 pm", "title": "Riverside Shoreline Cleanup", "subtitle": "Riverside Shoreline Crew, north lot"}
+{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "photoOverlay", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Shoreline_Cleanup_Sunset", "badge": "Environment", "badgeStyle": "accent", "eyebrow": "Sat, Oct 17, 9 am to 12 pm", "title": "Example Shoreline Cleanup", "subtitle": "Example Shoreline Crew, north lot"}
 ```
 
 ### Record Card 03: Date tile
@@ -124,7 +124,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "dateTile", "date": "2026-10-24", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Tree_Planting_Autumn", "title": "Neighborhood Tree Planting", "subtitle": "10 am to 2 pm, Riverside Park", "meta": "32 going", "buttons": [{"label": "Add to calendar", "url": "#", "style": "outline"}, {"label": "Register", "url": "#", "style": "brand"}]}
+{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "dateTile", "date": "2026-10-24", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Tree_Planting_Autumn", "title": "Example Tree Planting", "subtitle": "10 am to 2 pm, Example Park", "meta": "32 going", "buttons": [{"label": "Add to calendar", "url": "#", "style": "outline"}, {"label": "Register", "url": "#", "style": "brand"}]}
 ```
 
 ### Record Card 04: Countdown
@@ -181,7 +181,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "progress", "eyebrow": "Food Security", "badge": "Filling fast", "title": "Pack Weekend Meal Kits", "subtitle": "Riverside Food Bank, Thu, Oct 8, 5:30 pm", "progressCurrent": "16", "progressTotal": "20", "meta": "4 spots left", "buttons": [{"label": "Claim a spot", "url": "#", "style": "accent"}]}
+{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "progress", "eyebrow": "Food Security", "badge": "Filling fast", "title": "Pack Weekend Meal Kits", "subtitle": "Example Food Bank, Thu, Oct 8, 5:30 pm", "progressCurrent": "16", "progressTotal": "20", "meta": "4 spots left", "buttons": [{"label": "Claim a spot", "url": "#", "style": "accent"}]}
 ```
 
 ### Record Card 07: Header band
@@ -200,7 +200,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "headerBand", "eyebrow": "Virtual, live", "cornerTag": "90 min", "title": "Grant Writing for First-Time Applicants", "description": "Build a letter of interest from a template, with live feedback on your draft.", "badges": [{"title": "Beginner"}, {"title": "Free"}, {"title": "Certificate"}], "meta": "Dana Morales, Wed, Oct 14, 12 pm PT", "buttons": [{"label": "Enroll", "url": "#", "style": "link"}]}
+{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "headerBand", "eyebrow": "Virtual, live", "cornerTag": "90 min", "title": "Grant Writing for First-Time Applicants", "description": "Build a letter of interest from a template, with live feedback on your draft.", "badges": [{"title": "Beginner"}, {"title": "Free"}, {"title": "Certificate"}], "meta": "Sample Person, Wed, Oct 14, 12 pm PT", "buttons": [{"label": "Enroll", "url": "#", "style": "link"}]}
 ```
 
 ### Record Card 08: Small image lead
@@ -219,7 +219,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "iconLead", "avatarType": "image", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Volunteer_Team_Talking", "eyebrow": "Keynote, day 1", "title": "Tasha Nguyen", "subtitle": "Executive Director, Riverside Housing Partners", "description": "Keeping neighbors in place as values rise.", "badges": [{"title": "Housing"}, {"title": "9 am"}]}
+{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "iconLead", "avatarType": "image", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Volunteer_Team_Talking", "eyebrow": "Keynote, day 1", "title": "Sample Person", "subtitle": "Executive Director, Example Housing Partners", "description": "Keeping neighbors in place as values rise.", "badges": [{"title": "Housing"}, {"title": "9 am"}]}
 ```
 
 ### Record Card 09: Profile
@@ -238,7 +238,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "profile", "avatarType": "image", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Bamboo_Forest_Joy", "title": "Jordan Reyes", "subtitle": "Volunteer Coordinator, Riverside East", "badges": [{"title": "Bilingual"}, {"title": "Youth"}, {"title": "5 yrs"}], "buttons": [{"label": "Email", "url": "#", "style": "brand"}, {"label": "Book time", "url": "#", "style": "outline"}]}
+{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "profile", "avatarType": "image", "imageSource": "asset", "imageAsset": "FlowToolKit__Background_Bamboo_Forest_Joy", "title": "Sample Person", "subtitle": "Volunteer Coordinator, Example Branch", "badges": [{"title": "Bilingual"}, {"title": "Youth"}, {"title": "5 yrs"}], "buttons": [{"label": "Email", "url": "#", "style": "brand"}, {"label": "Book time", "url": "#", "style": "outline"}]}
 ```
 
 ### Record Card 10: Field list
@@ -257,7 +257,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "fieldList", "title": "Front Desk Greeter", "items": [{"title": "Organization", "value": "Riverside Neighborhood Center"}, {"title": "Location", "value": "100 Riverside Plaza"}, {"title": "Schedule", "value": "Weekdays, 2-hr blocks"}, {"title": "Commitment", "value": "3 months"}], "badges": [{"title": "Spanish"}, {"title": "Customer service"}, {"title": "Ages 16+"}], "buttons": [{"label": "Apply", "url": "#", "style": "brand"}, {"label": "Save", "url": "#", "style": "outline"}]}
+{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "fieldList", "title": "Front Desk Greeter", "items": [{"title": "Organization", "value": "Example Neighborhood Center"}, {"title": "Location", "value": "100 Example Plaza"}, {"title": "Schedule", "value": "Weekdays, 2-hr blocks"}, {"title": "Commitment", "value": "3 months"}], "badges": [{"title": "Spanish"}, {"title": "Customer service"}, {"title": "Ages 16+"}], "buttons": [{"label": "Apply", "url": "#", "style": "brand"}, {"label": "Save", "url": "#", "style": "outline"}]}
 ```
 
 ### Record Card 11: Value spotlight
@@ -276,7 +276,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "valueSpotlight", "eyebrow": "Scholarship", "badge": "Closes Nov 1", "title": "First-Gen College Fund", "value": "$5,000", "subtitle": "10 awards for county seniors", "buttons": [{"label": "Apply", "url": "#", "style": "accent"}]}
+{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "valueSpotlight", "eyebrow": "Scholarship", "badge": "Closes Nov 1", "title": "Example College Fund", "value": "$5,000", "subtitle": "10 awards for county seniors", "buttons": [{"label": "Apply", "url": "#", "style": "accent"}]}
 ```
 
 ## Column limits

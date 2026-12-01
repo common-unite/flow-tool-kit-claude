@@ -11,16 +11,25 @@ This is the bulk companion to **form-migrate**. Both read FormAssembly with the 
 
 ## Where it runs
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first, and builds go to a sandbox or scratch org, never a live org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Surface | What works |
 |---|---|
 | Claude Code on your computer | Everything: the API, exports, and the optional browser step for connector pages, where the person signs in themselves |
 | Claude Code on the web | The API and exports. No browser step: nobody can sign in to a browser on the cloud machine, so connector pages come as exports |
-| claude.ai chat | No account capture: there is no shell for the API and no folder to build the archive in. Say so in one line: "In chat I can read one exported FormAssembly form (its page, alias page and connector read-only view) and explain what it does and how it maps to Salesforce; that is form-migrate's job." Then follow **form-migrate** for that form |
+| claude.ai chat | No account capture, whatever the chat has (a shell and a cloud workspace included). Step 0 below is the whole answer |
 
 ## Before you start
 
+0. **Check the surface first. In claude.ai chat, stop here** (the claude.ai app, with or without a shell, a folder and a cloud workspace, or a session that is not sure: that is chat, never "Claude Code on the web"). Ask nothing about access, name no environment variable or plugin setting to set, and run no script. Say, in your own words, before anything else:
+
+   > A whole-account capture runs in Claude Code, on your computer or on the web, where your FormAssembly token stays in a setting and out of the conversation (never paste a token here). In this chat I can read one form at a time: open the form in your browser, choose Save Page As, Web Page HTML only, and attach the file. Which form should we start with, or would you rather run the whole capture in Claude Code?
+
+   **One form's link in chat** (`tfaforms.com/<id>`, or an instance's address) gets the saved-page line at once, in the first reply, beside the look question when the look is not said: never open, fetch or search the link, before or after the answer, never run this plugin's capture scripts on it, and never look for a browser or a connector to read it with. claude.ai would show a card to answer (Choose a browser) before anything else.
+
+   When they attach a form, load `flow-tool-kit:form-migrate` with the Skill tool (in chat, read its SKILL.md) for that form. Everything below is Claude Code only.
 1. **The plugin is installed whole.** The scripts import form-migrate's reader in place, from the form-migrate skill of this plugin, whose folder is `form-migrate` or `<plugin name>:form-migrate` beside this one (`_shared/lib/siblings.py` finds either); `scripts/reader.py` stops with a clear message when neither is there.
 2. **Read the project config.** ftk-start writes `flow-tool-kit.json` at the project root ([_shared/standards/project-config.md](_shared/standards/project-config.md)). Take the org's edition (paid or free) from it: the flow plan's packaged rules take their answers through Form Template Mapping on a paid org and through the flow's Transform on a free one ([_shared/standards/mapping-preference.md](_shared/standards/mapping-preference.md)).
 3. **Output goes in the project**, under `_formassembly/` at its root. Add `_formassembly/raw/` to `.gitignore`: it holds API listings and browser bundles, and the archive folders carry the same content.
@@ -29,7 +38,7 @@ This is the bulk companion to **form-migrate**. Both read FormAssembly with the 
    - **Exports**: one folder per form with the saved form page and each Salesforce connector's read-only view page. Works without a token, and fills in the connector mappings the API does not give.
    - **Both** (the most complete without a browser): the API first, then exports for the connector pages.
 
-**The token.** Give it in one of two ways. First choice: the plugin's **FormAssembly access token** setting, which is marked sensitive, so Claude Code masks it and keeps it in the system's secure credential store, never in `settings.json` (it is asked for when the plugin is enabled, or with `/plugin configure`). The scripts read it as `CLAUDE_PLUGIN_OPTION_FORMASSEMBLY_ACCESS_TOKEN` where Claude Code passes the setting to them. Fallback: the session's environment variable `FORMASSEMBLY_ACCESS_TOKEN`, set in the terminal before Claude Code starts on your computer, or in the environment's variables for Claude Code on the web; use it when a script says no token is set although the setting is saved. Never in a file (no `.env`, no settings file, no notes) and never in the chat. The scripts send it to FormAssembly and nowhere else, never print it, and never put it in an error message; `verify.py` fails if any file in `_formassembly/` holds it. If someone pastes a token into the chat, do not use it: tell them to revoke it in FormAssembly and create a new one. Plans not on app.formassembly.com set `FORMASSEMBLY_API_BASE` (`https://<instance>.tfaforms.net/api_v1/`). How to get a token and how to save exports: [references/getting-the-forms.md](references/getting-the-forms.md).
+**The token (Claude Code only).** Give it in one of two ways. First choice: the plugin's **FormAssembly access token** setting, which is marked sensitive, so Claude Code masks it and keeps it in the system's secure credential store, never in `settings.json` (it is asked for when the plugin is enabled, or with `/plugin configure`). The scripts read it as `CLAUDE_PLUGIN_OPTION_FORMASSEMBLY_ACCESS_TOKEN` where Claude Code passes the setting to them. Fallback: the session's environment variable `FORMASSEMBLY_ACCESS_TOKEN`, set in the terminal before Claude Code starts on your computer, or in the environment's variables for Claude Code on the web; use it when a script says no token is set although the setting is saved. Never in a file (no `.env`, no settings file, no notes) and never in the chat. The scripts send it to FormAssembly and nowhere else, never print it, and never put it in an error message; `verify.py` fails if any file in `_formassembly/` holds it. If someone pastes a token into the chat, do not use it: tell them to revoke it in FormAssembly and create a new one. Plans not on app.formassembly.com set `FORMASSEMBLY_API_BASE` (`https://<instance>.tfaforms.net/api_v1/`). How to get a token and how to save exports: [references/getting-the-forms.md](references/getting-the-forms.md).
 
 ## The run
 

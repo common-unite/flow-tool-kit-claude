@@ -13,17 +13,19 @@ A Flow Tool Kit form built as metadata is not one record but a tree: the Form re
 
 ## Where it runs
 
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+
 | Runtime | What works |
 |---|---|
 | Claude Code, local or on the web, with the Salesforce CLI signed in to the org | Everything below |
 | claude.ai chat | Nothing. Say in one line: "Pulling a form into a project needs Claude Code, because it runs the Salesforce CLI and writes files into your Salesforce project; open the project in Claude Code and ask there." |
 
-On the web there is no browser for `sf org login web`; the person signs the CLI in with `sf org login sfdx-url` or `sf org login jwt`. The script is Python 3 standard library only; run it by its path in this skill folder: `python3 scripts/pull_form.py ...`.
+On Claude Code on the web the CLI is signed in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([_shared/standards/runtime.md](_shared/standards/runtime.md), Signing in to Salesforce). The script is Python 3 standard library only; run it by its path in this skill folder: `python3 scripts/pull_form.py ...`.
 
 ## Before pulling
 
-1. **The project.** Run from inside the Salesforce project the form should land in (any folder below `sfdx-project.json`). New files go to the default package directory in `sfdx-project.json`, into the folder the project already keeps custom metadata in, or `<package directory>/main/default/customMetadata` when it has none. `--package-dir <path>` picks another listed package directory. A file the project already holds is updated where it is. No `sfdx-project.json`: offer to create the project with `sf project generate --name <project-name>` before anything else.
-2. **The org.** Use the alias saved for this org in `flow-tool-kit.json` ([_shared/standards/project-config.md](_shared/standards/project-config.md)), otherwise the CLI's default org (`sf config get target-org`). Say which org you are pulling from in the same message as the result; do not stop to ask unless no org is set.
+1. **The project.** Run from inside the Salesforce project the form should land in (any folder below `sfdx-project.json`). New files go to the default package directory in `sfdx-project.json`, into the folder the project already keeps custom metadata in, or `<package directory>/main/default/customMetadata` when it has none. In a standard project that is `force-app/main/default/customMetadata`, the folder the project deploys from. `--package-dir <path>` picks another listed package directory, only when the person asks for one. A file the project already holds is updated where it is. No `sfdx-project.json`: offer to create the project with `sf project generate --name <project-name>` before anything else.
+2. **The org.** One org saved for this project in `flow-tool-kit.json` ([_shared/standards/project-config.md](_shared/standards/project-config.md)): the script uses it. Name that org in the same message as the result, with no question. **None saved: ask which org, once, before anything is read.** Run the command without `--target-org`: it reads no org, exits 7 and prints the orgs the CLI is signed in to. Ask with those as the choices, the CLI's default first and recommended, and end the turn. Never take the CLI's default as the answer, and never put it in `--target-org` yourself. With the answer, run with `--target-org <org-alias>`; the pull saves it, so it is never asked again. An org the person named in the request is the answer already.
 3. **The form.** People name forms by their label ("the scholarship form"). Find the API name one of two ways:
    - org-catalog's catalog is fresh: pass it with `--catalog ftk-catalog/<org Id>/catalog.json`, and the label is enough;
    - otherwise list the org's own metadata forms: `python3 scripts/pull_form.py list --target-org <org-alias> --search scholarship`.
@@ -47,6 +49,8 @@ Read the exit code, then the report:
 | 3 | A packaged form or a record component | Explain in one line, as above |
 | 4 | Files in the project differ from the org; nothing was copied | Ask before replacing them (below) |
 | 5 | A field reference holds an org Id the record's own configuration cannot replace; nothing was copied | Explain the fix (below) |
+| 6 | The org builds under the FlowToolKit namespace, so the files lack the prefix; nothing was copied | Offer the rename (below) |
+| 7 | No org is saved for this project (or several are); nothing was read | Ask which org, from the choices it printed (step 2 above) |
 | 1 | Anything else, with the CLI's own message | Read it out; most often the CLI is not signed in |
 
 ### Questions to ask, all in one message
@@ -59,6 +63,14 @@ Ask only the ones the report raises, each with your recommendation, after the fi
 - **Preview data.** A form's prefill holds the test values Form Builder's preview uses, often copied from a real record. Read it; recommend clearing it (`--clear-prefill`) before the files go into any shared repository.
 
 Rerunning with the answers retrieves again; that is expected.
+
+### A namespaced source org: offer the rename (exit 6)
+
+The package's own development org hands back files without the `FlowToolKit__` prefix (`Form.Grant_Budget.md-meta.xml`, `Text_Question_6__c`, `Form_Submission__c`). An org with the package installed knows them only with it, so the files would not deploy there. The script stops before copying and prints every name it would change. Offer it, with the other questions the report raises, and end the turn:
+
+> *"This org builds under the FlowToolKit namespace, so these 3 files would not deploy to an org with Flow Tool Kit installed as they are. Shall I write them with their FlowToolKit__ names? (recommended: they are for another org)"*
+
+Yes: run again with `--prefix-names`, and report **every renamed reference** it lists: file names, column names, the objects and fields, and the references to packaged records. The form's own records keep plain names, as they do in any org, and a Form Object the package ships is left out. No, or the files are only for that org: `--keep-names`. Never rename by hand, and never offer a deploy of unprefixed files to an org with the package.
 
 ### Org Ids in field references (exit 5)
 
@@ -99,6 +111,8 @@ A few lines, outcome first:
 
 | Trap | What to do |
 |---|---|
+| The CLI's default org taken as the answer | With none saved, ask: exit 7 prints the choices |
+| Files from a namespaced org landed as they are | Exit 6: offer the rename; `--prefix-names` only on a yes |
 | Two forms share a label | The script lists both; ask, and pull by API name |
 | A section shows a component from another form | Listed under "Outside this form"; `--with-dependencies` pulls it |
 | A rule or condition is tied to the form only through a section, field or rule | Found by the pull; never hand-pick files |
@@ -114,6 +128,7 @@ A few lines, outcome first:
 ## Done when
 
 - The form and every record that belongs to it are in the project's package directory, and no project file was replaced without the person's yes.
+- The person chose the org, or the project had one saved; files from a namespaced org were renamed on a yes, each rename reported, or kept on a no.
 - Each of the org's own dependencies was either pulled or named to the person.
 - No org Id is left in a field reference, unless the person chose to keep the files for this org only.
 - Form Managers and preview data were reported, and cleared where the person agreed.

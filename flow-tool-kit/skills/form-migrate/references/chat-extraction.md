@@ -1,6 +1,6 @@
 # Reading a form in chat, without scripts
 
-Use this when the session cannot run this skill's scripts: claude.ai chat with code execution off, or a sandbox that cannot reach the form's address and has no saved copy. Use it too for any source no script reads: screenshots, phone photos of a paper form, a builder's preview. Claude is the parser. The result is the same as the scripts' result: a list the person confirms, then a `capture.json` for the manual adapter, with every claim's source stated.
+Use this when the session cannot run this skill's scripts: claude.ai chat with code execution off, or a sandbox that cannot reach the form's address and has no saved copy. Use it too for any source no script reads: screenshots, phone photos of a paper form, a builder's preview. Claude is the parser. The result is the same as the scripts' result: a list shown for correction (a fillable PDF's is confirmed), then a `capture.json` for the manual adapter, with every claim's source stated.
 
 If code execution is on, prefer the scripts: get the page or PDF into the sandbox (an upload, or the page saved by the person) and run them. Use this page for whatever the scripts cannot reach.
 
@@ -8,8 +8,8 @@ If code execution is on, prefer the scripts: get the page or PDF into the sandbo
 
 | Source | How |
 |---|---|
-| FormAssembly link (`tfaforms.com/<id>`, or an instance's `tfaforms.net` address) | Fetch the address with the session's web fetch. If the result shows HTML attributes (`id="tfa_12"`, `data-condition=`), read the markup. If it shows only rendered text, read what it shows, and ask for the saved page to capture the rest (step 4) |
-| Google Form link (`docs.google.com/forms/...`) | Fetch the address. A fetch usually returns only the first section's text. The saved page source holds the whole form as data (`FB_PUBLIC_LOAD_DATA_`); if the fetch returns it, read it (positions below). Otherwise read the first section and ask for the saved page or a screenshot of each section |
+| FormAssembly link (`tfaforms.com/<id>`, or an instance's `tfaforms.net` address) | Never open, fetch or search it, and never look for a browser or a connector to read it: claude.ai would show a card to answer first. Ask for the saved page at once, then read its markup (`id="tfa_12"`, `data-condition=`) |
+| Google Form link (`docs.google.com/forms/...`) | The same: ask for the saved page at once. Its source holds the whole form as data (`FB_PUBLIC_LOAD_DATA_`, positions below). No saved page: a screenshot of each section |
 | PDF | Read the uploaded PDF directly, and say first whether it has fillable boxes (boxes you can type in) or none ("This PDF has no fillable boxes, so I'm reading the printed text."). Reading a fillable PDF directly shows the printed text, not the boxes' own types, choices and required flags: say so, and offer to read them with code execution on (`pdf_text.py --check`, then pypdf, [sources/pdf.md](sources/pdf.md)); go on from the printed text only on the person's word |
 | Word document | Read the uploaded document directly; tick boxes, drop-downs and text boxes in it are questions |
 | Screenshots or photos | Ask for one image per page or section, in order, including the bottom of long pages. Read them as in [Reading from images](#reading-from-images) |
@@ -51,31 +51,35 @@ It is a JSON array. Read only these positions:
 | `item[1]`, `item[2]`, `item[3]` | Title, help text, type code |
 | `item[4]` | The answer entries; a grid has one entry per row with its row label in `entry[3][0]` |
 | `entry[0]`, `entry[1]`, `entry[2]` | Entry id (the question id, written `entry.<id>`), choices, required (1 or 0) |
-| `choice[0]`, `choice[2]`, `choice[4]` | Choice text; the section item id this choice jumps to (negative: submits the form); 1 when it is the Other choice with a text box |
+| `choice[0]`, `choice[2]`, `choice[4]` | Choice text; the section item id this choice jumps to (-3: submits the form; any other negative number: read it on the live form); 1 when it is the Other choice with a text box |
+| `item[5]` on a section item (type 8) | Where the section **before** it goes at its end ("After section 2: go to section 4"); empty: it continues into this one |
 
 Type codes: 0 short answer, 1 paragraph, 2 multiple choice, 3 dropdown, 4 checkboxes, 5 linear scale (end labels in `entry[3]`), 6 title and description (a text block), 7 grid, 8 section (a new page; its `item[0]` is what choices jump to), 9 date, 10 time, 11 image, 12 video, 13 file upload, 18 rating. Any other code: list it as unknown and confirm it on the live form.
 
-A choice that jumps to a section is how Google Forms branches. Record it as a rule on that section: "shown when <question> is <choice>". A section can also be reached by continuing from the one before, so ask the person to confirm each rule.
+Branching is navigation: a section is reached by a choice that jumps to it, by continuing from the section before it, or by a section's own "go to" end (`item[5]` of the next section). **List every path to each section and write one rule that ORs them all**: "shown when 18 or older is Yes, or parent agreed is Yes", where a path from a section stands for whatever leads to that section. A rule from the jumps alone hides the section from everyone who arrives another way. A section everyone reaches has no rule. When the paths cannot be one rule, write none, set conditions to `not_captured`, and name every path in the confirmation.
 
 ### PDF
 
-Use the markers in [sources/pdf.md](sources/pdf.md) ("What the parser reads as a question"): a label with a blank line is a text answer; drawn tick boxes under a question are its choices; "If yes" or "(If X is selected)" makes the next answer conditional; "Upload" or "Attach" is a file; a table with labelled rows and empty cells is one answer per row and column. A PDF never says whether a choice list allows one answer or several unless the wording does ("select all that apply"); list it as a question to confirm. A fillable PDF's boxes have names: list them beside the questions they belong to.
+Use the markers in [sources/pdf.md](sources/pdf.md) ("What the parser reads as a question"): a label with a blank line is a text answer; drawn tick boxes under a question are its choices; "If yes" or "(If X is selected)" makes the next answer conditional; "Upload" or "Attach" is a file; a table with labelled rows and empty cells is one answer per row and column. A PDF never says whether a choice list allows one answer or several unless the wording does ("select all that apply"); list it as an unknown with the draft. A fillable PDF's boxes have names: list them beside the questions they belong to.
 
 ### Reading from images
 
 Screenshots, phone photos of a paper form, a scan, a picture of a whiteboard sketch: Claude reads each image with its own vision. Nothing is installed and no text recognition tool is run.
 
-1. **Put the images in order** and say how many there are. If a page looks missing (a jump in question numbers, "continued" with nothing before it, a section heading with no questions), ask for it before reading on.
+1. **Put the images in order** and say how many there are. If a page looks missing (a jump in question numbers, "continued" with nothing before it, a section heading with no questions), list it as an unknown and read on.
 2. **Read every image in full, top to bottom**, and list for each one: section headings, every question in the source's own words, its answer shape (a line, a box, a row of circles, a grid, a signature line), every choice, every required mark (an asterisk, "required", bold), help text under a question, and instructions that act as rules ("If you answered yes, go to section 3", "Office use only").
 3. **Read the answer shape, not just the words.** Circles mean one answer; squares usually mean several, but say "select all that apply" only when the form says it. A long box is a long answer. A row of lines under "Address" is an address block, one answer per line label.
 4. **Mark what you cannot read as unknown, never guess it.** Cut off at the edge, blurred, covered by a thumb, a drop-down shown closed, handwriting over the printed text: write what you can see and list the part you could not read in the field's `unknown` (`label`, `type`, `required`, `options`, `help`, `show_when`). A closed drop-down's choices are `"unknown": ["options"]`, not an empty list.
 5. **Ignore what a respondent wrote.** A photo of a filled-in form shows answers; they are not part of the form. Never copy them into the capture, and do not repeat personal details from them in the reply.
-6. **Note the form's own look**, here and for a PDF: its layout (columns, which questions sit side by side, section order; give each question its line on the page as `row`, 1, 2, 3, and write its label exactly as printed, "(optional)" included, in `label_as_printed` when your `label` differs; a block printed as a grid with a header row and blank rows is a table), its main colors as hex (header bands, rules, the logo), its logo and its typefaces, so the first draft can look like the original. Keep them in `form.branding` (`colors`, `logo`, `fonts`) and name them in one line of the step 3 reply. With no brand kit, form-design draws the first draft in them without asking.
-7. **Confirm with the person** in the step 3 table, with the unknowns listed under it: "I could not read the choices under Tools, the photo is cut off; are there more than three?" Only what the images could not show is asked; everything else is stated for correction.
+6. **A signature line is a question**, even inside a block the rebuild drops (card details): type `signature`, with its date and printed name. Say who signs. It stays a signature whoever keys the form in; never swap it for a "signed paper form received" box.
+7. **Note the form's own look**, here and for a PDF: its layout (columns, which questions sit side by side, section order; give each question its line on the page as `row`, 1, 2, 3, and write its label exactly as printed, "(optional)" included, in `label_as_printed` when your `label` differs; a block printed as a grid with a header row and blank rows is a table), its main colors as hex (header bands, rules, the logo), its logo and its typefaces, so the first draft can look like the original. Keep them in `form.branding` (`colors`, `logo`, `fonts`) and name them in one line of the step 3 reply. With no brand kit, form-design draws the first draft in them without asking.
+8. **List the unknowns with the draft**, under the step 3 table and again under the draft: "Unknown: the choices under Tools after the third; the photo is cut off." What an image does not show is never a question and never stops the draft; the person adds it in a line.
 
 Coverage for an image read: sections, questions and choices `hand_authored`; validation `hand_authored` when every required mark was legible, otherwise `unknown`; conditions `hand_authored` when written rules were found, `unknown` when none were and nobody has said the form has none; connector `none_exist` for paper, `not_captured` for an online builder (it sends answers somewhere nobody has read).
 
-## 3. Show the extraction for confirmation
+## 3. Show the extraction
+
+This comes before any plan or canvas, in every chat, code execution on or off. **A fillable PDF: end the reply here.** Its first line is the boxes' count and split ("2 pages, 43 fillable fields (26 text, 15 choices, 2 signatures), 9 required"), then "Is that right?", then, when the look is not said, the look question in the same message. Setup answers and "Go with your recommendations" never stand in for the read: the person has not seen it yet. **Any other source:** show it for correction and go on.
 
 Show one table, then the counts, then what could not be read. Keep it short enough to read on a phone.
 
@@ -106,7 +110,7 @@ Never write `none_exist` for something that was not read. Name every `not_captur
 
 ## 5. Write capture.json
 
-After the person confirms, write the capture in the manual adapter's format ([sources/google-forms.md](sources/google-forms.md), "The capture format"). Set `platform` to the source (`formassembly`, `google-forms`, `pdf`, `word`, `microsoft-forms`, `jotform`, `photo`, `screenshot` and so on), keep the source's ids in each field's `id`, put rules in `show_when`, formulas in a field `note`, unreadable parts in a field's `unknown`, and the states from step 4 in `coverage`. Then hand over to **ftk-start**'s gap interview (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md), which asks only what a complete Form Template still needs. Write it to a file when the session can (the outputs folder in chat), otherwise in the reply as a JSON block the person saves as `capture.json`.
+Show the list for correction, then write the capture (a fillable PDF: after the person confirms) in the manual adapter's format ([sources/google-forms.md](sources/google-forms.md), "The capture format"). Set `platform` to the source (`formassembly`, `google-forms`, `pdf`, `word`, `microsoft-forms`, `jotform`, `photo`, `screenshot` and so on), keep the source's ids in each field's `id`, put rules in `show_when`, formulas in a field `note`, unreadable parts in a field's `unknown`, and the states from step 4 in `coverage`. Then go back to **ftk-start**'s step 8 (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md): the draft then takes a recommendation for whatever is missing and lists it as an assumption. Write it to a file when the session can (the outputs folder in chat), otherwise in the reply as a JSON block the person saves as `capture.json`.
 
 ## 6. Plan without scripts
 

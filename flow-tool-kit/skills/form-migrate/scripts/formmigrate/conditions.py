@@ -28,6 +28,8 @@ constructors below rather than formatting a string to re-parse.
 
 from __future__ import annotations
 
+import re
+
 
 class ConditionSyntaxError(ValueError):
     """Raised when a source's condition expression cannot be parsed.
@@ -80,6 +82,25 @@ def references(tree: dict) -> list[str]:
 
 
 TICKED = " is ticked"
+
+# ``<date of birth>::under 18``: an age rule, in the few wordings a source uses. It is the package's Age (Calculated)
+# compared with a number, never the birthdate compared with a date.
+_AGE = re.compile(r"^(?:(under|below|younger than)\s+(?:the age of\s+)?(\d{1,3})|(\d{1,3})\s+(?:or older|and older|or over|"
+                  r"and over|\+)|(?:at least)\s+(\d{1,3}))$", re.I)
+
+
+def age_comparison(words: str) -> tuple[str, int] | None:
+    """``("<", 18)`` for "under 18", ``(">=", 18)`` for "18 or older", else None."""
+    found = _AGE.match((words or "").strip())
+    if not found:
+        return None
+    if found.group(1):
+        return "<", int(found.group(2))
+    return ">=", int(found.group(3) or found.group(4))
+
+
+def describe_age(field_label: str, operator: str, years: int) -> str:
+    return f'Age (Calculated) from "{field_label}" is {"less than" if operator == "<" else "at least"} {years}'
 
 
 def describe_option(field_label: str, option_label: str) -> str:
@@ -167,8 +188,11 @@ class LabelResolver:
     check".
     """
 
-    def __init__(self, fields: dict[str, str], options: dict[str, tuple[str, str]]):
+    def __init__(self, fields: dict[str, str], options: dict[str, tuple[str, str]],
+                 ages: dict[str, tuple[str, str, int]] | None = None):
         # fields:  id -> label.  options: id -> (option label, parent field label)
+        # ages:  reference -> (birthdate label, operator, years)
+        self.ages = dict(ages or {})
         self.fields = dict(fields)
         self.options = dict(options)
 
@@ -180,12 +204,16 @@ class LabelResolver:
             label, parent = self.options[reference_id]
             return {"kind": "option", "id": reference_id, "label": label,
                     "field_label": parent}
+        if reference_id in self.ages:
+            return {"kind": "age", "id": reference_id, "label": self.ages[reference_id][0]}
         return None
 
     def describe(self, reference_id: str) -> str:
         found = self.resolve(reference_id)
         if not found:
             return reference_id
+        if found["kind"] == "age":
+            return describe_age(*self.ages[reference_id])
         if found["kind"] == "option":
             return describe_option(found["field_label"], found["label"])
         return found["label"] or reference_id

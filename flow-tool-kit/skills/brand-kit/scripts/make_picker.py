@@ -2,7 +2,7 @@
 """Gather the brand candidates and write the review: candidates.json, the picker page and a plain numbered list.
 
     python3 make_picker.py _brand/<slug> [--crawl site-crawl.json] [--styles site-styles.json] [--rendered render-scan.json ...]
-                           [--previous brand-kit.json] [--no-thumbs] [--width 240]
+                           [--previous brand-kit.json] [--tone "warm, plain"] [--no-thumbs] [--width 240]
 
 Reads from the brand folder (default file names shown) and writes there:
 
@@ -12,7 +12,10 @@ Reads from the brand folder (default file names shown) and writes there:
 - brand-picker.html  one self-contained page: thumbnails are embedded, so it works opened as a file in any browser and
                    as a published artifact (which blocks images from other sites). The person picks, then copies or
                    downloads their picks as picks.json. Nothing is served from this computer.
-- brand-review.md  the same choices as a numbered list, for chat and voice: "logo 3, banner 12, brand color 2".
+- brand-picks.md   the first reply's list: every pick in one run of numbers (logos, colors with their contrast, fonts,
+                   corners, photos, tone), a few options each, the recommended one marked. Printed too, to paste as it is.
+                   --tone gives the tone lines ("warm, plain"; repeat it for another). `brandkit.py picks` reads the answer.
+- brand-review.md  everything found, as a longer numbered list: "logo 3, banner 12, brand color 2".
 
 Thumbnails need Pillow (pip install pillow). Without it, or with --no-thumbs, the page shows each image's address and
 size instead; the numbered list works either way.
@@ -26,8 +29,13 @@ import pathlib
 import re
 import sys
 
-from site_styles import is_neutral
-from webfetch import POLITE
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
+from site_styles import is_neutral  # noqa: E402
+from webfetch import POLITE  # noqa: E402
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+from contrast import MIN_CONTRAST, darken_to, normalize_hex, ratio  # noqa: E402
+import brandvalues  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE.parent / "assets" / "brand-picker.html"
@@ -210,6 +218,93 @@ def pillow_available():
         return False
 
 
+# ---- the first reply's list ---------------------------------------------------------------------------------------------
+
+RECOMMENDED = " (recommended)"
+COLOR_PICKS = (("primary", "Brand color (buttons, links, banner)"), ("heading", "Heading color"), ("accent", "Accent color"),
+               ("background", "Background tint"))
+CORNERS = (("cornerRadius", "Corner roundness", "8px"), ("buttonRadius", "Button corners", None))
+
+
+def color_note(key, hex_color, where):
+    """A color with its contrast on white, and what a light one becomes."""
+    note = f"{hex_color}" + (f", {where}" if where else "")
+    if key not in ("primary", "heading"):
+        return note
+    value = ratio(normalize_hex(hex_color))
+    if value >= MIN_CONTRAST:
+        return f"{note}: {value:.2f}:1 on white"
+    return f"{note}: {value:.2f}:1 on white, too light for text, so it becomes {darken_to(normalize_hex(hex_color))}"
+
+
+def chat_picks(candidates, tones=(), most=4):
+    """[(heading, [{"n", "pick", "value", "text", "recommended"}])]: every pick, one run of numbers across them all."""
+    images, colors, fonts, d = candidates["images"], candidates["colors"], candidates["fonts"], candidates["defaults"]
+    groups = []
+
+    def group(heading, pick, options, none=None):
+        """options: (value, text), the recommended value first when it is among them."""
+        recommended = d.get(pick)
+        options = sorted(options, key=lambda option: option[0] != recommended)[:most]
+        if none and options:
+            options.append((None, none))
+        entries = [{"pick": pick, "value": value, "text": text, "recommended": value is not None and value == recommended} for value, text in options]
+        if entries and none and recommended is None:
+            entries[-1]["recommended"] = True
+        if entries:
+            groups.append((heading, entries))
+
+    def pictures(heading, pick, keep, none):
+        options = [(i, f"{m.get('label') or m['url']}{', ' + m['size'] if m.get('size') else ''}{', ' + PEOPLE_NOTE if m.get('people') else ''}: {m['url']}")
+                   for i, m in enumerate(images) if keep(i, m)]
+        group(heading, pick, options, none)
+
+    chosen = lambda pick: (lambda i, m: i == d.get(pick))
+    logos = lambda i, m: m.get("group") == "logo"
+    pictures("Logo", "logo", lambda i, m: logos(i, m) or chosen("logo")(i, m), "No logo")
+    pictures("Logo for dark backgrounds", "logoAlternate", lambda i, m: i != d.get("logo") and (logos(i, m) or chosen("logoAlternate")(i, m)), "None")
+    for key, heading in COLOR_PICKS:
+        options = [(c["hex"], color_note(key, c["hex"], c["where"] or c["from"])) for c in colors
+                   if (key == "background" or not c["neutral"] or c["hex"] == d.get(key)) and (key != "background" or ratio("#1b1f24", c["hex"]) >= MIN_CONTRAST)]
+        if d.get(key) and d[key] not in [o[0] for o in options]:
+            options.insert(0, (d[key], color_note(key, d[key], "from the saved kit")))
+        group(heading, key, options, None if key == "primary" else "None")
+    for role, heading in (("body", "Text font"), ("heading", "Heading font")):
+        group(heading, role + "Font", [(f["family"], f["family"]) for f in fonts[role]])
+    for key, heading, usual in CORNERS:
+        found = [v for v in (d.get(key), (candidates.get("radius") or {}).get("button" if key == "buttonRadius" else "corner"), usual, "0px") if v]
+        group(heading, key, [(v, {"0px": "0px, square", "pill": "pill, fully rounded"}.get(v, v)) for v in dict.fromkeys(found)])
+        if d.get(key) is None and groups and groups[-1][1][0]["pick"] == key:
+            groups[-1][1][0]["recommended"] = True
+    pictures("Banner photo", "banner", lambda i, m: m.get("fit") == "banner" or chosen("banner")(i, m), "None, keep Flow Tool Kit's photo")
+    pictures("Tile photo", "tile", lambda i, m: m.get("fit") in ("tile", "wide block") or chosen("tile")(i, m), "None")
+    pictures("More photos to load (pick any)", "photos", lambda i, m: m.get("group") in ("banners", "site photos") and i not in (d.get("banner"), d.get("tile")), "None")
+    if groups and groups[-1][1][0]["pick"] == "photos":
+        for entry in groups[-1][1]:
+            entry["recommended"] = entry["value"] is None
+    voices = [{"adjectives": [w.strip() for w in tone.split(",") if w.strip()]} for tone in tones]
+    if not voices and (d.get("voice") or {}).get("adjectives"):
+        voices = [d["voice"]]
+    if voices:
+        groups.append(("Tone", [{"pick": "voice", "value": v, "text": ", ".join(v["adjectives"]), "recommended": n == 0} for n, v in enumerate(voices)]))
+    number = 0
+    for _, entries in groups:
+        for entry in entries:
+            number += 1
+            entry["n"] = number
+    return groups
+
+
+def chat_list(candidates, groups):
+    """The list as the reply shows it."""
+    lines = [f"Here is what I found for {candidates.get('brandName') or 'the organization'} on {candidates.get('source') or 'the website'}. "
+             "Reply with the numbers you want. Anything you leave out keeps the recommended one."]
+    for heading, entries in groups:
+        lines += ["", f"**{heading}**", ""]
+        lines += [f"{e['n']}. {e['text']}{RECOMMENDED if e['recommended'] else ''}" for e in entries]
+    return "\n".join(lines) + "\n"
+
+
 # ---- outputs -------------------------------------------------------------------------------------------------------
 
 def picker_page(candidates, thumbs):
@@ -265,6 +360,9 @@ def main(argv=None):
     parser.add_argument("--styles", default="site-styles.json")
     parser.add_argument("--rendered", action="append", default=[], help="render_scan.cjs or browser scan output (repeatable)")
     parser.add_argument("--previous", help="the saved brand-kit.json, when this is an update")
+    parser.add_argument("--edited", action="store_true", help="candidates.json was corrected by hand (a logo the scan missed, a better "
+                                                              "recommendation in defaults): write the list, the page and the review from it")
+    parser.add_argument("--tone", action="append", default=[], help='a tone to offer, "warm, plain, neighborly"; the first is recommended')
     parser.add_argument("--no-thumbs", action="store_true")
     parser.add_argument("--width", type=int, default=240)
     a = parser.parse_args(argv)
@@ -274,10 +372,20 @@ def main(argv=None):
     crawl, styles = load(resolve(a.crawl)), load(resolve(a.styles))
     rendered = [load(resolve(r)) for r in a.rendered]
     previous = load(a.previous) if a.previous else None
-    if not crawl and not styles:
+    problems = brandvalues.problems(previous) if previous else []
+    if problems:
+        print("the previous kit cannot be used:\n" + "\n".join(problems), file=sys.stderr)
+        return 1
+    if not crawl and not styles and not a.edited:
         print(f"nothing to review: no {a.crawl} or {a.styles} in {folder}", file=sys.stderr)
         return 1
-    candidates = build_candidates(crawl, styles, [r for r in rendered if r], previous, folder.name)
+    candidates = (load(folder / "candidates.json") if a.edited
+                  else build_candidates(crawl, styles, [r for r in rendered if r], previous, folder.name))
+    if not candidates:
+        print(f"--edited: no candidates.json in {folder}", file=sys.stderr)
+        return 1
+    groups = chat_picks(candidates, a.tone)
+    candidates["chatPicks"] = [entry for _, entries in groups for entry in entries]
     (folder / "candidates.json").write_text(json.dumps(candidates, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     thumbs = {}
     if not a.no_thumbs and candidates["images"]:
@@ -293,7 +401,10 @@ def main(argv=None):
     print(f"{folder / 'candidates.json'}: {len(candidates['images'])} images, {len(candidates['colors'])} colors, "
           f"{len(candidates['fonts']['body'])} body and {len(candidates['fonts']['heading'])} heading fonts")
     print(f"{folder / 'brand-picker.html'}: {len(page) // 1024} KB, {len(thumbs)} thumbnails, {missing} images without one")
-    print(f"{folder / 'brand-review.md'}: the numbered list")
+    print(f"{folder / 'brand-review.md'}: everything found, numbered")
+    (folder / "brand-picks.md").write_text(chat_list(candidates, groups), encoding="utf-8")
+    print(f"{folder / 'brand-picks.md'}: the list for the reply, below\n")
+    print(chat_list(candidates, groups))
     return 0
 
 

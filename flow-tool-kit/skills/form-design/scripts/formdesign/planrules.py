@@ -15,13 +15,15 @@ A value the user chose on purpose is listed in plan["keep"] (a Form Template fie
 """
 from __future__ import annotations
 
+import functools
 import html
+import importlib.util
 import json
 import pathlib
 import re
 import sys
 
-from . import conditions, tokens
+from . import conditions, requiredness, tokens
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
@@ -56,8 +58,24 @@ def style(plan: dict) -> dict:
         s["heading_font_css"] = f"'{s['heading_font']}', Georgia, serif"
     s["form_style"] = {**tokens.DEFAULT_FORM_STYLE, **(s.get("form_style") or {})}
     s.setdefault("advanced", {"font-family-heading": s["heading_font_css"], "line-height": "1.875"})
-    s["advanced"] = {**band_heading(plan), **s["advanced"]}
+    kit = {k.removeprefix("--ftk-"): v for k, v in brand_kit_tokens(plan).items() if k != "--ftk-header-title-color"}
+    s["advanced"] = {**band_heading(plan), **kit, **s["advanced"]}  # drawn and saved; the title color is on each header
     return s
+
+
+def brand_kit_tokens(plan: dict) -> dict:
+    """A brand kit's own heading color, button corners and heading weight (brandkit.py plan-style sets style.brand_kit), the
+    values build-template puts on the form (brandstyles.plan_tokens). Only what the kit sets, never DEFAULT_STYLE's, and a
+    value set in the review (advanced) wins. A section band keeps its own title color."""
+    given = plan.get("style") or {}
+    if not given.get("brand_kit"):
+        return {}
+    in_review = {"--ftk-" + k.removeprefix("--ftk-").lstrip("-") for k in given.get("advanced") or {}}
+    kit = {"--ftk-header-title-color": given.get("heading_color"), "--ftk-button-radius": given.get("button_radius"),
+           "--ftk-font-weight-heading": given.get("heading_weight")}
+    if section_band(plan):
+        kit.pop("--ftk-header-title-color")
+    return {k: str(v) for k, v in kit.items() if v and k not in in_review}
 
 
 def band_heading(plan: dict) -> dict:
@@ -66,7 +84,7 @@ def band_heading(plan: dict) -> dict:
     its headings that way (uppercase, letter_spacing). Only for a section band under the original look; Flow Tool Kit's
     Header corners otherwise fall back to the form's Corner radius, which rounds a band the paper draws square."""
     band = (plan.get("style") or {}).get("section_band")
-    if not band or fidelity(plan) != "original":
+    if not band or fidelity(plan) not in BANDED:
         return {}
     band = band if isinstance(band, dict) else {}
     out = {"header-radius": str(band.get("radius") or "0px")}
@@ -100,6 +118,54 @@ def load_ir(plan: dict, base: pathlib.Path | None):
         return None
     file = (base / path) if not pathlib.Path(path).is_absolute() else pathlib.Path(path)
     return json.loads(file.read_text()) if file.exists() else None
+
+
+# ---------------------------------------------------------------- address source ids
+# A source's own name for an address part, alone or after words that only say which address ("Mailing City", "Home ZIP"):
+# "License State" or "Birth Country" is a question of its own
+PART_LABEL = (r"(?:(?:your|the|mailing|home|physical|street|billing|shipping|residential|permanent|current|work|business|school|organization|"
+              r"address)\W+)*(?:%s)\W*")
+PART_LABELS = tuple((part, re.compile(PART_LABEL % names, re.I)) for part, names in (
+    ("City", "city|town|city/town|city or town"), ("State", "state|province|state/province|state or province"),
+    ("PostalCode", "zip|zip ?code|postal ?code|postcode|zip/postal code|zip or postal code"), ("Country", "country")))
+
+
+def unplaced_after(plan: dict, ir: dict | None) -> dict:
+    """Per source id, the source questions right after it, up to the first one the plan places or drops: where the rest of
+    an address is (a source often puts an address's street and its city, state and ZIP line in different groups)."""
+    if not ir:
+        return {}
+    placed = {f.get("source_id") for _, _, f in conditions.iter_fields(plan)} | {d.get("source_id") for d in plan.get("dropped") or []}
+    placed |= {c.get("source_id") for _, _, f in conditions.iter_fields(plan) for c in (f.get("repeater") or {}).get("columns") or []}
+    fields, out = ir.get("fields") or [], {}
+    for i, first in enumerate(fields):
+        run = []
+        for field in fields[i + 1:]:
+            if field.get("id") in placed:
+                break
+            run.append(field)
+        out[first.get("id")] = run
+    return out
+
+
+def address_sources(fields: list, following: dict) -> list[str]:
+    """An address is one component, so a plan places the source's Street (or Address) question on it and its City, State
+    and ZIP questions are its parts. Each part without a source id takes the source question that follows the address's own
+    in the source, when that question's label names the part. A follower that names no part ends the address, so a second
+    address's questions are never taken. Returns one line per id written."""
+    lines = []
+    for kind, run in addressparts.groups(fields):
+        ids = [f["source_id"] for f in run if f.get("source_id")]
+        if kind != "address" or not ids:
+            continue
+        for source in following.get(ids[-1]) or []:
+            part = next((name for name, label in PART_LABELS if label.fullmatch((source.get("label") or "").strip())), None)
+            target = next((f for f in run if addressparts.plan_variant(f) == part and not f.get("source_id")), None)
+            if target is None:
+                break
+            target["source_id"] = source["id"]
+            lines.append(f"{target.get('field')}: source_id {source['id']} ({source.get('label')!r}, this address's {part})")
+    return lines
 
 
 # ---------------------------------------------------------------- counted time
@@ -306,11 +372,14 @@ def template_settings(plan: dict) -> dict:
     return out
 
 
+BANDED = ("original", "")  # "": a plan that records no look (a brief, or one written before it was asked) keeps the band it has
+
+
 def section_band(plan: dict) -> dict | None:
     """style.section_band: the source's section headings drawn as colored bands ({"background", "text"}), or None.
     Only with the original look; optimised forms keep the house Title on Border headers."""
     band = (plan.get("style") or {}).get("section_band")
-    if not band or fidelity(plan) != "original":
+    if not band or fidelity(plan) not in BANDED:
         return None
     band = band if isinstance(band, dict) else {"background": style(plan)["brand"]}
     return {"background": band.get("background") or style(plan)["brand"], "text": band.get("text") or "#ffffff"}
@@ -326,8 +395,20 @@ def banner_placement(plan: dict) -> str:
 
 
 SHORT_SET, SHORT_LABEL = 4, 30
-TABLE_DEFAULTS = ("Table_Disable_Row_Action_Indicators__c", "Enable_New_Action__c", "Enable_Edit_Action__c", "Enable_Delete_Action__c")
+BOOLEAN_LABELS = "booleanPicklistTypeOverride__c"
 COLUMNS = re.compile(r"^(auto|grow|none|[1-9]|1[0-2])$")
+
+
+@functools.lru_cache(maxsize=1)
+def _table_script():
+    """build-table's table.py, which owns the Table defaults; read in place, never copied."""
+    import siblings
+    skill = pathlib.Path(__file__).resolve().parents[2]
+    folder = siblings.find(str(skill), "build-table", subdir="scripts", markers=["table.py"])
+    found = importlib.util.spec_from_file_location("ftk_build_table", pathlib.Path(folder) / "table.py")
+    module = importlib.util.module_from_spec(found)
+    found.loader.exec_module(module)
+    return module
 
 
 def choice_columns(field: dict) -> str | int:
@@ -392,6 +473,9 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
     long_form = is_long(plan)
     multipage = len(pages(plan)) > 1
     template = plan.setdefault("template", {})
+    source_fields = unplaced_after(plan, load_ir(plan, base))
+
+    existing = {c.get("key") for c in plan.get("components") or [] if c.get("decision") in ("reuse", "update")}
 
     times = page_times(plan)
     for p, page in enumerate(pages(plan)):
@@ -413,6 +497,7 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
             if lines:
                 section["fields"] = filled
                 ch += [f"{here}.fields: {line}" for line in lines]
+            ch += [f"{here}.fields: {line}" for line in address_sources(section.get("fields") or [], source_fields)]
             fields = section.get("fields") or []
             admin = section.get("Header_Title__c") or (fields[0].get("label") if fields else None) or "Text block"
             if not section.get("Title__c"):
@@ -435,15 +520,21 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
                 rule = section["divider_above"] if isinstance(section["divider_above"], str) else "line"
                 for key, value in (("Field_Set_Show_Divider__c", True), ("Divider_Position__c", "top"), ("Divider_Style__c", rule)):
                     ch.set(section, key, value, f"{here}.{key}")
-            if section.get("component_type") == "Table" and section.get("source_table") and is_original(plan):
-                # A paper table shows no row colours or change column, and Flow Tool Kit's Table adds and edits rows in a
-                # window: indicators off, the New, Edit and Delete actions on, unless the plan says otherwise
-                for key in TABLE_DEFAULTS:
-                    if key not in section:
-                        ch.set(section, key, True, f"{here}.{key}")
+            if (titled and section.get("Header_Subtitle__c") and section.get("Header_Style__c") == "classic"
+                    and section.get("Section_Frame__c") in ("box", "shadow") and not section_band(plan) and not kept(plan, "Header_Style__c")):
+                # A Classic header draws its subtitle above its title (the package's header); Title on Border draws it under
+                ch.set(section, "Header_Style__c", "outlined", f"{here}.Header_Style__c")
+            if section.get("component_type") == "Table":
+                # Every Table, at any fidelity: build-table's own defaults, unless the plan says otherwise
+                for key, value in _table_script().section_defaults(section).items():
+                    ch.set(section, key, value, f"{here}.{key}")
             for f, field in enumerate(section.get("fields") or []):
                 if field.get("control") == "MultiPicklist" and "columns" not in field:
                     ch.set(field, "columns", choice_columns(field), f"{here}.fields[{f}].columns")
+                if (field.get("control") == "Checkbox" and field.get("variant") in conditions.CHOSEN_BOOLEANS and section.get("component") not in existing
+                        and not (field.get("config") or {}).get(BOOLEAN_LABELS)):
+                    # A yes or no question with no labels of its own reads True and False on the live form (flowFormCheckbox)
+                    ch.set(field.setdefault("config", {}), BOOLEAN_LABELS, "Yes/No", f"{here}.fields[{f}].config.{BOOLEAN_LABELS}")
 
     ch.set(plan, "form_type", "long" if long_form else "short", "form_type")
     if not template.get("Submit_Button_Label__c"):
@@ -491,6 +582,7 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
     form_style = {"Brand": s["brand"], "Field labels": "#353535", "Input text": "#181818", "Corner radius": s["Corner radius"],
                   "Font": s["font_css"], **s["form_style"]}
     style_tokens = {**tokens.style_tokens(form_style, s["advanced"]), **tokens.section_tokens(s["brand"])}
+    style_tokens.update(brand_kit_tokens(plan))
     band = section_band(plan)
     if band:
         # The source's colored section headings (a band with the section's name): the Style Editor's heading surface
@@ -509,9 +601,11 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
         ch.set(plan, "rich_text_scale", target, "rich_text_scale")
 
     ir = load_ir(plan, base)
+    ch += requiredness.assume_signatures(plan, ir)
     if ir:
         used = {f.get("source_id") for _, _, f in conditions.iter_fields(plan)}
         used |= {c.get("source_id") for _, _, f in conditions.iter_fields(plan) for c in (f.get("repeater") or {}).get("columns") or []}
+        ch += propose(plan, ir)
         dropped = plan.setdefault("dropped", [])
         explained = {d.get("source_id") for d in dropped}
         for f in ir.get("fields") or []:
@@ -530,12 +624,14 @@ def display_markup(markup: str | None, plan: dict) -> str:
 
 
 FIDELITY = ("original", "optimised")
+LOOK_NAMES = {"look", "the look", "fidelity", "source fidelity", "source_fidelity"}  # as a gap list may name it
 CHANGE_KINDS = ("web", "design")
 
 
 def fidelity_problems(plan: dict) -> tuple[list[str], list[str]]:
-    """The source-fidelity rule: with a source form the first round asks "Do you want the form to look like your original
-    (the PDF), or optimised for Flow Tool Kit?" (intake.source_fidelity). Every departure from the original is listed in
+    """The source-fidelity rule: with a source form the first reply asks "Do you want the form to look like your original
+    (the PDF), or optimised for Flow Tool Kit?", unless the request says which, and nothing is drawn without the person's
+    recorded answer (intake.source_fidelity), never a default taken. Every departure from the original is listed in
     changes_from_source with its reason; a Flow Tool Kit design change (kind design) only when the partner chose
     optimised. A change the web forces (kind web) is always allowed, and listed."""
     errors, warnings = [], []
@@ -543,11 +639,15 @@ def fidelity_problems(plan: dict) -> tuple[list[str], list[str]]:
         return errors, warnings
     answer = (plan.get("intake") or {}).get("source_fidelity")
     if answer is None:
-        warnings.append('intake.source_fidelity is missing: ask in the first round "Do you want the form to look like your '
-                        'original (the PDF), or optimised for Flow Tool Kit?" (look like the original is recommended); '
-                        "treated as original")
+        errors.append('intake.source_fidelity is missing, and it decides the whole design: ask "Do you want the form to look like '
+                      'your original (the PDF), or optimised for Flow Tool Kit?" (look like your original is recommended), naming '
+                      "the real source, and record the person's answer (or what the request said) before drawing")
     elif str(answer).strip().lower() not in FIDELITY:
         errors.append(f"intake.source_fidelity {answer!r} is not one of {', '.join(FIDELITY)}")
+    taken = ((plan.get("intake") or {}).get("gap") or {}).get("defaults_taken") or []
+    if any(str(item).strip().lower() in LOOK_NAMES for item in taken):
+        errors.append("intake.gap.defaults_taken lists the look: it is the person's answer, never a default taken. Ask it once, "
+                      "before drawing, and take it out of the list")
     for n, change in enumerate(plan.get("changes_from_source") or [], 1):
         where = f"changes_from_source[{n}]"
         if not isinstance(change, dict) or not str(change.get("change") or "").strip():
@@ -570,6 +670,16 @@ SIGNATURE_WORDS = re.compile(r"\b(signature|signed|sign here|e-?signature)\b", r
 SIGNATURE_FIELDS = {"pad": "Electronic_Signature__c", "print": "Electronic_Signature_Print__c", "date": "Electronic_Signature_Date__c"}
 
 
+# A parent or guardian beside the respondent signs on fields of their own (form-type-rules, Always rules).
+GUARDIAN_FIELDS = {"pad": "Guardian_Signature__c", "print": "Guardian_Signature_Print__c", "date": "Guardian_Signature_Date__c"}
+# One person's answer each: two questions on one of these and the second signer replaces the first one's answer.
+ONE_SIGNER = set(SIGNATURE_FIELDS.values()) | set(GUARDIAN_FIELDS.values()) | {
+    "Agree_Consent__c", "Liability_Waiver_Agreement__c", "Photo_Video_Consent__c",
+    "Guardian_Consent__c", "Guardian_Liability_Waiver__c", "Guardian_Photo_Video_Consent__c"}
+BIRTHDATE = re.compile(r"Birthdate(__c)?$")
+AGE = re.compile(r"Contact[12]_Age_Calculated__c$")
+
+
 def _bare(field_name: str | None) -> str:
     return (field_name or "").split("__", 1)[1] if (field_name or "").startswith("FlowToolKit__") else (field_name or "")
 
@@ -587,6 +697,18 @@ def signature_problems(plan: dict) -> list[str]:
             signs = [f for f in fields if _bare(f.get("field")) in SIGNATURE_FIELDS.values()
                      or SIGNATURE_WORDS.search(f"{f.get('source_id') or ''} {f.get('label') or ''}".replace("_", " "))]
             signs = [f for f in signs if f.get("variant") != "attestation"]
+            guardian = [f for f in fields if _bare(f.get("field")) in GUARDIAN_FIELDS.values()]
+            if guardian:
+                held = {_bare(f.get("field")): f for f in guardian}
+                gone = [part for part, name in GUARDIAN_FIELDS.items() if name not in held]
+                if GUARDIAN_FIELDS["pad"] in held and held[GUARDIAN_FIELDS["pad"]].get("control") != "SignaturePad":
+                    gone.append("pad drawn as SignaturePad")
+                if gone:
+                    problems.append(f"pages[{p}].sections[{s}]: a parent or guardian signs here on fields of their own: Printed Name "
+                                    "(Guardian_Signature_Print__c), Date (Guardian_Signature_Date__c) and the signature pad "
+                                    f"(Guardian_Signature__c, control SignaturePad); missing: {', '.join(gone)}")
+                # The respondent's own parts, when one section holds both, are still checked below.
+                signs = [f for f in signs if f not in guardian]
             if not signs:
                 continue
             missing = [part for part, name in SIGNATURE_FIELDS.items() if name not in names]
@@ -599,6 +721,81 @@ def signature_problems(plan: dict) -> list[str]:
                                 "(Electronic_Signature_Print__c), Date (Electronic_Signature_Date__c) and the signature pad "
                                 f"(Electronic_Signature__c, control SignaturePad); missing: {', '.join(missing)}")
     return problems
+
+
+def second_signer_problems(plan: dict) -> list[str]:
+    """Two questions never write one signature or consent field: a guardian signing on the applicant's field replaces the
+    applicant's answer on the same submission. The guardian is Contact 2, with fields of their own."""
+    asked: dict[str, list[str]] = {}
+    for _, _, _, section, where in _sections(plan):
+        for field in section.get("fields") or []:
+            if _bare(field.get("field")) in ONE_SIGNER:
+                asked.setdefault(_bare(field.get("field")), []).append(f"{where} {field.get('label')!r}")
+    alone = []
+    if GUARDIAN_FIELDS["pad"] in asked and SIGNATURE_FIELDS["pad"] not in asked:
+        alone.append(f"{asked[GUARDIAN_FIELDS['pad']][0]} is the only signature, on {GUARDIAN_FIELDS['pad']}: a parent who is the only "
+                     "person who signs uses the built-in signature (Electronic_Signature__c, its Printed Name and Date). The guardian's "
+                     "own signature fields are only for one who signs beside the respondent")
+    return alone + [f"{name} is written by {len(places)} questions ({'; '.join(places)}): the second signer would replace the first one's "
+            "answer. A parent or guardian signs and consents on fields of their own, new ones named for the role "
+            f"({GUARDIAN_FIELDS['pad']}, {GUARDIAN_FIELDS['print']}, {GUARDIAN_FIELDS['date']}, Guardian_Liability_Waiver__c, "
+            "Guardian_Photo_Video_Consent__c)" for name, places in asked.items() if len(places) > 1]
+
+
+def dropped_signature_problems(plan: dict, ir: dict | None) -> list[str]:
+    """A signature in the source is in the plan as a signature pad, at any fidelity, whoever keys the form in."""
+    marks = [f for f in (ir or {}).get("fields") or [] if (f.get("signature") or {}).get("part") == "pad"]
+    pads = {_bare(f.get("field")) for _, _, _, section, _ in _sections(plan) for f in section.get("fields") or []
+            if f.get("control") == "SignaturePad"}
+    problems = []
+    for who, name in (("respondent", SIGNATURE_FIELDS["pad"]), ("guardian", GUARDIAN_FIELDS["pad"])):
+        signed = [f for f in marks if f["signature"].get("who") == who]
+        if signed and name not in pads:
+            problems.append(f"the source has a signature ({signed[0].get('id')} {signed[0].get('label')!r}) and the plan has no signature pad on "
+                            f"{name}: a source signature is never dropped, and never a 'signed paper form received' box or an upload in its "
+                            "place, whoever keys the form in")
+    return problems
+
+
+def age_rule_problems(plan: dict) -> list[str]:
+    """An age rule is the calculated age against a number, with a Not Blank beside it (an empty number compares as 0)."""
+    problems = []
+    for where, rule in conditions.iter_rules(plan):
+        held = rule.get("conditions") or []
+        for c in held:
+            name = str(c.get("field") or "")
+            if BIRTHDATE.search(name) and c.get("operator") in ("<", ">", "<=", ">=", "=="):
+                problems.append(f"{where}: {name} {c['operator']} {c.get('value')} compares a birthdate with a fixed date. An age rule is the "
+                                "package's calculated age: FlowToolKit__Contact1_Age_Calculated__c (Contact2 for the second person) "
+                                "NOTBLANK and < 18")
+            if AGE.search(name) and c.get("operator") in ("<", "<=") and not any(
+                    str(o.get("field") or "") == name and o.get("operator") == "NOTBLANK" for o in held):
+                problems.append(f"{where}: {name} {c['operator']} {c.get('value')} also holds before the birthdate is answered (an empty number "
+                                f"compares as 0): add {name} NOTBLANK, joined by AND")
+            elif AGE.search(name) and c.get("operator") in ("<", "<=") and rule.get("type") == "OR":
+                problems.append(f"{where}: {name} {c['operator']} {c.get('value')} and its NOTBLANK are joined by OR, so either one shows it: "
+                                "join them by AND (with other conditions, CUSTOM logic such as (1 AND 2) OR 3)")
+    return problems
+
+
+def propose(plan: dict, ir: dict | None) -> list[str]:
+    """What an application lacks (form-migrate's suggestion findings: signature, certify, county) goes into the plan's
+    `suggestions` as proposed, in place, never into the form. Returns one line per suggestion written."""
+    held = {s.get("kind") for s in plan.get("suggestions") or [] if isinstance(s, dict)}
+    new = [k for k in dict.fromkeys(f.get("kind") for f in (ir or {}).get("findings") or [] if f.get("source") == "suggestion")
+           if k and k not in held]
+    if new:
+        plan["suggestions"] = list(plan.get("suggestions") or []) + [{"kind": k, "status": "proposed"} for k in new]
+    return [f"suggestions: + {k} (proposed)" for k in new]
+
+
+def suggestion_warnings(plan: dict, ir: dict | None) -> list[str]:
+    """A suggestion nobody answered never stops the draft: it is shown as proposed. Only build-template stops on it."""
+    status = {s.get("kind"): s.get("status") for s in plan.get("suggestions") or [] if isinstance(s, dict)}
+    kinds = [*status, *(f.get("kind") for f in (ir or {}).get("findings") or [] if f.get("source") == "suggestion")]
+    return [f"suggestions: {k} is proposed and nobody has answered it. Show it with the draft as a suggestion to approve or decline; "
+            "build-template builds nothing until one is recorded"
+            for k in dict.fromkeys(kinds) if k and status.get(k) not in ("approved", "declined")]
 
 
 def source_header_problems(plan: dict) -> list[str]:
@@ -737,6 +934,18 @@ def address_section_problems(plan: dict) -> list[str]:
     return problems
 
 
+def outside_frame(section: dict, above: dict) -> bool:
+    """Plain questions in a headerless, unframed section right under a framed, titled one: a block cut off from its frame.
+    Not a follow-up (a rule of its own), a lone question or note with its own text, an address (the package draws each in its
+    own section), a Flow or a repeating section: those stand on their own by design."""
+    fields = section.get("fields") or []
+    framed = above.get("Header_Title__c") and above.get("Section_Frame__c") in ("box", "shadow") and above.get("fields")
+    alone = (section.get("Header_Title__c") or section.get("condition") or section.get("rich_text") or section.get("Component_Type__c")
+             or section.get("component_type") or section.get("divider_above") or section.get("Field_Set_Show_Divider__c") or section.get("Survey_Section__c"))
+    address = any(addressparts.plan_variant(f) for f in fields + (above.get("fields") or []))
+    return bool(fields and framed) and not alone and not address and section.get("Section_Frame__c") in (None, "clean") and not above.get("condition")
+
+
 def approved_additions(plan: dict) -> set:
     return {str(c.get("source_id")) for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("approved") and c.get("source_id")}
 
@@ -822,7 +1031,7 @@ def band_warnings(plan: dict) -> list[str]:
     """Capitals at the theme's heading size read larger than every other Flow Tool Kit heading (Classic is 1.25rem times
     the Text size, 30px at 150%): say so, so the band's look is a choice and its size the source's."""
     band = (plan.get("style") or {}).get("section_band")
-    if not isinstance(band, dict) or fidelity(plan) != "original" or not band.get("uppercase") or band.get("font_size"):
+    if not isinstance(band, dict) or fidelity(plan) not in BANDED or not band.get("uppercase") or band.get("font_size"):
         return []
     return ["style.section_band.uppercase: capitals at the theme's heading size read larger than the house headings. Leave uppercase off, "
             "or give the size the source prints its headings at in font_size; the size is the theme's otherwise"]

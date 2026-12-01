@@ -2,21 +2,27 @@
 """The confirmed brand kit, brand-kit.json: build it from the person's picks, check it, and hand its values to other skills.
 
     python3 brandkit.py contrast <hex> [<hex> ...]
-    python3 brandkit.py confirm <candidates.json> <picks.json> --out <brand-kit.json> [--previous <saved brand-kit.json>]
+    python3 brandkit.py picks <candidates.json> --numbers "2 8 11" --out <picks.json> [--name "<brand name>"]
+    python3 brandkit.py confirm <candidates.json> <picks.json> --out <brand-kit.json> [--previous <the kit read from its artifact>] [--confirmed]
     python3 brandkit.py validate <brand-kit.json>
     python3 brandkit.py tokens <brand-kit.json>
-    python3 brandkit.py global-styles <brand-kit.json> [--export <exported.json>] --out <global-styles-import.json>
-    python3 brandkit.py plan-style <brand-kit.json> [--plan-dir _forms/<slug>]
+    python3 brandkit.py global-styles <brand-kit.json> --org-wide [--export <exported.json>] --out <global-styles-import.json>
+    python3 brandkit.py plan-style <brand-kit.json> [--plan-dir _forms/<slug>] [--config flow-tool-kit.json] [--org <org Id>]
 
 contrast       each color's contrast with white, and the darkened shade that reaches 4.5:1 when it falls short.
+picks          the person's numbers from the chat list (make_picker.py's brand-picks.md) as picks.json; a pick they gave no
+               number for keeps the recommendation.
 confirm        writes brand-kit.json in the plugin's shared format (_shared/standards/brand-kit.md): brand color and
                heading color darkened to 4.5:1 on white when needed (the original kept as the accent), fonts with their
-               CSS stacks, the planned Asset File name of each picked image, the voice. --previous raises the version.
+               CSS stacks, each picked picture by what it is for, the voice. --previous raises the version. --confirmed, only
+               after the person said yes to the summary, dates the kit; without it the kit is a draft, and a draft or a
+               placeholder name is not published, and nothing of it goes to an org.
 validate       the format check every reader relies on. Exit 1 with the problems listed.
 tokens         the Form Style values the kit sets, by Global Styles token name (--ftk-color-primary and so on).
-global-styles  the paste-in file for Form Builder's Global Styles, Import, when the org refuses the API write: the org's
+global-styles  (only with --org-wide: the person, asked for this save, said org-wide) the paste-in file for Form Builder's Global Styles, Import, when the org refuses the API write: the org's
                exported values first (Import replaces every saved org style), the kit's values only where the org has none.
-plan-style     the style, assets, images and brand_board keys form-design's plan.json takes.
+plan-style     the style, assets, images and brand_board keys form-design's plan.json takes. The picture names in `assets`
+               are this org's, from flow-tool-kit.json (--config, --org): the kit has none, because they differ in every org.
 
 Picks may name an image by its index in candidates.json or by its URL. Standard library only.
 """
@@ -32,10 +38,17 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
 from contrast import HEXCOLOR, MIN_CONTRAST, darken_to, luminance, normalize_hex  # noqa: E402,F401
 from contrast import ratio as contrast  # noqa: E402
+import brandimages  # noqa: E402
+import brandvalues  # noqa: E402
+from brandvalues import IMAGE_FILE, IMAGE_ROLES  # noqa: E402,F401
 
 TEXT_ON_BACKGROUND = "#1b1f24"  # the darkest body text a form shows on a tinted background
 ASSET_NAME = re.compile(r"^[A-Za-z](?:[A-Za-z0-9]|_(?!_))*$")
-IMAGE_ROLES = ("logo", "logoAlternate", "favicon", "banner", "tile")
+PREFIX = re.compile(r"^[A-Za-z](?:[A-Za-z0-9]|_(?!_)){0,14}__(?=[A-Za-z])")  # a packaged asset's, or a namespaced org's own
+# Names nobody gave: what gets written when the organization's name is not known yet
+PLACEHOLDER = re.compile(r"^(?:(?:my|our|your|the|an?|this|sample|example|test|demo)\s+)?(?:own\s+)?(?:organi[sz]ation|company|brand|client|nonprofit|charity|business)"
+                         r"(?:\s+name)?$|^(?:tbd|unknown|placeholder|untitled)\b|^\[.*\]$|^<.*>$", re.I)
+ROLE_LABELS = {"logo": "Logo", "logoAlternate": "Logo Alternate", "favicon": "Favicon", "banner": "Banner", "tile": "Tile"}
 SERIF_HINT = re.compile(r"serif|garamond|georgia|merriweather|playfair|lora|baskerville|caslon|times|bodoni|crimson|libre|slab|roboto slab|pt serif|noto serif|source serif|cormorant|spectral", re.I)
 
 
@@ -82,8 +95,27 @@ def asset_name(prefix, *parts):
     return name[:80].rstrip("_")
 
 
+def image_name(kit, role):
+    """The Asset File name a picture gets when it is loaded into an org: a suggestion, since the org may serve it by another."""
+    prefix = kit.get("imagePrefix") or short_name(kit.get("brandName"))
+    if role in ROLE_LABELS:
+        return asset_name(prefix, ROLE_LABELS[role])
+    return asset_name(prefix, "Photo", ((kit.get("images") or {}).get(role) or {}).get("label") or role.split("/")[-1])
+
+
+def title(kit):
+    """The artifact's title: one artifact per organization, found again by it."""
+    return f"{kit['brandName']} brand kit"
+
+
+def is_asset_name(value):
+    """An Asset File's name as the org serves it: Riverside_Logo, or with the asset's own prefix, FlowToolKit__Riverside_Logo."""
+    name = PREFIX.sub("", value)
+    return bool(ASSET_NAME.match(name)) and len(name) <= 80
+
+
 def slugify(text):
-    return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-") or "brand"
+    return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()[:400]).strip("-")[:60].strip("-") or "brand"
 
 
 def font_stack(family, generic=""):
@@ -94,18 +126,37 @@ def font_stack(family, generic=""):
     return f"'{family}', {fallback}"
 
 
+def one_length(value):
+    """A site's corner value as one length: of "8px 8px 0 0" or "50% / 10%", the first that is not zero. Anything else as it is."""
+    parts = re.split(r"[\s/]+", value.strip()) if isinstance(value, str) else []
+    if len(parts) < 2 or not all(brandvalues.LENGTH.fullmatch(p) for p in parts):
+        return value
+    return next((p for p in parts if not re.fullmatch(r"0[a-z%]*", p)), parts[0])
+
+
 # ---- confirm ----------------------------------------------------------------------------------------------------------
 
-def confirm(candidates, picks, previous=None, today=None):
-    """brand-kit.json from the candidates and the person's picks, plus a list of warnings to tell them."""
+def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=None):
+    """brand-kit.json from the candidates and the person's picks, plus a list of warnings to tell them. `confirmed` only when
+    the person said yes to the summary. What belongs to one org (its names for the pictures, whether the brand goes org-wide) is
+    never in the kit. `slug` is the brand folder's name: an update of another name does not carry the old one along. A value the
+    scan read that a kit cannot hold is left out and said; one the person picked is refused by validate."""
     warnings = []
     defaults = candidates.get("defaults") or {}
     pick = lambda key: picks[key] if key in picks else defaults.get(key)
     brand_name = picks.get("brandName") or candidates.get("brandName") or (previous or {}).get("brandName")
     if not brand_name:
         raise ValueError("no brand name: put brandName in the picks")
-    slug = (previous or {}).get("slug") or candidates.get("slug") or slugify(brand_name)
-    prefix = picks.get("assetPrefix") or short_name(brand_name)
+    slug = slugify(slug or candidates.get("slug") or (previous or {}).get("slug") or brand_name)
+    if (previous or {}).get("slug") and previous["slug"] != slug:
+        warnings.append(f"This kit is {slug} now, and was {previous['slug']}: an org's names for its pictures are kept under the old one, so load "
+                        "them again where they are used (a picture an org has is found, not loaded twice).")
+
+    def usable(key, value, ok):
+        if key in picks or ok(value):
+            return True
+        warnings.append(f"The site's {key} ({brandvalues.short(value)}) is not a value a kit can hold, so it was left out. Pick one if you want it.")
+        return False
 
     colors = {}
     primary = pick("primary")
@@ -138,68 +189,74 @@ def confirm(candidates, picks, previous=None, today=None):
     generics = {f.get("family"): f.get("generic", "") for role in ("body", "heading") for f in (candidates.get("fonts") or {}).get(role, [])}
     for role, key in (("body", "bodyFont"), ("heading", "headingFont")):
         family = pick(key)
-        if family:
+        if family and usable(key, family, lambda v: brandvalues.FAMILY.fullmatch(v.strip().strip("'\""))):
             fonts[role] = family.strip().strip("'\"")
             fonts[role + "Stack"] = font_stack(fonts[role], generics.get(fonts[role], ""))
     href = pick("fontsHref") or (candidates.get("fonts") or {}).get("googleFontsHref")
-    if href and fonts:
+    if href and fonts and usable("fontsHref", href, brandvalues.HREF.fullmatch):
         fonts["href"] = href
 
     style = {}
     for key in ("cornerRadius", "buttonRadius", "headingWeight", "buttonStyle"):
         value = pick(key)
-        if value not in (None, ""):
+        value = "999px" if key == "buttonRadius" and value == "pill" else value
+        if key in ("cornerRadius", "buttonRadius") and one_length(value) != value:
+            warnings.append(f"The site rounds its corners differently ({brandvalues.short(value)}), and a form has one value: {one_length(value)} is used. Say another if you want it.")
+            value = one_length(value)
+        if value not in (None, "") and usable(key, value, lambda v: brandvalues.STYLE_RULES[key][0](str(v))):
             style[key] = str(value)
-    if style.get("buttonRadius") == "pill":
-        style["buttonRadius"] = "999px"
 
-    assets, files = {}, {}
-    labels = {"logo": "Logo", "logoAlternate": "Logo Alternate", "favicon": "Favicon", "banner": "Banner", "tile": "Tile"}
+    images, files = {}, {}
     for role in IMAGE_ROLES:
         image = resolve_image(candidates, pick(role))
         if image:
-            assets[role] = asset_name(prefix, labels[role])
+            images[role] = {}
             files[role] = image["url"]
-    photos = [resolve_image(candidates, ref) for ref in (pick("photos") or [])]
-    if photos:
-        assets["photos"] = []
-        for n, image in enumerate(p for p in photos if p):
-            name = asset_name(prefix, "Photo", re.sub(r"\.[a-z]+$", "", image.get("label") or "")[:40] or str(n + 1))
-            while name in assets["photos"]:
-                name = f"{name}_{n + 1}"
-            assets["photos"].append(name)
-            files["photos/" + name] = image["url"]
-    if "logo" in assets:
-        assets["logoAlt"] = picks.get("logoAltText") or brand_name
-    if "banner" in assets and picks.get("bannerAltText"):
-        assets["bannerAlt"] = picks["bannerAltText"]
+    photos = [p for p in (resolve_image(candidates, ref) for ref in (pick("photos") or [])) if p]
+    for n, image in enumerate(photos):
+        label = re.sub(r"\.[a-z]+$", "", "".join(c for c in (image.get("label") or "") if brandvalues.text_problem(c, empty=True) is None))[:40].strip() or str(n + 1)
+        role = "photos/" + slugify(label)
+        while role in images:
+            role = f"{role}-{n + 1}"
+        images[role] = {"label": label}
+        files[role] = image["url"]
+    if "logo" in images:
+        images["logo"]["alt"] = picks.get("logoAltText") or brand_name
+    if "banner" in images and picks.get("bannerAltText"):
+        images["banner"]["alt"] = picks["bannerAltText"]
     if any(image and image.get("people") for image in [resolve_image(candidates, pick(r)) for r in IMAGE_ROLES] + photos):
         warnings.append("A picked photo shows identifiable people: confirm the organization has their permission before it goes public.")
 
     voice = {}
     given = pick("voice") or {}
     for key in ("adjectives", "do", "avoid", "sampleHeadings", "sampleButtons"):
-        values = [str(v).strip() for v in (given.get(key) or []) if str(v).strip()]
+        values = [v.strip() for v in (given.get(key) or []) if str(v).strip()] if all(isinstance(v, str) for v in given.get(key) or []) else given[key]
         if values:
             voice[key] = values
     if "sampleButtons" not in voice and candidates.get("buttons"):
-        voice["sampleButtons"] = candidates["buttons"][:6]
+        voice["sampleButtons"] = [b for b in candidates["buttons"] if brandvalues.text_problem(b) is None][:6]
     if "sampleHeadings" not in voice and candidates.get("headings"):
-        voice["sampleHeadings"] = candidates["headings"][:6]
+        voice["sampleHeadings"] = [h for h in candidates["headings"] if brandvalues.text_problem(h) is None][:6]
 
     kit = {
         "brandName": brand_name,
         "version": int((previous or {}).get("version") or 0) + 1,
-        "confirmedOn": today or datetime.date.today().isoformat(),
         "source": candidates.get("source") or picks.get("source") or "",
         "slug": slug,
-        "orgDefault": bool(picks.get("orgDefault", (previous or {}).get("orgDefault", True))),
         "colors": colors,
         "fonts": fonts,
         "style": style,
-        "assets": assets,
+        "images": images,
         "voice": voice,
     }
+    if picks.get("assetPrefix"):
+        kit["imagePrefix"] = picks["assetPrefix"]
+    if confirmed:
+        kit["confirmedOn"] = today or datetime.date.today().isoformat()
+    if picks.get("placeholder") is True or PLACEHOLDER.search(brand_name.strip()):
+        kit["placeholder"] = True
+        warnings.append(f"{brand_name} is a placeholder, not the organization's name. Ask for the real name; until then the kit "
+                        "cannot be saved.")
     if candidates.get("programPage"):
         kit["programPage"] = candidates["programPage"]
     if picks.get("bannerFocal"):
@@ -210,41 +267,33 @@ def confirm(candidates, picks, previous=None, today=None):
 # ---- validate ---------------------------------------------------------------------------------------------------------
 
 def validate(kit):
-    problems = []
+    """Every problem, as plain sentences: what each value may be (brandvalues.py, shared), and what a kit must have."""
+    problems = brandvalues.problems(kit)
+    if not isinstance(kit, dict):
+        return problems
     need = lambda cond, msg: None if cond else problems.append(msg)
-    need(isinstance(kit.get("brandName"), str) and kit["brandName"].strip(), "brandName: the organization's name is required")
-    need(isinstance(kit.get("version"), int) and kit["version"] >= 1, "version: a whole number, 1 or more")
-    need(isinstance(kit.get("confirmedOn"), str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", kit.get("confirmedOn") or ""), "confirmedOn: YYYY-MM-DD")
-    need(isinstance(kit.get("source", ""), str), "source: the website address, as text")
-    colors = kit.get("colors") or {}
-    need(isinstance(colors, dict), "colors: an object")
-    for key, value in colors.items():
-        try:
-            normalize_hex(value)
-        except (ValueError, TypeError, AttributeError):
-            problems.append(f"colors.{key}: {value!r} is not #rrggbb")
-    if "primary" not in colors:
-        problems.append("colors.primary: the brand color is required")
+    need("brandName" in kit, "brandName: the organization's name is required")
+    need("version" in kit, "version: a whole number, 1 or more")
+    for key in ("assets", "orgDefault"):
+        need(key not in kit, f"{key}: an older kit (it holds one org's own names or choice). Bring it in: kit_artifact.py older")
+    colors, images = ({} if not isinstance(kit.get(k, {}), dict) else kit.get(k, {}) for k in ("colors", "images"))
+    need("primary" in colors, "colors.primary: the brand color is required")
     for key in ("primary", "heading"):
-        if key in colors and HEXCOLOR.match(str(colors[key])) and contrast(colors[key]) < MIN_CONTRAST:
-            problems.append(f"colors.{key}: {colors[key]} has {contrast(colors[key]):.2f}:1 on white; it needs 4.5:1 (brandkit.py contrast)")
-    for key, value in (kit.get("fonts") or {}).items():
-        need(isinstance(value, str) and value.strip(), f"fonts.{key}: text")
-    assets = kit.get("assets") or {}
-    for key, value in assets.items():
-        if key in ("logoAlt", "bannerAlt"):
-            need(isinstance(value, str) and 0 < len(value) <= 255, f"assets.{key}: alt text, 1 to 255 characters")
-        elif key == "photos":
-            need(isinstance(value, list) and all(isinstance(v, str) and ASSET_NAME.match(v) for v in value), "assets.photos: a list of Asset File names")
-        elif key == "folder":
-            need(isinstance(value, str), "assets.folder: text")
-        else:
-            need(isinstance(value, str) and (ASSET_NAME.match(value) and len(value) <= 80 or value.startswith("https://")),
-                 f"assets.{key}: {value!r} must be an Asset File name (letters, digits, single underscores) or an https:// link")
-    if "logo" in assets:
-        need("logoAlt" in assets, "assets.logoAlt: the logo needs alt text (usually the organization's name)")
-    for key, value in (kit.get("voice") or {}).items():
-        need(isinstance(value, list) and all(isinstance(v, str) for v in value), f"voice.{key}: a list of short texts")
+        value = colors.get(key)
+        if isinstance(value, str) and brandvalues.COLOR.fullmatch(value) and contrast(value) < MIN_CONTRAST:
+            problems.append(f"colors.{key}: {value} has {contrast(value):.2f}:1 on white; it needs 4.5:1 (brandkit.py contrast)")
+    if isinstance(images.get("logo"), dict):
+        need("alt" in images["logo"], "images.logo.alt: the logo needs alt text (usually the organization's name)")
+    return problems
+
+
+def save_problems(kit):
+    """Why this kit cannot be published, nor its pictures and colors saved to an org; empty when they can."""
+    problems = []
+    if kit.get("placeholder") or PLACEHOLDER.search(str(kit.get("brandName") or "")[:200].strip()):
+        problems.append(f"{brandvalues.short(kit.get('brandName'))} is a placeholder name. Ask for the organization's name, then confirm the kit again.")
+    if not kit.get("confirmedOn"):
+        problems.append("The person has not confirmed this kit. Show the summary; on their yes, run confirm again with --confirmed.")
     return problems
 
 
@@ -257,6 +306,8 @@ def tokens(kit):
     if colors.get("primary"):
         out["--ftk-color-primary"] = colors["primary"]
         out["--ftk-color-on-primary"] = "#ffffff"  # the primary always reaches 4.5:1 on white, so white text reads on it
+    if colors.get("heading"):
+        out["--ftk-header-title-color"] = colors["heading"]
     if fonts.get("body"):
         out["--ftk-font-family"] = fonts.get("bodyStack") or font_stack(fonts["body"])
     if fonts.get("heading"):
@@ -275,14 +326,12 @@ def style_field(token, namespace="FlowToolKit__"):
     return namespace + "_".join(part.capitalize() for part in token.removeprefix("--ftk-").split("-")) + "__c"
 
 
-def logo_fields(kit, namespace="FlowToolKit__"):
-    assets = kit.get("assets") or {}
-    out = {}
-    if assets.get("logo"):
-        out[namespace + "Default_Logo__c"] = assets["logo"]
-        if assets.get("logoAlt"):
-            out[namespace + "Default_Logo_Alt_Text__c"] = assets["logoAlt"]
-    return out
+def logo_fields(kit, logo, namespace="FlowToolKit__"):
+    """Default Logo and its alt text; `logo` is the logo's Asset File name in this org, None when it has none."""
+    if not logo:
+        return {}
+    alt = ((kit.get("images") or {}).get("logo") or {}).get("alt")
+    return {namespace + "Default_Logo__c": logo, **({namespace + "Default_Logo_Alt_Text__c": alt} if alt else {})}
 
 
 def global_styles_import(kit, exported=None):
@@ -298,15 +347,20 @@ def global_styles_import(kit, exported=None):
     return dict(sorted(merged.items())), added, kept
 
 
-def plan_style(kit, images=None):
-    """The keys form-design's plan.json takes from the kit (_shared/standards/plan-format.md)."""
-    colors, fonts, style, assets, voice = (kit.get(k) or {} for k in ("colors", "fonts", "style", "assets", "voice"))
+def plan_style(kit, images=None, names=None):
+    """The keys form-design's plan.json takes from the kit (_shared/standards/plan-format.md). `names` are this org's Asset File
+    names by role; a picture without one is drawn, and loaded before the build."""
+    colors, fonts, style, pictures, voice = (kit.get(k) or {} for k in ("colors", "fonts", "style", "images", "voice"))
+    names = names or {}
     plan_style_keys = {"brand": colors.get("primary"), "heading_color": colors.get("heading"), "accent": colors.get("accent"),
                        "background": colors.get("background"), "font": fonts.get("body"), "heading_font": fonts.get("heading"),
-                       "fonts_href": fonts.get("href"), "Corner radius": style.get("cornerRadius")}
+                       "fonts_href": fonts.get("href"), "Corner radius": style.get("cornerRadius"),
+                       "button_radius": style.get("buttonRadius"), "heading_weight": style.get("headingWeight"),
+                       "brand_kit": kit.get("slug") or slugify(kit.get("brandName"))}
     out = {"style": {k: v for k, v in plan_style_keys.items() if v},
-           "assets": {k: v for k, v in {"logo": assets.get("logo"), "banner": assets.get("banner"), "tile": assets.get("tile"),
-                                        "logo_alt": assets.get("logoAlt"), "banner_alt": assets.get("bannerAlt")}.items() if v}}
+           "assets": {k: v for k, v in {"logo": names.get("logo"), "banner": names.get("banner"), "tile": names.get("tile"),
+                                        "logo_alt": (pictures.get("logo") or {}).get("alt"),
+                                        "banner_alt": (pictures.get("banner") or {}).get("alt")}.items() if v}}
     if images:
         out["images"] = images
     swatches = [[name, colors[key], role] for key, name, role in (
@@ -319,17 +373,54 @@ def plan_style(kit, images=None):
 
 # ---- command line -----------------------------------------------------------------------------------------------------
 
+def picks_from_numbers(candidates, text, brand_name=None):
+    """picks.json from the numbers the person answered with. Two numbers for one pick: the later one (photos keep them all).
+    Raises ValueError on a number that is not in the list."""
+    listed = {entry["n"]: entry for entry in candidates.get("chatPicks") or []}
+    picks = {"brandName": brand_name or candidates.get("brandName") or ""}
+    photos = []
+    for number in (int(n) for n in re.findall(r"\d+", text or "")):
+        entry = listed.get(number)
+        if entry is None:
+            raise ValueError(f"{number} is not in the list (1 to {len(listed)})")
+        if entry["pick"] == "photos":
+            photos += [] if entry["value"] is None else [entry["value"]]
+        else:
+            picks[entry["pick"]] = entry["value"]
+    if photos:
+        picks["photos"] = photos
+    for entry in listed.values():  # the tone has no guess in the scan, so the recommended one is written out
+        if entry.get("recommended") and entry["pick"] == "voice":
+            picks.setdefault("voice", entry["value"])
+    return picks
+
+
 def main(argv=None):
+    """A refusal ends with exit code 1, whatever refused it."""
+    try:
+        return command(argv)
+    except (ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        print(f"refused: {str(error)[:400]}", file=sys.stderr)
+        return 1
+
+
+def command(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("contrast")
     p.add_argument("colors", nargs="+")
+    p = sub.add_parser("picks")
+    p.add_argument("candidates")
+    p.add_argument("--numbers", required=True, help='the person\'s answer, "2 8 11"; "" keeps every recommendation')
+    p.add_argument("--name", help="the brand name, when the person gave or corrected it")
+    p.add_argument("--out", required=True)
     p = sub.add_parser("confirm")
     p.add_argument("candidates")
     p.add_argument("picks")
     p.add_argument("--out", required=True)
-    p.add_argument("--previous", help="the kit saved before, when this is an update")
+    p.add_argument("--previous", help="the kit read from its artifact, when this is an update")
     p.add_argument("--today")
+    p.add_argument("--confirmed", action="store_true", help="only after the person said yes to the summary: dates the kit")
     p = sub.add_parser("validate")
     p.add_argument("kit")
     p = sub.add_parser("tokens")
@@ -338,9 +429,12 @@ def main(argv=None):
     p.add_argument("kit")
     p.add_argument("--export", help="the JSON from Global Styles, Export (leave out when nothing is saved)")
     p.add_argument("--out", required=True)
+    p.add_argument("--org-wide", action="store_true", help="only when the person, asked for this save, said org-wide: it changes every form")
     p = sub.add_parser("plan-style")
     p.add_argument("kit")
     p.add_argument("--plan-dir", help="the form's folder; image paths are written relative to it")
+    p.add_argument("--config", default="flow-tool-kit.json", help="the project config, for this org's picture names")
+    p.add_argument("--org", help="the org's Id in it (default: the only org there)")
     a = parser.parse_args(argv)
 
     if a.command == "contrast":
@@ -350,9 +444,23 @@ def main(argv=None):
             fixed = darken_to(hex_color)
             print(f"{hex_color}: {ratio:.2f}:1 on white" + ("" if fixed == hex_color else f"; {fixed} reaches {contrast(fixed):.2f}:1"))
         return 0
+    if a.command == "picks":
+        try:
+            picks = picks_from_numbers(load(a.candidates), a.numbers, a.name)
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            return 1
+        pathlib.Path(a.out).write_text(json.dumps(picks, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"{a.out}: {', '.join(k for k in picks if k != 'brandName') or 'every recommendation'}")
+        return 0
     if a.command == "confirm":
         previous = load(a.previous) if a.previous else None
-        kit, files, warnings = confirm(load(a.candidates), load(a.picks), previous, a.today)
+        problems = brandvalues.problems(previous) if previous else []
+        if problems:
+            print("the previous kit cannot be used:\n" + "\n".join(problems), file=sys.stderr)
+            return 1
+        kit, files, warnings = confirm(load(a.candidates), load(a.picks), previous, a.today, a.confirmed,
+                                       pathlib.Path(a.out).resolve().parent.name)
         problems = validate(kit)
         if problems:
             print("\n".join(problems), file=sys.stderr)
@@ -362,7 +470,8 @@ def main(argv=None):
         (out.parent / "picked-files.json").write_text(json.dumps(files, indent=1) + "\n", encoding="utf-8")
         for w in warnings:
             print("note:", w)
-        print(f"{out}: {kit['brandName']} version {kit['version']}, {len(kit['assets'])} asset roles; picked image addresses in "
+        print(f"{out}: {kit['brandName']} version {kit['version']}, {'confirmed' if a.confirmed else 'a draft until the person confirms it'}, "
+              f"{len(kit['images'])} pictures; picked image addresses in "
               f"{out.parent / 'picked-files.json'}")
         return 0
     kit = load(a.kit)
@@ -370,10 +479,20 @@ def main(argv=None):
         problems = validate(kit)
         print("\n".join(problems) if problems else f"{a.kit}: valid")
         return 1 if problems else 0
+    if a.command in ("tokens", "global-styles", "plan-style"):
+        problems = validate(kit)
+        if problems:
+            print("\n".join(problems), file=sys.stderr)
+            return 1
     if a.command == "tokens":
         print(json.dumps(tokens(kit), indent=1))
         return 0
     if a.command == "global-styles":
+        problems = save_problems(kit) + ([] if a.org_wide else [
+            "Global Styles change every form, and the person did not say org-wide for this save (--org-wide). Keep the brand on this form's Form Template."])
+        if problems:
+            print("\n".join(problems), file=sys.stderr)
+            return 1
         exported = None
         if a.export:
             text = pathlib.Path(a.export).read_text(encoding="utf-8").strip()
@@ -381,7 +500,7 @@ def main(argv=None):
         merged, added, kept = global_styles_import(kit, exported)
         pathlib.Path(a.out).write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({"out": a.out, "added": added, "kept_org_values": kept,
-                          "logo": "set the Default Logo by hand: Global Styles, Logo, Select Image" if (kit.get("assets") or {}).get("logo") else None}, indent=1))
+                          "logo": "set the Default Logo by hand: Global Styles, Logo, Select Image" if "logo" in (kit.get("images") or {}) else None}, indent=1))
         return 0
     if a.command == "plan-style":
         images = None
@@ -395,7 +514,12 @@ def main(argv=None):
                 path = entry.get("canvas") or entry.get("file")
                 if path:
                     images[role] = os.path.relpath((manifest.parent / path).resolve(), base).replace(os.sep, "/")
-        print(json.dumps(plan_style(kit, images), indent=1, ensure_ascii=False))
+        names = brandimages.names_in_org(brandimages.load_config(a.config), kit.get("slug") or slugify(kit["brandName"]), a.org)
+        print(json.dumps(plan_style(kit, images, names), indent=1, ensure_ascii=False))
+        unnamed = [r for r in ("logo", "banner", "tile") if r in (kit.get("images") or {}) and r not in names]
+        if unnamed:
+            print(f"note: not known in this org yet: {', '.join(unnamed)}. Draw with the pictures; before the build, load them into the org "
+                  "(asked first), record the names and run this again.", file=sys.stderr)
         return 0
     return 2
 

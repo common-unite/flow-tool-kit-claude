@@ -36,6 +36,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import household_setup  # noqa: E402  (beside this file)
+import mapping_coverage  # noqa: E402  (beside this file)
 import wiring_check  # noqa: E402  (beside this file)
 
 N = "FlowToolKit__"
@@ -214,7 +215,7 @@ def work_list(plan: dict, catalog: dict, config: dict, report: dict, spec: dict,
     out = {"work_list_version": 1, "slug": plan.get("slug"), "inputs": paths or {},
            "template_id": (plan.get("build") or {}).get("template_id"),
            "edition": edition, "edition_source": edition_source, "audiences": audiences, "audiences_source": audiences_source,
-           "conversion_rules": [], "objects": [], "transform_rows": [], "stays_on_submission": [], "prefill_flows": [],
+           "conversion_rules": [], "objects": [], "transform_rows": [], "stays_on_submission": [], "prefill_flows": [], "completeness": [],
            "handoffs": [], "questions": [], "problems": [], "warnings": [], "notes": []}
     objects: dict = {}
 
@@ -432,6 +433,19 @@ def work_list(plan: dict, catalog: dict, config: dict, report: dict, spec: dict,
             item["flow"]["change"] = ("clone the starter template or extend the step for the Transform rows (SKILL.md Step 2)"
                                       if edition == "paid" else "the Transform rows go in the conversion flow (free edition)")
         out["objects"].append(item)
+    # --- completeness: how many of the form's fields reach each record. A conversion rule is never proof that they do
+    template_rules = mapping_coverage.split_rules(template.get("Conversion_Rules__c")) or out["conversion_rules"]
+    fields = [{"label": f.get("label"), "object": f.get("object") or SUBMISSION, "field": f.get("field"), "control": f.get("control"),
+               "section": section_title(s)} for s, f in plan_fields(plan)]
+    for item in out["objects"]:
+        if any(c["object"] == item["object"] for c in out["completeness"]):
+            continue
+        same = [o for o in out["objects"] if o["object"] == item["object"]]
+        index = ((catalog.get("fields_index") or {}).get(item["object"]) or {})
+        out["completeness"].append(mapping_coverage.coverage(
+            fields, item["object"], edition=edition, rules=template_rules,
+            maps=[{"object": o["object"], "fields": m["fields"]} for o in same for m in o["form_maps"]],
+            transform=[r for o in same for r in o["transform_rows"]], object_fields=index.get("fields") if index.get("read") else None))
     out["status"] = "problems" if out["problems"] else ("questions" if out["questions"] else "ready")
     return out
 
@@ -462,6 +476,10 @@ def summary(work: dict) -> str:
     if setup:
         lines.append(f"Conversion setup: {setup['status']} ({setup.get('org_type') or 'org type unknown'}; extension {setup['extension']['state']}; "
                      f"the form reads as: {setup.get('kind') or 'unknown'})" + (f": {setup['template'].get('Conversion_Rules__c')}" if setup.get("template") else ""))
+    for c in work["completeness"]:
+        lines.append(f"Completeness: {c['line']}" + ("" if c["complete"] else "; not reaching it: " + "; ".join(m["label"] for m in c["missing"])))
+    if any(not c["complete"] for c in work["completeness"]):
+        lines.append(work["completeness"][0]["route"])
     lines.append(f"Stay on the submission: {len(work['stays_on_submission'])} fields")
     for p in work["prefill_flows"]:
         lines.append(f"Prefill flow: {p['flow']} (entry record {p.get('entry_object')})")

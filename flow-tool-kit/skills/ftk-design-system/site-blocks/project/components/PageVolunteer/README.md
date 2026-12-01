@@ -43,7 +43,6 @@ The values on this card. Start a design from these, not from a block's defaults.
 | `buttonAlign` | `left` |
 | `cardStyle` | `clean`, `joined`, `outlined` |
 | `columns` | `2`, `3`, `4` |
-| `countUp` | `true` |
 | `entrance` | `cascade`, `rise`, `wipe` |
 | `footnoteAlign` | `center`, `left` |
 | `headingAlign` | `left` |
