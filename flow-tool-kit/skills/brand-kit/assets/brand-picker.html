@@ -83,7 +83,12 @@ function persist(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function lum(hex){const v=hex.replace('#','').match(/../g).map(h=>{const c=parseInt(h,16)/255;return c<=.03928?c/12.92:Math.pow((c+.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]}
 function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
-function thumbOf(m){return m.thumb?'<img loading="lazy" src="'+esc(m.thumb)+'" alt="'+esc(m.alt||'')+'">':'<span>'+esc(m.url.split('/').pop())+'</span>'}
+// No thumbnail: the image comes from its own web address (it loads when this page is opened as a file); where it cannot
+// load (a published artifact blocks other sites' images), the error listener below shows its name and address instead.
+function thumbOf(m){if(m.thumb)return '<img loading="lazy" src="'+esc(m.thumb)+'" alt="'+esc(m.alt||'')+'">';
+ const web=/^https?:\/\//i.test(m.url),name='<span'+(web?' hidden':'')+'>'+esc(m.url.split('/').pop())+'<br>'+esc(m.url)+'</span>';
+ return web?'<img loading="lazy" referrerpolicy="no-referrer" data-from-site src="'+esc(m.url)+'" alt="'+esc(m.alt||'')+'">'+name:name}
+document.addEventListener('error',e=>{const i=e.target;if(i.tagName==='IMG'&&i.hasAttribute('data-from-site')){i.hidden=true;if(i.nextElementSibling)i.nextElementSibling.hidden=false}},true);
 function imgTile(p,i,on){const m=IMG[i];return '<button type="button" class="tile" aria-pressed="'+on+'" data-pick="'+p.id+'" data-i="'+i+'"><div class="thumb">'+thumbOf(m)+'</div><small>'+i+'. '+esc(m.label||m.url.split('/').pop())+'</small><small>'+esc([m.fit,m.size,(m.pages||[m.page]).filter(Boolean).slice(0,2).join(' ')].filter(Boolean).join(' / '))+'</small>'+(m.people?'<small style="color:var(--warn)">People: needs permission</small>':'')+'</button>'}
 function fitMatch(fit,want){if(want==='banner')return ['banner','banner (small)','wide block'].includes(fit);if(want==='tile')return ['tile','square','wide block'].includes(fit);return fit===want.replace(/^=/,'')}
 function render(){
@@ -160,7 +165,7 @@ document.addEventListener('input',e=>{const t=e.target;
 function tally(){const n=PICKS.filter(p=>{const a=state.answers[p.id];return p.multi?(a||[]).length:(a!=null&&a!=='')}).length;document.getElementById('tally').textContent=n+' of '+PICKS.length+' picked'}
 function preview(){const a=state.answers,logo=a.logo!=null?IMG[a.logo]:null,pv=document.getElementById('preview');
  const rad=a.cornerRadius||'8px',brad=a.buttonRadius==='pill'?'999px':(a.buttonRadius||rad);pv.style.fontFamily=a.bodyFont?"'"+a.bodyFont+"',sans-serif":'';
- pv.innerHTML=(logo&&logo.thumb?'<img src="'+esc(logo.thumb)+'" alt="">':'<span>'+(logo?esc(logo.label||'Logo'):'No logo')+'</span>')+
+ pv.innerHTML=(logo?thumbOf(logo):'<span>No logo</span>')+
  (a.heading||a.headingFont?'<span style="font-weight:'+(a.headingWeight||700)+';color:'+(a.heading||'#16181d')+';font-family:'+(a.headingFont?"'"+esc(a.headingFont)+"',serif":'inherit')+'">Section title</span>':'')+
  (a.primary?'<span class="pbtn" style="background:'+a.primary+';border-radius:'+brad+'">Continue</span>':'')+
  (a.accent?'<span style="border-bottom:3px solid '+a.accent+';padding-bottom:2px">Accent</span>':'')+

@@ -25,7 +25,7 @@ The form-type rules set the header, buttons, indicator and first page; these ent
 | Address | One Address component, never separate text fields | `Mailing_Street__c`, `Mailing_City__c`, `Mailing_State_Province__c`, `Mailing_Postal_Code__c`, `Mailing_Country__c` |
 | Organization | Name, Phone, Website | `Company__c`, `Company_Phone__c`, `Company_Email__c`, `Website__c` |
 | Demographics | Age range (separated buttons), gender, race and ethnicity (multi-select), each with a "prefer not to" value, all optional | `Age_Range__c`, `Contact1_Gender__c`, `Contact1_Race_Ethnicity_Multiselect__c`, `Household_Size__c`, `Household_Income__c` |
-| Consent | Every consent as an attestation in one section, the full text above it | `Agree_Consent__c`, `Liability_Waiver_Agreement__c`, `Photo_Video_Consent__c`, `Agreement_Question_1__c` and on |
+| Consent | Every consent as an attestation in one section, the full text above it, closed under its title when long, or a link (form-type rules, Structure) | `Agree_Consent__c`, `Liability_Waiver_Agreement__c`, `Photo_Video_Consent__c`, `Agreement_Question_1__c` and on |
 | Signature | Signature pad, printed name, date; last on the form | `Electronic_Signature__c`, `Electronic_Signature_Print__c`, `Electronic_Signature_Date__c` |
 | Funding request | Amount requested (currency), project title, description (long text) | The platform's own fields (below) |
 | Uploads | File upload with accepted formats and a limit | Files on the submission |

@@ -87,6 +87,7 @@ import re
 from ... import conditions as conditions_module
 from ... import ir
 from ... import signers
+from ... import titles
 
 # Types a capture may declare, normalized onto the IR's input-type vocabulary.
 _TYPE_ALIASES = {
@@ -184,12 +185,39 @@ def _resolve_reference(reference: str, label_to_id: dict[str, str]) -> str:
     return label_to_id.get(reference.strip(), reference.strip())
 
 
+def _titles(pages: list, platform: str) -> tuple[list, list[dict]]:
+    """The pages with each section's number written once, and what was found. On a printed page the badge beside words
+    that already say its number is left out; a web form's heading is what somebody typed, so it stays and is named.
+    ``title_number`` on a page says why its title really repeats the number."""
+    out, findings = [], []
+    for page in pages:
+        name = (page.get("name") or "").strip()
+        meant = bool(str(page.get(titles.KEY) or "").strip())
+        title = None if meant else titles.once(name)
+        perhaps = None if meant else titles.perhaps(name)
+        if title and platform.lower() in titles.PAPER:
+            page = {**page, "name": title}
+            findings.append({"source": "capture", "message": f"The section {name!r} has its number twice, in a badge and in the words beside "
+                             f"it. The title is the words, {title!r}."})
+        elif title:
+            findings.append({"source": "capture", "message": f"The section {name!r} has its number twice. Check it on the form: when the first is "
+                             f"a badge, the title is {title!r}; when somebody typed it so, say so in the page's {titles.KEY}."})
+        elif perhaps:
+            how = ("look at the image, and when it does not show, list it as an unknown with the draft" if platform.lower() in titles.IMAGES
+                   else "ask with the read whether the first is part of the title")
+            findings.append({"source": "capture", "message": f"The section {name!r} may have its number twice: {how}. When it is a badge, the title is {perhaps!r}; when it is meant, say so in the page's {titles.KEY}."})
+        out.append(page)
+    return out, findings
+
+
 def build(capture: dict) -> dict:
     """Assemble a capture document into an IR document."""
     platform = capture.get("platform") or "manual"
     pages = capture.get("pages")
     if not isinstance(pages, list) or not pages:
         raise CaptureError("A capture needs a non-empty 'pages' list.")
+
+    pages, title_findings = _titles(pages, platform)
 
     # Pass 1: assign ids and index labels, so conditions in ANY page can
     # reference a field defined in any other. A single pass would silently drop
@@ -212,7 +240,7 @@ def build(capture: dict) -> dict:
 
     fields: list[dict] = []
     conditions: list[dict] = []
-    findings: list[dict] = []
+    findings: list[dict] = title_findings
     has_conditions = False
 
     for raw_field, assigned, section_path in entries:

@@ -2,8 +2,9 @@
 
 The boards are drawn from build-template's own values (built.py). This check reads the finished boards back and compares
 them with those values: each rule's words, the progress steps, the buttons (Save Progress, Continue, the review button,
-Submit), the review screen, every choice and preset amount, every placeholder, and each page's description in full. A
-board that differs is an error that names the page, the question, what is drawn and what the build writes, so a later
+Submit), the review screen, every choice and preset amount, every placeholder, an address's part labels, the logo and the banner
+picture, the weight of the labels, each page's description in full, its own words and the footer, and every heading's style, band and color
+(a page's, a section's, an address's own). A board that differs is an error that names the page, the question, what is drawn and what the build writes, so a later
 change to the drawing cannot bring back a canvas that shows a form nobody gets. A suggestion's card is not the form: the
 boards are read without the cards, each proposed one has to be drawn once on its page, and a question drawn outside a card
 that the plan does not hold is an error. Run by draw_plan.py, with and without --check. Python 3 standard library only.
@@ -81,6 +82,49 @@ def _field_problems(f: dict, node: dict) -> list[str]:
     return out
 
 
+def _part_problems(f: dict, fields: list, nodes: list) -> list[str]:
+    """An address's part labels against the ones the build writes. A part with none shows the field's own Salesforce label,
+    which nobody can draw."""
+    run = next((r for kind, r in planrules.addressparts.groups(fields) if kind == "address" and any(p is f for p in r)), [])
+    wanted = {boards.ADDRESS_PARTS[p["variant"]]: built.part_label(p) for p in run if p.get("variant") in boards.ADDRESS_PARTS}
+    out = [f"its {name} part has no label, so the form shows the field's own Salesforce label: give it one" for name, label in wanted.items() if not label]
+    drawn = [n["p"].get("labels") or {} for n in nodes if n.get("t") == "FTK.Address"]
+    named = {k: v for k, v in wanted.items() if v}
+    return out + [f"its parts read {d} and the build writes {named}" for d in drawn if d != named][:1]
+
+
+PICTURES = {"logo": "the logo", "banner": "the banner picture", "package-banner": "the package's photo"}  # stand-ins for the urls
+
+
+def _picture_problems(plan: dict, where: str, tree) -> list[str]:
+    """One board's banner against what the form shows: the logo, its marked place, the picture, and what is said of each."""
+    shown, said = built.pictures(plan), text_of(tree)
+    tops = [n for n in nodes_of(tree) if n.get("t") == "FTK.Banner" or (n.get("p") or {}).get("class", "").startswith("ftk-banner-host")]
+    out = []
+    for top in tops:
+        marks = [n for n in nodes_of(top) if str((n.get("p") or {}).get("class") or "").startswith("ftk-banner-logo ")]
+        images = {n["p"]["class"]: n["p"]["src"] for n in nodes_of(top, "img")}
+        logo, picture = (top["p"].get("logo"), top["p"].get("image")) if top["t"] == "FTK.Banner" else (
+            images.get("ftk-banner-logo-image"), images.get("ftk-banner-image"))
+        wanted = PICTURES["logo"] if shown["logo"] == "shown" else None
+        if logo != wanted:
+            out.append(f"{where}: the banner draws {logo or 'no logo'} and the form shows {wanted or 'none'}")
+        if (shown["logo"] == "not built") != any("Logo" in n["c"] for n in marks):
+            out.append(f"{where}: the place of a logo that is not on the form " + ("is not marked" if shown["logo"] == "not built" else "is marked, and there is none"))
+        wanted = {"shown": PICTURES["banner"], "none": PICTURES["package-banner"], "not built": PICTURES["package-banner"]}.get(shown["banner"])
+        if picture != wanted:
+            out.append(f"{where}: the banner draws {picture or 'no picture'} and the form shows {wanted or 'none that can be drawn'}")
+    if tops:
+        out += [f"{where}: the canvas does not say what it has to about a picture ({note})" for note in built.picture_notes(plan) if plain(note) not in said]
+    return out
+
+
+def _weight_problems(plan: dict, where: str, tree) -> list[str]:
+    wanted = built.label_weight(built.saved_styles(plan))
+    return [f"{where}: labels are drawn at weight {n['p'].get('labelWeight') or 'the kit default'} and the form saves {wanted}"
+            for n in nodes_of(tree, "FTK.FormStyle") if n["p"].get("labelWeight") != wanted][:1]
+
+
 def _bar_problems(node: dict | None, wanted: dict) -> list[str]:
     if node is None:
         return ["the button bar is not drawn"]
@@ -132,13 +176,114 @@ def _mark_drawn(f: dict, section: dict, trees: list) -> bool:
     return any(alone in n["c"] for n in columns if any(isinstance(c, dict) and c.get("field") == key for c in n["c"]))
 
 
+def _heading_problem(where: str, look: dict, nodes: list, plan: dict) -> list[str]:
+    """One heading as the form draws it (headings.py) against the ones drawn with its words: the header style, the band
+    behind it, and the color of its words."""
+    drawn = [n["p"] for n in nodes if plain(n["p"].get("title")) == plain(look["title"])]
+    if not drawn:
+        return [f"{where}: its heading {look['title']!r} is not drawn"]
+    brand = planrules.style(plan)["brand"]
+    color = lambda value: str(brand if value is boards.BRAND else value or "").lower()
+    out = []
+    for p in drawn:
+        style = "divider" if p.get("headerDisplay") == "Divider" else p.get("headerStyle") or "classic"
+        wrong = [f"its {name} is {shown or 'none'} on the canvas and {written or 'none'} on the form" for name, shown, written in (
+            ("header style", style, look["style"]), ("band", color(p.get("headerBackground")), color(look["band"])),
+            ("title color", color(p.get("titleColor")), color(look["title_color"])),
+            ("divider line", color(p.get("dividerColor")), color(boards.pagewords.line(plan, built.saved_styles(plan))["color"]
+                                                                 if look["style"] == "divider" else "")),
+            ("divider shape", color(p.get("brandColor")), color(look.get("brand"))),
+            ("line under the title", plain(p.get("subtitle")), plain(look["subtitle"])),
+            ("line color", color(p.get("subtitleColor")), color(look["subtitle_color"])),
+            ("icon", p.get("icon") or "", look["icon"] or ""),
+            ("icon color", color(p.get("iconColor")) if p.get("icon") else "", color(look["icon_color"]) if look["icon"] else "")) if shown != written]
+        if not wrong:
+            return []
+        out = out or wrong
+    return [f"{where}, heading {look['title']!r}: {p}" for p in out]
+
+
+def _headings_problems(plan: dict, page: dict, where: str, trees: list) -> list[str]:
+    """Every heading of one page, from the records the build writes and the styles it saves: the page's own, each
+    section's, and the one an address draws for itself."""
+    tokens, found, theme = built.saved_styles(plan), {}, planrules.headings.theme(plan)
+    for node in nodes_of(trees):
+        found.setdefault(node.get("heading"), []).append(node)
+    look, out = planrules.headings.page(built.page_header(page), tokens), []
+    if look:
+        out += _heading_problem(where, look, found.get("page") or [], plan)
+    for s, section in enumerate(page.get("sections") or [], 1):
+        here = f"{where}, section {s}"
+        look = planrules.headings.section(section, tokens, theme)
+        if look:
+            out += _heading_problem(here, look, found.get("section") or [], plan)
+        if (section.get("component_type") in planrules.REPEATING or section.get("inner_type") == "likertSection"
+                or section.get("Component_Type__c") in ("Flow", "Lightning Web Component")):
+            continue
+        for part in built.parts(section):
+            if part.get("title") and part.get("type") == planrules.addressparts.SECTION_TYPE:
+                out += _heading_problem(here, planrules.headings.inner(part, tokens, theme), found.get("address") or [], plan)
+    return out
+
+
+def _words_problems(page: dict, where: str, trees: list) -> list[str]:
+    """The page's own words (pagewords.py) against the ones drawn: each one the form shows, once, as it is stored, above the
+    sections or below them as the form has it, and none it does not show."""
+    words, out = boards.pagewords, []
+    wanted = {**dict(words.around(page, words.ABOVE)), **dict(words.around(page, words.BELOW))}
+    order = [n for n in nodes_of(trees) if n.get("t") == "FTK.Section" or n.get("heading") == "page" or n.get("words") in words.ABOVE + words.BELOW]
+    places = [n.get("words") or ("heading" if n.get("heading") == "page" else "section") for n in order]
+    for key in words.ABOVE + words.BELOW:
+        drawn = [(n["c"][0].get("p") or {}).get("html") for n in order if n.get("words") == key]
+        if drawn != ([wanted[key]] if key in wanted else []):
+            out.append(f"{where}: its {key} reads {drawn} on the canvas and {wanted.get(key)!r} on the form")
+        elif drawn and "section" in places and (key in words.BELOW) != (places.index(key) > places.index("section")):
+            out.append(f"{where}: its {key} is drawn {'above' if key in words.BELOW else 'below'} its sections, and the form shows it on the other side")
+    above = [k for k in places if k == "heading" or k in words.ABOVE]
+    if above != [k for k in ("heading", *words.ABOVE) if k in above]:
+        out.append(f"{where}: its heading and its words are drawn in another order ({', '.join(above)})")
+    return out
+
+
+def _footer_problems(plan: dict, where: str, trees: list) -> list[str]:
+    """The footer the form shows under a page or the review screen against the one drawn: its words, its line and their size."""
+    tokens = built.saved_styles(plan)
+    foot, drawn = boards.pagewords.footer(plan, tokens), [n for n in nodes_of(trees) if n.get("footer")]
+    if len(drawn) != bool(foot):
+        return [f"{where}: {len(drawn)} footers are drawn and the form shows {'one' if foot else 'none'}"]
+    if not foot:
+        return []
+    rule = [(n["p"].get("variant"), str(n["p"].get("borderColor") or "").lower(), n["p"].get("ruleSize")) for n in nodes_of(drawn, "FTK.Divider")]
+    words = [n["p"].get("html") for n in nodes_of(drawn, "FTK.RichText")]
+    out = [] if words == [foot["text"]] else [f"{where}: the footer reads {words} and the form shows {foot['text']!r}"]
+    if rule != [("line", (foot["color"] or "").lower(), 2)]:
+        out.append(f"{where}: the footer's line is drawn {rule} and the form shows a 2px line in {foot['color'] or 'a color not known here'}")
+    return out
+
+
+def _divider_problems(plan: dict, where: str, trees: list) -> list[str]:
+    """A section's own divider takes its line's color where the footer's line does."""
+    brand = planrules.headings.divider_brand(planrules.headings.theme(plan), built.saved_styles(plan)).lower()
+    color = (boards.pagewords.line(plan, built.saved_styles(plan))["color"] or "").lower()
+    return [f"{where}: a divider is drawn in {n['p'].get('borderColor') or 'the kit gray'} and the form shows it in {color or 'a color not known here'}"
+            for n in nodes_of(trees) if n.get("divider") and str(n["p"].get("borderColor") or "").lower() != color][:1] + [
+        f"{where}: a divider's shape is drawn in {n['p'].get('brandColor') or 'the brand'} and the form shows it in {brand}"
+        for n in nodes_of(trees) if n.get("divider") and str(n["p"].get("brandColor")).lower() != brand][:1]
+
+
+def _size_problems(plan: dict, where: str, trees: list) -> list[str]:
+    scale = f"--ftk-font-scale: {boards.pagewords.scale(built.saved_styles(plan)):g}"
+    return [f"{where}: its {n['words']} is drawn at another size than the form's ({n['p'].get('style')}, not {scale})"
+            for n in nodes_of(trees) if n.get("words") and n["p"].get("style") != scale]
+
+
 def problems(plan: dict, base=None) -> tuple[list[str], list[str]]:
     """(errors, warnings): every board against the values build-template writes."""
     gone = built.missing()
     if gone:
         return gone, []
     try:
-        ctx = boards.Ctx(plan, {}, plan.get("slug") or "form", planrules.load_ir(plan, base))
+        ctx = boards.Ctx(plan, PICTURES, plan.get("slug") or "form", planrules.load_ir(plan, base))
         drawn = boards.form_boards(ctx)
     except (TypeError, ValueError, KeyError, AttributeError, IndexError):
         return [], []  # a plan that cannot be drawn yet: the other checks name why
@@ -151,6 +296,9 @@ def problems(plan: dict, base=None) -> tuple[list[str], list[str]]:
     submit = (plan.get("template") or {}).get("Submit_Button_Label__c") or planrules.submit_default(plan)
     errors: list[str] = _suggestion_problems(plan, drawn)
     drawn = [{**b, "tree": suggestions.without(b["tree"])} for b in drawn]  # what is left is the form
+
+    for b in drawn:
+        errors += _picture_problems(plan, b["title"], b["tree"]) + _weight_problems(plan, b["title"], b["tree"])
 
     for n, page in enumerate(pages):
         where = f"page {n + 1} ({labels[n]})"
@@ -176,6 +324,9 @@ def problems(plan: dict, base=None) -> tuple[list[str], list[str]]:
             wanted.update(lastPage=True, reviewNext=None, submitLabel=submit)
         bars = list(nodes_of(trees, "FTK.Buttons"))
         errors += [f"{where}: {p}" for p in _bar_problems(bars[-1] if bars else None, wanted)]
+        errors += _headings_problems(plan, page, where, trees)
+        errors += _words_problems(page, where, trees) + _footer_problems(plan, where, trees) + _size_problems(plan, where, trees)
+        errors += _divider_problems(plan, where, trees)
         asked = {boards.field_key(f) for section in page.get("sections") or [] for f in section.get("fields") or []}
         errors += [f"{where}: a question the plan does not hold is drawn as part of the form ({(node.get('p') or {}).get('label')!r})"
                    for node in nodes_of(trees) if node.get("t") in INPUTS and node.get("field") not in asked]
@@ -198,6 +349,9 @@ def problems(plan: dict, base=None) -> tuple[list[str], list[str]]:
                 if together or f.get("control") == "Repeater":
                     continue
                 found = [_field_problems(f, node) for node in nodes_of(trees) if node.get("field") == boards.field_key(f)]
+                if f.get("control") == "Address":
+                    errors += [f"{named}: {p}" for p in _part_problems(f, section.get("fields") or [], [n for n in nodes_of(trees) if n.get(
+                        "field") == boards.field_key(f)])]
                 if not found:
                     errors.append(f"{named}: it is not drawn")
                 elif all(found):  # a question drawn twice (a Table's window) matches when one drawing does
@@ -207,7 +361,7 @@ def problems(plan: dict, base=None) -> tuple[list[str], list[str]]:
     if bool(screens) != bool(review):
         errors.append("a review screen is drawn and the built form has none" if screens else "the built form ends on a review screen and none is drawn")
     if screens and review:
-        errors += [f"review screen: {p}" for p in _steps_problems(screens, kind, steps)]
+        errors += [f"review screen: {p}" for p in _steps_problems(screens, kind, steps)] + _footer_problems(plan, "review screen", screens)
         bars = list(nodes_of(screens, "FTK.Buttons"))
         errors += [f"review screen: {p}" for p in _bar_problems(bars[-1] if bars else None, {
             "saveProgress": save, "backLabel": "Return" if stages else labels[-1], "lastPage": True, "submitLabel": submit})]
@@ -215,4 +369,7 @@ def problems(plan: dict, base=None) -> tuple[list[str], list[str]]:
         wanted = tuple(boards.plain_text(written[k]) for k in ("Review_Page_Label__c", "Review_Page_Subtitle__c"))
         if any((h.get("title"), h.get("subtitle")) != wanted for h in heads):
             errors.append(f"review screen: its heading reads {heads[0].get('title')!r}, {heads[0].get('subtitle')!r} and the build writes {wanted[0]!r}, {wanted[1]!r}")
+    everything = [text_of(b["tree"]) for b in drawn]
+    errors += [f"the canvas has to say this once, and says it {times} times: {note}" for note in boards.pagewords.notes(plan, built.saved_styles(plan))
+               if (times := sum(text.count(plain(note)) for text in everything)) != 1]
     return errors, suggestions.warnings(plan)

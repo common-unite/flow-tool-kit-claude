@@ -11,7 +11,8 @@ brand kit choice is not an answer. Org-wide is add-only, for each brand value:
     org value different      the org value stays; the brand value goes on this template's Style Overrides only
 
 Only brand values go org-wide (colors, the heading color, fonts, corner radius). Layout values from the house rules (text
-and input size, spacing, borders) always stay on the template, and so does a section band's title color.
+and input size, spacing, borders) always stay on the template, and so do a section band's title color and what the form
+saves only so that no org default shows there (brandlook.pins).
 
 The logo works the same way: the org Default Logo when it is blank, otherwise the template's Logo Override.
 
@@ -30,7 +31,10 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
+sys.path.insert(1, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+import brandlook  # noqa: E402  the brand styles every form saves as its own
 import header  # noqa: E402
+import headings  # noqa: E402  what is behind a heading, saved on every form
 from sforg import BuildError  # noqa: E402
 
 N = "FlowToolKit__"
@@ -40,7 +44,6 @@ BRAND_TOKENS = ("--ftk-color-primary", "--ftk-color-primary-hover", "--ftk-color
                 "--ftk-radius-small", "--ftk-radius-medium", "--ftk-radius-large", "--ftk-input-radius", "--ftk-button-radius")
 # What a brand kit sets that the drawing's styles do not carry: plan.style key (brandkit.py plan-style) -> style token
 KIT_STYLES = {"heading_color": "--ftk-header-title-color", "button_radius": "--ftk-button-radius", "heading_weight": "--ftk-font-weight-heading"}
-BAND = "--ftk-heading-background"  # a section band: its title color is the band's text, never the brand's heading color
 LOGO = {"logo": "Default_Logo__c", "logoAlt": "Default_Logo_Alt_Text__c"}
 TEMPLATE_LOGO = {"logo": "Logo_Override__c", "logoAlt": "Logo_Alt_Text_Override__c"}
 IMPORT_FILE = "global-styles-import.json"
@@ -65,11 +68,12 @@ def plan_tokens(plan: dict) -> dict:
     """Every style value the build sets: the drawn ones, then what only the brand kit carries (a plan whose style came from
     a kit has style.brand_kit). An advanced value set in the plan wins, and a section band keeps its own title color."""
     tokens, style = dict(plan.get("styleTokens") or {}), plan.get("style") or {}
+    tokens = {**headings.pins(tokens), **brandlook.pins(), **tokens}  # a plan drawn before they were saved gets them too
     if not style.get("brand_kit"):
         return tokens
     advanced = {"--ftk-" + k.removeprefix("--ftk-").lstrip("-") for k in style.get("advanced") or {}}
     for key, token in KIT_STYLES.items():
-        if style.get(key) and token not in advanced and not (key == "heading_color" and BAND in tokens):
+        if style.get(key) and token not in advanced and not (key == "heading_color" and headings.band(tokens)):
             tokens[token] = str(style[key])
     return tokens
 
@@ -99,7 +103,8 @@ def missing_tokens(plan: dict, overrides: dict, org_row: dict | None) -> list[tu
 
 def split(tokens: dict, answer) -> tuple[dict, dict]:
     """(candidates for the org defaults, template-only values)."""
-    goes = {t for t in tokens if t in BRAND_TOKENS and not (t == "--ftk-header-title-color" and BAND in tokens)} if org_wide(answer) else set()
+    goes = {t for t in tokens if t in BRAND_TOKENS and not (t == "--ftk-header-title-color" and headings.band(tokens))
+            and not brandlook.pinned(t, tokens[t])} if org_wide(answer) else set()
     return {t: v for t, v in tokens.items() if t in goes}, {t: v for t, v in tokens.items() if t not in goes}
 
 
@@ -152,6 +157,42 @@ def _paste_files(out_dir: pathlib.Path, additions: dict, current: dict | None) -
     return {"file": str(path), "steps": steps + " Set the Default Logo in the same tab's Logo group with Select Image."}
 
 
+def settings_row(org) -> tuple[set, dict]:
+    """(the setting's fields this user can see, the org's own row, {} but for its owner when there is none). Refused or not visible: BuildError."""
+    known = org.fields(SETTING)
+    if not known:
+        raise BuildError("the setting is not visible to this user")
+    org_id = org.query("SELECT Id FROM Organization")[0]["Id"]
+    readable = sorted(f for f in known if f.endswith("__c"))
+    rows = org.query(f"SELECT Id, {', '.join(readable)} FROM {SETTING} WHERE SetupOwnerId = '{org_id}'")
+    return known, {**(rows[0] if rows else {}), "SetupOwnerId": org_id}
+
+
+def split_logo(logo: dict, current: dict, known: set) -> tuple[dict, dict]:
+    """(the logo fields that go org-wide, which are blank there, the ones that go on the form)."""
+    to_add, template_logo = {}, {}
+    for key, value in logo.items():
+        field = N + LOGO[key]
+        existing = str(current.get(field) or "").strip()
+        if field in known and not existing:
+            to_add[field] = value
+        elif field not in known or (header.asset_name(existing) if key == "logo" else existing) != value:
+            template_logo[TEMPLATE_LOGO[key]] = value
+    return to_add, template_logo
+
+
+def form_logo(org, logo: dict, answer, has_logo_fields: bool) -> dict:
+    """What of the logo `apply` puts on the form itself, read only: the build's question is asked with it."""
+    logo = {k: v for k, v in logo.items() if v and has_logo_fields}
+    if logo and org_wide(answer):
+        try:
+            known, current = settings_row(org)
+            return split_logo(logo, current, known)[1]
+        except BuildError:
+            pass
+    return {TEMPLATE_LOGO[k]: v for k, v in logo.items()}
+
+
 def apply(org, tokens: dict, logo: dict, answer, report: dict, out_dir: pathlib.Path,
           has_logo_fields: bool, logo_on_banner: bool = False) -> tuple[dict, dict]:
     """Write the brand on the template, and org-wide (add-only) only on the person's org-wide answer. Returns (template style overrides, template logo fields, unprefixed).
@@ -171,27 +212,15 @@ def apply(org, tokens: dict, logo: dict, answer, report: dict, out_dir: pathlib.
                       note="no org-wide answer for this build, so the brand is on this Form Template only and no other form changes")
         return template_only, as_template_logo(logo)
 
-    known = org.fields(SETTING)
     try:
-        if not known:
-            raise BuildError("the setting is not visible to this user")
-        org_id = org.query("SELECT Id FROM Organization")[0]["Id"]
-        readable = sorted(f for f in known if f.endswith("__c"))
-        rows = org.query(f"SELECT Id, {', '.join(readable)} FROM {SETTING} WHERE SetupOwnerId = '{org_id}'")
+        known, current = settings_row(org)
     except BuildError as error:
         additions = dict(candidates)
         styles.update(paste=_paste_files(out_dir, additions, None), reason=str(error)[:200], template_only=sorted(template_only))
         return {**template_only, **candidates}, as_template_logo(logo)
-    current = rows[0] if rows else {}
     to_add, same, overrides = add_only(candidates, current, known)
-    template_logo: dict = {}
-    for key, value in logo.items():
-        field = N + LOGO[key]
-        existing = str(current.get(field) or "").strip()
-        if field in known and not existing:
-            to_add[field] = value
-        elif field not in known or (header.asset_name(existing) if key == "logo" else existing) != value:
-            template_logo[TEMPLATE_LOGO[key]] = value
+    logo_to_add, template_logo = split_logo(logo, current, known)
+    to_add.update(logo_to_add)
     logo_fields = {N + f for f in LOGO.values()}
     added = sorted(token_of(f) for f in to_add if f not in logo_fields) + sorted(f.removeprefix(N) for f in to_add if f in logo_fields)
     if to_add:
@@ -199,7 +228,7 @@ def apply(org, tokens: dict, logo: dict, answer, report: dict, out_dir: pathlib.
             if current.get("Id"):
                 org.rest("PATCH", f"/sobjects/{SETTING}/{current['Id']}", to_add)
             else:
-                org.rest("POST", f"/sobjects/{SETTING}", {"SetupOwnerId": org_id, **to_add})
+                org.rest("POST", f"/sobjects/{SETTING}", {"SetupOwnerId": current["SetupOwnerId"], **to_add})
         except BuildError as error:
             # Refused: the form still shows the brand through its own overrides, and the person pastes the org part.
             additions = {token_of(f): v for f, v in to_add.items() if f not in logo_fields}

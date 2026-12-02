@@ -12,7 +12,7 @@ It writes `rendered.md` beside the plan (the verdict on its first line) and `bui
 
 | What | Opened with | Checked |
 |---|---|---|
-| The form, signed out: the address given (`--url`, or `--form-url` on the build), else the form page of each active site, else the embed page | sf-guest-audit's `guest_pass.cjs` | Every question with its label and its choices (values and order), the amount buttons, every section title and table column, every component name (no "Form Name is Not Valid"), and every page, section and field rule answered both ways |
+| The form, signed out: the address given (`--url`, or `--form-url` on the build), else the form page of each active site, else the embed page | sf-guest-audit's `guest_pass.cjs` | Every question with its label and its choices (values and order), the amount buttons, every section title and table column, each page's own words and the footer (one with a merge field in it is not compared), whether each heading's words can be read on what is really behind them (a heading on a picture is not measured), every component name (no "Form Name is Not Valid"), and every page, section and field rule answered both ways |
 | The same address, 1440 and 390 px wide | build-site-pages' `render_check.cjs` | Sideways scroll, broken images, empty components |
 | `design/review.html`, redrawn from the plan that was built | form-design's `check_render.cjs` | It opens clean. A page older than the build is a failure |
 

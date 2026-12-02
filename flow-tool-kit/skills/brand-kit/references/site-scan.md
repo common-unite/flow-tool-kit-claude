@@ -40,7 +40,9 @@ Pass each result to `make_picker.py` with `--rendered`.
 
 ## In chat
 
-A chat sandbox often cannot reach outside websites. `site_crawl.py` and `site_styles.py` then stop with exit code 3. Read the site with the **web fetch** tool instead:
+A chat sandbox often cannot reach outside websites. `site_crawl.py` and `site_styles.py` then stop with exit code 3.
+
+**Recommend allowing that one site**, in the same reply: an Owner opens Organization settings > Capabilities, under Code execution and file creation sets Allow network egress to Package managers and specific domains, adds the site as both `example.org` and `*.example.org`, saves, and starts a new chat (a running chat keeps its old access). Only an Owner can change it, and All domains is not needed. Meanwhile the kit goes on from the page reader and the person's files. Read the site with the **web fetch** tool instead:
 
 1. Fetch the home page and the program page, then the pages their navigation links to. From what comes back, note each page's title, headings, button labels and readable text, and every image address with its alt text.
 2. When a stylesheet address is visible (a `<link rel="stylesheet">`, or the theme's `style.css`), fetch it, save the text to a file in the sandbox, and run `python3 scripts/site_styles.py --css <file> --out _brand/<slug>/site-styles.json`. Pass any Google Fonts link with `--google-fonts`.
@@ -57,9 +59,11 @@ A chat sandbox often cannot reach outside websites. `site_crawl.py` and `site_st
 }
 ```
 
+4. **The reader gives text only** (no stylesheet, no picture file: chat's code execution reaches package managers only, by default). With Claude in Chrome in this chat, read the site there, read only (colors, fonts, button style, logo); the person attaches the logo file and one wide photo when they cannot be downloaded. Otherwise start from what the reader gave (logo and photo addresses, tone, words) and ask, in one multiple-choice question, for exactly what is missing: the logo file, one wide photo, the brand colors (hex) and fonts, or a page of their brand guidelines. **A guessed color is never shown as the brand's.**
+
 Groups: `logo`, `favicon`, `banners`, `site photos`, `people`, `partner logos`, `icons and badges`, `documents`, `shop and catalog`. Fit: `banner`, `banner (small)`, `wide block`, `tile`, `square`, `portrait`, `small`, `unknown size`, or the group for logos and icons.
 
-Thumbnails need the image files, so in chat the review is usually the numbered list with each image's address; the person opens the ones they want to see. For the images picked, ask the person to upload the files (or save them from the site) and pass them to `brand_assets.py --file role=path`.
+Thumbnails need the image files, so in chat the review is usually the numbered list with each image's address; the person opens the ones they want to see. The picks page, downloaded and opened in a browser, shows each picture from its address; published as an artifact it shows names and addresses. For the images picked, ask the person to upload the files (or save them from the site) and pass them to `brand_assets.py --file role=path`.
 
 ## Done when
 

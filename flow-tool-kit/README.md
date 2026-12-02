@@ -81,7 +81,7 @@ Everything runs in your own Claude session, against your own Salesforce org, you
 - **Review canvases:** published as Design artifacts in your own claude.ai account, from design systems installed into that same account. Never from or to anyone else's account.
 - **Brand kits:** published as ordinary artifacts in the claude.ai account you are logged in to, private until you share them.
 - **Google Fonts:** the review canvases and review pages load their web fonts from `fonts.googleapis.com` and `fonts.gstatic.com`.
-- **Optional tools, installed only if you choose to:** Playwright `1.47.2` (pinned, `npx -y playwright@1.47.2 install chromium`, which downloads Chromium from `playwright.azureedge.net`) for headless checks; Pillow for image resizing; `pypdf` for fillable PDF forms (form-migrate offers `pip install pypdf` when a PDF has fillable boxes) and poppler's `pdftotext` for printed ones; the Salesforce CLI from npm. Without them a skill skips that step and says so.
+- **Optional tools, installed only if you choose to:** Playwright `1.47.2` (pinned, `npx -y playwright@1.47.2 install chromium`, which downloads Chromium from `playwright.azureedge.net`) for headless checks; Pillow for image resizing (brand-kit installs it with `python3 -m pip install pillow` when it is missing, and says so); `pypdf` for fillable PDF forms (form-migrate offers `pip install pypdf` when a PDF has fillable boxes) and poppler's `pdftotext` for printed ones; the Salesforce CLI from npm. Without them a skill skips that step and says so.
 
 **By skill**
 

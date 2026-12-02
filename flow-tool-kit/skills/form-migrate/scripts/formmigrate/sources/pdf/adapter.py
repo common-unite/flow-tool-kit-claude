@@ -58,6 +58,7 @@ import re
 
 from ... import conditions as conditions_module
 from ... import ir
+from ... import titles
 from . import parser as parser_module
 from . import widgets as widgets_module
 
@@ -530,6 +531,13 @@ def _footer(document: dict, form_model, findings: list[str]) -> None:
 
 class _Builder:
     def __init__(self, model, exclude_pages, exclude_reason):
+        texts, dropped = titles.without_badges([block.text for block in model.blocks])
+        for block, text in zip(model.blocks, texts):
+            block.text = text.strip() if text != block.text else text
+        if dropped:
+            model.findings.append(titles.said(dropped) + ".")
+        if titles.unsure(texts):
+            model.findings.append(titles.asked(titles.unsure(texts)) + ".")
         self.blocks = model.blocks
         self.exclude_pages = set(exclude_pages)
         self.exclude_reason = exclude_reason

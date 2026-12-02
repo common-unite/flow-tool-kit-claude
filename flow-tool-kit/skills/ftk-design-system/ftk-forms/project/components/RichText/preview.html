@@ -11,7 +11,7 @@
   var p = '<p>Applications are reviewed by the grants committee each quarter. Use <a href="#">the program guide</a> if you have questions.</p>';
   ReactDOM.createRoot(document.getElementById('root')).render(h('div', { className: 'pv pv-stack' },
     Demo('default · rich text on the field edge', h(F.RichText, { html: '<h2>Before you start</h2>' + p + '<ul><li>Your organization budget</li><li>Two board contacts</li></ul>' })),
-    Demo('highlight · brand rule on the left', h(F.RichText, { variant: 'highlight', html: p })),
+    Demo('highlight · rule on the left', h(F.RichText, { variant: 'highlight', html: p })),
     Demo('info · message card', h(F.RichText, { variant: 'info', html: '<p><b>Saved automatically.</b> You can come back and finish later.</p>' })),
     Demo('warning · message card', h(F.RichText, { variant: 'warning', html: '<p>Light Housekeeping is required in 2025-26.</p>' })),
     Demo('error · message card', h(F.RichText, { variant: 'error', html: '<p>This application closed on March 7, 2025.</p>' })),

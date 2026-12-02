@@ -61,7 +61,11 @@ def targets(path: pathlib.Path) -> dict:
     out = {}
     for row in (data.get("rows") if isinstance(data, dict) else data) or []:
         place = row.get("Form Submission Field Name") or ".".join(p for p in (row.get("Target Object"), row.get("Target Field")) if p)
-        out[row.get("Field ID")] = ", ".join(str(p) for p in (place, row.get("Disposition"), row.get("Confidence"), row.get("Decision")) if p)
+        # Where the question is built: "Contact form, mapped to Form Submission" means a section on Contact whose map
+        # targets this Form Submission field, never the Form Submission field asked directly
+        built = row.get("Built On") if str(row.get("Built On") or "").strip() not in ("", "Form Submission form") else ""
+        out[row.get("Field ID")] = ", ".join(str(p) for p in (place, built and f"built on: {built}", row.get("Disposition"),
+                                                               row.get("Confidence"), row.get("Decision")) if p)
     return out
 
 

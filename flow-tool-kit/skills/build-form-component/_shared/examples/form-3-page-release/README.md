@@ -17,13 +17,13 @@ The worked example for a form described in plain words, with no source form and 
 ## What it shows
 
 - **Form type.** Three pages, not an application or grant, counted at about 6 minutes: row 5 of the form-type rules. Base stage indicator, stages off, docked buttons that say Continue, no "Page N of M", Banner Overlay Small.
-- **The information page.** Kept because the brief asks for it and it carries real information. Labelled for its purpose ("About the Program", never "Welcome"), button Get Started, visible to respondents only, so staff reviewing a submission land on the questions.
-- **Packaged targets first.** Every answer lands on a packaged Form Submission field: the Contact 1 block, the mailing text fields behind one Address component, the demographic fields with their "prefer not to" values, the organization block, and the electronic signature block (signature pad, printed name, date). With no org connected, nothing else could be checked, and these fields exist in every Flow Tool Kit org.
+- **The information page.** Kept because the brief asks for it and it carries real information. Labelled for its purpose ("About the Program", never "Welcome"), button Get Started, visible to respondents only, so staff reviewing a submission land on the questions. Its detailed description is its section's text, which the canvas draws and the build writes.
+- **The mapping preference, on either edition.** The person's questions are a form on Contact and the organization's a form on Account, each field mapped with Form Template Mapping to the packaged Form Submission field it stands for (the Contact 1 block, the mailing fields behind one Address component, the organization block), so the packaged conversion flows fill the Contact and Account with no conversion rule changed. The demographic fields with their "prefer not to" values and the electronic signature block (signature pad, printed name, date) stay on Form Submission. Every field named exists in every org, so nothing else needed checking with no org connected.
 - **Copy.** Every page has a description of at least two sentences, every section a title and subtitle, and the confirmation runs three paragraphs. Facts the brief does not give are bracketed placeholders listed in `questions`.
 - **Reuse and shape asked, even with no org.** Every component says `reason: "no catalog"` and records the shape question and its answer (JSON on the section), so build-template builds exactly what was agreed.
 - **A confirmation email.** Every form that collects an email address gets one (`emails.confirmation`), with the same placeholders as the confirmation message.
 - **No invented logic.** The brief has no show-and-hide rules, so the capture says `"conditions": "none_exist"` and the plan has none.
 
-## On a paid edition with an org connected
+## With an org connected
 
-org-catalog may find an existing Contact or Account form. form-design then offers to reuse it, mapped to the same Contact 1 and organization fields with Form Template Mapping, and the packaged conversion flows create the Contact and Account.
+org-catalog may find an existing Contact or Account form. form-design then offers to reuse it in place of the form-only one, mapped to the same Contact 1 and organization fields.

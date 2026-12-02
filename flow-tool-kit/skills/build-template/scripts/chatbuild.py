@@ -7,6 +7,7 @@
     python3 chatbuild.py refused <requests.json> --step <step> --error "<the exact message>" [--rows <the whole answer, a JSON file>]
     python3 chatbuild.py resume <requests.json>
     python3 chatbuild.py unclear <requests.json> --step <step> [--id <Id>] --error "<what came back>"
+    python3 chatbuild.py words <requests.json>
     python3 chatbuild.py reads <requests.json>
     python3 chatbuild.py check <requests.json> --rows <what came back, a JSON file>
     python3 chatbuild.py compare <before.json> <after.json> [--expect <path>=<value as JSON>]...
@@ -20,7 +21,10 @@ that has one what is created is stored under it. No prefix is ever assumed. Ever
 that name, not the one sent, is what the next request uses.
 
 yes       records the person's plain yes to the question just asked, by that question's id: each question is answered once, and every
-          stop asks a new one. A vague go-ahead or a hedge is refused. `next` gives nothing before it.
+          stop asks a new one. --words is their whole message, as they typed it. A vague go-ahead or a hedge is refused. `next` gives nothing
+          before it. A refused answer closes its question, in this file and in any copy of it or file written again: the one to ask next has
+          a new id and says the words that were refused. An answer within seconds of a refusal, one in the same run of a script, and words
+          that are a part of what was refused a moment ago are not taken. No script can see who typed the words it is handed.
 next      the one request to send now, its Ids filled in. Send it as printed: no other call, no other order.
 sent      records what came back: the Id of a create (--id), or the rows of a read (--rows).
           Before the first change after a yes it gives the Organization read: another org, or another namespace, than the
@@ -40,9 +44,15 @@ resume    a file left for a while in this chat: the yes it holds starts nothing.
 A read is printed with its parts apart, never as one address: `path` (no "?"), `params` (its query parameters) and `soql` (the same
 query, for a connector that has only a query tool). Headless 360 refuses an address with a query in it.
 
+A form's build is compared as it goes: each record's read back is a request of its own in the file, one record's answer at a time, and
+the next record is not given before the one before it is compared. `next` after the last one gives the words the reply opens with, and
+only a comparison that ran and found nothing says the form was built as designed.
+
+words     those words, at any moment: before the comparison is finished they say so, and that nothing is known to match. The Ids the org
+          gave go into plan.json as they come, whatever happens after, so the next build updates the same form.
 reads     one read by Id for every record sent, with the fields that were sent.
-check     what came back, field by field, against what was sent. It must pass before "built" is said; on a build it then writes
-          the template's Id and names into plan.json, so a rebuild updates the same records.
+check     what came back, field by field, against what was sent. It must pass before it is called done. Of a form's build, reads and check
+          give the same as words: its records are compared by next and sent alone.
 compare   a whole permission set, value set or picklist, as read before and after a change: exits 1 when anything but the
           --expect differences changed. Run it on every change that sends a whole definition back.
 
@@ -51,6 +61,7 @@ Nothing here reaches the org, deletes anything or needs a sign-in. Python 3 stan
 from __future__ import annotations
 
 import argparse
+import collections
 import datetime
 import functools
 import hashlib
@@ -79,20 +90,36 @@ RECORD_ID = re.compile(r"^[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$")
 SENDS = re.compile(r"^(?:FlowToolKit__)?(?:Send|Recipients|Attach)_", re.I)
 SENDING = {"Send_Confirmation__c": "Send Confirmation Email", "Send_Save_Progress_Email__c": "Send Save Progress Email",
            "Recipients_Confirmation_Email__c": "Recipients (Confirmation Email)", "Attach_PDF_Confirmation__c": "Attach PDF to Confirmation Email"}
+STAMPED = ("Id", "SystemModstamp")
 CHUNK = 100  # names in one query's list, so its address stays short
 # What the package's own default page and section may hold, emptied when the plan has nothing for it, so no stock words stay
 CLEARED = {PAGE: ("Page_Label__c", "Description__c", "Header_Title__c", "Header_Subtitle__c", "Header_Icon_Name__c", "Conditional_Logic__c"),
            SECTION: ("Title__c", "Header_Title__c", "Header_Subtitle__c", "Header_Icon_Name__c", "Conditional_Logic__c", "FormConfigJSON__c",
                      "FormQualifiedApiName__c", "Form_Component__c", "FlowApiName__c", "lwcComponentName__c", "Component_Section_Text__c",
                      "Section_Tag__c")}
+# The words a build writes that a person reads. What a build wrote of these is kept in the plan (build.wrote, by the record's Id), so the next
+# one empties what its design no longer has, and nothing nobody can say a build wrote. A test holds this against what a build writes
+TEXTS = {TEMPLATE: ("Confirmation_Page_Label__c", "Confirmation_Page_Message__c", "Email_Template_Body_Confirmation__c", "Form_Template_Subtitle__c", "Header_Tags__c",
+                    "Logo_Alt_Text_Override__c", "Offline_Message__c", "Review_Page_Label__c", "Review_Page_Subtitle__c", "Template_Footer_Text__c", "Template_Header_Text__c"),
+         PAGE: ("Description__c", "Details__c", "Header_Footer__c", "Header_Kicker__c", "Header_Lead__c", "Header_Subtitle__c", "Header_Tags__c", "Header_Text__c",
+                "Header_Title__c", "Page_Footer__c", "Page_Label__c", "Page_Title__c"),
+         SECTION: ("Component_Section_Text__c", "Divider_Subtitle__c", "Divider_Title__c", "Edit_Action_Modal_Subtitle__c", "Edit_Action_Modal_Title__c", "Header_Footer__c",
+                   "Header_Kicker__c", "Header_Lead__c", "Header_Subtitle__c", "Header_Tags__c", "Header_Text__c", "Header_Title__c", "Table_Clone_Action_Modal_Subtitle__c",
+                   "Table_Clone_Action_Modal_Title__c", "Table_Delete_Action_Modal_Body__c", "Table_Delete_Action_Modal_Subtitle__c", "Table_Delete_Action_Modal_Title__c",
+                   "Table_New_Action_Modal_Subtitle__c", "Table_New_Action_Modal_Title__c", "Title__c")}
 # The whole answer has to be a plain yes, in the words of its own question: the verbs and the things the question names (state["yes_to"]),
 # its org's whole name, and nothing after them. Anything else is asked again.
 YES_WORD = r"(?:yes|yep|yeah|yup)"
-NICE = (r"(?:please|thanks|thank you|now|correct|confirmed|i confirm|i agree|i do|that's (?:right|fine|correct|good)|(?:sounds|looks) good|perfect|"
+NICE = (r"(?:please|thanks|thank you|now|correct|confirmed|i confirm|i agree|i do|that's (?:right|fine|correct|good)|that works(?: for me)?|(?:sounds|looks) good(?: to me)?|perfect|"
         r"go ahead|go for it|do it|do that|do this|please do|you can|" + YES_WORD + ")")
-BEFORE = r"(?:(?:ok|okay|sure|great|perfect|please|(?:sounds|looks) good),? )"
-HEDGE = re.compile(r"^,? ?(?:if|but|when|once|after|unless|only|except|as|and then|then|with|without|not|until|before)\b", re.I)
-NO = re.compile(r"^(?:no|nope|nobody|no one|none|don't|do not|stop|cancel|not now|not yet)\b", re.I)
+BEFORE = r"(?:(?:ok|okay|sure|great|perfect|please|thanks|thank you|that works(?: for me)?|(?:sounds|looks) good(?: to me)?),? )"
+TWICE = re.compile(r"\b(yeah|yep|yup|sure|great|ok|okay|perfect|that works|(?:sounds|looks) good)(?:,? \1)+\b|\bnow that\b")  # "yeah, yeah", "yes, now that works"
+DOTS = re.compile(r"\.\s*\.")
+TYPED = frozenset("\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u00a0\t\n\r")  # what a keyboard makes of quotes, dashes and spaces
+LONGEST = 400
+SOON, MOMENT = datetime.timedelta(seconds=10), datetime.timedelta(seconds=30)  # after a refusal: before anyone reads and answers; before words cut from it count
+HEDGES = "if|but|when|once|after|unless|only|except|as|and then|then|with|without|not|until|before"
+NO = re.compile(r"^(?:no(?! (?:problem|worries)\b)|nope|nobody|no one|none|don't(?! worry\b)|do not(?! worry\b)|stop|cancel|not now|not yet)\b", re.I)
 # The one kind of answer that is a refusal: a Salesforce error code, or a 4xx status the connector reported. All else is unclear
 REFUSALS = frozenset("""
     API_CURRENTLY_DISABLED API_DISABLED_FOR_ORG CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY DELETE_FAILED DUPLICATES_DETECTED DUPLICATE_DEVELOPER_NAME
@@ -491,10 +518,77 @@ def whole_id(value: str) -> str:
     return f"{{{{id:{value}}}}}"
 
 
-def cleared(obj: str, body: dict, known: set[str]) -> dict:
-    """The body of an update of a page or section that is already there: its old words are emptied where the plan has none."""
+def mark_of(obj: str, key: str, value) -> str:
+    """A text as a build wrote it, short: what is in the org now is the same text, or somebody changed it since."""
+    value = str(storable(obj, N + key, value)).replace("\r\n", "\n").strip()
+    if key in RICH.get(obj, ()):
+        try:
+            value = repr(said(value))
+        except (AssertionError, ValueError):
+            pass
+    return hashlib.sha256(value.encode()).hexdigest()[:16]
+
+
+def texts_in(obj: str, record: dict) -> dict:
+    """The words a record writes: {field, by its bare name: its mark}."""
+    return {k: mark_of(obj, k, record[N + k]) for k in TEXTS.get(obj, ()) if record.get(N + k) not in (None, "")}
+
+
+def texts_wrote(wrote, record_id) -> dict | None:
+    """What a build is known to have written on this record: None when the plan does not say, or cannot be read."""
+    entry = wrote.get(record_id) or next((v for k, v in wrote.items() if len(k) != len(str(record_id)) and k[:15] == str(record_id)[:15]), None) if isinstance(wrote, dict) else None
+    return entry["texts"] if isinstance(entry, dict) and isinstance(entry.get("texts"), dict) else None
+
+
+BECOMES = ("emptied", "changed", "unsaid_emptied", "unsaid", "unnamed")
+
+
+def blank(value) -> bool:
+    """No words: what an update that sends it leaves in the org (Salesforce keeps an empty text as none)."""
+    return value is None or isinstance(value, str) and not value.strip()
+
+
+def worded(obj: str, record: dict) -> dict:
+    """A design's record without the texts it leaves blank (issue 296): a blank text is one the design does not have, so what becomes of
+    the one in the org is decided as for any other (becomes), and named, and never emptied by sending nothing."""
+    return {k: v for k, v in record.items() if not (k.removeprefix(N) in TEXTS.get(obj, ()) and blank(v))}
+
+
+def held_rows(rows: list) -> dict:
+    """The rows read, by their record's Id, each read of one record together."""
+    out: dict = {}
+    for r in (x for x in rows if x.get("Id")):
+        out.setdefault(str(r["Id"]), {}).update(r)
+    return out
+
+
+def row_of(held: dict, record_id) -> dict:
+    """A record's row, by its Id as written or, where one is 15 characters and the other 18, by the first 15: the same record."""
+    record_id = str(record_id)
+    return {**next((v for k, v in held.items() if len(k) != len(record_id) and k[:15] == record_id[:15]), {}), **(held.get(record_id) or {})}
+
+
+def becomes(obj: str, record: dict, texts: dict | None, row: dict, always: tuple = ()) -> dict:
+    """What a rebuild does with each text that is on a record and that its design does not have: {field: one of BECOMES}.
+    One a build wrote and that is still as it wrote it is emptied. One somebody changed since is theirs, and so is one that only a hand put
+    in the plan: its mark is not the text's. Where the plan does not say (texts is None), only what every rebuild emptied is (always)."""
+    out = {}
+    for k in TEXTS[obj]:
+        there = row.get(N + k)
+        if record.get(N + k) is not None or there in (None, ""):
+            continue
+        if texts is not None:
+            out.update({k: "emptied" if texts[k] == mark_of(obj, k, there) else "changed"} if k in texts else {})
+        else:
+            out[k] = "unsaid_emptied" if k in always else "unsaid"
+    return out
+
+
+def cleared(obj: str, body: dict, known: set[str], empty: set | None = None) -> dict:
+    """The body of an update of a page or section that is already there. One Flow Tool Kit made, or one the plan does not say who wrote
+    (empty is None): its old words are emptied where the plan has none. Any other: the words in `empty`, and no others."""
     out = dict(body)
-    for key in CLEARED[obj]:
+    for key in [*(k for k in CLEARED[obj] if empty is None or k not in TEXTS[obj]), *(empty or ())]:
         if N + key not in out and N + key in known:
             out[N + key] = None
     if N + "Show_Header__c" in known:
@@ -505,7 +599,7 @@ def cleared(obj: str, body: dict, known: set[str]) -> dict:
 def sendable(obj: str, body: dict) -> dict:
     """A page's and a section's Name is an auto number nobody can set, and the package sets a section's ExternalId on every save."""
     dropped = ({"Id"} if obj not in (PAGE, SECTION) else {"Id", "Name"}) | ({N + "ExternalId__c"} if obj == SECTION else set())
-    return {k: v for k, v in body.items() if k not in dropped and not SENDS.match(k)}
+    return {k: storable(obj, k, v) for k, v in body.items() if k not in dropped and not SENDS.match(k)}
 
 
 def sending(fields: dict) -> list[str]:
@@ -537,16 +631,37 @@ def read(step: str, soql: str, gives: str, say: str, tooling: bool = False) -> d
     return {**request, "waits_for": waits(request)}
 
 
+def compare(request: dict, say: str) -> dict:
+    """The read back of one record, as a request of its own. Its Id and SystemModstamp are the org's own answer, and nothing sent holds
+    them: what was sent, written down again, is no answer to it."""
+    step = request["step"]
+    back = f"{API}/sobjects/{request['object']}/{whole_id(step)}?fields=" + ",".join([*STAMPED, *request["body"]])
+    found = {"step": f"{step}/compare", "kind": "read", "method": "GET", **apart(back), "gives": f"{step}/compare", "compares": step, "say": f"{say}: compared with the design."}
+    return {**found, "waits_for": waits(found)}
+
+
+def listing(kind: str) -> dict:
+    """Every page, or section, of the form with when it last changed: what changed since it was compared is compared again, and a record
+    nobody planned is found."""
+    soql = (f"SELECT Id, SystemModstamp, {N}Form_Template__r.SystemModstamp FROM {PAGE} WHERE {N}Form_Template__c = '{whole_id('template')}'" if kind == "page" else
+            f"SELECT Id, SystemModstamp FROM {SECTION} WHERE {N}Form_Template_Page__r.{N}Form_Template__c = '{whole_id('template')}'")
+    return {**read(f"every:{kind}", soql, f"every:{kind}", f"Every {kind} of the form: counted."), "lists": kind}
+
+
 def build_requests(template: dict, pages: list, known: dict, ids: dict | None = None, existing: dict | None = None,
-                   resume: bool = False) -> tuple[list, dict, list]:
+                   resume: bool = False, empty: dict | None = None) -> tuple[list, dict, list]:
     """(requests, the Ids already known, what the org has and the plan no longer does).
 
     pages: [(the page's record, [its sections' records])]. A new template's first page and every new page's first section are the
     ones Flow Tool Kit makes: they are filled by an update. Everything else is a create. `existing`, for a rebuild:
     {"pages": [rows], "sections": [rows]}, matched by the page's ExternalId and the section's place. Nothing is ever deleted.
-    resume: a build another chat started, so the package's own first page may be there still, not filled."""
+    resume: a build another chat started, so the package's own first page may be there still, not filled.
+    empty: {a record's Id: the texts to empty on it}, for the records the plan says a build wrote (becomes)."""
     ids, existing, requests, left = dict(ids or {}), existing or {}, [], []
     total, rebuild = len(pages), bool((ids or {}).get("template"))
+    empty = empty or {}
+    pages = [(worded(PAGE, page), [worded(SECTION, s) for s in sections]) for page, sections in pages]
+    template = {**worded(TEMPLATE, template), **{N + k: None for k in empty.get(ids.get("template")) or () if N + k in known[TEMPLATE]}}
     requests.append(write("template", TEMPLATE, template, f"The form itself, {template.get('Name')}: {'updated' if rebuild else 'created'}.",
                           "template" if rebuild else None))
     if not rebuild:
@@ -566,7 +681,7 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
             ids[step] = old["Id"]
             used.add(old["Id"])
         if old or (n == 1 and not rebuild):
-            requests.append(write(step, PAGE, cleared(PAGE, page, known[PAGE]), f"{place}: filled in.", step))
+            requests.append(write(step, PAGE, cleared(PAGE, page, known[PAGE], empty.get(ids.get(step))), f"{place}: filled in.", step))
         else:
             requests.append(write(step, PAGE, page, f"{place}: created.", None, (N + "Form_Template__c", "template")))
         mine = sorted((r for r in existing.get("sections") or [] if old and r.get(N + "Form_Template_Page__c") == old["Id"]),
@@ -579,15 +694,18 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
             if m <= len(mine):
                 ids[key] = mine[m - 1]["Id"]
             fill_it = m <= len(mine) or (not old and m == 1)
-            requests.append(write(key, SECTION, cleared(SECTION, section, known[SECTION]) if fill_it else section,
+            requests.append(write(key, SECTION, cleared(SECTION, section, known[SECTION], empty.get(ids.get(key))) if fill_it else section,
                                   f"{place}, {title} (section {m} of {len(sections)}): {'filled in' if fill_it else 'added'}.", key if fill_it else None,
                                   (N + "Form_Template_Page__c", step)))
+            requests.append(compare(requests[-1], f"{place}, {title} (section {m} of {len(sections)})"))
+        requests.append(compare(next(r for r in requests if r["step"] == step), place))  # after its sections: each new one touches its page
         left += [{"what": "section", "page": label, "title": r.get(N + "Title__c"), "id": r["Id"]} for r in mine[len(sections):]]
     if rebuild:
         gone = [r for r in existing.get("pages") or [] if r["Id"] not in used]
         left += [{"what": "page", "title": r.get(N + "Page_Label__c"), "id": r["Id"]} for r in gone]
         left += [{"what": "section", "page": r.get(N + "Page_Label__c"), "title": s.get(N + "Title__c"), "id": s["Id"]} for r in gone
                  for s in existing.get("sections") or [] if s.get(N + "Form_Template_Page__c") == r["Id"]]
+    requests += [compare(requests[0], f"The form itself, {template.get('Name')}"), listing("page"), listing("section")]
     return requests, ids, left
 
 
@@ -601,8 +719,85 @@ def org_words(organization: dict, connector: str | None) -> str:
     return f"{name}{kind}" + (f", through the {connector} connector" if connector and connector != name else "")
 
 
+def texts_to_read(requests: list, ids: dict, known: dict, wrote) -> dict:
+    """{object: (the records, the fields)}: the texts an update's design does not have, where it has to be known what is there now. For a
+    record a build wrote, only what it wrote; for one the plan does not say, every text."""
+    out: dict = {}
+    for r in (x for x in requests if x["kind"] == "update" and x.get("object") in TEXTS and x["step"] in ids):
+        texts = texts_wrote(wrote, ids[r["step"]])
+        fields = [k for k in TEXTS[r["object"]] if r["body"].get(N + k) is None and N + k in known[r["object"]] and (texts is None or k in texts)]
+        if fields:
+            at = out.setdefault(r["object"], ([], []))
+            at[0].append(ids[r["step"]])
+            at[1].extend(k for k in fields if k not in at[1])
+    return out
+
+
+def what_becomes(requests: list, ids: dict, wrote, rows: list) -> tuple[dict, dict]:
+    """({a record's Id: the texts to empty on it}, {one of BECOMES: each text, with its place and its name}) for a rebuild."""
+    held, empty, lines = held_rows(rows), {}, {x: [] for x in BECOMES}
+    for r in (x for x in requests if x["kind"] == "update" and x.get("object") in TEXTS and x["step"] in ids):
+        texts = texts_wrote(wrote, ids[r["step"]])
+        found = becomes(r["object"], r["body"], texts, row_of(held, ids[r["step"]]), CLEARED.get(r["object"], ()))
+        if texts is not None:
+            empty[ids[r["step"]]] = {k for k, v in found.items() if v == "emptied"}
+        for k, v in found.items():
+            lines[v].append(f"{title(r)}: its {named_plainly(k)}")
+    return empty, lines
+
+
+def updates_of(requests: list, ids: dict) -> list:
+    """Each update of a record with texts: (its object, its record's Id, its place in words, its body)."""
+    return [(r["object"], str(ids[r["step"]]), title(r), r["body"]) for r in requests if r["kind"] == "update" and r.get("object") in TEXTS and r["step"] in ids]
+
+
+def emptying(records: list):
+    """(object, the record's Id, its place, the text) for each text an update leaves with no words. records: as updates_of gives them."""
+    for obj, record_id, place, body in records:
+        yield from ((obj, record_id, place, k) for k in TEXTS[obj] if N + k in body and blank(body[N + k]))
+
+
+def emptied_unread(records: list, rows: list) -> dict:
+    """{object: (the records, the fields)}: the texts the updates empty that were not read, so the org is asked first (issue 296)."""
+    held, out = held_rows(rows), {}
+    for obj, record_id, _, k in emptying(records):
+        if N + k not in row_of(held, record_id):
+            at = out.setdefault(obj, ([], []))
+            at[0].extend([record_id] if record_id not in at[0] else [])
+            at[1].extend([k] if k not in at[1] else [])
+    return out
+
+
+def name_every_emptied(records: list, rows: list, lines: dict) -> None:
+    """The last check before the question, or before Claude Code writes (issue 296): every text an update empties that has words in the
+    org is named among what it empties, whatever put it in the body. One that could not be read, or that is said to stay, stops it."""
+    held, says = held_rows(rows), {x for k in ("emptied", "unsaid_emptied", "unnamed") for x in lines.get(k) or []}
+    stays = {x for k in ("changed", "unsaid") for x in lines.get(k) or []}
+    for _, record_id, place, k in emptying(records):
+        row, line = row_of(held, record_id), f"{place}: its {named_plainly(k)}"
+        if N + k not in row:
+            raise BuildError(f"{line} would be emptied, and it could not be read, so this update cannot say what it empties. Nothing was written.")
+        if row[N + k] in (None, "") or line in says:
+            continue
+        if line in stays:
+            raise BuildError(f"{line} would be emptied, and the question says it stays. Nothing was written.")
+        lines.setdefault("unnamed", []).append(line)
+        says.add(line)
+
+
+def becomes_words(lines: dict) -> list[str]:
+    """What the question says of them, each by its place and its name."""
+    words = {"emptied": "It empties these texts, which an earlier build wrote, nobody changed since, and the design no longer has: {}.",
+             "unsaid_emptied": "It empties these texts, as every update of a form has. The design does not have them, and this plan does not say whether a build or a person wrote them: {}. "
+                               "To keep one, say no.",
+             "changed": "These texts stay, though the design does not have them: they are not as a build wrote them, so they may be somebody's own: {}. Take out in Form Builder what you do not want.",
+             "unsaid": "These texts stay, though the design does not have them: this plan does not say whether a build or a person wrote them: {}. Take out in Form Builder what you do not want.",
+             "unnamed": "It empties these texts too, which the design does not have: {}. To keep one, say no."}
+    return [words[k].format("; ".join(lines[k])) for k in words if lines.get(k)]
+
+
 def build_ask(org: str, template: dict, pages: list, requests: list, left: list, same_name: list, reused: list, rebuild: bool,
-              resume: bool = False) -> str:
+              resume: bool = False, texts: dict | None = None) -> str:
     """The build's own question: the org and every record."""
     writes = [r for r in requests if r["kind"] != "read"]
     made, changed = sum(r["kind"] == "create" for r in writes), sum(r["kind"] == "update" for r in writes)
@@ -617,6 +812,7 @@ def build_ask(org: str, template: dict, pages: list, requests: list, left: list,
     notes += [f"Your org already has a form named {template.get('Name')}: this makes another one."] if same_name and not rebuild else []
     notes += ["The design no longer has these, and they stay on the form: "
               + ", ".join(f"the {x['what']} {x.get('title') or 'untitled'}" for x in left) + "."] if left else []
+    notes += becomes_words(texts or {})
     verb = "finish" if resume else "update" if rebuild else "build"
     return (f"{verb.capitalize()} this form in {org}? {made} record{'s' if made != 1 else ''} created and {changed} filled in or updated, "
             "one at a time:\n" + "\n".join(lines) + "\n" + " ".join(notes + ["Nothing is deleted."]) + f"\nShall I {verb} it in {org}?")
@@ -731,9 +927,69 @@ def find(state: dict, step: str) -> dict:
     return found
 
 
+AGAIN = re.compile(r"\AYou answered: \"[^\n]*\"\. I did not take that as a yes, so I am asking again:\n")
+
+
+def as_asked(text) -> str:
+    """A question's own words, without the line that says what was refused."""
+    return AGAIN.sub("", str(text or ""))
+
+
 def question(text: str, turn: int = 1) -> dict:
-    """A question and its id. The id is its words and its turn, so an answer to another question, or to this one asked before, is not its answer."""
-    return {"id": "q" + hashlib.sha1(f"{turn}\n{text}".encode()).hexdigest()[:6], "text": text, "turn": turn, "session": here()}
+    """A question and its id. The id is its words and its turn, so an answer to another question, or to this one asked before, is not its answer.
+    One that had a refused answer in this chat says those words, and has another id in every file that asks it, one written again too."""
+    text = as_asked(text)
+    before = [x for x in heard() if x["of"] == text_mark(text)]
+    closed = sum(x["how"] != "yes" for x in before)
+    if closed and before[-1]["how"] != "yes":
+        text = f"You answered: \"{before[-1]['said']}\". I did not take that as a yes, so I am asking again:\n{text}"
+    key = f"{turn}\n{closed}\n{text}" if closed else f"{turn}\n{text}"
+    return {"id": "q" + hashlib.sha1(key.encode()).hexdigest()[:6], "text": text, "turn": turn, "session": here()}
+
+
+def text_mark(text) -> str:
+    return hashlib.sha256(as_asked(text).encode()).hexdigest()[:16]
+
+
+def heard_at() -> pathlib.Path:
+    return org_folder() / f"answers-{here()}.json"
+
+
+def heard() -> list[dict]:
+    """The answers this chat was handed, kept beside the session and never in a requests file, so a file written again, or a copy of one,
+    does not open a question that was closed."""
+    try:
+        kept_at = heard_at()
+        found = json.loads(kept_at.read_text(encoding="utf-8")) if kept_at.exists() else []
+        if not isinstance(found, list) or any(datetime.datetime.fromisoformat(x["at"]).tzinfo is None for x in found):
+            raise ValueError("not a list of answers")
+        return [{"at": datetime.datetime.fromisoformat(x["at"]), **{k: str(x[k]) for k in ("of", "id", "how", "said")}, "parts": [str(w) for w in x["parts"]]} for x in found]
+    except (OSError, ValueError, TypeError, KeyError):  # what was refused cannot be told: as if it was this very moment
+        return [{"at": now(), "of": "", "id": "", "how": "unreadable", "said": "", "parts": []}]
+
+
+def hear(asked_now: dict, how: str, words: str) -> None:
+    row = {"at": now().isoformat(), "of": text_mark(asked_now["text"]), "id": asked_now["id"], "how": how, "said": one_line(words), "parts": parts(words)}
+    before = [{**x, "at": x["at"].isoformat()} for x in heard()]
+    try:
+        org_folder().mkdir(exist_ok=True)
+        heard_at().write_text(json.dumps([*before, row]), encoding="utf-8")
+    except OSError:
+        raise BuildError("This answer could not be kept beside the session, so nothing is sent. Say that and stop.") from None
+
+
+def parts(words: str) -> list[str]:
+    return re.findall(r"[^\W_]+", plain(words))
+
+
+def unseen(c: str) -> bool:
+    return not c.isprintable() and c not in "\t\n\r\u00a0"
+
+
+def one_line(words: str) -> str:
+    """A person's words on one line, whole up to the longest a yes may be, and anything that cannot be seen said."""
+    said = re.sub(r"\s+", " ", "".join(f"[U+{ord(c):04X}, which cannot be seen]" if unseen(c) else c for c in str(words))).strip()
+    return said if len(said) <= LONGEST else f"{said[:300]}... ({len(str(words))} characters in all)"
 
 
 @kept
@@ -754,7 +1010,8 @@ def plain(text) -> str:
 
 def yes_pattern(state: dict) -> re.Pattern:
     """What a yes to this file's question may say. `yes_to`: {"do": verbs, "what": nouns, "names": what the question calls it, when it is
-    one thing, "count": how many there are, "who": who gets it, "where": what may follow}. Without one: a yes, and nothing about what."""
+    one thing, "count": how many there are, "who": who gets it, "where": what may follow, "said": the question's own words a
+    yes may say back}. Without one: a yes, and nothing about what."""
     to = state.get("yes_to") or {}
 
     def any_of(items) -> str:
@@ -774,12 +1031,19 @@ def yes_pattern(state: dict) -> re.Pattern:
         who = rf"(?:{any_of([*(to.get('who') or []), 'them', 'him', 'her'])} )?" if to.get("who") else ""
         where = [*(to.get("where") or []), *(f"to {w}" for w in [*(to.get("who") or []), *(["them", "him", "her"] if to.get("who") else [])])]
         act = rf"(?:please )?(?:go ahead and )?(?:you can )?{any_of(to['do'])} {who}(?:{'|'.join(forms)})" + (rf"(?: {any_of(where)})?" if where else "")
+    text, said = as_asked(state["question"].get("text")), repeats(state)
     again = {"go on": r"(?:please )?(?:go on|carry on|continue)(?: from here)?", "once more": r"(?:please )?(?:send|try) it (?:again|once more)"}
-    more = next((p for words, p in again.items() if re.search(rf"\bShall I (?:send it )?{words}(?: from here)?(?: in [^\n]+)?\?$", str(state["question"].get("text")))), r"(?!)")
-    own = re.search(r"\bShall I ([^\n]+)\?$", str(state["question"].get("text")))  # its own last line said back is always a yes
+    more = next((p for words, p in again.items() if re.search(rf"\bShall I (?:send it )?{words}(?: from here)?(?: in [^\n]+)?\?$", text)), r"(?!)")
+    own = re.search(r"\bShall I ([^\n]+)\?$", text)  # its own last line said back is always a yes
     own = re.escape(without_org(plain(own[1]), org_names(state))) if own else r"(?!)"
-    part = rf"(?:{NICE}|{act}|{own}|{more})"
-    return re.compile(rf"^{BEFORE}?(?:{act},? )?{YES_WORD}(?:,? (?:and )?{part})*$")
+    part = rf"(?:{NICE}|{act}|{own}|{more}|{any_of(said) if said else '(?!)'})"
+    return re.compile(rf"^{BEFORE}{{0,3}}(?:{act},? )?{YES_WORD}(?:,? (?:and )?{part})*$")
+
+
+def repeats(state: dict) -> list[str]:
+    """What a yes may say back of its question besides the change itself: only what the script that asks it lists (`yes_to`'s "said"), whole,
+    and only while it stands in the question that is asked now."""
+    return [x for x in (state.get("yes_to") or {}).get("said") or [] if plain(x) and plain(x) in plain(as_asked(state["question"].get("text")))]
 
 
 NUMBER_WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
@@ -790,49 +1054,144 @@ def org_names(state: dict) -> list[str]:
     return sorted({x for x in (state["namespace_check"].get("name"), org, str(org or "").split(", through the ")[0]) if x}, key=len, reverse=True)
 
 
-def without_org(said: str, names: list[str]) -> str:
-    """The words less "in <the whole name of the question's own org>", wherever it stands. A longer name is another org's."""
+def without_org(said: str, names: list[str], repeated=()) -> str:
+    """The words less "in <the whole name of the question's own org>", wherever it stands. A longer name is another org's, unless what
+    makes it longer is, whole, what the question itself says (`repeated`)."""
+    then = "".join(rf"| {re.escape(plain(x))}" for x in repeated)
     for name in names:
-        said = re.sub(rf"(?:^|(?<= ))(?:in|on) (?:the )?(?:org )?{re.escape(plain(name))}(?: org)?(?=$|,| (?:the|this|that|these|those|a|an|it|them|please|now|thanks|thank)\b)", "", said)
+        said = re.sub(rf"(?:^|(?<= ))(?:in|on) (?:the )?(?:org )?{re.escape(plain(name))}(?: org)?(?=$|,| (?:the|this|that|these|those|a|an|it|them|please|now|thanks|thank)\b{then})", "", said)
     return plain(said)
 
 
+ORG_WORDS = frozenset("org orgs production prod live sandbox sandboxes scratch uat qa sit test testing staging stage dev development developer training demo full partial".split())
+NOT_AN_ORG = frozenset("""a an the this that these those it its them they we i you my our your please thanks thank now yes yep yeah no not ok okay sure great and or so for to
+    then later today tomorrow tonight next monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october
+    november december spring summer autumn fall winter english spanish french case general principle""".split())
+
+
+def like_an_org(named: str) -> bool:
+    """Whether words read as an org's name: they start as a name does, or say what kind of org it is. Other words are not called an org."""
+    some = [w for x in named.split() if (w := x.strip("().,;:!\"'"))]
+    if any(w.casefold() in ORG_WORDS for w in some[:5]):
+        return True
+    return bool(some) and some[0].casefold() not in NOT_AN_ORG and some[0][0].isupper() and not named.isupper()
+
+
+def longer_org(rest: str) -> bool:
+    """Whether what follows the org's own name, as typed, makes it another org: more of a name, or a second org."""
+    if not re.match(r"[\s(\u2013\u2014-]", rest):
+        return bool(re.match(r"[^,.;:!?\"'\u201d\u2019]", rest))  # "Riversides"
+    rest = rest.strip(" -\u2013\u2014")
+    second = re.match(r"(?:and|or|plus|&|\+) (?:also )?(?:in |on )?(?:the )?", rest, re.I)
+    if second:
+        return like_an_org(rest[second.end():])
+    return bool(re.match(r"\(?\d", rest)) or like_an_org(" ".join(rest.split()[:1]))
+
+
 def other_org(state: dict, words: str, names: list[str]) -> str | None:
-    """The org a yes names that is not the question's; None when it names none."""
+    """The org a yes names that is not the question's; None when it names none, or what it says there is no org's name."""
     pattern, said = yes_pattern(state), re.sub(r"\s+", " ", words).strip(" .!\"'")
     found = re.match(r"^in (.+?),? (yes\b.*)$", said, re.I)
     named = found[1] if found and pattern.match(plain(found[2])) else None
     at = next((m for m in re.finditer(r" in (?:org )?", said, re.I) if pattern.match(plain(said[:m.start()]))), None)
-    named = named or (said[at.end():] if at else None)
-    if not named or any(plain(named) == plain(n) or HEDGE.match(named[len(n):]) and plain(named).startswith(plain(n)) for n in names):
+    named = (named or (said[at.end():] if at else "")).strip(" ,")
+    for name in names:
+        if named.casefold().startswith(name.casefold()):
+            return named if longer_org(named[len(name):]) else None
+    named = re.split(rf",? (?:{HEDGES})\b", named, flags=re.I)[0]
+    return named if like_an_org(named) else None
+
+
+def odd(state: dict, words: str) -> str | None:
+    """A character that cannot be compared as plain words: none of a keyboard's own, and not in the question or its names either (one that
+    cannot be seen never is: repr writes it out)."""
+    to = state.get("yes_to") or {}
+    known = set(repr([as_asked(state["question"].get("text")), org_names(state), to.get("names"), to.get("who")]))
+    known |= {c for x in known for c in (x.upper(), x.lower()) if len(c) == 1}
+    return next((c for c in words if not (c in TYPED or " " <= c <= "~" or c in known)), None)
+
+
+def bare(state: dict, words: str) -> str:
+    """The words less every name the question gives: in a name, and around one, quotes and dots are nothing to look at."""
+    to = state.get("yes_to") or {}
+    for name in sorted({str(n) for n in (*org_names(state), *(to.get("names") or []), *(to.get("who") or [])) if n}, key=len, reverse=True):
+        words = re.sub(rf"(?<!\w)[\"\u201c]?{re.escape(name)}[\"\u201d]?(?!\w)", " x ", words, flags=re.I)
+    return words.strip()
+
+
+def why_not(state: dict, words: str) -> str | None:
+    """Why these words are not a plain yes to this file's question, or None when they are one."""
+    if not words.strip():
+        return "There are no words in that answer"
+    if len(words) > LONGEST:
+        return f"That message is {len(words)} characters long, and a yes to this question is at most {LONGEST}"
+    names, strange, rest = org_names(state), odd(state, words), bare(state, words)
+    if strange:
+        return f"\"{one_line(words)}\" holds a character that " + ("cannot be seen" if unseen(strange) else f"I cannot take as plain words ({strange})")
+    inside = re.sub(r"\A[\"\u201c](.*)[\"\u201d][.!]?\Z", r"\1", rest, flags=re.S)  # the whole message in quotes is the message
+    if not (re.search(r"[\"\u201c\u201d]", inside) or DOTS.search(rest) or TWICE.search(plain(rest))) and yes_pattern(state).match(without_org(plain(words), names, repeats(state))):
         return None
-    return named.strip(" ,")
+    other = other_org(state, words, names)
+    return (f"You said {other}, and the question is about {state['namespace_check'].get('name') or names[0]}" if other else
+            f"\"{one_line(words)}\" is not a plain yes to this question")
+
+
+_REFUSED_IN_THIS_RUN: list = []
+
+
+class NotTaken(BuildError):
+    """An answer that was refused. Its question is closed, and the file holds the one to ask next."""
 
 
 @kept
 def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
     asked = state["question"]
-    again = f"\nSay that line to them first, then ask this again, word for word, in its own message, and end the turn:\n{asked['text']}"
+
+    def close(how: str):
+        _REFUSED_IN_THIS_RUN.append(asked["id"])
+        asked["answered"] = True
+        hear(asked, how, words)
+
+    def refuse(why: str, how: str = "soon"):
+        close(how)
+        ask_now(state, asked["text"])
+        raise NotTaken(f"{why}, so nothing is sent.\nSay that line to them first, then ask this again, word for word, in its own message, and end the turn. Nothing of this answer, cut, joined "
+                       f"or put in other words, is one: their next message, whole, is the answer (--question {state['question']['id']}):\n{state['question']['text']}")
+
     if question_id != asked["id"]:
-        raise BuildError(f"That answer is not to the question just asked ({asked['id']}), so nothing is sent.{again}")
+        raise BuildError(f"That answer is not to the question just asked ({asked['id']}), so nothing is sent.\nSay that line to them first, then ask this again, word for word, in its "
+                         f"own message, and end the turn:\n{asked['text']}")
     if asked.get("session") != here():
         raise BuildError("That question was asked in another chat, so its answer starts nothing here: chatbuild.py resume reads what exists, then asks again.")
     if asked.get("answered"):
-        raise BuildError("That question has had its answer already. Nothing more is sent on it.")
-    words = str(words or "")
-    if NO.match(words.strip()):
-        raise BuildError("You said no, so nothing is sent.\nSay that line to them and end the turn. Do not ask it again.")
-    names = org_names(state)
-    if len(words) > 400 or not yes_pattern(state).match(without_org(plain(words), names)):
-        other = other_org(state, words, names) if len(words) <= 400 else None
-        if other:
-            raise BuildError(f"You said {other}, and the question is about {state['namespace_check'].get('name') or names[0]}, so nothing is sent.{again}")
-        raise BuildError(f"\"{words[:80]}\" is not a plain yes to this question, so nothing is sent.{again}")
+        raise BuildError("That question has had its answer already. Nothing more is sent on it. If they ask for it later, chatbuild.py resume reads what is there and asks anew.")
+    words, before = str(words or ""), heard()
+    if NO.match(words.strip().replace("\u2019", "'")):
+        close("no")
+        raise NotTaken("You said no, so nothing is sent.\nSay that line to them and end the turn. Do not ask it again.")
+    if any(x["id"] == asked["id"] and x["how"] != "yes" for x in before):  # a copy of the file, from before its question was closed
+        refuse("That question was closed by the answer it had")
+    why = why_not(state, words)
+    if why:
+        refuse(why, "refused")
+    if _REFUSED_IN_THIS_RUN:
+        refuse("An answer was refused in this same run of a script, so nobody can have read the question since: each answer is a chatbuild.py yes of its own, after their next message")
+    last = max((x["at"] for x in before if x["how"] != "yes"), default=None)
+    if last and abs(now() - last) < SOON:
+        refuse("That came within seconds of the answer that was refused, sooner than anyone reads the question and answers it")
+    said = collections.Counter(parts(words))
+    if any(x["how"] in ("refused", "no") and abs(now() - x["at"]) < MOMENT and not said - collections.Counter(x["parts"]) for x in before):
+        refuse("Those words are a part of the message that was refused a moment ago, and a message is taken whole or not at all")
+    hear(asked, "yes", words)
     asked["answered"] = True
     state.update(yes=words, yes_id=uuid.uuid4().hex, session=here(), active=now().isoformat())
     state.pop("refused", None)
+    if compares(state):  # what was listed before a stop says nothing about what changed during it: the lists, and what they asked for, come again
+        state["requests"] = [r for r in state["requests"] if not r.get("again")]
+        state.pop("listed", None)
+        state["done"] = [s for s in state["done"] if not s.startswith("every:") and not s.endswith("/compare:again")]
     if any(r["kind"] != "read" and r["step"] not in state["done"] for r in state["requests"]):
-        again = {r["step"] for r in state["requests"] if {"expects_rows", "expects_whole", "expects_xml"} & set(r)}
+        again = {r["step"] for r in state["requests"] if {"expects_rows", "expects_whole", "expects_xml"} & set(r) and r.get("until") not in state["done"]}
         state["done"] = [s for s in state["done"] if s not in again]  # what a question rests on is read after its own yes, every time
     return {"yes": words, "next": "chatbuild.py next gives the first request"}
 
@@ -875,6 +1234,8 @@ def give(state: dict) -> dict:
     if not state.get("yes"):
         raise BuildError("No yes is recorded for this file's question. Ask it, as written, in its own message, and end the turn.")
     request = upcoming(state)
+    if not request and compares(state):
+        return {"all_sent": True, **closing(state)}
     if not request:
         return {"all_sent": True, "next": "chatbuild.py reads, then check: nothing is called built until the check passes"}
     missing = [w for w in request["waits_for"] if w not in state["ids"]]
@@ -933,6 +1294,8 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
         wanted = skill_first(state, step, rows)
         if wanted:
             return wanted
+        if "compares" in request or "lists" in request:
+            return compared(state, request, rows)
         try:
             found, gives = (xml_rows if "expects_xml" in request else answer_rows)(rows), request["gives"]
         except BuildError as error:
@@ -944,6 +1307,10 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
             if found[0]["xmlRep"] != request["expects_xml"]:
                 return refused(state, step, "it is not what it was when I asked, so I changed nothing")
         elif "expects_rows" in request:  # what the question said is still what is there
+            if request.get("no_way_on") and not same_rows(request["expects_rows"], found):  # no yes to this question can be carried out any more
+                state["stuck"] = request["no_way_on"]
+                state.pop("yes", None)
+                return {"tell_them": state["stuck"], "next": "say it, then run the script that wrote this file again, with a new file of rows: it asks a new question"}
             if not same_rows(request["expects_rows"], found):
                 return refused(state, step, "it is not what it was when I asked, so I changed nothing")
         elif gives == "prefill":
@@ -1249,7 +1616,7 @@ def in_org(state: dict) -> str:
 
 def title(request: dict) -> str:
     """The record in the person's words: its line without what happened to it."""
-    return re.sub(r": (?:filled in|created|added|updated|done)\.$", "", request["say"])
+    return re.sub(r": (?:filled in|created|added|updated|done|compared with the design|counted|read again|read whole again)\.$", "", request["say"]).rstrip(".")
 
 
 def progress(state: dict) -> dict:
@@ -1283,15 +1650,19 @@ def read_back(state: dict) -> list[dict]:
     return out
 
 
+def equal(a, b) -> bool:
+    """One value against another: a yes or no only against a yes or no (to Python, true is 1 and false is 0), and 1 is 1.0. The org keeps
+    a form's JSON as the text it was given, and Form Builder writes a yes or no as one, so no field has 1 for a true (read in the package)."""
+    return isinstance(a, bool) == isinstance(b, bool) and a == b
+
+
 def same(a, b) -> bool:
     """Equal as Salesforce keeps it: an empty value is null, an unticked box may be null, and a form's JSON is compared as JSON."""
     if isinstance(a, str) and not a.strip():
         a = None
     if isinstance(b, str) and not b.strip():
         b = None
-    if isinstance(a, bool) != isinstance(b, bool) and None not in (a, b):
-        return False  # 0 is not an unticked box
-    if a == b or ((a is None or a is False) and (b is None or b is False)):
+    if equal(a, b) and not isinstance(a, (dict, list)) or ((a is None or a is False) and (b is None or b is False)):
         return True
     if not (isinstance(a, str) and isinstance(b, str)):
         return isinstance(a, (dict, list)) and isinstance(b, (dict, list)) and same_json(a, b)
@@ -1307,9 +1678,44 @@ RICH = {TEMPLATE: {"Template_Header_Text__c", "Template_Footer_Text__c", "Confir
         PAGE: {*HEADERS, "Page_Title__c", "Page_Footer__c", "Details__c"},
         SECTION: {*HEADERS, "Component_Section_Text__c", "Divider_Title__c", "Divider_Subtitle__c", "Table_Delete_Action_Modal_Body__c"},
         "EmailTemplate": {"HtmlValue"}}
+# What Salesforce takes out of a style in a saved rich text field: the one list, each with its proof. A property gets here by a read
+# back of one that was sent, never by a guess. It is taken out before a record is sent, so the comparison lets nothing through for it.
+# line-height: sent as "font-size: 16px; line-height: 1.5" in Details__c and Confirmation_Page_Message__c, stored as "font-size: 16px;"
+#   (chat run of 2026-12-01). None of the 2,043 styles in that org's 1,101 rich text values has one; font-size, margin, margin-bottom and
+#   color are in them, and stay. A section's own JSON is a long text: it keeps line-height, and nothing is taken out of it.
+STRIPPED = ("line-height",)
+A_TAG = re.compile(r"<[A-Za-z][^<>]*>")
+A_STYLE = re.compile(r"""\sstyle\s*=\s*("|')(.*?)\1""", re.I | re.S)
+A_DECLARATION = re.compile(r"""(?:&quot;.*?&quot;|&#39;.*?&#39;|&[#\w]+;|\([^)]*\)|"[^"]*"|'[^']*'|[^;])+""")
 VOID = ("area", "base", "br", "col", "hr", "img", "input", "link", "meta", "source", "wbr")
 ENTITY_AT = re.compile(r"&(?!#[0-9]+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)")
 A_MERGE = re.compile(r"\{\{\{?[^{}]*\}?\}\}|\{![^{}]*\}|\{[^{}\s]+\}")
+
+
+def declared(style: str) -> list[tuple[str, str]]:
+    """A style's declarations, in their order: (property, what it says)."""
+    parts = [d.partition(":") for d in A_DECLARATION.findall(style) if d.strip()]
+    return [(name.strip(), value.strip()) for name, _, value in parts]
+
+
+def storable_record(obj: str, record: dict) -> dict:
+    return {k: storable(obj, k, v) for k, v in record.items()}
+
+
+def storable(obj: str | None, key: str, value):
+    """A form's rich text as Salesforce keeps it: without the properties of STRIPPED, and every style in the one spelling it stores ("a: b; c: d;",
+    all 2,043 of them), so what comes back is what was sent and the comparison stays exact. Everything that is not a style is left as it is
+    written, and so is an email's own HTML, which Salesforce keeps."""
+    if not isinstance(value, str) or obj not in PACKAGE or key.removeprefix(N) not in RICH.get(obj, ()):
+        return value
+
+    def style(found):
+        if not declared(found[2]) or not all(name and value for name, value in declared(found[2])):
+            return found[0]  # not one this can read: it goes as it is, and the comparison says what came of it
+        left = [(name, value) for name, value in declared(found[2]) if name.lower() not in STRIPPED]
+        return f" style={found[1]}{' '.join(f'{name}: {value};' for name, value in left)}{found[1]}" if left else ""
+
+    return A_TAG.sub(lambda tag: A_STYLE.sub(style, tag[0]), value)
 
 
 class _Said(html.parser.HTMLParser):
@@ -1387,12 +1793,12 @@ def same_json(a, b) -> bool:
             return same_json(json.loads(a), json.loads(b))
         except ValueError:
             return False
-    return a == b
+    return equal(a, b)
 
 
 def check(state: dict, rows: dict) -> dict:
     """What came back against what was sent, field by field. It passes only when every record was sent, read back and equal."""
-    unsent = [r["step"] for r in state["requests"] if r["step"] not in state["done"]]
+    unsent = [r["step"] for r in state["requests"] if r["step"] not in state["done"] and not {"compares", "lists"} & set(r)]
     differ, unread = [], []
     for item in read_back(state):
         step = item["step"]
@@ -1436,6 +1842,277 @@ def check(state: dict, rows: dict) -> dict:
     return {"passed": passed, "not_sent": unsent, "not_read_back": unread, "differences": differ,
             "next": "Every record reads back as it was sent." if passed else
                     "Do not say it is built. Say each difference plainly; a change that puts one right is asked for again."}
+
+
+# ---------------------------------------------------------------- a build is compared as it goes
+def compares(state: dict) -> bool:
+    return any("compares" in r for r in state.get("requests") or [])
+
+
+def compared(state: dict, request: dict, rows) -> dict:
+    """One record's answer against what was sent, or one list's against the records of the plan. An answer that is not whole is asked for
+    again and changes nothing; one the org refused is a stop like any other."""
+    step = request["step"]
+    statuses, inside = opened(rows)
+    if not worked(statuses) or any(isinstance(r, dict) and r.get("errorCode") for r in (inside if isinstance(inside, list) else [inside])):
+        return refused(state, step, words(rows), rows)
+    again = "Nothing is compared yet: run the same read again and save its answer whole, as it came back, then chatbuild.py sent with it."
+    try:
+        found = answer_rows(rows)
+    except BuildError as error:
+        raise BuildError(f"{error} {again}") from None
+    if "lists" in request:
+        listed(state, request, found, again)
+    else:
+        one(state, request, found, again)
+    state["done"].append(step)
+    if step == "every:section":
+        second_look(state)
+    bad = (state["compared"].get(request.get("compares")) or {}).get("differences")
+    return {"say": title(request) + (": something in it is not as it was sent, and I read it once more at the end." if bad and not request.get("again") else
+                                     ": something in it is not as it was sent." if bad else ": done." if "lists" in request else ": the same as the design."),
+            "left": len(state["requests"]) - len(state["done"])}
+
+
+def stamp_of(row) -> str:
+    got = str((row or {}).get("SystemModstamp") or "") if isinstance(row, dict) else ""
+    return got if re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", got) else ""
+
+
+def one(state: dict, request: dict, found: list[dict], again: str) -> None:
+    step = request["compares"]
+    sent_as = find(state, step)
+    if len(found) != 1:
+        raise BuildError(f"{len(found)} records came back where one was asked for. {again}")
+    row = found[0]
+    lacking = [k for k in sent_as["body"] if k not in row]
+    if str(row.get("Id"))[:15] != state["ids"][step][:15] or not stamp_of(row) or lacking:
+        what = "its Id is not that record's" if str(row.get("Id"))[:15] != state["ids"][step][:15] else \
+            "it has no SystemModstamp" if not stamp_of(row) else f"{', '.join(lacking)} {'is' if len(lacking) == 1 else 'are'} not in it"
+        raise BuildError(f"That is not the org's whole answer: {what}. {again}")
+    state.setdefault("compared", {})[step] = {"stamp": stamp_of(row), "differences": differences(state, sent_as, row)}
+
+
+def differences(state: dict, request: dict, row: dict) -> list[dict]:
+    return [{"where": f"{title(request)}, {key.removeprefix(N)}", "sent": value, "in_the_org": row.get(key), "plain": plainly(request, key, value, row.get(key)),
+             **({"below": json_below(value, row.get(key))} if key.endswith("JSON__c") else {})}
+            for key, value in fill(request["body"], state["ids"]).items() if not same_field(request.get("object"), key, value, row.get(key))]
+
+
+def named_plainly(key: str) -> str:
+    """A field's or a setting's name in words, with no prefix and no underscore."""
+    bare = re.sub(r"__c$", "", key.removeprefix("*__").removeprefix(N))
+    return {"FormConfigJSON": "questions and settings", "Details": "text", "Conditional_Logic": "rule for when it shows"}.get(
+        bare, re.sub(r"(?<=[a-z])(?=[A-Z])", " ", bare).replace("_", " ").strip().lower())
+
+
+def opened_json(value):
+    """A JSON text opened, whatever JSON text is in it left as it is."""
+    if isinstance(value, str) and value[:1] in ("{", "["):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+NOTHING = object()
+
+
+def json_changes(a, b, at: tuple = ()) -> list[tuple]:
+    """Every place two forms' JSON differ, JSON inside it as text included: (where, the one, the other)."""
+    a, b = opened_json(a), opened_json(b)
+    if isinstance(a, dict) and isinstance(b, dict):
+        return [x for k in [*a, *(k for k in b if k not in a)] for x in json_changes(a.get(k, NOTHING), b.get(k, NOTHING), (*at, k))]
+    if isinstance(a, list) and isinstance(b, list):
+        return [x for n in range(max(len(a), len(b))) for x in json_changes(a[n] if n < len(a) else NOTHING, b[n] if n < len(b) else NOTHING, (*at, n))]
+    return [] if a is not NOTHING and b is not NOTHING and same_json(a, b) else [(at, a, b)]
+
+
+def json_below(sent_value, got) -> str:
+    """The same, with the keys and the values as they are stored, for the end of the reply."""
+    changes = json_changes(sent_value, got)
+    value = lambda v: "nothing" if v is NOTHING else shown(v, 120)
+    return "; ".join(f"{' > '.join(map(str, at)) or 'all of it'}: designed {value(a)}, in the org {value(b)}" for at, a, b in changes[:20]) + (
+        f"; and {len(changes) - 20} more" if len(changes) > 20 else "")
+
+
+# What a person calls a question's settings. One that is not here is "another setting"
+SETTING = {"required": "whether it has to be answered", "readOnly": "whether it can be changed", "customLabel": "its words", "customLabelLong": "its words", "Label": "its words",
+           "helpText": "its help text", "helpTextLong": "its help text", "picklistOptionOverrides": "its choices", "conditionalLogic": "when it shows", "displayType": "when it shows",
+           "widthLarge": "its width", "widthMedium": "its width", "widthSmall": "its width", "position": "its place", "fieldName": "the field it fills in"}
+bare_key = lambda key: re.sub(r"__[cr]$", "", str(key).removeprefix("*__").removeprefix(N))  # noqa: E731
+
+
+def filled_in(part: dict) -> str:
+    """The field a question fills in, whatever prefix it is written with."""
+    return next((bare_key(v) for k, v in part.items() if bare_key(k) == "fieldName" and isinstance(v, str)), "")
+
+
+def parts_of(node, found: dict, rest: list, at: tuple = ()):
+    """A form's questions and rules, each under its own name, and everything that is neither."""
+    node = opened_json(node)
+    kind = {"fields": "question", "conditionalLogic": "rule"}.get(bare_key(at[-1]) if at else "")
+    if isinstance(node, list) and kind and all(isinstance(x, dict) for x in node):
+        for x in node:
+            key, again = (kind, str(x.get("QualifiedApiName") or filled_in(x) or ""), 0), 0
+            while key in found:  # two of one name are two
+                again += 1
+                key = (*key[:2], again)
+            found[key] = x
+    elif isinstance(node, dict):
+        for k, v in node.items():
+            parts_of(v, found, rest, (*at, k))
+    elif isinstance(node, list):
+        for n, v in enumerate(node):
+            parts_of(v, found, rest, (*at, n))
+    else:
+        rest.append((at, node))
+
+
+def said_of(kind: str, part: dict) -> str:
+    """A question by its label, a rule by its name, as the design has them."""
+    by = {bare_key(k): v for k, v in part.items()}
+    name = next((str(by[k]) for k in ("customLabelLong", "customLabel", "Label") if by.get(k)), "")
+    name = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", name))).strip()
+    return f"the {kind} \"{name[:80]}\"" if name else f"a {kind} with no label"
+
+
+def form_in_words(sent_value, got) -> list[str]:
+    """What differs in a section's form, by its questions' labels and its rules' names: no key and no stored value."""
+    a, b, rest_a, rest_b = {}, {}, [], []
+    parts_of(sent_value, a, rest_a)
+    parts_of(got, b, rest_b)
+    for key in [k for k in a if k not in b and k[0] == "question" and filled_in(a[k])]:  # its own name is gone there: it is the one that fills in the same field
+        same_place = [k for k in b if k not in a and k[0] == "question" and filled_in(b[k]) == filled_in(a[key])]
+        if len(same_place) == 1:
+            b = {key if k == same_place[0] else k: v for k, v in b.items()}
+    order = [k for k in a if k[0] == "question"]
+    labels = [said_of("question", a[k]) for k in order]
+
+    def named(key) -> str:
+        """A question by its designed label, with its place when two have the same one."""
+        words = said_of(key[0], a[key])
+        return f"{words} (question {order.index(key) + 1} of {len(order)})" if key[0] == "question" and labels.count(words) > 1 else words
+
+    out = []
+    for key in [*a, *(k for k in b if k not in a)]:
+        if key not in b:
+            out.append(f"{named(key)} is not there")
+        elif key not in a:
+            out.append(f"{said_of(key[0], b[key])} is there, and the design does not have it")
+        elif not same_json(a[key], b[key]):
+            what = list(dict.fromkeys(SETTING.get(bare_key(at[0]), "another setting") if at else "another setting" for at, _, _ in json_changes(a[key], b[key])))
+            out.append(f"{named(key)} is not the same" + (f" ({', '.join(what[:4])})" if key[0] == "question" else ""))
+    if len(rest_a) != len(rest_b) or not all(p == q and equal(x, y) for (p, x), (q, y) in zip(sorted(rest_a, key=str), sorted(rest_b, key=str))):
+        out.append("something in the section's form other than a question is not the same")
+    if not out and not same_json(sent_value, got):
+        out.append("the order of its questions or rules is not the same")
+    return out
+
+
+def plainly(request: dict, key: str, sent_value, got) -> str:
+    """One difference as a person reads it: the place, and what changed there. The values themselves are said below, never here, unless
+    they are a few plain words."""
+    where = f"{title(request)}, its {named_plainly(key)}"
+    empty = lambda v: v is None or isinstance(v, str) and not v.strip()
+    if key.endswith("JSON__c") and not empty(sent_value) and not empty(got):
+        found = form_in_words(sent_value, got) if key.endswith("FormConfigJSON__c") else []
+        return f"{where}: " + ("; ".join(found[:5]) + (f"; and {len(found) - 5} more" if len(found) > 5 else "") if found else "not the same") + "."
+    if empty(sent_value) != empty(got):
+        return f"{where}: " + ("empty in the org." if empty(got) else "something is there that the design does not have.")
+    if isinstance(sent_value, bool) or isinstance(got, bool):
+        on = lambda v: "on" if v is True else "off" if v is False or v is None else "not a yes or no"
+        return f"{where}: {on(got)} in the org, {on(sent_value)} in the design."
+    if key.removeprefix(N) in RICH.get(request.get("object"), ()) and isinstance(sent_value, str) and isinstance(got, str):
+        text = lambda v: re.sub(r"\s+", " ", " ".join(p[1] for p in said(v) if p[0] == "text")).strip()
+        looks = lambda v: [d for p in said(v) if p[0] in ("start", "single") for k, x in p[2] if k == "style" and x for d in declared(x)]
+        if text(sent_value) != text(got):
+            return f"{where}: the words are not the same."
+        a, b = looks(sent_value), looks(got)
+        names = list(dict.fromkeys(named_plainly(n.replace("-", "_")) for n, _ in [*(d for d in a if d not in b), *(d for d in b if d not in a)]))
+        return f"{where}: the words are the same, the formatting is not" + (f" ({', '.join(names)})." if names else ".")
+    if RECORD_ID.match(str(sent_value)) or RECORD_ID.match(str(got)):
+        return f"{where}: it points at another record."
+    if len(str(sent_value)) + len(str(got)) <= 120 and not re.search(r"[<>{}]", f"{sent_value}{got}"):
+        return f"{where}: {shown(got)} in the org, {shown(sent_value)} in the design."
+    return f"{where}: not the same."
+
+
+def listed(state: dict, request: dict, found: list[dict], again: str) -> None:
+    kind = request["lists"]
+    over = f"{N}Form_Template__r"
+    if not found or not all(RECORD_ID.match(str(r.get("Id"))) and stamp_of(r) and (kind != "page" or stamp_of(r.get(over))) for r in found):
+        raise BuildError(f"That is not the org's whole answer: every row has an Id and a SystemModstamp. {again}")
+    state.setdefault("listed", {})[kind] = {r["Id"][:15]: stamp_of(r) for r in found}
+    if kind == "page":
+        state["listed"]["template"] = {state["ids"]["template"][:15]: max(stamp_of(r[over]) for r in found)}
+
+
+def second_look(state: dict) -> None:
+    """Once, at the end: a record that changed since it was compared, or that was not as sent, is read and compared again."""
+    for step, was in list((state.get("compared") or {}).items()):
+        request = find(state, step)
+        kind = {TEMPLATE: "template", PAGE: "page", SECTION: "section"}[request["object"]]
+        is_now = state["listed"][kind].get(state["ids"][step][:15])
+        if is_now and (was["differences"] or is_now != was["stamp"]):
+            read_it = find(state, f"{step}/compare")
+            state["requests"].append({**read_it, "step": f"{step}/compare:again", "gives": f"{step}/compare:again", "again": True})
+
+
+def found_out(state: dict) -> dict:
+    """What the comparison says: every record compared, how many there are, and each difference."""
+    writes = [r for r in state["requests"] if r["kind"] != "read"]
+    unsent = [title(r) for r in writes if r["step"] not in state["done"]]
+    looked_at = {r["compares"] for r in state["requests"] if "compares" in r and r["step"] in state["done"]}
+    waiting = {r["compares"] for r in state["requests"] if "compares" in r and r["step"] not in state["done"]}
+    unread = [title(r) for r in writes if r["step"] in state["done"] and (r["step"] in waiting or r["step"] not in looked_at)]
+    differ = [d for x in (state.get("compared") or {}).values() for d in x["differences"]]
+    for kind in ("page", "section"):
+        planned = [r for r in writes if r.get("object") == (PAGE if kind == "page" else SECTION)]
+        many = len(planned) + sum(x["what"] == kind for x in state.get("stay") or [])
+        there_now = (state.get("listed") or {}).get(kind) if f"every:{kind}" in state["done"] else None
+        if there_now is None:
+            unread.append(f"how many {kind}s the form has")
+            continue
+        differ += [{"where": title(r), "sent": "a record", "in_the_org": None, "plain": f"{title(r)}: it is not in the org."} for r in planned if state["ids"].get(r["step"], "")[:15] not in there_now]
+        if len(there_now) != many:
+            differ.append({"where": f"how many {kind}s the form has", "sent": many, "in_the_org": len(there_now),
+                           "plain": f"The form has {len(there_now)} {kind}{'s' if len(there_now) != 1 else ''} in the org, and the design has {many}."})
+    return {"passed": not (unsent or unread or differ), "not_sent": unsent, "not_read_back": unread, "differences": differ}
+
+
+def closing(state: dict) -> dict:
+    """The words a reply about this build opens with, from what the comparison found and from nothing else."""
+    found, org = found_out(state), state.get("org") or state["namespace_check"].get("name")
+    writes = [r for r in state["requests"] if r["kind"] != "read"]
+    pages, sections = (sum(r.get("object") == kind for r in writes) for kind in (PAGE, SECTION))
+    whole = f"the form, {pages} page{'s' if pages != 1 else ''} and {sections} section{'s' if sections != 1 else ''}"
+    later = state.get("follow_ups") or []
+    if not found["passed"]:  # none of them is about a form that is there as designed, and none may read as if it were
+        now = "the form is not compared with the design yet" if found["not_sent"] or found["not_read_back"] else "the form is not as designed"
+        later = [{**row, "form": now, "what": f"Not yet: {now}. Once it is built as designed: {row.get('what') or ''}"} for row in later]
+    if found["passed"]:
+        first = [state.get("before_you_share_it"), f"Built in {org}, and compared with the design: {whole} read back as they were designed, field by field."]
+        then = "open the reply with say_first, word for word, then what was built, the follow_ups, and the next step"
+    elif found["not_sent"] or found["not_read_back"]:
+        first = [" ".join([f"Not compared with the design: I can't say that anything in {org} matches it.",
+                           *([f"Not sent: {'; '.join(found['not_sent'])}."] if found["not_sent"] else []),
+                           *([f"Not read back yet: {'; '.join(found['not_read_back'])}."] if found["not_read_back"] else [])]), state.get("before_you_share_it")]
+        then = "chatbuild.py next goes on. A reply before it is finished opens with say_first, word for word, and never says built, done or matches"
+    else:
+        first = [f"Not as designed: I compared {whole} in {org} with the design, and {len(found['differences'])} "
+                 f"thing{'s differ' if len(found['differences']) != 1 else ' differs'}.\n" + "\n".join(f"- {d['plain']}" for d in found["differences"]),
+                 state.get("before_you_share_it")]
+        then = "open the reply with say_first, word for word, put values_below at its end, under everything else, and never say it was built as designed; a change that puts one right is asked for again (the dry run again, on this plan)"
+    return {"compared": found, "say_first": "\n\n".join(x for x in first if x), "follow_ups": later,
+            **({"values_below": [f"{d['where']}: " + (d.get("below") or f"designed {shown(d['sent'], 400)}, in the org {shown(d['in_the_org'], 400)}") for d in found["differences"]]}
+               if found["differences"] and not (found["not_sent"] or found["not_read_back"]) else {}), "next": then}
+
+
+def shown(value, most: int = 80) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return "nothing" if value in (None, "") else f"\"{text[:most]}{'...' if len(text) > most else ''}\""
 
 
 def value_name(value: dict) -> str:
@@ -1517,16 +2194,44 @@ def keep(state: dict, plan_path: pathlib.Path) -> None:
                 for field in section.get("fields") or []:
                     if str(field.get("field") or "").replace("*__", N) == state["field"]:
                         field["field_values"] = [*(field.get("field_values") or []), state["value"]]
+    with_ids(plan, state)
+    plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def with_ids(plan: dict, state: dict) -> None:
+    """The form's own Ids and names, so a rebuild updates the same records. `chat_unfinished` while a record of a new form is not sent: the
+    page Flow Tool Kit made may be there still, not filled, and the next build fills it."""
     if not state["ids"].get("template"):
-        plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
         return
+    build = plan.setdefault("build", {})
     build["template_id"] = state["ids"]["template"]
     if state["ids"].get("prefill"):
         build["prefill_template_id"] = state["ids"]["prefill"]
     for c in plan.get("components") or []:
         if c.get("key") in set(state.get("in_section") or []):
             c["built_shape"] = "json"
-    plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
+    for r in state["requests"]:  # what this build wrote that a person reads, so the next one empties what its design no longer has
+        if r["kind"] != "read" and r["step"] in state["done"] and r.get("object") in TEXTS and r["step"] in state["ids"]:
+            wrote = build["wrote"] if isinstance(build.get("wrote"), dict) else build.setdefault("wrote", {})
+            wrote[state["ids"][r["step"]]] = {"of": "template" if r["object"] == TEMPLATE else r["body"].get(N + "ExternalId__c"), "texts": texts_in(r["object"], r["body"])}
+    build.pop("chat_unfinished", None)
+    if state["requests"][0]["kind"] == "create" and any(r["kind"] != "read" and r["step"] not in state["done"] for r in state["requests"]):
+        build["chat_unfinished"] = True
+
+
+def keep_ids(state: dict, plan_path: pathlib.Path) -> bool:
+    """A build's Ids go into plan.json as the org gives them: they depend on no later step, the comparison included."""
+    if not compares(state) or not state["ids"].get("template") or not plan_path.is_file():
+        return False
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    before = json.dumps(plan)
+    build = plan.setdefault("build", {})
+    build["namespace_check"] = state["namespace_check"]
+    build.update(state.get("plan_build") or {})
+    with_ids(plan, state)
+    if json.dumps(plan) != before:
+        plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
+    return True
 
 
 # ---------------------------------------------------------------- a whole definition, before and after
@@ -1556,11 +2261,11 @@ def unexpected(before, after, expect: list[str]) -> tuple[dict, list[str]]:
     """(changes nobody asked for, asked-for ones that did not happen). expect: "label=\"New\"" for one value, or the path of one
     added item, "customValue[Other]", which covers everything under it and nothing that was there before."""
     a, b = flat(before), flat(after)
-    found = {p: {"before": a.get(p), "after": b.get(p)} for p in sorted(set(a) | set(b)) if (p in a) != (p in b) or a.get(p) != b.get(p)}
+    found = {p: {"before": a.get(p), "after": b.get(p)} for p in sorted(set(a) | set(b)) if (p in a) != (p in b) or not equal(a.get(p), b.get(p))}
     missing = []
     for line in expect:
         path, _, value = line.partition("=")
-        mine = [p for p in found if p == path and value and found[p]["after"] == json.loads(value)] if value else \
+        mine = [p for p in found if p == path and value and equal(found[p]["after"], json.loads(value))] if value else \
             [p for p in found if (p == path or p.startswith((path + ".", path + "["))) and p not in a]
         if not mine:
             missing.append(line)
@@ -1572,7 +2277,7 @@ def unexpected(before, after, expect: list[str]) -> tuple[dict, list[str]]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Chat's changes in the org, one request at a time, with the read back")
-    parser.add_argument("action", choices=["yes", "next", "sent", "refused", "unclear", "resume", "reads", "check", "compare"])
+    parser.add_argument("action", choices=["yes", "next", "sent", "refused", "unclear", "resume", "words", "reads", "check", "compare"])
     parser.add_argument("file")
     parser.add_argument("other", nargs="?")
     for flag in ("--question", "--words", "--step", "--id", "--rows", "--error", "--plan"):
@@ -1619,6 +2324,12 @@ def main(argv=None) -> int:
         elif args.action == "unclear":
             answer = answered(args.rows)
             out = unclear(state, args.step, args.error or words(answer), args.id or made_id(answer))
+        elif args.action == "words":
+            if not compares(state):
+                raise BuildError("This file is not a form's build: its words are the check's (chatbuild.py reads, then check).")
+            out = closing(state)
+        elif args.action in ("reads", "check") and compares(state):  # a build's comparison is its own steps: no rows given here stand in for one
+            out = {"passed": found_out(state)["passed"], **closing(state)}
         elif args.action == "reads":
             out = {"reads": read_back(state)}
         else:
@@ -1627,6 +2338,22 @@ def main(argv=None) -> int:
             if out["passed"] and plan_path and pathlib.Path(plan_path).is_file():
                 keep(state, pathlib.Path(plan_path))
                 out["plan"] = f"{plan_path} now holds what was made, so the next build uses it"
+        if compares(state):
+            plan_path = args.plan or state.get("plan")
+            if state["ids"].get("template"):
+                out["plan"] = (f"{plan_path} holds the form's Ids, so the next build updates it: give the person that file"
+                               if plan_path and keep_ids(state, pathlib.Path(plan_path)) else "the plan's file is not here, so it does not hold the form's Ids: put it back and "
+                               "run chatbuild.py words with --plan <the plan's file>")
+            if "tell_them" in out:
+                out["say_first"] = closing(state)["say_first"]
+            if args.action == "sent" and "left" in out and "compares" in (upcoming(state) or {}):
+                try:
+                    out["then"] = give(state)  # its read back, so it needs no call of its own
+                except BuildError:
+                    pass  # chatbuild.py next says it; what was recorded is kept
+    except NotTaken as error:  # its question is closed, in the file too
+        path.write_text(json.dumps(sealed(state), indent=1, ensure_ascii=False), encoding="utf-8")
+        sys.exit(f"chatbuild: {error}")
     except BuildError as error:
         sys.exit(f"chatbuild: {error}")
     path.write_text(json.dumps(sealed(state), indent=1, ensure_ascii=False), encoding="utf-8")

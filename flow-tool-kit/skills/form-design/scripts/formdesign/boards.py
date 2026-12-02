@@ -16,7 +16,10 @@ import math
 import re
 
 from . import bannerhtml, built, conditions, letterhead, planrules, sensitive, suggestions
+from . import orglogo  # where the org's own logo will stand
 from .nodes import BRAND, el, esc, raw
+from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
+from .planrules import headings  # the shared lib: how the package draws a heading
 
 CAP = 8000
 BUDGET = CAP - 200
@@ -35,7 +38,11 @@ class Ctx:
         self.image_tags = image_tags  # chat: pictures are canvas files, drawn only from an <img src> (bannerhtml)
         self.style = planrules.style(plan)
         self.heading = planrules.brand_kit_tokens(plan).get("--ftk-header-title-color") or BRAND  # a kit's own heading color
+        self.theme = headings.theme(plan)  # the Form Theme's own heading colors, which come first
+        self.tokens = planrules.saved_tokens(plan)  # every style the form is saved with: what its headings are drawn from
+        self.footer = pagewords.footer(plan, self.tokens)
         self.images = images or {}
+        self.pictures = {} if built.missing() else built.pictures(plan)
         self.index = conditions.field_index(plan)
         self.components = {c.get("key"): c for c in plan.get("components") or []}
         self.template = plan.get("template") or {}
@@ -52,6 +59,14 @@ class Ctx:
 
     def image(self, *keys):
         return next((self.images[k] for k in keys if self.images.get(k)), None)
+
+    def picture(self, role: str):
+        """The logo or the banner picture, only as the form shows it: the plan's own when the form has it, the package's photo
+        on a form with no banner picture of its own."""
+        state = self.pictures.get(role, "shown")
+        if role == "banner" and state in ("none", "not built"):
+            return self.image("package-banner", "banner")
+        return self.image(role) if state == "shown" else None
 
 
 # ---------------------------------------------------------------- shared page parts
@@ -79,7 +94,8 @@ def form_style(ctx: Ctx, *children) -> dict:
     return el("FTK.FormStyle", {"brand": BRAND, "fieldLabels": FIELD_LABELS, "inputText": INPUT_TEXT, "cornerRadius": planrules.radius_px(ctx.plan),
                                 "font": ctx.style["font_css"], "borders": fs.get("Borders"), "borderThickness": pct(fs.get("Border thickness", "100")),
                                 "textSize": pct(fs.get("Text size", "100")), "fieldSpacing": pct(fs.get("Field spacing", "100")),
-                                "inputSize": pct(fs.get("Input size", "100")), "advanced": ctx.style["advanced"]}, *children)
+                                "inputSize": pct(fs.get("Input size", "100")), "labelWeight": built.label_weight(ctx.tokens),
+                                "advanced": ctx.style["advanced"]}, *children)
 
 
 def frame(width: int, height: int, *children, pad: str = "32px 40px 24px") -> dict:
@@ -114,22 +130,21 @@ def source_line(ctx: Ctx, extra: str = "") -> dict:
 
 def banner(ctx: Ctx) -> dict:
     b = ctx.template.get("banner") or {}
-    image = ctx.image("banner") if b.get("image", True) is not False else None
-    logo = ctx.image("logo")
+    image, logo, place = ctx.picture("banner"), ctx.picture("logo"), ctx.pictures.get("logo") == "not built"
     assets = ctx.plan.get("assets") or {}
-    scrim = ctx.style["brand"] if ctx.multipage else ctx.style.get("slate", ctx.style["heading_color"])
+    own = built.banner(ctx.plan)  # what the built header holds: no tag color, scrim or logo shape unless the plan names its own
     title, subtitle = b.get("title") or ctx.title, b.get("subtitle") or None
     props = {
         "layout": b.get("layout") or planrules.banner_layout(ctx.plan), "placement": b.get("placement") or planrules.banner_placement(ctx.plan),
-        "height": b.get("height") or "small", "title": f"<p>{esc(title)}</p>",
+        "height": own.get("height") or "small", "title": f"<p>{esc(title)}</p>",
         # The banner's text as stored, the words the build writes (normalize has already set an optimised plan's time)
         "subtitle": f"<p>{esc(subtitle)}</p>" if subtitle else None,
         "tags": planrules.banner_texts(ctx.plan)[1] or None,
         "image": image, "imageAlt": (b.get("imageAlt") or assets.get("banner_alt") or "") if image else None,
-        "backgroundColor": BRAND, "scrimColor": b.get("scrimColor") or scrim, "tagColor": b.get("tagColor") or ctx.style["accent"],
+        "backgroundColor": BRAND, "scrimColor": own.get("scrimColor"), "tagColor": own.get("tagColor"),
         "logo": logo, "logoAlt": (b.get("logoAlt") or assets.get("logo_alt") or "") if logo else None,
-        "logoShape": (b.get("logoShape") or "circle") if logo else None}
-    return bannerhtml.banner(props, title, subtitle) if ctx.image_tags and (image or logo) else el("FTK.Banner", props)
+        "logoShape": own.get("logoShape") if logo or place else None}
+    return bannerhtml.banner(props, title, subtitle, place) if place or ctx.image_tags and (image or logo) else el("FTK.Banner", props)
 
 
 # ---------------------------------------------------------------- fields and sections
@@ -185,7 +200,7 @@ def table_window(section: dict, ctx: Ctx) -> dict:
     """The window a Table section's New and Edit buttons open, drawn under the table: every question of a row, with its
     required flag, including the ones asked only there (in_table false, columnVisibility__c hidden). A table keeps the
     page short because a row can ask more than its columns show."""
-    fields = with_part_placeholders(section.get("fields") or [])
+    fields = with_part_words(section.get("fields") or [])
     label = section.get("New_Action_Button_Label__c") or "New"
     heading = section.get("Table_New_Action_Modal_Title__c") or label
     only = [f.get("label") for f in fields if f.get("in_table") is False]
@@ -258,7 +273,8 @@ def control_node(f: dict, hide_label: bool = False) -> dict | None:
         bounds = {"min": number("min__c") or 0, "max": number("max__c"), "step": number("step__c")} if v in ("stepper", "slider") else {}
         return el("FTK.NumberInput", {"variant": "standard" if v == "currency" else v, "format": number_format(f), "placeholder": hint, **bounds, **common})
     if c == "TextArea":
-        return el("FTK.TextArea", {"maxLength": int(cfg.get("maxLength", 2000)), "placeholder": hint, **common})
+        return el("FTK.TextArea", {"maxLength": int(cfg.get("maxLength", 2000)), "placeholder": hint, "minHeight": written.get("textAreaMinHeight__c"),
+                                   "maxHeight": written.get("textAreaMaxHeight__c"), **common})
     if c == "Repeater":
         r = f.get("repeater") or {}
         cols = [{"field": col.get("source_id") or col.get("field") or f"c{n}", "label": col.get("label"), "type": col.get("type", "text"),
@@ -267,8 +283,8 @@ def control_node(f: dict, hide_label: bool = False) -> dict | None:
         return el("FTK.Repeater", {"columns": cols, "min": 1, "max": int(r.get("max", 10)), "newButtonLabel": r.get("newButtonLabel") or "Add",
                                    "recordTitle": r.get("recordTitle") or "", "allowDelete": True})
     if c == "Address":
-        hints = f.get("part_placeholders") or {}
-        return el("FTK.Address", {"showLookup": True, "lookupPlaceholder": hint, "placeholders": hints or None, **common})
+        hints, names = f.get("part_placeholders") or {}, f.get("part_labels") or {}
+        return el("FTK.Address", {"showLookup": True, "lookupPlaceholder": hint, "placeholders": hints or None, "labels": names or None, **common})
     if c == "DateInput":
         kind = {"Time": "time", "DateTime": "datetime"}.get(f.get("field_type")) or (v if v in ("time", "datetime") else "date")
         return el("FTK.DateInput", {"type": kind, **common})
@@ -296,16 +312,18 @@ def field_key(f: dict) -> str:
     return str(f.get("source_id") or f.get("field") or f.get("label") or "")
 
 
-def with_part_placeholders(fields: list) -> list:
-    """Each Address row with its parts' placeholders (flowFormFieldAddress reads them from the part fields)."""
+def with_part_words(fields: list) -> list:
+    """Each Address row with its parts' labels and placeholders (flowFormFieldAddress reads both from the part fields)."""
     out, row = [], None
     for f in fields:
         if f.get("control") == "Address" and f.get("variant") == "Address":
-            f = row = {**f, "part_placeholders": {}}
+            f = row = {**f, "part_placeholders": {}, "part_labels": {}}
         elif planrules.is_address_part(f) and row is not None:
             hint, part = built.text(built.keys(f), "placeholder__c"), ADDRESS_PARTS.get(f.get("variant"))
             if hint and part:
                 row["part_placeholders"][part] = hint
+            if part and built.part_label(f):
+                row["part_labels"][part] = built.part_label(f)
         out.append(f)
     return out
 
@@ -321,7 +339,7 @@ def row_rules(fields: list, ctx: Ctx, section_rule) -> list:
             for f in fields if f.get("condition") and f["condition"] != section_rule and not planrules.is_address_part(f)]
 
 
-def field_node(f: dict, ctx: Ctx, section_rule, hide_label: bool) -> dict | None:
+def field_node(f: dict, ctx: Ctx, section_rule, hide_label: bool, section: dict | None = None) -> dict | None:
     if planrules.is_address_part(f):
         return None  # the Address row draws the whole component
     w = f.get("widths") or [12, 12, 12]
@@ -331,7 +349,12 @@ def field_node(f: dict, ctx: Ctx, section_rule, hide_label: bool) -> dict | None
     badge = tag(conditions.describe(own, ctx.index, "field")) if own and own != section_rule else None
     inner["field"] = field_key(f)  # which question this is, for the parity check
     inside = [sensitive_tag(c, named=True) for c in (f.get("repeater") or {}).get("columns") or []]
-    return el("FTK.Column", {"large": w[0], "medium": w[1], "small": w[2]}, badge, sensitive_tag(f), inside, inner)
+    heading = None
+    if section and inner.get("t") == "FTK.Address":  # the form hides an address's label and draws its part's title as a heading
+        inner["p"]["labelHidden"] = True
+        part = built.address_part(section, f)
+        heading = heading_node(headings.inner(part, ctx.tokens, ctx.theme), ctx, "address") if part else None
+    return el("FTK.Column", {"large": w[0], "medium": w[1], "small": w[2]}, badge, sensitive_tag(f), inside, heading, inner)
 
 
 def hides_label(section: dict) -> bool:
@@ -398,9 +421,10 @@ def section_body(section: dict, fields: list, ctx: Ctx) -> list:
     hide = hides_label(section)
     body = []
     if section.get("rich_text"):
+        text = el("FTK.RichText", {"variant": section.get("rich_text_variant") or "default", "html": planrules.display_markup(section["rich_text"], ctx.plan)})
+        closed = next((p["title"] for p in built.parts(section) if p.get("accordion")), None)  # closed under its title, as the build writes it
         body.append(el("FTK.Column", {"large": 12, "medium": 12, "small": 12},
-                       el("FTK.RichText", {"variant": section.get("rich_text_variant") or "default",
-                                           "html": planrules.display_markup(section["rich_text"], ctx.plan)})))
+                       el("FTK.Section", {"accordion": True, "title": closed}, el("FTK.Column", {"large": 12, "medium": 12, "small": 12}, text)) if closed else text))
     if section.get("Component_Type__c") in ("Flow", "Lightning Web Component"):
         return body + placeholder_section(section, ctx)
     if section.get("component_type") in planrules.REPEATING:
@@ -418,13 +442,45 @@ def section_body(section: dict, fields: list, ctx: Ctx) -> list:
             matrix = el("FTK.SurveyScope", {}, el("FTK.SurveyQuestion", {"active": True, "section": True, "total": 1,
                                                                           "required": True if any(f.get("required") for f in fields) else None}, matrix))
         return body + [el("FTK.Column", {"large": 12, "medium": 12, "small": 12}, row_marks({"fields": fields}), row_rules(fields, ctx, rule), matrix)]
-    items = [(f, field_node(f, ctx, rule, hide)) for f in with_part_placeholders(fields)]
+    asked = with_part_words(fields)
+    items = [(f, field_node(f, ctx, rule, hide, {**section, "fields": asked})) for f in asked]
     items = [(f, n) for f, n in items if n]
     if section.get("Survey_Section__c"):
         cards = [el("FTK.SurveyQuestion", {"position": i, "total": len(items), "active": True, "required": True if f.get("required") else None}, n)
                  for i, (f, n) in enumerate(items, 1)]
         return body + [el("FTK.Column", {"large": 12, "medium": 12, "small": 12}, el("FTK.SurveyScope", {}, cards))]
     return body + [n for _, n in items]
+
+
+def on_brand(value, ctx: Ctx):
+    """A heading color as the canvas binds it: the brand follows the canvas's brand control, any other color is fixed."""
+    return BRAND if str(value).lower() == str(ctx.style["brand"]).lower() else value
+
+
+def heading_colors(look: dict, ctx: Ctx) -> dict:
+    """A heading's colors as the kit takes them, from what the package draws (headings.py)."""
+    return {"headerBackground": look["band"], "headerGradient": True if look["gradient"] else None, "titleColor": on_brand(look["title_color"], ctx),
+            "subtitleColor": on_brand(look["subtitle_color"], ctx), "iconColor": on_brand(look["icon_color"], ctx)}
+
+
+def section_props(look: dict, ctx: Ctx, section: dict) -> dict:
+    """A titled section's FTK.Section props. A frame's border is the section border color; a heading with no frame has its
+    line in the heading's own."""
+    divider = look["style"] == "divider"
+    framed = look["frame"] in ("box", "shadow")
+    return {"title": look["title"], "subtitle": look["subtitle"], "icon": look["icon"], "frame": look["frame"],
+            "headerStyle": "classic" if divider else look["style"], "headerDisplay": "Divider" if divider else None,
+            "dividerStyle": (section.get("Header_Divider_Style__c") or "line") if divider else None, **heading_colors(look, ctx),
+            "borderColor": BRAND if framed else on_brand(look["rule_color"], ctx), "borderSize": 2,
+            "dividerColor": pagewords.line(ctx.plan, ctx.tokens)["color"] if divider else None, "brandColor": look["brand"] if divider else None}
+
+
+def heading_node(look: dict, ctx: Ctx, kind: str) -> dict:
+    """A page's heading, or the one an address's own part draws: the same package header, on its own."""
+    node = el("FTK.PageHeader", {"headerStyle": look["style"], "title": look["title"], "subtitle": look["subtitle"], "icon": look["icon"],
+                                 "bottomMargin": "slds-m-bottom_small" if kind == "address" else None,
+                                 **heading_colors(look, ctx), "ruleColor": on_brand(look["rule_color"], ctx)})
+    return {**node, "heading": kind}
 
 
 def section_node(section: dict, fields: list, ctx: Ctx, continued: bool = False) -> dict:
@@ -440,23 +496,18 @@ def built_section(section: dict, fields: list, ctx: Ctx, continued: bool = False
         title = f"{title} (continued)"
     body = section_body({**section, "rich_text": None} if continued else section, fields, ctx)
     frame_name = section.get("Section_Frame__c") or ("box" if title else "clean")
-    band = planrules.section_band(ctx.plan)
-    if title and band:
-        # The source's colored section heading: a Classic header on the heading surface (Style Editor tokens)
-        node = el("FTK.Section", {"title": title, "subtitle": "" if continued else section.get("Header_Subtitle__c") or "",
-                                  "icon": section.get("Header_Icon_Name__c") or None, "frame": frame_name, "headerStyle": "classic",
-                                  "headerBackground": band["background"], "titleColor": band["text"], "subtitleColor": band["text"],
-                                  "iconColor": band["text"], "borderColor": BRAND, "borderSize": 2}, body)
-    elif title:
-        node = el("FTK.Section", {"title": title, "subtitle": "" if continued else section.get("Header_Subtitle__c") or "",
-                                  "icon": section.get("Header_Icon_Name__c") or None, "frame": frame_name,
-                                  "headerStyle": section.get("Header_Style__c") or "outlined", "titleColor": ctx.heading, "borderColor": BRAND,
-                                  "borderSize": 2, "iconColor": BRAND}, body)
+    if title:
+        shown = {**section, "Header_Title__c": title, "Section_Frame__c": frame_name}
+        if continued:
+            shown.pop("Header_Subtitle__c", None)
+        node = {**el("FTK.Section", section_props(headings.section(shown, ctx.tokens, ctx.theme), ctx, section), body), "heading": "section"}
     else:
         node = el("FTK.Section", {"frame": frame_name, "showHeader": False, "borderColor": BRAND, "borderSize": 2}, body)
     if section.get("Field_Set_Show_Divider__c") and not continued:
         # The section's own divider (Show Divider): above its fields at Divider Position top, else below them
-        rule = el("FTK.Divider", {"variant": section.get("Divider_Style__c") or "line", "label": section.get("Divider_Title__c") or None})
+        rule = {**el("FTK.Divider", {"variant": section.get("Divider_Style__c") or "line", "label": section.get("Divider_Title__c") or None,
+                                     "borderColor": pagewords.line(ctx.plan, ctx.tokens)["color"],
+                                     "brandColor": headings.divider_brand(ctx.theme, ctx.tokens)}), "divider": True}
         node = el("div", {}, rule, node) if section.get("Divider_Position__c") == "top" else el("div", {}, node, rule)
     note = None if continued else component_note(section, ctx)
     if section.get("condition"):
@@ -464,7 +515,43 @@ def built_section(section: dict, fields: list, ctx: Ctx, continued: bool = False
     return el("div", {}, note, node) if note else node
 
 
+def words_node(key: str, markup: str, ctx: Ctx) -> dict:
+    """A page's or the footer's own words, at the size the form shows them: its Text size does not reach them."""
+    return {**el("div", {"style": f"--ftk-font-scale: {pagewords.scale(ctx.tokens):g}"}, el("FTK.RichText", {"html": markup})), "words": key}
+
+
+def page_words(ctx: Ctx, page: dict, keys: tuple) -> list:
+    return [words_node(key, markup, ctx) for key, markup in pagewords.around(page, keys)]
+
+
+def footer_node(ctx: Ctx) -> dict | None:
+    """The packaged footer, which ends every page and the review screen: its line, wider than the page's words, then its text."""
+    if not ctx.footer:
+        return None
+    return {**el("div", {"style": "margin: 40px -28px 0"}, el("FTK.Divider", {"variant": "line", "borderColor": ctx.footer["color"], "ruleSize": 2}),
+                 el("div", {"style": "padding: 8px 13px 32px"}, words_node(pagewords.FOOTER_TEXT, ctx.footer["text"], ctx))), "footer": True}
+
+
+def aside(text: str | None) -> dict | None:
+    """A line above the card, for the review: the form does not show it."""
+    return raw(f'<p style="margin: 0; font-size: 13px; color: #353535">{esc(text)}</p>') if text else None
+
+
+def picture_asides(ctx: Ctx) -> list:
+    """Above a card that shows the banner: which of the plan's pictures is not drawn as the form shows it, and why."""
+    return [aside(note) for note in built.picture_notes(ctx.plan)] if ctx.pictures else []
+
+
 # ---------------------------------------------------------------- heights
+def words_height(markup) -> int:
+    blocks = [plain_text(b) for b in re.split(r"</div>|</p>|</li>|</h\d>|<br ?/?>", str(markup or ""))]
+    return sum(8 + 24 * math.ceil(len(b) / 120) for b in blocks if b)
+
+
+def footer_height(ctx: Ctx) -> int:
+    return 110 + words_height(ctx.footer["text"]) if ctx.footer else 0
+
+
 def field_height(f: dict) -> int:
     c, v = f.get("control"), f.get("variant")
     n = len(conditions.options_of(f))
@@ -474,9 +561,9 @@ def field_height(f: dict) -> int:
         cols = (f.get("repeater") or {}).get("columns") or []
         return 120 + 70 * math.ceil(sum((col.get("widths") or [6])[0] for col in cols) / 12)
     if c == "Address":
-        return 250 if v == "Address" else 0
-    if c == "TextArea":
-        return 150
+        return 270 if v == "Address" else 0
+    if c == "TextArea":  # the label, then the box at its minimum height (the package's own two lines when unset)
+        return 93 + max(57, int(re.sub(r"\D", "", str((f.get("config") or {}).get(planrules.TEXTAREA_HEIGHT) or "")) or 0))
     if c == "FileUpload":
         return 130
     if c == "ImageUpload":
@@ -492,6 +579,12 @@ def field_height(f: dict) -> int:
     if c == "Picklist" and v == "separatedbuttons":
         return 80 if n <= 4 else 120
     return 76 + (22 if f.get("help") else 0) + (28 if f.get("condition") else 0) + (26 if sensitive.mark(f) else 0)
+
+
+def text_height(rich: str) -> int:
+    blocks = [b for b in re.split(r"</div>|</p>|</li>", rich) if b.strip()]
+    lines = sum(max(1, math.ceil(len(html.unescape(re.sub(r"<[^>]+>", "", b))) / 125)) for b in blocks)
+    return int((40 + 24 * lines + 14 * rich.count("<p")) * 1.15)
 
 
 def section_height(section: dict, fields: list) -> int:
@@ -520,10 +613,10 @@ def section_height(section: dict, fields: list) -> int:
             rows.append(row)
         body = sum(max(field_height(f) for f in r) for r in rows)
     rich = section.get("rich_text")
-    if rich:
-        blocks = [b for b in re.split(r"</div>|</p>|</li>", rich) if b.strip()]
-        lines = sum(max(1, math.ceil(len(html.unescape(re.sub(r"<[^>]+>", "", b))) / 125)) for b in blocks)
-        body += int((40 + 24 * lines + 14 * rich.count("<p")) * 1.15)
+    if rich and section.get("rich_text_collapsed"):
+        body += 56  # one closed accordion row
+    elif rich:
+        body += text_height(rich)
     head = 96 if section.get("Header_Title__c") else 8
     gate = 50 if section.get("condition") else 0
     note = 24 if section.get("component") else 0
@@ -552,8 +645,10 @@ def page_chunks(ctx: Ctx, page: dict) -> list:
     piece of its own after the section it goes under: (kind, None, False). The first part carries the banner, indicator and any page heading; the last the button bar."""
     header = page.get("header") or {}
     head_h = 64 + 230 + (110 if header.get("title") else 0) + (70 if ctx.indicator in ("base", "path") else 0) + (
-        60 if page.get("condition") else 0) + (30 if hidden_description(ctx, page) else 0)
-    cont_h, foot_h = 124, 140
+        60 if page.get("condition") else 0) + (30 if hidden_description(ctx, page) else 0) + sum(
+        8 + words_height(text) for _, text in pagewords.around(page, pagewords.ABOVE)) + (50 * len(pagewords.notes(ctx.plan, ctx.tokens)) if page is ctx.pages[0] else 0) + 40 * len(
+        picture_asides(ctx))
+    cont_h, foot_h = 124, 140 + sum(8 + words_height(text) for _, text in pagewords.around(page, pagewords.BELOW)) + footer_height(ctx)
     limit = BUDGET / SCALE
     pieces = []
     for s in page.get("sections") or []:
@@ -590,10 +685,11 @@ def stage_labels(ctx: Ctx) -> list:
 
 def hidden_description(ctx: Ctx, page: dict) -> str | None:
     """A page description the page itself does not show: Description__c is only on the stages overview's cards, so outside
-    stages mode it is kept on the page record. None in stages mode, or when the page's header already says all of it."""
-    description = plain_text(page.get("Description__c"))
-    shown = plain_text(built.page_header(page).get("Header_Subtitle__c"))
-    return None if ctx.stages or not description or " ".join(description.split()) == " ".join(shown.split()) else description
+    stages mode it is kept on the page record. None in stages mode, or when the page's header or its own words say all of it."""
+    description, said = plain_text(page.get("Description__c")), pagewords.plain(page.get("Description__c"))
+    words = [pagewords.plain(text) for _, text in pagewords.around(page, pagewords.ABOVE + pagewords.BELOW)]
+    shown = said == pagewords.plain(built.page_header(page).get("Header_Subtitle__c")) or any(said in text for text in words)
+    return None if ctx.stages or not description or shown else description
 
 
 def bar(ctx: Ctx, back: str | None, forward: dict) -> dict:
@@ -647,17 +743,16 @@ def page_boards(ctx: Ctx, index: int) -> list:
     for n, (pieces, height) in enumerate(chunks, 1):
         first, final = n == 1, n == len(chunks)
         end = index == len(ctx.pages) - 1 and final
-        header = page.get("header") or {}
-        shown = built.page_header(page)
-        heading = el("FTK.PageHeader", {"headerStyle": header.get("style") or "classic", "title": shown["Header_Title__c"],
-                                        "subtitle": shown.get("Header_Subtitle__c") or "", "icon": header.get("icon") or None,
-                                        "titleColor": ctx.heading, "iconColor": BRAND}) if first and shown.get("Header_Title__c") else None
+        look = headings.page(built.page_header(page), ctx.tokens) if first else None
+        heading = heading_node(look, ctx, "page") if look else None
         sections = [suggestions.card(ctx.plan, s) if fields is None else section_node(s, fields, ctx, continued) for s, fields, continued in pieces]
         pay = payment_node(ctx) if end and not ctx.review and not ctx.stages else None  # a form with a review screen: on it
         if pay:
             sections.append(pay)
             height += 220
         foot = buttons(ctx, index, end and not ctx.stages) if final else None
+        above = page_words(ctx, page, pagewords.ABOVE) if first else []
+        below = [*page_words(ctx, page, pagewords.BELOW), footer_node(ctx)] if final else []
         notes = []
         if ctx.multipage:
             notes.append(f" · page {index + 1} of {len(ctx.pages)}")
@@ -668,15 +763,16 @@ def page_boards(ctx: Ctx, index: int) -> list:
         line = source_line(ctx, "".join(notes) + steps_note(ctx))
         rule = tag(f"Whole page: {conditions.describe(page['condition'], ctx.index)}") if first and page.get("condition") else None
         kept = hidden_description(ctx, page) if first else None
-        kept = raw(f'<p style="margin: 0; font-size: 13px; color: #353535">Page description, kept on the page record and not shown on this page: '
-                   f'{esc(kept)}</p>') if kept else None
-        body = el("div", {"class": "form-body"}, heading, sections)
+        kept = [aside(f"Page description, kept on the page record and not shown on this page: {kept}" if kept else None),
+                *(aside(note) for note in (pagewords.notes(ctx.plan, ctx.tokens) if first and index == 0 else [])),
+                *(picture_asides(ctx) if first else [])]
+        body = el("div", {"class": "form-body"}, heading, above, sections, below)
         if split:
             top = el("div", {"class": "form-card"}, banner(ctx)) if first else None
             card = el("div", {"class": "form-card", "style": "flex: 1; min-width: 0"}, stage_top(ctx, labels[index]) if first else None, body, foot)
-            inner = [line, kept, rule, top, el("div", {"style": "display: flex; gap: 24px; align-items: flex-start"}, stage_rail(ctx, labels[index]), card)]
+            inner = [line, *kept, rule, top, el("div", {"style": "display: flex; gap: 24px; align-items: flex-start"}, stage_rail(ctx, labels[index]), card)]
         else:
-            inner = [line, kept, rule, el("div", {"class": "form-card"}, banner(ctx) if first else None, stage_top(ctx, labels[index]) if first else None,
+            inner = [line, *kept, rule, el("div", {"class": "form-card"}, banner(ctx) if first else None, stage_top(ctx, labels[index]) if first else None,
                                           body, foot)]
         title = f"{page.get('Page_Label__c') or ctx.title}" + (f" (page {index + 1} of {len(ctx.pages)})" if ctx.multipage else "")
         base = f"{ctx.slug}-p{index + 1}" if ctx.multipage else ctx.slug
@@ -694,18 +790,21 @@ def stages_board(ctx: Ctx) -> dict:
                        "startLabel": page.get("Button_Label__c") or "Start", "conditional": True if page.get("condition") else None,
                        "substeps": titled if len(titled) >= 2 else []})  # the accordion lists sections only when two or more are titled
     height = int(math.ceil((520 + 170 * len(stages) + 44 * sum(len(s["substeps"]) for s in stages)) / 20) * 20)
-    height = min(max(height, 1200) + (80 if ctx.save else 0) + 40 * sum(1 for p in ctx.pages if p.get("condition")), CAP)
+    # The overview shows the template's header (the banner) in place of its plain title and subtitle (the template's Name and
+    # Form_Template_Subtitle__c) with Stage_Mode_Layout__c Display Template Header, and only then (formTemplateStages): never both
+    header = "Display Template Header" in str(ctx.template.get("Stage_Mode_Layout__c") or "")
+    asides = picture_asides(ctx) if header else []  # said only above a card that shows the banner
+    height = min(max(height, 1200) + (80 if ctx.save else 0) + 40 * sum(1 for p in ctx.pages if p.get("condition"))
+                 + 40 * len(asides), CAP)
     # The overview's bar holds Save Progress; its submit button appears once every required step is complete
     foot = el("FTK.Buttons", {"position": ctx.built.get("Buttons_Position__c") or "Docked", "alignment": ctx.built.get("Button_Alignment__c") or "center",
                               "buttons": [{"label": "Save Progress", "variant": "brand-outline", "iconName": "utility:save", "iconPosition": "right"}]}) if ctx.save else None
     rules = [tag(f"{p.get('Page_Label__c')}: {conditions.describe(p['condition'], ctx.index)}") for p in ctx.pages if p.get("condition")]
-    # The package's title and subtitle are the template's Name and Form_Template_Subtitle__c (the banner subtitle); with
-    # Stage_Mode_Layout__c Display Template Header the banner above stands in for the subtitle, so none is drawn twice
-    header = "Display Template Header" in str(ctx.template.get("Stage_Mode_Layout__c") or "")
     subtitle = None if header else (plain_text(ctx.template.get("banner", {}).get("subtitle")) or None)
-    tree = form_style(ctx, frame(FORM_WIDTH, height, source_line(ctx, " · stages mode" + (" with Save Progress" if ctx.save else "")), el("div", {}, rules) if rules else None,
-                                 el("div", {"class": "form-card"}, banner(ctx),
-                                    el("div", {"class": "form-body"}, el("FTK.StagesOverview", {"title": ctx.title, "subtitle": subtitle, "stages": stages})), foot)))
+    tree = form_style(ctx, frame(FORM_WIDTH, height, source_line(ctx, " · stages mode" + (" with Save Progress" if ctx.save else "")), el("div", {}, rules) if rules else None, asides,
+                                 el("div", {"class": "form-card"}, banner(ctx) if header else None,
+                                    el("div", {"class": "form-body"}, el("FTK.StagesOverview", {"title": "" if header else ctx.title, "subtitle": subtitle,
+                                                                                                "stages": stages})), foot)))
     return {"name": f"{ctx.slug}-stages.dc.html", "title": "Stages overview (start screen)", "w": FORM_WIDTH, "h": height, "tree": tree}
 
 
@@ -738,7 +837,7 @@ def review_boards(ctx: Ctx) -> list:
             rows.append({"label": page.get("Page_Label__c"), "sections": sections})
     page_h = lambda p: 52 + 64 * len(p["sections"]) + 36 * sum(len(s["fields"]) for s in p["sections"])
     marks = sensitive.listed(ctx.pages)
-    chunks, cur, h = [], [], 520 + (70 + 22 * len(marks) if marks else 0)
+    chunks, cur, h = [], [], 520 + (70 + 22 * len(marks) if marks else 0) + 40 * len(picture_asides(ctx))
     for p in rows:
         if cur and h + page_h(p) > BUDGET:
             chunks.append((cur, h))
@@ -751,7 +850,7 @@ def review_boards(ctx: Ctx) -> list:
     out = []
     for n, (pages, height) in enumerate(chunks, 1):
         final = n == len(chunks)
-        height = int(math.ceil(height / 20) * 20)
+        height = int(math.ceil((height + (footer_height(ctx) if final else 0)) / 20) * 20)
         foot = bar(ctx, back, {"lastPage": True, "submitLabel": submit_label(ctx), "current": title}) if final else None
         pay = payment_node(ctx) if final else None
         if pay:
@@ -759,15 +858,16 @@ def review_boards(ctx: Ctx) -> list:
         split = ctx.stages or ctx.rail
         head = [banner(ctx), stage_top(ctx, title)] if n == 1 else [None, None]
         body = el("div", {"class": "form-body"}, el("FTK.ReviewPage", {"title": plain_text(title), "subtitle": plain_text(ctx.built["Review_Page_Subtitle__c"]),
-                                                                       "pages": pages}), pay)
+                                                                       "pages": pages}), pay,
+                  footer_node(ctx) if final else None)
         if split:
             card = el("div", {"class": "form-card", "style": "flex: 1; min-width: 0"}, head[1], body, foot)
             inner = [el("div", {"class": "form-card"}, head[0]) if head[0] else None,
                      el("div", {"style": "display: flex; gap: 24px; align-items: flex-start"}, stage_rail(ctx, title), card)]
         else:
             inner = [el("div", {"class": "form-card"}, head, body, foot)]
-        if n == 1 and marks:
-            inner.insert(0, sensitive_list(marks))
+        if n == 1:
+            inner = [sensitive_list(marks) if marks else None, *picture_asides(ctx), *inner]
         note = " · review screen, the last step" + (f" · part {n} of {len(chunks)}" if len(chunks) > 1 else "") + steps_note(ctx)
         tree = form_style(ctx, frame(width, height, source_line(ctx, note), inner))
         out.append({"name": part_name(f"{ctx.slug}-review", n), "title": f"{plain_text(title)} (last step)" + (f" (part {n} of {len(chunks)})" if len(chunks) > 1 else ""),
@@ -821,6 +921,7 @@ def source_boards(ctx: Ctx, screenshot_url: str | None, screenshot_size: tuple) 
     return out
 
 
+@orglogo.marked
 def form_boards(ctx: Ctx, screenshot_url: str | None = None, screenshot_size: tuple = (0, 0)) -> list:
     """One form's boards in canvas order: the source, the stages start screen, each page, the review screen."""
     out = source_boards(ctx, screenshot_url, screenshot_size)
@@ -901,7 +1002,9 @@ def email_boards(ctxs: list, images: dict) -> list:
             email = emails.get(key)
             if not email:
                 continue
-            body = letterhead.inner_body(letterhead.html(email, {"logo": images.get("logo"), "banner": images.get("banner")}, emails.get("letterhead") or {},
+            # The letterhead holds the pictures the plan names, as the form does, and no photo of the package's
+            drawn = {role: images.get(role) for role in ("logo", "banner") if c.pictures.get(role, "shown") == "shown"}
+            body = letterhead.inner_body(letterhead.html(email, drawn, emails.get("letterhead") or {},
                                                          {**c.style, "button_radius": c.style.get("Corner radius", "4px")}))
             cards.append(raw(f'<div style="display: flex; flex-direction: column; gap: 8px"><h2 style="margin: 0; font-size: 24px; font-weight: 400; '
                              f'color: {c.style["heading_color"]}">{esc(c.title)}</h2><p style="margin: 0; font-size: 14px; color: #353535">{esc(use)} · '

@@ -4,7 +4,7 @@ Two changes in the org, each its own question in its own message: the email temp
 
 **The switch.** The `Email templates` row of that page (Chat's routes). While it says `not yet`, none of the below runs: `chatemail.py` writes nothing and says so. Say that one line, hand over `build.json` and the template files, and stop.
 
-**How a read and a change are sent** is the table at the top of build-template's `references/chat-build.md` (the part each connector takes, `path`, `params` and `soql` apart); save every answer whole, as it came back. **A yes the script refuses, and a no,** are step 4 there: say its one-line reason first, then the question word for word; after a no, nothing is asked again.
+**How a read and a change are sent** is the table at the top of build-template's `references/chat-build.md` (the part each connector takes, `path`, `params` and `soql` apart); save every answer whole, as it came back. **A yes the script refuses, and a no,** are step 4 there: say its one-line reason first, then the question word for word; after a no, nothing is asked again. The words handed in are the person's whole message, never cut or restated, and a refused answer closes its question: only their next message answers the one it prints.
 
 ## Steps
 

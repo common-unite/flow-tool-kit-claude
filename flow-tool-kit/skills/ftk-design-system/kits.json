@@ -1,14 +1,14 @@
 {
  "about": "Written by tools/build_kits.py; never edit by hand. The design-system kits this plugin ships, in this skill's folder: each kit's version (the plugin version in which its files last changed) and content checksum (sha256 over its sorted 'path<TAB>sha256' lines). ftk-start's ds_install.py reads it to report the bundled version and to offer an update of an older installed design system. from_forms: the folders Site Blocks reads from the Forms kit beside it.",
- "plugin_version": "2.2.3",
+ "plugin_version": "2.2.4",
  "notices": "THIRD_PARTY_NOTICES.md",
  "kits": {
   "ftk-forms": {
    "title": "FlowToolKit Forms",
-   "version": "2.2.2",
+   "version": "2.2.4",
    "files": 139,
-   "bytes": 5848557,
-   "content_sha256": "1c8062f255f68fc5d572498cd6eb79009994c8abde00ee211c6ebad139917438"
+   "bytes": 5850203,
+   "content_sha256": "a37579d1c7da3dc4d5e8ff781a73a90d7c90d2d2d3a3b2ba19964bccf3b568e2"
   },
   "site-blocks": {
    "title": "FlowToolKit Site Blocks",

@@ -105,10 +105,13 @@ def groups(fields: list, variant_of=plan_variant) -> list[tuple[str, list]]:
 def completed(fields: list) -> tuple[list, list[str]]:
     """The plan fields with the five standard parts added after each lone Address row on a standard compound address
     field (what Form Builder's New Address section binds), and one line per row filled. A custom address, or a row
-    that already has a part, is left as it is for problems() to report."""
+    that already has a part, is left as it is for problems() to report. A part with no label gets the standard one: without
+    it the form shows the field's own Salesforce label ("Mailing Zip/Postal Code"), and no canvas can draw that."""
     out, lines = [], []
     for kind, run in groups(fields):
-        out += run
+        named = [{**f, "label": LABELS[plan_variant(f)]} if plan_variant(f) in PARTS and not f.get("label") else f for f in run]
+        lines += [f"{f.get('field')}: label {f['label']!r} (the standard words for this part)" for f, old in zip(named, run) if f is not old]
+        out += named
         if kind != "address" or len(run) != 1 or plan_variant(run[0]) != "Address":
             continue
         row = run[0]

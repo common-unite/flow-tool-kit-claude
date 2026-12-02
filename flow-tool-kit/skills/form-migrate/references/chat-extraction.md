@@ -67,7 +67,7 @@ Use the markers in [sources/pdf.md](sources/pdf.md) ("What the parser reads as a
 Screenshots, phone photos of a paper form, a scan, a picture of a whiteboard sketch: Claude reads each image with its own vision. Nothing is installed and no text recognition tool is run.
 
 1. **Put the images in order** and say how many there are. If a page looks missing (a jump in question numbers, "continued" with nothing before it, a section heading with no questions), list it as an unknown and read on.
-2. **Read every image in full, top to bottom**, and list for each one: section headings, every question in the source's own words, its answer shape (a line, a box, a row of circles, a grid, a signature line), every choice, every required mark (an asterisk, "required", bold), help text under a question, and instructions that act as rules ("If you answered yes, go to section 3", "Office use only").
+2. **Read every image in full, top to bottom**, and list for each one: section headings (a number in a badge beside words that already say it, as in "1" beside "Section 1: Driving", is left out; a badge that is the only number stays; when the image does not show which it is, it is an unknown), every question in the source's own words, its answer shape (a line, a box, a row of circles, a grid, a signature line), every choice, every required mark (an asterisk, "required", bold), help text under a question, and instructions that act as rules ("If you answered yes, go to section 3", "Office use only").
 3. **Read the answer shape, not just the words.** Circles mean one answer; squares usually mean several, but say "select all that apply" only when the form says it. A long box is a long answer. A row of lines under "Address" is an address block, one answer per line label.
 4. **Mark what you cannot read as unknown, never guess it.** Cut off at the edge, blurred, covered by a thumb, a drop-down shown closed, handwriting over the printed text: write what you can see and list the part you could not read in the field's `unknown` (`label`, `type`, `required`, `options`, `help`, `show_when`). A closed drop-down's choices are `"unknown": ["options"]`, not an empty list.
 5. **Ignore what a respondent wrote.** A photo of a filled-in form shows answers; they are not part of the form. Never copy them into the capture, and do not repeat personal details from them in the reply.
@@ -81,7 +81,7 @@ Coverage for an image read: sections, questions and choices `hand_authored`; val
 
 This comes before any plan or canvas, in every chat, code execution on or off. **A fillable PDF: end the reply here.** Its first line is the boxes' count and split ("2 pages, 43 fillable fields (26 text, 15 choices, 2 signatures), 9 required"), then "Is that right?", then, when the look is not said, the look question in the same message. Setup answers and "Go with your recommendations" never stand in for the read: the person has not seen it yet. **Any other source:** show it for correction and go on.
 
-Show one table, then the counts, then what could not be read. Keep it short enough to read on a phone.
+Show one table, then the counts, then what could not be read. A section has the title the form will have, its number once. Keep it short enough to read on a phone.
 
 | Section | Id | Question | Type | Required | Choices | Shown when | Formula |
 |---|---|---|---|---|---|---|---|

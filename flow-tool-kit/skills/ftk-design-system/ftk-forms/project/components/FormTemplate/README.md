@@ -20,7 +20,7 @@ The template draws its parts as separate cards: the header form on top, a vertic
 
 ## Props
 - `header`: the header form (`FormQualifiedApiName_Header__c`, or `Template_Header_Text__c`). A converted form's header is a `Banner`. `placement: 'header'` (rounded on all corners) only when the vertical page indicator sits beside the card, which is Stages Mode: Overlay, Small. Every other form, whatever its page count, takes `singleCardHeader`: flush on the card with square bottom corners, Compact for a single page, Overlay for a multi-page form with no indicator or the `base` indicator. The previews show it.
-- `footer`: the footer form (`FormQualifiedApiName_Footer__c`, or `Template_Footer_Text__c`). The package always renders it read only (`disable-all`).
+- `footer`: the footer form (`FormQualifiedApiName_Footer__c`), under every page and the review screen. The packaged `Form_Footer_Demo` draws a 2px line in the theme's border color and `Template_Footer_Text__c`; with no footer form that text is printed in the PDF only. The package always renders it read only (`disable-all`).
 - `stages`, `currentStage`, `stageIndicator` (`Stage_Indicator_Type__c` and other StageIndicator props), `hideStageIndicator` (`Hide_Stage_Indicator__c`). A vertical indicator sits in a left column; footer types sit inside the button bar.
 - `pageHeader`: the current page's header (`PageHeader` props, from the page's `Show_Header__c` and `Header_*` fields). Only for a page that needs its own title, never "Page N of M".
 - Theme: a template or recipe we ship keeps the default theme on the Form Template, with no theme per template and no new packaged Form Theme records; a client org may still use its own theme.

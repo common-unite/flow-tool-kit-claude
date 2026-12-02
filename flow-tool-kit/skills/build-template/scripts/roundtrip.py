@@ -100,7 +100,7 @@ def read_org(org, template_id: str, plan: dict | None = None) -> dict:
     pages = org.query(f"SELECT Id, {N}Position__c, {N}Page_Label__c, {N}Description__c, {N}Button_Label__c, {N}Conditional_Logic__c "
                       f"FROM {N}Form_Template_Page__c WHERE {N}Form_Template__c = '{template_id}' ORDER BY {N}Position__c")
     sections = org.query(f"SELECT {N}Form_Template_Page__r.{N}Position__c, {N}Position__c, {N}Title__c, {N}Header_Title__c, {N}Show_Header__c, "
-                         f"{N}Section_Frame__c, {N}Conditional_Logic__c, {N}Component_Type__c, {N}FlowApiName__c, {N}lwcComponentName__c, "
+                         f"{N}Header_Style__c, {N}Section_Frame__c, {N}Conditional_Logic__c, {N}Component_Type__c, {N}FlowApiName__c, {N}lwcComponentName__c, "
                          f"{N}FormConfigJSON__c, {N}FormQualifiedApiName__c FROM {N}Form_Template_Page_Section__c "
                          f"WHERE {N}Form_Template_Page__r.{N}Form_Template__c = '{template_id}' "
                          f"ORDER BY {N}Form_Template_Page__r.{N}Position__c, {N}Position__c")
@@ -296,7 +296,7 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
             rows.append((where, "section count", len(sections), len(built_sections)))
         for n, (section, b) in enumerate(zip(sections, built_sections), 1):
             spot = f"{where}, section {n} {section.get('Title__c') or section.get('Header_Title__c')}"
-            for key in ("Title__c", "Header_Title__c", "Section_Frame__c"):
+            for key in ("Title__c", "Header_Title__c", "Header_Style__c", "Section_Frame__c"):
                 if section.get(key) and text(section[key]) != text(b.get(N + key)):
                     rows.append((spot, key.removesuffix("__c"), section[key], b.get(N + key)))
             if section.get("Header_Title__c") and section.get("Show_Header__c") is not False and not b.get(N + "Show_Header__c"):

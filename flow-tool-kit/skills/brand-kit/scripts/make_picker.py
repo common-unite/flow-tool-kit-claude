@@ -10,15 +10,16 @@ Reads from the brand folder (default file names shown) and writes there:
                    labels and headings, and `defaults`: the best guess for each pick. With --previous, the saved kit's
                    values are the defaults, so an update starts from what was confirmed last time.
 - brand-picker.html  one self-contained page: thumbnails are embedded, so it works opened as a file in any browser and
-                   as a published artifact (which blocks images from other sites). The person picks, then copies or
-                   downloads their picks as picks.json. Nothing is served from this computer.
+                   as a published artifact (which blocks images from other sites). An image with no thumbnail is shown
+                   from its own web address, and where that cannot load, by its name and address. The person picks, then
+                   copies or downloads their picks as picks.json. Nothing is served from this computer.
 - brand-picks.md   the first reply's list: every pick in one run of numbers (logos, colors with their contrast, fonts,
                    corners, photos, tone), a few options each, the recommended one marked. Printed too, to paste as it is.
                    --tone gives the tone lines ("warm, plain"; repeat it for another). `brandkit.py picks` reads the answer.
 - brand-review.md  everything found, as a longer numbered list: "logo 3, banner 12, brand color 2".
 
-Thumbnails need Pillow (pip install pillow). Without it, or with --no-thumbs, the page shows each image's address and
-size instead; the numbered list works either way.
+Thumbnails need Pillow (python3 -m pip install pillow). Without it the first line printed says so, and the page shows
+each image from its web address instead; --no-thumbs does that on purpose. The numbered list works either way.
 """
 import argparse
 import base64
@@ -40,6 +41,9 @@ import brandvalues  # noqa: E402
 HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE.parent / "assets" / "brand-picker.html"
 PEOPLE_NOTE = "shows people: needs their permission"
+NO_PILLOW = ("No thumbnails in brand-picker.html: Pillow is not installed (python3 -m pip install pillow, then run this again). "
+             "The page shows each image from the website's address instead: opened as a file in a browser they load, "
+             "published as an artifact they show as names and addresses.")
 
 
 def load(path):
@@ -390,7 +394,7 @@ def main(argv=None):
     thumbs = {}
     if not a.no_thumbs and candidates["images"]:
         if not pillow_available():
-            print("Pillow is not installed (pip install pillow): the picker shows SVGs only; other images are listed by address.")
+            print(NO_PILLOW)
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             urls = [image["url"] for image in candidates["images"]]
             thumbs = {u: t for u, t in zip(urls, pool.map(lambda u: thumbnail(u, a.width), urls)) if t}

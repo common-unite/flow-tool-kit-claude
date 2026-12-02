@@ -19,6 +19,8 @@ import sys
 
 SKILL_DIR = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SKILL_DIR / "_shared" / "lib"))
+import headings  # noqa: E402  how the package draws a heading
+import pagewords  # noqa: E402  the words it shows around a page's sections
 import siblings  # noqa: E402
 import writtenform  # noqa: E402  rules, switches and page headers as written, one copy for the drawing and the build
 
@@ -124,6 +126,64 @@ def template(plan: dict) -> dict:
 def page_header(page: dict) -> dict:
     """A page's own header as the build writes it (Header_Title__c, Header_Subtitle__c...); {} when it has none."""
     return writtenform.page_header(page)
+
+
+def parts(section: dict) -> list[dict]:
+    """A section's inner parts as the build writes them (fieldmap.section_parts): an address is a part of its own, with its
+    own title."""
+    fieldmap = _load()[0]
+    return fieldmap.section_parts(section) if fieldmap else []
+
+
+def saved_styles(plan: dict) -> dict:
+    """Every style the form is saved with, as the build merges them (build-template brandstyles.plan_tokens)."""
+    _load()
+    return headings.style_tokens(importlib.import_module("brandstyles").plan_tokens(plan), (plan.get("template") or {}).get("Style_Overrides__c"))
+
+
+def address_part(section: dict, field: dict) -> dict | None:
+    """The part the build gives an address, whose title the form draws as a heading; None when it writes no title. The
+    address itself is drawn with its label hidden either way."""
+    mine = next((p for p in parts(section) if any(f is field or f == field for f in p.get("fields") or [])), {})
+    return mine if mine.get("title") else None
+
+
+def banner(plan: dict) -> dict:
+    """The settings of the Banner the form shows: the packaged header's, with the plan's layout (build-template header.py).
+    None of them is a tag color, a scrim or a logo shape, so the package's own are drawn. A plan that names its own header
+    component draws the settings it gives, because that component holds them."""
+    template = plan.get("template") or {}
+    given = {**(template.get("banner") or {}), **(plan.get("banner") or {})}
+    if plan.get("header") == "metadata" or template.get("FormQualifiedApiName_Header__c"):
+        return {k: given[k] for k in ("height", "tagColor", "scrimColor", "logoShape") if given.get(k)}
+    return {}
+
+
+def _header():
+    _load()
+    return importlib.import_module("header")
+
+
+def pictures(plan: dict) -> dict:
+    """{"logo": state, "banner": state}: what of each the form shows (build-template header.py pictures)."""
+    return _header().pictures(plan)
+
+
+def picture_notes(plan: dict) -> list[str]:
+    """What has to be said beside a picture the canvas cannot draw as the form shows it."""
+    return [note for note in (_header().picture_note(role, state) for role, state in pictures(plan).items()) if note]
+
+
+def part_label(field: dict) -> str | None:
+    """An address part's label as the form shows it (flowFormFieldAddress.js 235 to 340): the label the build writes, as plain
+    text. With none the form shows the field's own Salesforce label, which a plan does not hold."""
+    return pagewords.plain(text(keys(field), "customLabel__c")) or None
+
+
+def label_weight(tokens: dict):
+    """The weight every question's label is saved with, as the kit takes it."""
+    value = str(tokens.get(headings.LABEL) or headings.LABEL_WEIGHT)
+    return int(value) if value.isdigit() else value
 
 
 def indicator(written: dict, page_count: int) -> str | None:

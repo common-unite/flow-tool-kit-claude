@@ -72,8 +72,8 @@ The check says whether it is fillable; the adapter's findings say whether it is 
 | `Upload...` / `Attach...` | file upload |
 | table with labelled rows and empty cells | matrix: one long answer per row and column |
 | table of labels only, no answer rows | repeating group, one entry per row |
-| paragraphs and tables before the first `SECTION` heading | information, not questions: the rebuild's first page, as HTML in the page `Details__c` (build-form-component covers page details). The parser does not capture bold or colour runs, so read the rendered page for emphasis and table styling |
-| long disclosure paragraphs above consent or authorization questions | the wrap-up page body (`Details__c`), with the consent questions in a component |
+| paragraphs and tables before the first `SECTION` heading | information, not questions: the rebuild's first page, an intro page, as HTML in the page's body text `Details__c` or a section's rich text (form-type rules, An intro page is never empty). The parser does not capture bold or colour runs, so read the rendered page for emphasis and table styling |
+| long disclosure paragraphs above consent or authorization questions | the wrap-up page body (`Details__c`), or closed under its title in the consent's section (form-type rules, One consent, one section), with the consent questions in a component |
 | the same line at the foot of every page (funder, organisation or copyright line) | `form.footer_text` in the IR (found by position, in the bottom of every page, never in the page text), then the template footer: `FormQualifiedApiName_Footer__c` = `FlowToolKit__Form_Footer_Demo`, text in `Template_Footer_Text__c`. Never page body text. Drop it from page 1's body too |
 
 The option marker is the drawn box itself: Word writes it as an empty text run at the start of the paragraph. That, not indentation, is what makes a line an option. Indentation is only used to nest follow-up options.

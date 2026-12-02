@@ -61,7 +61,7 @@ Start the canvas from the **Design** artifact type with the person's FlowToolKit
 
 When you show the first draft of a form with a source, open with "Here's what I changed from your original and why": every `changes_from_source` entry in one plain line each, changes the online form forces included. With `source_fidelity` `original` (the answer when the person says look like the original) only those forced changes appear; Flow Tool Kit design changes only when the partner chose optimised. Nothing changed: say the draft follows the original as it is. When the canvas shows suggestions (a signature, an "I certify" statement, County), say they are not part of the form and ask for approve or decline on each; only the person's answer becomes the plan's status (references/drawing.md, Suggestions).
 
-Then the assumptions: every gap taken as its recommendation, one line each (`_shared/standards/asking.md`, Draft first). The look is not among them: with a source form it was asked before drawing. Then only what blocks the build, when something does, each with its recommendation already drawn. A matched section is drawn with `asked` `{question, recommended, answer: ""}`: the run warns, and build-template refuses it until the person answers.
+Then the assumptions: every gap taken as its recommendation, one line each (`_shared/standards/asking.md`, Draft first). The look of a source form is not among them: it was asked before drawing. **Whose look the form has is:** say the line the run prints, as it is, and when it prints a question about a brand kit, ask that too, once, under the assumptions. It blocks nothing, and a kit goes on the form only on a yes that names it. Then only what blocks the build, when something does, each with its recommendation already drawn. A matched section is drawn with `asked` `{question, recommended, answer: ""}`: the run warns, and build-template refuses it until the person answers.
 
 ## Look at it before saying it is done
 
@@ -92,12 +92,13 @@ Change `plan.json`, run `draw_plan.py` again and publish only the batches with c
 | Redrawing a source form in the Flow Tool Kit house design without saying so | Follow the original unless the partner chose optimised for Flow Tool Kit; list every change and why in `changes_from_source` and up front |
 | Asking "just for this form or shared components" on a single first form | Take the recommended shape, state it in one plan line, record `shape` and `shape_asked`; ask about sharing only when several related forms are coming |
 | Calling a Form Template reusable | A template is one whole form; reuse is of the Form Components placed in it |
-| Every question on Form Submission in a paid org | Components on the record's own object with Form Template Mapping |
+| Every question on Form Submission | Components on the record's own object with Form Template Mapping, on free as on paid for the objects free allows; the design check stops it |
 | Editing the canvas and forgetting the plan | Change the plan; the canvas is redrawn from it |
 | Inventing variant names or styles | Only names from the design system README |
 | A resume link built from `pv9` or `recordId` | Merge `{{FlowToolKit__Internal_Resume_Link__c}}` |
 | Porting a source script line by line, or dropping it silently | Native control, Flow Section or custom LWC, offered as an add-on |
 | Drawing an unsupported feature as finished | Mark it `gap` and list it |
+| A kit put on a form because it is the only one in the account, or saying the account was looked at when it was not | `intake.brand` holds what was really found; drawn with its own look until a yes names the kit |
 | Pointing at someone else's design system | The person's own copy, installed by ftk-start |
 | Drawing a source form before the look is answered, or asking it again | `intake.source_fidelity` is the person's answer, asked once, before drawing; not asked when the request said which or when there is no source form |
 | A round of questions about the gaps before or after the draft, or asking what the source already says | Draft with every gap taken as its recommendation, list them as assumptions, ask only what blocks the build ([_shared/standards/asking.md](_shared/standards/asking.md)) |

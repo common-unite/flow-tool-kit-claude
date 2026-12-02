@@ -64,11 +64,14 @@ Python 3 standard library only. Run the scripts by their path in this skill fold
 
 ```bash
 python3 scripts/buildtemplate.py _forms/<slug>/plan.json --org <org-alias> --dry-run   # see every record first
-python3 scripts/buildtemplate.py _forms/<slug>/plan.json --org <org-alias>
+python3 scripts/buildtemplate.py _forms/<slug>/plan.json --org <org-alias>             # writes nothing: prints the question, exits 4
+python3 scripts/buildtemplate.py _forms/<slug>/plan.json --org <org-alias> --asked <id>   # on a plain yes to it
 python3 scripts/buildtemplate.py plan.json --dry-run --chat --out build-requests.json   # claude.ai chat: references/chat-build.md
 ```
 
-The first run writes `build.template_id`, `build.key`, `build.prefix` and `build.form_ids` back into `plan.json`, so every rebuild updates the same template and keeps every generated name. Later runs update the template and pages in place, delete pages the plan dropped, and recreate every section. A run that fails after creating a new template deletes it, with the Pre-fill Template Flow Tool Kit made for it (the report's `prefill_template_id`), so no half-built template is ever left; a rebuild that fails says so, and the fix is to correct the plan and run it again, never to patch the template by hand.
+The first run writes `build.template_id`, `build.key`, `build.prefix` and `build.form_ids` back into `plan.json`, so every rebuild updates the same template and keeps every generated name. Later runs update the template and pages in place, delete pages the plan dropped, and recreate every section. A text an earlier run wrote (`build.wrote`), that nobody changed since and the plan no longer has, is emptied, and no other: the printed question names each one, and each that stays and why, as the form is read then, and the build's report says what it did. The dry run's `empties` reads no org: it names each, or says that the plan cannot tell. A run that fails after creating a new template deletes it, with the Pre-fill Template Flow Tool Kit made for it (the report's `prefill_template_id`), so no half-built template is ever left; a rebuild that fails says so, and the fix is to correct the plan and run it again, never to patch the template by hand.
+
+**The build's own question is printed, never written by you.** In Claude Code the command without `--asked` writes nothing, says so on its first line, **exits 4 (asked: not a failure, nothing to fix, retry or work around)** and prints `ask`: the org, the form, its pages, that the form keeps its own heading band, card and section color, whose look it has, and on a rebuild what that changes, and what it empties and what stays. Ask it as printed, in its own message, and end the turn; on a plain yes, run the same command with the `--asked` it gave. A plan, an org or a form that changed since is asked again: a text on the form that changed since, or a `build.wrote` changed by hand, is asked again too. The build reads the texts again before it writes, and stops and asks the same way (exit 4) when they are not what the question named; when it had written components by then, its first line names them. Chat's question, from its dry run, says the same.
 
 **A drawn plan is checked and redrawn first.** Beside a `design/review.html`, a real build runs form-design's `draw_plan.py` on the plan: an error in the design check stops the build, and the page is redrawn from what is about to be built. Say the report's `review_page` line in the reply: when the page changed, publish the canvas again and name what changed; when it could not be redrawn, say it is older than the build.
 
@@ -100,12 +103,13 @@ A template is not done until the rendered check and all three of these pass.
 | Building before the plan's new fields exist, or leaving their questions out of a draft | Ask once with `newfields.py --list`; on the yes `newfields.py`, deploy, then build. A draft without them only by the person's choice in Claude Code, named as not complete; in chat, every field has a home before the template is created |
 | Patching a half-built template by hand | Fix the plan and rerun; in Claude Code a failed new template is deleted for you. In chat nothing is deleted: say what exists and what is missing, and go on only after a new yes |
 | In chat, a request of your own, another order, a whole form in one call, or a second try after a refusal | `chatbuild.py next`, as printed, one at a time; a refusal is a stop |
+| In chat, writing down a record's answer nobody read, or "built" in your own words | Run the read and save its answer; `chatbuild.py words` says what may be said. The scripts cannot see the connector, so an answer nobody read, its Id and SystemModstamp made up, would pass: writing one tells the person a comparison happened that did not, so never write one, and the person can see the form for themselves in Preview Form, whatever the comparison says. |
 | Choosing the shape, or building every component one way | Build the shape the plan records; a shape never asked stops the build |
 | Copying a reused component into a new record or JSON | Reference it: its API name, or `<Name>_v0` with its Id; only new or extended pieces are created |
 | Deploying metadata other than the new fields, or stopping, in records mode | Build the record component, record `built_shape`, and name the deploy as a follow-up for Claude Code |
 | Calling a Form Template reused | A template is one whole form; reuse is of the components placed in it |
 | Extending a component by editing the original | `extend` builds a new version; changing the original is `update`, its own answered question naming every template it reaches |
-| A form on Contact or Account in a paid org with no Form Template Mapping | Map every field in the plan's `form_template_mapping` |
+| A form on Contact or Account with no Form Template Mapping, on either edition | Map every field in the plan's `form_template_mapping` |
 | Turning on the Save Progress email in stages mode | Stages sends the resume button's email; the build keeps Save Progress email off |
 | Making a theme for a brand, or overwriting the org's styles | Add-only Form Style defaults, the rest on the template's Style Overrides |
 | A header component or logo field made for one org | The packaged Banner settings and the template's own Logo, Logo Override and Default Logo |

@@ -102,7 +102,8 @@ def template(args, summary: dict, read, org, cb) -> dict:
     if taken:
         raise ValueError(f"the org already has an email template named {found['name']} ({taken[0].get('Name')}), and a second one by that name could be sent in "
                          "its place, so none is made. Give the new one another name in the plan, or change that one in Setup, Email Templates")
-    return {"change": "email", "yes_to": {"do": ["create", "make", "add"], "what": ["email template", "template", "email"], "names": [found["label"], found["name"]], "count": 1},
+    return {"change": "email", "yes_to": {"do": ["create", "make", "add"], "what": ["email template", "template", "email"], "names": [found["label"], found["name"]], "count": 1,
+                                           "said": ["in Public Email Templates"]},
             "requests": [cc.create(cb, "email", "EmailTemplate", record, f"The email template {found['label']}: created.", taken_soql)],
             "question": org.asked(f"Create this email template in {org.words}?\n- Template: {found['label']} ({found['name']}), in Public Email Templates\n"
                    f"- For the form: {', '.join(found.get('forms') or [])}\n- Subject: {found['record']['Subject']}\n"
@@ -242,10 +243,11 @@ def check(args) -> int:
                "waits_for": [], "say": f"{title}: updated."}
         ask = (f"{title} was created in {state['org']}, and what your org holds differs from what I sent:\n" + "\n".join(shown(k, v, row.get(k)) for k, v in wrong.items())
                + f"\nNothing else in it changes, and no email is sent.\nShall I put it right in {state['org']}?")
+        asked = cb.question(ask)
         made = cb.sealed({"change": "email fix", "org": state["org"], "namespace_check": state["namespace_check"], "requests": [again, fix], "ids": {step: template_id}, "done": [],
-                          "ask": ask, "question": cb.question(ask), "yes_to": {"do": ["put", "correct", "fix"], "what": ["email template", "template"], "count": 1}})
+                          "ask": asked["text"], "question": asked, "yes_to": {"do": ["put", "correct", "fix"], "what": ["email template", "template"], "count": 1}})
         cc.write(args.out, made)
-        out.update(ask=ask, question=made["question"]["id"], next=cc.NEXT + ". After it, chatemail.py check on this new file")
+        out.update(ask=made["ask"], question=made["question"]["id"], next=cc.NEXT + ". After it, chatemail.py check on this new file")
     print(json.dumps(out, indent=1, ensure_ascii=False))
     return 1
 

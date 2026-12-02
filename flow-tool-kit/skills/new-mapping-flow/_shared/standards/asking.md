@@ -28,7 +28,7 @@ Every question is multiple choice. No paragraph questions anywhere.
 - **2 to 4 options, one line each,** lettered, the recommended one first and marked "(recommended)".
 - **Other:** an optional choice the person can type into.
 - **Additional information (optional):** a field the person can type into, whatever they picked.
-- **The one exception: a plain two-way choice** has exactly its two options and no Other. Today that is the source form question below.
+- **The one exception: a plain two-way choice** has exactly its two options and no Other. Today those are the source form question below and the question about one brand kit (Draft first).
 
 In Claude Code, use its multiple-choice question tool. In chat, use the clickable question card when it is offered. In plain-text chat, write it like this:
 
@@ -52,7 +52,7 @@ When the partner gives a source form (a PDF, a Word document, a screenshot, a ph
    Additional information (optional): ...
 ```
 
-- **It is the first reply's one question,** and the turn ends there. Nothing is drawn and no catalog is taken before the answer. A vague request with a source form gets this question instead of "what is the form for?": one round, never two. Beside it, in the same message, only the read of a fillable PDF (next line) and what stops the source or the org from being read at all (below).
+- **It is the first reply's one question,** and the turn ends there. Nothing is drawn and no catalog is taken before the answer. A vague request with a source form gets this question instead of "what is the form for?": one round, never two. Beside it, in the same message, only the read of a fillable PDF (next line), one line about a brand kit that was found, or about making one (Draft first) and what stops the source or the org from being read at all (below).
 - **A fillable PDF's read is confirmed before any design, in that same message.** Read the fields first (no catalog, no drawing), then one message holds both, the read and then the look: "Your PDF has 2 pages and 43 fillable fields (26 text, 15 choices, 2 signatures; 7 required). Is this right?" and the look question. The person answers one message and no second round follows. The look already said: the read is the only question. Where pypdf is missing, the install offer takes the read's place beside the look, and the read is confirmed on its own once it is done. The read is never an assumption.
 - **Not asked when the request already says which** ("keep it looking like our PDF", "just like the paper one": original; "redesign it", "modernise it", "in your design": optimised). Record it and go on.
 - **Asked once.** The answer holds for the whole conversation, later forms included, and is never asked again by another skill. "Take your recommendations" or "you choose" is an answer: the original.
@@ -71,6 +71,7 @@ Apart from the look of a source form and the read of a fillable PDF, a form is d
 
 - **No round of questions about the gaps before the draft, and none after it.** A gap is never turned into a question because it feels important: the wording, the senders, Save Progress, images, reviewers, the program, the edition, the audience, requiredness, shapes and page structure all have a recommendation.
 - **A correction is one line.** Change the plan and the draft, never ask back about the rest.
+- **Whose look the form has is always one of the assumptions,** and one question goes with it, when a brand kit was found in this Claude account and no brand was named. It blocks nothing, and it is never a second round: it stands under the assumptions, as the drawing's run prints it, or, where the look of a source form is asked, as one line beside that question ("If you pick B: I found "Riverside Community Garden brand kit" in this Claude account. Use it?"). That line may be skipped: the question then still comes under the draft. **No answer is a no:** the form keeps the look it was drawn with. With none found and none chosen for this org, the brand is asked before the draft instead, and a website given is the kit's starting point. When it is asked and when not: the brand kit standard, A new design with no brand named.
 
 ## What blocks the build
 
@@ -86,7 +87,7 @@ Only these are asked, and only when one is real for this form, after the draft a
 | New fields the org lacks | build-template stops and writes nothing | When the build starts, once, with every field listed: it is the build's own yes (Changes in the org). In chat, where each answer goes is asked first (the org connector standard, A field the org lacks) |
 | A `[placeholder]` still in an email's words | build-email-templates refuses to build the email | When the emails are built. The draft avoids it ("reply to this email") where it can |
 
-Before the draft there is one message of questions at most, and only these are in it: the look of a source form and the confirmation of a fillable PDF's read (With a source form, above), or, with no source form, an open request's one question (ftk-start, step 2). Beside them, only what stops the source or the org from being read at all: a fillable PDF with no pypdf, a form link in chat (the saved page is asked for there, and the link is never tried, before or after the answer), more than one Salesforce connector.
+Before the draft there is one message of questions at most, and only these are in it: the look of a source form, the line about a brand kit that was found (or the question about making one), and the confirmation of a fillable PDF's read (With a source form, above), or, with no source form, an open request's one question (ftk-start, step 2), and then, in the reply to its answer, the question about making a kit. Beside them, only what stops the source or the org from being read at all: a fillable PDF with no pypdf, a form link in chat (the saved page is asked for there, and the link is never tried, before or after the answer), more than one Salesforce connector.
 
 Nothing on the list is real: end on the draft and the assumptions, and say the next step in one line. Two or more are real: ask them together, once.
 

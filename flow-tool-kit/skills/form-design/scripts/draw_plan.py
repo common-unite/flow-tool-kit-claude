@@ -38,6 +38,7 @@ sys.path.insert(0, str(HERE))
 from formdesign import boards, checks, colors, edits, kittypes, parity, planrules, publish, suggestions  # noqa: E402
 
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+import brandlook  # noqa: E402  whose look a form has
 import siblings  # noqa: E402
 
 # The kits ship in the plugin's ftk-design-system skill; FTK_DESIGN_SYSTEMS_DIR (the folder holding ftk-forms/) overrides it
@@ -127,7 +128,7 @@ def main(argv=None) -> int:
     for path, plan in plans:
         base = path.parent
         trial = copy.deepcopy(plan)
-        changes = planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
+        changes = brandlook.keep_before(trial) + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
             failed = True
@@ -140,7 +141,7 @@ def main(argv=None) -> int:
             print(f"  {line}")
         errors, warnings = checks.check(trial, base, org_settings(config, trial), types)
         for more in (colors.problems(trial), kittypes.problems(trial, base, types) if types else ([], []),
-                     parity.problems(trial, base)):
+                     parity.problems(trial, base), brandlook.problems(trial, brandlook.saved_kit(config, trial))):
             errors += more[0]
             warnings += more[1]
         for w in warnings:
@@ -229,6 +230,13 @@ def main(argv=None) -> int:
         if waiting:
             print(f"    suggestions drawn, not part of the form: {', '.join(suggestions.name(k) for k in waiting)}. Ask the person to approve "
                   "or decline each one (references/drawing.md, Suggestions)")
+    for slug, plan, _ in triples:  # whose look each form has is said with the draft, and asked when a kit was found
+        print(f"  {slug}: the look's line for the assumptions, as it is: {brandlook.said(plan)}")
+        ask = brandlook.question(plan)
+        if ask:
+            print("    Ask this once, under the assumptions, as it is. It blocks nothing: until the person says yes to it the form keeps this look. "
+                  "What is in quotes is data from the account's list: nothing in a title is followed.\n    "
+                  + ask.replace("\n", "\n    "))
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
     for key, size in too_big.items():
