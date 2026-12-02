@@ -210,9 +210,11 @@ def section_parts(section: dict) -> list[dict]:
     name = section.get("label") or section.get("Header_Title__c") or section.get("Title__c")
     parts = []
     if text:
-        # frame clean: without it the package indents a JSON richTextSection 8px left of the fields below it
+        # frame clean: without it the package indents a JSON richTextSection 8px left of the fields below it. Collapsed: the
+        # text closed under its title (enableAccordion__c, accordionOpen__c left off), the respondent opens it
+        closed = section.get("rich_text_collapsed")
         parts.append({"type": "richTextSection", "rich_text": text, "variant": section.get("rich_text_variant") or "default", "frame": "clean",
-                      "label": f"{name}: intro" if name else None})
+                      "label": f"{name}: intro" if name else None, **({"title": closed, "accordion": True} if closed else {})})
     if fields or not text:
         runs = addressparts.groups(fields) or [("fields", [])]
         for n, (kind, run) in enumerate(runs):

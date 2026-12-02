@@ -27,6 +27,7 @@ What every skill that builds repeating data follows: repeating-data decides, bui
 | Either, in a section that must stay compact | `condensed` true | A **Table** |
 
 - Count what people **usually** list (`rows.expected`, or the count they gave). A maximum is not a usual count: "one to eight people" is a household, not eight rows.
+- **Numbered copies are rows** (Reference 1 and Reference 2, a past job asked three times): one section by this table, with its minimum and maximum, so the organization sets how many; form-design warns on copies. With the original look the source's printed blocks stay.
 - **Say which was chosen and why**, in one line, with the other one named: "Your form prints the household as a table and you want it to look like the original, so it is a Table; a Repeater, with every question on the page, comes with the optimised look." Or, with no printed table: "I made the household a Repeater, since each row is a person typed in full; a Table would show one line each and open a window."
 - A limit the person stated points to a Repeater where what a row is decides: it keeps both numbers today, and a Table may not. A printed table in the original look stays a Table with a stated limit too, and the person is told that the limit may not be enforced.
 

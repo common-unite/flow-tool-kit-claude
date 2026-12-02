@@ -4,8 +4,8 @@ plan.json is the source of truth: a person (or Claude in chat) writes the design
 rules decide so nobody types it by hand: each page's Estimated_Time__c counted from its questions, the form-type row's
 template switches, the banner's layout and placement, the forward button label, section spacing, the Style Editor
 tokens, rich text scaled to the form's Text size, a closed message when the plan has none, and the five parts of an
-address row on a standard address field (MailingAddress and the like), without which the package draws no address. It is
-idempotent: a second run changes nothing.
+address row on a standard address field (MailingAddress and the like), without which the package draws no address, and a
+long answer's taller box. It is idempotent: a second run changes nothing.
 
 With the original look (`is_original`) the source's text is kept word for word: the banner's time ("About 20 minutes")
 stays as the source prints it, and the counted page minutes are scaled so they add up to that stated total.
@@ -27,7 +27,10 @@ from . import conditions, requiredness, tokens
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
+import sectiontitles  # noqa: E402  a section's number written once, one copy for the read and the design
+import headings  # noqa: E402  how the package draws a heading, one copy for the drawing and the build
 from originallook import fidelity, has_source_form, is_original  # noqa: E402,F401  the original-look test, shared with build-template
+import brandlook  # noqa: E402  whose look a form has, one copy for the drawing and the build
 
 LONG_KINDS = ("application", "grant")
 FORM_KINDS = ("survey", "application", "grant", "registration", "intake", "release", "request", "feedback", "other")
@@ -385,6 +388,46 @@ def section_band(plan: dict) -> dict | None:
     return {"background": band.get("background") or style(plan)["brand"], "text": band.get("text") or "#ffffff"}
 
 
+def saved_tokens(plan: dict) -> dict:
+    """Every style the build saves on the form, the plan's own Style_Overrides__c last (build-template merges them the
+    same way): what the canvas draws a heading from, and what the contrast check measures."""
+    return headings.style_tokens(style_tokens(plan), (plan.get("template") or {}).get("Style_Overrides__c"))
+
+
+def style_tokens(plan: dict) -> dict:
+    """plan.styleTokens, worked out from the plan's style."""
+    s = style(plan)
+    form_style = {"Brand": s["brand"], "Field labels": "#353535", "Input text": "#181818", "Corner radius": s["Corner radius"],
+                  "Font": s["font_css"], **s["form_style"]}
+    out = {**tokens.style_tokens(form_style, s["advanced"]), **tokens.section_tokens(s["brand"])}
+    out.update(brand_kit_tokens(plan))
+    band = section_band(plan)
+    if band:
+        # The source's colored section headings (a band with the section's name): the Style Editor's heading surface
+        # and title color, so an admin changes every band at once. A band has no line of another color under it
+        out.update({"--ftk-heading-background": band["background"], "--ftk-header-title-color": band["text"],
+                    "--ftk-header-subtitle-color": band["text"], "--ftk-heading-border-color": band["background"]})
+    return {**headings.pins(out), **brandlook.pins(), **out}  # what is behind a heading, and the brand: no org default shows there instead
+
+
+def fit_heading(section: dict, plan: dict, ch, where: str) -> None:
+    """A section heading the form can show. Title on Border paints no heading background, so on a form with one (a section
+    band) it would put the band's text color on the card: the heading is Classic, on the band, the way the source prints
+    it. A heading's icon is always in the brand color, so on a band in the brand it is left off: nobody could see it."""
+    saved = saved_tokens(plan)
+    worn = headings.theme(plan)
+    look = {style: headings.section({**section, "Header_Style__c": style}, saved, worn) for style in ("classic", "outlined")}
+    banded = headings.band(saved) is not None or bool(look["outlined"] and not headings.readable(look["outlined"]) and headings.readable(look["classic"]))
+    if banded and section.get("Header_Style__c") in (None, "", "outlined") and not kept(plan, "Header_Style__c"):
+        ch.set(section, "Header_Style__c", "classic", f"{where}.Header_Style__c")
+    elif not section.get("Header_Style__c"):
+        # A heading with no frame under it has no border to sit on
+        ch.set(section, "Header_Style__c", "classic" if section.get("Section_Frame__c") == "clean" else "outlined", f"{where}.Header_Style__c")
+    look = headings.section(section, saved, worn)
+    if look and look["icon"] and headings.hides_icon(look) and not kept(plan, "Header_Icon_Name__c"):
+        ch.drop(section, "Header_Icon_Name__c", f"{where}.Header_Icon_Name__c")
+
+
 def banner_layout(plan: dict) -> str:
     return "compact" if len(pages(plan)) == 1 else "overlay"
 
@@ -396,6 +439,7 @@ def banner_placement(plan: dict) -> str:
 
 SHORT_SET, SHORT_LABEL = 4, 30
 BOOLEAN_LABELS = "booleanPicklistTypeOverride__c"
+TEXTAREA_HEIGHT, LONG_ANSWER = "textAreaMinHeight__c", "120px"  # flowFormField: unset, a text area opens about two lines tall
 COLUMNS = re.compile(r"^(auto|grow|none|[1-9]|1[0-2])$")
 
 
@@ -487,6 +531,10 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
             first = re.split(r"(?<=[.!?])\s", (page.get("Description__c") or "").strip(), maxsplit=1)[0]
             ch.set(page, "header", {k: v for k, v in {"title": page["Page_Label__c"], "subtitle": first or None, "style": "classic"}.items() if v},
                    f"{where}.header")
+        look = headings.page({"Header_Title__c": (page.get("header") or {}).get("title"), "Header_Style__c": (page.get("header") or {}).get("style"),
+                              "Header_Icon_Name__c": (page.get("header") or {}).get("icon")}, saved_tokens(plan))
+        if look and look["icon"] and headings.hides_icon(look) and not kept(plan, "Header_Icon_Name__c"):
+            ch.drop(page["header"], "icon", f"{where}.header.icon")
         if multipage and not long_form and p < len(pages(plan)) - 1 and not kept(plan, "Button_Label__c"):
             if page.get("Button_Label__c") in (None, "", "Next"):
                 ch.set(page, "Button_Label__c", "Continue", f"{where}.Button_Label__c")
@@ -506,8 +554,8 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
                 ch.set(section, "Show_Header__c", False, f"{here}.Show_Header__c")
             if not section.get("Section_Frame__c"):
                 ch.set(section, "Section_Frame__c", "box" if titled else "clean", f"{here}.Section_Frame__c")
-            if titled and not section.get("Header_Style__c"):
-                ch.set(section, "Header_Style__c", "outlined", f"{here}.Header_Style__c")
+            if titled:
+                fit_heading(section, plan, ch, here)
             if not section.get("Top_Margin__c") or (s == 0 and section.get("Top_Margin__c") == PAGE_MARGIN_TOP and not kept(plan, "Top_Margin__c")):
                 # The first section sits as close to the banner (or the page header) as it can; the 68px gap is between
                 # sections. Flow Tool Kit has no Form Styles setting for that gap yet, so it is a margin on each later section.
@@ -521,7 +569,8 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
                 for key, value in (("Field_Set_Show_Divider__c", True), ("Divider_Position__c", "top"), ("Divider_Style__c", rule)):
                     ch.set(section, key, value, f"{here}.{key}")
             if (titled and section.get("Header_Subtitle__c") and section.get("Header_Style__c") == "classic"
-                    and section.get("Section_Frame__c") in ("box", "shadow") and not section_band(plan) and not kept(plan, "Header_Style__c")):
+                    and section.get("Section_Frame__c") in ("box", "shadow") and headings.band(saved_tokens(plan)) is None
+                    and not kept(plan, "Header_Style__c")):
                 # A Classic header draws its subtitle above its title (the package's header); Title on Border draws it under
                 ch.set(section, "Header_Style__c", "outlined", f"{here}.Header_Style__c")
             if section.get("component_type") == "Table":
@@ -535,6 +584,10 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
                         and not (field.get("config") or {}).get(BOOLEAN_LABELS)):
                     # A yes or no question with no labels of its own reads True and False on the live form (flowFormCheckbox)
                     ch.set(field.setdefault("config", {}), BOOLEAN_LABELS, "Yes/No", f"{here}.fields[{f}].config.{BOOLEAN_LABELS}")
+                if (field.get("control") == "TextArea" and section.get("component") not in existing
+                        and not any(str(k).endswith(TEXTAREA_HEIGHT) for k in field.get("config") or {})):
+                    # A long answer gets a taller box: the package's minimum height setting, which the build writes and the canvas draws
+                    ch.set(field.setdefault("config", {}), TEXTAREA_HEIGHT, LONG_ANSWER, f"{here}.fields[{f}].config.{TEXTAREA_HEIGHT}")
 
     ch.set(plan, "form_type", "long" if long_form else "short", "form_type")
     if not template.get("Submit_Button_Label__c"):
@@ -578,18 +631,7 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
         if asset and not banner.get(key):
             ch.set(banner, key, asset, f"template.banner.{key}")
 
-    s = style(plan)
-    form_style = {"Brand": s["brand"], "Field labels": "#353535", "Input text": "#181818", "Corner radius": s["Corner radius"],
-                  "Font": s["font_css"], **s["form_style"]}
-    style_tokens = {**tokens.style_tokens(form_style, s["advanced"]), **tokens.section_tokens(s["brand"])}
-    style_tokens.update(brand_kit_tokens(plan))
-    band = section_band(plan)
-    if band:
-        # The source's colored section headings (a band with the section's name): the Style Editor's heading surface
-        # and title color, so an admin changes every band at once
-        style_tokens.update({"--ftk-heading-background": band["background"], "--ftk-header-title-color": band["text"],
-                             "--ftk-header-subtitle-color": band["text"]})
-    ch.set(plan, "styleTokens", style_tokens, "styleTokens")
+    ch.set(plan, "styleTokens", style_tokens(plan), "styleTokens")
 
     # Stored rich text is scaled by the form's Text size: the package's font scale reaches labels and inputs but not an
     # inline size, so 16px is stored as 24px at 150%. The canvas divides it back. rich_text_scale records what is stored.
@@ -901,6 +943,95 @@ def row_problems(plan: dict) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
+# ---------------------------------------------------------------- what an organization reads, changes and opens
+ORDINAL = re.compile(r"(?:#\s*)?\b(?:\d{1,2}|first|second|third|fourth|fifth)\b", re.I)
+PERSON_BLOCKS = re.compile(r"Contact[12]_|Electronic_Signature|Guardian_")  # people the package holds on fields of their own
+DOCUMENT = re.compile(r"\b(agreement|waiver|polic(?:y|ies)|terms(?: and conditions| of (?:use|service))?|code of conduct|handbook|guidelines)\b", re.I)
+LINK = re.compile(r"href=|https?://|\bwww\.|\b[\w-]+\.(?:org|com|net|gov|edu)/", re.I)
+ASSENT = re.compile(r"\b(?:read|agree|accept|acknowledge|review|understand|abide|follow)", re.I)
+TEXT_WORDS = 80  # a section text this long holds the document it names itself
+INTRO_WORDS = 60  # an intro page's description: what it is, who it is for, what to expect, what to have ready
+
+
+def _uncounted(text) -> str:
+    return " ".join(ORDINAL.sub(" ", _norm(text)).split())
+
+
+def _copies(labels: list) -> dict:
+    """Labels that differ only by a number or an ordinal ("Reference 1 name", "Second reference name"), by what is left."""
+    found: dict = {}
+    for label in labels:
+        marks = ORDINAL.findall(str(label or ""))
+        if marks:
+            found.setdefault(_uncounted(label), set()).add(marks[0].casefold().lstrip("# "))
+    return {key: marks for key, marks in found.items() if len(marks) > 1}
+
+
+def fixed_copy_warnings(plan: dict) -> list[str]:
+    """A list an organization may want longer or shorter (references, household members, past jobs) drawn as fixed copies
+    of the same questions: two sections that differ only by a number, or one section asking two or more questions per
+    numbered copy. One Repeater holds it, with its minimum and maximum (standards/repeating-rows.md). With the original
+    look the source's blocks stay as printed; people the package keeps on fields of their own (Contact 1 and 2) are not a list."""
+    if is_original(plan):
+        return []
+    out = []
+    named = lambda s: s.get("Header_Title__c") or s.get("Title__c") or ""
+    people = lambda fields: any(PERSON_BLOCKS.search(str(f.get("field") or "")) for f in fields)
+    for p, page in enumerate(pages(plan)):
+        sections = [s for s in page.get("sections") or [] if s.get("component_type") not in REPEATING]
+        for key in _copies([named(s) for s in sections]):
+            group = [s for s in sections if ORDINAL.search(named(s)) and _uncounted(named(s)) == key]
+            asked = {tuple(sorted(_uncounted(f.get("label")) for f in s.get("fields") or [])) for s in group}
+            if len(asked) == 1 and next(iter(asked)) and not people([f for s in group for f in s.get("fields") or []]):
+                out.append(f"page {p + 1}: {', '.join(repr(named(s)) for s in group)} ask the same questions as fixed copies: make them one Repeater "
+                           "section with its minimum and maximum (build-repeater's section command), so the organization sets how many")
+        for s in sections:
+            copies = _copies([f.get("label") for f in s.get("fields") or []])
+            if len(copies) > 1 and not people(s.get("fields") or []):
+                out.append(f"page {p + 1} ({named(s) or 'untitled'}): {', '.join(sorted(copies))} are asked as numbered copies: make one copy a "
+                           "Repeater section with its minimum and maximum (build-repeater's section command), so the organization sets how many")
+    return out
+
+
+def bare_reference_warnings(plan: dict) -> list[str]:
+    """Agreement to an agreement, waiver, policy or terms the page neither links to nor holds: link it, or put its text in a
+    section's rich_text with rich_text_collapsed (a closed accordion), whichever the source gives; with neither, ask."""
+    out = []
+    for p, page in enumerate(pages(plan)):
+        sections = page.get("sections") or []
+        texts = [str(t) for s in sections for t in [s.get("rich_text")] + [f.get(k) for f in s.get("fields") or []
+                                                                                  for k in ("attestation_text", "help", "label")] if t]
+        body = str(page.get("Details__c") or "")  # the page's body text, shown above its sections
+        # Held: a link (an <a href> or an address), or the text itself: in the page body, closed under its title, long, or under a title naming it
+        held = any(LINK.search(t) for t in texts + [body]) or len(_norm(body).split()) >= TEXT_WORDS or any(
+            s.get("rich_text_collapsed") or len(_norm(s.get("rich_text")).split()) >= TEXT_WORDS
+            or (s.get("rich_text") and DOCUMENT.search(str(s.get("Header_Title__c") or s.get("Title__c") or ""))) for s in sections)
+        named = sorted({m.group(1).casefold() for t in texts if ASSENT.search(t) for m in DOCUMENT.finditer(t)})
+        if named and not held:
+            out.append(f"page {p + 1} ({page.get('Page_Label__c') or 'no label'}): it asks for agreement to the {' and the '.join(named)}, and the page "
+                       "neither links to it nor holds its text: link it (an <a href> in the section text) or put its text in a section's rich_text with "
+                       "rich_text_collapsed, whichever the source gives; with neither, ask for it in questions")
+    return out
+
+
+def intro_problems(plan: dict) -> list[str]:
+    """A page with no questions is an intro or about page, and it is never empty: its detailed description, written from the
+    website, the source or the documents given, is in a section's rich_text or the page's body text (Details__c, which the
+    form shows above the sections: formTemplatePage). Both are drawn and built. With the original look only the source's
+    words, so it needs some, not a length."""
+    out = []
+    for p, page in enumerate(pages(plan)):
+        sections = page.get("sections") or []
+        if any(s.get("fields") or s.get("component_type") or s.get("Component_Type__c") for s in sections):
+            continue
+        words = sum(len(_norm(s.get("rich_text")).split()) for s in sections) + len(_norm(page.get("Details__c")).split())
+        if words < (1 if is_original(plan) else INTRO_WORDS):
+            out.append(f"page {p + 1} ({page.get('Page_Label__c') or 'no label'}) asks no questions, so it is an intro page, and its text has {words} "
+                       f"words: write its detailed description ({INTRO_WORDS} words or more: what it is, who it is for, what to expect, what to have "
+                       "ready) from the website, the source or the documents given, in a section's rich_text or the page's Details__c")
+    return out
+
+
 def address_problems(plan: dict) -> list[str]:
     """Every address is Flow Tool Kit's Address component (its address section, with search), the one standing exception to
     the original look: Street, City, ZIP typed as plain questions are stopped unless the partner asked for a custom
@@ -934,16 +1065,294 @@ def address_section_problems(plan: dict) -> list[str]:
     return problems
 
 
-def outside_frame(section: dict, above: dict) -> bool:
-    """Plain questions in a headerless, unframed section right under a framed, titled one: a block cut off from its frame.
-    Not a follow-up (a rule of its own), a lone question or note with its own text, an address (the package draws each in its
-    own section), a Flow or a repeating section: those stand on their own by design."""
-    fields = section.get("fields") or []
-    framed = above.get("Header_Title__c") and above.get("Section_Frame__c") in ("box", "shadow") and above.get("fields")
-    alone = (section.get("Header_Title__c") or section.get("condition") or section.get("rich_text") or section.get("Component_Type__c")
-             or section.get("component_type") or section.get("divider_above") or section.get("Field_Set_Show_Divider__c") or section.get("Survey_Section__c"))
-    address = any(addressparts.plan_variant(f) for f in fields + (above.get("fields") or []))
-    return bool(fields and framed) and not alone and not address and section.get("Section_Frame__c") in (None, "clean") and not above.get("condition")
+# ---------------------------------------------------------------- paid placement: a record's answers on its own object
+# The packaged Form Submission field each answer stands for, and the field it is on the record's own object (the map target
+# and the field the section is built on). Demographics, long answers and the form's own fields are not here: they stay on
+# Form Submission by the mapping preference, and the object has no field of its own for most of them.
+OWN_FIELDS = {
+    "Contact": {"Contact1_First_Name__c": "FirstName", "Contact1_Last_Name__c": "LastName", "Contact1_Middle_Name__c": "MiddleName",
+                "Contact1_Salutation__c": "Salutation", "Contact1_Title__c": "Title", "Contact1_Email__c": "Email",
+                "Contact1_Phone__c": "Phone", "Contact1_MobilePhone__c": "MobilePhone", "Contact1_Birthdate__c": "Birthdate",
+                "Contact1_HasOptedOutOfEmail__c": "HasOptedOutOfEmail", "Contact1_DoNotCall__c": "DoNotCall",
+                "Mailing_Street__c": "MailingStreet", "Mailing_City__c": "MailingCity", "Mailing_State_Province__c": "MailingState",
+                "Mailing_Postal_Code__c": "MailingPostalCode", "Mailing_Country__c": "MailingCountry"},
+    "Account": {"Company__c": "Name", "Company_Phone__c": "Phone"},
+}
+# Read by the packaged field, never by the label: on 86 stored plans every "Phone" or "Email" asked on a generic slot or a
+# field of its own was another person's (an emergency contact, a reference), never the respondent's.
+# Words that name a person other than the respondent. "Parent" and "guardian" are not here: on a youth form the parent who
+# fills it in is the form's Contact 1 (the child is Contact 2); a parent block after the respondent's own is caught as a
+# Contact 1 block placed twice.
+OTHER_PERSON = re.compile(r"\b(?:emergency|references?|referee|second|alternate|co-?applicant|spouse|other parent|contact ?2|"
+                          r"additional contact)\b", re.I)
+
+
+def placement_problems(plan: dict) -> tuple[list[str], list[str]]:
+    """The mapping preference, both editions: a question about a record of a known object (intake.objects) is asked on a
+    form built on that object, with Form Template Mapping to the packaged Form Submission field it stands for, so the
+    packaged conversion fills it and no conversion rule changes. A section that asks the respondent's name, email, phone,
+    birthdate or address (Contact) or an organization's name (Account) on Form Submission fields stops, naming each
+    question. Contact and Account are allowed on the free edition, and so is Form Submission, so the map works there as on
+    paid; an object the free edition does not allow (Opportunity, your own) is not read here and keeps Form Submission and
+    the Transform. A person's recorded choice (keep submission_placement, the reason in decisions) passes with one warning.
+    A second person (an emergency contact, a reference, or a Contact 1 block placed twice) is never told to go on the form's
+    Contact: the words point to the Contact 2 block or a second Contact form with its own lookup. A plan that was built
+    (build.template_id) is warned, never stopped: its conversion flow already reads the Form Submission fields."""
+    intake = plan.get("intake") or {}
+    known = {str(o).removeprefix("FlowToolKit__") for o in intake.get("objects") or []}
+    household = intake.get("household") or (plan.get("template") or {}).get("Account_Record_Type__c") in ("HH_Account", "Household")
+    objects = [o for o in OWN_FIELDS if o in known and not (o == "Account" and household)]  # a household's Account is not the organization
+    if not objects:
+        return [], []
+    components = {c.get("key"): c for c in plan.get("components") or []}
+    # The Contact block fields already placed: on Form Submission, or as map targets of a form on Contact
+    placed = {str(t).removeprefix("FlowToolKit__") for c in components.values() if c.get("object") == "Contact"
+              for t in ((c.get("form_template_mapping") or {}).get("fields") or {}).values()}
+    found, others = [], []
+    for _, _, _, section, where in _sections(plan):
+        if section.get("Component_Type__c") in ("Repeater", "Table"):
+            continue  # each row is a record of its own (household members convert as Contact 2), not the respondent
+        for obj in objects:
+            hits, names = [], []
+            for field in section.get("fields") or []:
+                # A packaged block field is a Form Submission field whatever object the row names: Contact has no
+                # Contact1_Email__c, so a row "object Contact, field Contact1_Email__c" still asks it on Form Submission
+                name = str(field.get("field") or "").removeprefix("FlowToolKit__")
+                target = OWN_FIELDS[obj].get(name)
+                if target:
+                    hits.append(f"{field.get('label')!r} ({name}, {obj}.{target})")
+                    names.append(name)
+            if not hits:
+                continue
+            words = " ".join([str(section.get("Header_Title__c") or section.get("Title__c") or "")]
+                             + [str(f.get("label") or "") for f in section.get("fields") or []])
+            if obj == "Contact" and (OTHER_PERSON.search(words) or placed & set(names)):
+                others.append((where, hits))
+            else:
+                found.append((where, obj, hits))
+            if obj == "Contact":
+                placed |= set(names)
+    if not found and not others:
+        return [], []
+    errors, warnings = [], []
+    template_id = (plan.get("build") or {}).get("template_id")
+    for where, hits in others:  # a second person written into the form's own Contact
+        (warnings if template_id else errors).append(
+            f"{where}: {', '.join(hits)} ask about another person on the Contact 1 fields, which are the form's own Contact: the "
+            "conversion would write this person over that Contact. Put them on the Contact 2 block (the Contact2_ fields), or on a "
+            "second form on Contact whose Form Template Mapping applies to its own Form Submission lookup; never on the first Contact")
+    if found and template_id:
+        asked = sum(len(h) for _, _, h in found)
+        warnings.append(f"This form is built (build.template_id {template_id}): {asked} question(s) about "
+                        f"{' and '.join(sorted({o for _, o, _ in found}))} keep their Form Submission fields ("
+                        f"{'; '.join(w for w, _, _ in found)}), because its conversion flow already reads them. To move them to a "
+                        "mapped form when the person wants to: build those sections on that object with their Form Template Mapping, "
+                        "each field mapped to the packaged field named here, and rebuild; its answers then reach the same records")
+        return errors, warnings
+    if found and kept(plan, "submission_placement"):
+        # Only a decision about this placement counts: an unrelated reason (the original look, a page count) is no choice
+        about = [d for d in plan.get("decisions") or [] if isinstance(d, dict) and str(d.get("why") or "").strip()
+                 and re.search(r"form submission|contact ?1|placement|form template mapping|conversion",
+                               f"{d.get('what')} {d.get('why')}", re.I)]
+        if about:
+            asked = sum(len(h) for _, _, h in found)
+            return errors, [f"{asked} question(s) about {' and '.join(sorted({o for _, o, _ in found}))} stay on Form Submission "
+                            f"because the person chose it (keep submission_placement): {str(about[-1]['why']).strip()}"]
+    for where, obj, hits in found:
+        errors.append(f"{where}: {', '.join(hits)} {'is' if len(hits) == 1 else 'are'} about the {obj} but sit on Form Submission. "
+                      f"Build this section on {obj} (a form on the {obj} object) with its Form Template Mapping: each {obj} field "
+                      "mapped to the packaged Form Submission field it stands for (the field named here), so the packaged conversion fills "
+                      f"the {obj} and no conversion rule changes, on the free edition as on paid. The original look decides how the "
+                      "form looks, never where its answers go. Long answers, demographics, survey responses and questions that drive the "
+                      "form stay on Form Submission. keep submission_placement only when the person asked for Form Submission in their own "
+                      "words, with those words in decisions; never to get past this check")
+    return errors, warnings
+
+
+# ---------------------------------------------------------------- a framed section's questions stay in its frame
+PAGE_NAME = re.compile(r"^page \d+$", re.I)
+SHARED = ("reuse", "update", "extend", "shared-new")
+
+
+def source_places(ir: dict | None) -> dict:
+    """Per source id, the section the source puts the question in, where the read knows it: a fillable PDF's read knows
+    only the page its box is on, which says nothing about a frame."""
+    return {str(f.get("id")): f["section_path"] for f in (ir or {}).get("fields") or []
+            if f.get("id") and f.get("section_path") and not PAGE_NAME.match(str(f["section_path"]).strip())}
+
+
+def same_section(section: dict, frame: dict, places: dict) -> bool | None:
+    """Whether the source puts these questions in the frame's own section: True, False (another section), or None when
+    its read does not say, or only says they share an outer section ("Driving > License" beside "Driving > Vehicles")."""
+    def found(fields):
+        ids = [str(f.get("source_id") or "") for f in fields or []]
+        return {places.get(i) or next((path for key, path in places.items() if i.startswith(key + "_")), None) for i in ids if i}
+    theirs, its = found(section.get("fields")), found(frame.get("fields"))
+    if not theirs or not its or None in theirs | its:
+        return None
+    if theirs & its:
+        return True
+    outer = {path.split(" > ")[0] for path in theirs} & {path.split(" > ")[0] for path in its}
+    return None if outer else False
+
+
+def reads(rule: dict | None, fields: list) -> bool:
+    """Whether a rule reads one of these questions."""
+    bare = lambda name: str(name or "").replace("*__", "").removeprefix("FlowToolKit__")  # noqa: E731
+    names, ids = {bare(f.get("field")) for f in fields if f.get("field")}, {f.get("source_id") for f in fields if f.get("source_id")}
+    return any(bare(c.get("field")) in names if c.get("field") else c.get("source_id") in ids for c in (rule or {}).get("conditions") or [])
+
+
+def same_rule(a: dict | None, b: dict | None) -> bool:
+    shape = lambda r: [(r or {}).get("type"), (r or {}).get("mode") or "showWhen", (r or {}).get("custom"),  # noqa: E731
+                       [(c.get("field"), c.get("operator"), str(c.get("value"))) for c in (r or {}).get("conditions") or []]]
+    return shape(a) == shape(b)
+
+
+def own_place(section: dict) -> bool:
+    """A section that stands on its own by design: a title, a Flow, a component, a repeating section, a divider, a survey
+    card, an address (the package draws each in its own section), or no questions at all."""
+    return bool(section.get("Header_Title__c") or section.get("Component_Type__c") or section.get("component_type")
+                or section.get("divider_above") or section.get("Field_Set_Show_Divider__c") or section.get("Survey_Section__c")
+                or section.get("Section_Frame__c") not in (None, "clean") or not section.get("fields")
+                or any(addressparts.plan_variant(f) for f in section["fields"]))
+
+
+def is_frame(section: dict) -> bool:
+    return bool(section.get("Header_Title__c") and section.get("Section_Frame__c") in ("box", "shadow") and section.get("fields")
+                and not any(addressparts.plan_variant(f) for f in section["fields"]))
+
+
+def outside_frame(section: dict, above: dict, places: dict | None = None, between: list | None = None) -> bool:
+    """Questions in a headerless, unframed section under a framed, titled one, cut off from its frame: plain ones, and a
+    follow-up whose rule reads a question of the frame (or of a block under it that is cut off too, `between`) or repeats
+    the frame's own rule. Where the source's read knows its sections (`places`), they decide instead.
+    Not a question or note with its own text and no rule, a follow-up on a question somewhere else, or a section that
+    stands on its own by design (own_place)."""
+    if own_place(section) or not is_frame(above):
+        return False
+    rule = section.get("condition")
+    if section.get("rich_text") and not rule:
+        return False
+    known = same_section(section, above, places or {})
+    if known is not None:
+        return known
+    if rule:
+        asked = list(above["fields"]) + [f for s in between or [] for f in s.get("fields") or []]
+        return reads(rule, asked) or bool(above.get("condition")) and same_rule(rule, above["condition"])
+    return not above.get("condition")
+
+
+def frame_can_hold(section: dict, frame: dict, plan: dict) -> bool:
+    """Whether the frame's section can take these questions as its own fields: one object, no matrix or rows that repeat
+    (those hold only their own), and a component other forms do not share (its follow-up goes right after it)."""
+    by_key = {c.get("key"): c for c in plan.get("components") or []}
+    comp = by_key.get(frame.get("component")) or {}
+
+    def objects(s):
+        own = (by_key.get(s.get("component")) or {}).get("object") or s.get("object")
+        return {str(f.get("object") or own or "Form_Submission__c").removeprefix("FlowToolKit__") for f in s.get("fields") or []}
+    own_rows = any(part.get("inner_type") or part.get("component_type") in REPEATING for part in (section, frame))
+    return objects(section) == objects(frame) and not own_rows and comp.get("decision") not in SHARED
+
+
+def asks_consent(section: dict) -> bool:
+    """A consent, whose text is its own section's by the form-type rules (one consent, one section)."""
+    return any(f.get("control") in ("Checkbox", "SignaturePad") for f in section.get("fields") or [])
+
+
+def second_person(section: dict) -> bool:
+    """A parent, guardian or co-signer's own questions, each on a Contact 2 or guardian field: the form-type rules give
+    that person a section of their own, shown by its rule."""
+    names = [_bare(f.get("field")) for f in section.get("fields") or [] if f.get("field")]
+    return bool(names) and all(name.startswith(("Contact2_", "Guardian_")) for name in names)
+
+
+def frame_problems(plan: dict, ir: dict | None = None) -> tuple[list[str], list[str]]:
+    """Every block of questions that falls outside the frame it belongs to, named. A block under a frame is measured
+    against that frame through the follow-ups in between, so a follow-up never hides the question after it. A block the
+    source itself prints outside the frame says so in `outside_frame`, and is named in a warning."""
+    errors, warnings = [], []
+    places, original = source_places(ir), is_original(plan)
+    for p, page in enumerate(pages(plan)):
+        frame, between = {}, []
+        for s, section in enumerate(page.get("sections") or []):
+            out = outside_frame(section, frame, places, between)
+            where = (f"page {p + 1} ({page.get('Page_Label__c') or 'no label'}), section {s + 1} "
+                     f"({section.get('Header_Title__c') or section.get('Title__c') or 'untitled'})")
+            reason, title = str(section.get("outside_frame") or "").strip(), frame.get("Header_Title__c")
+            if out and reason:
+                warnings.append(f"{where}: its questions stand outside the frame of {title!r} above on purpose: {reason}")
+                frame, between = {}, []
+            elif out:
+                rule, note = section.get("condition"), section.get("rich_text")
+                hides = frame.get("condition")
+                how = "Put them in that section's fields"
+                if rule and not (hides and same_rule(rule, hides)):
+                    how += ", in the source's order, each with this section's rule as its own condition"
+                elif hides and not rule:
+                    how += (". They are always asked, so that section's rule moves to its other questions first, or it would hide these too")
+                if note:
+                    how += "; this section's text becomes the first one's help"
+                # A frame that hides cannot take a block shown by a rule of another kind: every question would have a rule, and
+                # the package draws a section's frame whatever its questions do, so the box could stand empty
+                empty = hides and rule and not same_rule(rule, hides) and not reads(rule, frame["fields"])
+                holds = frame_can_hold(section, frame, plan) and not empty
+                if second_person(section):
+                    if original:
+                        warnings.append(f"{where}: the second person's questions stand under the frame of {title!r}, in the section of their own the rules "
+                                        f"give them, which is right. Only to keep them in that box as the source has them: {how[0].lower()}{how[1:]}")
+                else:
+                    stop = original and (holds or not (rule or between))
+                    (errors if stop else warnings).append(
+                        f"{where}: its questions fall outside the frame of {title!r} above, on the canvas and on the built form. {how}, or give this "
+                        "section its own title and frame. When the source prints them outside that frame, or the person says it is meant, say so in "
+                        "outside_frame")
+                between.append(section)
+            elif (original and not own_place(section) and section.get("rich_text") and not section.get("condition") and not asks_consent(section)
+                    and is_frame(frame) and same_section(section, frame, places)):
+                warnings.append(f"{where}: the source puts its questions in {title!r}, and they stand outside that frame. Put them in that section's "
+                                "fields, with this section's text as their label or help")
+                frame, between = {}, []
+            elif is_frame(section):
+                frame, between = section, []
+            elif own_place(section) or section.get("rich_text") and not section.get("condition"):
+                frame, between = {}, []
+            elif frame and same_section(section, frame, places) is False:
+                frame, between = {}, []  # the source's own next section, drawn with no title or frame
+    return errors, warnings
+
+
+def title_problems(plan: dict) -> tuple[list[str], list[str]]:
+    """A section's number written twice: a badge the source prints beside the words, copied into the title that already
+    says it ("1 Section 1: Driving"). What a script cannot tell ("1 Section 1 Review") is asked, never changed. A title
+    that really repeats its number says why in title_number. With no source form nothing prints a badge: warnings. What an
+    image does not show is an unknown listed with the draft, so there it is a warning too."""
+    problems, unknown = [], []
+    image = str((plan.get("source") or {}).get("platform") or "").lower() in sectiontitles.IMAGES
+    for p, page in enumerate(pages(plan)):
+        seen = set()
+        named = [(f"pages[{p}]", page, "Page_Label__c"), (f"pages[{p}].header", page.get("header") or {}, "title")]
+        for s, section in enumerate(page.get("sections") or []):
+            named += [(f"pages[{p}].sections[{s}]", section, key) for key in ("Header_Title__c", "Title__c", "inner_title", "Divider_Title__c")]
+        for where, part, key in named:
+            sure = sectiontitles.once(part.get(key))
+            title = sure or sectiontitles.perhaps(part.get(key))
+            if not title or (where, title) in seen or str(part.get(sectiontitles.KEY) or "").strip():
+                continue
+            seen.add((where, title))
+            words = f"{where}: {key} {sectiontitles.plain(part[key])!r}"
+            if sure:
+                problems.append(f"{words} has its number twice. A number printed as a badge beside words that already say it is not written again: "
+                                f"the title is {title!r}. When the person says the number is meant, say so in {sectiontitles.KEY}")
+            elif image:
+                unknown.append(f"{words} may have its number twice. Look at the image: a badge is left out (then the title is {title!r}), and a number "
+                               f"that is part of the title is said in {sectiontitles.KEY}. When it does not show, keep it as read and list it as an unknown "
+                               "with the draft")
+            else:
+                problems.append(f"{words} may have its number twice. Look at the source, and ask the person when it does not settle it: is the first "
+                                f"number a badge (then the title is {title!r}), or part of the title (then say so in {sectiontitles.KEY})?")
+    return (problems, unknown) if has_source_form(plan) else ([], problems + unknown)
 
 
 def approved_additions(plan: dict) -> set:

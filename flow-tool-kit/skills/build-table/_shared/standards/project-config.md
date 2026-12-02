@@ -36,7 +36,7 @@ A skill that needs an answer the file lacks asks the same single question ftk-st
 | `connector` | In claude.ai chat, the Salesforce connector's name as the chat shows it, chosen by the person when more than one is on; every later step reuses it. Any org may be built in, after a yes that names it (`org-connector.md`) |
 | `edition` | `paid` or `free`. `edition_source`: `asked` (the person said) or `assumed` (they did not know; paid was used) |
 | `audiences` | Any of `guest`, `portal`, `internal` |
-| `brand_kit.choice` | `use`, `update`, `new` or `none`: whether forms use the brand kit. Never an answer to org-wide, which is asked for each save and each build |
+| `brand_kit.choice` | `use`, `update`, `new` or `none`: whether forms use the brand kit. `none` only when the person said so, never as a default taken. `use` holds for forms of that kit's organization. Never an answer to org-wide, which is asked for each save and each build |
 | `brand_kit.artifact`, `brand_kit.title` | The brand kit's link and title (`brand-kit.md`): an artifact in the Claude organization it was made in. `brand_kit` at the top of the file holds them when no org is known |
 | `brand_kit.images` | This org's Asset File names for a kit's pictures, by the kit's slug and then by role, each with its own prefix when it has one. They differ in every org, so they are never in the kit |
 | `brand_kit.older_file` | `brought-in` or `declined`: the answer about an older kit file in this org, asked once |

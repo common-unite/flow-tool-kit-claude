@@ -20,8 +20,8 @@ ftk-start asks once per org whether it runs the **paid** or the **free** Flow To
 ## Free edition
 
 - Forms and form components work only on Account, Contact, Lead, Case, Campaign, Campaign Member and the Flow Tool Kit objects. A form on Opportunity or on your own object shows "Object Is Not Available Within the Free Version". Site design blocks that show a record (record cards, repeaters, record pages) are narrower on the free edition: Account, Contact, Case, Lead and Form Template only; on any other object they show a notice instead of their content.
-- So answers land on **Form Submission fields** (the packaged blocks first), and the conversion flow's **Transform** maps each one to its target.
-- A mapped form on Account, Contact, Lead or Case may still work on the free edition, since those objects are allowed. Confirm it in that org before relying on it.
+- On those objects, build and map exactly as on paid: Form Submission is there too, so the Form Template Mapping works and the packaged conversion fills the record.
+- Answers about any other object (Opportunity, your own) land on **Form Submission fields** (the packaged blocks first), and the conversion flow's **Transform** maps each one, as it does for what a map cannot express.
 
 ## Both editions
 
@@ -33,9 +33,9 @@ ftk-start asks once per org whether it runs the **paid** or the **free** Flow To
 
 | The field | Goes on | Why |
 |---|---|---|
-| Already exists on the target object (Contact email, Account name) | That object's form, mapped (paid), or the packaged Form Submission field the conversion reads (free) | Someone already reports on or works from it |
+| Already exists on the target object (Contact email, Account name) | That object's form, mapped (free: only on the objects it allows; else the packaged Form Submission field the Transform reads) | Someone already reports on or works from it |
 | Drives the form, a long answer, rich text, a survey response, rarely reported | Form Submission | Read once in context; on a core object it becomes a field nobody maintains |
 
-When a field is new, take in order: a field on the target object (paid), a packaged Form Submission field (the Contact 1, Contact 2, address, organization, demographic, consent and signature blocks), a packaged generic slot, and only then a new field, proposed as a question.
+When a field is new, take in order: a field on the target object, a packaged Form Submission field (the Contact 1, Contact 2, address, organization, demographic, consent and signature blocks), a packaged generic slot, and only then a new field, proposed as a question.
 
 An existing or packaged field is used only when it genuinely fits the question: its type, its picklist values and its meaning all match. A donation frequency (One time, Monthly, Yearly) never goes on a Never to Always scale field, and a scale field is used only for a question that asks its whole scale. When nothing fits, propose the new field: a question is never left out of a draft because its field does not exist yet. build-template creates the new fields after one yes.

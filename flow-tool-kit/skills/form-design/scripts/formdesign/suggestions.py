@@ -130,6 +130,17 @@ def _controls(kind: str) -> list:
     return [column(6, el("FTK.TextInput", {"label": "County"}))]
 
 
+def _heading(plan: dict) -> dict:
+    """The heading an approved one would get: on the form's band, or on the frame's border in the title color."""
+    saved = planrules.saved_tokens(plan)
+    worn = planrules.headings.theme(plan)
+    look = planrules.headings.section({"Header_Title__c": "x", "Section_Frame__c": "box",
+                                       "Header_Style__c": "classic" if planrules.headings.band(saved) else "outlined"}, saved, worn)
+    band, title = look["band"], look["title_color"]
+    color = BRAND if title.lower() == planrules.style(plan)["brand"].lower() else title
+    return {"headerStyle": "classic" if band else "outlined", "headerBackground": band, "titleColor": color}
+
+
 def card(plan: dict, kind: str) -> dict:
     """One suggestion, marked as one: what it is, what approving and declining do, then how it would look."""
     effect = places(plan)[kind][2]
@@ -137,8 +148,7 @@ def card(plan: dict, kind: str) -> dict:
                f'<p><strong>{esc(name(kind))}.</strong> {esc(WHY[kind])}</p>'
                f'<p><strong>Approve:</strong> {esc(effect)}.<br><strong>Decline:</strong> it is not added, and your form stays as you have it.</p>'
                '<p>Nothing is added until you approve it. Answer in a comment on this box, or in your reply.</p></div>')
-    heading = planrules.brand_kit_tokens(plan).get("--ftk-header-title-color") or BRAND
-    look = {"title": name(kind), "headerStyle": "outlined", "titleColor": heading} if kind != "certify" else {"showHeader": False}
+    look = {"title": name(kind), **_heading(plan)} if kind != "certify" else {"showHeader": False}
     section = el("FTK.Section", {**look, "frame": "box", "borderColor": BRAND, "borderSize": 1}, _controls(kind))
     return {**el("div", {"class": "fd-suggestion"}, head, section), "suggestion": kind}
 

@@ -6,7 +6,8 @@ frame that draws the artboard has no such file: a broken image. In chat every pi
 written with the kit's own classes and a plain `<img src>` for the photo and the logo. The look is the kit's stylesheet,
 and a test compares this markup with what the kit's Banner draws. It works with any installed version of the kit.
 
-Claude Code's pictures are uploads, whose urls work anywhere, so there the component is drawn.
+Claude Code's pictures are uploads, whose urls work anywhere, so there the component is drawn. A logo that is not on the form
+is drawn by neither: in both modes its place is marked (`logo_place`), which the kit's Banner cannot do.
 """
 from __future__ import annotations
 
@@ -42,7 +43,10 @@ def _style(p: dict) -> str | None:
     return "; ".join(out) or None
 
 
-def banner(p: dict, title: str, subtitle: str | None) -> dict:
+PLACE = "background: #ffffff; border: 2px dashed #353535; color: #353535; font-size: 13px; padding: 0; box-shadow: none"
+
+
+def banner(p: dict, title: str, subtitle: str | None, logo_place: bool = False) -> dict:
     """What FTK.Banner draws for `p` (its props), with the title and the subtitle as text: each is one paragraph."""
     layout = p["layout"] if p.get("layout") in LAYOUTS else "overlay"
     height = p["height"] if p.get("height") in HEIGHTS else "small"
@@ -50,12 +54,14 @@ def banner(p: dict, title: str, subtitle: str | None) -> dict:
     image, logo = p.get("image"), p.get("logo")
     tags = [t.strip() for t in re.sub(r"<[^>]*>", "", p.get("tags") or "").split(";") if t.strip()]
     section = ["ftk-banner", f"ftk-banner_{layout}", f"ftk-banner_{height}", f"ftk-banner_{'has' if image else 'no'}-image"]
-    if logo:
+    if logo or logo_place:
         section.append("ftk-banner_has-logo")
     photo = el("img", {"class": "ftk-banner-image", "src": image, "alt": p.get("imageAlt") or "",
                        "aria-hidden": None if p.get("imageAlt") else "true"}) if image else None
     card = el("div", {"class": f"ftk-banner-logo ftk-banner-logo_{shape}"},
               el("img", {"class": "ftk-banner-logo-image", "src": logo, "alt": p.get("logoAlt") or ""})) if logo else None
+    if logo_place:
+        card = el("div", {"class": f"ftk-banner-logo ftk-banner-logo_{shape}", "style": PLACE}, "Logo")
     body = el("div", {"class": "ftk-banner-body"},
               el("ul", {"class": "ftk-banner-tags"}, *[el("li", {"class": "ftk-banner-tag"}, t) for t in tags]) if tags else None,
               el("h2", {"class": "ftk-banner-title"}, el("p", {}, title)) if title else None,

@@ -56,7 +56,7 @@ Only PNG, JPG and SVG files appear in the Flow Tool Kit image picker. `brand_ass
 
 ### 2. Style values: the org's Form Style defaults, add-only, org-wide only
 
-Only with `--org-wide`: the person, asked for this save, said org-wide, because these values change every form. Without it nothing here runs, and build-template puts the brand on this form's Form Template. Each value maps to one field of the setting, named after its Global Styles token (`--ftk-color-primary` is `FlowToolKit__Color_Primary__c`):
+Only with `--org-wide`: the person, asked for this save, said org-wide, because these values change every form that has no style of its own ([_shared/standards/brand-kit.md](../_shared/standards/brand-kit.md), What org-wide reaches: a form the plugin builds keeps its own colors, fonts and corners, and shows the default logo when it has no logo of its own). Without it nothing here runs, and build-template puts the brand on this form's Form Template. Each value maps to one field of the setting, named after its Global Styles token (`--ftk-color-primary` is `FlowToolKit__Color_Primary__c`):
 
 | Kit value | Token | Field |
 |---|---|---|

@@ -268,6 +268,19 @@ def _address_assignments(document: dict) -> dict[str, tuple[str, str]]:
     return assignments
 
 
+def _short_label(text: str, limit: int = 40) -> str:
+    """A new field's label in Salesforce's 40 characters, cut so it still reads: at the last whole word, less a bracket
+    left open and a trailing comma, colon or dash ("Which vehicles can you drive? (select all that apply)" is "Which
+    vehicles can you drive?"). Only a first word longer than the limit is cut inside it. The same rule as build-template's
+    newfields.short_label; a test holds the two equal (a shared copy would be a new shared/lib file for six lines)."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    if len(text) <= limit:
+        return text
+    whole = text[:limit + 1].rsplit(" ", 1)[0] if " " in text[:limit + 1] else ""
+    closed = whole[:whole.rfind("(")] if whole.count("(") > whole.count(")") else whole
+    return closed.rstrip(" ,;:-") or whole.rstrip(" ,;:-") or text[:limit]
+
+
 @dataclass
 class FieldProposal:
     """One row of the Field Plan."""
@@ -853,7 +866,7 @@ def _apply_condition_landing(proposal, entry, condition_drivers) -> None:
         return
     proposal.disposition = "create_form_specific"
     proposal.staging_field = _suggest_name(proposal.label or proposal.field_id, None)
-    proposal.staging_label = (proposal.label or proposal.field_id)[:40]
+    proposal.staging_label = _short_label(proposal.label or proposal.field_id)
     proposal.confidence = "high"
     # Type from the form field: a lone toggle is a Checkbox, options make a
     # picklist, everything else is text. Landing runs after the shape pass, so
@@ -1172,7 +1185,7 @@ def _propose(entry, hits, schema, person_slots, label_to_ids, computed_ids,
         field_id=entry["id"], label=label, section_path=entry["section_path"],
         origin=_origin(entry, computed_ids),
         disposition=disposition, staging_field=_suggest_name(match_label or label, role),
-        staging_label=label[:40], confidence="medium" if role else "high",
+        staging_label=_short_label(label), confidence="medium" if role else "high",
         evidence=(
             f"No packaged {role} field covers this; it is role-shaped, so name it "
             "for the role and every later form reuses it."
@@ -1241,7 +1254,7 @@ def resolve_collisions(proposals, schema=None) -> list[str]:
                 while name in taken:
                     name = f"{_suggest_name(loser.label or loser.field_id, None)[:-3]}_{suffix}__c"
                     suffix += 1
-                loser.staging_field, loser.staging_label = name, (loser.label or loser.field_id)[:40]
+                loser.staging_field, loser.staging_label = name, _short_label(loser.label or loser.field_id)
                 where = f"a new field, {name}"
             taken.add(loser.staging_field)
             loser.disposition = "ask_client"

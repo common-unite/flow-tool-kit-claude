@@ -32,7 +32,7 @@ PAGE_BUTTONS = ("Continue", "Next", "Submit", "Save", "Submit Form", "Submit App
                 "Get Started", "Start Step")
 SUBMIT_BUTTONS = ("Submit", "Submit Form", "Submit Survey", "Submit Application", "Submit Registration", "Submit Payment", "Save",
                   "Save Proposal", "Register", "Apply Now", "Update")
-FREE_OBJECTS = ("Form_Submission__c", "Account", "Contact", "Lead", "Case")
+FREE_OBJECTS = ("Form_Submission__c", "Account", "Contact", "Lead", "Case", "Campaign", "CampaignMember")  # mapping-preference.md
 PAGE_OF = re.compile(r"\bpage\s+\d+\s+of\s+\d+\b", re.I)
 EM_DASH = chr(0x2014)  # written as a code point so no editor or hook rewrites it
 # The parameters the package maps through URL Parameter Mapping; sourceId is read by the form itself and never mapped
@@ -143,8 +143,12 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     warnings += found[1]
     errors += planrules.signature_problems(plan) + planrules.second_signer_problems(plan) + planrules.age_rule_problems(plan)
     warnings += planrules.source_header_problems(plan)
-    errors += planrules.address_problems(plan) + planrules.table_problems(plan)
-    warnings += planrules.other_inline_problems(plan) + planrules.band_warnings(plan)
+    errors += planrules.address_problems(plan) + planrules.table_problems(plan) + planrules.intro_problems(plan)
+    warnings += planrules.other_inline_problems(plan) + planrules.band_warnings(plan) + planrules.fixed_copy_warnings(plan)
+    warnings += planrules.bare_reference_warnings(plan)
+    found = planrules.placement_problems(plan)  # both editions: Contact, Account and Form Submission are all on the free one
+    errors += found[0]
+    warnings += found[1]
     found = planrules.row_problems(plan)
     errors += found[0]
     warnings += found[1]
@@ -191,7 +195,6 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         header = page.get("header") or {}
         if header.get("title") and PAGE_OF.search(header["title"]):
             errors.append(f"{where}: no 'Page N of M' heading; the indicator or the stage list already shows position")
-        above: dict = {}
         for s, section in enumerate(page.get("sections") or []):
             sw = f"{where}, section {s + 1} ({section.get('Header_Title__c') or section.get('Title__c') or 'untitled'})"
             fields = section.get("fields") or []
@@ -202,12 +205,6 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
                 warnings.append(f"{sw}: a section without a header is a follow-up or a note on a highlight bar; give it the clean frame or a title")
             if titled and fields and section.get("Section_Frame__c") == "clean":
                 warnings.append(f"{sw}: every section that holds fields has a frame (box)")
-            if not planrules.outside_frame(section, above):
-                above = section  # the next block is measured against the nearest section that is not cut off itself
-            else:
-                (errors if original else warnings).append(
-                    f"{sw}: its questions fall outside the frame of {above.get('Header_Title__c')!r} above, on the canvas and on the built form. Put them in "
-                    "that section's fields, or give this section its own title and frame")
             if not titled and not fields and not section.get("rich_text") and section.get("Component_Type__c") not in ("Flow", "Lightning Web Component"):
                 errors.append(f"{sw}: an empty section with no title, text or fields")
             icon = section.get("Header_Icon_Name__c")
@@ -239,6 +236,10 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         count += 1
         errors += conditions.rule_problems(where, rule)
     ir = planrules.load_ir(plan, base)
+    found = planrules.frame_problems(plan, ir)
+    titled = planrules.title_problems(plan)
+    errors += found[0] + titled[0]
+    warnings += found[1] + titled[1]
     errors += planrules.page_structure_problems(plan, ir) + planrules.dropped_signature_problems(plan, ir)
     warnings += planrules.suggestion_warnings(plan, ir)
     found = planrules.invented_problems(plan, ir)
@@ -342,12 +343,15 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         if not catalog and decision in NEW_DECISIONS and comp.get("reason") != "no catalog":
             warnings.append(f"{cw}: no org catalog was read, so reuse is unchecked; set reason 'no catalog' and list it in questions")
         obj = comp.get("object") or "Form_Submission__c"
-        if edition == "paid" and obj not in ("Form_Submission__c", "FlowToolKit__Form_Submission__c") and decision != "reuse":
+        # Both ends of the map exist on the free edition's objects too (Campaign Members take no map yet)
+        mapped_here = edition == "paid" or (edition == "free" and obj in FREE_OBJECTS and obj != "CampaignMember")
+        if mapped_here and obj not in ("Form_Submission__c", "FlowToolKit__Form_Submission__c") and decision != "reuse":
             if not comp.get("form_template_mapping"):
-                errors.append(f"{cw}: on {obj} in a paid org, map each field to the Form Submission field it stands for "
+                errors.append(f"{cw}: on {obj}, map each field to the Form Submission field it stands for "
                               "(form_template_mapping), so prefill, live updates and Apply Submission Field Maps work")
         if edition == "free" and obj not in FREE_OBJECTS and not obj.startswith("FlowToolKit__"):
-            warnings.append(f"{cw}: on {obj}; the free edition keeps forms to Form Submission, Account, Contact, Lead and Case: mark it verify")
+            warnings.append(f"{cw}: on {obj}; the free edition keeps forms to Form Submission, Account, Contact, Lead, Case, Campaign and "
+                            "Campaign Member: mark it verify")
     for p, page in enumerate(planrules.pages(plan)):
         for s, section in enumerate(page.get("sections") or []):
             key = section.get("component")

@@ -27,6 +27,8 @@ import tempfile
 SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SKILL_DIR / "scripts"))  # found under python3 -I too
 sys.path.insert(0, str(SKILL_DIR / "_shared" / "lib"))
+import headings  # noqa: E402  how the package draws a heading, and the limit its words need
+import pagewords  # noqa: E402  the words it shows around a page's sections, and the footer
 import siblings  # noqa: E402
 
 import fieldmap  # noqa: E402
@@ -54,6 +56,12 @@ def plain(text) -> str:
     """Words as a person reads them: no tags, entities, extra spaces or curly quotes, lower case."""
     text = html.unescape(re.sub(r"<[^>]+>", " ", str(text or "")))
     return " ".join(text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"').split()).lower()
+
+
+def hexed(value) -> str | None:
+    """A browser's rgb(20, 80, 110) as #14506e; None for anything else."""
+    found = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", str(value or ""))
+    return "#" + "".join(f"{int(part):02x}" for part in found.groups()) if found else None
 
 
 def spelled(value) -> str:
@@ -89,9 +97,10 @@ def expected(plan: dict) -> list[dict]:
             return []
         return [{**condition, "conditions": [{**c, "field": mapped.get(bare(c.get("field")), c.get("field"))} for c in condition["conditions"]]}]
 
-    pages = []
+    pages, foot = [], (pagewords.footer(plan, {}) or {}).get("text")
     for page in plan.get("pages") or []:
         out = {"label": page.get("Page_Label__c") or "", "button": page.get("Button_Label__c") or "Continue", "rules": rule(page.get("condition")),
+               "words": [*pagewords.around(page, pagewords.ABOVE + pagewords.BELOW), *([(pagewords.FOOTER_TEXT, foot)] if pagewords.plain(foot) else [])],
                "sections": [], "questions": []}
         for section in page.get("sections") or []:
             kind = section.get("Component_Type__c") or section.get("component_type") or section.get("inner_type") or ""
@@ -392,6 +401,9 @@ def compare_screen(page: dict, screen: dict, answers: dict, find: Findings) -> N
     spot = f"page {page['label']}"
     text = plain(" ".join(screen.get("text") or []))
     left = list(screen.get("fields") or [])
+    for key, words in page["words"]:  # a page whose words hold a merge field says something else on each submission
+        if "{" not in words and plain(words) not in text:
+            find.problem(f"{spot}: {'the footer' if key == pagewords.FOOTER_TEXT else key} does not show (\"{pagewords.plain(words)[:80]}\")")
     for box in screen.get("boxes") or []:
         find.problem(f"{spot}: the form shows \"{box}\"")
     for section in page["sections"]:
@@ -400,6 +412,12 @@ def compare_screen(page: dict, screen: dict, answers: dict, find: Findings) -> N
         title = plain(section["title"])
         if wanted is True and title and "{" not in title and title not in text:
             find.problem(f"{spot}: the section \"{section['title']}\" does not show")
+    for heading in screen.get("headings") or []:
+        color, behind = hexed(heading.get("color")), hexed(heading.get("behind"))
+        measured = headings.ratio(color, behind)
+        limit = headings.need(float(heading.get("size") or 0), float(heading.get("weight") or 400))
+        if measured is not None and measured < limit:
+            find.problem(f"{spot}: the heading \"{heading.get('text')}\" cannot be read: {color} on {behind}, {measured:.2f}:1 (WCAG AA needs {limit:g}:1)")
     addresses = len(screen.get("addresses") or [])
     for question in page["questions"]:
         wanted, label = shows(question["rules"], answers), question["label"] or question["name"]

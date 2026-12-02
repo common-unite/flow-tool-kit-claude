@@ -2,7 +2,8 @@
 
 `problems(plan)` returns (errors, warnings). Each pair is a text colour on the colour behind it, as the package draws
 it: the button text on the brand, links in the brand on the card, headings, field labels and typed values, and the
-banner's white text on its fill or scrim. Body text and buttons need 4.5:1 and fall short as an error; large text
+banner's white text on its fill or scrim. A page, section, divider or address heading is measured by the shared lib's
+headings.py, in its own header style: under the limit it is an error, whatever its size. Body text and buttons need 4.5:1 and fall short as an error; large text
 (headings, the banner title) needs 3:1 and falls short as a warning. Each message gives the measured ratio and the
 nearest shade of the plan's own colour that passes. The arithmetic is the shared lib's contrast.py, the same brand-kit
 uses to darken a brand colour.
@@ -12,12 +13,13 @@ from __future__ import annotations
 import pathlib
 import sys
 
-from . import planrules
+from . import built, planrules
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
 import contrast  # noqa: E402  one copy for every skill (shared lib)
 
 WHITE = "#ffffff"
+SCRIM = "#474747"
 BODY, LARGE = "body", "large"
 NEED = {BODY: contrast.BODY_TEXT, LARGE: contrast.LARGE_TEXT}
 
@@ -43,17 +45,13 @@ def pairs(plan: dict) -> list[dict]:
          "change": "text"},
     ]
     banner = {**(plan.get("banner") or {}), **((plan.get("template") or {}).get("banner") or {})}
+    own = built.banner(plan)  # a scrim of its own only in a header component the plan names; else the package's
     layout = banner.get("layout") or banner.get("shape") or planrules.banner_layout(plan)
     if layout in ("overlay", "split", "hero"):
         photo = layout != "split" and banner.get("image", True) is not False
         if photo:
-            # The drawing's scrim: the plan's, else the brand on a multi-page form, else the slate or heading colour
-            if banner.get("scrimColor"):
-                behind = ("template.banner.scrimColor", banner["scrimColor"])
-            elif len(planrules.pages(plan)) > 1:
-                behind = ("style.brand", brand)
-            else:
-                behind = ("style.slate", s["slate"]) if s.get("slate") else ("style.heading_color", s["heading_color"])
+            # The package's own scrim is black at 72 percent: over a white photo, the lightest there is, #474747
+            behind = ("template.banner.scrimColor", own["scrimColor"]) if own.get("scrimColor") else ("the banner's scrim", SCRIM)
             where = "on its scrim (measured solid; the photo shows through it, so check the drawn banner as well)"
         else:
             behind = ("template.banner.backgroundColor" if banner.get("backgroundColor") else "style.brand", banner.get("backgroundColor") or brand)
@@ -87,4 +85,6 @@ def problems(plan: dict) -> tuple[list[str], list[str]]:
                    f"{measured:.2f}:1; WCAG AA needs {need:g}:1 for {kind}. {fixed} ({contrast.ratio(fixed, against):.2f}:1) is the "
                    f"nearest passing shade of {name} {contrast.normalize_hex(own)}")
         (errors if pair["size"] == BODY else warnings).append(message)
-    return errors, warnings
+    # Every heading the form shows, in its own header style, on what is really behind it
+    found = planrules.headings.problems(plan, planrules.saved_tokens(plan), built.parts)
+    return errors + found[0], warnings + found[1]

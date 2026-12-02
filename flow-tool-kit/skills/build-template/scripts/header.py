@@ -114,6 +114,57 @@ def planned_images(plan: dict) -> dict:
     return {role: str(value).strip() for role, value in planned.items() if value}
 
 
+SETTING = {"logo": ("Logo_Override__c", "logo", "logoAsset"), "banner": ("Form_Banner_Image__c", "image", "imageAsset")}
+WORD = {"logo": "logo", "banner": "banner picture"}
+
+
+def pictures(plan: dict) -> dict:
+    """{role: state} for the logo and the banner picture, as the form shows them against what the plan gives the canvas:
+
+    "shown"      the form shows it, and the plan has a copy to draw
+    "no copy"    the form shows it (an Asset File or a link the plan names), and the plan has no copy to draw
+    "not built"  the plan has a picture, and names nothing in the org the form could show: it is not on the form
+    "none"       neither (the form then shows the package's photo, and no logo of its own)
+    "off"        the banner has no picture at all (banner.image false)
+
+    The form takes the logo from assets.logo or the template's Logo Override, and the banner's picture from assets.banner,
+    banner.imageAsset or the template's own Form Banner Image. A header component of the plan's own holds its own settings."""
+    template, named = plan.get("template") or {}, planned_images(plan)
+    banner = {**(template.get("banner") or {}), **(plan.get("banner") or {})}
+    own = plan.get("header") == "metadata" or bool(template.get("FormQualifiedApiName_Header__c"))
+    out = {}
+    for role, (field, key, asset) in SETTING.items():
+        value = named.get(role) or template.get(field) or template.get(N + field) or (own and (banner.get(asset) or (
+            banner.get(key) if isinstance(banner.get(key), str) else None)))
+        copied = bool((plan.get("images") or {}).get(role))
+        if is_link(value) and len(str(value)) > FIELD_LIMIT:
+            value = None  # left off by the build: its field cannot hold it
+        out[role] = ("shown" if copied else "no copy") if value else "not built" if copied else "none"
+        if role == "banner" and str(value or "").rsplit("/", 1)[-1] in (PACKAGED_PHOTO, N + PACKAGED_PHOTO):
+            out[role] = "none"  # the package's photo by name
+    if banner.get("image") is False and not (template.get("Form_Banner_Image__c") or template.get(N + "Form_Banner_Image__c")):
+        out["banner"] = "off"
+    return out
+
+
+def picture_note(role: str, state: str) -> str | None:
+    """What the canvas says beside a picture it cannot draw as the form shows it; None when it can."""
+    word = WORD[role]
+    if state == "not built":
+        return (f"Your {word} is not on the form until it is loaded into your Salesforce org" +
+                (", so the form shows Flow Tool Kit's photo." if role == "banner" else ": its place is marked in the banner."))
+    if state == "no copy":
+        return f"The form shows the {word} from your Salesforce org. It is not drawn here, because this design has no copy of it."
+    return None
+
+
+def picture_lines(plan: dict) -> list[str]:
+    """What the question before a build says: each picture of the design that will not be on the form."""
+    missing = [role for role, state in pictures(plan).items() if state == "not built"]
+    return [f"The {WORD[role]} in the design will not be on this form: it is not loaded into this org" +
+            (", so the form shows Flow Tool Kit's photo instead." if role == "banner" else ".") for role in missing]
+
+
 def _link(role: str, value: str) -> tuple[bool, str]:
     """(the field takes this link, what to tell the person)."""
     loads = "brand-kit loads the picture as a public Asset File once you say yes."
@@ -125,6 +176,22 @@ def _link(role: str, value: str) -> tuple[bool, str]:
     return True, (f"The {role} is a link to {host}. Open the form as a guest: if the picture is missing, add https://{host} to Trusted URLs "
                   "in Setup for images, or have brand-kit load it as a public Asset File." +
                   (" The Form Banner Image URL formula field does not work with a link." if role == "banner" else ""))
+
+
+WAYS_OUT = "Load them first (brand-kit), give an https:// link, or remove them from assets."
+
+
+def asset_read(org, soql: str, plan: dict) -> list[dict]:
+    """A read of the org's Asset Files. One the org refuses stops, in words a person can act on: the form would come out without
+    the plan's pictures and nobody would have said so."""
+    try:
+        return org.query(soql)
+    except BuildError as said:
+        if "more rows than one page" in str(said):  # chat: it was let in, and has the rest to read
+            raise
+        named = " and ".join(f"the {role} {asset_name(value)}" for role, value in planned_images(plan).items() if not is_link(value))
+        raise BuildError(f"The org did not let its pictures (Asset Files) be read, so nobody can say that the form would show {named}, and nothing was written. "
+                         f"{WAYS_OUT} Or give this user access to Asset Files and run it again. What the org said: {said}") from None
 
 
 def brand_images(plan: dict, org=None, rows: list | None = None, org_namespace: str | None = None) -> tuple[dict, dict, list]:
@@ -140,9 +207,9 @@ def brand_images(plan: dict, org=None, rows: list | None = None, org_namespace: 
     names = {role: asset_name(value) for role, value in planned.items() if not is_link(value)}
     bare = sorted({m.group(2) for m in map(SERVED_NAME.match, names.values()) if m})
     if org is not None:
-        rows = org.query(ASSET_QUERY.format(names=quoted(bare))) if bare else []
+        rows = asset_read(org, ASSET_QUERY.format(names=quoted(bare)), plan) if bare else []
         if rows:
-            org_namespace = org.query("SELECT NamespacePrefix FROM Organization")[0].get("NamespacePrefix")
+            org_namespace = asset_read(org, "SELECT NamespacePrefix FROM Organization", plan)[0].get("NamespacePrefix")
     for role, value in planned.items():
         if is_link(value):
             taken, note = _link(role, value)
@@ -162,14 +229,15 @@ def brand_images(plan: dict, org=None, rows: list | None = None, org_namespace: 
         assets[role], found[role] = served_name(row), {"asset": served_name(row), "prefix": row.get("NamespacePrefix") or None}
     if problems:
         raise BuildError("Brand images not loaded as public Asset Files: " + "; ".join(problems) +
-                         ". Load them first (brand-kit), give an https:// link, or remove them from assets.")
+                         ". " + WAYS_OUT)
     if rows is None and names:
         warnings.append("The image names were not looked up, and a name without its prefix shows a broken picture. Read " +
                         ASSET_QUERY.format(names=quoted(bare)) + " and SELECT NamespacePrefix FROM Organization, save both as "
                         '{"assets": [<rows>], "namespace": <prefix or null>} and run again with --asset-rows <file>.')
-    for role, drawn in (plan.get("images") or {}).items():
-        if role in ("logo", "banner") and drawn and not planned.get(role):
-            warnings.append(f"The design draws a {role} ({drawn}) that the plan's assets do not name, so the form does not show it" +
+    for role, state in pictures(plan).items():
+        if state == "not built":
+            drawn = plan["images"][role]
+            warnings.append(f"The design has a {role} ({drawn}) that the plan's assets do not name, so the form does not show it" +
                             (" and shows Flow Tool Kit's photo" if role == "banner" else "") +
                             f". Load the picture into this org with brand-kit (asked first; its name there goes in assets.{role}), or put an https:// link in assets.{role}.")
     return assets, found, warnings

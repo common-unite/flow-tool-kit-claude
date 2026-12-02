@@ -22,11 +22,11 @@ The kit is published **the moment it is confirmed**, before any form is designed
 | No org connected | Everything but loading the pictures into an org, which is done later with the same step |
 | Cowork | Not tried |
 
-Python 3. `site_crawl.py`, `site_styles.py`, `brandkit.py`, `kit_artifact.py`, `make_site_copy.py` and `orgsave.py` use the standard library only. Thumbnails, format conversion and the banner crop use Pillow (`pip install pillow`); without it the scripts say what they skipped. Run every script by its path in this skill's `scripts/` folder.
+Python 3. `site_crawl.py`, `site_styles.py`, `brandkit.py`, `kit_artifact.py`, `make_site_copy.py` and `orgsave.py` use the standard library only. Thumbnails, format conversion and the banner crop use Pillow: step 2 installs it when it is missing (`python3 -m pip install pillow`, in Claude Code and in chat) and says so in one line; a failed install is said plainly, and the scripts say what they skipped. Run every script by its path in this skill's `scripts/` folder.
 
 ## Before you start
 
-1. **Was it chosen?** ftk-start asks once per org and saves the answer in `flow-tool-kit.json` (`orgs.<org Id>.brand_kit.choice`: `use`, `update`, `new` or `none`; format in `_shared/standards/project-config.md`). Run this skill for `new` and `update`, or when the person asks directly. For `use`, only the reading runs: find the kit and read it (the standard, Finding a kit and reading it).
+1. **Was it chosen?** ftk-start asks once per org and saves the answer in `flow-tool-kit.json` (`orgs.<org Id>.brand_kit.choice`: `use`, `update`, `new` or `none`; format in `_shared/standards/project-config.md`). Run this skill for `new` and `update`, when a form request gives the organization's website and no kit is chosen for this org (that site is the kit's starting point, before the design), or when the person asks directly. For `use`, only the reading runs: find the kit and read it (the standard, Finding a kit and reading it).
 2. **Is there a kit already?** Look as the standard says: the link in `flow-tool-kit.json`, then the account's artifacts by the title `<Organization> brand kit`. None or several: ask, never guess. For an update, start from its `brand-kit.json` as it is now (`--previous`), so the person changes only what changed. A link that does not open may be in another Claude organization: say so and take the kit file. Never look in the Salesforce org instead. An **older kit file** in the org (org-catalog's `brand_kit.older_files`) is offered once: [references/publishing-the-kit.md](references/publishing-the-kit.md).
 3. **The two addresses**: the organization's main website, and the page for the program the form serves (the program page's words lead the form's copy). Ask only for what you do not have. Confirm what you found rather than asking open questions, multiple choice ([_shared/standards/asking.md](_shared/standards/asking.md)): "I'll read www.example.org and its Volunteer page at /volunteer/. A. Yes (recommended) B. Use other pages", with the addresses in Other.
 
@@ -43,12 +43,13 @@ python3 scripts/make_site_copy.py _brand/<slug>/site-crawl.json _brand/<slug>/si
 - **The whole site, never a sample.** The crawl follows every page the navigation links to (header and footer menus, every level) and keeps every image, tagged with its page, measured, grouped (logo, banners, site photos, people, partner logos, icons, documents) and given a size fit (banner, tile, square). Never trim the page list to "the important ones"; the picker is where the list narrows.
 - **Colors and fonts from the stylesheets, no browser.** `site_styles.py` reads the site's own CSS: where each color is used, the fonts by role, button and input corners, heading weight. It leaves out a site platform's untouched preset palette and lists what it left out.
 - **A rendered-page scan is optional and asked first**: "Exact colors and fonts from the rendered page? It needs a headless browser in Claude Code, or a browser tool you allow. A. No, the page source is enough (recommended) B. Yes, render the page" Only on a yes; how: [references/site-scan.md](references/site-scan.md).
-- **Exit code 3** from either script means the site cannot be reached from here (usual in a chat sandbox). Use the web fetch path in [references/site-scan.md](references/site-scan.md).
+- **Exit code 3** from either script means the site cannot be reached from here (usual in a chat sandbox). Use the web fetch path, and recommend allowing the site, as [references/site-scan.md](references/site-scan.md) says (In chat).
 - A site that answers slowly or with 429 is crawled more slowly by itself; a 403 on images means bot protection, handled at the download step.
 
 ## 2. The review
 
 ```bash
+python3 -c "import PIL" 2>/dev/null || python3 -m pip install pillow
 python3 scripts/make_picker.py _brand/<slug> --tone "warm, plain, neighborly" [--tone "<another>"] [--rendered render-home.json] [--previous <the kit read from its artifact>]
 ```
 
@@ -87,11 +88,11 @@ Show the person a short summary (name, colors with their roles, fonts, which ima
 
 > Keep this as your brand kit in Claude (private to you), and use it where?
 > A. This form only (recommended): its pictures go into the org's Asset Library, and no other form changes.
-> B. Org-wide: the same, and it becomes the org's default and changes every form that has no style of its own.
+> B. Org-wide: the same, and it becomes your org's default style: every form with no style of its own changes, now and later, like one made by hand in Form Builder. A form I build keeps its own colors, fonts and corners, from a kit or from your original, unless you said org-wide for its build. The default logo is the exception: it shows on every form that has no logo of its own, the ones I build too.
 > C. Keep the kit only: nothing goes into the org.
 > D. Change something first.
 
-Then Other and Additional information. With no org connected, or none recorded in `flow-tool-kit.json`, ask only A. Keep it (recommended) B. Change something first: the pictures wait for an org. Never recommend org-wide, and never take it from silence, an unclear reply, "go with your recommendations" or an answer given for another form: **only words that say org-wide mean org-wide; anything else is this form only.**
+Then Other and Additional information. With no org connected, or none recorded in `flow-tool-kit.json`, ask only A. Keep it (recommended) B. Change something first: the pictures wait for an org. Never recommend org-wide, and never take it from silence, an unclear reply, "go with your recommendations" or an answer given for another form: **only words that say org-wide mean org-wide; anything else is this form only.** Someone who wants the brand on the next form built here is told that the kit does that, not the org-wide answer: a later design finds the kit in this Claude account and asks whether to use it ([_shared/standards/brand-kit.md](_shared/standards/brand-kit.md), What org-wide reaches).
 
 | The answer | `confirm` again | Step 5 | Step 6 |
 |---|---|---|---|
@@ -135,7 +136,7 @@ Show the plan before applying: which images are new and which the org already ha
 What it does:
 
 1. **Images** become **public Asset Files** in the org's **Asset Library**, labelled so a person recognizes them, never static resources. An image the org already has (same file checksum) is reused, made public and filed in the library if it is not. Only then can the FTK image picker list it. When the library uses folders, the images go in a folder named for the brand, which the picker shows as a group. Each name is saved with **its own prefix, read from the org**: a packaged image's, or the org's namespace in a namespaced org. Most orgs have none, so no prefix is ever assumed or typed in.
-2. **Org-wide only: style values** go into the org's **Form Style defaults** (Form Builder's Global Styles), **add-only**: a blank field takes the brand's value, the same value does nothing, a different value stays and is reported. The logo goes into **Default Logo** and its alt text the same way, so every template without its own logo shows it.
+2. **Org-wide only: style values** go into the org's **Form Style defaults** (Form Builder's Global Styles), **add-only**: a blank field takes the brand's value, the same value does nothing, a different value stays and is reported. Forms with no style of their own follow them, like the ones made by hand in Form Builder; a form the plugin builds keeps its own colors, fonts and corners. The logo goes into **Default Logo** and its alt text the same way, so every template without its own logo shows it, a form the plugin builds too.
 3. Org-wide only: if the org refuses that write, the brand is not lost: `global-styles-import.json` is written for Form Builder, Global Styles, **Import**, with the org's current values first, because Import replaces every saved org style. The person also sets Default Logo there with Select Image.
 4. **The names this org serves the pictures by** are in `org-save.json` (`images`). Nothing else is written: no kit file.
 
@@ -144,7 +145,7 @@ Then record them, `ftk_config.py set-brand-kit <org Id> --images _brand/<slug>/o
 ## 7. Hand off
 
 - **form-design**: `python3 scripts/brandkit.py plan-style _brand/<slug>/brand-kit.json --plan-dir _forms/<form-slug> --org <org Id>` prints the `style`, `assets`, `images` and `brand_board` keys for `plan.json`, in its key names. The picture names in `assets` are this org's; one it does not have yet is drawn, and loaded (step 6) before the build. Copy every key as printed: `style.brand_kit`, `heading_color`, `button_radius` and `heading_weight` are how the heading color and the button corners reach the built form. The program voice (`programs/<program-slug>.md`) sets the form's words when there is one: page descriptions, section subtitles, question labels, help text and the confirmation message; otherwise the kit's voice and `site-copy.md` do.
-- **build-template** puts the brand on this form's Form Template: the styles on Style Overrides and the logo on Logo Override. Org-wide is asked again for each build.
+- **build-template** puts the brand on this form's Form Template: the styles on Style Overrides and the logo on Logo Override. Org-wide is asked again for each build. With no kit in its plan a form has the plugin's own look, or its original's, whatever the org's default is, but the org's default logo shows on it when it has none.
 - **build-email-templates** reads `brand-kit.json` (colors, fonts, brand name) for the letterhead, and the logo and banner under this org's names.
 - **design-to-blocks** and **build-site-pages** use the same colors, fonts and pictures on a site.
 
@@ -170,7 +171,8 @@ Each brand is its own artifact and its own folder. An org's Form Style defaults 
 | A platform's preset palette taken as the brand | `site_styles.py` leaves untouched presets out and lists them in the review |
 | A light brand color on white buttons | Darkened to 4.5:1 by `confirm`; the original kept as the accent |
 | Picks described in bullets or a table | One numbered list in the first reply; the answer is numbers |
-| Saving org-wide without being told to | Asked every time; only an answer that says org-wide changes every form |
+| Saving org-wide without being told to | Asked every time; only an answer that says org-wide changes other forms |
+| Saying that org-wide puts the brand on the next form built here | It does not: the kit does, on a yes. Org-wide reaches forms with no style of their own, and its logo every form with none of its own |
 | A made-up organization name, or a date the person never confirmed | Ask for the name; `--confirmed` only on their yes |
 | `FlowToolKit__` typed in front of the org's own image | The prefix is read from each Asset File; most have none |
 | Waiting for a form, or an org, before publishing the kit | Publish at confirmation; a confirmed kit never waits |

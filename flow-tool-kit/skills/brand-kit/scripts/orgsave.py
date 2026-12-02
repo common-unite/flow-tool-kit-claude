@@ -76,7 +76,7 @@ STATE_SHAPE = {
 
 
 LOCAL_FILE = re.compile(r"(?:photos/)?[a-z0-9][a-z0-9-]*\.(?:png|jpe?g|svg)")
-ORG_WIDE_HELP = "only when the person, asked for this save, said org-wide: it changes every form"
+ORG_WIDE_HELP = "only when the person, asked for this save, said org-wide: it changes every form with no style of its own"
 
 
 class OrgError(Exception):

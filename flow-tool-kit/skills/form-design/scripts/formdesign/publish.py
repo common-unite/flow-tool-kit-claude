@@ -24,13 +24,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import mimetypes
 import pathlib
 import re
 import shutil
 from datetime import datetime, timezone
 
-from . import boards, nodes
+from . import boards, built, nodes
 
 DS_NAMESPACE = "ftk"
 # Canvas path -> path inside the design system (the kit's project/ tree, as ftk-start installs it)
@@ -102,16 +103,20 @@ def local_images(plans: list, kit: pathlib.Path | None) -> dict:
     """Every image the canvas draws, as local files: the plan's logo and banner (images.*, relative to the plan), each form's
     source screenshot (source.screenshot) keyed source-<slug>, and the package banner photo when no plan has a banner."""
     files = {}
+    state = lambda plan: "shown" if built.missing() else built.pictures(plan)["banner"]
     for slug, plan, base in plans:
         for key, rel in (plan.get("images") or {}).items():
+            if key == "banner" and state(plan) != "shown":
+                continue  # the form does not show it, so nothing draws it
             path = (base / rel) if rel else None
             if path and path.exists() and path.suffix.lower() in IMAGE_EXT:
                 files.setdefault(key, path)
         shot = (plan.get("source") or {}).get("screenshot")
         if shot and (base / shot).exists():
             files[f"source-{slug}"] = base / shot
-    if "banner" not in files and kit and (kit / PACKAGE_BANNER["path"]).exists():
-        files["banner"] = kit / PACKAGE_BANNER["path"]
+    own = "banner" in files
+    if (not own or any(state(plan) in ("none", "not built") for _, plan, _ in plans)) and kit and (kit / PACKAGE_BANNER["path"]).exists():
+        files["package-banner" if own else "banner"] = kit / PACKAGE_BANNER["path"]
     return files
 
 
@@ -239,6 +244,85 @@ def layout(groups: list) -> tuple[dict, list, dict]:
     return frames, order, notes
 
 
+REACH = 50000  # how far a board or a note may be from the rest: past it a canvas opens at 1 or 2%, a speck
+MARGIN = 2000  # beyond the room this run's own boards need (room), because a canvas of many forms is that large with nothing out of place
+NOTE_LINE, NOTE_CHAR, NOTE_NARROW = 28, 9, 200  # a note's text: px a line and a character, and the narrowest note that is measured
+
+
+def _note_height(text, wide: float) -> int:
+    return NOTE_LINE * sum(max(1, math.ceil(len(line) * NOTE_CHAR / max(wide, NOTE_NARROW))) for line in str(text or "").split("\n"))
+
+
+def _note_width(item: dict):
+    """A note's own width. `maxW` is not one: it is where a title wraps, so the title is as wide as its words, up to it."""
+    if item.get("w") is not None:
+        return item["w"]
+    most = item.get("maxW", 0)
+    words = NOTE_CHAR * max(len(line) for line in str(item.get("text") or "").split("\n"))
+    return min(words, most) if _number(most) else most
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def room(groups: list) -> tuple[int, int]:
+    """(across, down): how far this run's boards reach with each in its place, added up from their sizes alone. Never from the
+    places `layout` gave them, which are what it is there to check."""
+    across = lambda boards_: sum(b["w"] + 80 for b in boards_)
+    singles, multis, tails = ([g for g in groups if g["kind"] == kind] for kind in ("single", "multi", "tail"))
+    brands = [b for g in groups if g["kind"] == "brand" for b in g["boards"]]
+    tail = [b for g in tails for b in g["boards"]]
+    audits = [b for b in tail if b["name"].startswith("FieldAudit")]
+    wide = max([sum(across(g["boards"]) + 100 for g in singles), 2280 + across(audits), *(across(g["boards"]) + 900 for g in multis)])
+    tall = (max((b["h"] for g in singles for b in g["boards"]), default=0) + 1040 + sum(max([1300, *(b["h"] for b in g["boards"])]) + 520 for g in multis)
+            + max(sum(b["h"] + 120 for b in tail if b not in audits), max((b["h"] for b in audits), default=0)))
+    return wide + across(brands), tall
+
+
+def form_problems(groups: list) -> list[str]:
+    """One form whose own boards make a row past REACH: `room` grows with it, so it is stopped by itself."""
+    out = []
+    for g in groups:
+        wide = sum(b["w"] + 80 for b in g["boards"]) if g["kind"] in ("single", "multi") else 0
+        if wide > REACH:
+            out.append(f"the form {g['title']!r}: its {len(g['boards'])} boards make a row of {wide}px, so the canvas would open too far out to see anything "
+                       f"(the limit for one form is {REACH})")
+    return out
+
+
+def place_problems(boards_at: dict, notes: dict, space: tuple = (0, 0)) -> list[str]:
+    """Every board or note a canvas cannot show: a place or a size that is not a number, a board with no size, anything over
+    the cap, or a place so far from the rest that the canvas opens zoomed out to a speck. A person's own note counts too. The
+    run's own notes (a title, the design notes) are measured for their place only: nobody could shorten what the run writes.
+
+    space: `room` of this run. How far is too far is that much and a margin each way, and never under REACH."""
+    out, spots = [], []
+    reach = [max(REACH, n + MARGIN) for n in space]
+    items = [("board", k, v) for k, v in boards_at.items()] + [("note", k, v) for k, v in notes.items()]
+    for kind, name, item in items:
+        item = item if isinstance(item, dict) else {}
+        drawn_here = kind == "board" or re.match(r"^(t|n)_", name)
+        called = f"{kind} {name}" if drawn_here else f"the note a person put on the canvas ({str(item.get('text') or name)[:60]!r})"
+        x, y, wide, tall = (item.get(k) for k in ("x", "y", "w", "h"))
+        if kind == "note":
+            wide = _note_width(item)
+            tall = _note_height(item.get("text"), wide) if tall is None and _number(wide) else tall
+        if not all(_number(n) for n in (x, y, wide, tall)):
+            out.append(f"{called}: its place or size is not a number (x, y, width, height: {x!r}, {y!r}, {wide!r}, {tall!r})")
+            continue
+        if (kind == "board" or not drawn_here) and (min(wide, tall) < (1 if kind == "board" else 0) or max(wide, tall) > boards.CAP):
+            out.append(f"{called}: it is {wide:g} by {tall:g}px, and a canvas shows up to {boards.CAP} by {boards.CAP}" + (": shorten it" if kind == "note" else ""))
+        spots.append((called, x, y, x + wide, y + tall))
+    _, home_x, home_y, *_ = min(spots, key=lambda s: abs(s[1]) + abs(s[2]), default=("", 0, 0))
+    for called, x, y, right, bottom in spots:
+        for far, most in ((max(abs(x - home_x), abs(right - home_x)), reach[0]), (max(abs(y - home_y), abs(bottom - home_y)), reach[1])):
+            if far > most:
+                out.append(f"{called}: it is at {x:g}, {y:g}, {far:g}px from the rest, so the canvas would open too far out to see anything (the limit is {most})")
+                break
+    return out
+
+
 def shipped_version(kit: pathlib.Path | None) -> str | None:
     """The FlowToolKit Forms version this plugin ships: kits.json beside the kit. None when it is not there."""
     try:
@@ -265,6 +349,15 @@ def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: di
     over = {b["name"]: b["h"] for b in all_boards if b["h"] > boards.CAP or b["w"] > boards.CAP}
     if over:
         raise SystemExit(f"artboards over the canvas cap of {boards.CAP}px: {over}")
+    frames, order, notes = layout(groups)
+    canvas_path = project / "canvas.json"
+    previous = json.loads(canvas_path.read_text()) if canvas_path.exists() else {}
+    kept_notes = {k: v for k, v in (previous.get("notes") or {}).items() if not re.match(r"^(t|n)_", k)}  # notes people drew stay
+    unseen = form_problems(groups) + place_problems(frames, {**kept_notes, **notes}, room(groups))
+    if unseen:
+        raise SystemExit("Stopped: the canvas could not show this, and nothing was drawn:\n  " + "\n  ".join(unseen) + "\nMove or delete such a note on "
+                         "the canvas (and in design/project/canvas.json); draw fewer forms on one canvas when there are too many boards; a source picture many times taller than wide makes one board "
+                         "for each piece of it, so leave it out (source.screenshot) or give one of the page.")
     written = set()
     for board in all_boards:
         (project / board["name"]).write_text(dc_html(board, style, fonts_href))
@@ -272,11 +365,7 @@ def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: di
     stale = sorted(p.name for p in project.glob("*.dc.html") if p.name not in written)
     for name in stale:
         (project / name).unlink()
-    frames, order, notes = layout(groups)
-    canvas_path = project / "canvas.json"
-    previous = json.loads(canvas_path.read_text()) if canvas_path.exists() else {}
     created = previous.get("createdOnFiles") or {"v": 1, "at": now()}
-    kept_notes = {k: v for k, v in (previous.get("notes") or {}).items() if not re.match(r"^(t|n)_", k)}  # notes people drew stay
     systems = [s for s in previous.get("designSystems") or [] if s.get("namespace") != DS_NAMESPACE]
     old = next((s for s in previous.get("designSystems") or [] if s.get("namespace") == DS_NAMESPACE), {})
     systems.append({"title": ds.get("title") or "FlowToolKit Forms", "namespace": DS_NAMESPACE, "artifact": ds.get("url"),

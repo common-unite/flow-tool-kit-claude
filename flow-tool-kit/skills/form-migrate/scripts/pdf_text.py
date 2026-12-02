@@ -16,6 +16,9 @@ and pypdf is installed, <out_dir>/pdf-fields.json (each field's name, question t
 choices and page). A fillable PDF without pypdf stops (exit 3) and writes nothing, unless the person chose
 to go on from the printed text: then pass --printed-text-only.
 
+A heading that prints its number twice, in a badge and in the words beside it ("1 SECTION 1: ..."), is written once,
+as the title the form will have, and the run names it.
+
 Order for the text: poppler's pdftotext, then the pypdf library. Use the read when the pdf adapter cannot
 run (no poppler and no fillable fields, common in a chat sandbox): read pdf-text.txt and pdf-fields.json,
 transcribe the form into capture.json for the manual adapter, and declare coverage hand_authored. The pdf
@@ -30,6 +33,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from formmigrate import titles  # noqa: E402
 from formmigrate.sources.pdf import widgets  # noqa: E402
 
 GO_ON, STOP = 0, 3
@@ -93,6 +97,8 @@ def main(argv=None):
         print("No PDF text tool here (neither poppler nor pypdf). In chat, read the PDF directly and "
               "transcribe it into capture.json; declare coverage hand_authored.", file=sys.stderr)
         return 1
+    lines, dropped = titles.without_badges(text.split("\n"))
+    text = "\n".join(lines)
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "pdf-text.txt"), "w", encoding="utf-8") as handle:
         handle.write(text)
@@ -109,6 +115,10 @@ def main(argv=None):
         boxes = widgets.describe(widgets.split(fields))
     print(f"{found['message']}\ntext: {tool}; fillable fields: {boxes}"
           f"; poppler for the full pdf adapter: {'yes' if shutil.which('pdfinfo') else 'no'}")
+    if dropped:
+        print(titles.said(dropped))
+    if titles.unsure(lines):
+        print(titles.asked(titles.unsure(lines)))
     return GO_ON
 
 

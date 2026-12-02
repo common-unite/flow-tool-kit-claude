@@ -16,7 +16,7 @@ First write down what the brief already says: purpose, pages, blocks, who signs.
 
 The form type (survey, simple single page, two pages, three or more short pages, long application in stages) sets the header, buttons, indicator and first page, as [_shared/standards/form-type-rules.md](../_shared/standards/form-type-rules.md) says, and the house rules and the always rules in the same file apply: an application gets the signature, one "I certify" and County (each a suggestion when the brief has none), the client's dates, amounts, times and names stay as written, with any that look wrong listed with the draft's assumptions, the signature is required, and nothing the standards do not confirm is ever proposed. A three-page form is long only when it is an application or grant, or its counted time reaches about 10 minutes; a generic three-page form is row 5 (base indicator, no stages).
 
-Build each page from the pattern blocks: contact, address, organization, demographics, consent, signature, funding request, uploads. The blocks, their controls and the packaged fields to try first are in [_shared/examples/brief-patterns/README.md](../_shared/examples/brief-patterns/README.md).
+Build each page from the pattern blocks: contact, address, organization, demographics, consent, signature, funding request, uploads. An information page's detailed description is written from the website or the documents given. The blocks, their controls and the packaged fields to try first are in [_shared/examples/brief-patterns/README.md](../_shared/examples/brief-patterns/README.md).
 
 ## 3. Read the chosen objects from the org
 

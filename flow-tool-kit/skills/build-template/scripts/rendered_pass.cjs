@@ -75,7 +75,24 @@ function read(stage) {
       required: all(el, (kid) => kid.tagName === 'ABBR' && shown(kid)).length > 0 });
     return false;
   });
-  return { drawn: roots.length > 0, fields, addresses, text: words(root),
+  // Each heading's words, their color and what is really behind them. null: a picture or a see-through color, not measured
+  const up = (el) => el.assignedSlot || el.parentElement || (el.getRootNode() || {}).host || null;
+  const behind = (el) => {
+    for (let at = el; at; at = up(at)) {
+      const style = getComputedStyle(at);
+      if (style.backgroundImage && style.backgroundImage !== 'none') return null;
+      const parts = (style.backgroundColor.match(/[\d.]+/g) || []).map(Number);
+      if (parts.length > 3 && parts[3] === 0) continue;
+      return parts.length > 3 && parts[3] < 1 ? null : style.backgroundColor;
+    }
+    return 'rgb(255, 255, 255)';
+  };
+  const HEADING = /(^|\s)(ftk-heading-leading|ftk-heading-subtitle|hero-header__title|title-on-border__legend|title-on-border__subtitle|divider-label)(\s|$)/;
+  const headings = all(root, (el) => HEADING.test(el.getAttribute('class') || '') && shown(el) && said(el)).map((el) => {
+    const style = getComputedStyle(el);
+    return { text: said(el), color: style.color, behind: behind(el), size: parseFloat(style.fontSize), weight: parseInt(style.fontWeight, 10) || 400 };
+  });
+  return { drawn: roots.length > 0, fields, addresses, text: words(root), headings,
     headers: all(root, (el) => el.getAttribute('role') === 'columnheader').map((el) => el.getAttribute('aria-label') || said(el)).filter(Boolean),
     page: all(root, (el) => /FORM-TEMPLATE-PAGE$/.test(el.tagName) && shown(el)).length > 0,
     stages: all(root, (el) => /FORM-TEMPLATE-STAGES$/.test(el.tagName) && shown(el)).length > 0,

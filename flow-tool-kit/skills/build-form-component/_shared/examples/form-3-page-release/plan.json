@@ -1,7 +1,8 @@
 {
   "plan_version": "1",
   "source": {"ir": "ir.json", "platform": "brief", "form_id": "", "url": "capture.json"},
-  "intake": {"audience": ["guest"], "edition": "paid", "objects": ["Contact", "Account"], "build": "Form Template", "workstream": "Community programs"},
+  "intake": {"audience": ["guest"], "edition": "paid", "objects": ["Contact", "Account"], "build": "Form Template", "workstream": "Community programs",
+             "brand": {"looked": "account", "organization": "Riverside Community Garden", "found": [], "answer": ""}},
   "form_type": "short",
   "template": {
     "Name": "Community Program Registration",
@@ -29,8 +30,13 @@
     {
       "key": "your_details",
       "decision": "form-only",
-      "object": "Form_Submission__c",
+      "object": "Contact",
       "reason": "no catalog",
+      "form_template_mapping": {"apply_to": "all records", "fields": {
+        "FirstName": "FlowToolKit__Contact1_First_Name__c", "LastName": "FlowToolKit__Contact1_Last_Name__c", "Email": "FlowToolKit__Contact1_Email__c",
+        "Phone": "FlowToolKit__Contact1_Phone__c", "MailingStreet": "FlowToolKit__Mailing_Street__c", "MailingCity": "FlowToolKit__Mailing_City__c",
+        "MailingState": "FlowToolKit__Mailing_State_Province__c", "MailingPostalCode": "FlowToolKit__Mailing_Postal_Code__c",
+        "MailingCountry": "FlowToolKit__Mailing_Country__c"}},
       "shape": "json",
       "shape_asked": {"recommended": "json", "why": "no org catalog to reuse from, and these questions belong to this form", "question": "Keep the Contact Information questions as JSON on this form's section (recommended), or make a record component other forms can reuse?", "answer": "json"}
     },
@@ -45,8 +51,10 @@
     {
       "key": "organization",
       "decision": "form-only",
-      "object": "Form_Submission__c",
+      "object": "Account",
       "reason": "no catalog",
+      "form_template_mapping": {"apply_to": "all records", "fields": {
+        "Name": "FlowToolKit__Company__c", "Phone": "FlowToolKit__Company_Phone__c", "Website": "FlowToolKit__Website__c"}},
       "shape": "json",
       "shape_asked": {"recommended": "json", "why": "no org catalog to reuse from, and these questions belong to this form", "question": "Keep the Your Organization questions as JSON on this form's section (recommended), or make a record component other forms can reuse?", "answer": "json"}
     },
@@ -68,8 +76,20 @@
       "Button_Label__c": "Get Started",
       "Visibility__c": "External Only",
       "condition": null,
-      "Details__c": "<p>Riverside Community Garden runs free growing workshops for neighbors of every experience level.</p><p>[Program details: dates, location, what each workshop covers.]</p>",
-      "sections": []
+      "sections": [
+        {
+          "Header_Title__c": "The growing workshops",
+          "Header_Subtitle__c": "What the workshops cover, who they are for and what to expect.",
+          "Header_Icon_Name__c": "utility:knowledge_base",
+          "Title__c": "The growing workshops",
+          "Section_Frame__c": "box",
+          "Header_Style__c": "outlined",
+          "Top_Margin__c": "slds-m-top_none",
+          "Bottom_Margin__c": "slds-m-bottom_none",
+          "rich_text": "<p style=\"font-size: 16px; line-height: 1.5\">Riverside Community Garden runs free growing workshops for neighbors of every experience level. Each workshop is a session in the garden, led by [who leads the workshops], and what you learn goes home with you, for a balcony, a yard or a shared plot.</p><p style=\"font-size: 16px; line-height: 1.5\">[Program details: dates, location, what each workshop covers.] [Who can take part: ages, and whether a parent or guardian comes along.] [What to bring, or that everything is provided.]</p><p style=\"font-size: 16px; line-height: 1.5\">Registration takes about six minutes. Have your contact details ready, and your organization's details if you come with a group.</p>",
+          "fields": []
+        }
+      ]
     },
     {
       "Page_Label__c": "Your Details",
@@ -90,37 +110,37 @@
             {
               "source_id": "first_name",
               "label": "First Name",
-              "object": "Form_Submission__c",
-              "field": "Contact1_First_Name__c",
+              "object": "Contact",
+              "field": "FirstName",
               "control": "TextInput",
               "variant": "standard",
               "widths": [5, 6, 12],
               "required": true,
-              "placement": "submission: packaged Contact 1 block; the Contact conversion reads it",
+              "placement": "mapped: the Contact's own field, mapped to Contact 1 First Name; the packaged Contact conversion fills it",
               "status": "supported",
               "condition": null
             },
-            {"source_id": "last_name", "label": "Last Name", "object": "Form_Submission__c", "field": "Contact1_Last_Name__c", "control": "TextInput", "variant": "standard", "widths": [7, 6, 12], "required": true, "placement": "submission: packaged Contact 1 block", "status": "supported", "condition": null},
-            {"source_id": "email", "label": "Email", "object": "Form_Submission__c", "field": "Contact1_Email__c", "control": "FormattedInput", "variant": "email", "widths": [7, 12, 12], "required": true, "placement": "submission: packaged Contact 1 block", "status": "supported", "condition": null},
-            {"source_id": "phone", "label": "Phone", "object": "Form_Submission__c", "field": "Contact1_Phone__c", "control": "FormattedInput", "variant": "phone", "widths": [5, 12, 12], "required": false, "placement": "submission: packaged Contact 1 block", "status": "supported", "condition": null},
+            {"source_id": "last_name", "label": "Last Name", "object": "Contact", "field": "LastName", "control": "TextInput", "variant": "standard", "widths": [7, 6, 12], "required": true, "placement": "mapped: Contact field, mapped to Contact 1 Last Name", "status": "supported", "condition": null},
+            {"source_id": "email", "label": "Email", "object": "Contact", "field": "Email", "control": "FormattedInput", "variant": "email", "widths": [7, 12, 12], "required": true, "placement": "mapped: Contact field, mapped to Contact 1 Email", "status": "supported", "condition": null},
+            {"source_id": "phone", "label": "Phone", "object": "Contact", "field": "Phone", "control": "FormattedInput", "variant": "phone", "widths": [5, 12, 12], "required": false, "placement": "mapped: Contact field, mapped to Contact 1 Phone", "status": "supported", "condition": null},
             {
               "source_id": "mailing_address",
               "label": "Mailing Address",
-              "object": "Form_Submission__c",
-              "field": "Id",
+              "object": "Contact",
+              "field": "MailingAddress",
               "control": "Address",
               "variant": "Address",
               "widths": [12, 12, 12],
               "required": false,
-              "placement": "submission: packaged mailing text fields, one Address component (the row binds to Id; its five parts bind the fields)",
+              "placement": "mapped: the Contact's mailing address in one Address component, its five parts mapped to the packaged mailing fields",
               "status": "supported",
               "condition": null
             },
-            {"label": "Street", "object": "Form_Submission__c", "field": "Mailing_Street__c", "control": "Address", "variant": "Street", "widths": [12, 12, 12], "required": false, "placement": "submission: packaged mailing text field, a part of the Address component", "status": "supported", "condition": null},
-            {"label": "City", "object": "Form_Submission__c", "field": "Mailing_City__c", "control": "Address", "variant": "City", "widths": [12, 12, 12], "required": false, "placement": "submission: packaged mailing text field, a part of the Address component", "status": "supported", "condition": null},
-            {"label": "State/Province", "object": "Form_Submission__c", "field": "Mailing_State_Province__c", "control": "Address", "variant": "State", "widths": [12, 12, 12], "required": false, "placement": "submission: packaged mailing text field, a part of the Address component", "status": "supported", "condition": null},
-            {"label": "Zip/Postal Code", "object": "Form_Submission__c", "field": "Mailing_Postal_Code__c", "control": "Address", "variant": "PostalCode", "widths": [12, 12, 12], "required": false, "placement": "submission: packaged mailing text field, a part of the Address component", "status": "supported", "condition": null},
-            {"label": "Country", "object": "Form_Submission__c", "field": "Mailing_Country__c", "control": "Address", "variant": "Country", "widths": [12, 12, 12], "required": false, "placement": "submission: packaged mailing text field, a part of the Address component", "status": "supported", "condition": null}
+            {"label": "Street", "object": "Contact", "field": "MailingStreet", "control": "Address", "variant": "Street", "widths": [12, 12, 12], "required": false, "placement": "mapped: a part of the Address component, mapped to Mailing Street", "status": "supported", "condition": null},
+            {"label": "City", "object": "Contact", "field": "MailingCity", "control": "Address", "variant": "City", "widths": [12, 12, 12], "required": false, "placement": "mapped: a part of the Address component, mapped to Mailing City", "status": "supported", "condition": null},
+            {"label": "State/Province", "object": "Contact", "field": "MailingState", "control": "Address", "variant": "State", "widths": [12, 12, 12], "required": false, "placement": "mapped: a part of the Address component, mapped to Mailing State/Province", "status": "supported", "condition": null},
+            {"label": "Zip/Postal Code", "object": "Contact", "field": "MailingPostalCode", "control": "Address", "variant": "PostalCode", "widths": [12, 12, 12], "required": false, "placement": "mapped: a part of the Address component, mapped to Mailing Zip/Postal Code", "status": "supported", "condition": null},
+            {"label": "Country", "object": "Contact", "field": "MailingCountry", "control": "Address", "variant": "Country", "widths": [12, 12, 12], "required": false, "placement": "mapped: a part of the Address component, mapped to Mailing Country", "status": "supported", "condition": null}
           ],
           "Title__c": "Contact Information",
           "Top_Margin__c": "slds-m-top_none",
@@ -193,18 +213,18 @@
             {
               "source_id": "organization_name",
               "label": "Organization Name",
-              "object": "Form_Submission__c",
-              "field": "Company__c",
+              "object": "Account",
+              "field": "Name",
               "control": "TextInput",
               "variant": "standard",
               "widths": [8, 12, 12],
               "required": false,
-              "placement": "submission: packaged organization block; the Account conversion reads it",
+              "placement": "mapped: the Account's own field, mapped to the organization block's Company; the packaged Account conversion fills it",
               "status": "supported",
               "condition": null
             },
-            {"source_id": "organization_phone", "label": "Organization Phone", "object": "Form_Submission__c", "field": "Company_Phone__c", "control": "FormattedInput", "variant": "phone", "widths": [4, 6, 12], "required": false, "placement": "submission: packaged organization block", "status": "supported", "condition": null},
-            {"source_id": "organization_website", "label": "Organization Website", "object": "Form_Submission__c", "field": "Website__c", "control": "FormattedInput", "variant": "url", "widths": [8, 6, 12], "required": false, "placement": "submission: packaged field", "status": "supported", "condition": null}
+            {"source_id": "organization_phone", "label": "Organization Phone", "object": "Account", "field": "Phone", "control": "FormattedInput", "variant": "phone", "widths": [4, 6, 12], "required": false, "placement": "mapped: Account field, mapped to Company Phone", "status": "supported", "condition": null},
+            {"source_id": "organization_website", "label": "Organization Website", "object": "Account", "field": "Website", "control": "FormattedInput", "variant": "url", "widths": [8, 6, 12], "required": false, "placement": "mapped: Account field, mapped to Website", "status": "supported", "condition": null}
           ],
           "Title__c": "Your Organization",
           "Top_Margin__c": "slds-m-top_xx-large",
@@ -266,7 +286,7 @@
     }
   ],
   "questions": [
-    {"ask": "Paste the release text word for word, and give the program details for the first page.", "why": "The brief names a release and an information page but not their words"},
+    {"ask": "Paste the release text word for word, and give the program details for the first page: dates, location, what each workshop covers, who leads them, who can take part and what to bring.", "why": "The brief names a release and an information page but not their words"},
     {"ask": "Who answers questions about the program, and how soon do registrants hear back?", "why": "[program contact] and [two business days] in the confirmation message"},
     {"ask": "Should the organization fields create or update an Account?", "why": "The brief says organization information but not whether it becomes a record"}
   ],
@@ -275,7 +295,7 @@
   "decisions": [
     {"what": "Form-type rules row 5: three short pages, base indicator, stages off, docked buttons", "why": "Three pages, not an application or grant, counted at about 6 minutes"},
     {"what": "The information page is kept, labelled About the Program, button Get Started, visible to respondents only", "why": "The brief asks for it; it carries real program information"},
-    {"what": "Every target is a packaged Form Submission field", "why": "No org connected; packaged fields exist in every Flow Tool Kit org, so the plan builds unchanged"}
+    {"what": "The person's questions on Contact and the organization's on Account, each mapped to its packaged Form Submission field; demographics, consent and signature on Form Submission", "why": "The mapping preference (both editions allow Contact and Account), so the packaged conversion flows fill both records with no conversion rule changed; every field named exists in every org, so the plan builds unchanged with no org connected"}
   ],
   "emails": {
     "confirmation": {
@@ -287,6 +307,9 @@
   },
   "styleTokens": {
     "--ftk-color-primary": "#0b5cab",
+    "--ftk-color-on-primary": "#ffffff",
+    "--ftk-font-weight-heading": "initial",
+    "--ftk-button-radius": "initial",
     "--ftk-color-label": "#353535",
     "--ftk-color-text": "#181818",
     "--ftk-radius-medium": "8px",
@@ -301,7 +324,12 @@
     "--ftk-section-border-color": "#0b5cab",
     "--ftk-section-border-width": "2px",
     "--ftk-header-title-color": "#0b5cab",
-    "--ftk-header-subtitle-color": "#353535"
+    "--ftk-header-subtitle-color": "#353535",
+    "--ftk-heading-border-color": "#0b5cab",
+    "--ftk-heading-background": "transparent",
+    "--ftk-form-card-surface": "#ffffff",
+    "--ftk-section-surface": "transparent",
+    "--ftk-font-weight-label": "400"
   },
   "rich_text_scale": 1.5
 }

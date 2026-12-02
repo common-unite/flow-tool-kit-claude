@@ -429,7 +429,7 @@ def command(argv=None):
     p.add_argument("kit")
     p.add_argument("--export", help="the JSON from Global Styles, Export (leave out when nothing is saved)")
     p.add_argument("--out", required=True)
-    p.add_argument("--org-wide", action="store_true", help="only when the person, asked for this save, said org-wide: it changes every form")
+    p.add_argument("--org-wide", action="store_true", help="only when the person, asked for this save, said org-wide: it changes every form with no style of its own")
     p = sub.add_parser("plan-style")
     p.add_argument("kit")
     p.add_argument("--plan-dir", help="the form's folder; image paths are written relative to it")

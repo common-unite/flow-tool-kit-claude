@@ -237,6 +237,10 @@ export interface SectionProps {
   iconColor?: string;
   /** borderColor__c: frame edge and header rule. */
   borderColor?: string;
+  /** A Divider header's line, when it is not the frame's color (the form takes it from its divider color, or its theme's). */
+  dividerColor?: string;
+  /** brandColor__c: a Divider header's shapes (bookmark, pill, ornament, tag). */
+  brandColor?: string;
   /** borderSize__c (px): frame edge width and the rule beside an outlined title. */
   borderSize?: number;
   /** sectionBackgroundColor__c */
@@ -1184,9 +1188,15 @@ export interface PageHeaderProps {
   /** Form_Banner_Image__c / Form_Banner_Image_URL__c. NEEDS A BUILD CHANGE: the package stores it but no component draws it yet. */
   bannerImage?: string;
   bannerAlt?: string;
+  /** The heading background (--ftk-heading-background): a band behind every header style a page has. */
+  headerBackground?: string;
+  /** A Form Theme's heading gradient (headingBackgroundGradient__c), for an address's own heading. A page heading takes no theme. */
+  headerGradient?: boolean;
   titleColor?: string;
   subtitleColor?: string;
   iconColor?: string;
+  /** The line under the heading (--ftk-heading-border-color). Default brand. */
+  ruleColor?: string;
   className?: string;
   style?: React.CSSProperties;
 }

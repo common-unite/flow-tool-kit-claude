@@ -52,7 +52,8 @@ def style_tokens(form_style: dict, advanced: dict | None = None) -> dict:
 
 
 def section_tokens(brand: str, label_color: str = "#353535") -> dict:
-    """Section frames in the brand: title, border and a 2px border width. These are the Advanced section tokens, because
-    the Basic Borders color would recolor every input too."""
+    """Section frames in the brand: title, border, a 2px border width, and the line under a heading with no frame (an
+    address's own, which otherwise takes the packaged theme's green). These are the Advanced section tokens, because the
+    Basic Borders color would recolor every input too."""
     return {"--ftk-section-border-color": brand, "--ftk-section-border-width": "2px", "--ftk-header-title-color": brand,
-            "--ftk-header-subtitle-color": label_color}
+            "--ftk-header-subtitle-color": label_color, "--ftk-heading-border-color": brand}
