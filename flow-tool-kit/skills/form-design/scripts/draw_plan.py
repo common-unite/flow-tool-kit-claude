@@ -18,6 +18,8 @@ Steps, in order:
    still to upload to the canvas; in chat mode the run writes every image into <out>/project/ itself and lists it in the
    batches, so nothing is uploaded or copied by hand and no second run is needed. A chat run also prints each publish
    call's files and how to open the reply, and counts the values it wrote instead of listing them (--verbose lists them).
+   The canvas keeps the plan and a copy of the org's settings (canvas_state.py): project/plan.json and
+   project/ftk-settings.json go in the last batch beside canvas.json, so a later chat starts from the canvas link alone.
 
 The design system link comes from flow-tool-kit.json (design_systems.forms.url), found next to the first plan or in a
 folder above it. Without it, plan.json, the field audit and review.html are still written, and the run says to install
@@ -36,6 +38,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from formdesign import boards, checks, colors, edits, kittypes, parity, planrules, publish, suggestions  # noqa: E402
+import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
 
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import brandlook  # noqa: E402  whose look a form has
@@ -51,21 +54,33 @@ NO_KIT = ("the FlowToolKit Forms kit was not found: it ships in the plugin's ftk
 def find_config(start: pathlib.Path, given: str | None) -> tuple[dict, pathlib.Path | None]:
     if given:
         path = pathlib.Path(given)
-        return json.loads(path.read_text()), path
+        return read_config(path), path
     for folder in [start, *start.parents]:
         path = folder / CONFIG_NAME
         if path.exists():
-            return json.loads(path.read_text()), path
+            return read_config(path), path
     return {}, None
 
 
+def read_config(path: pathlib.Path) -> dict:
+    """The project config, or a stop in words: a file cut off in the middle, or one that is not a JSON object, is said with
+    its place and what to do, never as a Python traceback. Nothing is drawn."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"Stopped: {path} cannot be read: it is cut off or is not JSON (line {exc.lineno}, column {exc.colno}: {exc.msg}). "
+                         "Nothing was drawn. Put back a complete copy, or run ftk-start again to write it, then run this again.")
+    if not isinstance(data, dict):
+        raise SystemExit(f"Stopped: {path} holds a {type(data).__name__}, not the settings object ftk-start writes. Nothing was drawn. "
+                         "Put back a complete copy, or run ftk-start again to write it, then run this again.")
+    return data
+
+
 def org_settings(config: dict, plan: dict) -> dict:
-    """This plan's org in the config: intake.org_id, else the only org there."""
-    orgs = config.get("orgs") or {}
-    org_id = (plan.get("intake") or {}).get("org_id")
-    if org_id in orgs:
-        return orgs[org_id]
-    return next(iter(orgs.values())) if len(orgs) == 1 else {}
+    """This plan's org in the config: the entry for intake.org_id (its 15- or 18-character Id), else, only when the plan
+    names no org, the one org the config holds. A plan whose org the config does not hold gets nothing: another org's
+    edition, audiences and name prefix are never this one's."""
+    return canvas_state.org_entry(config, plan)[1]
 
 
 def find_kit(given: str | None, skill_dir: pathlib.Path = HERE.parent) -> pathlib.Path | None:
@@ -139,7 +154,12 @@ def main(argv=None) -> int:
             print(f"{path}: updated {len(changes)} value(s)")
         for line in changes if args.mode == "code" or args.check or args.verbose else []:
             print(f"  {line}")
-        errors, warnings = checks.check(trial, base, org_settings(config, trial), types)
+        settings = org_settings(config, trial)
+        errors, warnings = checks.check(trial, base, settings, types)
+        org_id = (trial.get("intake") or {}).get("org_id")
+        if org_id and not settings and config.get("orgs"):
+            warnings.append(f"intake.org_id {org_id} is not in {CONFIG_NAME}, so nothing saved for another org is used for it (edition, "
+                            "audiences, name prefix): run ftk-start for this org, or correct intake.org_id")
         for more in (colors.problems(trial), kittypes.problems(trial, base, types) if types else ([], []),
                      parity.problems(trial, base), brandlook.problems(trial, brandlook.saved_kit(config, trial))):
             errors += more[0]
@@ -219,13 +239,14 @@ def main(argv=None) -> int:
         print(f"review.html written ({size // 1024} KB): the self-contained fallback page")
     else:
         print("review.html not written: " + NO_KIT)
-    print(f"{len(everything)} artboards in {out / 'project'}; tallest {max(b['h'] for b in everything)}px")
-    for slug, plan, _ in triples:
+    print(f"{len(everything)} artboards in {out / 'project'}; tallest {max(b['h'] for b in everything)}px; {result['extent']}")
+    for slug, plan, base in triples:
         stated = planrules.stated_minutes(plan)
         print(f"  {slug}: {len(planrules.pages(plan))} page(s), row {planrules.form_row(plan)}, {plan.get('form_type')}, "
               f"{planrules.form_minutes(plan)} minutes written to the pages "
               + (f"(the source's total; counted {planrules.minutes_range(planrules.form_seconds(plan))})" if stated
                  else f"(counted {planrules.minutes_range(planrules.form_seconds(plan))})"))
+        print(f"    the facts for the reply, as they are (state no other count or setting): {planrules.facts(plan, planrules.load_ir(plan, base))}")
         waiting = suggestions.proposed(plan)
         if waiting:
             print(f"    suggestions drawn, not part of the form: {', '.join(suggestions.name(k) for k in waiting)}. Ask the person to approve "
@@ -259,7 +280,10 @@ def main(argv=None) -> int:
     if args.mode == "chat" and not kit:
         print("Chat publishing writes the design system files from the kit, and " + NO_KIT + ".")
         return 3
-    batches = publish.publish_batches(out, result["written"], result["stale"], args.mode, ds, kit, placed)
+    state = canvas_state.write(out / "project", [(slug, plan) for slug, plan, _ in triples], config)
+    for path in canvas_state.big_plans(out / "project", state):
+        print(f"warning: {path} is over 1 MB; it still fits in the canvas")
+    batches = publish.publish_batches(out, result["written"], result["stale"], args.mode, ds, kit, placed, state)
     print(f"publish-batches.json: {len(batches['batches'])} call(s) of at most {batches['per_call']} files, in order, to the canvas")
     if placed:
         print(f"{len(placed)} image(s) written into the canvas folder and listed in the batches: " + ", ".join(sorted(urls))

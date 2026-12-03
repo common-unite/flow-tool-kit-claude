@@ -13,6 +13,9 @@ Claude Code (the Salesforce CLI):
 claude.ai chat (a Salesforce connector, no CLI):
     python3 orgsave.py queries                       # the reads to run through the connector, and the state file shape
     python3 orgsave.py plan _brand/<slug> --state org-state.json --inline   # every write as a REST call, file data inline
+    python3 orgsave.py fallback _brand/<slug> --state org-state.json [--chrome] [--why "..."]
+        # a picture's write failed: what to say, the ways to load them in order (Claude in Chrome when this chat has it,
+        # Claude Code, by hand) and the steps with the names the build expects
 
 The rules:
 - An image already in the org (same MD5 as an Asset File's checksum) is reused, never loaded twice. A reused file that
@@ -47,12 +50,13 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import brandkit  # noqa: E402
+import brandkit  # noqa: E402  (puts _shared/lib on the path)
+import brandimages  # noqa: E402  the ways to load pictures chat could not: one copy, build-template says them too
 import picturecheck  # noqa: E402
 
 API = "v62.0"
 LIBRARY_DEVELOPER_NAME = "sfdc_asset_company_assets"
-ROLE_WORDS = {"logo": "logo", "logoAlternate": "logo, alternate", "favicon": "favicon", "banner": "banner", "tile": "tile"}
+ROLE_WORDS = brandimages.ROLE_WORDS
 
 QUERIES = {
     "org": "SELECT Id, NamespacePrefix FROM Organization",
@@ -384,6 +388,24 @@ def picture_problems(folder, manifest):
     return problems
 
 
+PICTURE_OPS = ("upload_asset", "make_public", "file_in_library")
+
+
+def fallback(kit, ops, names, chrome=False, why=None):
+    """The words for a chat that could not load the pictures: what happened, then the ways to load them in this order:
+    Claude in Chrome (only when this chat has it), Claude Code (the same step with the Salesforce CLI), by hand. Then the
+    steps for Chrome or a person, with each picture's file and the exact name the build expects. None when no picture is
+    left to load. The words are brandimages.load_offer's, which build-template's picture check says too."""
+    do = {"upload_asset": "upload", "make_public": "public", "file_in_library": "library"}
+    pictures = [{"role": op["role"], "do": do[op["op"]], "name": op["asset"], "served": names.get(op["role"]) or op["asset"],
+                 "file": op["file"].split("/")[-1] if op["op"] == "upload_asset" else None, "label": op.get("label")}
+                for op in ops if op["op"] in PICTURE_OPS]
+    return brandimages.load_offer(
+        f"I could not load the {kit['brandName']} brand pictures into the org from this chat" + (f" ({why})" if why else "") + ". Nothing else was changed.",
+        pictures, f"the {kit['brandName']} brand kit's pictures", chrome,
+        "Then tell me, and I read the org again: each picture is found by its file, nothing is loaded twice, and its name is saved for the build.")
+
+
 def apply(folder, org, state, org_wide=False):
     kit = json.loads((folder / "brand-kit.json").read_text(encoding="utf-8"))
     manifest_path = folder / "assets" / "manifest.json"
@@ -449,6 +471,11 @@ def command(argv=None):
     p.add_argument("--state", required=True)
     p.add_argument("--org-wide", action="store_true", help=ORG_WIDE_HELP)
     p.add_argument("--inline", action="store_true", help="put each file's base64 data in the calls (for a connector)")
+    p = sub.add_parser("fallback", help="chat: the pictures could not be loaded; the ways to load them, in order, and the steps")
+    p.add_argument("folder")
+    p.add_argument("--state", required=True)
+    p.add_argument("--chrome", action="store_true", help="this chat has Claude in Chrome: it is offered first")
+    p.add_argument("--why", help="what the org or the connector said, in a few words, as it came")
     p = sub.add_parser("apply")
     p.add_argument("folder")
     p.add_argument("--org", required=True)
@@ -492,6 +519,24 @@ def command(argv=None):
         out = {"report": report, "ops": [{**op, "calls": rest_calls(op, folder, a.inline)} for op in ops]}
         print(json.dumps(out, indent=1, ensure_ascii=False))
         return 1 if report["problems"] else 0
+    if a.command == "fallback":
+        kit = json.loads((folder / "brand-kit.json").read_text(encoding="utf-8"))
+        manifest_path = folder / "assets" / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+        state = json.loads(pathlib.Path(a.state).read_text(encoding="utf-8"))
+        wrong = picture_problems(folder, manifest)
+        ops, names, report = plan(kit, {} if wrong else manifest, state)
+        if wrong or report["problems"]:
+            print("\n".join(wrong + report["problems"]), file=sys.stderr)
+            return 1
+        words = fallback(kit, ops, names, a.chrome, a.why)
+        if not words:
+            print("Every picture is in the org already, public and in the Asset Library: nothing to load.")
+            return 0
+        files = [f"{folder / op['file']}" for op in ops if op["op"] == "upload_asset"]
+        print("Say this to the person as it is" + (", and attach these files for them to download: " + ", ".join(files) if files else "") + ".\n")
+        print(words)
+        return 0
     try:
         state = json.loads(pathlib.Path(a.state).read_text(encoding="utf-8")) if a.state else collect(a.org)
     except OrgError as error:

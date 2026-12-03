@@ -76,6 +76,22 @@ For each field: blank takes the kit's value; the same value does nothing; a diff
 
 **When the org refuses** the read or the write, the save writes `global-styles-import.json` and carries on. In Form Builder, open **Global Styles**, select **Import**, paste the file, **Preview import**, then **Save org defaults**. Import replaces every saved org style, so the file holds the org's current values plus the brand. When even the current values could not be read, the file holds only the brand: export the Global Styles first, then `python3 scripts/brandkit.py global-styles brand-kit.json --org-wide --export exported.json --out global-styles-import.json` merges them. Set Default Logo in the same tab with **Select Image**.
 
+## When chat cannot load the pictures
+
+A picture's upload through a connector can fail in chat (a file too large for the call, a refusal, a connector that cannot send a file's data). Stop the save there, write nothing more, and run:
+
+```bash
+python3 scripts/orgsave.py fallback _brand/<slug> --state org-state.json --why "<what the org or the connector said>" [--chrome]
+```
+
+`--chrome` only when this chat has Claude in Chrome. Say what it prints as it is, and attach the files it names so the person can download them. It says plainly that the pictures were not loaded and nothing else was changed, then offers, in this order:
+
+1. **Claude in Chrome** (only with `--chrome`): it loads them in Salesforce in the person's browser, signed in as them, following the steps below.
+2. **Claude Code**: the same step with the Salesforce CLI (`orgsave.py apply`), on the person's computer.
+3. **By hand**: in Salesforce, Files, Libraries, Asset Library, upload each file, make it an Asset File with the exact name printed, label it, and allow guest users to access it. A picture the org has already gets only what it lacks (made public, or added to the Asset Library).
+
+The names are the ones the forms and emails look for; in a namespaced org the step also says the name the org serves. When the person says it is done, read the org again and run `plan`: each picture is found by its checksum, nothing is uploaded twice, and `images` holds the names for `flow-tool-kit.json`. A picture still missing is named by the build's question, as before.
+
 ## What was proven in an org
 
 In a scratch org (API version 62.0, a System Administrator): a version inserted with `IsAssetEnabled` and the Asset Library as its first location became an Asset File filed in the library; the rename, label and public flag took; the image picker's query listed it; a second save found both images by checksum and uploaded nothing. The org reads (`collect`) ran against an org with Flow Tool Kit installed: the protected setting's fields and org row were readable through the API. Writing the setting through the API was proven by build-template in a subscriber org (insert, update, read). Not yet run in an org: the full save into a Flow Tool Kit org's setting, the brand folder step (no library in the test orgs had folders switched on; creating a folder with the library as its parent is refused), and a connector-driven save in chat.

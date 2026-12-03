@@ -323,6 +323,50 @@ def place_problems(boards_at: dict, notes: dict, space: tuple = (0, 0)) -> list[
     return out
 
 
+PANEL = (700, 800)  # about the size of the canvas view in claude.ai's side panel, in px
+
+
+def spots(boards_at: dict, notes: dict) -> list[tuple]:
+    """(called, left, top, right, bottom) of every board and note whose place and size are numbers, measured the way
+    place_problems measures them. A note's height is worked out from its text when it has none."""
+    out = []
+    for kind, items in (("board", boards_at), ("note", notes)):
+        for name, item in (items or {}).items():
+            item = item if isinstance(item, dict) else {}
+            x, y, wide, tall = (item.get(k) for k in ("x", "y", "w", "h"))
+            if kind == "note":
+                wide = _note_width(item)
+                tall = _note_height(item.get("text"), wide) if tall is None and _number(wide) else tall
+            if all(_number(n) for n in (x, y, wide, tall)):
+                out.append((f"{kind} {name}", x, y, x + wide, y + tall))
+    return out
+
+
+def extent(boards_at: dict, notes: dict) -> tuple:
+    """(width, height, the items at each edge): the box every board and note fits in, and which ones set its four edges
+    (left, top, right, bottom), so a canvas that opens small says what made it so."""
+    found = spots(boards_at, notes)
+    if not found:
+        return 0, 0, {}
+    edges = {"left": min(found, key=lambda s: s[1]), "top": min(found, key=lambda s: s[2]),
+             "right": max(found, key=lambda s: s[3]), "bottom": max(found, key=lambda s: s[4])}
+    return edges["right"][3] - edges["left"][1], edges["bottom"][4] - edges["top"][2], {k: v[0] for k, v in edges.items()}
+
+
+def opens_at(width: float, height: float, panel: tuple = PANEL) -> float:
+    """The zoom, in percent, at which a view of `panel` px fits a canvas of width by height: what the person first sees."""
+    if width <= 0 or height <= 0:
+        return 100.0
+    return round(min(100.0, 100 * min(panel[0] / width, panel[1] / height)), 1)
+
+
+def extent_line(boards_at: dict, notes: dict, panel: tuple = PANEL) -> str:
+    wide, tall, edges = extent(boards_at, notes)
+    return (f"the canvas is {wide:g} by {tall:g}px, so a view of {panel[0]} by {panel[1]}px opens it at about {opens_at(wide, tall, panel):g}%"
+            + (f"; its edges are set by {edges['left']} (left), {edges['top']} (top), {edges['right']} (right) and {edges['bottom']} (bottom)"
+               if edges else ""))
+
+
 def shipped_version(kit: pathlib.Path | None) -> str | None:
     """The FlowToolKit Forms version this plugin ships: kits.json beside the kit. None when it is not there."""
     try:
@@ -374,17 +418,19 @@ def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: di
               "launch": previous.get("launch") or {"view": "canvas"}, "pages": previous.get("pages") or [], "boards": frames,
               "order": order, "notes": {**kept_notes, **notes}, "designSystems": systems}
     canvas_path.write_text(json.dumps(canvas, indent=1) + "\n")
-    return {"written": sorted(written), "stale": stale}
+    return {"written": sorted(written), "stale": stale, "extent": extent_line(frames, {**kept_notes, **notes})}
 
 
 def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str, ds: dict, kit: pathlib.Path | None,
-                    images: dict | None = None) -> dict:
+                    images: dict | None = None, state: dict | None = None) -> dict:
     """design/publish-batches.json: the publish as `files` maps (root design/), in order, each within the mode's per-call limit.
 
     code: the design system copied server side from the person's own artifact. chat: its files written from the kit,
     copied first into design/project/ds/ftk/, and every image of `images` (canvas_files) copied into the canvas folder and
     listed the same way; an image an earlier run placed and this one does not is removed. Only the run reads the plugin's
-    files: everything it writes is under design/. canvas.json goes in the last batch, so the canvas opens on a complete set."""
+    files: everything it writes is under design/. canvas.json goes in the last batch, so the canvas opens on a complete set,
+    and `state` (canvas_state.write: the plan files and ftk-settings.json) goes in that batch with it, so a later chat never
+    reads a canvas without them."""
     entries = [(f"project/{name}", f"project/{name}") for name in written]
     if mode == "code":
         if not ds.get("url"):
@@ -412,9 +458,15 @@ def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str,
                     old.unlink()
                     entries.append((path, None))
     entries += [(f"project/{name}", None) for name in stale]
-    size = BATCH[mode] - 1
+    size = BATCH[mode]
+    last = {**(state or {}), "project/canvas.json": "project/canvas.json"}
+    if len(last) > size:
+        raise SystemExit(f"Stopped: one canvas holds the plans of at most {size - 2} forms, so a later chat can read them all in its "
+                         "last publish call. Draw fewer forms on one canvas.")
     batches = [dict(entries[i:i + size]) for i in range(0, len(entries), size)] or [{}]
-    batches[-1]["project/canvas.json"] = "project/canvas.json"
+    if len(batches[-1]) + len(last) > size:
+        batches.append({})
+    batches[-1].update(last)
     out = {"mode": mode, "root": str(design), "per_call": BATCH[mode], "batches": batches}
     if mode == "code":
         out["design_system"] = ds.get("url")

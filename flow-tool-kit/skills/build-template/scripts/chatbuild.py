@@ -733,6 +733,13 @@ def texts_to_read(requests: list, ids: dict, known: dict, wrote) -> dict:
     return out
 
 
+def not_read(to_read: dict, rows: list) -> list[str]:
+    """The records whose texts were asked for (texts_to_read) and did not come back, by their Id. A read that came back empty says
+    nothing of what is on them, so it can never be taken as "no words there" (issue 274)."""
+    held = held_rows(rows)
+    return [str(record_id) for records, fields in to_read.values() for record_id in records if any(N + k not in row_of(held, record_id) for k in fields)]
+
+
 def what_becomes(requests: list, ids: dict, wrote, rows: list) -> tuple[dict, dict]:
     """({a record's Id: the texts to empty on it}, {one of BECOMES: each text, with its place and its name}) for a rebuild."""
     held, empty, lines = held_rows(rows), {}, {x: [] for x in BECOMES}
@@ -797,8 +804,8 @@ def becomes_words(lines: dict) -> list[str]:
 
 
 def build_ask(org: str, template: dict, pages: list, requests: list, left: list, same_name: list, reused: list, rebuild: bool,
-              resume: bool = False, texts: dict | None = None) -> str:
-    """The build's own question: the org and every record."""
+              resume: bool = False, texts: dict | None = None, dropped: list | None = None) -> str:
+    """The build's own question: the org and every record. dropped: the questions it takes off sections that are there (questions_dropped)."""
     writes = [r for r in requests if r["kind"] != "read"]
     made, changed = sum(r["kind"] == "create" for r in writes), sum(r["kind"] == "update" for r in writes)
 
@@ -812,6 +819,8 @@ def build_ask(org: str, template: dict, pages: list, requests: list, left: list,
     notes += [f"Your org already has a form named {template.get('Name')}: this makes another one."] if same_name and not rebuild else []
     notes += ["The design no longer has these, and they stay on the form: "
               + ", ".join(f"the {x['what']} {x.get('title') or 'untitled'}" for x in left) + "."] if left else []
+    notes += [f"It takes {'this question' if len(dropped) == 1 else 'these questions'} off the form, as the design no longer has "
+              f"{'it' if len(dropped) == 1 else 'them'}: {'; '.join(dropped)}."] if dropped else []
     notes += becomes_words(texts or {})
     verb = "finish" if resume else "update" if rebuild else "build"
     return (f"{verb.capitalize()} this form in {org}? {made} record{'s' if made != 1 else ''} created and {changed} filled in or updated, "
@@ -1011,7 +1020,8 @@ def plain(text) -> str:
 def yes_pattern(state: dict) -> re.Pattern:
     """What a yes to this file's question may say. `yes_to`: {"do": verbs, "what": nouns, "names": what the question calls it, when it is
     one thing, "count": how many there are, "who": who gets it, "where": what may follow, "said": the question's own words a
-    yes may say back}. Without one: a yes, and nothing about what."""
+    yes may say back, "alone": words that are a whole yes to this one question with no yes in them, as "I'm sure" is to "Are you
+    sure ...?"}. Without one: a yes, and nothing about what. A sentence that says the question's own words again (RESTATED) may follow."""
     to = state.get("yes_to") or {}
 
     def any_of(items) -> str:
@@ -1036,8 +1046,24 @@ def yes_pattern(state: dict) -> re.Pattern:
     more = next((p for words, p in again.items() if re.search(rf"\bShall I (?:send it )?{words}(?: from here)?(?: in [^\n]+)?\?$", text)), r"(?!)")
     own = re.search(r"\bShall I ([^\n]+)\?$", text)  # its own last line said back is always a yes
     own = re.escape(without_org(plain(own[1]), org_names(state))) if own else r"(?!)"
-    part = rf"(?:{NICE}|{act}|{own}|{more}|{any_of(said) if said else '(?!)'})"
-    return re.compile(rf"^{BEFORE}{{0,3}}(?:{act},? )?{YES_WORD}(?:,? (?:and )?{part})*$")
+    alone = any_of(to["alone"]) if any(plain(x) for x in to.get("alone") or []) else r"(?!)"
+    part = rf"(?:{NICE}|{act}|{own}|{more}|{alone}|{any_of(said) if said else '(?!)'}|{restated(said)})"
+    return re.compile(rf"^{BEFORE}{{0,3}}(?:{act},? )?(?:{YES_WORD}|{alone})(?:,? (?:and )?{part})*$")
+
+
+# A sentence that says again, in other words, what the question itself says (issue 293): only for the question's words listed here, and
+# only while the question that is asked says them (repeats). None of them asks for anything: a sentence that adds a request, a change, a
+# condition, a time or another target is not one of them, and the question is asked again.
+_IT = r"(?:it|this|that|the set|this set|that set|the permission set|this permission set|that permission set)"
+RESTATED = {"given to nobody": (rf"(?:please )?(?:don't|do not) (?:assign|give) {_IT} to (?:anyone|anybody)", rf"(?:please )?(?:assign|give) {_IT} to (?:nobody|no one)",
+                                rf"(?:please )?(?:don't|do not) assign {_IT}", rf"(?:please )?leave {_IT} unassigned", rf"{_IT} (?:stays|is) unassigned",
+                                rf"(?:nobody|no one) (?:gets|has) {_IT}")}
+
+
+def restated(said: list[str]) -> str:
+    """The sentences that say again what these words of the question say (RESTATED), as one pattern; one that never matches when there are none."""
+    found = [p for x in said for p in RESTATED.get(plain(x), ())]
+    return "(?:" + "|".join(found) + ")" if found else r"(?!)"
 
 
 def repeats(state: dict) -> list[str]:
@@ -1132,7 +1158,7 @@ def why_not(state: dict, words: str) -> str | None:
     if not (re.search(r"[\"\u201c\u201d]", inside) or DOTS.search(rest) or TWICE.search(plain(rest))) and yes_pattern(state).match(without_org(plain(words), names, repeats(state))):
         return None
     other = other_org(state, words, names)
-    return (f"You said {other}, and the question is about {state['namespace_check'].get('name') or names[0]}" if other else
+    return (f"You said {other}, and the question is about {state['namespace_check'].get('name') or (names[0] if names else 'the org it was asked in')}" if other else
             f"\"{one_line(words)}\" is not a plain yes to this question")
 
 
@@ -1976,6 +2002,26 @@ def said_of(kind: str, part: dict) -> str:
     name = next((str(by[k]) for k in ("customLabelLong", "customLabel", "Label") if by.get(k)), "")
     name = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", name))).strip()
     return f"the {kind} \"{name[:80]}\"" if name else f"a {kind} with no label"
+
+
+def questions_dropped(requests: list, ids: dict, sections: list) -> list[str]:
+    """Each question an update takes off a section that is there, by its section's place and its label as the org has it (issue 294):
+    one whose field no question of the section's new form fills in. A section whose form is not sent keeps its questions."""
+    held, out = held_rows(sections), []
+    for r in (x for x in requests if x["kind"] == "update" and x.get("object") == SECTION and x["step"] in ids):
+        old, new = row_of(held, ids[r["step"]]).get(N + "FormConfigJSON__c"), (r.get("body") or {}).get(N + "FormConfigJSON__c")
+        if not old or new is None:
+            continue
+        was, now = {}, {}
+        parts_of(old, was, [])
+        parts_of(new, now, [])
+        kept = {filled_in(x).casefold() for k, x in now.items() if k[0] == "question"}
+        for k, x in was.items():
+            field = filled_in(x)
+            if k[0] == "question" and field and field.casefold() not in kept:
+                said = said_of("question", x)
+                out.append(f"{title(r)}: {said if not said.startswith('a question with no label') else f'the question for {field}'}")
+    return out
 
 
 def form_in_words(sent_value, got) -> list[str]:

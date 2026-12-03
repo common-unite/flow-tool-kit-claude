@@ -32,7 +32,7 @@ It decides **what happens and in what order**. The specialist skills do the deta
 
 ### 1. Read the project config
 
-Read `flow-tool-kit.json` at the project root (format: `_shared/standards/project-config.md`). It holds the answers from earlier runs: the edition, audiences and brand kit choice for each org, the link to its brand kit, and the links to this account's design systems. In chat, look for it among the files attached to the conversation or the claude.ai Project. Anything already answered is used, not asked again.
+Read `flow-tool-kit.json` at the project root (format: `_shared/standards/project-config.md`). It holds the answers from earlier runs: the edition, audiences and brand kit choice for each org, the link to its brand kit, and the links to this account's design systems. In chat: from a canvas link (form-design's chat.md), the attached files or the claude.ai Project. Anything already answered is used, not asked again.
 
 **Memory and earlier conversations are hints, not facts.** claude.ai memory, a previous chat or notes in the Project may say how this person worked before ("staff-only, paid, standalone"). Never take any of it silently: say the key choices first in the assumptions, for the person to correct: which org and connector, which form or project, a standalone form or a step in a flow, and who fills it in. On an open request the remembered answer is the best guess of step 2's one question; an advice question needs none. Never skip that question, or one that blocks the build, because memory had an answer. The project config's org-level answers (edition, the org's audiences) still stand; this form's audience and whether it stands alone come from this request or that one confirming line.
 
@@ -156,7 +156,7 @@ Look before building (every section is marked reuse, extend or new, and the pers
 - The plan was shown and confirmed, and every step in it ran or was handed over with the reason (for example, "needs Claude Code").
 - The draft came first, every gap was taken as its recommendation and listed as an assumption, and nothing was asked but what blocks the build.
 - The project config holds this org's edition, audiences and brand kit choice, and this account's design system links.
-- In chat: the form is built or its yes is asked, and the person has `plan.json`, the canvas link, the project config file, and a list of what chat does not do yet, each with how it gets done.
+- In chat: the form is built or its yes is asked, and the person has the canvas link and a list of what chat does not do yet, each with how it gets done. Files only when they ask.
 
 ## Common mistakes
 

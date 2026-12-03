@@ -27,7 +27,7 @@ It can when it has a tool that creates artifacts (the Artifact tool, or chat's o
    ```
 
    The same title: it prints the command that saves the link. Another: it ends with 1, says both titles, and prints the one call that sets it. Make that call, read the list again, write the file again and run this again. Still another, or no call takes a title: tell the person, who renames it in its own title menu, and save the link with the title it has, never with the one it should have.
-5. **Save the link** (ftk-start's folder: `python3 _shared/lib/siblings.py ftk-start`, run from this skill's folder): the `set-brand-kit` command step 4 printed, copied as it is, from `<ftk-start folder>/scripts/`, with the org Id in its place. No org known: leave the Id out. In chat, write `flow-tool-kit.json` to the outputs and suggest adding it to the Project's files.
+5. **Save the link** (ftk-start's folder: `python3 _shared/lib/siblings.py ftk-start`, run from this skill's folder): the `set-brand-kit` command step 4 printed, copied as it is, from `<ftk-start folder>/scripts/`, with the org Id in its place. No org known: leave the Id out. In chat, the file stays in the working folder and is given only when the person asks: the next form design canvas carries the kit's link to a later chat, and the kit is found by its title in this account too.
 6. Say it in one line, with the link: the kit is in the Claude account that is logged in, private until they share it, and every later form starts from it. Say **once** that a kit made in one Claude organization is seen only there.
 
 A publish that refuses a picture: say which one, and go on with the rest only if the person agrees. The kit file is in the last call, so a kit that could not be finished is never half read.

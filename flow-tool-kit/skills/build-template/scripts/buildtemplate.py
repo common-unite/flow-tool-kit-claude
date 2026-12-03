@@ -62,7 +62,9 @@ import respondenttexts  # noqa: E402
 import reviewpage  # noqa: E402
 import writtenform  # noqa: E402  rules, switches and page headers as written, one copy shared with form-design
 from originallook import is_original  # noqa: E402  the original-look test, one copy shared with form-design
-from sforg import BuildError, Org, quoted  # noqa: E402
+import guestread  # noqa: E402  which questions a site's guest user cannot read, and what opens them
+import sforg  # noqa: E402
+from sforg import BuildError, Org, OrgTimeout, quoted, step  # noqa: E402
 
 N = "FlowToolKit__"
 STAR = "*__"
@@ -510,6 +512,7 @@ class Build:
         self.picklist_gaps: list[dict] = []  # planned options the field lacks for the form's record type
         self.long_text = True        # the org has the long twins of label, help text and placeholder (fieldmap.LONG_TEXT)
         self.cut_text: list[str] = []  # wording an org without them cut at 255 characters
+        self.map_left_out: list[str] = []  # Submission Field Map entries whose question the section no longer has
         self.resuming = False        # chat: a build another chat started, gone on with from the plan and the org
         self.chat = False            # claude.ai chat: a component this plan builds goes into its section as JSON
         self.in_section: list[dict] = []  # chat: the components built into their section, offered later as reusable ones
@@ -641,6 +644,8 @@ class Build:
                 f"{STAR}conditionalLogic__r": logic, f"{STAR}sections__r": inner_list}
         if obj != N + "Form_Submission__c":
             mapped = fieldmap.submission_map(component.get("form_template_mapping")) or component.get("submission_field_map")
+            mapped, gone = fieldmap.asked_only(mapped if mapped is None or isinstance(mapped, str) else json.dumps(mapped), [f.get("field") for f in fields])
+            self.map_left_out += [f"{where}: {x}" for x in gone]
             if mapped:
                 root[f"{STAR}Submission_Field_Map__c"] = mapped if isinstance(mapped, str) else json.dumps(mapped)
                 root[f"{STAR}Has_Submission_Map__c"] = True
@@ -785,23 +790,25 @@ def section_label(inner: dict) -> str | None:
 # ---------------------------------------------------------------- project config
 def find_config(plan_path: pathlib.Path | None, explicit: str | None) -> dict:
     if explicit:
-        return json.loads(pathlib.Path(explicit).read_text())
+        return newfields.read_config(pathlib.Path(explicit))
     folder = plan_path.resolve().parent if plan_path else pathlib.Path.cwd()
     for candidate in [folder, *folder.parents]:
         path = candidate / "flow-tool-kit.json"
         if path.exists():
-            return json.loads(path.read_text())
+            return newfields.read_config(path)
     return {}
 
 
 def org_settings(plan: dict, config: dict) -> dict:
-    """The org's answers from ftk-start: edition, audiences and brand kit choice. The plan's intake.edition wins."""
-    orgs = config.get("orgs") or {}
-    org_id = (plan.get("intake") or {}).get("org_id")
-    entry = orgs.get(org_id) if org_id in orgs else (next(iter(orgs.values())) if len(orgs) == 1 else {})
+    """The org's answers from ftk-start: edition, audiences and brand kit choice. The plan's intake.edition wins. Only the plan's own
+    org's entry is read (newfields.org_entry): a plan whose org the config does not hold takes nothing of another org, and
+    `not_held` names its Id for the warning."""
+    entry = newfields.org_entry(config, plan)
+    org_id = str((plan.get("intake") or {}).get("org_id") or "")
     return {"edition": (plan.get("intake") or {}).get("edition") or entry.get("edition") or "paid",
             "audiences": entry.get("audiences") or [], "brand_kit": (entry.get("brand_kit") or {}).get("choice"),
-            "org_name": entry.get("name"), "connector": entry.get("connector"), "known": bool(entry), "saved_kit": brandlook.saved_kit(config, plan)}
+            "org_name": entry.get("name"), "connector": entry.get("connector"), "known": bool(entry), "saved_kit": brandlook.saved_kit(config, plan),
+            "not_held": org_id if org_id and not entry and (config.get("orgs") if isinstance(config, dict) else None) else None}
 
 
 # ---------------------------------------------------------------- prefill
@@ -1045,12 +1052,12 @@ def check_theme(plan: dict, stored, org) -> None:
                          f"draw the plan again so the person sees it, then build: {json.dumps({'QualifiedApiName': name, **seen})}")
 
 
-def look_lines(plan: dict, row: dict | None, org_id: str, org) -> list[str]:
+def look_lines(plan: dict, row: dict | None, org_id: str, org, chat: bool = False, chrome: bool = False) -> list[str]:
     """What the question before a build says about the form's heading band, card, section color and label weight, by the script
     that asks it. row: the form as the org has it, None for a new one. A new form: that it keeps its own, unless the plan sets
     all four. A rebuild: what it changes there, or that the org's values could not be read, or nothing when nothing changes.
-    Either one: each picture of the design that will not be on the form."""
-    pictures = header.picture_lines(plan)
+    Either one: each picture of the design that will not be on the form, and in chat the ways to load it first."""
+    pictures = header.picture_lines(plan, chat, chrome)
     if row is None:
         return pictures + ([] if headings.chosen(plan) else [headings.keeps(plan)])
     new = headings.style_tokens(brandstyles.plan_tokens(plan), (plan.get("template") or {}).get("Style_Overrides__c"))
@@ -1158,6 +1165,7 @@ def ask_first(plan: dict, org, settings: dict) -> dict:
     problems = plan_problems(json.loads(json.dumps(plan)), settings.get("edition") or "paid", build_mode(plan), saved_kit=settings.get("saved_kit"))[1]
     if problems:  # nobody is asked about a build that cannot run
         raise BuildError("The plan cannot be built exactly:\n  " + "\n  ".join(problems))
+    step("reading the org for the question: the pictures, the form and its theme")
     header.brand_images(plan, org)  # a logo or a picture the org does not have stops the build, so it is named before anybody is asked
     info = org.query("SELECT Id, Name FROM Organization")[0]
     template_id = (plan.get("build") or {}).get("template_id")
@@ -1189,6 +1197,20 @@ def header_choice(plan: dict) -> dict:
     return {"mode": "packaged" if shape == "overlay" else "created", "shape": shape, "banner": banner}
 
 
+def map_left_out(run) -> list[str]:
+    """The warning for the Submission Field Map entries a build left out because their question is gone (issue 294), or none."""
+    return ["The submission map leaves out these fields, because their section no longer asks them: " + "; ".join(dict.fromkeys(run.map_left_out))
+            + ". Take them out of form_template_mapping in plan.json too."] if run.map_left_out else []
+
+
+def build_record(plan: dict) -> None:
+    """The plan's `build` is what a build writes into it, an object, or nothing (issue 274): a hand-made one of another kind stops here, with
+    nothing read or written, never part way through."""
+    if "build" in plan and not isinstance(plan["build"], dict):
+        raise BuildError(f"The plan's build is {type(plan['build']).__name__} {json.dumps(plan['build'], default=str)[:60]}, and a build writes an object there "
+                         "(its form's Id, its names and what it wrote). Take it out of a hand-made plan, or put back the one the last build wrote. Nothing was read or written.")
+
+
 def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = None, out_dir: pathlib.Path | None = None,
           on_template=None, refresh_headers: bool = False, missing_fields=None, leave_out_new_fields: bool = False,
           asset_rows: list | None = None, chat: dict | None = None, resume: dict | None = None, asked_texts: dict | None = None) -> dict:
@@ -1201,8 +1223,10 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     read in the org; the requests, what is done and the question all come from the plan and the org's reads.
     asked_texts (a real build): what its question said becomes of the texts the design does not have (ask_first's texts). The build reads
     them again, before its first write and before the form's, and stops (AskedAgain) when they are not what was asked.
+    The plan's own build record is checked first (build_record).
     leave_out_new_fields (records mode, Claude Code only): the person chose a draft without the questions whose new fields
     the org lacks. Without it the build stops before writing anything and hands back the one ask (NewFieldsNeeded)."""
+    build_record(plan)
     settings = settings or {"edition": "paid", "audiences": [], "brand_kit": None}
     started = time.time()
     out_dir = out_dir or pathlib.Path.cwd()
@@ -1230,7 +1254,11 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     if run.resuming and resume is not None and not build_info.get("template_id") and chatbuild.RECORD_ID.match(str((resume.get("ids") or {}).get("template") or "")):
         build_info["template_id"] = resume["ids"]["template"]
     report = {"created": {}, "updated": {}, "deleted": {}, "warnings": [], "setup": [], "handoffs": [], "edition": edition, "build_mode": mode}
-    if not settings.get("known"):
+    if settings.get("not_held"):
+        report["warnings"].append(f"intake.org_id {settings['not_held']} is not in flow-tool-kit.json, so nothing saved for another org is used for it "
+                                  f"(edition, audiences, name prefix, catalog): built as the {edition} edition with no brand kit. Run ftk-start for "
+                                  "this org, or correct intake.org_id.")
+    elif not settings.get("known"):
         report["warnings"].append(f"No project config for this org (flow-tool-kit.json): built as the {edition} edition with no brand kit. Run ftk-start first to record the org's answers.")
 
     components, problems, warnings, planned = plan_problems(plan, edition, mode, saved_kit=settings.get("saved_kit"))
@@ -1254,7 +1282,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     report["rules"] = planned
     facts = None
     if reader is not None:
-        facts = chat_facts(plan, components, run, reader)
+        facts = chat_facts(plan, components, run, reader, settings)
         if reader.needs:
             return {"build_mode": mode, "reads": reader.needs, "next": "run each read through the connector, one at a time, save what came back under its "
                     "key in one JSON file, and run the dry run again with --chat --org-rows <that file>; repeat while it prints reads. Nothing is asked "
@@ -1291,8 +1319,17 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         report["form_labels"] = {"tokens": formlabels.tokens(plan), "defined": sorted(formlabels.entries(plan))}
     head = header_choice(plan)
     # The logo, banner and tile: each Asset File looked up, so its name carries its own prefix, or a link used as given
-    assets, report["brand_images"], notes = header.brand_images(plan, reader if run.chat else None if dry_run else org, asset_rows,
-                                                                settings.get("asset_namespace"))
+    try:
+        assets, report["brand_images"], notes = header.brand_images(plan, reader if run.chat else None if dry_run else org, asset_rows,
+                                                                    settings.get("asset_namespace"), bool(run.chat))
+    except header.PicturesNotLoaded as stop:
+        offer = header.load_offer(stop.to_load, bool(settings.get("chrome"))) if run.chat else None
+        if not offer:
+            raise
+        files = [str((out_dir or pathlib.Path.cwd()) / plan["images"][p["role"]]) for p in stop.to_load
+                 if p["do"] == "upload" and (plan.get("images") or {}).get(p["role"])]
+        raise BuildError(f"{stop}\nSay this to the person as it is" + (", and attach these files for them to download: " + ", ".join(files) if files else "")
+                         + ".\n\n" + offer) from None
     report["warnings"] += notes
     banner_words(plan, assets, names, template_fields)
 
@@ -1357,6 +1394,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
             template_fields[N + "FormQualifiedApiName_Header__c"] = head["name"]
         report["header"] = {k: v for k, v in head.items() if k != "banner"}
         pages, sections = records()
+        report["warnings"] += map_left_out(run)
         planned_tokens = brandstyles.plan_tokens(plan)
         candidates, template_only = brandstyles.split(planned_tokens, settings.get("brand_org_wide"))
         report["styles"] = {"org_wide_candidates": candidates, "template_only": template_only,
@@ -1387,6 +1425,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     for c in components.values():
         if c.get("built_shape") == "json":
             c.pop("built_shape")  # chat built it into its section; this build makes the component
+    step("reading the org: Form Template, its theme and the form's objects and fields")
     info = org.query("SELECT Id, Name, NamespacePrefix, OrganizationType FROM Organization")[0]
     report["org"] = {"name": info.get("Name"), "namespace": info.get("NamespacePrefix") or None}
     template_object = N + "Form_Template__c"
@@ -1437,8 +1476,10 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
             ([f"Fields the plan names are in the org, but this user has no access to them: {', '.join(seen)}. Assign a permission set that "
               "grants Read and Edit on them, then build again."] if seen else []) +
             ([f"Fields the plan names are not in this org: {', '.join(gone)}."] if gone else [])))
+    if choices:
+        step(f"reading the picklist values of {len(choices)} choice question{'s' if len(choices) != 1 else ''}, one read per object")
     run.picklist_gaps = check_picklists(org, choices, (plan.get("intake") or {}).get("record_type"), report)
-    misfits = [g for g in run.picklist_gaps if g["shows_all"] and g["offered"]]
+    misfits =[g for g in run.picklist_gaps if g["shows_all"] and g["offered"]]
     if misfits:
         raise BuildError("Not built: these questions' choices do not fit their field, so the form would show the field's own values:\n  " +
                          "\n  ".join(f"{g['where']}: {g['field']} offers {', '.join(g['offered'][:6])}{' and more' if len(g['offered']) > 6 else ''}, "
@@ -1447,6 +1488,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
                                       "as {value, label})" if g["stored_as"] else "") for g in misfits) +
                          "\nUse a field whose values are the planned ones, or a new field, then draw and build again.")
 
+    step("checking the conversion values, section tags, prefill flow and Form Labels")
     gaps = conversion_value_gaps(org, template)
     if gaps:
         raise BuildError("The Form Template's conversion values are not offered by this org: " + "; ".join(gaps) + ". In an NPSP or Nonprofit Cloud "
@@ -1491,6 +1533,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     referenced = [c["name"] for c in components.values() if c.get("decision") in ("reuse", "update", "shared-new", "extend") and c.get("name")]
     as_metadata = {c["key"]: owned_name(c, run.family, run.form_ids) for c in components.values()
                    if c.get("decision") in OWNED and built_shape(c, mode) == "metadata"}
+    step("reading the components the form uses")
     run.kinds.update(recordcomponents.component_kinds(org, referenced + list(as_metadata.values())))
     waiting = [f"{key} ({name})" for key, name in as_metadata.items() if run.kinds.get(name, ("",))[0] != "metadata"]
     if waiting:
@@ -1576,6 +1619,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     if asked_texts is not None and chatbuild.becomes_words(rebuild_texts(plan, org, settings) if stored else {}) != chatbuild.becomes_words(asked_texts):
         raise AskedAgain([])  # the last look before the first write
     if specs:
+        step(f"creating {len(specs)} component{'s' if len(specs) != 1 else ''}")
         try:
             created = recordcomponents.create_components(org, specs, "" if info.get("NamespacePrefix") == "FlowToolKit" else "FlowToolKit.")
         except RuntimeError as error:
@@ -1610,6 +1654,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     if run.cut_text:
         report["warnings"].append("This org's Flow Tool Kit has no long label, help text or placeholder fields, so wording past 255 characters "
                                   "was cut: " + "; ".join(dict.fromkeys(run.cut_text)) + ". Upgrade Flow Tool Kit and rebuild for the whole text.")
+    report["warnings"] += map_left_out(run)
 
     template_id = build_info.get("template_id")
     prefill_field = N + "Prefill_Template__c" if N + "Prefill_Template__c" in template_known else None
@@ -1632,6 +1677,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     report["empties"] = chatbuild.becomes_words(lines)
     prefill_before = found[0].get(prefill_field) if found and prefill_field else None
     created_now, new_prefill = False, None
+    step(f"writing the template, its {len(pages)} page{'s' if len(pages) != 1 else ''} and {len(sections)} section{'s' if len(sections) != 1 else ''}")
     try:
         if template_id:
             org.save("PATCH", [{"attributes": {"type": template_object}, "Id": template_id, **chatbuild.storable_record(template_object, template_fields)}])
@@ -1650,6 +1696,9 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         report["rules_built"] = count_rules(org, template_id, report.get("components") or {}, run.kinds)
         if report["rules_built"] != planned:
             raise BuildError(f"Conditional rules in the org {report['rules_built']} differ from the plan {planned}")
+    except OrgTimeout as error:  # the org is not answering, so nothing is deleted or sent again: what is there is said
+        raise OrgTimeout(f"{error} " + (f"The new template {template_id} is in the org, not finished: delete it in Form Builder before you build again."
+                                        if created_now else f"The template {template_id} may be partly rebuilt: run the build again once the org answers.")) from None
     except BuildError as error:
         if created_now:
             org.delete([template_id])  # pages and sections go with it
@@ -1669,7 +1718,8 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     report["not_built"] = run.not_built
     report["record_components"] = sorted(name for name, (kind, _) in run.kinds.items() if kind == "record")
     used = {*report["record_components"], str(head_name or "").removesuffix("_v0")} - {""}
-    report["inactive_components"] = recordcomponents.inactive(org, used) if used else []
+    step("checking what the form still needs: active components, guest access, setup")
+    report["inactive_components"] =recordcomponents.inactive(org, used) if used else []
     if report["inactive_components"]:
         report["warnings"].append("Not active, so a guest cannot see them (Form Load Error, \"Form Name is Not Valid\"): "
                                   f"{', '.join(report['inactive_components'])}. Ask before changing one, because other templates may use it: "
@@ -1707,7 +1757,7 @@ def chat_mode(plan: dict, mode: str) -> str:
     return "records"
 
 
-def chat_facts(plan: dict, components: dict, run, reader) -> dict:
+def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None = None) -> dict:
     """Everything chat has to read before it asks for the yes, in narrow queries, and the stops a read can bring. While a read
     is missing (reader.needs), the rest waits."""
     row = chatbuild.organization(reader)
@@ -1745,7 +1795,7 @@ def chat_facts(plan: dict, components: dict, run, reader) -> dict:
         facts["template"] = reader.query(f"SELECT Id, Name, {N}Theme__c, {N}Style_Overrides__c FROM {chatbuild.TEMPLATE} WHERE Id = '{template_id}'")
         facts["existing"] = {
             "pages": reader.query(f"SELECT Id, {N}ExternalId__c, {N}Page_Label__c, {N}Position__c FROM {chatbuild.PAGE} WHERE {N}Form_Template__c = '{template_id}'"),
-            "sections": reader.query(f"SELECT Id, {N}Form_Template_Page__c, {N}Position__c, {N}Title__c FROM {chatbuild.SECTION} "
+            "sections": reader.query(f"SELECT Id, {N}Form_Template_Page__c, {N}Position__c, {N}Title__c, {N}FormConfigJSON__c FROM {chatbuild.SECTION} "
                                      f"WHERE {N}Form_Template_Page__r.{N}Form_Template__c = '{template_id}'")}
     else:
         facts["same_name"] = reader.query(f"SELECT Id FROM {chatbuild.TEMPLATE} WHERE Name = {quoted([run.form])}")
@@ -1763,11 +1813,13 @@ def chat_facts(plan: dict, components: dict, run, reader) -> dict:
     if not template_id or facts["template"] or (plan.get("template") or {}).get("Theme__c"):
         check_theme(plan, str(facts["template"][0].get(N + "Theme__c") or "") if template_id and facts["template"] else None, reader)
     if not template_id or facts["template"]:
-        facts["look"] = look_lines(plan, facts["template"][0] if template_id else None, facts["organization"]["Id"], reader)
+        facts["look"] = look_lines(plan, facts["template"][0] if template_id else None, facts["organization"]["Id"], reader, True,
+                                   bool((settings or {}).get("chrome")))
     choice = header_choice(plan)
     if choice["mode"] == "created":
         reader.query(chat_header_soql(choice["shape"]))
     facts["open_to"] = open_to(plan, namespace, reader)
+    facts["guest_read"] = guestread.check(plan, namespace, reader, (settings or {}).get("audiences"))
     if reader.needs:
         return facts
     if not facts["known"][chatbuild.TEMPLATE]:
@@ -1823,6 +1875,12 @@ def texts_now(template_id: str, template_fields: dict, pages: list, wrote, org) 
     the design's none, and the guard of issue 296 on what is written."""
     there = {p.get(N + "ExternalId__c"): p["Id"] for p in org.query(f"SELECT Id, {N}ExternalId__c FROM {chatbuild.PAGE} WHERE {N}Form_Template__c = '{template_id}'")}
     ids, rows = {**there, "template": template_id}, texts_on(template_id, org, org.fields(chatbuild.TEMPLATE))
+    held = chatbuild.held_rows(rows)
+    unread = [place for obj, of, place, _ in told(template_fields, pages) if ids.get(of) and not chatbuild.row_of(held, ids[of])
+              and any(N + k in org.fields(obj) for k in chatbuild.TEXTS[obj])]
+    if unread:  # an empty read (issue 274): what is on them is not known, so nothing can be said of their words
+        raise BuildError(f"The texts on {'; '.join(unread)} could not be read (the org gave no row), so this rebuild cannot say what becomes of their words. "
+                         "Nothing was written.")
     empty, lines = becomes_by_claude_code(template_fields, pages, ids, wrote, rows)
     template_fields = {**chatbuild.worded(chatbuild.TEMPLATE, template_fields), **{N + k: None for k in empty["template"]}}
     pages = [{**chatbuild.worded(chatbuild.PAGE, p), **{N + k: None for k in empty[p[N + "ExternalId__c"]]}} for p in pages]
@@ -1991,9 +2049,16 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
 
         reads_first = {"build_mode": "records", "next": "run each read through the connector, one at a time, save what came back under its key in one JSON file, and "
                        "run the dry run again with --chat --org-rows <that file>: what is on the form now decides what this update empties"}
-        read_texts(chatbuild.texts_to_read(requests, ids, known, wrote))
+        to_read = chatbuild.texts_to_read(requests, ids, known, wrote)
+        read_texts(to_read)
         if reader.needs:
             return {**reads_first, "reads": reader.needs}
+        missing = chatbuild.not_read(to_read, rows)
+        if missing:  # an empty read: what is on them is not known, so the question cannot say what becomes of their words
+            places = [place for _, record_id, place, _ in chatbuild.updates_of(requests, ids) if record_id in missing]
+            raise BuildError(f"The read of the texts on {'; '.join(places)} came back without {'it' if len(places) == 1 else 'them'}, so this update cannot say what "
+                             "becomes of their words. Nothing was written. Run that read again and save every row it gives (no access to the record, or "
+                             "an empty answer, is said to the person as it is).")
         empty, texts = chatbuild.what_becomes(requests, ids, wrote, rows)
         requests, ids, stay = chatbuild.build_requests(template_fields, by_page, known, {"template": template_id}, facts["existing"], run.resuming, empty)
         read_texts(chatbuild.emptied_unread(chatbuild.updates_of(requests, ids), rows))  # the guard (issue 296): no text is emptied unread, or unnamed
@@ -2007,6 +2072,8 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
              if f["follow_up"] != "new fields"]
     access = access_follow_up(plan, facts["check"]["namespace"], facts.get("open_to"))
     later += [access] if access else []
+    guests = guestread.follow_up(facts.get("guest_read"))  # chat opens no form, so this read is its one warning before the link is shared
+    later += [guests] if guests else []
     on = chatbuild.sending(template_fields)
     if on:
         later.append({"follow_up": "turning the form's emails on", "names": on, "skill": "the person, on the Form Template",
@@ -2017,8 +2084,9 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
         later.append({"follow_up": "reusable components", "names": reusable, "skill": "build-form-component",
                       "what": "Each goes whole on its own section. Offer to make it one shared component afterwards: its checked "
                               "JSON goes in through Form Builder's Import, then the section points at it."})
+    dropped = chatbuild.questions_dropped(requests, ids, facts["existing"].get("sections") or []) if template_id else []
     ask = chatbuild.build_ask(org, template_fields, by_page, requests, stay, facts["same_name"], reused, bool(template_id),
-                              run.resuming and bool(template_id), texts)
+                              run.resuming and bool(template_id), texts, dropped)
     ask = with_look(ask, facts.get("look") or [])
     writes, verb = sum(r["kind"] != "read" for r in requests), "finish" if run.resuming and template_id else "update" if template_id else "build"
     yes_to = {"do": {"build": ["build", "create", "make"], "update": ["update"], "finish": ["finish", "complete"]}[verb],
@@ -2338,6 +2406,10 @@ def setup_steps(org, plan: dict, template_fields: dict, components: dict, settin
                          f"rule reads ({', '.join(fields)}); an unreadable rule blocks submission rather than waiving payment.")
         if plan.get("url_parameters"):
             steps.append("URL parameters: the guest needs Edit on every Form Submission field a parameter fills.")
+    guests = guestread.follow_up(guestread.check(plan, (report.get("org") or {}).get("namespace"), org, settings.get("audiences")))
+    if guests:
+        report["guest_read"] = guests
+        steps.append(f"Questions a site's guest user cannot read: {guests['what']}")
     for p in plan.get("url_parameters") or []:
         steps += url_parameter_notes(org, p)
     flow = prefill_flow(plan)
@@ -2392,6 +2464,8 @@ def main(argv=None):
     parser.add_argument("--out", help="write the full report (with --dry-run, every record) to this file")
     parser.add_argument("--refresh-headers", action="store_true", help="rewrite the org's Compact or Split header component from the current settings")
     parser.add_argument("--chat", action="store_true", help="with --dry-run: the reads, then the question and the ordered single requests chat sends")
+    parser.add_argument("--chrome", action="store_true", help="with --chat, when this chat has Claude in Chrome: a picture the org does not have "
+                                                              "is offered to Claude in Chrome first, then Claude Code, then by hand")
     parser.add_argument("--resume", help="with --chat: the requests file of a build another chat started, to go on from the plan and the org's reads")
     parser.add_argument("--org-rows", help="with --chat: the rows the reads brought back, by key, in one JSON file")
     parser.add_argument("--missing-fields", help="records mode, with --dry-run (chat): comma-separated proposed new fields the org lacks; "
@@ -2412,6 +2486,7 @@ def main(argv=None):
         parser.error("--chat goes with --dry-run: the requests are sent through the connector, never by this command")
     path = pathlib.Path(args.plan)
     plan = json.loads(path.read_text())
+    build_record(plan)
     review = None
     if not args.dry_run:
         review = reviewpage.redraw(path, plan, args.config)  # the design check again, and the page drawn from what is built
@@ -2420,8 +2495,9 @@ def main(argv=None):
         if review and earlier and review.get("redrawn") and not review.get("changed"):
             review = earlier
     looked_up = json.loads(pathlib.Path(args.asset_rows).read_text()) if args.asset_rows else {}
-    settings = {**org_settings(plan, find_config(path, args.config)), "brand_org_wide": args.brand_org_wide,
+    settings = {**org_settings(plan, find_config(path, args.config)), "brand_org_wide": args.brand_org_wide, "chrome": args.chrome,
                 "asset_namespace": looked_up.get("namespace"), "catalog": newfields.find_catalog(plan, path, args.config)}
+    sforg.SAYING["on"] = not args.dry_run  # one line per stage on stderr while it reads and writes; a dry run reads no org
     org = None if args.dry_run else Org(args.org)
     if org is not None:
         specialist_gate(plan, build_mode(plan))
@@ -2461,6 +2537,8 @@ def main(argv=None):
         if args.out:  # replace an earlier dry run's requests, so none of them can be sent
             pathlib.Path(args.out).write_text(json.dumps(stop.report(), indent=1, ensure_ascii=False))
         raise
+    if isinstance(getattr(org, "stopped", None), OrgTimeout):  # a call that ran out of time, where a caller went on without its answer: the build still stops
+        raise org.stopped
     if not args.dry_run:
         if review:
             report["review_page"] = review

@@ -45,7 +45,11 @@ def load(path: str | None) -> dict:
     if not path or not os.path.isfile(path):
         return {}
     with open(path, encoding="utf-8-sig") as handle:
-        data = json.load(handle)
+        try:
+            data = json.load(handle)
+        except json.JSONDecodeError as exc:  # said in words with its place, never as a traceback
+            raise SystemExit(f"Stopped: {path} cannot be read: it is cut off or is not JSON (line {exc.lineno}, column {exc.colno}: "
+                             f"{exc.msg}). Put back a complete copy, or run ftk-start again to write it, then run this again.")
     return data if isinstance(data, dict) else {}
 
 

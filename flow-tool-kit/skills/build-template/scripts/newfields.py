@@ -58,6 +58,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+import brandimages  # noqa: E402  flow-tool-kit.json's entry for one org, one copy with brand-kit and the emails
 import fieldmeaning  # noqa: E402  the meaning check: a field that already means the same is used before a new one
 
 N = "FlowToolKit__"
@@ -294,15 +295,30 @@ def find_catalog(plan: dict, plan_path: pathlib.Path, config: str | None = None)
     folder = plan_path.resolve().parent
     for path in [pathlib.Path(config)] if config else [f / "flow-tool-kit.json" for f in (folder, *folder.parents)]:
         if path.is_file():
-            try:
-                orgs = json.loads(path.read_text()).get("orgs") or {}
-            except (ValueError, AttributeError):
-                return None
-            org_id = (plan.get("intake") or {}).get("org_id")
-            entry = orgs.get(org_id) if org_id in orgs else (next(iter(orgs.values())) if len(orgs) == 1 else {})
+            entry = org_entry(read_config(path), plan)
             found = path.resolve().parent / str(entry.get("catalog") or "")
-            return found if found.is_file() else None
+            return found if entry.get("catalog") and found.is_file() else None
     return None
+
+
+def read_config(path: pathlib.Path) -> dict:
+    """flow-tool-kit.json, or a stop in words: a file cut off in the middle, or one that is not a JSON object, is said with its
+    place and what to do, never as a Python traceback. Nothing is built."""
+    try:
+        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"Stopped: {path} cannot be read: it is cut off or is not JSON (line {exc.lineno}, column {exc.colno}: {exc.msg}). "
+                         "Nothing was built. Put back a complete copy, or run ftk-start again to write it, then run this again.")
+    if not isinstance(data, dict):
+        raise SystemExit(f"Stopped: {path} holds a {type(data).__name__}, not the settings object ftk-start writes. Nothing was built. "
+                         "Put back a complete copy, or run ftk-start again to write it, then run this again.")
+    return data
+
+
+def org_entry(config: dict, plan: dict) -> dict:
+    """The config's entry for the plan's org (intake.org_id, 15 or 18 characters); with no org named, the only one. An org the
+    config does not hold gets {}: another org's edition, audiences, name prefix and catalog are never this one's."""
+    return brandimages.org_entry(config, (plan.get("intake") or {}).get("org_id"))
 
 
 NOT_CHECKED = "not run (no catalog): say so in one line. Run org-catalog, or pass --catalog <catalog.json>"
@@ -1087,10 +1103,16 @@ def assignments(set_id: str, who: dict) -> list[dict]:
              "say": f"The permission set for {name}: added."} for n, (user, name) in enumerate(zip(who["people"], who["names"]), 1)]
 
 
+THE_ONE = ["that user", "this user", "the user", "that person", "this person", "the person"]  # the one person a question names, said back
+
+
 def yes_to_give(sets: list[str], who: dict) -> dict:
+    """What a yes to giving a set may say. The question names each person; when it names one, "that user" or "that person" can only
+    be them, so it is a yes too (a rehearsal's "yes, assign it to that user" was refused). With two or more, only their names."""
     names = who["names"]
     return {"do": ["assign", "give", "add", "make"], "what": ["permission set", "set", "assignment", "access"], "names": sets,
-            "who": [", ".join(names), *([who["which"], "that account", "this account"] if who["own"] and len(names) == 1 else []),
+            "who": [", ".join(names), *(THE_ONE if len(names) == 1 else []),
+                    *([who["which"], "that account", "this account"] if who["own"] and len(names) == 1 else []),
                     *([", ".join(names[:-1]) + f" and {names[-1]}", f"{names[0]} and {names[1]}"] if len(names) == 2 else [])]}
 
 

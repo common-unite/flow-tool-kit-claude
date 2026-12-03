@@ -332,6 +332,32 @@ def form_row(plan: dict) -> int:
     return 3 if n == 1 else 4 if n == 2 else 5
 
 
+def source_questions(ir: dict | None) -> list:
+    """The source's questions a respondent sees: shown, not hidden, with a label. The one count of them the drawing and the
+    reply use."""
+    return [f for f in (ir or {}).get("fields") or [] if f.get("present_in_rendered_form", True) and f.get("input_type") != "hidden" and f.get("label")]
+
+
+def facts(plan: dict, ir: dict | None) -> str:
+    """What the reply may say about the form, counted from plan.json as it is now: its pages, the source's questions, the
+    plan's (placed, dropped, added, new fields) and whether Save Progress is on. A count or a setting said from memory
+    was wrong in a rehearsal twice; this line is the one to say."""
+    placed = [f for _, _, f in conditions.iter_fields(plan)]
+    template = plan.get("template") or {}
+    parts = [f"{len(pages(plan))} page(s)"]
+    asked = source_questions(ir)
+    if asked:
+        ids = {f.get("id") for f in asked}
+        on_form = ({f.get("source_id") for f in placed} | {c.get("source_id") for f in placed for c in (f.get("repeater") or {}).get("columns") or []}) & ids
+        dropped = {d.get("source_id") for d in plan.get("dropped") or []} & ids - on_form
+        left = len(ids - on_form - dropped)
+        parts.append(f"the source asks {len(asked)} question(s): {len(on_form)} on the form, {len(dropped)} dropped" + (f", {left} not placed yet" if left else ""))
+    parts.append(f"the form asks {len(placed)} question(s)" + (f", {sum(1 for f in placed if f.get('added'))} of them added" if any(f.get("added") for f in placed) else ""))
+    parts.append(f"{sum(1 for f in placed if f.get('new_field'))} new field(s)")
+    parts.append("Save Progress " + ("on" if template.get("Allow_Save_Progress__c") else "off"))
+    return "; ".join(parts)
+
+
 def is_long(plan: dict) -> bool:
     return form_row(plan) == 6
 

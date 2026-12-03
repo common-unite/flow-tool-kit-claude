@@ -6,7 +6,7 @@ Every email of an organization shares one letterhead: the brand bar with the log
 
 1. The plan's own `style`, `assets` and `emails.letterhead` (form-design wrote them from the brand kit the person chose).
 2. The brand kit's `brand-kit.json`, read from its artifact ([_shared/standards/brand-kit.md](../_shared/standards/brand-kit.md)): `colors` (`primary`, `heading`, `accent`, `background`), `fonts` (`body`, `heading`), `images.logo.alt` and `brandName`. Pass it with `--brand`. It has no name for the logo or banner, because the name differs in every org: those come from the plan's `assets`, or from `flow-tool-kit.json` for this org (found above the plan, or `--config`). One this org does not have yet is a warning, and is left out.
-3. The org's Form Style defaults (Brand color, Font, Heading font, Default Logo and its alt text), from the catalog.
+3. The org's Default Logo and its alt text, from the catalog's Form Style defaults. Never the org's Brand color, Font or Heading font: a form built without a brand kit has its own look (the plugin's blue and Arial, or its plan's style), even after a brand was saved for the whole org, so its emails wear that look too.
 4. Flow Tool Kit's neutral palette, the same one form-design falls back to. No brand kit is fine.
 
 `style` keys: `brand` (the bar and button), `heading_color` (headings and footer), `background` (around the card), `font`, `heading_font` (or the full `font_css`, `heading_font_css`), `Corner radius` (the button). White text sits on `brand` and `heading_color`, so both need at least **4.5:1** contrast with white; the build warns below that and the fix is a darker shade in the plan's style.

@@ -881,7 +881,7 @@ def source_boards(ctx: Ctx, screenshot_url: str | None, screenshot_size: tuple) 
     src = ctx.plan.get("source") or {}
     if (src.get("platform") or "brief") == "brief":
         return []
-    fields = [f for f in (ctx.ir or {}).get("fields") or [] if f.get("present_in_rendered_form", True) and f.get("input_type") != "hidden" and f.get("label")]
+    fields = planrules.source_questions(ctx.ir)
     url = src.get("url")
     link = f' · <a href="{esc(url)}" target="_blank" rel="noopener">open the source form</a>' if url else ""
     counted = f" · {len(fields)} questions" if fields else ""  # nothing captured yet is not a source with no questions

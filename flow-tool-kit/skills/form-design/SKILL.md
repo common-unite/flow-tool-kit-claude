@@ -32,7 +32,7 @@ The plan is the source of truth and the canvas is drawn from it by `scripts/draw
 
 | Runtime | What works |
 |---|---|
-| claude.ai chat (code execution on) | Everything: write `plan.json`, run `draw_plan.py --mode chat`, publish the canvas in calls of 16 files (the run puts the design system files and every image in the batches: no upload, no copy by hand). Give the person `plan.json`, `field-audit.csv` and the canvas link. Then say the case that fits in What chat builds ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)) and nothing wider: the build goes on in this chat, after a yes that names the org. No render check (no browser): look at the canvas yourself before saying it is done |
+| claude.ai chat (code execution on) | Everything: write `plan.json`, run `draw_plan.py --mode chat`, publish the canvas in calls of 16 files (the run puts the design system files and every image in the batches: no upload, no copy by hand). Give the person the canvas link: it carries the plan and this org's settings to the next chat ([references/chat.md](references/chat.md), The files stay in the canvas). Files only when they ask. Then say the case that fits in What chat builds ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)) and nothing wider: the build goes on in this chat, after a yes that names the org. No render check (no browser): look at the canvas yourself before saying it is done |
 | Claude Code, local or on the web | Everything, plus the headless render check (`check_render.cjs`) and server-side copying of the design system (`--mode code`) |
 
 Without the Design type (some organizations turn it off) the run still writes `plan.json`, `field-audit.csv` and `design/review.html`, one self-contained page with the same components. That page is a fallback: it has passed a headless render in Claude Code, but it has not been tried as a published artifact in chat yet. Tell the person that when you hand it over.
@@ -65,7 +65,7 @@ Then the assumptions: every gap taken as its recommendation, one line each (`_sh
 
 ## Look at it before saying it is done
 
-In Claude Code, run `node scripts/check_render.cjs _forms/<slug>/design --write-heights`, open every screenshot it writes under `design/render/`, and fix what you see before publishing. In chat, open the published canvas and look at every artboard. Check at least: every section full width and none nested; the banner as the template header with no page header repeating the title; card and option labels visible; Yes or No, never TRUE or FALSE; no field names or internal notes in respondent copy; frames fitting their content; utility icons only; every button bar inside its artboard. Recheck after every publish, the last small one included.
+In Claude Code, run `node scripts/check_render.cjs _forms/<slug>/design --write-heights`, open every screenshot it writes under `design/render/`, and fix what you see before publishing. In chat, open the published canvas and look at every artboard. Check at least: every section full width and none nested; the banner as the template header with no page header repeating the title; card and option labels visible; Yes or No, never TRUE or FALSE; no field names or internal notes in respondent copy; frames fitting their content; utility icons only; every button bar inside its artboard. Recheck after every publish, the last small one included. A canvas that opens too small to see (1%, a speck): `scripts/check_canvas.py` on its `canvas.json`, read back from the canvas, names the cause or says the places are not it ([references/canvas-too-small.md](references/canvas-too-small.md)).
 
 ## During the review
 
@@ -78,7 +78,7 @@ Change `plan.json`, run `draw_plan.py` again and publish only the batches with c
 - `draw_plan.py` runs clean and `--check` passes: every page described, every section titled or deliberately headerless, every rule labelled, every catalog match answered, every new or extended component's shape recommended, asked and recorded.
 - Every source field is in the plan, or in `dropped` with its reason; the plan has no more show/hide rules than the source; every required flag is the source's, or the person confirmed the change in `required_change`, and each Address row is required exactly when one of its parts is (Flow Tool Kit enforces the row's flag on every part).
 - Every field has a target, a placement reason, a control with its stored variant name, widths at three sizes and a status; gaps are listed in `gaps`, not drawn as if they work.
-- The canvas and the plan agree, the canvas has been looked at, and the person has `plan.json`, `field-audit.csv` and the canvas link.
+- The canvas and the plan agree, the canvas has been looked at, and the person has the canvas link, which carries the plan and the org's settings to a later chat. In Claude Code `plan.json` and `field-audit.csv` are in the project folder too; in chat, files only when they ask.
 - Flow Sections and custom LWCs are named for build-flow-section and build-custom-lwc; the next step is build-template (load `flow-tool-kit:build-template` with the Skill tool; in chat, read its SKILL.md).
 
 ## Common mistakes
