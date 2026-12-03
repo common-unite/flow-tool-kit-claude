@@ -52,6 +52,7 @@ import checked  # noqa: E402  the record a specialist skill's check leaves in pl
 import fieldmap  # noqa: E402
 import formlabels  # noqa: E402
 import formnames  # noqa: E402
+import canvasdrift  # noqa: E402  what the plan changes from the approved canvas, named in the build question
 import header  # noqa: E402
 import headings  # noqa: E402  how the package draws a heading, and whether it can be read: one copy shared with form-design
 import newfields  # noqa: E402
@@ -1182,7 +1183,8 @@ def ask_first(plan: dict, org, settings: dict) -> dict:
             else "Flow Tool Kit adds a Pre-fill Template for a new form by itself: one Form Submission record.")
     texts = rebuild_texts(plan, org, settings) if row else {}
     ask = with_look(f"{verb.capitalize()} this form in {where}?\n" + "\n".join(lines) + f"\n{note}\nShall I {verb} it in {where}?",
-                    chatbuild.becomes_words(texts) + brand_lines(plan, row, settings) + look_lines(plan, row, info["Id"], org))
+                    chatbuild.becomes_words(texts) + brand_lines(plan, row, settings) + look_lines(plan, row, info["Id"], org)
+                    + list(settings.get("canvas_changes") or []))
     basis = [ask, info["Id"], {k: v for k, v in plan.items() if k != "build"}, template_id, bool(settings.get("brand_org_wide")),
              (plan.get("build") or {}).get("wrote")]
     return {"ask": ask, "texts": texts, "asked": hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()[:12]}
@@ -2087,7 +2089,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     dropped = chatbuild.questions_dropped(requests, ids, facts["existing"].get("sections") or []) if template_id else []
     ask = chatbuild.build_ask(org, template_fields, by_page, requests, stay, facts["same_name"], reused, bool(template_id),
                               run.resuming and bool(template_id), texts, dropped)
-    ask = with_look(ask, facts.get("look") or [])
+    ask = with_look(ask, (facts.get("look") or []) + list(settings.get("canvas_changes") or []))  # never a silent change after the canvas's yes
     writes, verb = sum(r["kind"] != "read" for r in requests), "finish" if run.resuming and template_id else "update" if template_id else "build"
     yes_to = {"do": {"build": ["build", "create", "make"], "update": ["update"], "finish": ["finish", "complete"]}[verb],
               "what": ["form", "form template", "template", "record" if writes == 1 else "records", "page" if len(by_page) == 1 else "pages", "whole form"], "names": [run.form], "many": True, "said": ["one at a time"]}
@@ -2488,15 +2490,18 @@ def main(argv=None):
     plan = json.loads(path.read_text())
     build_record(plan)
     review = None
+    drift = canvasdrift.lines(path, plan)  # what the plan changes from the approved canvas: before the redraw below draws it again
     if not args.dry_run:
         review = reviewpage.redraw(path, plan, args.config)  # the design check again, and the page drawn from what is built
         plan = json.loads(path.read_text())
         earlier = plan.get("build", {}).pop("review_page_asked", None)  # the page changed when the question was printed, and nobody was told since
         if review and earlier and review.get("redrawn") and not review.get("changed"):
             review = earlier
+        drift = drift or plan.get("build", {}).pop("canvas_changes_asked", None) or []  # named in the question asked, redrawn since
     looked_up = json.loads(pathlib.Path(args.asset_rows).read_text()) if args.asset_rows else {}
     settings = {**org_settings(plan, find_config(path, args.config)), "brand_org_wide": args.brand_org_wide, "chrome": args.chrome,
-                "asset_namespace": looked_up.get("namespace"), "catalog": newfields.find_catalog(plan, path, args.config)}
+                "asset_namespace": looked_up.get("namespace"), "catalog": newfields.find_catalog(plan, path, args.config),
+                "canvas_changes": drift}
     sforg.SAYING["on"] = not args.dry_run  # one line per stage on stderr while it reads and writes; a dry run reads no org
     org = None if args.dry_run else Org(args.org)
     if org is not None:
@@ -2507,6 +2512,9 @@ def main(argv=None):
         def ask_it(plan: dict, question: dict, written: list) -> int:
             if review and review.get("changed"):
                 plan.setdefault("build", {})["review_page_asked"] = review
+            if drift:
+                plan.setdefault("build", {})["canvas_changes_asked"] = drift  # the redraw above put them on the canvas: the answer is still to these
+            if (review and review.get("changed")) or drift:
                 path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
             print((f"Nothing on the form was changed. Before it stopped it had written {', '.join(written)}: " if written else "Nothing was built: ")
                   + ("the plan, the org or the form is not what that question was asked about, so it is asked again." if args.asked else

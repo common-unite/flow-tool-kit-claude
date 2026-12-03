@@ -481,13 +481,23 @@ def _table_script():
     return module
 
 
-def choice_columns(field: dict) -> str | int:
-    """How a multi-select lays out its options (picklistColumnsSize__c), when the plan does not say: a short set (four or
-    fewer options, each a few words) side by side ("auto", the package's content-width wrap), a longer list one per row (1).
-    With the original look the plan's `columns` follows the source and is never changed."""
+def short_set(field: dict) -> bool:
+    """Four or fewer options, each a few words: a short choice set, which sits side by side and wraps at content width."""
     options = conditions.options_of(field)
-    short = len(options) <= SHORT_SET and all(len(str(o["label"])) <= SHORT_LABEL for o in options)
-    return "auto" if short else 1
+    return len(options) <= SHORT_SET and all(len(str(o["label"])) <= SHORT_LABEL for o in options)
+
+
+def choice_columns(field: dict) -> str | int:
+    """How a multi-select lays out its options (picklistColumnsSize__c), when the plan does not say: a short set side by
+    side ("auto", the package's content-width wrap), a longer list one per row (1)."""
+    return "auto" if short_set(field) else 1
+
+
+def fixed_short_set(plan: dict, field: dict) -> bool:
+    """A short choice set given a number of columns: a printed row copied as fixed-width columns, the original look
+    included. It is always `auto`, unless the partner asked for set columns (keep `columns`, the reason in decisions)."""
+    return (field.get("control") in ("MultiPicklist", "Picklist") and str(field.get("columns", "")).strip().isdigit()
+            and bool(conditions.options_of(field)) and short_set(field) and not kept(plan, "columns"))
 
 
 def columns_size(columns) -> str:
@@ -606,6 +616,8 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
             for f, field in enumerate(section.get("fields") or []):
                 if field.get("control") == "MultiPicklist" and "columns" not in field:
                     ch.set(field, "columns", choice_columns(field), f"{here}.fields[{f}].columns")
+                elif fixed_short_set(plan, field):
+                    ch.set(field, "columns", "auto", f"{here}.fields[{f}].columns")
                 if (field.get("control") == "Checkbox" and field.get("variant") in conditions.CHOSEN_BOOLEANS and section.get("component") not in existing
                         and not (field.get("config") or {}).get(BOOLEAN_LABELS)):
                     # A yes or no question with no labels of its own reads True and False on the live form (flowFormCheckbox)
@@ -1077,17 +1089,34 @@ def address_problems(plan: dict) -> list[str]:
     return problems
 
 
+def name_problems(plan: dict) -> list[str]:
+    """A person's whole name asked as one question on Contact's or Lead's Name. Salesforce builds that Name from First Name
+    and Last Name and a form cannot save it, so a build has to ask two questions instead: drawn that way on the canvas
+    before the yes, never split after it."""
+    problems = []
+    for _, _, _, section, where in _sections(plan):
+        for f in section.get("fields") or []:
+            obj = str(f.get("object") or section.get("object") or "").removeprefix("FlowToolKit__")
+            if obj in ("Contact", "Lead") and _bare(f.get("field")) == "Name":
+                problems.append(f"{where}: {f.get('label')!r} is {obj}'s Name, which a form cannot save (Salesforce builds it from First Name and "
+                                "Last Name). Ask First name and Last name as two questions (FirstName, LastName) so the canvas shows the form "
+                                "that is built; with the original look they share the source's line, and the split is a changes_from_source entry")
+    return problems
+
+
 def address_section_problems(plan: dict) -> list[str]:
     """An address and other questions in one section. The package draws an address only in its own address section (the
     build splits it out), and County is never one of its parts, so a question beside the address is its own section,
-    as the form shows it. An error with the original look, a warning otherwise."""
+    as the form shows it. An error with the original look, a warning otherwise. Either way it is changed in the design
+    and drawn before the yes: a build that moves it after the yes builds a form nobody approved (issue 313)."""
     problems = []
     for _, _, _, section, where in _sections(plan):
         fields = section.get("fields") or []
         others = [f for f in fields if not addressparts.plan_variant(f)]
         if others and any(addressparts.plan_variant(f) == "Address" for f in fields):
             problems.append(f"{where}: {', '.join(repr(f.get('label')) for f in others)} sit in the address's section. An address section holds "
-                            "only its address (County is never one of its parts): put the other questions in their own section beside it")
+                            "only its address (County is never one of its parts): put the other questions in their own section beside it, "
+                            "in the design and drawn before the yes, never at the build")
     return problems
 
 
