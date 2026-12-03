@@ -5,33 +5,68 @@
 
 claude.ai chat has no `sf` CLI: there the build runs as a dry run (--dry-run --chat) that writes the requests, and Claude sends
 them one at a time through the Salesforce connector (references/chat-build.md). Python 3 standard library only.
+
+Every call has a time limit (READ_SECONDS, WRITE_SECONDS; FTK_ORG_CALL_SECONDS sets both). A read past it is tried once more; a
+second miss, or a write past it, stops the build (OrgTimeout) with words that name the call and what was written before it. A write
+is never sent twice: one that did not answer may have been saved. After a stop, every call on that Org stops the same way at once,
+so nothing more is read or written, even where a caller would go on without an answer. `step` prints one line per stage of the
+build on stderr, so a slow org is never silent.
 """
 from __future__ import annotations
 
 import json
 import os
 import subprocess
+import sys
 import tempfile
+
+READ_SECONDS = 120   # a read answers in seconds; one with no answer in two minutes is tried once more
+WRITE_SECONDS = 300  # a save of 200 records, or anonymous Apex that creates components, can be slow; it is never sent twice
 
 
 class BuildError(RuntimeError):
     """A problem the person must fix; the message says what and how."""
 
 
+class OrgTimeout(BuildError):
+    """The org did not answer a call in time, so the build stopped: which call, and what was written before it."""
+
+
+SAYING = {"on": False}  # a command's main turns the step lines on; a script that imports the build stays quiet
+
+
+def step(words: str) -> None:
+    """One line on what the build is doing now, on stderr (the report on stdout stays JSON): one per stage, never one per field."""
+    if SAYING["on"]:
+        print(f"build-template: {words}", file=sys.stderr, flush=True)
+
+
+def seconds(write: bool) -> float:
+    try:
+        return float(os.environ["FTK_ORG_CALL_SECONDS"])
+    except (KeyError, ValueError):
+        return WRITE_SECONDS if write else READ_SECONDS
+
+
+def short(text: str, most: int = 160) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= most else text[:most - 3] + "..."
+
+
 def _target(alias: str | None) -> list[str]:
     return ["-o", alias] if alias else []
 
 
-def _run(args: list[str]) -> subprocess.CompletedProcess:
+def _run(args: list[str], limit: float | None = None) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(["sf", *args], capture_output=True, text=True)
+        return subprocess.run(["sf", *args], capture_output=True, text=True, timeout=limit or READ_SECONDS)
     except FileNotFoundError:
         raise BuildError("The Salesforce CLI (sf) is not installed here. In claude.ai chat, run the build with --dry-run --chat "
                          "and send its requests through the Salesforce connector (references/chat-build.md).")
 
 
-def _sf(args: list[str]) -> dict:
-    proc = _run([*args, "--json"])
+def _sf(args: list[str], limit: float | None = None) -> dict:
+    proc = _run([*args, "--json"], limit)
     try:
         payload = json.loads(proc.stdout or "{}")
     except ValueError:
@@ -44,25 +79,49 @@ def _sf(args: list[str]) -> dict:
 class Org:
     def __init__(self, alias: str | None):
         self.alias = alias
-        info = _sf(["org", "display", *_target(alias)])
+        self.written: list[str] = []  # each write the org answered, in the person's words, for a stop's message
+        self.stopped: OrgTimeout | None = None
+        info = self._call(lambda limit: _sf(["org", "display", *_target(alias)], limit), "the org's details (sf org display)")
         self.version = "v" + str(info.get("apiVersion") or "62.0")
         self._describes: dict = {}
 
+    def _call(self, send, what: str, write: bool = False):
+        """send(limit) within the time limit: a read is tried once more, a write never. A miss stops the build, and every call after."""
+        if self.stopped:
+            raise self.stopped
+        tries = 1 if write else 2
+        for attempt in range(1, tries + 1):
+            try:
+                return send(seconds(write))
+            except subprocess.TimeoutExpired:
+                if attempt < tries:  # said whether or not the step lines are on: a wait this long is never silent
+                    print(f"build-template: the org did not answer {what} within {seconds(write):.0f} s; trying it once more", file=sys.stderr, flush=True)
+        if write:
+            said = (f"The org did not answer {what} within {seconds(write):.0f} s, so the build stopped and did not send it again: it may or "
+                    "may not have been saved. Read the org before running the build again.")
+        else:
+            said = f"The org did not answer {what} within {seconds(write):.0f} s, twice, so the build stopped."
+        said += f" Written before it stopped: {'; '.join(self.written)}." if self.written else " Nothing was written to the org."
+        self.stopped = OrgTimeout(said)
+        raise self.stopped
+
     def query(self, soql: str) -> list[dict]:
-        return _sf(["data", "query", *_target(self.alias), "-q", soql]).get("records", [])
+        return self._call(lambda limit: _sf(["data", "query", *_target(self.alias), "-q", soql], limit), f"the query {short(soql)}").get("records", [])
 
     def tooling_query(self, soql: str) -> list[dict]:
-        return _sf(["data", "query", *_target(self.alias), "--use-tooling-api", "-q", soql]).get("records", [])
+        return self.tooling_result(soql).get("records", [])
 
     def tooling_result(self, soql: str) -> dict:
         """A Tooling query's whole result, with totalSize and done, for a read that has to know whether it got every row."""
-        return _sf(["data", "query", *_target(self.alias), "--use-tooling-api", "-q", soql])
+        return self._call(lambda limit: _sf(["data", "query", *_target(self.alias), "--use-tooling-api", "-q", soql], limit),
+                          f"the Tooling query {short(soql)}")
 
     def rest(self, method: str, path: str, body=None) -> object:
         args = ["api", "request", "rest", f"/services/data/{self.version}{path}", *_target(self.alias), "--method", method]
         if body is not None:
             args += ["--body", json.dumps(body)]
-        proc = _run(args)
+        write = method != "GET"
+        proc = self._call(lambda limit: _run(args, limit), f"{method} {short(path)}", write)
         out = (proc.stdout or "").strip()
         try:
             result = json.loads(out) if out else None
@@ -70,6 +129,8 @@ class Org:
             raise BuildError(f"{method} {path}: {out[:400]} {proc.stderr[:300]}")
         if proc.returncode != 0:
             raise BuildError(f"{method} {path}: {out[:400]}")
+        if write and not path.startswith("/composite/sobjects"):  # save and delete say what they wrote themselves
+            self.written.append(f"{method} {short(path, 80)}")
         return result
 
     def describe(self, sobject: str) -> list[dict]:
@@ -77,6 +138,8 @@ class Org:
         if sobject not in self._describes:
             try:
                 self._describes[sobject] = self.rest("GET", f"/sobjects/{sobject}/describe")["fields"]
+            except OrgTimeout:
+                raise
             except BuildError:
                 self._describes[sobject] = []
         return self._describes[sobject]
@@ -97,7 +160,8 @@ class Org:
         with tempfile.NamedTemporaryFile("w", suffix=".apex", prefix="buildtemplate-", delete=False) as handle:
             handle.write(code)
         try:
-            proc = _run(["apex", "run", "--file", handle.name, *_target(self.alias), "--json"])
+            proc = self._call(lambda limit: _run(["apex", "run", "--file", handle.name, *_target(self.alias), "--json"], limit),
+                              "anonymous Apex (sf apex run)", write=True)
         finally:
             os.unlink(handle.name)
         try:
@@ -109,6 +173,7 @@ class Org:
             raise BuildError(f"Apex did not compile: {result.get('compileProblem')}")
         if not result or not result.get("success"):
             raise BuildError(result.get("exceptionMessage") or payload.get("message") or "anonymous Apex failed")
+        self.written.append("anonymous Apex that ran")
         return result
 
     def save(self, method: str, records: list[dict]) -> list[str]:
@@ -123,16 +188,20 @@ class Org:
                 real = [r for r in failed if any(e.get("statusCode") != "ALL_OR_NONE_OPERATION_ROLLED_BACK" for e in r.get("errors") or [])]
                 raise BuildError(f"{method} failed: {json.dumps(real or failed)[:800]}")
             ids += [r.get("id") for r in result]
+            kinds = sorted({str((r.get("attributes") or {}).get("type") or "record") for r in chunk})
+            self.written.append(f"{'created' if method == 'POST' else 'updated'} {len(chunk)} {', '.join(kinds)} record{'s' if len(chunk) != 1 else ''}"
+                                + (f" ({', '.join(filter(None, ids[start:start + 3]))}{', ...' if len(chunk) > 3 else ''})" if method == "POST" else ""))
         return ids
 
     def delete(self, ids: list[str]) -> None:
         for start in range(0, len(ids), 200):
             # The CLI rejects a DELETE without a body, hence the empty raw one.
-            result = self.rest("DELETE", "/composite/sobjects?allOrNone=true&ids=" + ",".join(ids[start:start + 200]),
-                               {"mode": "raw", "raw": ""})
+            chunk = ids[start:start + 200]
+            result = self.rest("DELETE", "/composite/sobjects?allOrNone=true&ids=" + ",".join(chunk), {"mode": "raw", "raw": ""})
             failed = [r for r in result or [] if not r.get("success")]
             if failed:
                 raise BuildError(f"DELETE failed: {json.dumps(failed)[:800]}")
+            self.written.append(f"deleted {len(chunk)} record{'s' if len(chunk) != 1 else ''}")
 
 
 def quoted(values) -> str:

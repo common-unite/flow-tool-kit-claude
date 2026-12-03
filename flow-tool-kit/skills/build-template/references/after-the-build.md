@@ -39,6 +39,7 @@ If the org overrides the send flow `(Form Submission) Convert | Utility | Send E
 | URL parameters | Edit on every Form Submission field a parameter fills |
 | Your own Form Template fields in the header (Brand_Color__c) | Read on them |
 | New fields | The permission set newfields.py wrote, assigned to the guest user |
+| Any question | Read on its field, Flow Tool Kit's own fields included: a question the guest cannot read is not drawn, and a section whose every question is hidden shows as an empty box. Form Flow User opens only some packaged fields; the rest are in sets such as Form Questions All Access. The build reads each active site's guest user and names every question it cannot read, with the sites and the sets that open it (`guest_read`, and a setup step; in chat, a follow-up) |
 
 flow-access-fix sets these up; sf-guest-audit checks what guests can see.
 

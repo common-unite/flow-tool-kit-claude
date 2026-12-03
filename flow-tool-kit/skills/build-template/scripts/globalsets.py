@@ -12,7 +12,8 @@ in its own message, never part of newfields.py's list and never covered by its y
 
 offer     reads the org and prints that question for each value the plan adds to a set (add_values on a field with a value_set).
           Every field, or it does not ask: see the read below.
-record    writes the answer in the plan. Only a plain yes is a yes; a vague go-ahead is refused and nothing is recorded.
+record    writes the answer in the plan. Only a plain yes is a yes, by chat's own check (chatbuild.why_not) on the question as offer
+          printed it: a vague go-ahead, or a yes that adds anything, is refused and nothing is recorded.
 prepare   after that yes: reads the fields again (a list that changed is asked again), checks the retrieved file is fresh, keeps a
           copy of it, and writes the one value into the file. It writes a local file only.
 compare   the copy against the file to deploy: exits 1 when anything but the added value differs. Run it last, then deploy that file.
@@ -39,6 +40,7 @@ import time
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
+import chatbuild  # noqa: E402  the one yes check, chat's
 import newfields  # noqa: E402
 from sforg import BuildError, Org, quoted  # noqa: E402
 
@@ -47,9 +49,10 @@ CHUNK = 25          # fields whose Metadata is read in one query
 TABLES = 20         # objects whose fields are listed in one query
 FRESH = 15 * 60     # a retrieved file older than this is not fresh
 SURE = "Are you sure you want to add this value?"
-YES = re.compile(r"^(yes|yep|yeah|i'?m sure|i am sure|add it|add this value|add the value)\b", re.I)
-NO = re.compile(r"^(no|nope|don'?t|do not|leave it out|skip it|never)\b", re.I)
-HEDGE = re.compile(r"recommend|whatever|you (decide|think|choose)|\blist\b|\bfields\b|everything|\ball\b|\bbut\b|later|\bwait\b|\bif\b|\bmaybe\b|\bnot\b", re.I)
+# A yes is chat's yes (chatbuild.why_not), held by the same table of messages: these are the words that answer "Are you sure ...?"
+# whole, with no yes in them, and the plain no's to it besides chat's own.
+ALONE = ("I'm sure", "I am sure", "add it", "add this value", "add the value")
+NO = re.compile(r"^(?:leave it out|skip it|never)\b", re.I)
 
 
 class Incomplete(Exception):
@@ -181,7 +184,7 @@ def offers(org, plan: dict) -> list[dict]:
                                    "nothing to add to the set. Read the values again into field_values and record_type_values.")
             else:
                 row.update(fields=fields, ask=question(found, item["value"], fields))
-                plan.setdefault("global_value_answers", []).append({"set": item["set"], "value": item["value"], "answer": "asked",
+                plan.setdefault("global_value_answers", []).append({"set": item["set"], "value": item["value"], "answer": "asked", "ask": row["ask"],
                                                                     "fields": [f"{u['object']}.{u['field']}" for u in fields]})
         except Incomplete as error:
             row["no_offer"] = (f"The list of fields that use {item['set']} may be incomplete: {error}. So adding {item['value']} is not offered. "
@@ -191,19 +194,28 @@ def offers(org, plan: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- the answer
-def answer_of(words: str) -> str | None:
-    """yes, no, or None for anything vague. Only a plain yes to this question is one."""
-    said = re.sub(r"\s+", " ", str(words or "").replace("’", "'")).strip(" .!\"'")
-    if NO.match(said):
+def yes_state(asked: dict | None = None, name: str = "", value: str = "") -> dict:
+    """The question as chat's yes check reads it: its words as offer printed them, and what a yes to it may name."""
+    asked = asked or {}
+    text = asked.get("ask") or (f"The value to add: {value}. {SURE}" if value else SURE)
+    return {"question": {"text": text}, "namespace_check": {"name": None},
+            "yes_to": {"do": ["add"], "what": ["value", "choice", "option"], "names": [x for x in (value,) if x], "alone": list(ALONE),
+                       "where": [f"to {x}" for x in ("it", "the set", "this set", "the value set", "the global value set", *[x for x in (name,) if x])]}}
+
+
+def answer_of(words: str, asked: dict | None = None, name: str = "", value: str = "") -> str | None:
+    """yes, no, or None for anything else. A yes is what chat takes as a plain yes to this question (chatbuild.why_not), nothing more."""
+    said = re.sub(r"\s+", " ", str(words or "").replace("’", "'")).strip()
+    if chatbuild.NO.match(said) or NO.match(said):
         return "no"
-    return "yes" if YES.match(said) and not HEDGE.search(said) else None
+    return "yes" if chatbuild.why_not(yes_state(asked, name, value), str(words or "")) is None else None
 
 
 def record(plan: dict, name: str, value: str, words: str) -> dict:
     asked = entry(plan, name, value)
     if not asked:
         raise BuildError(f"{value} in {name} was not asked yet: run offer and show its question first. An answer to any other question is not this one.")
-    answer = answer_of(words)
+    answer = answer_of(words, asked, name, value)
     if not answer:
         raise BuildError(f"\"{words}\" is not a plain yes or no to \"{SURE}\", so nothing is recorded and nothing changes. Ask the same question "
                          "again, word for word, and end the turn.")

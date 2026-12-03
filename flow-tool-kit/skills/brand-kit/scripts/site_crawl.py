@@ -31,7 +31,7 @@ import urllib.parse
 from html.parser import HTMLParser
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
-from webfetch import POLITE, NetworkUnavailable  # noqa: E402
+from webfetch import POLITE, NetworkUnavailable, egress_steps  # noqa: E402
 
 SKIP_LINK = re.compile(r"\.(pdf|jpe?g|png|gif|svg|webp|zip|docx?|xlsx?|pptx?|mp4|mov)$|/wp-(content|admin|json|login)|/feed|/tag/|/author/|/page/\d|/category/|\?|#|mailto:|tel:", re.I)
 SKIP_IMAGE = re.compile(r"/plugins/|/themes/[^/]+/(core|includes)/|fontawesome|emoji|gravatar|pixel|spacer|\.gif$|data:image|googleusercontent", re.I)
@@ -503,7 +503,7 @@ def main(argv=None):
     try:
         output = crawl(options.start, options.program, options.name, options.workers)
     except NetworkUnavailable as error:
-        print(f"site unreachable from here: {error}. Read the pages with a web fetch tool instead (SKILL.md).", file=sys.stderr)
+        print(f"site unreachable from here: {error}. Read the pages with a web fetch tool instead (SKILL.md). {egress_steps(options.start)}", file=sys.stderr)
         return 3
     except Exception as error:
         print(f"start page failed: {error}", file=sys.stderr)

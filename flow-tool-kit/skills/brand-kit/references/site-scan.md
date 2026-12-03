@@ -40,7 +40,7 @@ Pass each result to `make_picker.py` with `--rendered`.
 
 ## In chat
 
-A chat sandbox often cannot reach outside websites. `site_crawl.py` and `site_styles.py` then stop with exit code 3.
+A chat sandbox often cannot reach outside websites. `site_crawl.py` and `site_styles.py` then stop with exit code 3, and `brand_assets.py` cannot download a picture; each prints the steps below with the site's own domain.
 
 **Recommend allowing that one site**, in the same reply: an Owner opens Organization settings > Capabilities, under Code execution and file creation sets Allow network egress to Package managers and specific domains, adds the site as both `example.org` and `*.example.org`, saves, and starts a new chat (a running chat keeps its old access). Only an Owner can change it, and All domains is not needed. Meanwhile the kit goes on from the page reader and the person's files. Read the site with the **web fetch** tool instead:
 

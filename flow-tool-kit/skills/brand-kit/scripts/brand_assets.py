@@ -28,13 +28,14 @@ import json
 import pathlib
 import re
 import sys
+import urllib.parse
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # found under python3 -I too
 import brandkit  # noqa: E402
 import brandvalues  # noqa: E402
 import picturecheck  # noqa: E402
-from webfetch import POLITE  # noqa: E402
+from webfetch import POLITE, NetworkUnavailable, egress_steps  # noqa: E402
 
 MAX_WIDTH = 2000
 PICKER_TYPES = (".png", ".jpg", ".jpeg", ".svg")
@@ -182,7 +183,7 @@ def main(argv=None):
     if unknown:
         print(f"{', '.join(unknown)}: not a picture of this kit ({', '.join(kit.get('images') or {}) or 'it has none'}).", file=sys.stderr)
         return 1
-    failed = []
+    failed, unreachable = [], {}
     for role in roles:
         source = given.get(role) or picked.get(role)
         try:
@@ -193,6 +194,8 @@ def main(argv=None):
         except Exception as error:
             failed.append(role)
             print(f"{role}: {source} could not be read ({error}). Save the image and pass --file {role}=<path>.")
+            if isinstance(error, NetworkUnavailable) or getattr(error, "code", None) == 403:  # unreachable, or refused (a chat's egress, or bot protection)
+                unreachable.setdefault(urllib.parse.urlsplit(str(source)).hostname or str(source), str(source))
             continue
         try:
             manifest[role] = entry = store(folder, kit, role, data, source, focal)
@@ -205,6 +208,8 @@ def main(argv=None):
         print(f"{role}: assets/{entry['file']} ({entry['width']}x{entry['height']}){' (' + '; '.join(notes) + ')' if notes else ''}")
     manifest_path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     print(f"{manifest_path}: {len(manifest)} files" + (f"; {len(failed)} could not be read: {', '.join(failed)}" if failed else ""))
+    for url in unreachable.values():
+        print(egress_steps(url))
     return 1 if failed else 0
 
 

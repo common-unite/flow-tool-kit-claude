@@ -132,17 +132,13 @@ def known_fields(org: dict, catalog: dict) -> set | None:
 # ---------------------------------------------------------------- style, letterhead and images
 
 def brand_from(catalog: dict, brand: dict, in_org: dict | None = None) -> tuple[dict, dict, dict]:
-    """(style, letterhead, assets): the brand kit wins over the org's Form Style defaults. The kit has no name for a picture,
-    because it differs in every org: `in_org` has this org's, from flow-tool-kit.json."""
+    """(style, letterhead, assets): the brand kit, and from the org's Form Style defaults only its Default Logo and alt text.
+    The org's brand color and fonts are never the emails': a form built without a kit has its own look (the plugin's blue
+    and Arial, or the plan's style), so its emails wear that look too, and never another color the org saved. The kit has
+    no name for a picture, because it differs in every org: `in_org` has this org's, from flow-tool-kit.json."""
     style, head, assets = {}, {}, {}
     kit = (catalog or {}).get("brand_kit") or {}
     defaults = kit.get("style_defaults") or {}
-    if defaults.get("color_primary"):
-        style["brand"] = defaults["color_primary"]
-    if defaults.get("font_family"):
-        style["font"] = defaults["font_family"]
-    if defaults.get("font_family_heading"):
-        style["heading_font"] = defaults["font_family_heading"]
     if defaults.get("default_logo"):
         assets["logo"] = defaults["default_logo"]
         if defaults.get("default_logo_alt_text"):

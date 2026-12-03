@@ -37,7 +37,7 @@ _forms/<source>-<form-id>/
     questions.md  discovery-report.md  validation.json
 ```
 
-In chat, write these to the outputs folder (or into the reply when files cannot be written), and suggest adding them to the claude.ai Project so the next chat has them.
+In chat, these stay in the working folder and are given only when the person asks (then to the outputs folder, or into the reply when files cannot be written). The design canvas carries the plan made from them to the next chat, so nothing is suggested for a claude.ai Project.
 
 ## Running it
 

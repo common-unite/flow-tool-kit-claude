@@ -17,8 +17,11 @@ from __future__ import annotations
 
 import html
 import json
+import weakref
 
-N = "FlowToolKit__"
+from sforg import OrgTimeout
+
+N ="FlowToolKit__"
 MASTER = "012000000000000AAA"
 CHOICE_CONTROLS = ("Picklist", "MultiPicklist")
 
@@ -46,6 +49,8 @@ def record_type(org, obj: str, wanted: str | None = None) -> tuple[str, str, str
     else the running user's default for the object, else the master values."""
     try:
         info = org.rest("GET", f"/ui-api/object-info/{obj}") or {}
+    except OrgTimeout:
+        raise  # the build stops there, and says which call
     except Exception as error:  # noqa: BLE001 - the values are then read as the master's
         return MASTER, "Master", f"the record types of {obj} could not be read ({str(error)[:120]}), so the master values were used"
     infos = info.get("recordTypeInfos") or {}
@@ -63,14 +68,46 @@ def record_type(org, obj: str, wanted: str | None = None) -> tuple[str, str, str
     return chosen, (infos.get(chosen) or {}).get("name") or "Master", note
 
 
-def org_options(org, obj: str, field: str, record_type_id: str) -> list[tuple[str, str]] | None:
-    """The field's (value, label) for the record type, in the org's order; None when they cannot be read.
-    The UI API returns them HTML-escaped (Where it&#39;s needed most), so each is unescaped before anything compares it."""
+def pairs(data: dict) -> list[tuple[str, str]]:
+    """(value, label) from one field's UI API answer. It returns them HTML-escaped (Where it&#39;s needed most), so each is
+    unescaped before anything compares it."""
+    return [(html.unescape(str(v.get("value"))), html.unescape(str(v.get("label")))) for v in (data or {}).get("values") or []]
+
+
+_EVERY: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()  # {org: {(object, record type Id): {field: values} or None}}
+
+
+def every_field(org, obj: str, record_type_id: str) -> dict | None:
+    """{field: [(value, label)]} for every picklist field of obj the user can see, for the record type, in one call per object and
+    record type (the UI API's picklist-values for a record type), kept for the rest of the run. None when that call is refused."""
     try:
-        data = org.rest("GET", f"/ui-api/object-info/{obj}/picklist-values/{record_type_id}/{field}") or {}
+        kept = _EVERY.setdefault(org, {})
+    except TypeError:  # an org object that cannot be kept by reference: read it each time
+        kept = {}
+    key = (obj, record_type_id)
+    if key not in kept:
+        try:
+            data = org.rest("GET", f"/ui-api/object-info/{obj}/picklist-values/{record_type_id}") or {}
+            kept[key] = {name: pairs(values) for name, values in (data.get("picklistFieldValues") or {}).items()}
+        except OrgTimeout:
+            raise  # the build stops there, and says which call
+        except Exception:  # noqa: BLE001 - each field is then read on its own, as before
+            kept[key] = None
+    return kept[key]
+
+
+def org_options(org, obj: str, field: str, record_type_id: str) -> list[tuple[str, str]] | None:
+    """The field's (value, label) for the record type, in the org's order; None when they cannot be read. Every field of the object
+    comes from one read (every_field); a field that read does not hold is read on its own."""
+    every = every_field(org, obj, record_type_id)
+    if every is not None and field in every:
+        return every[field]
+    try:
+        return pairs(org.rest("GET", f"/ui-api/object-info/{obj}/picklist-values/{record_type_id}/{field}") or {})
+    except OrgTimeout:
+        raise
     except Exception:  # noqa: BLE001
         return None
-    return [(html.unescape(str(v.get("value"))), html.unescape(str(v.get("label")))) for v in data.get("values") or []]
 
 
 def gap(options: list, offered: list) -> dict | None:

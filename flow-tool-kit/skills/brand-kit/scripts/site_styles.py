@@ -30,7 +30,7 @@ import sys
 import urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
-from webfetch import POLITE, NetworkUnavailable  # noqa: E402
+from webfetch import POLITE, NetworkUnavailable, egress_steps  # noqa: E402
 
 MAX_SHEETS, MAX_BYTES = 30, 3_000_000
 SKIP_SHEET = re.compile(r"/wp-includes/|/wp-admin/|dashicons|admin-bar|font-?awesome|/plugins/(?!elementor)", re.I)
@@ -369,7 +369,8 @@ def main(argv=None):
             result = tally(texts, "", options.google_fonts)
             result["stylesheets"] = [{"file": p} for p in options.css]
     except NetworkUnavailable as error:
-        print(f"site unreachable from here: {error}. Save the stylesheets with a web fetch tool and pass them with --css.", file=sys.stderr)
+        print(f"site unreachable from here: {error}. Save the stylesheets with a web fetch tool and pass them with --css. "
+              f"{egress_steps(str(error).split(': ')[0])}", file=sys.stderr)
         return 3
     with open(options.out, "w", encoding="utf-8") as handle:
         json.dump(result, handle, indent=1, ensure_ascii=False)

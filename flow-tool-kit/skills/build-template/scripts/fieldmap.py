@@ -263,6 +263,24 @@ def submission_map(mapping: dict | None) -> str | None:
     return json.dumps({"lookupField": lookup, "fields": fields})
 
 
+def asked_only(stored: str | None, questions) -> tuple[str | None, list[str]]:
+    """(the Submission Field Map with only the entries whose component field is a question of the section, the fields left out).
+    A question the design dropped leaves no entry behind (issue 294): it would copy an empty value into the submission. A map of none
+    is no map. One that is not the package's shape is kept as it is, and nothing is said of it."""
+    try:
+        found = json.loads(stored) if stored else None
+    except ValueError:
+        return stored, []
+    if not isinstance(found, dict) or not isinstance(found.get("fields"), dict):
+        return stored, []
+    have = {str(q or "").replace(STAR, N).removeprefix(N).casefold() for q in questions}
+    keep = {k: v for k, v in found["fields"].items() if str(v or "").replace(STAR, N).removeprefix(N).casefold() in have}
+    gone = list(dict.fromkeys(str(v) for k, v in found["fields"].items() if k not in keep))
+    if not gone:
+        return stored, []
+    return (json.dumps({**found, "fields": keep}) if keep else None), gone
+
+
 FEATURE_TAGS = {"Address": "Address", "SignaturePad": "Signature", "FileUpload": "File Upload", "ImageUpload": "Image Upload",
                 "Repeater": "Repeater", "MultiPicklist": "Multi-select", "DateInput": "Dates", "NumberInput": "Amounts", "Lookup": "Lookup"}
 

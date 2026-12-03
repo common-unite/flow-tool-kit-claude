@@ -43,7 +43,7 @@ python3 scripts/make_site_copy.py _brand/<slug>/site-crawl.json _brand/<slug>/si
 - **The whole site, never a sample.** The crawl follows every page the navigation links to (header and footer menus, every level) and keeps every image, tagged with its page, measured, grouped (logo, banners, site photos, people, partner logos, icons, documents) and given a size fit (banner, tile, square). Never trim the page list to "the important ones"; the picker is where the list narrows.
 - **Colors and fonts from the stylesheets, no browser.** `site_styles.py` reads the site's own CSS: where each color is used, the fonts by role, button and input corners, heading weight. It leaves out a site platform's untouched preset palette and lists what it left out.
 - **A rendered-page scan is optional and asked first**: "Exact colors and fonts from the rendered page? It needs a headless browser in Claude Code, or a browser tool you allow. A. No, the page source is enough (recommended) B. Yes, render the page" Only on a yes; how: [references/site-scan.md](references/site-scan.md).
-- **Exit code 3** from either script means the site cannot be reached from here (usual in a chat sandbox). Use the web fetch path, and recommend allowing the site, as [references/site-scan.md](references/site-scan.md) says (In chat).
+- **Exit code 3** from either script means the site cannot be reached from here (usual in a chat sandbox). Use the web fetch path, and recommend allowing the site, as [references/site-scan.md](references/site-scan.md) says (In chat). Both scripts, and `brand_assets.py` when a picture's site cannot be reached, print those steps with the site's own domain: give them to the person.
 - A site that answers slowly or with 429 is crawled more slowly by itself; a 403 on images means bot protection, handled at the download step.
 
 ## 2. The review
@@ -131,7 +131,7 @@ python3 scripts/orgsave.py apply _brand/<slug> --org <org-alias> --state _brand/
 
 Add `--org-wide` to `plan` and `apply` only when the person answered org-wide for this save (step 3).
 
-Show the plan before applying: which images are new and which the org already has, and, org-wide, which Form Style fields get the brand and which keep the org's own value. Apply when the person says go ahead. In chat with a Salesforce connector: `orgsave.py queries` lists the reads, `orgsave.py plan ... --inline` gives every write as a REST call to run in order. The details, and what was proven in an org: [references/saving-to-the-org.md](references/saving-to-the-org.md).
+Show the plan before applying: which images are new and which the org already has, and, org-wide, which Form Style fields get the brand and which keep the org's own value. Apply when the person says go ahead. In chat with a Salesforce connector: `orgsave.py queries` lists the reads, `orgsave.py plan ... --inline` gives every write as a REST call to run in order. **When chat cannot load the pictures** (a picture's write is refused or fails), stop the save and run `orgsave.py fallback _brand/<slug> --state org-state.json --why "<what came back>"`, adding `--chrome` when this chat has Claude in Chrome: say what it prints as it is and attach the files it names. It offers, in this order, Claude in Chrome (only with `--chrome`), then Claude Code, then the steps by hand, with the name each picture must have. The details, and what was proven in an org: [references/saving-to-the-org.md](references/saving-to-the-org.md).
 
 What it does:
 

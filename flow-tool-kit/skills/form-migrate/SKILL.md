@@ -27,7 +27,7 @@ Say which runtime you are in when it limits the result (for example, "no org con
 
 ## Before you start
 
-1. **Read the project config.** ftk-start writes `flow-tool-kit.json` at the project root, one entry per org keyed by its org Id (in chat, look in the files attached to the conversation or the claude.ai Project). Take the org's **edition** (`paid` or `free`) and its platforms from it, and never ask those again. The scripts read it themselves; `--edition` overrides it. If the edition is missing, take paid (`--edition paid`) and list it as an assumption under the draft.
+1. **Read the project config.** ftk-start writes `flow-tool-kit.json` at the project root, one entry per org keyed by its org Id (in chat, a design canvas the person links carries it, read by form-design's `canvas_state.py read`; also look in the files attached to the conversation or the claude.ai Project, where the newer answers win). Take the org's **edition** (`paid` or `free`) and its platforms from it, and never ask those again. The scripts read it themselves; `--edition` overrides it. If the edition is missing, take paid (`--edition paid`) and list it as an assumption under the draft.
 2. **Know which org you can read.** In order of trust: the org through the Salesforce CLI, a describe of Form Submission saved from a Salesforce connector, retrieved metadata in `force-app`, or nothing. With nothing, the plan uses the packaged field list shipped with this skill and marks every row **Verify In Org**. The plan is still complete; the names are checked when an org is connected.
 
 ## Sources, files, running it and where each question is built

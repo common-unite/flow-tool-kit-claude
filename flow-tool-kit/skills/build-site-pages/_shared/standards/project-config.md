@@ -42,4 +42,4 @@ A skill that needs an answer the file lacks asks the same single question ftk-st
 | `brand_kit.older_file` | `brought-in` or `declined`: the answer about an older kit file in this org, asked once |
 | `platforms` | As org-catalog found them |
 
-In chat, write the file to the outputs folder and suggest the person add it to their claude.ai Project's files, so the next chat in that Project reads it. In Claude Code it lives in the project folder.
+In chat, the file stays in the working folder, and the person gets it only when they ask. The design canvas carries a copy of this org's settings to the next chat (its Id, name, edition, audiences, brand kit link and platforms, and this account's design system links; never the alias, connector, catalog or picture names), read back by form-design's `canvas_state.py read`. A copy the person already keeps in a claude.ai Project is still read: org by org, the newer answers win (`answered_on`). In Claude Code it lives in the project folder.
