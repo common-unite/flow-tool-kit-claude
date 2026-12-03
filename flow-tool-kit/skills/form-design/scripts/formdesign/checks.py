@@ -154,6 +154,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     warnings += found[1]
     original = planrules.is_original(plan)
     (errors if original else warnings).extend(planrules.address_section_problems(plan))
+    errors += planrules.name_problems(plan)  # a whole name on Contact's Name is two questions when built: drawn so before the yes
 
     # Copy
     if original:
