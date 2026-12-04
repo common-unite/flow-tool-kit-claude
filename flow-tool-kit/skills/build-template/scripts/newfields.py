@@ -632,8 +632,9 @@ def stored(name: str, namespace: str | None) -> str:
 
 
 def chat_fields(plan: dict, org: str, check: dict, reader, only=None) -> dict | None:
-    """The fields' own yes and its requests: each field created, then read by Id, which alone shows the name the org gave it. One
-    whose name the org has already is never sent. None while a read is missing."""
+    """The fields' own yes and its requests: every field's create, sent together (one batch), each with the field skill's Id when it is
+    known, then one Tooling read of all their Ids, which alone shows the names the org gave them. One whose name the org has already is
+    never sent. None while a read is missing."""
     import chatbuild as cb
     form, requests, names = (plan.get("template") or {}).get("Name") or "this", [], []
     able = [(o, f) for o, f in chosen(plan, only) if chat_creates(f)]
@@ -651,14 +652,18 @@ def chat_fields(plan: dict, org: str, check: dict, reader, only=None) -> dict | 
         names.append(name)
         step, meta, label, full = f"field:{name}", metadata_json(field, form), question_label(field), f"{obj}.{stored(name, check['namespace'])}"
         values = [str(v.get("fullName")) for v in ((meta.get("valueSet") or {}).get("valueSetDefinition") or {}).get("value") or []]
-        requests.append({"step": step, "kind": "create", "method": "POST", "path": METADATA_PATH, "type": "CustomField",
+        requests.append({"step": step, "kind": "create", "method": "POST", "path": cb.FIELD_PATH, "params": {"type": "CustomField", "fullName": full},
+                         "type": "CustomField", "batch": "fields", **({"skillId": cb.FIELD_SKILL_ID} if cb.FIELD_SKILL_ID else {}),
                          "body": body("CustomField", full, chat_xml(field, form, full.split(".", 1)[1])), "waits_for": [],
                          "say": f"The field {label}: created.", "label": label, **({"values": values} if values else {}),
                          "read_back": f"{cb.API}/tooling/sobjects/CustomField/{cb.whole_id(step)}",
                          "expect": {f"Metadata.{k}": meta[k] for k in ("label", "type", "length", "precision", "scale", "required", "description") if k in meta}})
-        found = cb.read(f"{step}/name", f"SELECT Id, FullName FROM CustomField WHERE Id = '{cb.whole_id(step)}'", f"{step}/name", f"The field {label}: found in the org.",
-                        tooling=True)
-        requests.append({**found, "field": "FullName", "expects": full})
+    made = [r for r in requests if r["kind"] == "create"]
+    if made:  # FullName and Metadata answer for one record a query at most, so the names come from DeveloperName and NamespacePrefix
+        ids = ", ".join(f"'{cb.whole_id(r['step'])}'" for r in made)
+        found = cb.read("fields/names", f"SELECT Id, DeveloperName, NamespacePrefix FROM CustomField WHERE Id IN ({ids})", "fields/names",
+                        "The fields: found in the org." if len(made) > 1 else f"The field {made[0]['label']}: found in the org.", tooling=True)
+        requests.append({**found, "names_of": {r["step"]: r["body"]["fullName"] for r in made}})
     rows = summary(plan, names) if names else []
     it = "it" if len(rows) == 1 else "them"
     return chat_file("fields", org, check, requests, f"Create {'this field' if len(rows) == 1 else f'these {len(rows)} fields'} in {org}?\n"
@@ -1210,7 +1215,8 @@ def chat_main(args, plan: dict, only) -> int:
             state["plan"] = str(args.plan)
             pathlib.Path(args.out).write_text(json.dumps(state, indent=1, ensure_ascii=False))
             out = {"ask": state["ask"], "question": state["question"]["id"], "requests": len(state["requests"]), "next": "ask it, as written, in its own message, "
-                   "and end the turn; on the yes, chatbuild.py yes with this question's id, then next and sent, one request at a time, then reads and check"}
+                   "and end the turn; on the yes, chatbuild.py yes with this question's id, then next and sent, " + ("every field at once, sent together in one message, "
+                   if args.chat == "fields" else "one request at a time, ") + "then reads and check"}
             left = [question_label(f) for _, f in chosen(plan, only) if args.chat == "fields" and not chat_creates(f)]
             if left:
                 out["not_from_chat_yet"] = left

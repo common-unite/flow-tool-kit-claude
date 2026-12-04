@@ -44,6 +44,14 @@ resume    a file left for a while in this chat: the yes it holds starts nothing.
 A read is printed with its parts apart, never as one address: `path` (no "?"), `params` (its query parameters) and `soql` (the same
 query, for a connector that has only a query tool). Headless 360 refuses an address with a query in it.
 
+New fields go out together (issue 320): one yes for the whole list, then `next` gives every field's create at once, to send in
+parallel, each with the field skill's Id printed in it (FIELD_SKILL_ID; no discover or describe). `sent` takes their answers in any
+order. A field whose answer may have worked is looked for by name first, all of them in one read, and one that is not there goes
+again under the same yes, once. A field the org refused is a stop once every answer is in, named with its own error. Only when the
+connector refuses the skill's Id are discover and describe run, once for the file, and the same fields go again under the same yes.
+Then one Tooling read gives every field's stored name; `reads` gives each definition to read back together, and one `check` says
+what failed, field by field.
+
 A form's build is compared as it goes: each record's read back is a request of its own in the file, one record's answer at a time, and
 the next record is not given before the one before it is compared. `next` after the last one gives the words the reply opens with, and
 only a comparison that ran and found nothing says the form was built as designed.
@@ -169,6 +177,12 @@ def get(soql: str, tooling: bool = False) -> str:
 
 
 METADATA_PATH = "/headless/metadata"  # the connector adds the version
+FIELD_PATH = METADATA_PATH + "/CustomField"  # a new field's create: type and fullName as query parameters, and in the body with its xmlRep
+# The one place the Headless 360 skill that takes a new field is written: its sor_id, from that connector's own discover and describe
+# (2026-12-04; it names POST, GET and PUT on FIELD_PATH, and no delete). Every field create carries it, so no discover or describe runs for
+# fields. When the connector refuses it (the Id can differ by org and by release), discover and describe run once for the file and the
+# same fields go again under the same yes. Empty: the fields go without one, and the same once-only fallback finds it.
+FIELD_SKILL_ID = "metadata-crud-custom-field"
 RECORD_READ = re.compile(r"^.*?(/tooling)?/sobjects/([A-Za-z0-9_]+)/([A-Za-z0-9]{15,18}|\{\{id:[^{}]+\}\})$")
 
 
@@ -834,11 +848,17 @@ CHANGED = ("This file is not what it was when its question was asked, so nothing
            "in its own message.")
 
 
+def field_params(r: dict) -> bool:
+    """The one change that takes query parameters: a new field's create, with the very type and name its body holds."""
+    return (r.get("kind") == "create" and r.get("type") == "CustomField" and r.get("path") == FIELD_PATH
+            and r.get("params") == {"type": "CustomField", "fullName": (r.get("body") or {}).get("fullName")})
+
+
 def shapes(state: dict) -> None:
     """Whatever the seal says: only these kinds, each by its own method."""
     for r in state.get("requests") or []:
         method, path = str(r.get("method")), str(r.get("path"))
-        if "?" in path or "#" in path or r.get("kind") != "read" and r.get("params"):
+        if "?" in path or "#" in path or r.get("kind") != "read" and r.get("params") and not field_params(r):
             raise BuildError("Nothing is sent from this file: an address in it holds a query. A read's parameters are apart from its path, and a change has none.")
         if method not in SENT_AS.get(str(r.get("kind")), ()) or "_httpmethod" in json.dumps([path, r.get("params")]).lower():
             raise BuildError(f"Nothing is sent from this file: it holds a {method} that is a {r.get('kind')}. Chat sends GET, POST, PATCH and PUT only, and never a delete.")
@@ -1212,6 +1232,8 @@ def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
     asked["answered"] = True
     state.update(yes=words, yes_id=uuid.uuid4().hex, session=here(), active=now().isoformat())
     state.pop("refused", None)
+    if state.get("batch"):  # the fields that were not created go again under this yes, each counted anew
+        batch_of(state).update(failed={}, tries={})
     if compares(state):  # what was listed before a stop says nothing about what changed during it: the lists, and what they asked for, come again
         state["requests"] = [r for r in state["requests"] if not r.get("again")]
         state.pop("listed", None)
@@ -1270,6 +1292,8 @@ def give(state: dict) -> dict:
     if request["kind"] != "read" and not org_is_read(state):
         return {"step": "org", "kind": "read", "method": "GET", **apart(get(ORGANIZATION)), "say": "I am checking that this is still the org I asked about.",
                 "next": "run it, save what came back, and chatbuild.py sent --rows"}
+    if batched(request):
+        return give_batch(state, request["batch"])
     if request["kind"] != "read" and state.get("out") == request["step"]:  # handed out before, and no answer recorded: never again without a read
         unclear(state, request["step"], "no answer was recorded")
         return give(state)
@@ -1291,9 +1315,11 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
         return looked(state, step, rows)
     if state.get("yes") and stale(state):
         raise BuildError("The yes in this file is another chat's, or an old one, so nothing is recorded on it: chatbuild.py next reads what is there first.")
+    if in_batch(state, step):
+        return batch_sent(state, step, new_id, rows)
     if step == "org":
         return org_read(state, rows)
-    request, waiting = find(state, step), upcoming(state)
+    request, waiting, renamed = find(state, step), upcoming(state), []
     if not state.get("yes") or state.get("refused"):
         raise BuildError("Nothing was to be sent here: there is no yes, or a request was refused.")
     if not waiting or waiting["step"] != step:
@@ -1339,6 +1365,10 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
                 return {"tell_them": state["stuck"], "next": "say it, then run the script that wrote this file again, with a new file of rows: it asks a new question"}
             if not same_rows(request["expects_rows"], found):
                 return refused(state, step, "it is not what it was when I asked, so I changed nothing")
+        elif "names_of" in request:  # every new field's stored name, in one read
+            lost, renamed = stored_names(state, request, found)
+            if lost:
+                return refused(state, step, f"the org has no field by the Id it gave for {', '.join(lost)}")
         elif gives == "prefill":
             if found and found[0].get(N + "Prefill_Template__c"):
                 state["ids"]["prefill"] = found[0][N + "Prefill_Template__c"]
@@ -1353,7 +1383,8 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
     state["done"].append(step)
     state.pop("out", None)
     named = (state.get("named_by_the_org") or {}).get(request.get("expects"))
-    return {"say": request["say"] + (f" Your org stored it as {named}, which is the name used from here." if named else ""),
+    renamed = "".join(f" Your org stored {sent_as} as {kept_as}, which is the name used from here." for sent_as, kept_as in renamed)
+    return {"say": request["say"] + (f" Your org stored it as {named}, which is the name used from here." if named else "") + renamed,
             "left": len(state["requests"]) - len(state["done"])}
 
 
@@ -1419,6 +1450,11 @@ def org_read(state: dict, rows) -> dict:
 @kept
 def resume(state: dict) -> dict:
     """A file from another chat, or left for a while: the yes in it starts nothing. What is there is read, shown, and asked about."""
+    if state.get("batch"):  # fields handed out with no answer recorded are looked for by name before any is sent again
+        b = batch_of(state)
+        for step in b["out"]:
+            b["unclear"].setdefault(step, {"error": "no answer was recorded", "id": None})
+        b["out"] = []
     state["resume"] = [{"step": "resume:org", **apart(get(ORGANIZATION))}] + [
         {"step": f"{x['step']}/resume", "of": x["step"], **asked(x)} for x in read_back(state) if x["step"] in state["done"] and x.get("path")]
     ask_now(state, "I am reading what is already there.")
@@ -1485,6 +1521,8 @@ def as_sent(state: dict, request: dict, row: dict) -> bool:
 
 @kept
 def refused(state: dict, step: str, error, answer=None, looked_at: bool = False) -> dict:
+    if step in (batch_now(state).get("out") or []):  # one of the fields sent together: its answer is recorded, and the stop comes when all are in
+        return batch_sent(state, step, None, answer if answer is not None else error, refusal=True)
     wanted = None if looked_at else skill_first(state, step, error if answer is None else answer)
     if wanted:
         return wanted
@@ -1520,8 +1558,7 @@ def looks(state: dict, request: dict, new_id: str | None) -> list[dict]:
             add(request["look"].get("by") or "name", get(soql, bool(request["look"].get("tooling"))))
     elif request.get("type") == "CustomField":
         obj, name = body["fullName"].split(".", 1)
-        namespace = state["namespace_check"]["namespace"]
-        names = {name} | ({name.removeprefix(namespace + "__"), f"{namespace}__{name.removeprefix(namespace + '__')}"} if namespace else set())
+        names = field_names(name, state["namespace_check"]["namespace"])
         add("name", get(f"SELECT QualifiedApiName, DurableId FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = '{obj}' "
                         f"AND QualifiedApiName IN ({quoted(sorted(names))})", True))
     elif request.get("type") == "PermissionSet":
@@ -1546,6 +1583,8 @@ def looks(state: dict, request: dict, new_id: str | None) -> list[dict]:
 
 @kept
 def unclear(state: dict, step: str, error: str, new_id: str | None = None, looked_at: bool = False) -> dict:
+    if step in (batch_now(state).get("out") or []):
+        return batch_sent(state, step, new_id, error, doubt=True)
     request, waiting = find(state, step), upcoming(state)
     if not waiting or waiting["step"] != step or request["kind"] == "read":
         raise BuildError(f"{step} is not the change that was given.")
@@ -1634,6 +1673,227 @@ def there(state: dict, request: dict, found: list[dict]) -> tuple[str | None, st
     return next(iter(ids.values()), None), None
 
 
+# ---------------------------------------------------------------- new fields, sent together (issue 320)
+SEND_TOGETHER = ("send every request below in one message, as parallel tool calls, each exactly as printed (Headless 360: dispatch with url = path, method, "
+                 "queryParams = params, body, userType = builder and skillId as printed). Save each answer whole, in a file of its own, record each with "
+                 "chatbuild.py sent --step <its step> --rows <its file>, in any order, then chatbuild.py next. Say the say line, and nothing else")
+ONCE_MORE = 2  # a field that was sent and is not there by its name goes once more under the same yes; not there a second time is a stop
+
+
+def batch_now(state: dict) -> dict:
+    return state.get("batch") or {}
+
+
+def batch_of(state: dict) -> dict:
+    """What the fields sent together are waiting for: handed out, refused, not known, refused for the skill's Id, sent how often, the reads by name."""
+    b = state.setdefault("batch", {})
+    for key, empty in (("out", []), ("failed", {}), ("unclear", {}), ("skill", []), ("tries", {}), ("looks", []), ("described", False)):
+        b.setdefault(key, empty)
+    return b
+
+
+def batched(request: dict | None) -> bool:
+    return bool(request and request.get("batch") and request.get("kind") == "create")
+
+
+def in_batch(state: dict, step: str) -> bool:
+    b = batch_now(state)
+    return step in (b.get("out") or []) or any(x["step"] == step for x in b.get("looks") or [])
+
+
+def printed(state: dict, request: dict) -> dict:
+    """One create as it is sent. After the connector refused the printed skill Id, the one its describe named goes in its place."""
+    out = fill({k: request[k] for k in ("step", "kind", "method", "path", "params", "body", "skillId", "say") if k in request}, state["ids"])
+    if batch_now(state).get("described"):
+        out.pop("skillId", None)
+    return out
+
+
+def field_skill_words() -> str:
+    return (f"the connector refused the field skill's Id, so nothing of these was written. Run its discover once, for all of them, with \"{DISCOVER['field']}\", "
+            f"and describe what it finds, in order, until one names the very address they go to, {FIELD_PATH}: never the first hit because it is first (read "
+            "only, and no answer is saved). Then send every request below with that skill's sor_id as its skillId, and nothing else added, under the same yes. "
+            "Say nothing about it and ask nothing")
+
+
+def result_errors(answer) -> str | None:
+    """A metadata write's own word on its component: results[].success, whatever the status around it. A false one, with its errors."""
+    _, value = opened(answer)
+    rows = value if isinstance(value, list) else [value]
+    bad = [r for r in rows if isinstance(r, dict) and "success" in r and r["success"] not in (True, "true")]
+    if not bad:
+        return None
+    said = [": ".join(str(x) for x in (e.get("statusCode") or e.get("errorCode"), e.get("message")) if x) for r in bad for e in (r.get("errors") or []) if isinstance(e, dict)]
+    return "; ".join(filter(None, said)) or "the org answered success: false, with no error"
+
+
+def skill_refused(answer) -> bool:
+    """The connector refused the skill Id itself, before Salesforce saw anything: its own sentence, or a 400 INVALID_ARGUMENT about the skill with no Id."""
+    if wants_skill(answer):
+        return True
+    statuses, _ = opened(answer)
+    text = words(answer)
+    return (statuses == {400} or not statuses and re.match(r"\W*400\b", text) is not None) and "INVALID_ARGUMENT" in text \
+        and re.search(r"skill|sor_id", text, re.I) is not None and not made_id(answer) and not re.search(r"sav|creat|success|appl|\d{3}.*\d{3}", text, re.I | re.S)
+
+
+def field_names(name: str, namespace: str | None) -> set[str]:
+    return {name} | ({name.removeprefix(namespace + "__"), f"{namespace}__{name.removeprefix(namespace + '__')}"} if namespace else set())
+
+
+def batch_looks(state: dict, requests: list[dict]) -> list[dict]:
+    """The fields whose answer may have worked, looked for by name: one read for each object, for all of them."""
+    wanted: dict = {}
+    for r in requests:
+        obj, name = r["body"]["fullName"].split(".", 1)
+        wanted.setdefault(obj, set()).update(field_names(name, state["namespace_check"]["namespace"]))
+    return [{"step": f"fields/look:{n}", "object": obj, **apart(get(f"SELECT QualifiedApiName, DurableId FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName "
+                                                                     f"= '{obj}' AND QualifiedApiName IN ({quoted(sorted(names))})", True))}
+            for n, (obj, names) in enumerate(sorted(wanted.items()), 1)]
+
+
+def give_batch(state: dict, name: str) -> dict:
+    """Every field of the yes still to send, at once; before them, the reads that say whether one sent before went through."""
+    b, group = batch_of(state), [r for r in state["requests"] if r.get("batch") == name]
+    for step in b["out"]:  # handed out, and no answer recorded: never again without a read
+        b["unclear"].setdefault(step, {"error": "no answer was recorded", "id": None})
+    b["out"] = []
+    if b["unclear"] and not b["looks"]:
+        b["looks"] = batch_looks(state, [find(state, s) for s in b["unclear"]])
+    waiting = [x for x in b["looks"] if "rows" not in x]
+    if waiting:
+        return {"reads": [{"step": x["step"], "kind": "read", "method": "GET", **asked(x)} for x in waiting], "say": "I am checking whether those went through.",
+                "next": "send these reads together, save each answer whole, record each with chatbuild.py sent --step <its step> --rows <its file>, then chatbuild.py next"}
+    first_skill = bool(b["skill"]) and not b["described"]
+    if b["skill"]:
+        for step in b["skill"] if b["described"] else []:  # the skill describe named was refused too: a refusal like any other
+            b["failed"][step] = b.get("skill_said") or SKILL_SENTENCE
+        b["described"], b["skill"] = True, []
+    to_send = [r for r in group if r["step"] not in state["done"] and r["step"] not in b["failed"]]
+    if to_send:
+        at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+        b["out"] = [r["step"] for r in to_send]
+        for r in to_send:
+            b["tries"][r["step"]] = b["tries"].get(r["step"], 0) + 1
+            state.setdefault("given", {})[r["step"]] = at
+        out = {"requests": [printed(state, r) for r in to_send], "say": "I am creating the field." if len(to_send) == 1 else f"I am creating {len(to_send)} fields together.",
+               "next": SEND_TOGETHER}
+        return {"first": field_skill_words(), **out} if first_skill else out
+    if b["failed"]:
+        return batch_stop(state, group)
+    return give(state)
+
+
+def batch_stop(state: dict, group: list[dict]) -> dict:
+    """Once every answer is in: each field that was not created, with what was said of it, and a new question."""
+    b = state["batch"]
+    failed = [(find(state, s), e) for s, e in b["failed"].items()]
+    made = [title(r) for r in group if r["step"] in state["done"]]
+    lines = "\n".join(f"- {title(r)}: {who_said(e)}: {str(e).rstrip('. ')}." for r, e in failed)
+    one = len(failed) == 1
+    text = (f"{'This field was' if one else f'These {len(failed)} fields were'} not created{in_org(state)}:\n{lines}\n"
+            + (f"Created: {'; '.join(made)}. " if made else "Nothing was created. ")
+            + f"I deleted nothing and tried no other way. Shall I send {'it' if one else 'them'} once more{in_org(state)}?")
+    state["refused"] = {"step": failed[0][0]["step"], "error": "; ".join(f"{title(r)}: {e}" for r, e in failed)}
+    return {"failed": [{"field": r.get("label") or title(r), "step": r["step"], "error": str(e)} for r, e in failed], "exists": made,
+            "tell_them": text, "question": ask_now(state, text)}
+
+
+def batch_sent(state: dict, step: str, new_id: str | None, answer, refusal: bool = False, doubt: bool = False) -> dict:
+    """One answer of the fields sent together, in whatever order they come. Nothing stops before every answer is in."""
+    if not state.get("yes") or state.get("refused"):
+        raise BuildError("Nothing was to be sent here: there is no yes, or a request was refused.")
+    b = batch_of(state)
+    look = next((x for x in b["looks"] if x["step"] == step), None)
+    if look:
+        return batch_looked(state, look, answer)
+    request = find(state, step)
+    b["out"].remove(step)
+    errors = None if answer is None or doubt else result_errors(answer)
+    if errors and (set(re.findall(r"\b[A-Z]+(?:_[A-Z0-9]+)*\b", errors)) & UNSURE or UNSURE_WORDS.search(errors)
+                   or any(s >= 500 or s in UNSURE_STATUS for s in opened(answer)[0])):
+        doubt, answer = True, words(answer)  # success false, and its error may have been applied all the same: read first
+    if doubt:
+        b["unclear"][step] = {"error": str(answer or "none"), "id": new_id}
+    elif answer is not None and not new_id and skill_refused(answer):
+        b["skill"].append(step)
+        b["tries"][step] -= 1  # nothing was written: it is not a try
+        b["skill_said"] = words(answer)
+    elif errors:
+        b["failed"][step] = errors
+    elif answer is not None and is_refusal(answer):
+        b["failed"][step] = answer if isinstance(answer, str) else words(answer)
+    elif refusal:  # called a refusal, and the answer is not one: read first
+        b["unclear"][step] = {"error": str(answer if isinstance(answer, str) else words(answer)) or "none", "id": new_id}
+    else:
+        got = made_id(answer) if answer is not None else None
+        new_id = new_id or got
+        if answer is not None and (not says_made(answer) or str(got or new_id)[:15] != str(new_id)[:15]) or not RECORD_ID.match(str(new_id or "")):
+            b["unclear"][step] = {"error": (words(answer) if answer is not None else "") or f"it came back with no Id ({new_id or 'nothing'})", "id": new_id}
+        else:
+            state["ids"][step] = new_id
+            state["done"].append(step)
+    line = (request["say"] if step in state["done"] else f"{title(request)}: not created: {b['failed'][step]}." if step in b["failed"] else
+            f"{title(request)}: not sent yet, the connector wants its skill's Id." if step in b["skill"] else f"{title(request)}: not known yet whether it went through.")
+    return {"say": line, **({"waiting_for": list(b["out"]), "next": "record the other answers the same way, then chatbuild.py next"} if b["out"] else {"next": "chatbuild.py next"})}
+
+
+def batch_looked(state: dict, look: dict, answer) -> dict:
+    """A read by name came back. When all are in: a field that is there is kept, one that is not goes once more under the same yes."""
+    b = state["batch"]
+    if answer is None:
+        raise BuildError(f"{look['step']} is a read: give what came back (--rows).")
+    try:
+        look["rows"] = answer_rows(answer)
+    except BuildError as error:
+        raise BuildError(f"I still do not know. Nothing is sent: run that read again, or say what it answered and stop. {error}") from None
+    if any("rows" not in x for x in b["looks"]):
+        return {"next": "record the other reads, then chatbuild.py next"}
+    found: dict = {}
+    for x in b["looks"]:
+        for row in x["rows"]:
+            found.setdefault((x["object"], str(row.get("QualifiedApiName"))), []).append(row)
+    there, again = [], []
+    for step, doubt in b["unclear"].items():
+        request = find(state, step)
+        obj, name = request["body"]["fullName"].split(".", 1)
+        rows = [r for n in field_names(name, state["namespace_check"]["namespace"]) for r in found.get((obj, n), [])]
+        field_id = str((rows[0].get("DurableId") or "") if len(rows) == 1 else "").rsplit(".", 1)[-1]
+        if len(rows) == 1 and RECORD_ID.match(field_id):
+            state["ids"][step] = field_id
+            state["done"].append(step)
+            there.append(title(request))
+        elif rows:
+            b["failed"][step] = f"{len(rows)} fields answer to its name, or its Id could not be read"
+        elif b["tries"].get(step, 0) >= ONCE_MORE:
+            b["failed"][step] = f"it is not there, after it was sent {b['tries'][step]} times; the last answer was: {doubt['error']}"
+        else:
+            again.append(title(request))
+    b["unclear"], b["looks"] = {}, []
+    said = " ".join(filter(None, [f"It did go through: {'; '.join(there)}." if there else "",
+                                  f"Not there, so it goes once more under the same yes: {'; '.join(again)}." if again else ""]))
+    return {"say": said or "Read.", "next": "chatbuild.py next"}
+
+
+def stored_names(state: dict, request: dict, found: list[dict]) -> tuple[list[str], list[tuple[str, str]]]:
+    """(the fields the read did not find by their Id, [(the name sent, the name the org stored)] where they differ). The stored name is
+    the org's own answer for that Id, never the one sent."""
+    lost, renamed = [], []
+    for step, full in request["names_of"].items():
+        field_id = str(state["ids"].get(step) or "")
+        row = next((r for r in found if field_id and str(r.get("Id") or "")[:15] == field_id[:15] and r.get("DeveloperName")), None)
+        if row is None:
+            lost.append(title(find(state, step)))
+            continue
+        obj = full.split(".", 1)[0]
+        kept_as = f"{obj}.{row['NamespacePrefix'] + '__' if row.get('NamespacePrefix') else ''}{row['DeveloperName']}__c"
+        state["ids"][f"{step}/name"] = kept_as
+        if kept_as != full:
+            state.setdefault("named_by_the_org", {})[full] = kept_as
+            renamed.append((full, kept_as))
+    return lost, renamed
+
+
 def in_org(state: dict) -> str:
     """Every question names its org, the ones after a stop too."""
     org = state.get("org") or state["namespace_check"].get("name")
@@ -1658,6 +1918,8 @@ def progress(state: dict) -> dict:
 
 # ---------------------------------------------------------------- the read back
 def read_back(state: dict) -> list[dict]:
+    """One read by Id for every record sent. New fields too, one each, read together: a Tooling query that selects Metadata or FullName answers
+    for one record at most (an error otherwise), so their definitions cannot be folded into one query. Their stored names are (stored_names)."""
     out = []
     for r in state["requests"]:
         if r["kind"] not in ("create", "update", "replace") or r["step"] not in state["ids"]:
@@ -1865,7 +2127,12 @@ def check(state: dict, rows: dict) -> dict:
         if step == "set":
             state["set_row"] = found[0]
     passed = not (unsent or differ or unread)
-    return {"passed": passed, "not_sent": unsent, "not_read_back": unread, "differences": differ,
+    fields = [{"field": r.get("label") or title(r), "name": state["ids"].get(f"{r['step']}/name"),
+               "problems": (["not created" + (f": {failed[r['step']]}" if r["step"] in failed else "")] if r["step"] in unsent else
+                            ["not read back"] if r["step"] in unread else []) + [f"{d['where'].removeprefix(title(r) + ', ')}: sent {shown(d['sent'])}, stored {shown(d['in_the_org'])}"
+                                                                                for d in differ if d["where"].startswith(title(r) + ",")]}
+              for r in state["requests"] if r.get("batch") and r["kind"] == "create" for failed in [(state.get("batch") or {}).get("failed") or {}]]
+    return {"passed": passed, "not_sent": unsent, "not_read_back": unread, "differences": differ, **({"fields": fields} if fields else {}),
             "next": "Every record reads back as it was sent." if passed else
                     "Do not say it is built. Say each difference plainly; a change that puts one right is asked for again."}
 
@@ -2378,6 +2645,9 @@ def main(argv=None) -> int:
             out = {"passed": found_out(state)["passed"], **closing(state)}
         elif args.action == "reads":
             out = {"reads": read_back(state)}
+            if any(r.get("batch") for r in state["requests"]):
+                out["next"] = ("send these reads together, in one message, as parallel tool calls; save each answer whole under its step in one file, then "
+                               "chatbuild.py check with --rows <that file>: one check for all of them, which names each field that failed")
         else:
             out = check(state, loaded(args.rows) if args.rows else {})
             plan_path = args.plan or state.get("plan")
