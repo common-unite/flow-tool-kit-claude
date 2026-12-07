@@ -55,6 +55,33 @@ def form_counts(html: str) -> dict:
     return {"formInputs": len(INPUTS.findall(html)), "formConditions": len(CONDITIONS.findall(html))}
 
 
+# A closed or seasonal form's public page shows only FormAssembly's closed message: no fields, no design.
+CLOSED_WORDS = re.compile(r"\b(?:closed|no longer (?:available|accepting)|not (?:currently )?(?:available|accepting|open)|"
+                          r"inactive|expired|deadline has passed)\b", re.I)
+VISIBLE_INPUT = re.compile(r"<(?:select|textarea)\b|<input\b(?![^>]*\btype\s*=\s*[\"']?(?:hidden|submit|button|image)\b)", re.I)
+
+
+def page_text(html: str) -> str:
+    html = re.sub(r"<(script|style)\b.*?</\1>", " ", html or "", flags=re.S | re.I)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+
+
+def closed_page(html: str, closed_message: str = "") -> bool:
+    """True when a saved form page is only the closed message: at most one visible input, and the form's own
+    closed message (from the API run's settings) or closed wording in the page's text."""
+    if not html or len(VISIBLE_INPUT.findall(html)) > 1:
+        return False
+    text = page_text(html).lower()
+    expected = page_text(closed_message).lower()
+    return bool((expected and expected in text) or CLOSED_WORDS.search(text))
+
+
+def preview_url(form_id: str) -> str:
+    """The signed-in preview, which renders every form, closed ones included, and needs no record ids."""
+    host = urllib.parse.urlsplit(os.environ.get(api.BASE_ENV) or api.DEFAULT_BASE).netloc or "app.formassembly.com"
+    return f"https://{host}/forms/preview_form_only/{form_id}"
+
+
 def blank_secrets(text: str) -> str:
     return re.sub(r"(Your Secret Key:?\s*(?:<[^>]*>\s*)*)[0-9a-f]{20,}", r"\1[REDACTED]", text, flags=re.I)
 
@@ -274,7 +301,14 @@ def collect_api(args, opener=None) -> list[dict]:
         stat = archive.load_json(os.path.join(folder, "capture.json"), {}) or {}
         page = os.path.join(folder, "form.html")
         if os.path.exists(page):
-            stat.update(form_counts(archive.read_text(page)))
+            html = archive.read_text(page)
+            stat.update(form_counts(html))
+            if closed_page(html, settings.get("expired_message", "")):
+                stat["closedPage"] = True
+                problems.append(f"{form_id}: the form page is only the closed message; save the signed-in preview "
+                                f"{preview_url(form_id)} as form.html in an export folder and run exports")
+            else:
+                stat.pop("closedPage", None)
         stat.update({"source": "api", "publicUrl": formassembly_api.public_url(form_id), "capturedAt": today.isoformat()})
         archive.write_json(os.path.join(folder, "capture.json"), stat)
 
@@ -375,6 +409,14 @@ def collect_exports(args) -> list[dict]:
             problems.append(f"{form_id}: no form.html in the export or the archive")
         stat = archive.load_json(os.path.join(folder, "capture.json"), {}) or {}
         stat.update(form_counts(html))
+        settings = archive.load_json(os.path.join(folder, "settings.json"), {}) or {}
+        if closed_page(html, settings.get("expired_message", "")):
+            stat["closedPage"] = True
+            problems.append(f"{form_id}: form.html shows only the form's closed message, so the design is missing. Signed in to "
+                            f"FormAssembly, open {preview_url(form_id)} (the preview shows every form, closed ones included), "
+                            "save it as form.html in this form's export folder and run exports again")
+        else:
+            stat.pop("closedPage", None)
         stat.setdefault("publicUrl", f"https://www.tfaforms.com/{form_id}")
         stat["source"] = "api" if stat.get("source") == "api" else "exports"
         stat["exportsRead"] = today.isoformat()

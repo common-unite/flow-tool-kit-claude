@@ -12,13 +12,14 @@ The inside audit reads what the org's setup allows a guest. The outside probe co
 
 1. Requests the site's landing URL logged out and reads its Aura context. An LWR site has no `/sfsites/aura`, so the probe reports that cleanly and stops; the inside audit still covers the site.
 2. As the anonymous guest (`aura.token=null`), tries each object in `objects/standard.txt` and `objects/nonprofit.txt`, plus any custom object named in the page markup, through the `uiapi` GraphQL endpoint, and keeps the ones the guest can query with their record count and the field names the guest can read.
-3. Scrapes the served JavaScript for the `@AuraEnabled` Apex methods and the Flows the pages reference. It read-only invokes each Apex method with empty parameters and classifies it: `EXPOSED-DATA` (returned records to an anonymous call), `EXPOSED-NEEDS-PARAMS` (ran but wants arguments, so it is callable), or no access. It never runs a Flow (flows have side effects); it lists them for manual review.
+3. For each file object the guest can query (Attachment, ContentVersion, ContentDocument, Document), requests up to three of its files logged out, at the address a visitor's browser would use (`/servlet/servlet.FileDownload?file=` for an Attachment or Document, `/sfc/servlet.shepherd/version/download/` for a ContentVersion, `/sfc/servlet.shepherd/document/download/` for a ContentDocument). A file counts as returned when the answer is a success, not a login page, and not empty. This proves whether a visitor can read a file's contents, not only that the file exists.
+4. Scrapes the served JavaScript for the `@AuraEnabled` Apex methods and the Flows the pages reference. It read-only invokes each Apex method with empty parameters and classifies it: `EXPOSED-DATA` (returned records to an anonymous call), `EXPOSED-NEEDS-PARAMS` (ran but wants arguments, so it is callable), or no access. It never runs a Flow (flows have side effects); it lists them for manual review.
 
 ## What it keeps, and what it never keeps
 
 - **Counts and names only.** How many records the guest can query per object, the field names, and the shape of an Apex result (a list of N, the keys). These prove reach without holding anyone's data.
 - **No record value, ever.** It does not dump records, and `analyze` writes none to the findings or the snapshot.
-- **No file download.** A file object (Attachment, ContentVersion, ContentDocument, Document) the guest can query is reported as a count and the fact that file metadata is reachable. The probe does not fetch a file body.
+- **File contents are checked, then thrown away.** The probe checks whether a file's contents come back and throws them away as they arrive: it reads at most 64 KB of each answer and keeps only the status, the content type and a byte count. Nothing is saved, and the contents are never parsed or scanned. Per file object it reports how many files it tried, how many came back with contents and their bytes in all. The record Ids it used to ask are dropped too.
 
 This is the deliberate reduction from a raw black-box scanner: proof of reach, never a copy of the data.
 
@@ -27,6 +28,7 @@ This is the deliberate reduction from a raw black-box scanner: proof of reach, n
 `analyze` folds the probe into the one findings file:
 - An inside finding about an object the probe could query, or an Apex class the probe reached, is marked **proved by the outside probe**, with a line naming what the visitor reached.
 - An Apex method that returned data to an anonymous call, or that is callable, becomes its own finding (area "Apex (probe)") when the inside audit did not already name that class, since a guest reaching records through Apex bypasses the sharing model and the object counts do not show it.
+- A file object whose contents came back to an anonymous request becomes a HIGH finding (area "File contents (probe)"): how many files were tried, how many came back and their bytes. The "Outside probe" section has a table of every file object tried, contents returned or not.
 - An object the probe could query that the inside audit did not flag becomes a finding too, with the note to check that the audit read every guest permission set and sharing rule.
 - The "Outside probe" section lists each site: reached or not, how many objects a visitor queried, how many Apex methods were reachable, the Flows referenced, and the reason when a site could not be probed.
 

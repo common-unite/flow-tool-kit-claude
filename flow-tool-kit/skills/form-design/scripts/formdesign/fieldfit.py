@@ -48,16 +48,21 @@ TYPE_WORDS = {"Picklist": "a single-choice picklist", "MultiselectPicklist": "a 
 
 
 @functools.lru_cache(maxsize=1)
-def packaged() -> dict:
-    """{bare field name: {"type", "values"}} for the package's Form Submission fields, or {} when form-migrate is not found."""
+def packaged_rows() -> tuple:
+    """The package's Form Submission fields as form-migrate lists them (name, label, type, picklistValues), or () when it is not found."""
     sys.path.insert(0, str(SKILL_DIR / "_shared" / "lib"))
     try:
         import siblings
         folder = pathlib.Path(siblings.find(str(SKILL_DIR), "form-migrate", markers=["/".join(PACKAGED_LIST)]))
-        rows = json.loads(folder.joinpath(*PACKAGED_LIST).read_text()).get("fields") or []
+        return tuple(r for r in json.loads(folder.joinpath(*PACKAGED_LIST).read_text()).get("fields") or [] if r.get("name"))
     except Exception:  # noqa: BLE001 - no list to read means nothing to check against, never a failed design
-        return {}
-    return {bare(r["name"]).lower(): {"type": r.get("type"), "values": r.get("picklistValues")} for r in rows if r.get("name")}
+        return ()
+
+
+@functools.lru_cache(maxsize=1)
+def packaged() -> dict:
+    """{bare field name: {"type", "values"}} for the package's Form Submission fields, or {} when form-migrate is not found."""
+    return {bare(r["name"]).lower(): {"type": r.get("type"), "values": r.get("picklistValues")} for r in packaged_rows()}
 
 
 def bare(name: str | None) -> str:

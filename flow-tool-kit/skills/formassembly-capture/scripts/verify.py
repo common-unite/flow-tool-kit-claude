@@ -33,7 +33,9 @@ def check_form(folder: str) -> tuple[list, list, list]:
     stat = archive.load_json(os.path.join(folder, "capture.json"), {}) or {}
     connectors = archive.load_json(os.path.join(folder, "connectors.json"), []) or []
     form_html = archive.read_text(os.path.join(folder, "form.html"))
-    if not re.search(r"<(?:input|select|textarea)\b", form_html, re.I):
+    if stat.get("closedPage"):
+        failures.append("form page is only the closed message (save the signed-in preview, /forms/preview_form_only/<id>, as form.html)")
+    elif not re.search(r"<(?:input|select|textarea)\b", form_html, re.I):
         failures.append("form page has no fields (save the form page as form.html in the export)")
     elif stat.get("formConditions") is not None and len(re.findall(r'data-condition="', form_html)) != stat["formConditions"]:
         failures.append("show/hide rule count changed between capture and disk")

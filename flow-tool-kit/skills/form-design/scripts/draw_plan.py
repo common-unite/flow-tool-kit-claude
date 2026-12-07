@@ -7,7 +7,9 @@
 Steps, in order:
 0. edits: with --edits, the fixes in a JSON list (from a file, or `-` for the command's input) go into plan.json, all or
    none (formdesign/edits.py has their shape). So the errors one run listed are fixed, rechecked and drawn in one command.
-1. normalize: counted page times, the form-type row's template switches, banner, Continue buttons, section spacing,
+1. normalize: each question proposed as a new Form Submission field on the first rung of the field ladder that holds it
+   (a packaged named field, then a packaged generic slot, then new; separate check boxes of one question become one
+   multi-select: formdesign/ladder.py; not with --keep-fields, nor once the plan has a build record), counted page times, the form-type row's template switches, banner, Continue buttons, section spacing,
    Style Editor tokens and rich text scaled to the Text size are written into each plan.json (each change is printed).
    --check changes nothing and fails when a plan is out of step.
 2. check: the design checks (references/drawing.md, The design checks), the colour contrast of the plan's colours, and
@@ -37,7 +39,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import boards, checks, colors, edits, kittypes, parity, planrules, publish, suggestions  # noqa: E402
+from formdesign import boards, checks, colors, edits, kittypes, ladder, parity, planrules, publish, suggestions  # noqa: E402
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
 
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
@@ -118,6 +120,8 @@ def main(argv=None) -> int:
     ap.add_argument("--title", help="the canvas title (default: the first form's name)")
     ap.add_argument("--edits", metavar="FILE", help="JSON fixes for the plan, applied before the checks, all or none; - reads them from the command's input")
     ap.add_argument("--verbose", action="store_true", help="chat mode: list every value written into the plan, not only their count")
+    ap.add_argument("--keep-fields", action="store_true", help="build-template's redraw: no question moves to another field (the field ladder is a "
+                                                                "design step, and the fields may exist already)")
     args = ap.parse_args(argv)
 
     paths = [pathlib.Path(p).resolve() for p in args.plans]
@@ -143,7 +147,7 @@ def main(argv=None) -> int:
     for path, plan in plans:
         base = path.parent
         trial = copy.deepcopy(plan)
-        changes = brandlook.keep_before(trial) + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
+        changes = brandlook.keep_before(trial) + ([] if args.keep_fields else ladder.place(trial)) + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
             failed = True

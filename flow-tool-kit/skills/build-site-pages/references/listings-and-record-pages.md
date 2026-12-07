@@ -15,6 +15,7 @@ A list of records (programs, plots, events) is a Form (Dynamic Repeater) showing
 - Card slots take `{{Field}}` and parent paths (`{{Account.Name}}`). `link: "/{{Id}}"` style links resolve to the object's page on the site.
 - A repeater without `object` and `card` stops the build, naming its section: a listing drawn only from sample records would otherwise vanish from the page.
 - A color set on the repeater (`brandColor`, `accentColor`) reaches every card.
+- **A card photo from a rich text field.** `imageUrl` takes a link field as written, or a rich text or formula field: the card shows the first image in the value. A rich text Photo field where staff paste a picture works as the card photo, with no separate link field.
 - **Blank numbers.** A `$number.` or `$currency.` token turns a blank into 0, so an unset price shows `$0.00`. A text formula on the object (`IF(ISBLANK(Price__c) || Price__c <= 0, "", "$" & TEXT(FLOOR(Price__c)))`) shows nothing instead.
 - On the free edition, a block or card bound to a record of any object other than Account, Contact, Case, Lead or Form Template shows a notice instead of its content. Check the edition in `flow-tool-kit.json` before designing a listing on a custom object.
 - Guests need read access to the object and every field a card shows, and a guest sharing rule that shares the records ([guest-access.md](guest-access.md)).

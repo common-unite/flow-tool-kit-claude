@@ -46,6 +46,7 @@ The person saves files from FormAssembly into one folder per form, named by the 
 ```
 
 - **Connector pages: the read-only view, never the edit view.** The edit view repeats the org's whole object and field list for every step: about ten times the size and nothing more. Open every object on the page before saving, or verify fails it as collapsed.
+- **A closed or seasonal form: save the signed-in preview, not the public page.** A closed form's public page shows only FormAssembly's closed message, so a saved public page has no fields and no design. Signed in to FormAssembly, open `/forms/preview_form_only/<form id>` on your FormAssembly address (`https://app.formassembly.com/forms/preview_form_only/<form id>`, or your instance's `tfaforms.net` address) and save that as `form.html`. The preview renders every form, closed ones included, and needs no record ids to fill prefill fields. `collect.py exports` flags a saved page that is only the closed message, with this address, and `verify.py` fails it until the preview is saved.
 - **Save as HTML** (the browser's Save Page As, Web Page, HTML only). The connector id goes in the file name; the script tells prefill from submit pages by their content.
 - **Prefill pages print a secret key** for secure parameters. The script blanks it on copy; the export folder itself still holds it, so keep it out of version control and delete it once the archive is final.
 - **The alias page as HTML**, not text: its rows are classed, so option ids resolve without guessing.

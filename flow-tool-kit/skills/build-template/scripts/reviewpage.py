@@ -57,7 +57,8 @@ def redraw(plan_path: pathlib.Path, plan: dict, config: str | None = None) -> di
     except siblings.NotFound as why:
         return _stale(design, str(why))
     before = page.read_bytes()
-    command = [sys.executable, str(pathlib.Path(scripts) / "draw_plan.py"), str(plan_path), "--out", str(design)]
+    # --keep-fields: the build never moves a question to another field; where each answer goes was decided in the design
+    command = [sys.executable, str(pathlib.Path(scripts) / "draw_plan.py"), str(plan_path), "--out", str(design), "--keep-fields"]
     done = subprocess.run(command + (["--config", config] if config else []), capture_output=True, text=True)
     lines = [line.strip() for line in (done.stdout or "").splitlines()]
     errors = [line.removeprefix("ERROR: ") for line in lines if line.startswith("ERROR: ")]

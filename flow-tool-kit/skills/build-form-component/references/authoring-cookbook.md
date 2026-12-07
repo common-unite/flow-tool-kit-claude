@@ -123,7 +123,7 @@ FIELD: {"*__fieldName__c": "*__Accessibility_Details__c", "*__displayType__c": "
 ```
 Suppress: the same rule shape, the controlled element carries `"*__displayType__c": "HIDE"`. Require: `*__Preferred_Contact__c == "Phone"` makes the phone field `REQUIRED` while it matches.
 
-One condition per allowed value, joined by OR: `*__Role__c == "Volunteer"` OR `*__Role__c == "Board Member"`. A multi-select controller uses `INCLUDES`. A checkbox uses `TRUE`. Mixed logic uses `CUSTOM` with `*__customLogic__c` `(1 OR 2) AND 3`. A rule governing a whole section goes on the section.
+One condition per allowed value, joined by OR: `*__Role__c == "Volunteer"` OR `*__Role__c == "Board Member"`. A multi-select controller uses `INCLUDES`. A checkbox uses `TRUE`. Mixed logic uses `CUSTOM` with `*__customLogic__c` `(1 OR 2) AND 3`. A rule governing a whole section goes on the section. A rule on the viewer instead of a field (a custom permission, such as reviewers only) is in [anatomy.md](anatomy.md) under Conditions.
 
 ### 2.14 Table columns (root `*__type__c: "table"`; widths are pixel numbers)
 ```json
