@@ -130,12 +130,13 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 
 ### A field the org lacks
 
-**No form is created while a field it needs is missing.** Every answer gets a home first, and the person chooses it, in one question of its own (build-template's `newfields.py --home` words it from the org):
+**No form is created while a field it needs is missing.** Every answer gets a home first, and the person chooses it, in one question of its own (build-template's `newfields.py --home` words it from the org). A new field for every question fills an org's 500-field limit within a few forms, so the homes come in this order:
 
-1. **Chat creates the fields**, after a yes that lists each with its label, type and object and names the org; then, each on its own yes, the access to them and who gets it.
-2. **The form's generic fields** on Form Submission (Text Question, Long Text Question, Number, Yes/No, Date, Boolean and URL Question, and the picklist kinds), read from the org: one that fits, not used on this form yet, with the question's own words as its label.
-3. **The person adds them by hand**, and says so; chat reads the org again and links them.
-4. **Claude Code creates them.**
+1. **A packaged Flow Tool Kit field for the same thing** (Preferred Days, Preferred Times, the Contact 2 block, Agree/Consent): form-design puts the question there before the build, so it never reaches this question.
+2. **The form's generic fields** on Form Submission (Text Question, also for an email or phone question; Long Text Question, Number, Yes/No, Date, Boolean and URL Question, and the picklist kinds), read from the org: one that fits, not used on this form yet, with the question's own words as its label. Whenever one fits, this is the recommendation, and only the questions nothing fits are listed as new.
+3. **Chat creates the fields** nothing fits, after a yes that lists each with its label, type and object and names the org; then, each on its own yes, the access to them and who gets it. Recommended only when nothing fits.
+4. **The person adds them by hand**, and says so; chat reads the org again and links them.
+5. **Claude Code creates them.**
 
 ### Claude Code, or the person, for the rest
 

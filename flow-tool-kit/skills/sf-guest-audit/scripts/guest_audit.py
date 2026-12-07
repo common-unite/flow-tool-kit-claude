@@ -1122,10 +1122,15 @@ def merge_probe(snap, findings):
     if not probes:
         return summary
 
-    object_counts, apex_data, apex_callable, flows = {}, {}, {}, set()
+    object_counts, apex_data, apex_callable, flows, files = {}, {}, {}, set(), {}
     for p in probes:
         host = p.get("host") or p.get("site")
         for item in p.get("objects") or []:
+            got = item.get("file_contents")
+            if got and got.get("tried"):
+                prev = files.get(item["object"])
+                if prev is None or got.get("returned", 0) > prev["returned"]:
+                    files[item["object"]] = dict(got, host=host)
             prev = object_counts.get(item["object"])
             if prev is None or (item.get("count") or 0) > (prev.get("count") or 0):
                 object_counts[item["object"]] = {"count": item.get("count"), "host": host, "fields": len(item.get("fields") or [])}
@@ -1137,6 +1142,8 @@ def merge_probe(snap, findings):
                 apex_callable.setdefault(name, {"host": host, "class": a["ref"][1]})
         flows.update(p.get("flows") or [])
     summary["flows"] = sorted(flows)
+    summary["files"] = [{"object": obj, "tried": f["tried"], "returned": f["returned"], "bytes": f["bytes"], "host": f["host"]}
+                        for obj, f in sorted(files.items())]
 
     matched_objects, matched_classes = set(), set()
     for item in findings.items:
@@ -1175,6 +1182,16 @@ def merge_probe(snap, findings):
                      ["The outside probe reached %s on %s: it ran but wanted arguments, which is the injection and exfiltration target."
                       % (name, info["host"])],
                      ["Check what the class accepts and returns; remove it from the guest profile's Enabled Apex Classes unless it must be public."])
+    for obj, got in sorted(files.items()):
+        if not got["returned"]:
+            continue
+        findings.add("HIGH", "File contents (probe)", None,
+                     "An anonymous visitor can read the contents of %s files" % obj,
+                     ["The outside probe requested %d %s files anonymously on %s: %d came back with their contents, %d bytes in all."
+                      % (got["tried"], obj, got["host"], got["returned"], got["bytes"]),
+                      "The probe threw the bytes away as they arrived: nothing was saved, parsed or scanned."],
+                     ["Remove the guest's Read on %s, and any guest sharing that reaches these files, unless the site must serve them to the public." % obj],
+                     obj=obj)
     for obj, seen in sorted(object_counts.items()):
         if obj in matched_objects or (seen["count"] or 0) == 0:
             continue
@@ -1301,7 +1318,7 @@ def render(result):
     if probe.get("ran"):
         out += ["## Outside probe", "",
                 "Each site below was reached from its public URL as an anonymous visitor, to confirm the inside audit. "
-                "The probe kept counts, field names and Apex result shapes only: no record data was read or written.", "",
+                "The probe kept counts, field names and Apex result shapes only: no record data was kept or written.", "",
                 "| Site | Reached | Objects a visitor queried | Apex reachable | Flows referenced | Note |", "|---|---|---|---|---|---|"]
         for s in probe.get("sites", []):
             out.append("| %s | %s | %s | %s | %s | %s |" % tuple(md_cell(x) for x in (
@@ -1309,6 +1326,13 @@ def render(result):
                 s["objects"] if s["reachable"] else "", s["apex_reachable"] if s["reachable"] else "",
                 s["flows"] if s["reachable"] else "", s.get("note") or "")))
         out.append("")
+        if probe.get("files"):
+            out += ["File contents: for each file object a visitor could query, the probe requested a few files anonymously, "
+                    "counted what came back and threw the bytes away; nothing was saved.", "",
+                    "| Site | File object | Files tried | Contents returned | Bytes |", "|---|---|---|---|---|"]
+            out += ["| %s | %s | %s | %s | %s |" % tuple(md_cell(x) for x in (f["host"], f["object"], f["tried"], f["returned"], f["bytes"]))
+                    for f in probe["files"]]
+            out.append("")
         if probe.get("flows"):
             out += ["Flows the pages reference, for manual review (the probe never runs a flow): "
                     + ", ".join(probe["flows"]) + ".", ""]

@@ -7,6 +7,7 @@ Modules:
     parity      the parity check: every board against the values build-template will write
     checks      the design checks that stop a plan the build would refuse or a reviewer would send back
     fieldfit    the field-fit check: an existing or packaged field only when its type and picklist values fit the question
+    ladder      the field ladder: a proposed new Form Submission field moves to a packaged named field, then a generic slot, when one holds it
     sensitive   the sensitive-information check: a question form-migrate marked sensitive is built as asked, never
                 second-guessed; and the mark's plain words on the review
     suggestions what an application lacks: the card that asks for an answer, and the check that only an approved one is in the form

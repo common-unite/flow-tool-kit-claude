@@ -142,6 +142,8 @@ JSON_VALUED = {"numberPresets__c", "picklistOptionSettings__c", "picklistOptionL
                "Banner__c", "Record_Card__c"}
 OPERATIONS = {"==", "!=", "TRUE", "FALSE", "BLANK", "NOTBLANK", "CONTAINS", "INCLUDES", "<", ">", "<=", ">="}
 NO_VALUE_OPS = {"TRUE", "FALSE", "BLANK", "NOTBLANK"}
+# A condition on the viewer instead of a field: *__UserValidation__c names what it reads (FormConditionalLogic_Utility).
+USER_VALIDATIONS = {"CustomPermission", "IsGuest", "LanguageLocaleKey", "Profile", "Role", "DeviceSize", "IsNew"}
 TOKENS = {"label", "helptext", "fieldnumber", "sectionnumber"}
 
 
@@ -610,9 +612,19 @@ class Checker:
             op = get(cond, "operation__c")
             if op not in OPERATIONS:
                 self.add("error", "bad-value", cwhere, f"operation__c {op!r}; use one of {', '.join(sorted(OPERATIONS))}")
-            if op not in NO_VALUE_OPS and get(cond, "value__c") in (None, ""):
+            validation = get(cond, "UserValidation__c")
+            if validation and validation not in USER_VALIDATIONS:
+                self.add("error", "bad-value", cwhere, f"UserValidation__c {validation!r}; use one of {', '.join(sorted(USER_VALIDATIONS))}")
+            if validation == "CustomPermission":
+                if op not in ("TRUE", "FALSE"):
+                    self.add("error", "bad-value", cwhere, f"a custom permission condition uses TRUE (has it) or FALSE (lacks it), "
+                             f"not {op!r}")
+                if get(cond, "value__c") in (None, ""):
+                    self.add("error", "missing-key", cwhere, "a custom permission condition needs the permission's API name in value__c")
+            elif op not in NO_VALUE_OPS and get(cond, "value__c") in (None, ""):
                 self.add("error", "missing-key", cwhere, f"{op} needs a value__c")
-            self.field_ref(canonical_object(get(cond, "Object__c") or self.object), get(cond, "fieldName__c"), cwhere, "condition")
+            if not validation:
+                self.field_ref(canonical_object(get(cond, "Object__c") or self.object), get(cond, "fieldName__c"), cwhere, "condition")
 
 
 # ---- custom metadata files -------------------------------------------------------------------------------------------
@@ -713,7 +725,8 @@ def emit_cmt(component, form_object=None, new_form_object=False):
                 f"Condition {c}: {rule.get('Label') or rname}"[:40],
                 [("Delete__c", False), ("Form__c", form), ("Object__c", cobj), ("conditionalLogic__c", rname),
                  ("config__c", json.dumps(config, indent=2, ensure_ascii=False)), ("fieldName__c", full(get(cond, "fieldName__c"))),
-                 ("position__c", get(cond, "position__c") or c), ("value__c", None if value in (None, "") else str(value))])
+                 ("position__c", get(cond, "position__c") or c), ("value__c", None if value in (None, "") else str(value))]
+                + ([("UserValidation__c", get(cond, "UserValidation__c"))] if get(cond, "UserValidation__c") else []))
 
     for s, section in enumerate(get(component, "sections__r") or [], 1):
         sname = name_of(section["QualifiedApiName"])

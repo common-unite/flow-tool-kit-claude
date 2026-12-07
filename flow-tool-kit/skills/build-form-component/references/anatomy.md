@@ -94,9 +94,19 @@ Plain arrays and objects throughout, never `{totalSize, done, records}` wrappers
 |---|---|
 | `QualifiedApiName` | Required, unique (`Show_Emergency_Phone_1`) |
 | `*__position__c` | 1-based order; numbering for `CUSTOM` logic |
-| `*__fieldName__c` | The field the condition reads on the current record |
+| `*__fieldName__c` | The field the condition reads on the current record; left out when `*__UserValidation__c` is set |
+| `*__UserValidation__c` | Reads the person viewing the form instead of a field. `CustomPermission` is the one most forms need (below). Its other values: `IsGuest`, `LanguageLocaleKey`, `Profile`, `Role`, `DeviceSize`, `IsNew` |
 | `*__operation__c` | `==`, `!=`, `TRUE`, `FALSE`, `BLANK`, `NOTBLANK`, `CONTAINS` (substring), `INCLUDES` (a multi-select holds the value), `<`, `>`, `<=`, `>=` |
 | `*__value__c` | The comparison value; left out for `TRUE`, `FALSE`, `BLANK`, `NOTBLANK` |
+
+**A rule on a custom permission.** To show a section or field only to people who hold a custom permission (reviewers, approvers), the condition names no field: `*__UserValidation__c` is `CustomPermission`, `*__value__c` holds the custom permission's API name, and `*__operation__c` is `TRUE` (the viewer has it) or `FALSE` (the viewer lacks it).
+
+```json
+{"QualifiedApiName": "Review_Notes_Show_1", "*__position__c": 1,
+ "*__UserValidation__c": "CustomPermission", "*__value__c": "Grant_Reviewer", "*__operation__c": "TRUE"}
+```
+
+The browser and the server read the same permission, so both agree on what the viewer sees. A site guest never holds a custom permission: on a public form, a `TRUE` condition is always false and a `FALSE` condition is always true. Assign the permission through a permission set to the people who should see the element.
 
 How rules act: the element's own `displayType__c` is the action. `SHOW` means visible only while the rule matches (a reveal); `HIDE` means hidden while it matches; `REQUIRED` and `READONLY` apply while it matches and the element stays visible. Hidden fields have their values cleared. A rule that governs a whole section goes on the section, not on each of its fields.
 

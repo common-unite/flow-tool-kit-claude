@@ -66,14 +66,26 @@ QUERIES = {
     "libraryDocs": "SELECT ContentDocumentId FROM ContentWorkspaceDoc WHERE ContentWorkspaceId = '<library Id>'",
     "styleRow": "SELECT <every field of the setting> FROM FlowToolKit__Form_Style_Defaults__c WHERE SetupOwnerId = '<org Id>'",
     "folders": "SELECT Id, Name FROM ContentFolder WHERE ParentContentFolderId = '<root folder Id>' (only when the library has a RootContentFolderId)",
+    "subfolders": "SELECT Id, Name, ParentContentFolderId FROM ContentFolder WHERE ParentContentFolderId IN ('<each Id from folders>') "
+                  "(only when folders found any)",
 }
+# The subfolder of the brand's folder each kind of image goes in, so the image picker is easy to browse. A role not listed
+# here stays in the brand's folder.
+KIND_FOLDERS = {"logo": "logos", "logoAlternate": "logos", "favicon": "logos", "banner": "banners", "tile": "photos"}
+
+
+def kind_folder(role):
+    """The subfolder for an image role (logos, banners, photos), or None to keep it in the brand's folder."""
+    return "photos" if role.startswith("photos/") else KIND_FOLDERS.get(role)
+
 STATE_SHAPE = {
     "orgId": "00D000000000001AAA", "orgNamespace": None, "namespace": "FlowToolKit__",
     "library": {"Id": "058000000000001AAA", "RootContentFolderId": None},
     "assets": [{"Id": "03S000000000001AAA", "DeveloperName": "Riverside_Logo", "NamespacePrefix": None, "IsVisibleByExternalUsers": True,
                 "ContentDocumentId": "069000000000001AAA", "Checksum": "<md5>"}],
     "libraryDocs": ["069000000000001AAA"],
-    "folders": [{"Id": "07H000000000001AAA", "Name": "Riverside Community Garden"}],
+    "folders": [{"Id": "07H000000000001AAA", "Name": "Riverside Community Garden"},
+                {"Id": "07H000000000002AAA", "Name": "logos", "ParentContentFolderId": "07H000000000001AAA"}],
     "styleFields": ["FlowToolKit__Color_Primary__c", "..."],
     "styleRow": {"Id": "a00000000000001AAA", "FlowToolKit__Color_Primary__c": None},
 }
@@ -137,6 +149,10 @@ def collect(org):
     folders = []
     if library and library.get("RootContentFolderId"):
         folders = [{"Id": r["Id"], "Name": r["Name"]} for r in query(QUERIES["folders"].replace("<root folder Id>", library["RootContentFolderId"]), org)]
+        if folders:
+            ids = "','".join(f["Id"] for f in folders)
+            folders += [{"Id": r["Id"], "Name": r["Name"], "ParentContentFolderId": r["ParentContentFolderId"]}
+                        for r in query(QUERIES["subfolders"].split(" (only")[0].replace("<each Id from folders>", ids), org)]
     state = {"orgId": org_id, "orgNamespace": organization.get("NamespacePrefix"), "library": {k: library.get(k) for k in ("Id", "Name", "RootContentFolderId")} if library else None,
              "assets": assets, "libraryDocs": docs, "folders": folders, "namespace": None, "styleFields": None, "styleRow": None}
     for namespace in ("FlowToolKit__", ""):
@@ -241,10 +257,22 @@ def plan(kit, manifest, state, org_wide=False):
         names[role] = name
 
     if foldered and library.get("RootContentFolderId"):
-        existing_folder = next((f for f in state.get("folders") or [] if f.get("Name") == kit["brandName"]), None)
-        ops.append({"op": "brand_folder", "name": kit["brandName"], "folderId": (existing_folder or {}).get("Id"),
-                    "parentId": library["RootContentFolderId"], "files": foldered})
+        root = library["RootContentFolderId"]
+        folders = state.get("folders") or []
+        existing_folder = next((f for f in folders if f.get("Name") == kit["brandName"]
+                                and f.get("ParentContentFolderId", root) == root), None)
+        brand_id = (existing_folder or {}).get("Id")
+        kinds = {}
+        for f in foldered:
+            kinds.setdefault(kind_folder(f["role"]), []).append(f)
+        subfolders = []
+        for kind in sorted(k for k in kinds if k):
+            existing_sub = next((f for f in folders if brand_id and f.get("Name") == kind and f.get("ParentContentFolderId") == brand_id), None)
+            subfolders.append({"name": kind, "folderId": (existing_sub or {}).get("Id"), "files": kinds[kind]})
+        ops.append({"op": "brand_folder", "name": kit["brandName"], "folderId": brand_id, "parentId": root,
+                    "files": kinds.get(None, []), "subfolders": subfolders})
         report["folder"] = kit["brandName"]
+        report["subfolders"] = [f"{kit['brandName']}/{sub['name']}" for sub in subfolders]
     elif foldered:
         report["notes"].append("The Asset Library has no folders yet, so the images are not grouped; the image picker lists them all. "
                                "To group them by brand, create any folder in the Asset Library once (Files, Libraries) and save again.")
@@ -313,13 +341,21 @@ def rest_calls(op, folder, inline=False):
         path = f"/sobjects/{op['setting']}" + (f"/{op['id']}" if op["method"] == "PATCH" else "")
         return [{"method": op["method"], "path": path, "body": op["fields"]}]
     if op["op"] == "brand_folder":
+        brand_id = op.get("folderId") or "<folder Id>"
         calls = [] if op.get("folderId") else [{"method": "POST", "path": "/sobjects/ContentFolder",
                                                  "body": {"Name": op["name"], "ParentContentFolderId": op["parentId"]}, "result": "the folder Id"}]
-        for f in op["files"]:
-            doc = f["contentDocumentId"] or f"<ContentDocumentId of the {f['role']} upload>"
-            calls += [{"method": "GET", "path": f"/query?q=SELECT+Id+FROM+ContentFolderMember+WHERE+ChildRecordId='{doc}'", "result": "the member Id"},
-                      {"method": "PATCH", "path": "/sobjects/ContentFolderMember/<member Id>",
-                       "body": {"ParentContentFolderId": op.get("folderId") or "<folder Id>"}}]
+
+        def move(files, target):
+            for f in files:
+                doc = f["contentDocumentId"] or f"<ContentDocumentId of the {f['role']} upload>"
+                calls.extend([{"method": "GET", "path": f"/query?q=SELECT+Id+FROM+ContentFolderMember+WHERE+ChildRecordId='{doc}'", "result": "the member Id"},
+                              {"method": "PATCH", "path": "/sobjects/ContentFolderMember/<member Id>", "body": {"ParentContentFolderId": target}}])
+        move(op["files"], brand_id)
+        for sub in op.get("subfolders") or []:
+            if not sub.get("folderId"):
+                calls.append({"method": "POST", "path": "/sobjects/ContentFolder", "body": {"Name": sub["name"], "ParentContentFolderId": brand_id},
+                              "result": f"the {sub['name']} folder Id"})
+            move(sub["files"], sub.get("folderId") or f"<{sub['name']} folder Id>")
         return calls
     if op["op"] == "global_styles_import":
         return []
@@ -354,16 +390,22 @@ def write_fallback(folder, kit, state, reason, logo=None):
 
 
 def file_in_folder(op, documents, org, workdir, report):
-    """Put the brand's images in a library folder named for the brand. Best effort: a failure is reported, nothing else stops."""
-    try:
-        folder_id = op.get("folderId") or rest("POST", "/sobjects/ContentFolder", org, {"Name": op["name"], "ParentContentFolderId": op["parentId"]}, workdir)["id"]
-        for f in op["files"]:
+    """Put the brand's images in a library folder named for the brand, each kind in its subfolder (logos, banners, photos).
+    Best effort: a failure is reported, nothing else stops."""
+    def move(files, folder_id):
+        for f in files:
             doc = f["contentDocumentId"] or documents.get(f["role"])
             if not doc:
                 continue
             members = rest("GET", f"/query?q=SELECT+Id+FROM+ContentFolderMember+WHERE+ChildRecordId='{doc}'", org) or {}
             for member in members.get("records") or []:
                 rest("PATCH", f"/sobjects/ContentFolderMember/{member['Id']}", org, {"ParentContentFolderId": folder_id}, workdir)
+    try:
+        folder_id = op.get("folderId") or rest("POST", "/sobjects/ContentFolder", org, {"Name": op["name"], "ParentContentFolderId": op["parentId"]}, workdir)["id"]
+        move(op["files"], folder_id)
+        for sub in op.get("subfolders") or []:
+            sub_id = sub.get("folderId") or rest("POST", "/sobjects/ContentFolder", org, {"Name": sub["name"], "ParentContentFolderId": folder_id}, workdir)["id"]
+            move(sub["files"], sub_id)
         return f"brand_folder {op['name']}"
     except (OrgError, KeyError, TypeError) as error:
         report["notes"].append(f"The images were saved but not put in the {op['name']} folder ({str(error)[:160]}). The image picker still lists them.")

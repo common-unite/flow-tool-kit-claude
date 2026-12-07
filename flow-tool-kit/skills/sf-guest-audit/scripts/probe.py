@@ -15,9 +15,12 @@ What it does, and what it deliberately does not:
   Flows it references (never runs them: flows have side effects).
 - Keeps **counts and names only**: how many records the guest can read, the field
   names, and the shape of an Apex result (a list of N, the keys). It never keeps a
-  field value, never dumps records, and never downloads a file: an Attachment is
-  reported as a count, a parent type and a size from its metadata. No record data is
-  written to disk.
+  field value and never dumps records. No record data is written to disk.
+- For each file object the guest can query (Attachment, ContentVersion,
+  ContentDocument, Document), requests a few file bodies anonymously to prove whether
+  a visitor can read file contents. It reads each answer as a stream and throws it
+  away: it keeps the status, the content type and a byte count, never writes a byte
+  to disk, and never parses or scans the contents.
 
 Standalone use:
   python3 probe.py <site-landing-url> [--set standard|nonprofit|all] [--objects a,b,c]
@@ -34,6 +37,7 @@ import os
 import re
 import ssl
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -67,6 +71,31 @@ def http_post_form(url, fields, timeout=45):
         "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace")
+
+
+def http_stream(url, cap=None, timeout=60, opener=None):
+    """Request a file body anonymously and throw it away as it arrives. Returns the status,
+    the content type, the bytes read (at most `cap`) and the size: the server's
+    Content-Length when it sends one, else the bytes read. Nothing is kept or written."""
+    cap = FILE_READ_CAP if cap is None else cap
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    try:
+        answer = (opener or urllib.request.urlopen)(req, timeout=timeout)
+    except urllib.error.HTTPError as error:
+        error.close()
+        return {"status": error.code, "type": "", "read": 0, "bytes": 0}
+    with answer as r:
+        status = getattr(r, "status", None) or r.getcode()
+        ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        declared = (r.headers.get("Content-Length") or "").strip()
+        read = 0
+        while read < cap:
+            chunk = r.read(min(16384, cap - read))
+            if not chunk:
+                break
+            read += len(chunk)
+    size = int(declared) if declared.isdigit() else read
+    return {"status": status, "type": ctype, "read": read, "bytes": size}
 
 
 def certificate_failed(error):
@@ -281,12 +310,53 @@ def probe_apex(endpoint, context, landing, max_invoke=300, workers=6,
 # ---------------------------------------------------------------- one site
 
 ATTACHMENT_OBJECTS = {"Attachment", "ContentVersion", "ContentDocument", "Document"}
+FILES_PER_OBJECT = 3
+FILE_READ_CAP = 64 * 1024
+
+
+def file_url(landing, obj, record_id):
+    """The anonymous download address of one file on the site."""
+    base = re.sub(r"/s$", "", landing.rstrip("/"))
+    if obj == "ContentVersion":
+        return "%s/sfc/servlet.shepherd/version/download/%s" % (base, record_id)
+    if obj == "ContentDocument":
+        return "%s/sfc/servlet.shepherd/document/download/%s" % (base, record_id)
+    return "%s/servlet/servlet.FileDownload?file=%s" % (base, record_id)
+
+
+def file_ids(endpoint, context, obj, limit, post=http_post_form):
+    """Up to `limit` record Ids of a file object the guest can query. Used to request the
+    bodies, then dropped: no Id goes into the result."""
+    query = "query r{uiapi{query{%s(first:%d){edges{node{Id}}}}}}" % (obj, limit)
+    try:
+        rv = (graphql(endpoint, context, query, post=post).get("returnValue")) or {}
+        edges = rv["data"]["uiapi"]["query"][obj].get("edges") or []
+    except Exception:
+        return []
+    return [e["node"]["Id"] for e in edges if isinstance(e, dict) and (e.get("node") or {}).get("Id")][:limit]
+
+
+def file_contents(landing, endpoint, context, obj, limit=FILES_PER_OBJECT, post=http_post_form, stream=http_stream):
+    """Whether an anonymous visitor can read the contents of this object's files: how many
+    were tried, how many came back with contents, and their bytes in all. A login page
+    (HTML), an error or an empty answer counts as not returned. The bytes are discarded."""
+    out = {"tried": 0, "returned": 0, "bytes": 0}
+    for record_id in file_ids(endpoint, context, obj, limit, post=post):
+        out["tried"] += 1
+        try:
+            got = stream(file_url(landing, obj, record_id))
+        except Exception:
+            continue
+        if got.get("status") == 200 and got.get("read", 0) > 0 and got.get("type") != "text/html":
+            out["returned"] += 1
+            out["bytes"] += got.get("bytes") or 0
+    return out
 
 
 def run_probe(landing, which="all", objects=None, max_invoke=300, workers=8,
-              skip_apex=False, fetch=http_get, post=http_post_form):
-    """Probe one site. Returns a result dict of counts, field names and Apex shapes,
-    with no record value anywhere. `fetch` and `post` are injectable for tests."""
+              skip_apex=False, fetch=http_get, post=http_post_form, stream=http_stream):
+    """Probe one site. Returns a result dict of counts, field names, file-content counts and
+    Apex shapes, with no record value anywhere. `fetch`, `post` and `stream` are injectable for tests."""
     landing = landing.rstrip("/")
     endpoint = endpoint_for(landing)
     host = urllib.parse.urlparse(landing).netloc
@@ -309,8 +379,10 @@ def run_probe(landing, which="all", objects=None, max_invoke=300, workers=8,
     exposed = sweep_objects(endpoint, context, candidates, workers=workers, post=post)
     for item in exposed:
         obj = item["object"]
-        if obj in ATTACHMENT_OBJECTS:
-            item["note"] = "file object: a guest that can query it can read file metadata; this probe does not download bodies"
+        if obj in ATTACHMENT_OBJECTS and (item.get("count") or 0) > 0:
+            item["file_contents"] = file_contents(landing, endpoint, context, obj, post=post, stream=stream)
+            item["note"] = ("file object: the probe requested up to %d files anonymously, counted what came back "
+                            "and threw the bytes away; nothing was saved" % FILES_PER_OBJECT)
     result["objects"] = exposed
     if not skip_apex:
         result.update(probe_apex(endpoint, context, landing, max_invoke=max_invoke,
@@ -342,6 +414,11 @@ def main(argv=None):
               % (len(exposed), len(reachable_apex), len(result.get("flows", []))))
         for item in exposed[:20]:
             print("  %-40s %s records, %d fields" % (item["object"], item["count"], len(item["fields"])))
+        for item in exposed:
+            got = item.get("file_contents")
+            if got:
+                print("  %s file contents: %d of %d tried came back, %d bytes in all (discarded)"
+                      % (item["object"], got["returned"], got["tried"], got["bytes"]))
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1)

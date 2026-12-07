@@ -9,7 +9,7 @@ Check your client's guest exposure: what anyone on the internet receives, reads,
 
 1. **The live guest pass.** Open each form as a logged-out visitor, fill it in with fake data, follow the prefill links, and list every field the browser **received**, marked shown on screen or not. A form can be handed a whole record; every field of it then reaches the browser and is readable in the developer console, even though the page shows five of them.
 2. **The flow review** (needs the flows' metadata). Finds the flow behind it: a guest flow in system context whose Get Records stores all fields and passes the whole record into a form or record component, with no FLS Record(s) Sanitizer in between.
-3. **The setup audit** (needs the org). What each site's guest can read, run or call: profiles, permission sets, guest sharing rules and their counts, site settings, guest flows, Apex. Read only, counts never record data. An opt-in outside probe confirms it from the public URL.
+3. **The setup audit** (needs the org). What each site's guest can read, run or call: profiles, permission sets, guest sharing rules and their counts, site settings, guest flows, Apex. Read only, counts never record data. An opt-in outside probe confirms it from the public URL, and checks whether a file's contents come back to a visitor (it throws them away; nothing is saved).
 
 Nothing here writes to the org. The live pass is a visitor; it may create a test record only where the form saves as it goes, and only with the person's yes.
 

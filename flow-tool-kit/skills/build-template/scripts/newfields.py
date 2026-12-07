@@ -30,9 +30,10 @@ the list says so.
 The list also names the choices the plan adds to a field the org has (add_values, less the field_values read from the org), so one
 yes covers both. No file is written for them: how they are added is in _shared/standards/extending-the-org.md.
 
-In claude.ai chat no Form Template is created while a question has no field. --home prints the one question about it (chat
-creates them, the generic Form Submission fields, the person by hand, Claude Code), with the generic fields that fit each
-question, read from the org; --use-generic puts the ones that fit into the plan. --chat writes the requests chatbuild.py gives
+In claude.ai chat no Form Template is created while a question has no field. --home prints the one question about it (the generic
+Form Submission fields, recommended whenever one fits, with chat creating only the rest; chat creates them all, recommended only
+when nothing fits; the person by hand; Claude Code), with the generic fields that fit each question, read from the org (an email or
+phone question takes a Text Question); --use-generic puts the ones that fit into the plan. --chat writes the requests chatbuild.py gives
 out one at a time, each step with its own yes: the fields, then one permission set of chat's own with Read and Edit on exactly
 those fields and given to nobody, then the set given to each person named. The set it adds to or gives is only the one the plan's
 own sealed record says chat made in this org, checked with the org; a set a plan only names is refused. --chat value adds one value
@@ -430,7 +431,7 @@ def generic_kind(field: dict, values: dict) -> list[str]:
         wanted = {str(o.get("value", o.get("label")) if isinstance(o, dict) else o) for o in field.get("options") or []}
         return sorted(k for k, v in values.items() if wanted and wanted <= set(v))
     if control == "FormattedInput":
-        return [PLAIN["Url"]] if variant == "url" else [] if variant in ("email", "phone") else [PLAIN["TextInput"]]
+        return [PLAIN["Url"]] if variant == "url" else [PLAIN["TextInput"]]  # an email or a phone number is text, its shape checked by the form
     if (control, variant) in (("NumberInput", "currency"), ("DateInput", "time"), ("DateInput", "datetime")) or control not in PLAIN:
         return []
     return [PLAIN[control]]
@@ -484,24 +485,35 @@ def chosen(plan: dict, only=None) -> list[tuple[str, dict]]:
 
 def home_ask(plan: dict, rows: list[dict], fits: dict, org: str | None = None, only=None) -> str:
     """The one question about fields that do not exist: where each answer goes. Nothing is built before every one has a home.
-    Chat is the first choice for whatever its routes reach; what they do not reach yet is said plainly."""
+    Whenever the form's generic fields hold a question they are the recommendation, and only the questions nothing holds are
+    listed as new: a new field for every question fills an org's field limit within a few forms. Creating them all is
+    recommended only when nothing fits; what chat's routes do not reach yet is said plainly."""
     one, them = len(rows) == 1, "it" if len(rows) == 1 else "them"
     entries = chosen(plan, only)
     able = [question_label(f) for _, f in entries if chat_creates(f)]
     not_yet = [f"{question_label(f)} ({KINDS[field_type(f)[0]]})" for _, f in entries if not chat_creates(f)]
     fit = [f"{question_label(f)} in {fits[(o, f['field'])]['label']}" for o, f in entries if (o, f["field"]) in fits]
-    unfit = [question_label(f) for o, f in entries if (o, f["field"]) not in fits]
-    lines = [f"- {'; '.join(r['questions']) or r['label']}: {r['field_label']}, {r['type']}, on {r['object']}" for r in rows]
+    unfit = [f for o, f in entries if (o, f["field"]) not in fits]
+    rest = [question_label(f) for f in unfit]
+    lines = [f"- {'; '.join(r['questions']) or r['label']}: {r['field_label']}, {r['type']}, on {r['object']}"
+             for r, (o, f) in zip(rows, entries) if (o, f["field"]) not in fits]
+    if fit:  # what the generic fields hold is said once, in the recommended answer; the list is only what needs a new field
+        lines = ([f"The form's generic fields hold {'it' if one else ('all of them' if not rest else f'{len(fit)} of them')}."]
+                 + ([f"Only {'this one needs' if len(rest) == 1 else 'these need'} a new field:"] + lines if rest else []))
+    here = f" here{' in ' + org if org else ''}"
     options = []
-    if able:
-        options.append(f"I create {them if not not_yet else ', '.join(able)} here{' in ' + org if org else ''}, after you say yes to the exact list"
-                       + (f". Not from chat yet: {', '.join(not_yet)}, so choose another way for that" if not_yet else ""))
     if fit:
+        made = all(chat_creates(f) for f in unfit)
         options.append(f"Use the form's generic fields, with each question's own words as its label: {'; '.join(fit)}"
-                       + (f". None fits {', '.join(unfit)}, so choose another way for that" if unfit else ""))
+                       + ("" if not rest else f". I create the new {'one' if len(rest) == 1 else 'ones'}, {', '.join(rest)},{here}, after you say yes to "
+                          "the exact list" if made else f". None fits {', '.join(rest)}, so choose another way for that") + " (recommended)")
+    if able:
+        options.append(f"I create {them if not not_yet else ', '.join(able)}{here}{', each as a new field' if fit else ''}, after you say yes to the exact list"
+                       + (f". Not from chat yet: {', '.join(not_yet)}, so choose another way for that" if not_yet else ""))
     options.append(f"You add {them} by hand in Setup and tell me; I read the org again and link {them}")
     options.append(f"Claude Code creates {them}")
-    options[0] += " (recommended)"
+    if not fit:
+        options[0] += " (recommended)"
     if not able:
         lines.append(f"Not from chat yet: creating {', '.join(not_yet)}.")
     return (f"This form asks {'a question that has' if one else f'{len(rows)} questions that have'} no field in your org yet, and every answer needs a "

@@ -1,0 +1,248 @@
+"""The field ladder: every question proposed as a new Form Submission field goes on the first rung that holds it.
+
+1. A packaged named field for the same thing (Preferred Days, Preferred Times, the Contact 2 block, Agree/Consent): one the
+   meaning check (_shared/lib/fieldmeaning.py) finds means the same, or a choice field whose own values hold every option
+   of the question and whose name shares a word with it. A choice question goes on one only when its values hold every option.
+2. A packaged generic slot of the question's type that this form does not use yet: Text, Long Text, Number, Yes/No,
+   Boolean, Date or URL Question. An email or phone question takes a Text Question.
+3. Only then a new field. A new field for every question fills an org's 500-field limit within a few forms.
+
+Before that, a run of separate check boxes that are the choices of one question becomes one multi-select question and one
+field: the days of the week always, and any other run whose boxes name the same question in `choice_of`. A shared
+"Question: choice" label alone never joins boxes, and a consent, agreement, waiver, policy or acknowledgement box is never
+joined. Its other boxes go in `dropped` with the reason, and with a source form the change is listed in
+`changes_from_source` (kind web): the form still shows a box for each choice.
+
+A field the question's `meaning_check.rejected` names is never used for it, so the designer's stated reason wins (any slot
+named there keeps it off the slots). A question on a person who is neither the respondent nor the second contact (a
+reference, a doctor, an employer) never goes on a Contact 1 or Contact 2 field. The fields come from the package's own list
+(form-migrate's form-submission-fields.json); without it nothing moves. draw_plan.py runs this before its other rules, so
+plan.json always holds the result. It is a design step: a plan with a `build` record (fields written or created, a template
+built) and build-template's own redraw (draw_plan.py --keep-fields) move nothing, because those fields may exist already. Python 3 standard library only.
+"""
+from __future__ import annotations
+
+import html
+import json
+import pathlib
+import re
+import sys
+
+from . import fieldfit, planrules
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+import fieldmeaning as fm  # noqa: E402
+
+N = fm.N
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+DAY = {**{d.lower(): d for d in DAYS}, **{d.lower()[:3]: d for d in DAYS}, "tues": "Tuesday", "thur": "Thursday", "thurs": "Thursday"}
+# A box that records someone's agreement: never one choice among others, so never joined to another box
+AGREEMENT = re.compile(r"\b(?:consent\w*|agree\w*|waiver\w*|waive|polic(?:y|ies)|acknowledg\w*|attest\w*|release|terms)\b", re.I)
+# Someone the form asks about who is neither the respondent (Contact 1) nor the second contact (Contact 2)
+THIRD_PARTY = re.compile(r"\b(?:references?|referees?|doctors?|physicians?|employers?|supervisors?|teachers?|pastors?)\b", re.I)
+CATALOG_TYPES = {"LongTextArea": "Long Text Area", "Html": "Rich Text Area", "MultiselectPicklist": "Picklist (Multi-Select)",
+                 "TextArea": "Text Area", "DateTime": "Date/Time", "Url": "URL"}
+CHOICE_TYPES = {"Picklist": "Picklist", "MultiPicklist": "MultiselectPicklist"}
+SLOT_KIND = {"email": "text", "phone": "text"}
+
+
+def catalog() -> dict:
+    """The package's Form Submission fields in org-catalog's shape, so the meaning check reads them without an org."""
+    fields = {r["name"]: {"label": html.unescape(r.get("label") or ""), "type": CATALOG_TYPES.get(r.get("type"), r.get("type"))}
+              for r in fieldfit.packaged_rows()}
+    return {"fields_index": {fm.SUBMISSION: {"read": bool(fields), "fields": fields}}}
+
+
+def on_submission(field: dict, section: dict, components: dict) -> bool:
+    component = components.get(section.get("component")) or {}
+    return fm.canonical(field.get("object") or component.get("object") or section.get("object") or "Form_Submission__c") == fm.SUBMISSION
+
+
+def options(field: dict) -> list[str]:
+    return [str(o.get("value", o.get("label")) if isinstance(o, dict) else o) for o in field.get("options") or []]
+
+
+def used_names(plan: dict) -> set[str]:
+    """Every field name the plan uses, in a question, a rule, a mapping or a link parameter: a packaged field holds one answer."""
+    return set(re.findall(r"[A-Za-z][A-Za-z0-9_]*__c", json.dumps(plan).replace(N, "").replace("*__", "")))
+
+
+def rejected(field: dict) -> set[str]:
+    return {fm.bare(r.get("field")) for r in (field.get("meaning_check") or {}).get("rejected") or [] if isinstance(r, dict) and r.get("field")}
+
+
+# ---------------------------------------------------------------- one question for a run of check boxes
+def box_key(field: dict):
+    """What ties a check box to the others of its question, or None. Only the designer's own `choice_of` or a day name ties
+    boxes: a shared "Consent: ..." shape never does, and a consent, agreement, waiver, policy or acknowledgement box stays
+    its own question, each with its own answer."""
+    if field.get("control") != "Checkbox" or not field.get("new_field") or field.get("variant") == "attestation":
+        return None
+    label = str(field.get("label") or "").strip()
+    if AGREEMENT.search(f"{label} {field.get('choice_of') or ''}"):
+        return None
+    if field.get("choice_of"):
+        return ("question", str(field["choice_of"]).strip())
+    if DAY.get(label.rstrip(":.").lower()):
+        return ("days", "Days available")
+    return None
+
+
+def choice(field: dict) -> str:
+    """The box's choice: a day's name, or its label without the question it repeats ("Roles: Math tutor" is Math tutor)."""
+    label = str(field.get("label") or "").strip()
+    asked = str(field.get("choice_of") or "").strip()
+    if asked and label.lower().startswith(asked.lower().rstrip("?:") + ":"):
+        return label.split(":", 1)[1].strip()
+    return DAY.get(label.rstrip(":.").lower()) or label
+
+
+def field_name(label: str) -> str:
+    return (re.sub(r"[^A-Za-z0-9]+", "_", label).strip("_")[:37].rstrip("_") or "Choices") + "__c"
+
+
+def merge_runs(plan: dict, ch: list) -> None:
+    """Each run of two or more check boxes of one question, in one section, becomes one multi-select question."""
+    text = json.dumps(plan)
+    for p, page in enumerate(plan.get("pages") or []):
+        for s, section in enumerate(page.get("sections") or []):
+            fields, out, i = section.get("fields") or [], [], 0
+            while i < len(fields):
+                key = box_key(fields[i])
+                run = [fields[i]]
+                while key and i + len(run) < len(fields) and box_key(fields[i + len(run)]) == key:
+                    run.append(fields[i + len(run)])
+                ruled = any(text.count(f'"{f.get("field")}"') > 1 for f in run)  # a rule or mapping reads one box: kept as it is
+                same_rule = len({json.dumps(f.get("condition"), sort_keys=True) for f in run}) == 1
+                if len(run) < 2 or ruled or not same_rule:  # the whole run stays as it is, never a part of it merged
+                    out += run
+                    i += len(run)
+                    continue
+                label, choices = key[1], [choice(f) for f in run]
+                merged = {k: v for k, v in run[0].items() if k in ("source_id", "object", "widths", "condition", "help", "sensitive")}
+                merged.update(label=label, field=field_name(label), new_field=True, control="MultiPicklist", variant="multiselectcheckbox",
+                              required=any(f.get("required") for f in run), options=choices, status="verify",
+                              placement="submission: one multi-select for the choices the source prints as separate check boxes")
+                out.append(merged)
+                where = f"pages[{p}].sections[{s}]"
+                ch.append(f"{where}: {len(run)} check boxes ({', '.join(choices)}) -> one multi-select question, {label!r}")
+                plan.setdefault("dropped", []).extend(
+                    {"source_id": f["source_id"], "label": f.get("label") or "", "reason": f"a choice of {label!r}: now one option of that multi-select question"}
+                    for f in run[1:] if f.get("source_id"))
+                for f in run:
+                    forget(plan, f.get("field") or "")
+                if planrules.has_source_form(plan):
+                    plan.setdefault("changes_from_source", []).append(
+                        {"change": f"The check boxes {', '.join(choices)} are one question, {label!r}, saved in one field",
+                         "why": "each box is a choice of the same question; the form still shows a box for each, and one field per box would "
+                                "add a field to the org for every choice", "kind": "web"})
+                i += len(run)
+            section["fields"] = out
+
+
+# ---------------------------------------------------------------- the ladder
+def named(field: dict, cat: dict, used: set, refused: set) -> tuple[str, str] | None:
+    """Rung 1: (packaged field, why) for a packaged named field that holds this question, or None."""
+    label, kind = str(field.get("label") or ""), fm.plan_kind(field)
+    third = bool(THIRD_PARTY.search(label))
+    person = "2" if fm.PERSON_TWO.search(label) else None
+    asked = options(field)
+    fields = cat["fields_index"][fm.SUBMISSION]["fields"]
+    values = {r["name"]: [str(v) for v in r.get("picklistValues") or []] for r in fieldfit.packaged_rows()}
+
+    def fits(name: str) -> bool:
+        if fm.bare(name) in used or fm.bare(name) in refused or (third and fm.PERSON.match(fm.bare(name))):
+            return False
+        held = {v.casefold() for v in values.get(name) or []}
+        return not asked or (bool(held) and all(o.casefold() in held for o in asked))
+
+    found = fm.check(cat, fm.SUBMISSION, fm.PERSON_TWO.sub(" ", label) if person else label, "", kind, field.get("options"), person, used)
+    if found["verdict"] == "reuse":
+        choice_ = next((e for e in found["choice"] if e["origin"] == "packaged" and fits(e["field"])), None)
+        if choice_:
+            return choice_["field"], f"the packaged {choice_['label']} field means the same"
+    wanted = CHOICE_TYPES.get(field.get("control"))
+    if not wanted or len(asked) < 2 or {o.casefold() for o in asked} == {"yes", "no"}:
+        return None
+    words = fm.label_words(label)
+    for r in fieldfit.packaged_rows():
+        name = r["name"]
+        if (r.get("type") != wanted or fm.SCALE.match(fm.bare(name)) or fm.ANY_SLOT.match(fm.bare(name)) or fm.PLUMBING_FAMILY.match(fm.bare(name))
+                or fm.bare(name) in fm.PLUMBING or not fits(name)):
+            continue
+        who = fm.PERSON.match(fm.bare(name))
+        if who and who.group(1) != fm.which_person(label, "", person):
+            continue
+        if words & (fm.label_words(html.unescape(r.get("label") or "")) | fm.name_words(name)):
+            return name, f"the packaged {html.unescape(r.get('label') or '')} field offers every choice"
+    return None
+
+
+def slot(field: dict, used: set, refused: set) -> tuple[str, str] | None:
+    """Rung 2: (generic slot, why) for the first free packaged slot of the question's type, or None."""
+    kind = fm.plan_kind(field)
+    kind = SLOT_KIND.get(kind, kind)
+    if kind not in fm.SLOTS or (field.get("control"), field.get("variant")) == ("NumberInput", "currency") or any(fm.ANY_SLOT.match(r) for r in refused):
+        return None
+    if kind == "yesno" and {o.casefold() for o in options(field)} != {"yes", "no"}:
+        return None
+    prefix = fm.SLOTS[kind]
+    numbered = sorted((int(m.group(1)), r["name"]) for r in fieldfit.packaged_rows()
+                      for m in [re.match(re.escape(N + prefix) + r"(\d+)__c$", r["name"])] if m)
+    free = next((name for _, name in numbered if fm.bare(name) not in used), None)
+    return (free, f"the packaged generic {fm.SLOT_NAMES[kind]} holds it, with the question's own words on the form") if free else None
+
+
+def forget(plan: dict, name: str) -> None:
+    """A proposal to create a field that is no longer new is no longer a question."""
+    if not name:
+        return
+    said = re.compile(rf"\b{re.escape(fm.bare(name).replace('*__', ''))}\b")
+    if plan.get("questions"):
+        plan["questions"] = [q for q in plan["questions"] if not said.search(json.dumps(q))]
+
+
+def rename(node, old: str, new: str) -> None:
+    """Every rule, mapping and link parameter follows the question to its field."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "field" and isinstance(v, str) and fm.bare(v) == fm.bare(old):
+                node[k] = new
+            else:
+                rename(v, old, new)
+    elif isinstance(node, list):
+        for v in node:
+            rename(v, old, new)
+
+
+def place(plan: dict) -> list[str]:
+    """Merge the check box runs, then put each new Form Submission question on the first rung that holds it, in place.
+    Returns what changed, one line each."""
+    ch: list[str] = []
+    cat = catalog()
+    if not cat["fields_index"][fm.SUBMISSION]["read"] or plan.get("build"):  # handed to build-template: its fields may exist already
+        return ch
+    merge_runs(plan, ch)
+    components = {c.get("key"): c for c in plan.get("components") or []}
+    used = used_names(plan)
+    for p, page in enumerate(plan.get("pages") or []):
+        for s, section in enumerate(page.get("sections") or []):
+            for i, field in enumerate(section.get("fields") or []):
+                if not field.get("new_field") or not field.get("field") or not on_submission(field, section, components):
+                    continue
+                refused = rejected(field)
+                found = named(field, cat, used, refused) or slot(field, used, refused)
+                if not found:
+                    continue
+                old, (new, why) = field["field"], found
+                used.add(fm.bare(new))
+                for key in ("new_field", "meaning_check", "length"):
+                    field.pop(key, None)
+                field.update(field=new, placement=f"submission: {why}")
+                if field.get("status") == "verify":
+                    field["status"] = "supported"
+                for part in ("pages", "payment", "url_parameters"):
+                    rename(plan.get(part), old, new)
+                forget(plan, old)
+                ch.append(f"pages[{p}].sections[{s}].fields[{i}].field: {json.dumps(old)} -> {json.dumps(new)} ({why})")
+    return ch

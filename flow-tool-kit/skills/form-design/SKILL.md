@@ -41,7 +41,7 @@ Without the Design type (some organizations turn it off) the run still writes `p
 
 Before drawing anything (the project config, the catalog, the source, the design system, the rules, the brand and the gaps taken as recommendations), read [references/before-drawing.md](references/before-drawing.md) (Before drawing).
 
-Before a question gets a new field, run the meaning check (`python3 _shared/lib/fieldmeaning.py <catalog.json> --plan _forms/<slug>/plan.json`) and use the field that already means the same, and say which and why. A new field's question records each candidate ruled out in `meaning_check`. A missing choice is added to the field (`add_values`), never swapped for another, and "the package lacks X" is never the end of a reply: [_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md). None of it is asked: decide, draw it, and say it in one line of the assumptions.
+A question gets a new field only when nothing packaged holds it: a packaged named field first, then a packaged generic slot ([references/decisions.md](references/decisions.md), item 3). `draw_plan.py` moves every `new_field` question on Form Submission to the first that fits and joins separate check boxes of one question into one multi-select. The reply names how many new fields it leaves. Before a question gets a new field, run the meaning check (`python3 _shared/lib/fieldmeaning.py <catalog.json> --plan _forms/<slug>/plan.json`) and use the field that already means the same, and say which and why. A new field's question records each candidate ruled out in `meaning_check`. A missing choice is added to the field (`add_values`), never swapped for another, and "the package lacks X" is never the end of a reply: [_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md). None of it is asked: decide, draw it, and say it in one line of the assumptions.
 
 ## Decisions, in the order they constrain each other
 
@@ -92,6 +92,7 @@ Change `plan.json`, run `draw_plan.py` again and publish only the batches with c
 | Redrawing a source form in the Flow Tool Kit house design without saying so | Follow the original unless the partner chose optimised for Flow Tool Kit; list every change and why in `changes_from_source` and up front |
 | Asking "just for this form or shared components" on a single first form | Take the recommended shape, state it in one plan line, record `shape` and `shape_asked`; ask about sharing only when several related forms are coming |
 | Calling a Form Template reusable | A template is one whole form; reuse is of the Form Components placed in it |
+| A new field for every question, or one per check box of a days or roles list | The field ladder: packaged named field, packaged generic slot, then new; one multi-select for the boxes of one question (`choice_of`). `draw_plan.py` writes it |
 | Every question on Form Submission | Components on the record's own object with Form Template Mapping, on free as on paid for the objects free allows; the design check stops it |
 | Editing the canvas and forgetting the plan | Change the plan; the canvas is redrawn from it |
 | Inventing variant names or styles | Only names from the design system README |
