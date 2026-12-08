@@ -74,12 +74,12 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 | New field: Picklist | yes | The same, with the field's own values in the list |
 | New field: Multi-select picklist | yes | The same |
 | New field: Long text | yes | The same |
-| New field: Rich text | not yet | The same |
+| New field: Rich text | yes | The same |
 | New field: Number | yes | The same |
 | New field: Currency | yes | The same |
 | New field: Date | yes | The same |
 | New field: Date and time | yes | The same |
-| New field: Time | not yet | The same. A formula, lookup, roll-up, geolocation, encrypted or auto number field is not from chat either |
+| New field: Time | yes | The same. A formula, lookup, roll-up, geolocation, encrypted or auto number field is not from chat either |
 | New field: Percent | yes | The same |
 | New field: Checkbox | yes | The same, always with a default (off): one sent without it is refused |
 | New field: Email | yes | The same |
