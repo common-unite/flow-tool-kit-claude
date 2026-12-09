@@ -103,8 +103,8 @@ def extract_data(page: str):
     match = _VAR_RE.search(page)
     if not match:
         raise GoogleFormError(
-            "No FB_PUBLIC_LOAD_DATA_ in this page. Save the public form page "
-            "itself (the viewform address), not a fetched text version.")
+            "No FB_PUBLIC_LOAD_DATA_ in this page. Read the public form page "
+            "itself (the viewform address) in Claude in Chrome, not a fetched text version.")
     decoder = json.JSONDecoder()
     try:
         data, _ = decoder.raw_decode(page[match.end():])

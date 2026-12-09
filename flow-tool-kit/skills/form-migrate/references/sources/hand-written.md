@@ -23,9 +23,9 @@ open("_forms/jotform-volunteer/ir.json", "w").write(ir.to_json(document))
 | Source | Best input, in order |
 |---|---|
 | **Microsoft Forms** | The form's preview, one screenshot per section (branching shows as "Go to section" on each choice in the builder). The responses workbook (Open in Excel) has one column per question: save it as CSV and use [table.md](table.md) for the question list, then add choices from the screenshots |
-| **Jotform** | The form's own address (form.jotform.com/...) saved as a page and read with `capture_html.py`; it often holds the questions. Otherwise screenshots of each page, and the Conditions list from the builder's Settings |
+| **Jotform** | The form's own address (form.jotform.com/...) read in Claude in Chrome into a file and read with `capture_html.py`; it often holds the questions. Otherwise screenshots of each page, and the Conditions list from the builder's Settings |
 | **Typeform** | Screenshots of each question (one per screen), and of the builder's Logic panel for the branching |
-| **Wufoo, Formstack, Cognito Forms, Gravity Forms** | Try `capture_html.py` on a saved page first (in Claude Code, on the form's own address too); a form drawn by script is reported and the script stops. Then screenshots of each page |
+| **Wufoo, Formstack, Cognito Forms, Gravity Forms** | Try `capture_html.py` on the page Claude in Chrome shows first (in Claude Code, on the form's own address too); a form drawn by script is reported and the script stops. Then screenshots of each page |
 | **Word document** | `docx_text.py`, then this route ([docx.md](docx.md)) |
 | **Spreadsheet of questions** | `capture_table.py` ([table.md](table.md)): it writes the capture for you |
 | **Paper form** | A photo or scan of every page, flat and in good light. A blank copy is better than a filled-in one |

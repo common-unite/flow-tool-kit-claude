@@ -20,6 +20,34 @@ One command prints at most 30,000 characters. A longer output is cut and kept in
 - **An output was cut:** read that page again from the page itself, in parts by line number (`sed -n '1,60p' <page>`, then `sed -n '61,120p' <page>`). Never open, print or copy the file the cut output was kept in. A command's own cut output: run the command again into a file in the project and read that in parts.
 - **A data file** (`index.d.ts`, `schema.json`, a describe) is searched for what is needed, never printed whole.
 
+## Do what was asked, and ask once
+
+- **A direct question is answered first,** in the reply's opening lines, before any other step or question.
+- **The asked thing is done first.** Anything else noticed on the way (a missing kit, an org not connected, a better route) follows it in one line, never before it and never instead of it.
+- **A question or a caveat is said once.** Once asked or said, it is carried as a stated assumption in one line ("Assuming your Testing org, as before."), never asked or explained again in this conversation. An answer from the person replaces it.
+- **Which org the form is built in is asked at build time only.** Design, restyling and the brand kit never wait for it: until then the design is drawn unchecked against an org, said once in one line.
+
+## The plugin itself
+
+- **Never clone, edit, repackage or re-save the installed plugin or any of its skills from a chat,** and never offer to: not a copy under a new version, not a corrected skill, not a saved plugin. A copy gets none of the plugin's fixes and can be mistaken for it.
+- **Someone wants a step to work differently:** help them write a small companion skill of their own, or instructions for their claude.ai Project, that sit beside the plugin and change only that step. Never a copy of the whole plugin, or of one of its skills.
+- **Their own skills and Project instructions are read and followed,** as long as they ask for nothing this plugin refuses (a credential in the conversation, a change in the org without a yes).
+- **For a team,** recommend that an Owner installs the plugin for the whole organization: members cannot edit an organization-managed plugin, so everyone runs the same version.
+
+## A form link in chat
+
+- **The conversion starts from the pasted link,** whatever the builder (FormAssembly, Google Forms, Microsoft Forms, Jotform and the rest). In chat the link is opened in Claude in Chrome, checked first: when it is off, say how to turn it on, with the reminder below, and stop.
+- **Never ask anyone to download, save or attach the page or its source.** The form is read in one working tab, closed afterward, and its page goes into a file in the project for the capture scripts (form-migrate's chat-extraction.md, Reading a link in Claude in Chrome).
+- **The only fallback,** when Chrome cannot be turned on: the person pastes the form's questions and choices.
+- **Say the conversion simply,** in one line: what the form creates in Salesforce ("Each submission creates a Contact and a Form Submission."). Then, briefly: to carry over what the old FormAssembly connector did, the person can give access to their FormAssembly account, or export its connectors there.
+
+## Websites Claude may reach
+
+Two separate places allow a website, and a reminder names both, in plain words:
+
+1. **The domains Claude is allowed to reach,** an Owner setting in claude.ai (Organization settings, Capabilities, the allowed domains for code execution): add the organization's own website, and for a FormAssembly form `tfaforms.com` too. Without it the chat's code stops with an error such as "Tunnel connection failed: 403". A new chat picks up the change.
+2. **Claude in Chrome:** allow the same website there, so it reads every page without asking each time.
+
 ## The shape of a question
 
 Every question is multiple choice. No paragraph questions anywhere.
@@ -87,7 +115,7 @@ Only these are asked, and only when one is real for this form, after the draft a
 | New fields the org lacks | build-template stops and writes nothing | When the build starts, once, with every field listed: it is the build's own yes (Changes in the org). In chat, where each answer goes is asked first (the org connector standard, A field the org lacks) |
 | A `[placeholder]` still in an email's words | build-email-templates refuses to build the email | When the emails are built. The draft avoids it ("reply to this email") where it can |
 
-Before the draft there is one message of questions at most, and only these are in it: the look of a source form, the line about a brand kit that was found (or the question about making one), and the confirmation of a fillable PDF's read (With a source form, above), or, with no source form, an open request's one question (ftk-start, step 2), and then, in the reply to its answer, the question about making a kit. Beside them, only what stops the source or the org from being read at all: a fillable PDF with no pypdf, a form link in chat (the saved page is asked for there, and the link is never tried, before or after the answer), more than one Salesforce connector.
+Before the draft there is one message of questions at most, and only these are in it: the look of a source form, the line about a brand kit that was found (or the question about making one), and the confirmation of a fillable PDF's read (With a source form, above), or, with no source form, an open request's one question (ftk-start, step 2), and then, in the reply to its answer, the question about making a kit. Beside them, only what stops the source or the org from being read at all: a fillable PDF with no pypdf, a form link in chat with Claude in Chrome off (how to turn it on is said there, and the page is never asked for), more than one Salesforce connector.
 
 Nothing on the list is real: end on the draft and the assumptions, and say the next step in one line. Two or more are real: ask them together, once.
 
@@ -98,7 +126,7 @@ Drafting a form has no other round (Draft first). Where another skill does ask:
 - **An open request starts with one question,** never a round (ftk-start, step 2). Skill names never appear in a question.
 - **At most 4 questions a round.** Everything else is taken as its default, listed in one line after the questions: "Unless you say otherwise: Save Progress on, confirmation email on, no staff notice."
 - **Another round is fine** when an answer opens a new question or a later step finds one. Keep each round as short as the first.
-- **Never repeat anything already answered,** in this conversation, the project config or an earlier round.
+- **Never repeat anything already answered,** in this conversation, the project config or an earlier round; an open one is carried as an assumption (Do what was asked, and ask once).
 - **Never start a round just because another skill has its own list** (form-migrate's questions.md, a shape question). On a form, that list is taken as recommendations and shown as assumptions (Draft first); elsewhere, merge whatever is known at that point into the current round, keeping the limit of 4.
 - **Memory and earlier conversations are hints, not answers.** On a form, say them first in the assumptions ("Going on last time: a staff-only standalone form. Tell me if that changed."). Elsewhere, confirm them in one line before acting on them.
 

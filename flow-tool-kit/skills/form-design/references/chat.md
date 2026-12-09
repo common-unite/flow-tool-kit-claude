@@ -7,7 +7,11 @@ A chat reply stops after a limited number of steps ("This response ended early")
 1. **Read together, one page per command.** Open [before-drawing.md](before-drawing.md), [decisions.md](decisions.md), [_shared/standards/plan-format.md](../_shared/standards/plan-format.md), [_shared/standards/plan-components-emails.md](../_shared/standards/plan-components-emails.md), [_shared/standards/form-type-rules.md](../_shared/standards/form-type-rules.md) and the design system README in one step, each once and each with its own command: never two pages in one command, and never the file a cut output was kept in ([_shared/standards/asking.md](../_shared/standards/asking.md), Reading the plugin's pages in chat). [drawing.md](drawing.md) is for a step that fails: a run prints every error, every publish call and the reply's opening by itself.
    With no brand named, the list of this account's artifacts is read in this step too ([before-drawing.md](before-drawing.md), step 6): the list only, no kit is opened before a yes.
 2. **The source in one run:** `python3 scripts/source_brief.py _forms/<slug>/ir.json`. Nothing else is printed from `ir.json`, unless a script listed there looks like form logic.
-3. **Write the whole `plan.json` in one step, then draw it:** `python3 scripts/draw_plan.py _forms/<slug>/plan.json --mode chat`. One command can do both. No `--check` first: the run checks before it draws.
+3. **Write it to pass the first time.** The check refuses anything else, so use only these:
+   - a page's button: Continue, Submit, Save, Submit Form, Submit Application, Save Proposal, Apply Now, Learn More, Get Started or Start Step (Continue on an ordinary page, never Next);
+   - the submit button: Submit, Submit Form, Submit Survey, Submit Application, Submit Registration, Submit Payment, Save, Save Proposal, Register, Apply Now or Update;
+   - the confirmation message (optimised look): at least two paragraphs of four words or more, at least four sentences and 45 words, saying what happens next and giving a contact (a name, mailbox or phone, or a `[placeholder]` listed in `questions`).
+   **Write the whole `plan.json` in one step, then draw it:** `python3 scripts/draw_plan.py _forms/<slug>/plan.json --mode chat`. One command can do both. No `--check` first: the run checks before it draws.
 4. **Every error in one command.** A run lists them all. Put every fix in one list, and the same command applies it, checks again and draws:
 
    ```bash
@@ -44,6 +48,14 @@ A chat's working folder is emptied between chats, so the run keeps the plan and 
 - **Files only when the person asks** ("send me the files", "give me the JSON"), in the same message as the design or later: then write them to the outputs and offer them, as they are.
 - **After a build writes the form's Ids into the plan**, put it back in the canvas before the reply, or the next chat builds a second form: `python3 scripts/canvas_state.py write _forms/<slug>/plan.json`, then the one publish call it prints, with no line to the person around it.
 - The canvas may be shared with a client: the settings copy holds the org's Id, name, edition, audiences, brand kit link and platforms, and this account's design system links, never the org's alias, its connector name, its catalog file or its picture names.
+
+## Restyle with the kit, in one pass
+
+When a brand kit arrives after the form was drawn (or a pick in it changes), the canvas is restyled once, with nothing asked on the way (which org it is built in waits for the build):
+
+1. **Read the kit with its pictures:** `kit_artifact.py read <file> --images <folder>` in the brand-kit skill's folder, so the logo and banner are here.
+2. **Take every key it gives:** `brandkit.py plan-style _brand/<slug>/brand-kit.json --plan-dir _forms/<slug>` prints `style`, `assets`, `images` and `brand_board`. Put all of them in the plan in one `--edits` list, with `intake.brand`'s `answer` and `yes`.
+3. **Draw once:** `draw_plan.py ... --mode chat --edits -`, and publish to the same canvas. The run stops with a plain message when the kit has a logo or a banner and the plan shows none: read the pictures (step 1) and run plan-style again; never draw the kit without them.
 
 ## A canvas link in a new chat
 

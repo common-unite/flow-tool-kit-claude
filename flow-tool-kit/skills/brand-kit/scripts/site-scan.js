@@ -51,8 +51,16 @@
       googleFonts: [...document.querySelectorAll('link[href*="fonts.googleapis"]')].map(l => l.href.split('?')[1] ? 'google fonts link' : l.href).length },
     button: bs && { text: btn.textContent.trim().slice(0, 30), radius: bs.borderRadius, background: hex(bs.backgroundColor), color: hex(bs.color), case: bs.textTransform, weight: bs.fontWeight, border: bs.borderTopWidth + ' ' + hex(bs.borderTopColor) },
     headings: [...document.querySelectorAll('h1,h2,h3')].slice(0, 12).map(e => e.textContent.trim().replace(/\s+/g, ' ').slice(0, 80)).filter(Boolean),
-    links: [...new Set([...document.querySelectorAll('header a, nav a')].map(a => abs(a.href)).filter(u => u && u.startsWith(location.origin)))].slice(0, 40)
+    links: [...new Set([...document.querySelectorAll('header a, nav a')].map(a => abs(a.href)).filter(u => u && u.startsWith(location.origin)))].slice(0, 40),
+    footerLinks: [...new Set([...document.querySelectorAll('footer a')].map(a => abs(a.href)).filter(u => u && u.startsWith(location.origin)))].slice(0, 40)
   };
   window.__scanPart = (k, from = 0, n = 25) => JSON.stringify(Array.isArray(window.__scan[k]) ? window.__scan[k].slice(from, from + n) : window.__scan[k]);
+  // One image as a small JPEG data URL, read the way this page loaded it; another site that refuses CORS gives an error line.
+  window.__thumb = async (i, width = 200) => { const m = window.__scan.images[i]; if (!m) return 'error: no image ' + i;
+    try { const blob = await (await fetch(m.url)).blob();
+      if (/svg/.test(blob.type)) return JSON.stringify({ url: m.url, thumb: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(await blob.text()))) });
+      const b = await createImageBitmap(blob), c = document.createElement('canvas'), s = Math.min(1, width / b.width);
+      c.width = Math.max(1, Math.round(b.width * s)); c.height = Math.max(1, Math.round(b.height * s)); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height);
+      return JSON.stringify({ url: m.url, thumb: c.toDataURL('image/jpeg', 0.7) }) } catch (e) { return 'error: ' + m.url + ': ' + e.message } };
   return JSON.stringify({ page: window.__scan.page, images: window.__scan.images.length, colors: window.__scan.colors.length, variables: Object.keys(variables).length, logoColors: logoColors.length, links: window.__scan.links.length });
 })()

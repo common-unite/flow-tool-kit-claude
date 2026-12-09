@@ -66,6 +66,8 @@ def problems(kit):
         return ["colors, fonts, style, images and voice: each an object"]
     if "brandName" in kit:
         text("brandName", kit["brandName"], MAX_NAME)
+    if "design" in kit:  # a design for one form or program, titled "<Organization> <design> design"
+        text("design", kit["design"], MAX_NAME)
     for key in ("source", "programPage"):
         text(key, kit.get(key, ""), 500, empty=True)
     if "slug" in kit:

@@ -56,7 +56,8 @@ python3 scripts/catalog.py add raw.json --key <key> --error "<the error message>
 
 - `tooling: true`: use the connector's Tooling API option if it has one; otherwise run the same SOQL as a plain query.
 - An error that says **No such column 'X'**: the org runs an older Flow Tool Kit version. Remove that column from the SELECT, run it again and add the rows. Do the same for each further missing column.
-- Any other error: add it with `--error`. `optional` queries may fail; the catalog says what is missing.
+- Any other error: run the same query **once more**, as it is. Failed again: add it with `--error` and go on. `optional` queries may fail; the catalog says what is missing.
+- **Say what was not read, in one line,** in the reply: what could not be read and what that means for this form. "I couldn't read your Form Components, so I didn't check for a section to reuse; the design builds new ones, marked to check." Never a list of errors, and never a stop for it.
 - Rows can be pasted as the connector returns them (a list, `{"records": [...]}` or `{"result": {"records": [...]}}`). Long JSON fields must arrive whole: if the connector truncates long text, page the query with `LIMIT` and `OFFSET`, or by Id, and add the pages together as one list.
 
 - Optional: if the connector can retrieve metadata (Flow, FlexiPage, ExperienceBundle or DigitalExperienceBundle, LightningComponentBundle), or the person shares the project's source pulled from this org, put the files in one folder and run `catalog.py add-placements raw.json --dir <folder>`. Only the kinds whose files are in the folder count as read; a folder pulled earlier is only as current as that pull.

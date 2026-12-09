@@ -5,8 +5,8 @@
 
 An address is fetched once with a plain GET: a 20 second timeout, no cookies, no sign-in, no credentials
 (an address carrying user:password@ is refused). The page is saved as <out_dir>/form.html, read by the
-html adapter, and written as <out_dir>/ir.json. A saved page (File, Save Page As, Web Page HTML only) is
-read the same way, which is the route for a page behind a sign-in.
+html adapter, and written as <out_dir>/ir.json. A file of the page as Claude in Chrome shows it is
+read the same way, which is the route for chat and for a page behind a sign-in.
 
 Many form builders draw the form with script after the page loads (Typeform, Jotform, Cognito Forms,
 Microsoft Forms, Wufoo and Formstack embeds, HubSpot and others). The fetched page then holds a placeholder
@@ -65,8 +65,8 @@ def fetch(address: str, opener=None) -> str:
     if parts.scheme not in ("http", "https"):
         raise ValueError(f"Only http and https addresses are fetched, not {parts.scheme or 'a bare path'!r}.")
     if parts.username or parts.password:
-        raise ValueError("The address carries a user name or password. Never pass credentials: save the page "
-                         "from a signed-in browser and read the saved file instead.")
+        raise ValueError("The address carries a user name or password. Never pass credentials: read the page "
+                         "in Claude in Chrome, where you are signed in, into a file, and pass the file instead.")
     request = urllib.request.Request(address, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
     # A bare opener: no cookie handler, no stored passwords, nothing but the GET.
     opener = opener or urllib.request.build_opener()
@@ -75,7 +75,7 @@ def fetch(address: str, opener=None) -> str:
             raw = response.read(MAX_BYTES + 1)
             charset = response.headers.get_content_charset() or "utf-8"
     except (urllib.error.URLError, OSError) as error:
-        raise FetchError(f"Could not fetch {address}: {error}. Save the page from a browser and pass the file.") from error
+        raise FetchError(f"Could not fetch {address}: {error}. Read the page in Claude in Chrome into a file and pass the file.") from error
     if len(raw) > MAX_BYTES:
         raise FetchError(f"{address} is larger than {MAX_BYTES // (1024 * 1024)} MB; save the form page itself instead.")
     return raw.decode(charset, errors="replace")

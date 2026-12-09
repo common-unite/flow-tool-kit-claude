@@ -163,7 +163,7 @@ def renamed(stored, kit, renamed_from, where):
 def publish(folder, previous=None, url=None, surface="chat", renamed_from=None):
     """(the folder written, the calls in order, notes). Raises KitError when the kit cannot be published."""
     kit = load_kit(folder / DATA)
-    problems = brandkit.validate(kit) or brandkit.save_problems(kit)
+    problems = brandkit.validate(kit) or brandkit.save_problems(kit) or brandkit.receipt_problems(folder, kit)
     if problems:
         raise KitError("Not published.\n" + "\n".join(problems))
     if previous is None and renamed_from is not None:
@@ -367,6 +367,7 @@ def read(file, brands, images=None, renamed_from=None):
     (folder / "assets").mkdir(exist_ok=True)
     manifest_path.write_text(json.dumps(kept, indent=1) + "\n", encoding="utf-8")
     (folder / DATA).write_text(json.dumps(kit, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    brandkit.write_receipt(folder, kit, "artifact")  # published before, so confirmed then: an update still confirms its own values
     return folder, kit, missing, refusals
 
 
@@ -473,6 +474,7 @@ def main(argv=None):
             not_over_another(folder, kit, a.renamed_from)
             folder.mkdir(parents=True, exist_ok=True)
             (folder / DATA).write_text(json.dumps(kit, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+            brandkit.write_receipt(folder, kit, "older file")
             (folder / "older-images.json").write_text(json.dumps({"slug": kit["slug"], "images": names}, indent=1) + "\n", encoding="utf-8")
             print(f"{folder / DATA}: confirmed. Its pictures need their files before it is published: {', '.join(kit['images']) or 'it has none'}. "
                   f"That org's names for them: {folder / 'older-images.json'}")

@@ -10,8 +10,8 @@ Moved from this skill's SKILL.md, read on demand: Pick a source, Where files go,
 | **PDF form**, fillable or flat | First `pdf_text.py --check` on its own: it says whether the PDF has fillable boxes, and stops with the `pip install pypdf` offer when it does and pypdf is missing. Then `sources.pdf`: fillable fields from the PDF itself with pypdf, printed questions through poppler; `pdf_text.py` when neither full read can run. Never the hand-written route for a fillable PDF unless the person declined the install | [pdf.md](sources/pdf.md) |
 | **Brief** for a form that does not exist yet | `sources.manual` with `"platform": "brief"` | [brief.md](sources/brief.md) |
 | **Word** document (.docx) | `docx_text.py` lists paragraphs, tables and form controls in order; Claude writes `capture.json` | [docx.md](sources/docx.md) |
-| **Custom web form**, by address or a saved page (hand-built, WordPress, Gravity Forms, Visualforce) | `capture_html.py` fetches or reads the page and warns when the form is drawn by script | [html.md](sources/html.md) |
-| **Google Forms** link | `capture_google_form.py` reads the form data the saved page carries: every section, choice and branch | [google-forms.md](sources/google-forms.md) |
+| **Custom web form**, by its address (hand-built, WordPress, Gravity Forms, Visualforce) | `capture_html.py` fetches or reads the page and warns when the form is drawn by script | [html.md](sources/html.md) |
+| **Google Forms** link | `capture_google_form.py` reads the form data the page carries: every section, choice and branch | [google-forms.md](sources/google-forms.md) |
 | **Spreadsheet** of questions (CSV; save an .xlsx as CSV) | `capture_table.py` (`sources.table`): one row per question | [table.md](sources/table.md) |
 | **Microsoft Forms, Jotform, Typeform, Wufoo, Cognito Forms** and any other builder | The hand-written route: Claude reads the builder's preview, export or screenshots and writes `capture.json` (`sources.manual`) | [hand-written.md](sources/hand-written.md) |
 | **Screenshots or photos** of a form, paper included | The hand-written route, reading each image as in [Reading from images](chat-extraction.md#reading-from-images) | [hand-written.md](sources/hand-written.md) |
@@ -44,10 +44,10 @@ In chat, these stay in the working folder and are given only when the person ask
 Python 3 standard library only; nothing to install. Two optional tools widen the PDF read: poppler (`pdfinfo`, `pdftotext`) for printed questions and pypdf (`pip install pypdf`) for a fillable PDF's own fields, which a fillable PDF needs before it is read (the check offers it); each script says plainly what it could not read without them. Run the scripts by their path in this skill folder, one script per command.
 
 ```bash
-# 1. Read the source into _forms/<slug>/ir.json (one of). A link or an address: Claude Code only. In chat, the saved page (--html)
+# 1. Read the source into _forms/<slug>/ir.json (one of). In chat a link is read in Claude in Chrome into a file (--html)
 python3 scripts/capture_public.py 1234567 _forms/formassembly-1234567 "Volunteer Application"
 python3 scripts/formassembly_api.py 1234567 _forms/formassembly-1234567 "Volunteer Application"
-python3 scripts/capture_google_form.py "<viewform address>" _forms/google-volunteer [--html <saved page>]
+python3 scripts/capture_google_form.py "<viewform address>" _forms/google-volunteer [--html <the page from Chrome>]
 python3 scripts/pdf_text.py --check form.pdf               # every PDF, first: fillable or flat, pypdf needed or not
 python3 scripts/pdf_text.py form.pdf _forms/pdf-grant      # when the pdf adapter cannot run
 python3 scripts/docx_text.py form.docx _forms/word-intake  # then write capture.json from docx-text.txt

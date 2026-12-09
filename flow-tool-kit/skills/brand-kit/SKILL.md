@@ -18,7 +18,7 @@ The kit is published **the moment it is confirmed**, before any form is designed
 | Surface | What it does |
 |---|---|
 | Claude Code, on your computer or on the web | Everything: the whole-site crawl and stylesheet scan, an optional headless scan of the rendered page, thumbnails for the picker, the downloads, the kit's artifact, and the pictures' save to the org through the Salesforce CLI. It reads a kit only when it is signed in to the same Claude organization the kit was made in |
-| claude.ai chat with code execution | Everything the scripts do without reaching the site. The website is read with the web fetch tool when the sandbox cannot reach it ([references/site-scan.md](references/site-scan.md), "In chat"). The review is a file or an artifact, and the kit is an artifact. The pictures' save goes through a Salesforce connector that can create and update records; the scripts write each call for it |
+| claude.ai chat with code execution | Everything the scripts do. **Claude in Chrome is checked first**, before the site scan: the site is read in Chrome, in one working tab closed afterward; not on, say how to turn it on, with the reminder to allow the organization's website in Chrome and in the domains Claude may reach ([_shared/standards/asking.md](_shared/standards/asking.md), Websites Claude may reach), and stop. Allowing the site for code execution, the web fetch reader and uploads are the fallbacks ([references/site-scan.md](references/site-scan.md), In chat). The picker is always an artifact that saves the picks by itself, and the kit is an artifact. The pictures' save goes through a Salesforce connector that can create and update records; the scripts write each call for it |
 | No org connected | Everything but loading the pictures into an org, which is done later with the same step |
 | Cowork | Not tried |
 
@@ -42,7 +42,7 @@ python3 scripts/make_site_copy.py _brand/<slug>/site-crawl.json _brand/<slug>/si
 
 - **The whole site, never a sample.** The crawl follows every page the navigation links to (header and footer menus, every level) and keeps every image, tagged with its page, measured, grouped (logo, banners, site photos, people, partner logos, icons, documents) and given a size fit (banner, tile, square). Never trim the page list to "the important ones"; the picker is where the list narrows.
 - **Colors and fonts from the stylesheets, no browser.** `site_styles.py` reads the site's own CSS: where each color is used, the fonts by role, button and input corners, heading weight. It leaves out a site platform's untouched preset palette and lists what it left out.
-- **A rendered-page scan is optional and asked first**: "Exact colors and fonts from the rendered page? It needs a headless browser in Claude Code, or a browser tool you allow. A. No, the page source is enough (recommended) B. Yes, render the page" Only on a yes; how: [references/site-scan.md](references/site-scan.md).
+- **A rendered-page scan is optional and asked first** in Claude Code: "Exact colors and fonts from the rendered page? It needs a headless browser in Claude Code, or a browser tool you allow. A. No, the page source is enough (recommended) B. Yes, render the page" Only on a yes; how: [references/site-scan.md](references/site-scan.md). **In chat, Claude in Chrome is the scan**, checked before anything is read, and nothing is asked about it: the home page, the main menu and footer pages (about 15), the pages about this form first, then one line saying which pages were read ([references/site-scan.md](references/site-scan.md), In chat).
 - **Exit code 3** from either script means the site cannot be reached from here (usual in a chat sandbox). Use the web fetch path, and recommend allowing the site, as [references/site-scan.md](references/site-scan.md) says (In chat). Both scripts, and `brand_assets.py` when a picture's site cannot be reached, print those steps with the site's own domain: give them to the person.
 - A site that answers slowly or with 429 is crawled more slowly by itself; a 403 on images means bot protection, handled at the download step.
 
@@ -59,11 +59,11 @@ python3 scripts/make_picker.py _brand/<slug> --tone "warm, plain, neighborly" [-
 python3 scripts/brandkit.py picks _brand/<slug>/candidates.json --numbers "2 8 11" --out _brand/<slug>/picks.json
 ```
 
-A pick with no number keeps its recommendation. "Go with your recommendations" said before the list was shown does not skip it: show the list, say the recommended picks are used, then go on to step 3. Skip the list only when there is nothing to choose from, such as a person who gave the colors and fonts themselves and no website.
+A pick with no number keeps its recommendation. Every pick is said back by its name, never a bare number: `picks` prints each one ("logo: 3. Riverside logo, header"). "Go with your recommendations" said before the list was shown does not skip it: show the list, say the recommended picks are used, then go on to step 3. Skip the list only when there is nothing to choose from, such as a person who gave the colors and fonts themselves and no website.
 
 Two files go with the list, for a person who wants to see more:
 
-- **`brand-picker.html`**: one self-contained page with every image embedded as a thumbnail. In Claude Code, tell them to open the file in their browser (it needs no server); where artifacts can be published, it can also be published as one. They pick, then **Copy my picks** (paste it back) or **Download picks** (`picks.json`).
+- **`brand-picker.html`**: one self-contained page with every image embedded as a thumbnail. **In chat it is always an artifact** (`make_picker.py ... --chat`, with `--captured` for the pictures Chrome took from the page), titled `<Organization> brand picker`, given with the list. In Claude Code, tell them to open the file in their browser (it needs no server), where they pick, then **Copy my picks** (paste it back) or **Download picks** (`picks.json`). The chat picker: [references/review-and-picks.md](references/review-and-picks.md), In chat.
 - **`brand-review.md`**: everything the scan found, numbered within each kind: "logo 3, banner 12, brand color 2, heading font 1".
 
 The picks: logo, alternate logo, favicon, banner, tile, more photos to load, brand color, heading color, accent, background tint, body and heading fonts, corner roundness, button corners, and tone of voice. Details, and the picks file format: [references/review-and-picks.md](references/review-and-picks.md).
@@ -84,7 +84,15 @@ It writes `brand-kit.json` in the shared format (each picture by what it is for,
 - **People in photos.** A picked photo of an identifiable person needs the organization's permission before it goes public. Ask.
 - **Fonts.** A web font shows only where the page loads it. On an Experience Cloud site, add the font link to the site's head markup; in Lightning pages the fallback in the stack (Arial or Georgia) shows. The kit stores the full stack for that reason.
 
-Show the person a short summary (name, colors with their roles, fonts, which images, tone). Then ask, in one question, whether to keep it and where the brand goes in the org. It is **asked every time**, for every kit and every update, and an earlier answer never stands in for it:
+Show the person a short summary (name, colors with their roles, fonts, which images, tone). **First, whose it is**, once, right after the picks:
+
+> These picks: global for the organization, or just this form?
+> A. Global: the <Organization> brand kit, its default for every form (recommended when it has none yet)
+> B. Just this form: kept as "<Organization> <Form or program> design"
+
+On B, put `"design": "<Form or program>"` in the picks before `confirm`: the kit is then kept under its own folder (`_brand/<slug>-<design>/`) and published titled `<Organization> <Form or program> design`, and the organization's brand kit is left as it is. **The next form for an organization that has a kit asks instead** "Use the <Organization> brand kit, or a custom design for this form?" (the global kit recommended), and a custom design runs this skill from step 2 with that kit as `--previous`.
+
+Then ask, in one question, whether to keep it and where the brand goes in the org. It is **asked every time**, for every kit and every update, and an earlier answer never stands in for it:
 
 > Keep this as your brand kit in Claude (private to you), and use it where?
 > A. This form only (recommended): its pictures go into the org's Asset Library, and no other form changes.
@@ -101,7 +109,7 @@ Then Other and Additional information. With no org connected, or none recorded i
 | C | with `--confirmed` | yes | not |
 | D | change the picks, show the summary again | not yet | not yet |
 
-`--confirmed` dates the kit (`confirmedOn`). It goes in only on the person's yes to this summary; without it the kit is a draft: it is not published, and nothing of it goes to an org. The answer about the org is never kept in the kit. `brandkit.py validate` must pass before publishing.
+`--confirmed` dates the kit (`confirmedOn`) and keeps the yes beside it (`confirmed.json`). It goes in only on the person's picks and their yes to this summary; without it the kit is a draft: it is not published, and nothing of it goes to an org. **The publish refuses a kit the confirm step did not write, or one changed since**, whatever date `confirmedOn` holds: a `brand-kit.json` written by hand is never a kit. The answer about the org is never kept in the kit. `brandkit.py validate` must pass before publishing.
 
 ## 4. Download the images
 
@@ -144,6 +152,8 @@ Then record them, `ftk_config.py set-brand-kit <org Id> --images _brand/<slug>/o
 
 ## 7. Hand off
 
+**Kit before canvas.** When the person wants a kit and it cannot be made yet (Claude in Chrome is off, the picks are not in, the kit is not confirmed), say so first, with the reason and the fix, then ask one question and stop: "Draw now in neutral styling, or wait for the kit? A. Wait for the kit (recommended) B. Draw now; the kit restyles it later". Nothing is drawn with half a kit. **Picks and later changes flow into the form being designed:** a pick changed in the picker after the kit was confirmed is read back, confirmed again and published, and the canvas is restyled in one pass (form-design's chat notes, Restyle with the kit).
+
 - **form-design**: `python3 scripts/brandkit.py plan-style _brand/<slug>/brand-kit.json --plan-dir _forms/<form-slug> --org <org Id>` prints the `style`, `assets`, `images` and `brand_board` keys for `plan.json`, in its key names. The picture names in `assets` are this org's; one it does not have yet is drawn, and loaded (step 6) before the build. Copy every key as printed: `style.brand_kit`, `heading_color`, `button_radius` and `heading_weight` are how the heading color and the button corners reach the built form. The program voice (`programs/<program-slug>.md`) sets the form's words when there is one: page descriptions, section subtitles, question labels, help text and the confirmation message; otherwise the kit's voice and `site-copy.md` do.
 - **build-template** puts the brand on this form's Form Template: the styles on Style Overrides and the logo on Logo Override. Org-wide is asked again for each build. With no kit in its plan a form has the plugin's own look, or its original's, whatever the org's default is, but the org's default logo shows on it when it has none.
 - **build-email-templates** reads `brand-kit.json` (colors, fonts, brand name) for the letterhead, and the logo and banner under this org's names.
@@ -171,6 +181,11 @@ Each brand is its own artifact and its own folder. An org's Form Style defaults 
 | A platform's preset palette taken as the brand | `site_styles.py` leaves untouched presets out and lists them in the review |
 | A light brand color on white buttons | Darkened to 4.5:1 by `confirm`; the original kept as the accent |
 | Picks described in bullets or a table | One numbered list in the first reply; the answer is numbers |
+| A pick said back as a bare number | Its number and its name, as `picks` prints it |
+| Saying the picks are saved before reading them back | Read them back from the picker artifact first ([references/review-and-picks.md](references/review-and-picks.md), In chat) |
+| A picker in chat whose pictures come from outside addresses, or "download the file and open it" | An artifact with every picture embedded (`--chat`, `--captured`), each thumbnail checked before it is handed over |
+| Reading the site in chat before checking Claude in Chrome | Check it first; not on, say how to turn it on and stop |
+| A kit written by hand, or a canvas drawn before the kit | Only `confirm --confirmed` on the person's picks and yes makes a kit; ask "draw now in neutral styling, or wait?" |
 | Saving org-wide without being told to | Asked every time; only an answer that says org-wide changes other forms |
 | Saying that org-wide puts the brand on the next form built here | It does not: the kit does, on a yes. Org-wide reaches forms with no style of their own, and its logo every form with none of its own |
 | A made-up organization name, or a date the person never confirmed | Ask for the name; `--confirmed` only on their yes |

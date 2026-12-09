@@ -5,8 +5,8 @@
 
 Saves the page as <out_dir>/form.html (unless --html gives one or it is already there), reads the form data the page
 embeds (FB_PUBLIC_LOAD_DATA_) and writes <out_dir>/ir.json. A Google Form has no Salesforce connector, so every
-mapping becomes a review question. If the sandbox cannot reach the address, save the page in a browser
-(Save Page As, HTML only) and pass it with --html.
+mapping becomes a review question. If the sandbox cannot reach the address, read the page in Claude in Chrome
+into a file and pass it with --html.
 """
 from __future__ import annotations
 

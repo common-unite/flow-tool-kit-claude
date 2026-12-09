@@ -6,6 +6,16 @@ Where a brand kit lives, how it is found, and the keys of `brand-kit.json`, so e
 
 **The kit is an artifact in the Claude organization of whoever is logged in**, a personal account or a team's, one per organization it describes, titled **`<Organization> brand kit`**. It holds a page a person can look at, `brand-kit.json` beside it (the one source every skill reads) and the pictures in `images/`. An update publishes a new version of the same artifact, so its link never changes, also when the organization was renamed. It is published when the person confirms the kit, and it is private until they share it.
 
+**Everything for an organization lives in the account's Artifacts library, under one naming pattern,** so a later chat finds it by its title:
+
+| Title | What it is |
+|---|---|
+| `<Organization> brand kit` | The organization's default: the kit a new form is offered, unless it has a design of its own |
+| `<Organization> <Form or program> design` | A design for one form or program only, when the person said "just this form" (`design` in `brand-kit.json`). The brand kit stays as it is |
+| `<Organization> brand picker` | The picker the person chose from; their picks are saved in it |
+
+A form looks for its own design first, then the organization's brand kit. The first form for an organization asks, after the picks, "global for the organization, or just this form?"; the next form asks "use the <Organization> brand kit, or a custom design for this form?". **Optional advice for the person:** a claude.ai Project for each organization, whose instructions name its kit and designs by title, keeps them together for every chat in it.
+
 **No kit file is ever written, updated or deleted in a Salesforce org.** What an org holds of a brand is only this, and only after it is asked:
 
 - **Pictures** the person said to load: public Asset Files (visible to guests) in the Asset Library, where the Flow Tool Kit image picker lists them, in a folder named for the brand when the library uses folders. Their names differ in every org, so the names are not in the kit: they are in `flow-tool-kit.json` (`orgs.<org Id>.brand_kit.images`) and in the plan. A new org loads the pictures from the kit, not from the website again.
@@ -86,6 +96,7 @@ Nothing waits for it: with no answer the draft, the review and the build go on w
 |---|---|
 | claude.ai chat | Publishing a new kit (the page and `brand-kit.json`), publishing to the same link with the pictures, finding a kit by its title in another chat, reading its `brand-kit.json` and reading one picture by its path (the same checksum): each worked, with no permission question (2026-11-30). An update given no title left the artifact the old one, after a rename |
 | Claude Code | Reads a kit only when it is signed in to the same Claude organization the kit was made in |
+| claude.ai team account | A new chat finding an earlier chat's kit by its title and publishing an update to it: not tried yet |
 | Cowork | Not tried |
 
 ## brand-kit.json keys
@@ -93,6 +104,7 @@ Nothing waits for it: with no answer the draft, the review and the build go on w
 | Key | What it holds |
 |---|---|
 | `brandName` | The organization's name as it appears on its site |
+| `design` | Only in a design for one form or program: its name, so the artifact is titled `<Organization> <design> design` |
 | `version` | The kit's version number (1, then 2 for the first update) |
 | `confirmedOn` | The date the person confirmed this kit (YYYY-MM-DD). Absent until they do: a kit without it is a draft, is not published, and nothing of it goes to an org |
 | `placeholder` | `true` when the brand name is made up or not known yet; the kit is then not published |
@@ -134,5 +146,5 @@ One artifact each. ftk-start asks which when more than one fits the organization
 | design-to-blocks (`start_site.py`) | Colors, fonts, style, voice, and each picture under this org's name for it |
 | build-email-templates | `colors`, `fonts`, `images.logo.alt` and `brandName`; the logo and banner by the plan's `assets`, or this org's names in `flow-tool-kit.json`; the org's Form Style defaults fill what the kit leaves out |
 | build-template | From the plan's `style` and `assets` (`brandkit.py plan-style`): the Form Style fields above, with the same token names, on this Form Template, or add-only in the org's defaults when the person says org-wide for that build |
-| form-design | `style`, `assets`, `images` and `brand_board`, in its own key names, from the brand-kit skill's `brandkit.py plan-style` output |
+| form-design | `style`, `assets`, `images` and `brand_board`, in its own key names, from the brand-kit skill's `brandkit.py plan-style` output. `brand_board.pictures` lists the kit's logo and banner: the drawing stops when `images` has none for one of them |
 | org-catalog | Nothing in the kit. It reports the brand in the org's styles (Color Primary, Default Logo), and an older file by its title |

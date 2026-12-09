@@ -11,12 +11,13 @@
 
 contrast       each color's contrast with white, and the darkened shade that reaches 4.5:1 when it falls short.
 picks          the person's numbers from the chat list (make_picker.py's brand-picks.md) as picks.json; a pick they gave no
-               number for keeps the recommendation.
+               number for keeps the recommendation. `names` holds each pick by its number and name, to say back.
 confirm        writes brand-kit.json in the plugin's shared format (_shared/standards/brand-kit.md): brand color and
                heading color darkened to 4.5:1 on white when needed (the original kept as the accent), fonts with their
                CSS stacks, each picked picture by what it is for, the voice. --previous raises the version. --confirmed, only
-               after the person said yes to the summary, dates the kit; without it the kit is a draft, and a draft or a
-               placeholder name is not published, and nothing of it goes to an org.
+               after the person said yes to the summary, dates the kit and writes confirmed.json beside it; without it the
+               kit is a draft, and a draft, a placeholder name or a brand-kit.json the confirm step did not write (or that
+               changed since) is not published, and nothing of it goes to an org.
 validate       the format check every reader relies on. Exit 1 with the problems listed.
 tokens         the Form Style values the kit sets, by Global Styles token name (--ftk-color-primary and so on).
 global-styles  (only with --org-wide: the person, asked for this save, said org-wide) the paste-in file for Form Builder's Global Styles, Import, when the org refuses the API write: the org's
@@ -28,6 +29,7 @@ Picks may name an image by its index in candidates.json or by its URL. Standard 
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -104,7 +106,10 @@ def image_name(kit, role):
 
 
 def title(kit):
-    """The artifact's title: one artifact per organization, found again by it."""
+    """The artifact's title, found again by it: "<Organization> brand kit", the organization's default, or, for a design kept
+    for one form or program only, "<Organization> <design> design"."""
+    if kit.get("design"):
+        return f"{kit['brandName']} {kit['design']} design"
     return f"{kit['brandName']} brand kit"
 
 
@@ -251,6 +256,8 @@ def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=
     }
     if picks.get("assetPrefix"):
         kit["imagePrefix"] = picks["assetPrefix"]
+    if picks.get("design"):  # the person said just this form: kept as "<Organization> <design> design", not the default
+        kit["design"] = picks["design"]
     if confirmed:
         kit["confirmedOn"] = today or datetime.date.today().isoformat()
     if picks.get("placeholder") is True or PLACEHOLDER.search(brand_name.strip()):
@@ -295,6 +302,44 @@ def save_problems(kit):
     if not kit.get("confirmedOn"):
         problems.append("The person has not confirmed this kit. Show the summary; on their yes, run confirm again with --confirmed.")
     return problems
+
+
+# ---- the confirmation, kept beside the kit ------------------------------------------------------------------------------
+
+RECEIPT = "confirmed.json"  # written only by a step that runs on the person's yes: confirm --confirmed, older --confirmed, read
+
+
+def confirmation_mark(kit):
+    """The same for the same confirmed values. What a publish adds (the digest, each picture's file and checksum) is left out,
+    so a published kit still matches the yes it was published on."""
+    values = {k: v for k, v in kit.items() if k != "digest"}
+    if isinstance(values.get("images"), dict):
+        values["images"] = {role: {k: v for k, v in entry.items() if k not in ("file", "md5")} if isinstance(entry, dict) else entry
+                            for role, entry in values["images"].items()}
+    return hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def write_receipt(folder, kit, came_from):
+    """Record the person's yes to these values: `came_from` is `picks` (their picks and their yes to the summary), `older file`
+    or `artifact` (a kit published before, read back)."""
+    receipt = {"mark": confirmation_mark(kit), "confirmedOn": kit.get("confirmedOn"), "from": came_from}
+    (pathlib.Path(folder) / RECEIPT).write_text(json.dumps(receipt, indent=1) + "\n", encoding="utf-8")
+
+
+def receipt_problems(folder, kit):
+    """Why this kit was never confirmed here; empty when the confirm step wrote it on the person's yes and it is unchanged since.
+    A brand-kit.json written by hand, with a date in confirmedOn, is not a confirmed kit."""
+    try:
+        receipt = json.loads((pathlib.Path(folder) / RECEIPT).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        receipt = None
+    if not isinstance(receipt, dict):
+        return ["This kit was never confirmed: brand-kit.json was not written by the confirm step. Show the picks and the summary, "
+                "and only on the person's yes run brandkit.py confirm with --confirmed."]
+    if receipt.get("mark") != confirmation_mark(kit):
+        return ["brand-kit.json was changed after the person confirmed it. Make the change in the picks, run confirm again, "
+                "show the summary and ask again."]
+    return []
 
 
 # ---- what other skills take ------------------------------------------------------------------------------------------
@@ -367,7 +412,8 @@ def plan_style(kit, images=None, names=None):
         ("primary", "Brand", "buttons, links, selected choices"), ("heading", "Heading", "titles"),
         ("accent", "Accent", "highlights and dividers"), ("background", "Background", "behind the form")) if colors.get(key)]
     out["brand_board"] = {"headline": kit.get("brandName"), "tone": ", ".join(voice.get("adjectives") or []),
-                          "copy": (voice.get("sampleHeadings") or [])[:3], "swatches": swatches}
+                          "copy": (voice.get("sampleHeadings") or [])[:3], "swatches": swatches,
+                          "pictures": [role for role in ("logo", "banner") if role in pictures]}  # the drawing fails without them
     return out
 
 
@@ -378,20 +424,26 @@ def picks_from_numbers(candidates, text, brand_name=None):
     Raises ValueError on a number that is not in the list."""
     listed = {entry["n"]: entry for entry in candidates.get("chatPicks") or []}
     picks = {"brandName": brand_name or candidates.get("brandName") or ""}
-    photos = []
+    photos, names = [], {}
     for number in (int(n) for n in re.findall(r"\d+", text or "")):
         entry = listed.get(number)
         if entry is None:
             raise ValueError(f"{number} is not in the list (1 to {len(listed)})")
+        name = f"{number}. {entry.get('text') or entry['value']}"
         if entry["pick"] == "photos":
             photos += [] if entry["value"] is None else [entry["value"]]
+            names["photos"] = names.get("photos", []) + ([] if entry["value"] is None else [name])
         else:
             picks[entry["pick"]] = entry["value"]
+            names[entry["pick"]] = name
     if photos:
         picks["photos"] = photos
     for entry in listed.values():  # the tone has no guess in the scan, so the recommended one is written out
-        if entry.get("recommended") and entry["pick"] == "voice":
-            picks.setdefault("voice", entry["value"])
+        if entry.get("recommended") and entry["pick"] == "voice" and "voice" not in picks:
+            picks["voice"] = entry["value"]
+            names["voice"] = f"{entry['n']}. {entry.get('text')}"
+    if names:
+        picks["names"] = names  # every pick by its name, so the person and the chat read the same thing back
     return picks
 
 
@@ -451,7 +503,9 @@ def command(argv=None):
             print(error, file=sys.stderr)
             return 1
         pathlib.Path(a.out).write_text(json.dumps(picks, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-        print(f"{a.out}: {', '.join(k for k in picks if k != 'brandName') or 'every recommendation'}")
+        print(f"{a.out}: {', '.join(k for k in picks if k not in ('brandName', 'names')) or 'every recommendation'}")
+        for pick, name in (picks.get("names") or {}).items():
+            print(f"  {pick}: {'; '.join(name) if isinstance(name, list) else name}")
         return 0
     if a.command == "confirm":
         previous = load(a.previous) if a.previous else None
@@ -468,6 +522,10 @@ def command(argv=None):
         out = pathlib.Path(a.out)
         out.write_text(json.dumps(kit, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         (out.parent / "picked-files.json").write_text(json.dumps(files, indent=1) + "\n", encoding="utf-8")
+        if a.confirmed:
+            write_receipt(out.parent, kit, "picks")
+        else:
+            (out.parent / RECEIPT).unlink(missing_ok=True)  # a draft: an earlier yes is not a yes to these values
         for w in warnings:
             print("note:", w)
         print(f"{out}: {kit['brandName']} version {kit['version']}, {'confirmed' if a.confirmed else 'a draft until the person confirms it'}, "

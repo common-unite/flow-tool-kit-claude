@@ -43,11 +43,11 @@ textarea{min-height:44px;resize:vertical;margin-top:10px;font-size:13px}
 <body>
 <header><h1 id="title">Brand picker</h1><span class="tally" id="tally"></span><span class="status" id="status" role="status"></span>
 <button class="btn btn-g" type="button" onclick="toggleTheme()">Theme</button>
-<button class="btn btn-g" type="button" onclick="downloadPicks()">Download picks</button>
-<button class="btn btn-p" type="button" onclick="copyPicks()">Copy my picks</button></header>
+<button class="btn btn-g" type="button" id="downloadBtn" onclick="downloadPicks()">Download picks</button>
+<button class="btn btn-p" type="button" id="copyBtn" onclick="copyPicks()">Copy my picks</button></header>
 <main>
 <div class="card"><p class="q" id="intro">Pick the logo, images, colors, fonts and tone for this organization's forms.</p><p class="why" id="source"></p>
-<p class="why">When you are done, select <b>Copy my picks</b> and paste them into the conversation, or download <b>picks.json</b> and add it. Your picks also stay in this browser until you clear them.</p>
+<p class="why" id="howSaved">When you are done, select <b>Copy my picks</b> and paste them into the conversation, or download <b>picks.json</b> and add it. Your picks also stay in this browser until you clear them.</p>
 <textarea id="out" readonly aria-label="Your picks as text"></textarea></div>
 <div class="card"><p class="q">Name</p><p class="why">The organization's name as it should appear on forms and in the logo's alt text.</p><input type="text" id="brandName" oninput="state.brandName=this.value;persist()"></div>
 <div class="card"><p class="q">Preview</p><p class="why">How your picks sit together on a white form.</p><div class="preview" id="preview"></div></div>
@@ -79,14 +79,24 @@ const PICKS=[
 ];
 let state=load()||{answers:JSON.parse(JSON.stringify(D)),notes:{},extra:'',brandName:C.brandName||''};state.filters=state.filters||{};state.showAll=state.showAll||{};state.open=state.open||{};
 function load(){try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}tally();preview()}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}tally();preview();saveInArtifact()}
+// As an artifact the picks save in its own storage; the conversation reads STORE_KEY back before it says they are saved.
+const STORE_KEY='ftk-brand-picks-'+String(C.slug||'brand').replace(/[^a-z0-9-]/gi,'-');
+const STORE=(typeof window!=='undefined'&&window.storage&&typeof window.storage.set==='function')?window.storage:null;
+let saveTimer=null;
+function saveInArtifact(){if(!STORE)return;clearTimeout(saveTimer);saveTimer=setTimeout(async()=>{const s=document.getElementById('status');
+ try{await STORE.set(STORE_KEY,JSON.stringify(Object.assign(picks(),{savedAt:new Date().toISOString()})));s.textContent='Saved in this page';s.className='status ok'}
+ catch(e){s.textContent='Not saved here: copy your picks instead';s.className='status';fileMode()}},400)}
+function fileMode(){document.getElementById('copyBtn').hidden=false;document.getElementById('downloadBtn').hidden=false}
+if(STORE){document.getElementById('copyBtn').hidden=true;document.getElementById('downloadBtn').hidden=true;
+ document.getElementById('howSaved').textContent='Your picks save themselves as you make them. When you are done, say so in the conversation.'}
+else if(C.chat){document.getElementById('howSaved').innerHTML='This page cannot save by itself here. When you are done, select <b>Copy my picks</b> and paste them into the conversation.'}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function lum(hex){const v=hex.replace('#','').match(/../g).map(h=>{const c=parseInt(h,16)/255;return c<=.03928?c/12.92:Math.pow((c+.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]}
 function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
-// No thumbnail: the image comes from its own web address (it loads when this page is opened as a file); where it cannot
-// load (a published artifact blocks other sites' images), the error listener below shows its name and address instead.
+// No thumbnail: its web address as a file, its name in an artifact, which blocks other sites (C.chat: never an address).
 function thumbOf(m){if(m.thumb)return '<img loading="lazy" src="'+esc(m.thumb)+'" alt="'+esc(m.alt||'')+'">';
- const web=/^https?:\/\//i.test(m.url),name='<span'+(web?' hidden':'')+'>'+esc(m.url.split('/').pop())+'<br>'+esc(m.url)+'</span>';
+ const web=!C.chat&&/^https?:\/\//i.test(m.url),name='<span'+(web?' hidden':'')+'>'+esc(m.url.split('/').pop())+'<br>'+esc(m.url)+'</span>';
  return web?'<img loading="lazy" referrerpolicy="no-referrer" data-from-site src="'+esc(m.url)+'" alt="'+esc(m.alt||'')+'">'+name:name}
 document.addEventListener('error',e=>{const i=e.target;if(i.tagName==='IMG'&&i.hasAttribute('data-from-site')){i.hidden=true;if(i.nextElementSibling)i.nextElementSibling.hidden=false}},true);
 function imgTile(p,i,on){const m=IMG[i];return '<button type="button" class="tile" aria-pressed="'+on+'" data-pick="'+p.id+'" data-i="'+i+'"><div class="thumb">'+thumbOf(m)+'</div><small>'+i+'. '+esc(m.label||m.url.split('/').pop())+'</small><small>'+esc([m.fit,m.size,(m.pages||[m.page]).filter(Boolean).slice(0,2).join(' ')].filter(Boolean).join(' / '))+'</small>'+(m.people?'<small style="color:var(--warn)">People: needs permission</small>':'')+'</button>'}
@@ -170,8 +180,11 @@ function preview(){const a=state.answers,logo=a.logo!=null?IMG[a.logo]:null,pv=d
  (a.primary?'<span class="pbtn" style="background:'+a.primary+';border-radius:'+brad+'">Continue</span>':'')+
  (a.accent?'<span style="border-bottom:3px solid '+a.accent+';padding-bottom:2px">Accent</span>':'')+
  (a.background?'<span style="background:'+a.background+';padding:8px 12px;border-radius:'+rad+'">Background</span>':'')}
-function picks(){const a=state.answers,out={brandName:state.brandName||C.brandName||''};
- PICKS.forEach(p=>{const v=a[p.id];if(v!=null&&v!==''&&!(Array.isArray(v)&&!v.length))out[p.id]=v});
+function nameOf(p,v){if(p.kind==='image'){const m=IMG[v];return m?v+'. '+(m.label||m.url.split('/').pop()):String(v)}
+ if(p.kind==='voice')return ((v&&v.adjectives)||[]).join(', ');return String(v)}
+function picks(){const a=state.answers,out={brandName:state.brandName||C.brandName||''},names={};
+ PICKS.forEach(p=>{const v=a[p.id];if(v!=null&&v!==''&&!(Array.isArray(v)&&!v.length)){out[p.id]=v;names[p.id]=Array.isArray(v)?v.map(x=>nameOf(p,x)):nameOf(p,v)}});
+ out.names=names;
  const notes=Object.fromEntries(Object.entries(state.notes||{}).filter(([k,v])=>v&&v.trim()));if(Object.keys(notes).length)out.notes=notes;
  if(state.extra&&state.extra.trim())out.extra=state.extra.trim();return out}
 function showOut(text){const o=document.getElementById('out');o.value=text;o.style.display='block';return o}

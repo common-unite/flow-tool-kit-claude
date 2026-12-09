@@ -4,14 +4,14 @@ A Google Form has no export and no Salesforce connector, but its public page car
 
 ## Reading a link
 
-**Claude Code only, for a link.** In chat, or when it is not sure which this is, no script is run on a link: ask for the saved page first and pass the file with `--html`.
+**In chat, a link is read in Claude in Chrome.** No script is given the link: the page Chrome shows goes into a file, passed with `--html` ([../chat-extraction.md](../chat-extraction.md), Reading a link in Claude in Chrome). Never ask anyone for a saved page.
 
 ```bash
 python3 <skill>/scripts/capture_google_form.py "<viewform address>" _forms/google-<slug>
 python3 <skill>/scripts/capture_google_form.py "<viewform address>" _forms/google-<slug> --html saved-form.html
 ```
 
-The first form downloads the page; the second reads a page the person saved (Save Page As, Web Page HTML only), for a sandbox that cannot reach the web. It writes `form.html` and `ir.json`.
+The first form downloads the page; the second reads the page as Claude in Chrome showed it, for a sandbox that cannot reach the web. It writes `form.html` and `ir.json`.
 
 | Read | How it lands in the IR |
 |---|---|
@@ -35,7 +35,7 @@ Coverage: structure, fields, options, conditions and images `parsed` (conditions
 
 Google branching is navigation, not visibility, so a rule built from the jumps alone hides a section from everyone who arrives another way (`sources/google_forms/paths.py`). Every section reached by more than one path is a finding that names them. Confirm each rule with the person.
 
-With no scripts, read the saved page yourself: [../chat-extraction.md](../chat-extraction.md).
+With no scripts, read the page in Chrome yourself: [../chat-extraction.md](../chat-extraction.md).
 
 ## The capture format (manual adapter)
 
