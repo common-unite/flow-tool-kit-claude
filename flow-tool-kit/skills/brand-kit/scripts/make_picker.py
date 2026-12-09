@@ -13,9 +13,10 @@ Reads from the brand folder (default file names shown) and writes there:
 - brand-picker.html  one self-contained page: thumbnails are embedded, so it works opened as a file in any browser and
                    as a published artifact (which blocks images from other sites). An image with no thumbnail is shown
                    from its own web address, and where that cannot load, by its name and address; with --chat, by its
-                   name only, and the run names each one. Every pick carries its name. Published as an artifact, the page
-                   saves the picks in the artifact's own storage as they are made; opened as a file, the person copies
-                   or downloads them as picks.json. Nothing is served from this computer.
+                   name only, and the run names each one. Every pick carries its name. Published as an artifact with the
+                   capabilities {"db": {}, "user": {}} declared, the page saves the picks as they are made in the artifact's
+                   database, one document at picks/<slug> that the conversation reads back (--chat prints how); opened as a
+                   file, the person copies or downloads them as picks.json. Nothing is served from this computer.
                    --captured gives the images as Chrome rendered the page ({address: file}): their thumbnails come from
                    those files, with nothing fetched.
 - brand-picks.md   the first reply's list: every pick in one run of numbers (logos, colors with their contrast, fonts,
@@ -323,11 +324,28 @@ def chat_list(candidates, groups):
 
 # ---- outputs -------------------------------------------------------------------------------------------------------
 
+CAPABILITIES = {"db": {}, "user": {}}
+
+
+def picks_path(slug):
+    """The one database document the picker saves the picks in, and the conversation reads back."""
+    return "picks/" + (re.sub(r"[^a-z0-9-]", "-", str(slug or ""), flags=re.I) or "brand")
+
+
+def chat_steps(candidates):
+    """What the conversation does with the chat picker: publish, declare the database, read the picks back."""
+    title, path = f"{candidates.get('brandName') or 'Brand'} brand picker", picks_path(candidates.get("slug"))
+    return (f"In chat: publish brand-picker.html as an artifact titled \"{title}\", then declare its capabilities as exactly "
+            f"{json.dumps(CAPABILITIES)} (after the first publish), so the picks save themselves. When the person is done, read "
+            f"the document {path} from that artifact's database (read_db, or db_get with its slug) before saying they are saved.")
+
+
 def picker_page(candidates, thumbs, chat=False):
     """`chat`: the page is a chat artifact. A picture shows only from its embedded thumbnail (an artifact blocks other sites),
-    never from its address, and the picks save themselves in the artifact's own storage."""
+    never from its address, and the picks save themselves in the artifact's database at `picks_path`."""
     template = TEMPLATE.read_text(encoding="utf-8")
-    page_data = {**candidates, "images": [{**image, "thumb": thumbs.get(image["url"])} for image in candidates["images"]], "chat": chat}
+    page_data = {**candidates, "images": [{**image, "thumb": thumbs.get(image["url"])} for image in candidates["images"]], "chat": chat,
+                 "picksPath": picks_path(candidates.get("slug"))}
     payload = json.dumps(page_data, ensure_ascii=False).replace("</", "<\\/")
     title = f"{candidates.get('brandName') or 'Brand'} Brand Picker"
     return template.replace("<title>Brand Picker</title>", f"<title>{title}</title>").replace("__CONFIG__", payload)
@@ -386,7 +404,7 @@ def main(argv=None):
     parser.add_argument("--captured", help="a JSON file of {image address: its file or data URL}, the images taken from the page as "
                                            "Chrome rendered it (site-scan.js __thumb); their thumbnails come from these")
     parser.add_argument("--chat", action="store_true", help="the page is a chat artifact: pictures only from embedded thumbnails, "
-                                                            "picks saved in the artifact itself; each image without a thumbnail is named")
+                                                            "picks saved in the artifact's database; each image without a thumbnail is named")
     a = parser.parse_args(argv)
     folder = pathlib.Path(a.folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -434,6 +452,8 @@ def main(argv=None):
         for n, image in enumerate(candidates["images"]):
             if image["url"] not in thumbs:
                 print(f"  {n}. {image.get('label') or image['url'].rsplit('/', 1)[-1]}")
+    if a.chat:
+        print(chat_steps(candidates))
     print(f"{folder / 'brand-review.md'}: everything found, numbered")
     (folder / "brand-picks.md").write_text(chat_list(candidates, groups), encoding="utf-8")
     print(f"{folder / 'brand-picks.md'}: the list for the reply, below\n")
