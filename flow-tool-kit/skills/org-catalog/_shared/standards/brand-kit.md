@@ -12,9 +12,9 @@ Where a brand kit lives, how it is found, and the keys of `brand-kit.json`, so e
 |---|---|
 | `<Organization> brand kit` | The organization's default: the kit a new form is offered, unless it has a design of its own |
 | `<Organization> <Form or program> design` | A design for one form or program only, when the person said "just this form" (`design` in `brand-kit.json`). The brand kit stays as it is |
-| `<Organization> brand picker` | The picker the person chose from; their picks are saved in it |
+| `<Organization> brand picker` | The picker the person chose from; their picks are saved in its database (`picks/<slug>`) |
 
-A form looks for its own design first, then the organization's brand kit. The first form for an organization asks, after the picks, "global for the organization, or just this form?"; the next form asks "use the <Organization> brand kit, or a custom design for this form?". **Optional advice for the person:** a claude.ai Project for each organization, whose instructions name its kit and designs by title, keeps them together for every chat in it.
+A form looks for its own design first, then the organization's brand kit. The first form for an organization asks, after the picks, "global for the organization, or just this form?"; the next form asks "Use your <Organization> brand kit as is, or a custom design for this form?" as a question, and waits for the answer: never "I'll use it unless you say otherwise". A custom design is brand-kit from its step 2 with that kit as `--previous`, kept as `<Organization> <Form or program> design`; its title is the plan's `answer`, `yes` `named`. **Optional advice for the person:** a claude.ai Project for each organization, whose instructions name its kit and designs by title, keeps them together for every chat in it.
 
 **No kit file is ever written, updated or deleted in a Salesforce org.** What an org holds of a brand is only this, and only after it is asked:
 
@@ -61,7 +61,7 @@ A new design for which nobody named a brand looks for the kit in the Claude acco
 
 | What was found | What the person reads |
 |---|---|
-| The form's own organization's, and the person's own | "I found <title> in this Claude account. Use it for this form?", with Yes recommended |
+| The form's own organization's, and the person's own | "I found <title> in this Claude account. Use your <Organization> brand kit as is, or a custom design for this form?", with the kit as is recommended, a custom design, or no kit |
 | Another organization's | The same, "and this form is for <organization>", with No recommended |
 | One that is shared, or the list does not say whose it is | The same, named as shared and by whom, when the list says. Never recommended |
 | No organization known | The same. Nothing is recommended |

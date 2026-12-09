@@ -79,18 +79,38 @@ const PICKS=[
 ];
 let state=load()||{answers:JSON.parse(JSON.stringify(D)),notes:{},extra:'',brandName:C.brandName||''};state.filters=state.filters||{};state.showAll=state.showAll||{};state.open=state.open||{};
 function load(){try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}tally();preview();saveInArtifact()}
-// As an artifact the picks save in its own storage; the conversation reads STORE_KEY back before it says they are saved.
-const STORE_KEY='ftk-brand-picks-'+String(C.slug||'brand').replace(/[^a-z0-9-]/gi,'-');
+function persist(){touched=true;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}tally();preview();saveInArtifact()}
+// Saved in this order: the artifact's db at DOC (the conversation reads it back), window.storage, else Copy and Download.
+const DOC=C.picksPath||'picks/'+String(C.slug||'brand').replace(/[^a-z0-9-]/gi,'-');
+const STORE_KEY='ftk-brand-picks-'+DOC.split('/').pop();
 const STORE=(typeof window!=='undefined'&&window.storage&&typeof window.storage.set==='function')?window.storage:null;
-let saveTimer=null;
-function saveInArtifact(){if(!STORE)return;clearTimeout(saveTimer);saveTimer=setTimeout(async()=>{const s=document.getElementById('status');
- try{await STORE.set(STORE_KEY,JSON.stringify(Object.assign(picks(),{savedAt:new Date().toISOString()})));s.textContent='Saved in this page';s.className='status ok'}
- catch(e){s.textContent='Not saved here: copy your picks instead';s.className='status';fileMode()}},400)}
-function fileMode(){document.getElementById('copyBtn').hidden=false;document.getElementById('downloadBtn').hidden=false}
-if(STORE){document.getElementById('copyBtn').hidden=true;document.getElementById('downloadBtn').hidden=true;
- document.getElementById('howSaved').textContent='Your picks save themselves as you make them. When you are done, say so in the conversation.'}
-else if(C.chat){document.getElementById('howSaved').innerHTML='This page cannot save by itself here. When you are done, select <b>Copy my picks</b> and paste them into the conversation.'}
+const USE=typeof window!=='undefined'&&!!window.claude&&typeof window.claude.use==='function';
+let saver=null,ready=null,touched=false,saveTimer=null,writing=false,again=false;
+function status(text,ok){const s=document.getElementById('status');s.textContent=text;s.className=ok?'status ok':'status'}
+function howSaved(html){document.getElementById('howSaved').innerHTML=html}
+function buttons(show){document.getElementById('copyBtn').hidden=!show;document.getElementById('downloadBtn').hidden=!show}
+function fileMode(why){saver=null;buttons(true);if(why)status(why,false);
+ if(C.chat)howSaved('This page cannot save by itself here. When you are done, select <b>Copy my picks</b> and paste them into the conversation.')}
+function autoSave(save){saver=save;buttons(false);howSaved('Your picks save themselves as you make them. When you are done, say so in the conversation.');if(touched)saveInArtifact()}
+function inStorage(){autoSave(data=>STORE.set(STORE_KEY,JSON.stringify(data)))}
+function saveInArtifact(){if(!saver)return;clearTimeout(saveTimer);saveTimer=setTimeout(flush,400)}
+// One write at a time, and none before the saved picks were read (or 10 s passed), so a reopened page never overwrites them.
+async function flush(){if(!saver)return;if(writing){again=true;return}writing=true;
+ try{await ready;await saver(Object.assign(picks(),{savedAt:new Date().toISOString()}));status('Saved',true)}
+ catch(e){fileMode('Not saved here: copy your picks instead')}
+ finally{writing=false;if(again){again=false;flush()}}}
+// Picks saved on an earlier visit, in any browser, come back, unless something was already changed on this one.
+function restore(saved){if(!saved||typeof saved!=='object'||touched)return;
+ PICKS.forEach(p=>{state.answers[p.id]=p.id in saved?saved[p.id]:null});
+ if(typeof saved.brandName==='string')state.brandName=saved.brandName;
+ state.notes=Object.assign({},saved.notes||{});state.extra=typeof saved.extra==='string'?saved.extra:'';render()}
+function inDatabase(db){const doc=db.doc(DOC);
+ ready=Promise.race([doc.get().then(s=>{if(s&&s.exists)restore(s.data())}).catch(()=>{}),new Promise(r=>setTimeout(r,10000))]);
+ autoSave(data=>doc.set(data))}
+if(USE){buttons(false);if(C.chat)howSaved('Connecting, so your picks save themselves...');
+ Promise.resolve().then(()=>window.claude.use('db')).catch(()=>null).then(db=>db?inDatabase(db):STORE?inStorage():fileMode())}
+else if(STORE)inStorage()
+else if(C.chat)fileMode()
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function lum(hex){const v=hex.replace('#','').match(/../g).map(h=>{const c=parseInt(h,16)/255;return c<=.03928?c/12.92:Math.pow((c+.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]}
 function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}

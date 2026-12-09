@@ -220,13 +220,20 @@ def question(plan: dict) -> str:
         ask = f"I found {_named(kits)} in this Claude account"
         if other:  # another organization's kit is never the recommendation
             return f"{ask}, and this form is for {shown(whose(plan), '')}. Use that kit for it?\n   A. No, {keep} (recommended)\n   B. Yes, use it"
-        return f"{ask}. Use it for this form?\n   A. Yes, use it{' (recommended)' if own else ''}\n   B. No, {keep}"
+        if own:  # the next form for an organization that has its kit: as is, or a custom design (brand-kit makes it from the kit)
+            return f"{ask}. {next_form(whose(plan))}\n   A. The brand kit as is (recommended)\n   B. A custom design for this form, made from the kit\n   C. No kit, {keep}"
+        return f"{ask}. Use it for this form?\n   A. Yes, use it\n   B. No, {keep}"
     ask = f"I found {len(kits)} brand kits in this Claude account: {_named(kits)}. Use one of them for this form?\n"
     if own:
         ask += f"   A. Yes, {shown(own['title'])} (recommended)\n   B. Yes, another one: say which\n   C. No, {keep}"
     else:
         ask += f"   A. No, {keep}{' (recommended)' if other else ''}\n   B. Yes: say which"
     return ask + "\n   Other: ...\n   Additional information (optional): ..."
+
+
+def next_form(organization: str) -> str:
+    """The question a new form for an organization with its own kit asks, as it is written everywhere: never a default taken."""
+    return f"Use your {shown(organization, '')} brand kit as is, or a custom design for this form?"
 
 
 def stop(plan: dict) -> str:
