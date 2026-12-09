@@ -90,7 +90,7 @@ Show the person a short summary (name, colors with their roles, fonts, which ima
 > A. Global: the <Organization> brand kit, its default for every form (recommended when it has none yet)
 > B. Just this form: kept as "<Organization> <Form or program> design"
 
-On B, put `"design": "<Form or program>"` in the picks before `confirm`: the kit is then kept under its own folder (`_brand/<slug>-<design>/`) and published titled `<Organization> <Form or program> design`, and the organization's brand kit is left as it is. **The next form for an organization that has a kit asks instead** "Use your <Organization> brand kit as is, or a custom design for this form?" (the kit as is recommended), as a question that waits for the answer, never "I'll use it unless you say otherwise"; a custom design runs this skill from step 2 with that kit as `--previous`.
+On B, put `"design": "<Form or program>"` in the picks before `confirm`: the kit is then kept under its own folder (`_brand/<slug>-<design>/`) and published titled `<Organization> <Form or program> design`, and the organization's brand kit is left as it is. **The next form for an organization that has a kit asks instead** "Use your <Organization> brand kit as is, or a custom design for this form?" (the kit as is recommended), as a question that waits for the answer, first in the first reply (before what the form is for), never "I'll use it unless you say otherwise"; a custom design runs this skill from step 2 with that kit as `--previous`.
 
 Then ask, in one question, whether to keep it and where the brand goes in the org. It is **asked every time**, for every kit and every update, and an earlier answer never stands in for it:
 

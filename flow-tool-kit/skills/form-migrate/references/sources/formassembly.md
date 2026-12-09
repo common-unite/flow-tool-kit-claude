@@ -37,7 +37,7 @@ A public form link has no alias export and no connector. `build_from_files` then
 python3 -I <skill>/scripts/capture_public.py <form_id> _forms/formassembly-<form_id> "<Form name>"   # downloads form.html if missing, writes ir.json
 ```
 
-**In chat, a link is read in Claude in Chrome.** No script is given the link: the page Chrome shows goes into a file, passed with `--html` ([../chat-extraction.md](../chat-extraction.md), Reading a link in Claude in Chrome). Never ask anyone for a saved page. In Claude Code the script downloads the page itself; when the address cannot be reached, read it in Claude in Chrome the same way. With no scripts at all, read the page yourself: [../chat-extraction.md](../chat-extraction.md). To carry over what the old connector did, the person can give access to their FormAssembly account, or export its connectors there (API access and the formassembly-capture skill, below).
+**In chat, a link is read in Claude in Chrome.** No script is given the link: Claude reads its page text and, with a small runner script that writes nothing on the page, its rules, formulas, hidden fields and ids, then writes `capture.json`; a part Chrome withholds is named in one line ([../chat-extraction.md](../chat-extraction.md), Reading a link in Claude in Chrome). Never ask anyone for a saved page. In Claude Code the script downloads the page itself; when the address cannot be reached, read it in Claude in Chrome the same way. With no scripts at all, read the page yourself: [../chat-extraction.md](../chat-extraction.md). To carry over what the old connector did, the person can give access to their FormAssembly account, or export its connectors there (API access and the formassembly-capture skill, below).
 
 ## API access
 

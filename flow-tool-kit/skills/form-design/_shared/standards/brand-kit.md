@@ -14,7 +14,7 @@ Where a brand kit lives, how it is found, and the keys of `brand-kit.json`, so e
 | `<Organization> <Form or program> design` | A design for one form or program only, when the person said "just this form" (`design` in `brand-kit.json`). The brand kit stays as it is |
 | `<Organization> brand picker` | The picker the person chose from; their picks are saved in its database (`picks/<slug>`) |
 
-A form looks for its own design first, then the organization's brand kit. The first form for an organization asks, after the picks, "global for the organization, or just this form?"; the next form asks "Use your <Organization> brand kit as is, or a custom design for this form?" as a question, and waits for the answer: never "I'll use it unless you say otherwise". A custom design is brand-kit from its step 2 with that kit as `--previous`, kept as `<Organization> <Form or program> design`; its title is the plan's `answer`, `yes` `named`. **Optional advice for the person:** a claude.ai Project for each organization, whose instructions name its kit and designs by title, keeps them together for every chat in it.
+A form looks for its own design first, then the organization's brand kit. The first form for an organization asks, after the picks, "global for the organization, or just this form?"; the next form asks "Use your <Organization> brand kit as is, or a custom design for this form?" as a question, first, in the first reply (before what the form is for, and before the org is read), and waits for the answer: never "I'll use it unless you say otherwise". A custom design is brand-kit from its step 2 with that kit as `--previous`, kept as `<Organization> <Form or program> design`; its title is the plan's `answer`, `yes` `named`. **Optional advice for the person:** a claude.ai Project for each organization, whose instructions name its kit and designs by title, keeps them together for every chat in it.
 
 **No kit file is ever written, updated or deleted in a Salesforce org.** What an org holds of a brand is only this, and only after it is asked:
 
@@ -61,7 +61,7 @@ A new design for which nobody named a brand looks for the kit in the Claude acco
 
 | What was found | What the person reads |
 |---|---|
-| The form's own organization's, and the person's own | "I found <title> in this Claude account. Use your <Organization> brand kit as is, or a custom design for this form?", with the kit as is recommended, a custom design, or no kit |
+| The form's own organization's, and the person's own | "I found <title> in this Claude account. Use your <Organization> brand kit as is, or a custom design for this form?", with the kit as is recommended, a custom design, or no kit. Asked first, in the first reply, and waited for (ftk-start, step 2) |
 | Another organization's | The same, "and this form is for <organization>", with No recommended |
 | One that is shared, or the list does not say whose it is | The same, named as shared and by whom, when the list says. Never recommended |
 | No organization known | The same. Nothing is recommended |
@@ -82,11 +82,11 @@ A new design for which nobody named a brand looks for the kit in the Claude acco
 | Optimised for Flow Tool Kit, with colors taken from the source | Those, **and it is asked** under the draft | Nobody named a brand: the colors were only taken from the form |
 | A rebuild | The plan's | Its look was chosen, and a change of it is said in the build's own question |
 
-**The line beside the look question is a convenience, and nothing is lost when it is skipped:** as long as no answer is recorded, the drawing prints the line and the question for a form that is optimised or has no source, colors or not, and they go under the draft. With the original look the draft has the line alone. When nobody looked at all, the line says so and the drawing warns.
+**The line beside the look question is a convenience** (not the form's own organization's kit, which is asked first), **and nothing is lost when it is skipped:** as long as no answer is recorded, the drawing prints the line and the question for a form that is optimised or has no source, colors or not, and they go under the draft. With the original look the draft has the line alone. When nobody looked at all, the line says so and the drawing warns.
 
 **The org's default logo** shows on a form with no logo of its own. The line under the draft says it, the canvas says it right below the banner, on the side the logo stands, and the build's question says it again. Nothing is read from the org for it.
 
-Nothing waits for it: with no answer the draft, the review and the build go on with the look that was drawn, and the build's question says whose it is.
+Nothing else waits for it: with no answer the draft, the review and the build go on with the look that was drawn, and the build's question says whose it is.
 
 **A link that cannot be opened, or a kit that is not listed, may be in another Claude organization.** One person can have several (a personal account and a team's), and a kit made in one cannot be seen from another. Say so in plain words, and take a kit file: the person opens the kit where it was made, opens **The kit file** at the end of its page, selects and copies the text, saves it as `brand-kit.json` and attaches it, with the pictures it needs as files of their own. The page has no download link, because a page is not given the permission to download. **Never look in the Salesforce org instead, never take another organization's kit, and never sign in anywhere for it.**
 
