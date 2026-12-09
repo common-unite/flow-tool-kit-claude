@@ -76,7 +76,7 @@ Write the **voice** yourself from `site-copy.md` (a few adjectives, three or fou
 python3 scripts/brandkit.py confirm _brand/<slug>/candidates.json _brand/<slug>/picks.json --out _brand/<slug>/brand-kit.json [--previous <the kit read from its artifact>]
 ```
 
-**Never invent the organization's name.** Not known from the site, the org or the person: ask for it. A placeholder ("Our Organization") is written with `"placeholder": true`, and a kit with one is not published.
+**Never invent the organization's name.** Not known from the site, the org or the person: ask for it. A name the person typed or kept in the picker is their answer: use it as read back, and never ask which name again, even when the site uses another. A placeholder ("Our Organization") is written with `"placeholder": true`, and a kit with one is not published.
 
 It writes `brand-kit.json` in the shared format (each picture by what it is for, no org's name for it) and `picked-files.json` (each picked image's address), and prints notes to pass on:
 
@@ -92,7 +92,7 @@ Show the person a short summary (name, colors with their roles, fonts, which ima
 
 On B, put `"design": "<Form or program>"` in the picks before `confirm`: the kit is then kept under its own folder (`_brand/<slug>-<design>/`) and published titled `<Organization> <Form or program> design`, and the organization's brand kit is left as it is. **The next form for an organization that has a kit asks instead** "Use your <Organization> brand kit as is, or a custom design for this form?" (the kit as is recommended), as a question that waits for the answer, first in the first reply (before what the form is for), never "I'll use it unless you say otherwise"; a custom design runs this skill from step 2 with that kit as `--previous`.
 
-Then ask, in one question, whether to keep it and where the brand goes in the org. It is **asked every time**, for every kit and every update, and an earlier answer never stands in for it:
+With an org connected, then ask, in one question, whether to keep it and where the brand goes in the org. It is **asked every time**, for every kit and every update, and an earlier answer never stands in for it:
 
 > Keep this as your brand kit in Claude (private to you), and use it where?
 > A. This form only (recommended): its pictures go into the org's Asset Library, and no other form changes.
@@ -100,7 +100,7 @@ Then ask, in one question, whether to keep it and where the brand goes in the or
 > C. Keep the kit only: nothing goes into the org.
 > D. Change something first.
 
-Then Other and Additional information. With no org connected, or none recorded in `flow-tool-kit.json`, ask only A. Keep it (recommended) B. Change something first: the pictures wait for an org. Never recommend org-wide, and never take it from silence, an unclear reply, "go with your recommendations" or an answer given for another form: **only words that say org-wide mean org-wide; anything else is this form only.** Someone who wants the brand on the next form built here is told that the kit does that, not the org-wide answer: a later design finds the kit in this Claude account and asks whether to use it ([_shared/standards/brand-kit.md](_shared/standards/brand-kit.md), What org-wide reaches).
+Then Other and Additional information. With no org connected, or none recorded in `flow-tool-kit.json`, this question is not asked, because there is nothing in it to choose: the person asked for a kit, and their "done" in the picker with their answer to whose it is (above) is the yes `--confirmed` needs. Ask whose it is first, then run `confirm --confirmed` and publish (step 5); step 6 waits, and this question is asked when an org is first connected for this kit. Say in one line: "Kept as your <Organization> brand kit in Claude, private to you. Its pictures go into an org when one is connected, and I'll ask then where the brand goes. Tell me if you want anything changed." So after "done" with no org, one reply asks only what the picker cannot answer: whose it is, and a picked picture that could not be taken (leaving it out recommended). Never recommend org-wide, and never take it from silence, an unclear reply, "go with your recommendations" or an answer given for another form: **only words that say org-wide mean org-wide; anything else is this form only.** Someone who wants the brand on the next form built here is told that the kit does that, not the org-wide answer: a later design finds the kit in this Claude account and asks whether to use it ([_shared/standards/brand-kit.md](_shared/standards/brand-kit.md), What org-wide reaches).
 
 | The answer | `confirm` again | Step 5 | Step 6 |
 |---|---|---|---|
