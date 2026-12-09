@@ -4,9 +4,9 @@ For a form that is just HTML: a hand-built page, a WordPress or Gravity Forms
 page, a design produced as an HTML artifact, a legacy Visualforce page saved to
 disk, or any platform whose "export" is really just View Source.
 
-## By address or saved page: capture_html.py
+## By address or from the page Chrome shows: capture_html.py
 
-**Claude Code only, for a link.** In chat, or when it is not sure which this is, no script is run on a link: ask for the saved page first and pass the file in place of the address.
+**In chat, a link is read in Claude in Chrome.** No script is given the link: the page Chrome shows goes into a file, passed in place of the address ([../chat-extraction.md](../chat-extraction.md), Reading a link in Claude in Chrome). Never ask anyone for a saved page.
 
 ```bash
 python3 <skill>/scripts/capture_html.py "https://www.example.org/volunteer" _forms/html-volunteer "Volunteer Intake"
@@ -15,8 +15,8 @@ python3 <skill>/scripts/capture_html.py saved-page.html _forms/html-volunteer "V
 
 An address is fetched once with a plain GET: a 20 second timeout, no cookies,
 no sign-in, and an address carrying a user name or password is refused. A page
-behind a sign-in is saved from the person's browser (File, Save Page As, Web
-Page HTML only) and read from the file. The script saves the page as
+behind a sign-in is read in Claude in Chrome, where the person is signed in,
+into a file, and the file is read. The script saves the page as
 `form.html`, writes `ir.json`, and prints the counts to confirm.
 
 **A form drawn by script is reported, not guessed.** Many builders (Typeform,

@@ -10,7 +10,7 @@ Each row restates a rule in ftk-start's SKILL.md. Read it when a run went wrong 
 | Asking questions before giving advice | Recommend first, with the assumption in one line, then offer the next step |
 | A skill name in an answer, a plan or a file the person reads | Say what happens, in plain words |
 | Calling claude.ai's Salesforce card the person's connector, or suggesting a connector | With no connector on, say so first, what chat can still do, and how to connect Headless 360 |
-| Trying a live form link in chat, then asking for a copy | Ask for the saved page or a pasted copy in the first reply |
+| Asking for a saved page of a form link, or reading the link without Claude in Chrome | Open the pasted link in Claude in Chrome, checked first; the only fallback is a pasted copy of the questions and choices |
 | Settling the setup answers again for an org already in the config | Read the config; ask only what is missing |
 | Picking one of several Salesforce connectors silently, or changing an org the yes did not name | Name the connector; with more than one, ask which, and record it with the org Id. Any org may be built in, production included, after a yes that names it |
 | Refusing to build because the org is production, or sending the person to another org first | Ask the build's own question, naming the org and saying it is production |

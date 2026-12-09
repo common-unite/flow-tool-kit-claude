@@ -3,6 +3,7 @@
 
     python3 make_picker.py _brand/<slug> [--crawl site-crawl.json] [--styles site-styles.json] [--rendered render-scan.json ...]
                            [--previous brand-kit.json] [--tone "warm, plain"] [--no-thumbs] [--width 240]
+                           [--captured captured.json] [--chat]
 
 Reads from the brand folder (default file names shown) and writes there:
 
@@ -11,8 +12,12 @@ Reads from the brand folder (default file names shown) and writes there:
                    values are the defaults, so an update starts from what was confirmed last time.
 - brand-picker.html  one self-contained page: thumbnails are embedded, so it works opened as a file in any browser and
                    as a published artifact (which blocks images from other sites). An image with no thumbnail is shown
-                   from its own web address, and where that cannot load, by its name and address. The person picks, then
-                   copies or downloads their picks as picks.json. Nothing is served from this computer.
+                   from its own web address, and where that cannot load, by its name and address; with --chat, by its
+                   name only, and the run names each one. Every pick carries its name. Published as an artifact, the page
+                   saves the picks in the artifact's own storage as they are made; opened as a file, the person copies
+                   or downloads them as picks.json. Nothing is served from this computer.
+                   --captured gives the images as Chrome rendered the page ({address: file}): their thumbnails come from
+                   those files, with nothing fetched.
 - brand-picks.md   the first reply's list: every pick in one run of numbers (logos, colors with their contrast, fonts,
                    corners, photos, tone), a few options each, the recommended one marked. Printed too, to paste as it is.
                    --tone gives the tone lines ("warm, plain"; repeat it for another). `brandkit.py picks` reads the answer.
@@ -187,18 +192,25 @@ def build_candidates(crawl, styles, rendered, previous, slug):
 
 # ---- thumbnails -------------------------------------------------------------------------------------------------------
 
-def thumbnail(url, width):
-    """A small JPEG (PNG for images with transparency) as a data URI, or None. SVGs are embedded as they are when small."""
+def thumbnail(url, width, captured=None):
+    """A small JPEG (PNG for images with transparency) as a data URI, or None. SVGs are embedded as they are when small.
+    `captured` is the image as the Chrome-rendered page gave it (--captured), a file or a data URL: used first, nothing fetched."""
     try:
-        data, content_type = POLITE.body(url, limit=8_000_000)
+        if isinstance(captured, str) and captured.startswith("data:image/"):
+            head, _, body = captured.partition(",")
+            data, content_type = base64.b64decode(body, validate=True), head
+        elif captured:
+            data, content_type = pathlib.Path(captured).read_bytes(), ("svg" if str(captured).lower().endswith(".svg") else "")
+        else:
+            data, content_type = POLITE.body(url, limit=8_000_000)
     except Exception:
         return None
-    if url.lower().endswith(".svg") or "svg" in (content_type or ""):
+    if url.lower().endswith(".svg") or "svg" in (content_type or "") or data.lstrip()[:5] in (b"<svg ", b"<?xml"):
         return "data:image/svg+xml;base64," + base64.b64encode(data).decode() if len(data) < 150_000 else None
     try:
         from PIL import Image
     except ImportError:
-        return None
+        return captured if isinstance(captured, str) and captured.startswith("data:image/") else None  # already a thumbnail
     try:
         image = Image.open(io.BytesIO(data))
         image.thumbnail((width, width * 2))
@@ -311,9 +323,11 @@ def chat_list(candidates, groups):
 
 # ---- outputs -------------------------------------------------------------------------------------------------------
 
-def picker_page(candidates, thumbs):
+def picker_page(candidates, thumbs, chat=False):
+    """`chat`: the page is a chat artifact. A picture shows only from its embedded thumbnail (an artifact blocks other sites),
+    never from its address, and the picks save themselves in the artifact's own storage."""
     template = TEMPLATE.read_text(encoding="utf-8")
-    page_data = {**candidates, "images": [{**image, "thumb": thumbs.get(image["url"])} for image in candidates["images"]]}
+    page_data = {**candidates, "images": [{**image, "thumb": thumbs.get(image["url"])} for image in candidates["images"]], "chat": chat}
     payload = json.dumps(page_data, ensure_ascii=False).replace("</", "<\\/")
     title = f"{candidates.get('brandName') or 'Brand'} Brand Picker"
     return template.replace("<title>Brand Picker</title>", f"<title>{title}</title>").replace("__CONFIG__", payload)
@@ -369,10 +383,18 @@ def main(argv=None):
     parser.add_argument("--tone", action="append", default=[], help='a tone to offer, "warm, plain, neighborly"; the first is recommended')
     parser.add_argument("--no-thumbs", action="store_true")
     parser.add_argument("--width", type=int, default=240)
+    parser.add_argument("--captured", help="a JSON file of {image address: its file or data URL}, the images taken from the page as "
+                                           "Chrome rendered it (site-scan.js __thumb); their thumbnails come from these")
+    parser.add_argument("--chat", action="store_true", help="the page is a chat artifact: pictures only from embedded thumbnails, "
+                                                            "picks saved in the artifact itself; each image without a thumbnail is named")
     a = parser.parse_args(argv)
     folder = pathlib.Path(a.folder)
     folder.mkdir(parents=True, exist_ok=True)
     resolve = lambda name: str(folder / name) if (folder / name).exists() else name
+    captured = load(resolve(a.captured)) if a.captured else {}
+    if not isinstance(captured, dict):
+        print(f"--captured: {a.captured} is not a JSON object of image address to file", file=sys.stderr)
+        return 1
     crawl, styles = load(resolve(a.crawl)), load(resolve(a.styles))
     rendered = [load(resolve(r)) for r in a.rendered]
     previous = load(a.previous) if a.previous else None
@@ -397,14 +419,21 @@ def main(argv=None):
             print(NO_PILLOW)
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             urls = [image["url"] for image in candidates["images"]]
-            thumbs = {u: t for u, t in zip(urls, pool.map(lambda u: thumbnail(u, a.width), urls)) if t}
-    page = picker_page(candidates, thumbs)
+            files = [None if not isinstance(captured.get(u), str) else captured[u] if captured[u].startswith("data:image/")
+                     else folder / captured[u] for u in urls]  # an absolute path stays as it is
+            thumbs = {u: t for u, t in zip(urls, pool.map(lambda uf: thumbnail(uf[0], a.width, uf[1]), zip(urls, files))) if t}
+    page = picker_page(candidates, thumbs, a.chat)
     (folder / "brand-picker.html").write_text(page, encoding="utf-8")
     (folder / "brand-review.md").write_text(review_list(candidates), encoding="utf-8")
     missing = len(candidates["images"]) - len(thumbs)
     print(f"{folder / 'candidates.json'}: {len(candidates['images'])} images, {len(candidates['colors'])} colors, "
           f"{len(candidates['fonts']['body'])} body and {len(candidates['fonts']['heading'])} heading fonts")
     print(f"{folder / 'brand-picker.html'}: {len(page) // 1024} KB, {len(thumbs)} thumbnails, {missing} images without one")
+    if a.chat and missing:
+        print(f"Not shown in the picker, {missing}: take each from the page in Chrome (--captured), or leave it out and say so:")
+        for n, image in enumerate(candidates["images"]):
+            if image["url"] not in thumbs:
+                print(f"  {n}. {image.get('label') or image['url'].rsplit('/', 1)[-1]}")
     print(f"{folder / 'brand-review.md'}: everything found, numbered")
     (folder / "brand-picks.md").write_text(chat_list(candidates, groups), encoding="utf-8")
     print(f"{folder / 'brand-picks.md'}: the list for the reply, below\n")

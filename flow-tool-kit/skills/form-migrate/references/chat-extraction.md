@@ -1,21 +1,33 @@
 # Reading a form in chat, without scripts
 
-Use this when the session cannot run this skill's scripts: claude.ai chat with code execution off, or a sandbox that cannot reach the form's address and has no saved copy. Use it too for any source no script reads: screenshots, phone photos of a paper form, a builder's preview. Claude is the parser. The result is the same as the scripts' result: a list shown for correction (a fillable PDF's is confirmed), then a `capture.json` for the manual adapter, with every claim's source stated.
+Use this when the session cannot run this skill's scripts: claude.ai chat with code execution off, or a form whose page the scripts cannot read. Use it too for any source no script reads: screenshots, phone photos of a paper form, a builder's preview. Claude is the parser. The result is the same as the scripts' result: a list shown for correction (a fillable PDF's is confirmed), then a `capture.json` for the manual adapter, with every claim's source stated.
 
-If code execution is on, prefer the scripts: get the page or PDF into the sandbox (an upload, or the page saved by the person) and run them. Use this page for whatever the scripts cannot reach.
+If code execution is on, prefer the scripts: get the page into a file from Claude in Chrome (below), or the PDF from the person's upload, and run them. Use this page for whatever the scripts cannot reach.
 
 ## 1. Get the source in
 
 | Source | How |
 |---|---|
-| FormAssembly link (`tfaforms.com/<id>`, or an instance's `tfaforms.net` address) | Never open, fetch or search it, and never look for a browser or a connector to read it: claude.ai would show a card to answer first. Ask for the saved page at once, then read its markup (`id="tfa_12"`, `data-condition=`) |
-| Google Form link (`docs.google.com/forms/...`) | The same: ask for the saved page at once. Its source holds the whole form as data (`FB_PUBLIC_LOAD_DATA_`, positions below). No saved page: a screenshot of each section |
+| FormAssembly link (`tfaforms.com/<id>`, or an instance's `tfaforms.net` address) | Open it in Claude in Chrome, checked first, and take its form's markup into a file (Reading a link in Claude in Chrome, below); never fetch it or ask for a saved page. Then run the script on the file, or read the markup (`id="tfa_12"`, `data-condition=`) |
+| Google Form link (`docs.google.com/forms/...`) | The same, in Claude in Chrome: its page holds the whole form as data (`FB_PUBLIC_LOAD_DATA_`, positions below). Chrome cannot be turned on: the person pastes the questions and choices |
 | PDF | Read the uploaded PDF directly, and say first whether it has fillable boxes (boxes you can type in) or none ("This PDF has no fillable boxes, so I'm reading the printed text."). Reading a fillable PDF directly shows the printed text, not the boxes' own types, choices and required flags: say so, and offer to read them with code execution on (`pdf_text.py --check`, then pypdf, [sources/pdf.md](sources/pdf.md)); go on from the printed text only on the person's word |
 | Word document | Read the uploaded document directly; tick boxes, drop-downs and text boxes in it are questions |
 | Screenshots or photos | Ask for one image per page or section, in order, including the bottom of long pages. Read them as in [Reading from images](#reading-from-images) |
-| Any other builder (Microsoft Forms, Jotform, Typeform, Wufoo, Cognito Forms and so on) | The builder's preview or its question export when the person can get one; otherwise a screenshot of each page. Its address usually returns no questions to a fetch, because the form is drawn by script |
+| Any other builder (Microsoft Forms, Jotform, Typeform, Wufoo, Cognito Forms and so on) | Its link in Claude in Chrome: Chrome shows the page as drawn, questions included, which a fetch never gets because the form is drawn by script. Otherwise the pasted questions and choices |
 
-Ask for the saved page this way: "Open the form in a browser, choose Save Page As, Web Page HTML only, and upload the file here." Nothing more.
+Never ask anyone to download, save or attach a form's page. With Claude in Chrome off, say how to turn it on and to allow the form's site ([_shared/standards/asking.md](../_shared/standards/asking.md), Websites Claude may reach); the only other way is a pasted copy of the questions and choices.
+
+### Reading a link in Claude in Chrome
+
+Open the pasted link in Claude in Chrome, in one new tab, read it there and close the tab when the page is in its file. In the tab's JavaScript runner, read the text in parts of 20,000 characters (`.slice(0, 20000)`, then `.slice(20000, 40000)` and on), since a long result is cut, and write the parts together into one file in the project, unchanged:
+
+| Builder | Read in the tab | The file, then the script |
+|---|---|---|
+| FormAssembly | `document.querySelector('form').outerHTML` | `_forms/formassembly-<id>/page.html`, then `capture_public.py <id> _forms/formassembly-<id> "<Form name>" --html _forms/formassembly-<id>/page.html` |
+| Google Forms | `JSON.stringify(FB_PUBLIC_LOAD_DATA_)` | `_forms/google-<slug>/page.html` holding `var FB_PUBLIC_LOAD_DATA_ = <the text>;`, then `capture_google_form.py "<the link>" _forms/google-<slug> --html _forms/google-<slug>/page.html` |
+| Any other | `document.querySelector('form')?.outerHTML \|\| document.body.outerHTML` | `_forms/html-<slug>/page.html`, then `capture_html.py _forms/html-<slug>/page.html _forms/html-<slug> "<Form name>"` |
+
+A form of several pages that shows one page at a time: read each page's markup the same way and keep the parts in order. With code execution off, read the same text yourself as below.
 
 ## 2. Read every question
 
@@ -106,7 +118,7 @@ Every part gets one state. Claude reading the page counts as a person transcribi
 | images | `hand_authored` or `none_exist` | `not_captured` |
 | custom scripts | `hand_authored` (listed), `none_exist` when the markup has none | `not_captured` |
 
-Never write `none_exist` for something that was not read. Name every `not_captured` part in the confirmation message, with how to close it (the saved page, the connector's read-only view, the account's API access).
+Never write `none_exist` for something that was not read. Name every `not_captured` part in the confirmation message, with how to close it (the form's page read in Claude in Chrome, the connector's read-only view, the account's API access).
 
 ## 5. Write capture.json
 

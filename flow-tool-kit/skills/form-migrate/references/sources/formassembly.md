@@ -37,7 +37,7 @@ A public form link has no alias export and no connector. `build_from_files` then
 python3 -I <skill>/scripts/capture_public.py <form_id> _forms/formassembly-<form_id> "<Form name>"   # downloads form.html if missing, writes ir.json
 ```
 
-**Claude Code only, for a link.** In chat, or when it is not sure which this is, no script is run on a link: ask for the saved page first and pass the file with `--html`. In Claude Code, when the address cannot be reached, the same: save the page (Save Page As, Web Page HTML only) and pass it with `--html`. With no scripts at all, read the page yourself: [../chat-extraction.md](../chat-extraction.md).
+**In chat, a link is read in Claude in Chrome.** No script is given the link: the page Chrome shows goes into a file, passed with `--html` ([../chat-extraction.md](../chat-extraction.md), Reading a link in Claude in Chrome). Never ask anyone for a saved page. In Claude Code the script downloads the page itself; when the address cannot be reached, read it in Claude in Chrome the same way. With no scripts at all, read the page yourself: [../chat-extraction.md](../chat-extraction.md). To carry over what the old connector did, the person can give access to their FormAssembly account, or export its connectors there (API access and the formassembly-capture skill, below).
 
 ## API access
 

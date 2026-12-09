@@ -40,6 +40,18 @@ Pass each result to `make_picker.py` with `--rendered`.
 
 ## In chat
 
+### Claude in Chrome first
+
+**Before a site scan in chat, check that Claude in Chrome is on in this chat** (its browser tools are listed). Chrome reads the site as a visitor sees it: every page, its real colors and fonts, and pictures the chat's code cannot download.
+
+- **Not on: stop and say so**, before reading anything, in one short reply that ends the turn: "To read your website I need Claude in Chrome. Install the Claude in Chrome extension, turn it on for this chat, and allow www.example.org in it so it can open every page without asking. Also ask an Owner to add example.org to the domains Claude is allowed to reach (Organization settings, Capabilities), so I can download your logo and photos. Tell me when Chrome is on." Name the organization's own site; both places are in [_shared/standards/asking.md](../_shared/standards/asking.md), Websites Claude may reach. Offer the fallbacks below as the second choice in the same reply: the allowed domains alone, or uploading the logo and a photo.
+- **One working tab.** Open the site in one new tab, read every page in it, one after another, and close that tab when the scan is done (also when it stops early). Never leave tabs behind, and never use the person's own tabs.
+- **The whole site, about 15 pages.** The home page first, then the pages its main menu and footer link to (`links` and `footerLinks` in the scan), up to about 15. **Pages about the form being built come first**: the program's own page and any page the form serves. Their pictures lead the picker (mark them `"program": true`) and their words are the examples for tone and copy. Say in one line which pages were read: "I read 12 pages: Home, Volunteer, About, Programs, ..."
+- **On each page**: paste `scripts/site-scan.js` into the tab's JavaScript runner, wrapped in `await`, and read the results in parts (`__scanPart('images')`, `__scanPart('colors')`). Note each page's title, headings, button labels and readable text, then write `site-crawl.json` in the crawler's shape (below), and save the home page's and the program page's scan as `render-home.json` and `render-program.json` for `make_picker.py --rendered`.
+- **Pictures from the page as Chrome shows it.** For each image the picker offers, run `await __thumb(<its number in __scan.images>)` on the page that has it: it returns the image's address and a small thumbnail as a data URL. Collect them in `_brand/<slug>/captured.json` (`{"<address>": "<data URL>"}`) and run `make_picker.py ... --chat --captured captured.json`. An image `__thumb` cannot read (another site that refuses it) is said by the run, by number and name: take it from another page, or leave it out and say so. The picker then holds every picture inside itself, with no outside address.
+
+### Without Chrome (the fallbacks)
+
 A chat sandbox often cannot reach outside websites. `site_crawl.py` and `site_styles.py` then stop with exit code 3, and `brand_assets.py` cannot download a picture; each prints the steps below with the site's own domain.
 
 **Recommend allowing that one site**, in the same reply: an Owner opens Organization settings > Capabilities, under Code execution and file creation sets Allow network egress to Package managers and specific domains, adds the site as both `example.org` and `*.example.org`, saves, and starts a new chat (a running chat keeps its old access). Only an Owner can change it, and All domains is not needed. Meanwhile the kit goes on from the page reader and the person's files. Read the site with the **web fetch** tool instead:
@@ -59,15 +71,16 @@ A chat sandbox often cannot reach outside websites. `site_crawl.py` and `site_st
 }
 ```
 
-4. **The reader gives text only** (no stylesheet, no picture file: chat's code execution reaches package managers only, by default). With Claude in Chrome in this chat, read the site there, read only (colors, fonts, button style, logo); the person attaches the logo file and one wide photo when they cannot be downloaded. Otherwise start from what the reader gave (logo and photo addresses, tone, words) and ask, in one multiple-choice question, for exactly what is missing: the logo file, one wide photo, the brand colors (hex) and fonts, or a page of their brand guidelines. **A guessed color is never shown as the brand's.**
+4. **The reader gives text only** (no stylesheet, no picture file: chat's code execution reaches package managers only, by default). Start from what the reader gave (logo and photo addresses, tone, words) and ask, in one multiple-choice question, for exactly what is missing: the logo file, one wide photo, the brand colors (hex) and fonts, or a page of their brand guidelines. **A guessed color is never shown as the brand's.**
 
 Groups: `logo`, `favicon`, `banners`, `site photos`, `people`, `partner logos`, `icons and badges`, `documents`, `shop and catalog`. Fit: `banner`, `banner (small)`, `wide block`, `tile`, `square`, `portrait`, `small`, `unknown size`, or the group for logos and icons.
 
-Thumbnails need the image files, so in chat the review is usually the numbered list with each image's address; the person opens the ones they want to see. The picks page, downloaded and opened in a browser, shows each picture from its address; published as an artifact it shows names and addresses. For the images picked, ask the person to upload the files (or save them from the site) and pass them to `brand_assets.py --file role=path`.
+Thumbnails need the image files: from Chrome (`--captured`, above), from a site the sandbox may reach, or from files the person uploads. Never hand over a picker whose pictures come from outside addresses, and never tell the person to download the page and open it: with `--chat` a picture without a thumbnail shows its name only, and the run lists each one. For the images picked, the files come the same way, or from the person's uploads: `brand_assets.py --file role=path`.
 
 ## Done when
 
-- Every page in the site's navigation was read, or each one that failed is listed with its reason.
+- Every page in the site's navigation was read (in Chrome: the home page, the main menu and the footer, about 15, the form's own pages first, said in one line), or each one that failed is listed with its reason.
+- In Chrome: one working tab, closed when the scan ended.
 - Every color offered traces back to a place on the site, the logo, or a person's choice; nothing is added without saying so.
 - The brand and heading colors reach 4.5:1 against white.
 - A form drawn with the kit and the site, side by side, look like the same organization.

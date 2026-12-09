@@ -6,7 +6,7 @@ The `flow-tool-kit` plugin gives Claude the skills, standards and worked example
 
 It works against whichever Salesforce org you connect, on the free or paid Flow Tool Kit edition. Nothing in it names a particular org, computer or company, and it collects no data: everything runs in your own Claude session, against your own org and the websites you name.
 
-**Version 2.2.9**, 26 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, design-to-blocks, build-site-pages, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the two design systems the others draw with.
+**Version 2.2.11**, 26 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, design-to-blocks, build-site-pages, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the two design systems the others draw with.
 
 By Common-Unite. **Support:** ask in our Slack community first, [https://common-unite.my.site.com/slack](https://common-unite.my.site.com/slack), or email support@common-unite.com.
 
@@ -53,6 +53,10 @@ A plugin added to your claude.ai account works in chat, in Cowork, and in Claude
 Updates arrive on their own, Team included: the marketplace's **Sync automatically** switch is on, so each release reaches you with nothing to click. To see it, select **Add > Manage marketplaces** and open the **...** menu on `flow-tool-kit-claude`; **Check for updates** there pulls a release at once. An Owner can also give the plugin to a whole Team or Enterprise organization: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
 
 **Team and Enterprise:** an Owner may need to allow it. Members see the marketplace option in **Add** only while **User-created skills** is on in **Organization settings > Plugins & skills > Policy**, and an Owner can limit which marketplaces members add.
+
+**Keep the plugin as it is installed.** For a team, an Owner installing it for the whole organization keeps one version for everyone: members cannot edit an organization-managed plugin. To make a step work differently, ask Claude to help you write a small skill of your own, or instructions for your claude.ai Project, beside the plugin: its skills read and follow them. Never save a changed copy of the plugin; a copy gets no updates.
+
+**Brand kits and form links in chat use Claude in Chrome.** In claude.ai chat, Claude reads your website and the forms you convert in Claude in Chrome. Allow your website in two places: in Claude in Chrome, and in the domains Claude is allowed to reach (an Owner setting in claude.ai, under Organization settings, Capabilities; add `tfaforms.com` too for FormAssembly). To convert a form, paste its link: Claude never asks you to save or attach the page. Claude checks first and says how when Chrome is off.
 
 ## The design systems
 

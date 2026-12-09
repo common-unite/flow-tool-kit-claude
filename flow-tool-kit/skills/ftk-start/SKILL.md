@@ -15,6 +15,8 @@ It decides **what happens and in what order**. The specialist skills do the deta
 
 **In chat, read one page per command,** several commands in one step, and never open a file a cut output was kept in (the same standard, Reading the plugin's pages in chat).
 
+**Never clone the plugin** or its skills in chat: help with a companion skill or Project instructions ([_shared/standards/asking.md](_shared/standards/asking.md), The plugin itself).
+
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
 
 | Surface | What works |
@@ -26,7 +28,7 @@ It decides **what happens and in what order**. The specialist skills do the deta
 
 **In chat, no Salesforce connector on.** The first reply says so first, in your own words, with what chat can still do and how to connect ([_shared/standards/org-connector.md](_shared/standards/org-connector.md), No Salesforce connector on in this chat). Look first: a connector is told by its tools (`discover`, `describe`, `dispatch`), never its name, and listed tools count before they are loaded. Never search the directory for, suggest or turn on a connector for them, and never call claude.ai's own Salesforce suggestion the person's connector. Then go on with the request: the design needs no org.
 
-**In chat, a live form link.** Chat cannot read a form from its link, whatever the builder (FormAssembly, Google Forms, Microsoft Forms, Jotform and the rest). Ask for a copy in the first reply, without trying the link first, beside the look question when the look is not said, and never try it after the answer: no browser, no web fetch, no search, no connector, no script of this plugin, not even to check. claude.ai answers a try with a card (Choose a browser, Your connectors) the person has to press before anything happens. Say: "I can't open form links from chat. Open the form in your browser, choose Save Page As, Web Page HTML only, and attach the file here, or paste a copy of its questions and choices." Not sure this is Claude Code: ask for the copy.
+**In chat, a live form link.** The conversion starts from the pasted link, whatever the builder (FormAssembly, Google Forms, Microsoft Forms, Jotform and the rest): open it in Claude in Chrome, checked first (off: say how to turn it on, with the allowed-domains reminder, beside the look question when the look is not said, and stop). Never ask anyone to download, save or attach the page. The only fallback is pasting the questions and choices. Say the conversion in one line, what the form creates in Salesforce ([_shared/standards/asking.md](_shared/standards/asking.md), A form link in chat).
 
 ## The run
 
@@ -36,7 +38,7 @@ Read `flow-tool-kit.json` at the project root (format: `_shared/standards/projec
 
 **Memory and earlier conversations are hints, not facts.** claude.ai memory, a previous chat or notes in the Project may say how this person worked before ("staff-only, paid, standalone"). Never take any of it silently: say the key choices first in the assumptions, for the person to correct: which org and connector, which form or project, a standalone form or a step in a flow, and who fills it in. On an open request the remembered answer is the best guess of step 2's one question; an advice question needs none. Never skip that question, or one that blocks the build, because memory had an answer. The project config's org-level answers (edition, the org's audiences) still stand; this form's audience and whether it stands alone come from this request or that one confirming line.
 
-`scripts/ftk_config.py` reads and writes it the same way in chat and Claude Code: `missing <org-id> [--site]` lists what is still to ask or install, `set-org` saves the answers, `set-design-system` saves a link, and `validate` checks the file.
+`scripts/ftk_config.py` reads and writes it in chat and Claude Code: `missing`, `set-org`, `set-design-system`, `validate`.
 
 ### 2. Sort the request, before any catalog or question
 
@@ -142,17 +144,17 @@ Which skill covers which need, when the next step is not in the routing table: [
 
 ## Confirm, don't ask
 
-Show what you extracted or planned, for the person to correct, and go on. Do not ask them to supply what you can read from the source, the org or the brief. House standards are applied, never asked. Examples: [references/building-practices.md](references/building-practices.md).
+Show what you extracted or planned, for the person to correct, and go on; never ask for what the source, the org or the brief shows. House standards are applied, never asked. Examples: [references/building-practices.md](references/building-practices.md).
 
 - Ask only what blocks the build (step 8). The edition, the audiences, which records the answers create, who signs and a choice between two valid designs are assumptions, shown for correction. A question that is asked is multiple choice with the recommended option first, an Other choice and an optional Additional information line ([_shared/standards/asking.md](_shared/standards/asking.md)).
 
 ## Building practices
 
-Look before building (every section is marked reuse, extend or new, and the person chooses; never reuse silently), sections local first, draw before building, and describe everything you create (`_shared/standards/documentation.md`). The detail of each, and the hand-off of a section form-design marked `flow-section` or `custom-lwc`: [references/building-practices.md](references/building-practices.md), read when the design has such a section.
+Look before building (every section is marked reuse, extend or new, and the person chooses; never reuse silently), sections local first, draw before building, and describe everything you create (`_shared/standards/documentation.md`). Details, and the hand-off of a `flow-section` or `custom-lwc` section: [references/building-practices.md](references/building-practices.md), read when the design has such a section.
 
 ## Done when
 
-- Step 2's one question (with a fillable PDF's read, or the copy of a form link in chat) came first and once, with no catalog and no drawing before it; an advice question was answered before anything was asked.
+- Step 2's one question (with a fillable PDF's read, or Claude in Chrome for a form link in chat) came first and once, with no catalog and no drawing before it; an advice question was answered before anything was asked.
 - The plan was shown and confirmed, and every step in it ran or was handed over with the reason (for example, "needs Claude Code").
 - The draft came first, every gap was taken as its recommendation and listed as an assumption, and nothing was asked but what blocks the build.
 - The project config holds this org's edition, audiences and brand kit choice, and this account's design system links.

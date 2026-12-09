@@ -84,6 +84,29 @@ def promise_warnings(plan: dict) -> list[str]:
     return out
 
 
+def kit_pictures(plan: dict) -> list[str]:
+    """The logo and banner the plan's brand kit has: brandkit.py plan-style lists them in brand_board.pictures; an older plan
+    shows them by their alt text or org name in assets (a kit's logo always has alt text)."""
+    if not (plan.get("style") or {}).get("brand_kit"):
+        return []
+    listed = (plan.get("brand_board") or {}).get("pictures")
+    if isinstance(listed, list):
+        return [role for role in ("logo", "banner") if role in listed]
+    assets = plan.get("assets") or {}
+    return [role for role in ("logo", "banner") if assets.get(role) or assets.get(f"{role}_alt")]
+
+
+def kit_picture_problems(plan: dict) -> list[str]:
+    """A brand kit with a logo or a banner is drawn with them: a canvas without them is not the kit's look."""
+    images = plan.get("images") or {}
+    missing = [role for role in kit_pictures(plan) if not images.get(role)]
+    if not missing:
+        return []
+    said = " and ".join(f"a {role}" for role in missing)
+    return [f"the brand kit has {said} and the plan shows none: read the kit's pictures (kit_artifact.py read with --images), run "
+            f"brandkit.py plan-style again and copy its images key into the plan, so the canvas shows {'them' if len(missing) > 1 else 'it'}"]
+
+
 def confirmation_problems(markup: str | None) -> list[str]:
     blocks = [plain(b[1]) for b in re.findall(r"<(p|li)\b[^>]*>(.*?)</\1>", markup or "", re.S)]
     paragraphs = [b for b in blocks if len(b.split()) >= 4]
@@ -175,6 +198,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     submit = template.get("Submit_Button_Label__c")
     if submit and submit not in SUBMIT_BUTTONS:
         errors.append(f"template.Submit_Button_Label__c {submit!r} is not in the package's list: {', '.join(SUBMIT_BUTTONS)}")
+    errors += kit_picture_problems(plan)
 
     # Pages and sections
     components_by_key = {c.get("key"): c for c in plan.get("components") or []}
