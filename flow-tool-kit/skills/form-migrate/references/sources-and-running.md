@@ -44,7 +44,7 @@ In chat, these stay in the working folder and are given only when the person ask
 Python 3 standard library only; nothing to install. Two optional tools widen the PDF read: poppler (`pdfinfo`, `pdftotext`) for printed questions and pypdf (`pip install pypdf`) for a fillable PDF's own fields, which a fillable PDF needs before it is read (the check offers it); each script says plainly what it could not read without them. Run the scripts by their path in this skill folder, one script per command.
 
 ```bash
-# 1. Read the source into _forms/<slug>/ir.json (one of). In chat a link is read in Claude in Chrome into a file (--html)
+# 1. Read the source into _forms/<slug>/ir.json (one of). In chat a link is read in Claude in Chrome into a file (--html); FormAssembly into capture.json (chat-extraction.md)
 python3 scripts/capture_public.py 1234567 _forms/formassembly-1234567 "Volunteer Application"
 python3 scripts/formassembly_api.py 1234567 _forms/formassembly-1234567 "Volunteer Application"
 python3 scripts/capture_google_form.py "<viewform address>" _forms/google-volunteer [--html <the page from Chrome>]

@@ -8,7 +8,7 @@ If code execution is on, prefer the scripts: get the page into a file from Claud
 
 | Source | How |
 |---|---|
-| FormAssembly link (`tfaforms.com/<id>`, or an instance's `tfaforms.net` address) | Open it in Claude in Chrome, checked first, and take its form's markup into a file (Reading a link in Claude in Chrome, below); never fetch it or ask for a saved page. Then run the script on the file, or read the markup (`id="tfa_12"`, `data-condition=`) |
+| FormAssembly link (`tfaforms.com/<id>`, or an instance's `tfaforms.net` address) | Open it in Claude in Chrome, checked first, and read it there, read only (Reading a link in Claude in Chrome, below); never fetch it or ask for a saved page. The page text gives the questions; this skill's small runner script gives the rules, formulas, hidden fields and ids (`id="tfa_12"`, `data-condition=`) |
 | Google Form link (`docs.google.com/forms/...`) | The same, in Claude in Chrome: its page holds the whole form as data (`FB_PUBLIC_LOAD_DATA_`, positions below). Chrome cannot be turned on: the person pastes the questions and choices |
 | PDF | Read the uploaded PDF directly, and say first whether it has fillable boxes (boxes you can type in) or none ("This PDF has no fillable boxes, so I'm reading the printed text."). Reading a fillable PDF directly shows the printed text, not the boxes' own types, choices and required flags: say so, and offer to read them with code execution on (`pdf_text.py --check`, then pypdf, [sources/pdf.md](sources/pdf.md)); go on from the printed text only on the person's word |
 | Word document | Read the uploaded document directly; tick boxes, drop-downs and text boxes in it are questions |
@@ -19,15 +19,20 @@ Never ask anyone to download, save or attach a form's page. With Claude in Chrom
 
 ### Reading a link in Claude in Chrome
 
-Open the pasted link in Claude in Chrome, in one new tab, read it there and close the tab when the page is in its file. In the tab's JavaScript runner, read the text in parts of 20,000 characters (`.slice(0, 20000)`, then `.slice(20000, 40000)` and on), since a long result is cut, and write the parts together into one file in the project, unchanged:
+Open the pasted link in Claude in Chrome, in one new tab, read it there and close the tab when the read is done.
+
+- **Read only.** Never type, click, choose, focus or submit anything on the form, and no script sets a value, fires an event or writes anything into the page: a form that changed asks "Leave site?" when its tab closes, and the tab stays open.
+- **A withheld result is not retried.** When Chrome withholds a result ("[BLOCKED: ...]"), what it held is not captured: never ask for it again in another shape. Name it in one line, mark it `not_captured`, and give the two ways to close it: the person pastes it (from the form's builder), or runs formassembly-capture in Claude Code, which reads the whole form.
 
 | Builder | Read in the tab | The file, then the script |
 |---|---|---|
-| FormAssembly | `document.querySelector('form').outerHTML` | `_forms/formassembly-<id>/page.html`, then `capture_public.py <id> _forms/formassembly-<id> "<Form name>" --html _forms/formassembly-<id>/page.html` |
-| Google Forms | `JSON.stringify(FB_PUBLIC_LOAD_DATA_)` | `_forms/google-<slug>/page.html` holding `var FB_PUBLIC_LOAD_DATA_ = <the text>;`, then `capture_google_form.py "<the link>" _forms/google-<slug> --html _forms/google-<slug>/page.html` |
-| Any other | `document.querySelector('form')?.outerHTML \|\| document.body.outerHTML` | `_forms/html-<slug>/page.html`, then `capture_html.py _forms/html-<slug>/page.html _forms/html-<slug> "<Form name>"` |
+| FormAssembly | The page text reader (`get_page_text`) for the sections, questions, choices and text blocks, and `find` for conditional questions that are hidden. Then paste this skill's `scripts/read_formassembly_rules.js` into the JavaScript runner whole (`cat` it): it writes nothing on the page, keeps one line per show-and-hide rule (`R`), formula (`F`), hidden field (`H`), question id (`Q`), choice a rule names (`C`) and custom script's question ids (`S`) in `window.__ftkRules`, and returns its length N. Read it in parts of 900 characters (`window.__ftkRules.slice(0, 900)`, then `.slice(900, 1800)` and on, to N), since a long result is cut | `_forms/formassembly-<id>/capture.json`, written from both reads (step 5): Claude is the parser, and no capture script runs |
+| Google Forms | `JSON.stringify(FB_PUBLIC_LOAD_DATA_)`, in parts of 20,000 characters (`.slice(0, 20000)`, then `.slice(20000, 40000)` and on), written together into one file, unchanged | `_forms/google-<slug>/page.html` holding `var FB_PUBLIC_LOAD_DATA_ = <the text>;`, then `capture_google_form.py "<the link>" _forms/google-<slug> --html _forms/google-<slug>/page.html` |
+| Any other | `document.querySelector('form')?.outerHTML \|\| document.body.outerHTML`, in parts of 20,000 characters, written together into one file, unchanged | `_forms/html-<slug>/page.html`, then `capture_html.py _forms/html-<slug>/page.html _forms/html-<slug> "<Form name>"` |
 
-A form of several pages that shows one page at a time: read each page's markup the same way and keep the parts in order. With code execution off, read the same text yourself as below.
+A FormAssembly line's ids are translated with its `C` and `Q` lines ("shown when Yearly or Each month is chosen"), as FormAssembly markup below says; an `S` line is a custom script, listed with the questions it names (its code is not read, so what it does is a guess from them, said as one). A form of several pages that shows one page at a time: read each page the same way and keep the parts in order. With code execution off, read the same text yourself as below.
+
+**A tab that will not close** (a "Leave site?" prompt): leave it open, never choose Leave for the person, and say it in one line: "The form's tab is still open in Chrome: close it and choose Leave. Nothing was sent."
 
 ## 2. Read every question
 
