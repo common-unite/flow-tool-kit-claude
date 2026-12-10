@@ -43,6 +43,7 @@ DS_FILES = {
     "project/ds/ftk/components/lib/slds-icons-2.30.7.js": "project/components/lib/slds-icons-2.30.7.js",
     "project/ds/ftk/components/lib/ftk-illustrations.js": "project/components/lib/ftk-illustrations.js",
     "project/ds/ftk/tokens.json": "project/tokens.json",
+    "project/ds/ftk/tokens.css": "project/tokens.css",  # the kit's variables: styles the components with no design system linked
 }
 REACT_FILES = ("components/lib/react.production.min.js", "components/lib/react-dom.production.min.js")
 PACKAGE_BANNER = {"asset": "FlowToolKit__Background_Forest_Sunbeams", "path": "assets/Backgrounds/Background_Forest_Sunbeams.jpg"}
@@ -63,6 +64,7 @@ HEAD = """<!doctype html>
 <meta charset="utf-8">
 <title>{title}</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="ds/ftk/tokens.css">
 <link rel="stylesheet" href="ds/ftk/components/bundle.css">
 <script src="ds/ftk/components/lib/slds-icons-2.30.7.js"></script>
 <script src="ds/ftk/components/lib/ftk-illustrations.js"></script>
