@@ -8,19 +8,19 @@ In claude.ai chat, read this one page before editing `plan.json`, instead of [be
 
 - **The starter** (`starter_plan.py`): every question in the source's order, its control, variant, widths, required flag and show/hide rule, a proposed field, a confirmation with a `[placeholder]` contact, the defaults taken; page names from the source or its sections, never the form's title; numbered section titles, each a `utility:` icon by what it asks (no two neighbors alike); short choices side by side (`columns` `auto`); "I agree" as `attestation`; the source's heading words in the banner. It never overwrites a `plan.json` that exists.
 - **The draw writes** (and prints each change): the form-type row (banner, buttons, indicator, stages mode, Save Progress, review screen, the answers PDF), Continue on ordinary pages, page minutes, section spacing and header style, Style Editor tokens, rich text scaled to the Text size, the closed message when missing, a text area's height, a standard address's five parts, the signature as required, and the field ladder for every `new_field` (separate boxes with the same `choice_of` become one multi-select). A value you set on purpose that the run would change goes in `keep`.
-- **The checks stop the run and name the fix**: a control, variant or banner key the kit lacks; widths; placement, status and options; the confirmation's minimum; colour contrast; a source question neither placed nor `dropped`; more rules than the source; a `design` change without `optimised`; invented text with the original look; a typed name instead of the signature; a second signer, age rule, `Name` or address done wrong; a reuse match or shape with no recorded answer; an `update` without its own question; a kit without a yes or without its pictures; frames, titles, tables and a source line whose widths do not add to 12. The whole list: [drawing.md](drawing.md), The design checks.
+- **The checks stop the run and name the fix** (a first chat draw lists them instead and draws): controls, variants, widths, placement, contrast, unplaced source questions, rules the source lacks, invented text with the original look, signatures and second signers, unanswered reuse or kit questions. The whole list: [drawing.md](drawing.md), The design checks.
 
 ## Asking: draft first
 
 - What nothing settles is taken as its default, drawn, and listed under the draft as an assumption the person corrects in a line. Ask only what blocks the build, after the draft, each with its recommendation drawn: a catalog match, the org type or a missing extension on a form that saves people, a shared component changed in place. Record `intake.gap` (`asked`, `defaults_taken`) and each choice in `decisions`.
-- The look (`intake.source_fidelity`) is asked before drawing and never listed as a default. A `required` you want to change, an added question and a suggestion (signature, "I certify", County) are the person's answers: `required_change`, `changes_from_source` with `approved` true, `suggestions` `approved` or `declined`.
+- The look (`intake.source_fidelity`) is asked before drawing and never listed as a default. A `required` you want to change, an added question and a suggestion (signature, "I certify") are the person's answers: `required_change`, `changes_from_source` with `approved` true, `suggestions` `approved` or `declined`.
 - The client's facts (dates, amounts, times, names) stay as written; a suspected mistake is an assumption, never asked. Offer only what these pages say Flow Tool Kit does.
 
 ## The look
 
 - **Original**: the source's pages, sections, order, wording, colours and layout. Add nothing it does not show: no question, subtitle, page description or help of your own (`subtitle_source`, `description_source`, `help_source` hold its words). Labels as printed; one printed line is one grid row (`source_row`); a printed table is a `Table` section (`source_table` true). Departures go in `changes_from_source` as `{change, why, kind}`: `web` for what the online form forces (a signature becomes the built-in signature, the office strip goes).
 - **Optimised**: the house structure; each change is `kind` `design`.
-- Either way: every address is the Address component (`keep` `custom_address` only when the partner asks), County in its own section beside it; a consent is one section, its text in the section's `rich_text`.
+- Either way: every address is the Address component (`keep` `custom_address` only when the partner asks), County only when the source has it or the person asks, in its own section beside it; a consent is one section, its text in the section's `rich_text`.
 
 ## Reuse and the catalog
 
@@ -28,6 +28,7 @@ In claude.ai chat, read this one page before editing `plan.json`, instead of [be
 - Decisions: `reuse`, `extend` (`new_name`, `add_fields`; the original untouched), `shared-new`, `form-only`, `flow-section`, `custom-lwc`. `update` changes the original for everyone: never the default, only as its own question naming every template and component it reaches, never on a packaged component.
 - Shape: `json` on the section by default (`form-only`); `record` when the same block sits in more than one place; `metadata` only on request. Record `shape` and `shape_asked` with an empty `question` on a single first form; ask about sharing only when several related forms are coming.
 - No catalog: `reason: "no catalog"` on each component and one line in `questions`.
+- **The org's component library** (ftk-design-system `references/org-components.md`), checked only after "All sections drawn": found, reuse from `org_components.py find`, fields from its `fields.json`, link it beside Forms (`link-canvas`) and say how long since its last refresh (`age`); none, ftk-start's one offer. Never refresh or read the org on your own.
 
 ## Where each answer saves
 
@@ -65,7 +66,7 @@ Read the catalog's `conversion` first. Regular Salesforce: Account conversion an
 
 ## The brand
 
-Never from the org as a kit. A kit goes on the form only on a yes that names it (`intake.brand` `answer` and `yes`), never on the first draw, restyled in one pass ([chat.md](chat.md), Restyle with the kit). The org's own form style (`catalog.py look`) is offered in the same question, never applied unasked. The source's own colours and logo go in `style`, darkened to 4.5:1 where needed, with one line saying where they came from. A kit is never made inside the build: with none saved, the draw prints one offer under the canvas to make it as its own step (brand-kit), once.
+Never from the org as a kit. A kit goes on the form only on a yes that names it (`intake.brand` `answer` and `yes`), never on the first draw, restyled in one pass ([chat.md](chat.md), Restyle with the kit). The org's form style (`catalog.py look`) is offered in that question, never applied unasked. The source's own colours and logo go in `style`, darkened to 4.5:1 where needed, with one line saying where they came from. No saved kit: the draw prints one offer to make it as its own step (brand-kit).
 
 ## Plan shapes you edit most
 

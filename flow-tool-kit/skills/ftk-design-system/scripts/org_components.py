@@ -1,0 +1,683 @@
+#!/usr/bin/env python3
+"""The org's component library: a design system of the org's own Form Components, one per org, drawn with FlowToolKit Forms.
+
+Never automatic: a first pull and a refresh run only when the person asks (references/org-components.md).
+
+Reading the org (a Salesforce connector in chat, read only; every query paged or chunked to keep a result small):
+    python3 org_components.py next-queries raw.json [--library <folder>]   # the queries still needed, as JSON; [] when done
+    python3 org_components.py add raw.json --key <key> --records-file rows.json   # or --error "<message>"
+    python3 org_components.py build raw.json --out <folder> [--library <folder>] [--kit-version V]
+--library is the library as it is now (its project/org-components.json and project/fields.json, read from the artifact):
+with it the build is a refresh, reads only the record components changed since, and writes only the files that changed.
+
+After a build creates components or fields in the org (no org read):
+    python3 org_components.py add-built built.json --library <folder> --out <folder>
+
+Using the library:
+    python3 org_components.py age --library <folder>                       # "It's been 4 weeks since your last refresh."
+    python3 org_components.py probe-queries --library <folder>             # the change probe, one round
+    python3 org_components.py probe --library <folder> --result components=c.json --result fields:Contact=f.json
+    python3 org_components.py find --library <folder> ["address"] [--object Contact] [--limit 12]
+    python3 org_components.py as-catalog-raw --library <folder> --raw <org-catalog raw.json>   # fields.json for the field read
+    python3 org_components.py link-canvas <canvas.json> --library <folder> [--url <library link>]
+
+Every build writes <out>/publish.json: the files to publish (`write`, paths as the artifact holds them) and to delete
+(`remove`, only components this step added). Python 3 standard library only; reads configuration, never a respondent's answers.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import pathlib
+import re
+import sys
+from datetime import datetime, timezone
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+import orgdraw  # noqa: E402
+import siblings  # noqa: E402
+
+sys.path.insert(0, siblings.find(str(HERE.parent), "org-catalog", subdir="scripts", markers=["ocbuild.py"], env="ORG_CATALOG_SCRIPTS"))
+import ocbuild  # noqa: E402
+import ocqueries  # noqa: E402
+from ocutil import NS, SUBMISSION, canonical_object, ns, records, soql_list, val  # noqa: E402
+
+ADDED_BY = "ftk-design-system org components"
+INDEX, FIELDS, DS, README = "project/org-components.json", "project/fields.json", "project/design-system.json", "project/README.md"
+REFRESH_QUESTION = "Do you want to refresh your component library?"
+JSON_CHUNK, VALUES_CHUNK = 5, 10
+PLACE_CODES = re.compile(r"(State|Country)Code$")
+_FTK = {q["key"]: q for q in ocqueries.FTK}
+ORG = dict(ocqueries.FIRST[0])
+PAGED = [
+    {"key": "components", "order": "Id", "size": 200, "why": "every Form Component record, without its JSON (read in chunks after)",
+     "soql": f"SELECT Id, Name, RecordType.DeveloperName, {NS}QualifiedApiName__c, {NS}VersionId__c, {NS}Version__c, {NS}Label__c, "
+             f"{NS}ObjectApiName__c, {NS}type__c, {NS}Active__c, {NS}Description__c, {NS}Folder__c, {NS}Tags__c, LastModifiedDate "
+             f"FROM {NS}Form_Component__c"},
+    {**_FTK["forms_mdt"], "order": "QualifiedApiName", "size": 200},
+    {**_FTK["sections_mdt"], "order": "QualifiedApiName", "size": 200},
+    {**_FTK["fields_mdt"], "order": "QualifiedApiName", "size": 100},
+]
+PAGING_ERROR = re.compile(r"ORDER BY|LIMIT|OFFSET|unexpected token|not supported|MALFORMED_QUERY", re.I)
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def load(path, default=None):
+    p = pathlib.Path(path)
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+
+
+def dump(path: pathlib.Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def digest(data) -> str:
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:16]
+
+
+def clean(row: dict) -> dict:
+    return {k: (clean(v) if isinstance(v, dict) else v) for k, v in row.items() if k != "attributes"}
+
+
+# ---- reading: paged queries ------------------------------------------------------------------------------------------
+
+def merged(raw: dict, base: str) -> list:
+    """Every row of one paged read: the unpaged key or its pages base@1, base@2 ..."""
+    queries = raw.get("queries") or {}
+    keys = [base] + sorted((k for k in queries if k.startswith(base + "@")), key=lambda k: int(k.split("@")[1]))
+    return [r for k in keys for r in records(raw, k)]
+
+
+def drop_key(key: str) -> str:
+    """The read a dropped column belongs to: a paged read by its key, every JSON chunk and every choices read together."""
+    head = key.split(":")[0]
+    return head if head in ("json", "values") else key.split("@")[0]
+
+
+def with_drops(raw: dict, q: dict) -> str:
+    soql = q["soql"]
+    for column in (raw.get("dropped") or {}).get(drop_key(q["key"]), []):
+        soql = ocqueries.without_missing_column(soql, f"No such column '{column}'") or soql
+    return soql
+
+
+def page_query(raw: dict, q: dict) -> dict | None:
+    """The next page still to run for a paged read, or None when it is complete (or failed for good)."""
+    queries, base = raw.get("queries") or {}, q["key"]
+    soql = with_drops(raw, q)
+    if base in queries:
+        return None
+    n, after = 1, None
+    while f"{base}@{n}" in queries:
+        entry = queries[f"{base}@{n}"]
+        if "error" in entry:
+            if n == 1 and PAGING_ERROR.search(str(entry["error"])):  # this object takes no paging: read it whole, once
+                return {"key": base, "soql": soql, "why": q.get("why", ""), "optional": q.get("optional", False)}
+            return None
+        rows = entry.get("records") or []
+        if len(rows) < q["size"]:
+            return None
+        after, n = val(rows[-1], q["order"]), n + 1
+    where = f"{q['order']} > '{after}'" if after else ""
+    if where:
+        soql += (" AND " if " WHERE " in soql else " WHERE ") + where
+    return {"key": f"{base}@{n}", "soql": f"{soql} ORDER BY {q['order']} LIMIT {q['size']}", "why": q.get("why", ""),
+            "optional": q.get("optional", False)}
+
+
+def done(raw: dict, q: dict) -> bool:
+    return page_query(raw, q) is None
+
+
+def chosen_rows(rows: list) -> dict:
+    """The row ocbuild draws for each record component name: active first, then the highest version."""
+    by_name = {}
+    for row in rows:
+        by_name.setdefault(val(row, f"{NS}QualifiedApiName__c") or row.get("Name"), []).append(row)
+    return {name: sorted(rs, key=lambda r: (bool(val(r, f"{NS}Active__c")), val(r, f"{NS}Version__c") or 0))[-1] for name, rs in by_name.items()}
+
+
+def json_read(raw: dict) -> tuple[set, set]:
+    """(Ids whose JSON was read, Ids whose JSON read failed alone)."""
+    ok, failed = set(), set()
+    for key, entry in (raw.get("queries") or {}).items():
+        if key.startswith("json:"):
+            ids = set(key[5:].split(","))
+            if "error" in entry:
+                failed |= ids if len(ids) == 1 else set()
+            else:
+                ok |= ids
+    return ok, failed
+
+
+def to_read(raw: dict, index: dict) -> list:
+    """Record components whose JSON is needed: new, or changed in the org since the library's own copy."""
+    known = {c["name"]: c for c in (index or {}).get("components") or [] if c.get("kind") == "record"}
+    out = []
+    for name, row in sorted(chosen_rows(merged(raw, "components")).items(), key=lambda i: str(i[0])):
+        if val(row, "RecordType.DeveloperName") == "Metadata_Component":
+            continue
+        had = known.get(name)
+        if not had or had.get("id") != row.get("Id") or had.get("last_change") != val(row, "LastModifiedDate"):
+            out.append(row["Id"])
+    return out
+
+
+def objects_in(components: list) -> set:
+    out = {SUBMISSION}
+    for c in components:
+        if c.get("object"):
+            out.add(c["object"])
+        out.update(f["object"] for f in c.get("fields") or [] if f.get("object"))
+    return out
+
+
+def field_query(obj: str) -> dict:
+    return {"key": f"fields:{obj}", "order": "QualifiedApiName", "size": 200, "optional": obj != SUBMISSION,
+            "soql": f"SELECT QualifiedApiName, Label, DataType, InlineHelpText, FieldDefinitionId FROM EntityParticle "
+                    f"WHERE EntityDefinition.QualifiedApiName = '{obj}'",
+            "why": f"every {obj} field: label, type and help text, for the field dictionary"}
+
+
+def value_queries(raw: dict, obj: str) -> list:
+    rows = merged(raw, f"fields:{obj}")
+    names = sorted(val(r, "QualifiedApiName") for r in rows if "picklist" in str(val(r, "DataType") or "").lower()
+                   and not PLACE_CODES.search(str(val(r, "QualifiedApiName"))))
+    out = []
+    for i in range(0, len(names), VALUES_CHUNK):
+        chunk = names[i:i + VALUES_CHUNK]
+        out.append({"key": f"values:{obj}:{i // VALUES_CHUNK + 1}", "optional": True,
+                    "soql": f"SELECT EntityParticle.QualifiedApiName, Value, Label, IsActive FROM PicklistValueInfo "
+                            f"WHERE EntityParticle.EntityDefinition.QualifiedApiName = '{obj}' AND EntityParticle.QualifiedApiName IN ({soql_list(chunk)})",
+                    "why": f"the choices of {len(chunk)} {obj} picklist fields"})
+    return out
+
+
+def next_queries(raw: dict, index: dict | None = None) -> list:
+    """Every query that can run now, sent together as one round. [] means the read is complete."""
+    queries = raw.get("queries") or {}
+    todo = [] if "org" in queries else [ORG]
+    pending = [p for p in (page_query(raw, q) for q in PAGED) if p]
+    todo += pending
+    if not done(raw, PAGED[0]):
+        return todo
+    read, failed = json_read(raw)
+    wanted = [i for i in to_read(raw, index) if i not in read and i not in failed]
+    retried = {i for k, e in queries.items() if k.startswith("json:") and "error" in e and "," in k for i in k[5:].split(",")}
+    singles = [i for i in wanted if i in retried]  # a chunk that failed (too large, cut off) is read one component at a time
+    rest = [i for i in wanted if i not in retried]
+    for i in singles:
+        todo.append(json_chunk([i], raw))
+    for i in range(0, len(rest), JSON_CHUNK):
+        todo.append(json_chunk(rest[i:i + JSON_CHUNK], raw))
+    if pending or wanted:
+        return todo
+    components, _ = parsed(raw, index, {})
+    objects = sorted(objects_in(components) | set(((index or {}).get("objects") or [])))
+    for obj in objects:
+        q = field_query(obj)
+        nxt = page_query(raw, q)
+        if nxt:
+            todo.append(nxt)
+        elif not any(k.startswith(f"values:{obj}:") for k in queries):
+            todo += value_queries(raw, obj)
+    return todo
+
+
+def json_chunk(ids: list, raw: dict | None = None) -> dict:
+    q = {"key": "json:" + ",".join(ids), "why": f"the form JSON of {len(ids)} record component(s)",
+         "soql": f"SELECT Id, {NS}FormConfigJSON__c, {NS}Submission_Field_Map__c FROM {NS}Form_Component__c WHERE Id IN ({soql_list(ids)})"}
+    return {**q, "soql": with_drops(raw or {}, q)}
+
+
+def add(raw: dict, key: str, rows=None, error: str | None = None) -> str:
+    """Put one result into raw.json. A column an older package lacks is dropped and the read asked again."""
+    raw.setdefault("queries", {})
+    if error is not None:
+        base = drop_key(key)
+        found = ocqueries.MISSING_COLUMN.search(error)
+        if found:
+            dropped = raw.setdefault("dropped", {}).setdefault(base, [])
+            if found.group(1) not in dropped:
+                dropped.append(found.group(1))
+                return f"{key}: column {found.group(1)} is not in this org's package; asked again without it"
+        raw["queries"][key] = {"error": error}
+        return f"{key}: error kept"
+    if isinstance(rows, dict):
+        rows = rows.get("records") if "records" in rows else (rows.get("result") or {}).get("records", [])
+    raw["queries"][key] = {"records": rows or []}
+    return f"{key}: {len(rows or [])} rows"
+
+
+# ---- building --------------------------------------------------------------------------------------------------------
+
+def as_catalog_raw(raw: dict) -> dict:
+    """The rows in the shape org-catalog's ocbuild reads, so components are parsed exactly as the catalog parses them."""
+    rows = merged(raw, "components")
+    texts = {}
+    for key, entry in (raw.get("queries") or {}).items():
+        if key.startswith("json:"):
+            for r in entry.get("records") or []:
+                texts[r.get("Id")] = r
+    full = [{**r, **{k: v for k, v in (texts.get(r.get("Id")) or {}).items() if k != "attributes"}} for r in rows]
+    out = {"queries": {"components": {"records": full}, "forms_mdt": {"records": merged(raw, "forms_mdt")},
+                       "sections_mdt": {"records": merged(raw, "sections_mdt")}, "fields_mdt": {"records": merged(raw, "fields_mdt")}}}
+    for obj in sorted({k.split(":", 1)[1].split("@")[0] for k in raw.get("queries") or {} if k.startswith("fields:")}):
+        out["queries"][f"fields:{obj}"] = {"records": [{"QualifiedApiName": val(r, "QualifiedApiName"), "Label": val(r, "Label"),
+                                                            "DataType": val(r, "DataType"), "DurableId": val(r, "FieldDefinitionId") or val(r, "DurableId")}
+                                                           for r in merged(raw, f"fields:{obj}")]}
+    return out
+
+
+def parsed(raw: dict, index: dict | None, fields_doc: dict) -> tuple[list, dict]:
+    """(components read now, as ocbuild parses them, each with its source checksum; problems). Packaged ones are left out."""
+    cat = as_catalog_raw(raw)
+    by_object, durable, _ = ocbuild.field_index(cat)
+    problems = []
+    meta = [c for c in ocbuild.metadata_components(cat, by_object, durable, problems) if not c.get("packaged")]
+    names = {c["name"] for c in meta}
+    tracking = {val(r, f"{NS}QualifiedApiName__c"): val(r, "LastModifiedDate") for r in merged(raw, "components")
+                if val(r, "RecordType.DeveloperName") == "Metadata_Component"}
+    read, _ = json_read(raw)
+    if index is not None:  # a refresh: only the record components re-read now; the rest stay as the library holds them
+        keep = set(read)
+        cat["queries"]["components"]["records"] = [r for r in cat["queries"]["components"]["records"]
+                                                   if r.get("Id") in keep or val(r, "RecordType.DeveloperName") == "Metadata_Component"]
+    recs, _ = ocbuild.record_components(cat, by_object, names, problems)
+    sources = {}
+    for row in cat["queries"]["components"]["records"]:
+        sources.setdefault(val(row, f"{NS}QualifiedApiName__c") or row.get("Name"), []).append(clean(row))
+    forms = {val(r, "QualifiedApiName"): r for r in merged(raw, "forms_mdt")}
+    for c in meta:
+        bare = re.sub(r"^" + NS, "", c["name"])
+        c["last_change"] = tracking.get(c["name"]) or tracking.get(bare)
+        c["checksum"] = digest([clean(forms.get(c["name"]) or {})] + sorted((clean(r) for k in ("sections_mdt", "fields_mdt")
+                               for r in merged(raw, k) if val(r, f"{NS}Form__r.QualifiedApiName") == c["name"]), key=lambda r: json.dumps(r, sort_keys=True)))
+    for c in recs:
+        c["last_change"] = c.get("modified")
+        c["checksum"] = digest(sources.get(c["name"]) or [])
+    return meta + recs, problems
+
+
+def entry(c: dict, controls: list, kit) -> dict:
+    org_tags = list(c.get("tags") or [])
+    folder = orgdraw.purpose({**c, "org_folder": c.get("folder")}, controls)
+    _, built, _, _ = kit
+    fieldmap = built._load()[0]
+    features = fieldmap.feature_tags([{"control": x} for x in controls]) if fieldmap and hasattr(fieldmap, "feature_tags") else []
+    tags = list(dict.fromkeys(org_tags + [folder] + features))
+    return {"name": c["name"], "label": c.get("label") or c["name"], "kind": c["kind"], "object": c.get("object"),
+            "objects": sorted({f["object"] for f in c.get("fields") or [] if f.get("object")}), "folder": folder,
+            "org_folder": c.get("folder"), "tags": tags, "description": c.get("description") or "", "active": bool(c.get("active")),
+            "path": f"project/components/{orgdraw.slug(folder)}/{orgdraw.slug(re.sub('^' + NS, '', c['name']))}",
+            "fields": len(c.get("fields") or []), "sections": [s.get("title") for s in c.get("sections") or [] if s.get("title")],
+            "uses": sorted({u["component"] for u in c.get("uses") or []}), "id": c.get("id"), "last_change": c.get("last_change"),
+            "checksum": c["checksum"], "added_by": ADDED_BY}
+
+
+def field_doc(raw: dict, previous: dict, objects: list) -> dict:
+    """fields.json: per object, every field's label, type, help text and active choices; an object not read keeps its old entry."""
+    out = {}
+    for obj in objects:
+        rows = merged(raw, f"fields:{obj}")
+        if not rows:
+            if obj in (previous.get("objects") or {}):
+                out[obj] = previous["objects"][obj]
+            continue
+        values = {}
+        for key in raw.get("queries") or {}:
+            if key.startswith(f"values:{obj}:"):
+                for r in records(raw, key):
+                    if val(r, "IsActive") is False:
+                        continue
+                    v, label = val(r, "Value"), val(r, "Label")
+                    values.setdefault(val(r, "EntityParticle.QualifiedApiName"), []).append(v if v == label else {"value": v, "label": label})
+        fields = {}
+        for r in sorted(rows, key=lambda r: str(val(r, "QualifiedApiName"))):
+            name = val(r, "QualifiedApiName")
+            item = {"label": val(r, "Label"), "type": val(r, "DataType")}
+            if val(r, "InlineHelpText"):
+                item["help"] = val(r, "InlineHelpText")
+            if name in values:
+                item["values"] = values[name]
+            elif PLACE_CODES.search(str(name)) and "picklist" in str(item["type"]).lower():
+                item["values"] = "the org's state and country list"
+            fields[name] = item
+        out[obj] = {"fields": fields, "checksum": digest(fields)}
+    return out
+
+
+def namespace(org_name: str) -> str:
+    letters = "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+", org_name or "")).upper()[:6]
+    letters = letters if letters and letters[0].isalpha() else "ORG" + letters
+    return letters + "O" if letters in ("FTK", "SB") else letters
+
+
+def library_name(org_name: str) -> str:
+    return f"{org_name or 'Your org'} component library"
+
+
+def read_library(folder) -> dict:
+    """The library as it is now: {index, fields, ds}, from a folder holding project/ or being it."""
+    if not folder:
+        return {"index": None, "fields": {}, "ds": {}}
+    base = pathlib.Path(folder)
+    base = base.parent if base.name == "project" else base
+    return {"index": load(base / INDEX), "fields": load(base / FIELDS, {}) or {}, "ds": load(base / DS, {}) or {}}
+
+
+def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: pathlib.Path, refresh: bool,
+             complete: bool, kit_version: str | None, problems: list, objects: list | None = None) -> dict:
+    """Write every changed file into out/ and out/publish.json. refresh: a read of the org (removals and last_refresh);
+    otherwise components and fields a build just created, added to the library as it is."""
+    kit = orgdraw.renderer()
+    stamp = now()
+    old_index = lib["index"] or {}
+    old_entries = {c["name"]: c for c in old_index.get("components") or []}
+    old_fields = lib["fields"] or {}
+    fobjects = dict(old_fields.get("objects") or {})
+    changed_objects = {o for o, d in field_objects.items() if (fobjects.get(o) or {}).get("checksum") != d.get("checksum")}
+    fobjects.update(field_objects)
+    fields_doc = {"v": 1, "org": org, "objects": dict(sorted(fobjects.items()))}
+    write, remove, entries = [], [], dict(old_entries)
+    for c in components:
+        tree, controls, height = orgdraw.drawn(c, fields_doc, kit)
+        e = entry(c, controls, kit)
+        old = old_entries.get(c["name"])
+        touched = set(e["objects"]) & changed_objects
+        if old and old.get("path") != e["path"] and old.get("added_by") == ADDED_BY:
+            remove += [f"{old['path']}/README.md", f"{old['path']}/preview.html"]
+        if not old or old.get("checksum") != e["checksum"] or touched or old.get("path") != e["path"]:
+            card = {**c, **{k: v for k, v in e.items() if k != "fields"}}
+            for name, text in (("README.md", orgdraw.readme(card, fields_doc)), ("preview.html", orgdraw.preview_html(card, tree, height, kit))):
+                (out / e["path"]).mkdir(parents=True, exist_ok=True)
+                (out / e["path"] / name).write_text(text, encoding="utf-8")
+                write.append(f"{e['path']}/{name}")
+        entries[c["name"]] = e
+    if refresh and complete:
+        seen = {c["name"] for c in components} | set(lib.get("unchanged") or [])
+        for name, old in old_entries.items():
+            if name not in seen and old.get("added_by") == ADDED_BY:
+                remove += [f"{old['path']}/README.md", f"{old['path']}/preview.html"]
+                entries.pop(name)
+    name = org.get("name") or (old_index.get("org") or {}).get("name") or ""
+    title = library_name(name)
+    created = old_index.get("created_at") or stamp
+    last_refresh = stamp if refresh else old_index.get("last_refresh")
+    index = {"v": 1, "title": title, "namespace": old_index.get("namespace") or namespace(name), "org": org, "builds_on": orgdraw.FORMS_TITLE,
+             "created_at": created, "last_refresh": last_refresh, "last_change": stamp, "added_by": ADDED_BY,
+             "objects": sorted(fobjects), "probe": lib.get("probe") or old_index.get("probe") or {},
+             "components": sorted(entries.values(), key=lambda c: (c["folder"], c["label"].lower())), "problems": problems}
+    if changed_objects or not lib["fields"]:
+        dump(out / FIELDS, fields_doc)
+        write.append(FIELDS)
+    if write or remove or refresh:
+        dump(out / INDEX, index)
+        write.append(INDEX)
+        dump(out / DS, design_system(index, lib["ds"], kit_version))
+        write.append(DS)
+    text = project_readme(index)
+    if not old_index or (old_index.get("title"), old_index.get("org")) != (index["title"], index["org"]):
+        (out / README).parent.mkdir(parents=True, exist_ok=True)
+        (out / README).write_text(text, encoding="utf-8")
+        write.append(README)
+    result = {"library": title, "org": org, "last_refresh": last_refresh, "write": sorted(set(write)), "remove": sorted(set(remove) - set(write)),
+              "components": len(entries), "problems": problems}
+    dump(out / "publish.json", result)
+    return result
+
+
+def forms_version() -> str | None:
+    """The FlowToolKit Forms version this plugin ships (kits.json), which the library's previews draw with."""
+    return (((load(HERE.parent / "kits.json", {}) or {}).get("kits") or {}).get("ftk-forms") or {}).get("version")
+
+
+def design_system(index: dict, old: dict, kit_version: str | None) -> dict:
+    kit_version = kit_version or forms_version()
+    forms = {"title": orgdraw.FORMS_TITLE, "namespace": orgdraw.FORMS_NAMESPACE, **({"version": kit_version} if kit_version else {})}
+    return {**{k: v for k, v in (old or {}).items() if k not in ("designSystems",)}, "v": 3, "layout": "files",
+            "createdOnFiles": (old or {}).get("createdOnFiles") or {"v": 1, "at": index["created_at"]},
+            "title": index["title"], "namespace": index["namespace"], "libraries": [], "sections": (old or {}).get("sections") or {},
+            "groups": (old or {}).get("groups") or [], "assetGroups": {}, "blobs": {}, "docs": (old or {}).get("docs") or {"sections": []},
+            "buildsOn": forms, "designSystems": [forms], "org": index["org"], "lastRefresh": index["last_refresh"],
+            "lastChange": {"by": "Flow Tool Kit", "at": index["last_change"], "via": "flow-tool-kit plugin",
+                           "note": "The org's own Form Components, drawn with FlowToolKit Forms"}}
+
+
+def project_readme(index: dict) -> str:
+    org = index.get("org") or {}
+    return "\n".join([
+        f"# {index['title']}", "",
+        f"The Form Components of the Salesforce org {org.get('name') or ''} (Id {org.get('id') or ''}), each drawn with {orgdraw.FORMS_TITLE}. "
+        f"This library builds on {orgdraw.FORMS_TITLE} (linked beside it, never copied here) and holds no kit files of its own.", "",
+        "## Finding a component", "",
+        "- `org-components.json` is the index: each component's name, kind (record or metadata), form object, purpose folder, the org's "
+        "own folder, tags, description, last change in the org and checksum. Read it first, never every card.",
+        "- `components/<Purpose>/<Component>/` holds its README (fields, sections, the components placed inside) and its preview.",
+        "- `fields.json` is the field dictionary: Form Submission and every object the components use (API name, label, help "
+        "text, data type, choices). Read it instead of reading the org's fields; the build still confirms a field in the org before it writes.", "",
+        "## Keeping it current", "",
+        "`last_refresh` in the index is when it was last read from the org. A refresh runs only when the person asks (\"refresh my "
+        "component library\"). Components and fields a build creates are added at once, without a refresh.", ""])
+
+
+# ---- commands --------------------------------------------------------------------------------------------------------
+
+def cmd_build(args) -> int:
+    raw = load(args.raw, {})
+    lib = read_library(args.library)
+    pending = next_queries(raw, lib["index"])
+    if pending:
+        print(f"Stopped: {len(pending)} queries still to run (next-queries). Nothing was written.")
+        return 1
+    org_row = (records(raw, "org") or [{}])[0]
+    org = {"id": org_row.get("Id") or (lib["index"] or {}).get("org", {}).get("id"), "name": val(org_row, "Name") or ""}
+    old_org = ((lib["index"] or {}).get("org") or {}).get("id")
+    if old_org and org["id"] and old_org[:15] != org["id"][:15]:
+        print(f"Stopped: this library is for org {old_org}, and the read is of {org['id']}. Each org has its own library.")
+        return 3
+    components, problems = parsed(raw, lib["index"], lib["fields"])
+    bases = {"org"} | {q["key"] for q in PAGED}
+    failed = sorted(k for k, e in (raw.get("queries") or {}).items() if k.split("@")[0] in bases and "error" in e
+                    and not (k.endswith("@1") and k.split("@")[0] in (raw.get("queries") or {})))  # a page that fell back to one whole read
+    problems += [f"the read {k} failed, so nothing was removed from the library" for k in failed]
+    if lib["index"] is not None:  # a refresh: keep a record component the org did not change; a metadata one by its checksum
+        unchanged = set()
+        current = chosen_rows(merged(raw, "components"))
+        read, _ = json_read(raw)
+        for name, row in current.items():
+            if val(row, "RecordType.DeveloperName") != "Metadata_Component" and row.get("Id") not in read:
+                unchanged.add(name)
+        lib["unchanged"] = sorted(unchanged)
+    objects = sorted(objects_in(components) | set((lib["index"] or {}).get("objects") or []))
+    fdoc = field_doc(raw, lib["fields"], objects)
+    rows = merged(raw, "components")
+    lib["probe"] = {"components": {"n": len(rows), "last": max((val(r, "LastModifiedDate") or "" for r in rows), default="")},
+                    "fields": {o: digest(sorted(n.lower() for n in fdoc[o]["fields"])) for o in fdoc}}
+    result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), True, not failed, args.kit_version, problems)
+    print(json.dumps({k: result[k] for k in ("library", "last_refresh", "components", "problems")}, indent=1))
+    print(f"Publish {len(result['write'])} file(s) and remove {len(result['remove'])}: {pathlib.Path(args.out) / 'publish.json'}")
+    return 0
+
+
+def cmd_add_built(args) -> int:
+    """Components and fields a build just created, added to the library as it is: no org read, no removal."""
+    lib = read_library(args.library)
+    if lib["index"] is None:
+        print("No component library for this org yet: nothing to add. Offer the first pull instead (references/org-components.md).")
+        return 2
+    built = load(args.built, {})
+    raw = {"queries": {"components": {"records": built.get("components") or []}}}
+    for key in ("forms_mdt", "sections_mdt", "fields_mdt"):
+        raw["queries"][key] = {"records": built.get(key) or []}
+    for row in built.get("components") or []:
+        raw["queries"][f"json:{row.get('Id')}"] = {"records": [row]}
+    for obj, fields in (built.get("fields") or {}).items():
+        obj = canonical_object(obj)
+        old = (((lib["fields"].get("objects") or {}).get(obj) or {}).get("fields") or {})
+        rows = [{"QualifiedApiName": n, "Label": f.get("label"), "DataType": f.get("type"), "InlineHelpText": f.get("help")} for n, f in old.items()]
+        rows = [r for r in rows if r["QualifiedApiName"] not in {ns(f.get("QualifiedApiName") or f.get("name")) for f in fields}]
+        rows += [{"QualifiedApiName": ns(f.get("QualifiedApiName") or f.get("name")), "Label": f.get("Label") or f.get("label"),
+                  "DataType": f.get("DataType") or f.get("type"), "InlineHelpText": f.get("InlineHelpText") or f.get("help")} for f in fields]
+        raw["queries"][f"fields:{obj}"] = {"records": rows}
+        values = [{"EntityParticle": {"QualifiedApiName": n}, "Value": v if isinstance(v, str) else v.get("value"),
+                   "Label": v if isinstance(v, str) else v.get("label")} for n, f in old.items() for v in f.get("values") or [] if isinstance(f.get("values"), list)]
+        values += [{"EntityParticle": {"QualifiedApiName": ns(f.get("QualifiedApiName") or f.get("name"))}, "Value": v if isinstance(v, str) else v.get("value"),
+                    "Label": v if isinstance(v, str) else v.get("label")} for f in fields for v in f.get("values") or []]
+        raw["queries"][f"values:{obj}:1"] = {"records": values}
+    components, problems = parsed(raw, None, lib["fields"])
+    new_objects = sorted(objects_in(components) | {canonical_object(o) for o in built.get("fields") or {}})
+    fdoc = field_doc(raw, lib["fields"], [o for o in new_objects if o in {canonical_object(x) for x in built.get("fields") or {}}])
+    org = (lib["index"] or {}).get("org") or {}
+    result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), False, False, args.kit_version, problems)
+    print(f"Added {len(components)} component(s) and the fields of {len(fdoc)} object(s). Publish {len(result['write'])} file(s): "
+          f"{pathlib.Path(args.out) / 'publish.json'}")
+    return 0
+
+
+def age_text(last: str | None, at: datetime | None = None) -> str:
+    if not last:
+        return "This component library has never been refreshed from the org."
+    then = datetime.strptime(last[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    days = ((at or datetime.now(timezone.utc)) - then).days
+    if days < 1:
+        span = "less than a day"
+    elif 14 <= days < 91:
+        span = f"{days // 7} weeks"
+    else:
+        span = f"{days} day" + ("s" if days != 1 else "")
+    return f"It's been {span} since your last refresh."
+
+
+def probe_queries(index: dict) -> list:
+    out = [dict(ocqueries.PROBE[0])]
+    for obj in index.get("objects") or []:
+        out.append({"key": f"fields:{obj}", "optional": True, "soql": f"SELECT QualifiedApiName FROM EntityParticle WHERE EntityDefinition.QualifiedApiName = '{obj}'",
+                    "why": f"has a {obj} field been added or deleted since the last refresh?"})
+    return out
+
+
+def probe(index: dict, results: dict) -> list:
+    """What changed since the last refresh, as lines; [] when nothing the probe can see did."""
+    base, out = index.get("probe") or {}, []
+    rows = results.get("components") or []
+    row = rows[0] if rows else {}
+    n, last = val(row, "n") if val(row, "n") is not None else val(row, "expr0"), val(row, "last") or val(row, "expr1")
+    was = base.get("components") or {}
+    if rows and (n != was.get("n") or str(last or "")[:19] != str(was.get("last") or "")[:19]):
+        out.append(f"Form Components: {was.get('n')} then, {n} now; last change {was.get('last')} then, {last} now")
+    for obj, sig in (base.get("fields") or {}).items():
+        if f"fields:{obj}" in results and digest(sorted(str(val(r, "QualifiedApiName")).lower() for r in results[f"fields:{obj}"])) != sig:
+            out.append(f"{obj}: a field was added or deleted")
+    return out
+
+
+def rows_of(path: str) -> list:
+    data = load(path, [])
+    return data.get("records", []) if isinstance(data, dict) else data
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("next-queries")
+    p.add_argument("raw")
+    p.add_argument("--library")
+    p = sub.add_parser("add")
+    p.add_argument("raw")
+    p.add_argument("--key", required=True)
+    p.add_argument("--records-file")
+    p.add_argument("--error")
+    for name in ("build", "add-built"):
+        p = sub.add_parser(name)
+        p.add_argument("built" if name == "add-built" else "raw")
+        p.add_argument("--out", required=True)
+        p.add_argument("--library", required=name == "add-built")
+        p.add_argument("--kit-version")
+    for name in ("age", "probe-queries", "probe", "find", "as-catalog-raw", "link-canvas"):
+        p = sub.add_parser(name)
+        if name == "link-canvas":
+            p.add_argument("canvas")
+            p.add_argument("--url")
+        p.add_argument("--library", required=True)
+        if name == "probe":
+            p.add_argument("--result", action="append", default=[], help="key=rows.json, one per probe query")
+        if name == "find":
+            p.add_argument("words", nargs="?", default="")
+            p.add_argument("--object")
+            p.add_argument("--limit", type=int, default=12)
+        if name == "as-catalog-raw":
+            p.add_argument("--raw", required=True)
+    args = ap.parse_args(argv)
+    if args.cmd == "next-queries":
+        print(json.dumps(next_queries(load(args.raw, {}), read_library(args.library)["index"]), indent=1))
+        return 0
+    if args.cmd == "add":
+        raw = load(args.raw, {})
+        print(add(raw, args.key, rows_of(args.records_file) if args.records_file else [], args.error))
+        dump(pathlib.Path(args.raw), raw)
+        return 0
+    if args.cmd == "build":
+        return cmd_build(args)
+    if args.cmd == "add-built":
+        return cmd_add_built(args)
+    lib = read_library(args.library)
+    index = lib["index"]
+    if index is None:
+        print("No component library found in that folder (project/org-components.json).")
+        return 2
+    if args.cmd == "age":
+        print(age_text(index.get("last_refresh")))
+    elif args.cmd == "probe-queries":
+        print(json.dumps(probe_queries(index), indent=1))
+    elif args.cmd == "probe":
+        changes = probe(index, {k: rows_of(v) for k, v in (r.split("=", 1) for r in args.result)})
+        print("\n".join(changes + [REFRESH_QUESTION]) if changes else "No change the probe can see since the last refresh.")
+        return 2 if changes else 0
+    elif args.cmd == "find":
+        words = [w.lower() for w in args.words.split()]
+        hits = []
+        for c in index.get("components") or []:
+            text = " ".join(str(c.get(k) or "") for k in ("name", "label", "description", "folder", "org_folder", "object")).lower() + " " + " ".join(c.get("tags") or []).lower()
+            if (not words or all(w in text for w in words)) and (not args.object or canonical_object(args.object) in [c.get("object")] + c.get("objects", [])):
+                hits.append(c)
+        for c in hits[:args.limit]:
+            print(f"{c['folder']}/{c['name']} ({c['kind']}, {c.get('object')}): {c['label']}; {c['fields']} fields; tags {', '.join(c['tags'])}")
+        print(f"{len(hits)} of {len(index.get('components') or [])} components match.")
+    elif args.cmd == "as-catalog-raw":
+        raw = load(args.raw, {"queries": {}})
+        for obj, d in ((lib["fields"] or {}).get("objects") or {}).items():
+            raw.setdefault("queries", {})[f"fields:{obj}"] = {"records": [{"QualifiedApiName": n, "Label": f.get("label"), "DataType": f.get("type")}
+                                                                          for n, f in d["fields"].items()], "from": "component library fields.json"}
+        dump(pathlib.Path(args.raw), raw)
+        print(f"Put the fields of {len((lib['fields'] or {}).get('objects') or {})} object(s) into {args.raw}: org-catalog skips their field read.")
+    elif args.cmd == "link-canvas":
+        return link_canvas(pathlib.Path(args.canvas), index, args.url)
+    return 0
+
+
+def link_canvas(path: pathlib.Path, index: dict, url: str | None) -> int:
+    """Link the library on a canvas beside FlowToolKit Forms (the canvas keeps every system it does not draw itself)."""
+    canvas = load(path, {})
+    systems = [s for s in canvas.get("designSystems") or [] if s.get("namespace") != index["namespace"]]
+    if len(systems) >= 4:
+        print("Not linked: a canvas holds four design systems at most, and this one has four.")
+        return 2
+    system = {"title": index["title"], "namespace": index["namespace"], "version": index.get("last_refresh"), "copiedAt": now()}
+    if url:
+        system["artifact"] = url
+    canvas["designSystems"] = systems + [system]
+    dump(path, canvas)
+    print(f"Linked {index['title']} beside {', '.join(s.get('title', '') for s in systems) or 'nothing else'} on {path}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

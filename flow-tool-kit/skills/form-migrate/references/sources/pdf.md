@@ -63,7 +63,7 @@ pypdf gives every printed text run with its position, font and size, so `layout.
 | Printed | IR key |
 | --- | --- |
 | a bold line larger than the body, at the size most such lines share, or a numbered bold line ("1 ABOUT YOU") | a `structure` node `tag: "section"`, `label` the heading (number dropped, all caps in title case), `parent_id` the page node; each field's `section_id` and `section_path` (`Page 1/About You`). Fields follow the printed order |
-| the words right above a box inside its width, else the column heading over the box above (a table's later rows), else the words to its left | `label_as_printed` (all caps read as a person writes it: "Date of Birth", "Why do you want to tutor with Northlight?"); `label` keeps the tooltip |
+| the words right above a box inside its width, else the column heading over the box above (a table's later rows), else the words to its left | `label_as_printed` (all caps read as a person writes it: "Date of Birth", "Why do you want to tutor with Lakeside?"); `label` keeps the tooltip |
 | the words right of a check box or radio button | a single box's `label_as_printed`; a radio choice's `options[].label_as_printed` (its `label` stays the export value) |
 | the line over a row of radio buttons | the radio question's `label_as_printed` |
 | check boxes side by side on one line, each with its own words | one multi-select (`choice-group`): the printed question over the row as `label_as_printed`, else the heading the row opens as `label`; options are the printed words |

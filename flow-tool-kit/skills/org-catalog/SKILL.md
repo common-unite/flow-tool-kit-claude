@@ -1,11 +1,11 @@
 ---
 name: org-catalog
-description: Catalogs a Salesforce org's Flow Tool Kit (FTK) Form Components and Form Templates, where each is used, and the sections repeated across templates, so new forms reuse what exists; ftk-start runs it before any design or build. Use directly for "what form components do we already have?", "can this form reuse our address block?", "which sections repeat across our templates?", "refresh the catalog", or whether a field name is free on Form Submission.
+description: Catalogs a Salesforce org's Flow Tool Kit (FTK) Form Components and Form Templates, where each is used, and the sections repeated across templates, so new forms reuse what exists; never before a form's first canvas. Use directly for "what form components do we already have?", "can this form reuse our address block?", "which sections repeat across our templates?", "refresh the catalog", or whether a field name is free on Form Submission.
 ---
 
 # Org Catalog
 
-A reuse map of what the org already has, taken before anything is designed. Reuse is about Form Components: the blocks of questions placed in the sections of many Form Templates. A Form Template is one whole form. It reads every Form Component (with its shape: metadata or record), every Form Template with its page and section counts (its sections, each with its shape, when the template is read in detail), how they connect, and every flow, Lightning page, Experience Cloud page and wrapper component that names a component, and writes `catalog.json` (for the other skills) and `catalog.md` (for people) into the project. It also finds the org's platforms and its look: the Form Style defaults and the Form Themes its templates wear. Fields are read later, at the step that maps them ([The field read](#the-field-read-at-the-step-that-maps-fields)).
+A reuse map of what the org already has. In a form build it never runs before the first canvas: the org's component library (ftk-design-system, references/org-components.md) is checked after the last section is drawn, and the org is read only after the person's yes. Reuse is about Form Components: the blocks of questions placed in the sections of many Form Templates. A Form Template is one whole form. It reads every Form Component (with its shape: metadata or record), every Form Template with its page and section counts (its sections, each with its shape, when the template is read in detail), how they connect, and every flow, Lightning page, Experience Cloud page and wrapper component that names a component, and writes `catalog.json` (for the other skills) and `catalog.md` (for people) into the project. It also finds the org's platforms and its look: the Form Style defaults and the Form Themes its templates wear. Fields are read later, at the step that maps them ([The field read](#the-field-read-at-the-step-that-maps-fields)).
 
 It never changes the org, and it never decides reuse. When a new design has a section that looks like something the org already has, it names the existing component, its shape, its fields and where it is used, and the person chooses **reuse**, **extend** or **new**. For anything extended or new it also recommends a **shape**, with the reason, and asks: a metadata component, a record component or JSON ([_shared/standards/component-shapes.md](_shared/standards/component-shapes.md)).
 
@@ -152,7 +152,7 @@ The first read keeps the org's Form Style defaults (`brand_kit.style_defaults`) 
 
 ## Matching a design: reuse, extend or new
 
-form-design runs this for every section of its plan, before drawing components into the design: `catalog.py check`, then `catalog.py match`. Before running them, read [references/matching.md](references/matching.md): the commands, the reuse questions, the shape default, and what reuse, extend and new each mean. A match is a question, never a decision: every `decision` in `match.json` starts empty, and the person chooses.
+form-design runs this for every section of its plan, after the first canvas and before a redraw puts components in: `catalog.py check`, then `catalog.py match`. Before running them, read [references/matching.md](references/matching.md): the commands, the reuse questions, the shape default, and what reuse, extend and new each mean. A match is a question, never a decision: every `decision` in `match.json` starts empty, and the person chooses.
 
 ## Meaning check, then name check, before any new field
 

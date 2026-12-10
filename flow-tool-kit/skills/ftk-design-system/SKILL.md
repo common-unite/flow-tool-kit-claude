@@ -1,6 +1,6 @@
 ---
 name: ftk-design-system
-description: The FlowToolKit Forms and Site Blocks design-system kits the other Flow Tool Kit skills draw with. Load it directly only when someone asks what the Flow Tool Kit design systems contain, which version this plugin ships, to install or reuse one, whether an installed copy is current ("check my Flow Tool Kit design systems"), or how a token, block card or packaged image is defined.
+description: The FlowToolKit Forms and Site Blocks kits the other skills draw with, and an org's component library. Load it only when someone asks what the design systems contain, which version this plugin ships, to install or reuse one, whether a copy is current ("check my Flow Tool Kit design systems"), how a token, block card or image is defined, or to "refresh my component library".
 ---
 
 # Flow Tool Kit design systems
@@ -68,6 +68,16 @@ A copy is current only when its files are the shipped ones. Its title, its date,
 6. Several copies: use the newest (`decide` names it), say which, by its link, and offer to tidy up the rest. Delete none without a yes that names each one. An older copy is updated in place with the shipped files, same artifact, same link: ftk-start's `ds_install.py prepare --update <link>`, never a new artifact.
 
 A canvas published from claude.ai chat draws with this plugin's own files whatever the copy is; one published from Claude Code draws with the installed copy's when the project config links one, and with the plugin's own files when it does not.
+
+## The org's component library
+
+An org's own Form Components, metadata and record, as a design system of their own ("<Org> component library"), one per org in the person's account, drawn with FlowToolKit Forms and holding no kit files. Follow [references/org-components.md](references/org-components.md) exactly; in short:
+
+- **Offered, never automatic.** In a form-building chat, only when the org has no library yet: "This org has no component library yet. Want me to generate one from your org, so these forms reuse your existing form components and fields?" The org is read only after a yes (`scripts/org_components.py`, paged reads through the org's connector, [_shared/standards/org-connector.md](_shared/standards/org-connector.md)), and published as a new artifact.
+- **Refreshed only on request** ("refresh my component library"): the same reads, only the changed files published to the same artifact, cards of deleted components removed. A probe that sees a change asks "Do you want to refresh your component library?" and nothing more.
+- **Every form chat that uses it says how long since the last refresh**, whatever the number, and offers one.
+- **What a build creates goes in at once** (`add-built`), with no read of the org.
+- **Chat reads `fields.json` instead of the field read**; the build still confirms each real field before it writes. Every question follows [_shared/standards/asking.md](_shared/standards/asking.md).
 
 ## Rules
 

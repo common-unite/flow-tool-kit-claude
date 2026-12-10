@@ -28,7 +28,7 @@ KINDS = {"signature": "Signature", "certify": "I certify statement", "county": "
 WHY = {"signature": "An application usually closes with a signature, and your form does not ask for one.",
        "certify": "An application usually asks people to certify their answers, and your form does not. The wording shown is an "
                   "example: it is yours to write.",
-       "county": "A form that asks for an address usually asks for the county too, and yours does not."}
+       "county": "County, in its own section beside the address (an older plan proposed it; it is no longer suggested by default)."}
 HEIGHTS = {"signature": 620, "certify": 400, "county": 350}
 
 

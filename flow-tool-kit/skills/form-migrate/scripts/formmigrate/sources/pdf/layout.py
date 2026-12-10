@@ -30,6 +30,7 @@ from . import widgets as widgets_module
 _BOLD_RE = re.compile(r"bold|demi|black|heavy|semibold", re.I)
 _NUMBERED_RE = re.compile(r"^(?:section\s+)?\d{1,2}[.):]?\s+(?=[A-Za-z])", re.I)
 _BLANKS_RE = re.compile(r"_{3,}")
+_SHOW_OPS = (b"Tj", b"TJ", b"'", b'"')
 _SEPARATOR_RE = re.compile(r"\s+[·|•]\s+")
 _PAGE_OF_RE = re.compile(r"\s*\bpage\s+\d+(?:\s+of\s+\d+)?\s*$", re.I)
 _TIME_RE = re.compile(r"\b(?:about|around|approximately|roughly|takes)\s+\d+(?:\s*(?:to|-)\s*\d+)?\s*min(?:ute)?s?\b", re.I)
@@ -89,10 +90,29 @@ def read_text(path: str) -> dict | None:
     for number, page in enumerate(reader.pages, 1):
         box = page.mediabox
         heights[number] = float(box.top) - float(box.bottom)
+        # Where the run being collected started: the matrices at its first text-showing operator. pypdf 4 and 5 hand
+        # some runs (one flushed at ET or a font change) an identity text matrix, which puts them all at the page's
+        # corner on one line; that line then reads as a heading made of field labels. Such a run takes this start.
+        start: dict = {"at": None, "showing": None}
+
+        def before(op, args, cm, tm):
+            if op in _SHOW_OPS:
+                start["showing"] = (list(cm), list(tm))
+                if start["at"] is None:
+                    start["at"] = start["showing"]
+
+        def after(op, args, cm, tm):
+            if op in _SHOW_OPS:
+                start["showing"] = None
 
         def visit(text, cm, tm, font, size, number=number):
+            began, showing = start["at"], start["showing"]
+            # Flushed inside a show: the text so far is the run, and this operator's text opens the next one.
+            start["at"] = showing
             if not text or not text.strip():
                 return
+            if began and [round(float(v), 3) for v in tm] == [1, 0, 0, 1, 0, 0]:
+                cm, tm = began
             a = tm[0] * cm[0] + tm[1] * cm[2]
             b = tm[0] * cm[1] + tm[1] * cm[3]
             x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
@@ -102,7 +122,7 @@ def read_text(path: str) -> dict | None:
             runs.append(Run(number, round(x, 1), round(y, 1), round(float(size or 0) * scale, 1),
                             bool(_BOLD_RE.search(name)), _clean(text)))
 
-        page.extract_text(visitor_text=visit)
+        page.extract_text(visitor_text=visit, visitor_operand_before=before, visitor_operand_after=after)
     return {"runs": runs, "heights": heights} if runs else None
 
 
@@ -127,9 +147,14 @@ def _body_size(runs: list[Run]) -> float:
 
 def _headings(pages: dict[int, list[Line]], body: float, heights: dict) -> tuple[list[Line], float]:
     """Section headings: bold lines larger than the body at the size most of them share (two or more), else the
-    numbered bold lines. Returns the headings and their size (larger lines are the form's titles)."""
+    numbered bold lines. Returns the headings and their size (larger lines are the form's titles).
+
+    A heading stands alone on its line in the heading style: a line with a blank ("Applicant name: ____") is a field
+    line, and a line that also carries smaller words (capitalised labels such as LAST NAME or PHONE beside their
+    boxes) is never a heading; only a number before the heading ("1 ABOUT YOU") may be smaller."""
     big = [line for lines in pages.values() for line in lines
-           if line.bold and line.size >= body * 1.1 and not _in_foot(line, heights)]
+           if line.bold and line.size >= body * 1.1 and not _in_foot(line, heights) and not _BLANKS_RE.search(line.text)
+           and _alone(line)]
     sizes: dict[float, int] = {}
     for line in big:
         sizes[line.size] = sizes.get(line.size, 0) + 1
@@ -138,8 +163,15 @@ def _headings(pages: dict[int, list[Line]], body: float, heights: dict) -> tuple
         level = max(common, key=lambda size: (sizes[size], -size))
         return [line for line in big if abs(line.size - level) <= 0.3], level
     numbered = [line for lines in pages.values() for line in lines
-                if line.bold and _NUMBERED_RE.match(line.text) and len(line.text) <= 60 and not _in_foot(line, heights)]
+                if line.bold and _NUMBERED_RE.match(line.text) and len(line.text) <= 60 and not _in_foot(line, heights)
+                and not _BLANKS_RE.search(line.text) and _alone(line)]
     return numbered, (min(line.size for line in numbered) if numbered else 0.0)
+
+
+def _alone(line: Line) -> bool:
+    """Every word on the line is printed at one size, save a leading number and the required asterisk."""
+    words = [run for run in line.runs if run.text.strip(" *0123456789.):")]
+    return bool(words) and all(abs(run.size - words[0].size) <= 0.3 for run in words)
 
 
 def _in_foot(line: Line, heights: dict) -> bool:
@@ -148,9 +180,9 @@ def _in_foot(line: Line, heights: dict) -> bool:
 
 
 def _proper_words(pages: dict[int, list[Line]]) -> set[str]:
-    """Words the mixed-case text always capitalizes (names: "Northlight"), kept capitalized when an all-caps label is
+    """Words the mixed-case text always capitalizes (names: "Lakeside"), kept capitalized when an all-caps label is
     written in sentence case. A capital counts inside a sentence, or anywhere in a line of capitalized words (a name
-    line: "Northlight Reading Partners"); one starting a sentence proves nothing. A web or email address is no word."""
+    line: "Lakeside Reading Partners"); one starting a sentence proves nothing. A web or email address is no word."""
     capital, lower = set(), set()
     for lines in pages.values():
         for line in lines:
@@ -188,7 +220,7 @@ def title_case(text: str) -> str:
 
 def label_case(text: str, proper: set[str]) -> str:
     """An all-caps printed label as a person reads it: a short name in title case ("Date of Birth"), a question or a
-    long label in sentence case, names kept ("Why do you want to tutor with Northlight?")."""
+    long label in sentence case, names kept ("Why do you want to tutor with Lakeside?")."""
     if not text.isupper():
         return text
     if len(text.split()) == 1 and len(text) <= 3:
