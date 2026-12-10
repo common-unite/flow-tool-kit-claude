@@ -53,8 +53,24 @@ The check says whether it is fillable; the adapter's findings say whether it is 
 | --- | --- | --- |
 | yes | none | **The common case** (Word, Google Docs, InDesign exports). Structure tree with headings, lists and real tables; questions recognised from the written markers. Best result. |
 | no | none | Printed or scanned-then-OCR'd. Positioned lines only: tables and option lists are reconstructed from layout. Check every table and list by hand. |
-| any | AcroForm | Real form fields exist. With pypdf, each field becomes a question (`parsed`), grouped by page, with its tooltip as the question text; read the printed text for section headings and regroup the pages in form-design. Without pypdf, the stop and the install offer above; only on the person's word are the fields `not_captured` and the questions taken from the printed text. An AcroForm with no fields (common in Word exports) is a flat PDF: the check says it has no fillable boxes. |
+| any | AcroForm | Real form fields exist. With pypdf, each field becomes a question (`parsed`) with its tooltip as `label`, laid over the printed page (below, The printed page around the boxes). With no text layer (a scan, boxes only) they are grouped by page and the sections are regrouped in form-design. Without pypdf, the stop and the install offer above; only on the person's word are the fields `not_captured` and the questions taken from the printed text. An AcroForm with no fields (common in Word exports) is a flat PDF: the check says it has no fillable boxes. |
 | any | XFA | A dynamic LiveCycle form. The PDF usually renders only a "please wait" page; ask for the original form or a flattened print. |
+
+## The printed page around the boxes (fillable PDFs)
+
+pypdf gives every printed text run with its position, font and size, so `layout.py` lays the printed page over the boxes. No poppler is needed. What lands in `ir.json`:
+
+| Printed | IR key |
+| --- | --- |
+| a bold line larger than the body, at the size most such lines share, or a numbered bold line ("1 ABOUT YOU") | a `structure` node `tag: "section"`, `label` the heading (number dropped, all caps in title case), `parent_id` the page node; each field's `section_id` and `section_path` (`Page 1/About You`). Fields follow the printed order |
+| the words right above a box inside its width, else the column heading over the box above (a table's later rows), else the words to its left | `label_as_printed` (all caps read as a person writes it: "Date of Birth", "Why do you want to tutor with Northlight?"); `label` keeps the tooltip |
+| the words right of a check box or radio button | a single box's `label_as_printed`; a radio choice's `options[].label_as_printed` (its `label` stays the export value) |
+| the line over a row of radio buttons | the radio question's `label_as_printed` |
+| check boxes side by side on one line, each with its own words | one multi-select (`choice-group`): the printed question over the row as `label_as_printed`, else the heading the row opens as `label`; options are the printed words |
+| boxes side by side | the same `source_row` (numbered per page, top first); `source_width` is the box's share of the page's box width |
+| page 1's lines above the first heading | `source.header`: `organization` (largest line), `label` (the next large bold line), `tagline` (the line under the organization), `time` ("About 10 minutes") |
+| lines under a heading that are nobody's label | `form.content_blocks` entries `{"section": <section node id>, "title", "text"}` (a subtitle, a consent's paragraph); lines with `____` (office use, a name to write by hand) are left out |
+| a footer whose end differs by page ("... · volunteer@..." and "... · example.org", "Page 1 of 2") | `form.footer_text`, the parts every page shares |
 
 ## What the parser reads as a question
 

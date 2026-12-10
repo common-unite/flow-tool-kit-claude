@@ -20,6 +20,8 @@ draw it (a radio group is one field with one widget per choice):
     choices    a drop-down or list's entries (display text), or a radio
                group's choice names, in widget order
     page       the page of its first widget
+    boxes      every widget's rectangle on the page, [x0, y0, x1, y1] in points from the bottom left, with its
+               page and, for a radio button or check box, its on state (layout.py lays them over the printed text)
 """
 
 from __future__ import annotations
@@ -149,6 +151,12 @@ def read(path: str) -> dict | None:
                 if kind_name == "/Ch":
                     entry["choices"] = _option_labels(_inherited(field, "/Opt"))
                 fields[name] = entry
+            rect = widget.get("/Rect")
+            if rect is not None:
+                x0, y0, x1, y1 = (float(value) for value in rect)
+                entry.setdefault("boxes", []).append({
+                    "page": number, "rect": [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)],
+                    "state": next(iter(_on_states(widget)), "")})
             if entry["kind"] == "radio":
                 for state in _on_states(widget):
                     if state not in entry["choices"]:

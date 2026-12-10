@@ -59,6 +59,7 @@ import re
 from ... import conditions as conditions_module
 from ... import ir
 from ... import titles
+from . import layout as layout_module
 from . import parser as parser_module
 from . import widgets as widgets_module
 
@@ -230,7 +231,9 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             entry["read_only"] = True
         fields.append(entry)
 
-    groups =_group_checkboxes(fields, builder.blocks, used)
+    # The printed page over the boxes: headings, printed labels, choice words and rows. None without a text layer.
+    placed = layout_module.place(fields, widgets["fields"], widgets.get("text"))
+    groups = (_group_printed_rows(fields, placed, used) if placed else []) + _group_checkboxes(fields, builder.blocks, used)
     rules = printed_rules(builder.blocks)
     conditions = []
     for rule in rules:
@@ -261,13 +264,25 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             "custom_scripts": "not_captured" if scripts else "none_exist",
         },
     )
-    pages = sorted({field["section_path"] for field in fields}, key=lambda path: int(path.split()[-1]))
-    document["form"]["section_paths"] = pages
+    sections = 0
+    if placed:
+        document["form"]["section_paths"] = placed["section_paths"]
+        document["structure"] = placed["structure"]
+        sections = sum(1 for node in placed["structure"] if node["tag"] == "section")
+        if placed["header"]:
+            document["source"]["header"] = placed["header"]
+        if placed["blocks"]:
+            document["form"]["content_blocks"] = placed["blocks"]
+        if not getattr(form_model, "footer", None) and placed["footer"]:
+            form_model.footer = placed["footer"]
+    else:
+        pages = sorted({field["section_path"] for field in fields}, key=lambda path: int(path.split()[-1]))
+        document["form"]["section_paths"] = pages
+        document["structure"] = [
+            {"id": page, "tag": "page", "label": page, "layout": [], "parent_id": None, "has_condition": False}
+            for page in pages
+        ]
     document["fields"] = fields
-    document["structure"] = [
-        {"id": page, "tag": "page", "label": page, "layout": [], "parent_id": None, "has_condition": False}
-        for page in pages
-    ]
     document["conditions"] = conditions
     document["images"] = builder.images
     findings = list(form_model.findings)
@@ -276,9 +291,13 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
         f"Read {widgets_module.describe(widgets_module.split(widgets['fields']))} from the PDF itself (pypdf); "
         "required counts the boxes' own flags. Show this count and split to the person to confirm before designing"
         + (f"; {len(fields)} questions once the check boxes of each select-all list are one question" if groups else "")
-        + ". Grouped by page; their question "
-        "text is each box's tooltip; the form's own section headings are in the printed text, so regroup "
-        "the pages into sections in form-design."
+        + (f". Grouped under the {sections} section heading(s) the PDF prints, in printed order; each box keeps its "
+           "tooltip as its label, with the words printed beside it in label_as_printed and its printed line in source_row."
+           if sections else
+           ". Grouped by page" + ("; each box's printed words are in label_as_printed and its printed line in source_row"
+                                  if placed else "")
+           + "; their question text is each box's tooltip; the form's own section headings are in the printed "
+           "text, so regroup the pages into sections in form-design.")
     )
     if builder.fields:
         findings.append(
@@ -500,7 +519,8 @@ def _group_checkboxes(fields: list[dict], blocks, used: set[str]) -> list[dict]:
             choice = lambda field: field["label"].strip()  # noqa: E731
         group_id = ir.derive_field_id(name if kind == "prefix" else label.rstrip("?"), used)
         group = {
-            **{key: members[0][key] for key in ("section_path", "tag", "default_value", "present_in_rendered_form")},
+            **{key: members[0][key] for key in ("section_path", "tag", "default_value", "present_in_rendered_form",
+                                                 "section_id", "source_row") if key in members[0]},
             "id": group_id,
             "label": label,
             "input_type": "choice-group",
@@ -514,6 +534,63 @@ def _group_checkboxes(fields: list[dict], blocks, used: set[str]) -> list[dict]:
         start = fields.index(members[0])
         fields[start:start + len(members)] = [group]
         groups.append(group)
+    return groups
+
+
+def _group_printed_rows(fields: list[dict], placed: dict, used: set[str]) -> list[dict]:
+    """Merge check boxes printed side by side on one line, each with its own printed choice word, into one
+    multi-select question, in place: the question is the line printed over the row ("Which days can you tutor?
+    (check all that apply)"), else the section heading the row opens. Each option keeps its box's name."""
+    def row(field):
+        first = placed["boxes"][field["id"]][0]
+        return first.page, field.get("source_row")
+
+    def tick(field):
+        return field["input_type"] == "checkbox" and 0 < len(field.get("label_as_printed") or "") <= 60
+
+    groups, index = [], 0
+    while index < len(fields):
+        start = fields[index]
+        members = [start]
+        if tick(start):
+            for following in fields[index + 1:]:
+                if not (tick(following) and row(following) == row(start)
+                        and following["section_path"] == start["section_path"]):
+                    break
+                members.append(following)
+        if len(members) < 2:
+            index += 1
+            continue
+        question = placed["row_questions"].get(row(start))
+        printed = ""
+        if question is not None:
+            printed = layout_module.label_case(layout_module.printed_words(question.runs), placed["proper"])
+            label, help_text = _question_text(printed)
+        else:
+            opens = index == 0 or fields[index - 1]["section_path"] != start["section_path"]
+            heading = next((node["label"] for node in placed["structure"] if node["id"] == start.get("section_id")), "")
+            words = [field["label"].split() for field in members]
+            prefix = [w[0] for w in zip(*words) if len(set(w)) == 1]
+            label, help_text = (heading if opens and heading else " ".join(prefix) or members[0]["label"]), ""
+        group_id = ir.derive_field_id(label.rstrip("?"), used)
+        group = {
+            **{key: start[key] for key in ("section_path", "section_id", "tag", "default_value",
+                                            "present_in_rendered_form", "source_row") if key in start},
+            "id": group_id,
+            "label": label,
+            "input_type": "choice-group",
+            "required": any(field["required"] for field in members),
+            "validation": ["checkbox"],
+            "options": [{"id": f"{group_id}::{field['label_as_printed']}", "label": field["label_as_printed"],
+                         "pdf_field_name": field["pdf_field_name"]} for field in members],
+            "help_text": help_text,
+            "pdf_field_names": [field["pdf_field_name"] for field in members],
+        }
+        if printed:
+            group["label_as_printed"] = printed
+        fields[index:index + len(members)] = [group]
+        groups.append(group)
+        index += 1
     return groups
 
 
@@ -1096,6 +1173,11 @@ def build_from_file(path: str, form_id: str = "", form_name: str = "", source_ur
     :class:`PdfToolsMissing` when nothing here can read the file.
     """
     widgets = widgets_module.read(path)
+    if widgets and widgets["fields"]:
+        try:  # the printed words around the boxes; a PDF pypdf cannot read the text of keeps the page grouping
+            widgets["text"] = layout_module.read_text(path)
+        except Exception:  # noqa: BLE001 - a text layer pypdf cannot parse is no reason to lose the fields
+            widgets["text"] = None
     if widgets is None and not printed_text_only:
         found = widgets_module.check(path)
         if found["stop"] and found["form"] != "XFA":

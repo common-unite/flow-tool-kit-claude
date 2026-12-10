@@ -278,7 +278,8 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     warnings += found[1]
     if ir:
         coverage = ((ir.get("source") or {}).get("coverage") or {}).get("conditions")
-        source_rules = len(ir.get("conditions") or [])
+        # A rule the source states in words (source_stated, its own words) is the source's, as one it writes as a rule
+        source_rules = len(ir.get("conditions") or []) + planrules.stated_rules(plan, ir)
         if coverage not in ("not_captured", "unknown") and count > source_rules:
             errors.append(f"{count} show/hide rules in the plan, {source_rules} in the source: never add a rule the source does not have")
         elif coverage not in ("not_captured", "unknown") and count < source_rules:

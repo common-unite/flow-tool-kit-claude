@@ -51,7 +51,8 @@ def catalog_view(catalog):
             'id': c.get('name'),
             'object': c.get('object'),
             'fields': [f.get('field') for f in c.get('fields') or [] if f.get('field')],
-            'definition_complete': complete and bool(c.get('fields') or c.get('sections')),
+            # A component org-catalog listed without its detail read (its JSON or config) is never complete
+            'definition_complete': complete and not c.get('detail') and bool(c.get('fields') or c.get('sections')),
             'editable': not c.get('packaged', False),
             'shape': c.get('shape') or c.get('kind'),
             'evidence': f"org-catalog, taken {catalog.get('taken_at')}",

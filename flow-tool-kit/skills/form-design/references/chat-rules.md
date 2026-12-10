@@ -2,9 +2,11 @@
 
 In claude.ai chat, read this one page before editing `plan.json`, instead of [before-drawing.md](before-drawing.md), [decisions.md](decisions.md), [plan-format.md](../_shared/standards/plan-format.md), [plan-components-emails.md](../_shared/standards/plan-components-emails.md), [form-type-rules.md](../_shared/standards/form-type-rules.md) and the design system README. Those pages stay whole for Claude Code, and for one question: open one only when the last section here names it, one page per command.
 
+**Read after the first canvas is published and every section is drawn ("All sections drawn"), never before it**: every edit below is a later redraw.
+
 ## The scripts already do this: never redo or restate it
 
-- **The starter** (`starter_plan.py`): every question in the source's order, its control, variant, widths, required flag and show/hide rule, a proposed field, a confirmation with a `[placeholder]` contact, the defaults taken. It never overwrites a `plan.json` that exists.
+- **The starter** (`starter_plan.py`): every question in the source's order, its control, variant, widths, required flag and show/hide rule, a proposed field, a confirmation with a `[placeholder]` contact, the defaults taken; page names from the source or its sections, never the form's title; numbered section titles, each a `utility:` icon by what it asks (no two neighbors alike); short choices side by side (`columns` `auto`); "I agree" as `attestation`; the source's heading words in the banner. It never overwrites a `plan.json` that exists.
 - **The draw writes** (and prints each change): the form-type row (banner, buttons, indicator, stages mode, Save Progress, review screen, the answers PDF), Continue on ordinary pages, page minutes, section spacing and header style, Style Editor tokens, rich text scaled to the Text size, the closed message when missing, a text area's height, a standard address's five parts, the signature as required, and the field ladder for every `new_field` (separate boxes with the same `choice_of` become one multi-select). A value you set on purpose that the run would change goes in `keep`.
 - **The checks stop the run and name the fix**: a control, variant or banner key the kit lacks; widths; placement, status and options; the confirmation's minimum; colour contrast; a source question neither placed nor `dropped`; more rules than the source; a `design` change without `optimised`; invented text with the original look; a typed name instead of the signature; a second signer, age rule, `Name` or address done wrong; a reuse match or shape with no recorded answer; an `update` without its own question; a kit without a yes or without its pictures; frames, titles, tables and a source line whose widths do not add to 12. The whole list: [drawing.md](drawing.md), The design checks.
 
@@ -63,7 +65,7 @@ Read the catalog's `conversion` first. Regular Salesforce: Account conversion an
 
 ## The brand
 
-Never from the org. A kit goes on the form only on a yes that names it (`intake.brand` `answer` and `yes`), restyled in one pass ([chat.md](chat.md), Restyle with the kit). No kit: the source's own colours and logo go in `style`, darkened to 4.5:1 where needed, with one line saying where they came from. A kit is never made inside the build: with none saved, the draw prints one offer under the canvas to make it as its own step (brand-kit), once.
+Never from the org as a kit. A kit goes on the form only on a yes that names it (`intake.brand` `answer` and `yes`), never on the first draw, restyled in one pass ([chat.md](chat.md), Restyle with the kit). The org's own form style (`catalog.py look`) is offered in the same question, never applied unasked. The source's own colours and logo go in `style`, darkened to 4.5:1 where needed, with one line saying where they came from. A kit is never made inside the build: with none saved, the draw prints one offer under the canvas to make it as its own step (brand-kit), once.
 
 ## Plan shapes you edit most
 

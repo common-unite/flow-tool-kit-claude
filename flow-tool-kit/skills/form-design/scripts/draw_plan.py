@@ -7,7 +7,8 @@
 Steps, in order:
 0. edits: with --edits, the fixes in a JSON list (from a file, or `-` for the command's input) go into plan.json, all or
    none (formdesign/edits.py has their shape). So the errors one run listed are fixed, rechecked and drawn in one command.
-1. normalize: each question proposed as a new Form Submission field on the first rung of the field ladder that holds it
+1. normalize: the consistency pass first (formdesign/consistency.py: typed answers, consents, the address, the guardian's
+   own section and age rule, the signature blocks' order and widths, the same on every draw); then each question proposed as a new Form Submission field on the first rung of the field ladder that holds it
    (a packaged named field, then a packaged generic slot, then new; separate check boxes of one question become one
    multi-select: formdesign/ladder.py; not with --keep-fields, nor once the plan has a build record), counted page times, the form-type row's template switches, banner, Continue buttons, section spacing,
    Style Editor tokens and rich text scaled to the Text size are written into each plan.json (each change is printed).
@@ -24,7 +25,15 @@ Steps, in order:
    project/ftk-settings.json go in the last batch beside canvas.json, so a later chat starts from the canvas link alone.
    A redraw sends only the files that changed since the last confirmed publish (formdesign/sentstate.py): the design
    system files go once, an unchanged board never twice. --published all|N, given on the next draw, records the calls of
-   this one that went through; --full sends everything again.
+   this one that went through; --full sends everything again. A chat draw with nothing yet confirmed on this canvas (a first
+   publish) ends with FIRST_CANVAS: publish it now, refine in a later redraw. It never stops on a plan error: it draws, and
+   prints each error as a "Fix before build (next redraw):" line. Every later draw stops on an error, and so does
+   build-template's own redraw of the plan.
+4. progressive first canvas (chat, formdesign/progress.py): --shell draws the banner, the pages and each section's header
+   and frame with one "Building this section..." line; each --next draws the next 2 or 3 sections in full, top to bottom, and
+   a section that fails a check stays a shell while the others go on, its errors under "Fix, then run --next again:". The
+   last line says "Publish these calls, then run --next" or "All sections drawn"; the facts, the look and the warnings come
+   once, with the last batch. first_pass.py runs the read, the starter plan and the shell.
 
 The design system link comes from flow-tool-kit.json (design_systems.forms.url), found next to the first plan or in a
 folder above it. A canvas never needs it: chat, and Claude Code with no link, write the five design system files from the
@@ -42,7 +51,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import boards, checks, colors, edits, kittypes, ladder, parity, planrules, publish, sentstate, suggestions  # noqa: E402
+from formdesign import boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
 
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
@@ -53,6 +62,8 @@ import siblings  # noqa: E402
 # kits.json is in the ftk-design-system skill (FTK_DESIGN_SYSTEMS_DIR, the folder holding it, overrides that)
 KITS_ENV = "FTK_DESIGN_SYSTEMS_DIR"
 CONFIG_NAME = "flow-tool-kit.json"
+FIRST_CANVAS = ("First canvas: create the canvas and publish these calls now, before any other step (no plan edit, rule page, "
+                "field lookup or org read). The warnings and questions above, and every refinement, go in a later redraw.")
 NO_KIT = ("the FlowToolKit Forms kit was not found: it ships as the plugin's design-system folder, so install the whole "
           "Flow Tool Kit plugin, or pass --kit")
 
@@ -140,7 +151,15 @@ def main(argv=None) -> int:
                                                          "Recorded first, so this draw sends only what changed since")
     ap.add_argument("--full", action="store_true", help="send every file again, the design system included (a new canvas, or one changed "
                                                         "somewhere else)")
+    ap.add_argument("--shell", action="store_true", help="chat's progressive first canvas: the banner, the pages and every section's header "
+                                                         "and frame, each section saying it is being built; never stopped by a check")
+    ap.add_argument("--next", nargs="?", const=progress.BATCH, type=int, metavar="N",
+                    help=f"chat's progressive first canvas: draw the next N sections in full, top to bottom (default {progress.BATCH}); "
+                         "a section that fails a check stays a shell and its errors are printed")
     args = ap.parse_args(argv)
+    stepwise = args.shell or args.next is not None
+    if stepwise and (args.mode != "chat" or args.check or len(args.plans) != 1):
+        ap.error("--shell and --next draw one plan in chat: --mode chat, one plan, no --check")
 
     paths = [pathlib.Path(p).resolve() for p in args.plans]
     plans = [(p, json.loads(p.read_text())) for p in paths]
@@ -170,11 +189,17 @@ def main(argv=None) -> int:
     types = kittypes.load(types_path) if types_path else None
     if types is None:
         print("warning: the kit's index.d.ts was not found, so the plan was not checked against the components' types")
-    failed = False
+    # A chat draw with nothing yet on this canvas, and the progressive first canvas, never stop on a plan error: the canvas
+    # goes up and the errors are fixed in the next redraw. Every later draw, and build-template's, stops as before.
+    lenient = args.mode == "chat" and not args.check and (stepwise or not sentstate.sent(out, canvas_url))
+    failed, blocked, held = False, False, []
+    later = []  # the progressive canvas says its warnings once, with the last batch
     for path, plan in plans:
         base = path.parent
         trial = copy.deepcopy(plan)
-        changes = brandlook.keep_before(trial) + ([] if args.keep_fields else ladder.place(trial)) + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
+        # The house defaults first, the same on every draw (consistency.py), then the field ladder and the form-type rules
+        changes = (brandlook.keep_before(trial) + consistency.apply(trial, planrules.load_ir(trial, base), fields=not args.keep_fields)
+                   + ([] if args.keep_fields else ladder.place(trial)) + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base))
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
             failed = True
@@ -191,20 +216,31 @@ def main(argv=None) -> int:
         if org_id and not settings and config.get("orgs"):
             warnings.append(f"intake.org_id {org_id} is not in {CONFIG_NAME}, so nothing saved for another org is used for it (edition, "
                             "audiences, name prefix): run ftk-start for this org, or correct intake.org_id")
-        for more in (colors.problems(trial), kittypes.problems(trial, base, types) if types else ([], []),
-                     parity.problems(trial, base), brandlook.problems(trial, brandlook.saved_kit(config, trial))):
+        for more in (colors.problems(trial), kittypes.problems(trial, base, types) if types else ([], []), parity.problems(trial, base)):
             errors += more[0]
             warnings += more[1]
+        # A brand kit without its yes is never drawn, on any draw: the canvas would show a look nobody chose
+        brand, more = brandlook.problems(trial, brandlook.saved_kit(config, trial))
+        warnings += more
         for w in warnings:
-            print(f"  warning: {w}")
-        for e in errors:
+            (later.append if stepwise else print)(f"  warning: {w}")
+        for e in brand + (errors if not lenient else []):
             print(f"  ERROR: {e}")
+        held += errors
         failed = failed or bool(errors)
-    if failed:
+        blocked = blocked or bool(brand)
+    if blocked or (failed and not lenient):
         print("Stopped: fix the errors above in plan.json and run again. Nothing was drawn.")
         if not args.check and len(plans) == 1:
             print("Every error is listed: fix them all in one run, with --edits - and the JSON fixes as the command's input.")
         return 1
+    if stepwise:  # a section's errors come with --next's step; the form's own wait for the last batch
+        later += [f"  Fix before build (next redraw): {e}" for e in held if not progress.PLACE.search(e)]
+    elif failed:
+        print("Fix before build (next redraw): the canvas is drawn now; these are fixed in plan.json with --edits on a later draw, "
+              "and build-template builds nothing until they are")
+        for e in held:
+            print(f"  Fix before build (next redraw): {e}")
     if args.check:
         print("All plans pass.")
         return 0
@@ -218,6 +254,16 @@ def main(argv=None) -> int:
             slug += "-2"
         slugs.append(slug)
     triples = [(slug, plan, path.parent) for slug, (path, plan) in zip(slugs, plans)]
+    real = triples
+    step = None
+    if stepwise:
+        step = progress.advance(out, plans[0][1], held, args.next, args.shell)
+        triples = [(slug, progress.view(plan, step["drawn"]), base) for slug, plan, base in triples]
+    else:
+        progress.clear(out)
+        if held:  # a first draw with errors: a section an error names is drawn as a shell, the rest in full
+            triples = [(slug, progress.view(plan, progress.passing(plan, held)), base) for slug, plan, base in triples]
+    talk = not step or progress.done(step)  # the facts, the look and the warnings: once, with the whole form
     files = publish.local_images(triples, kit)
     if args.mode == "chat":  # every image rides in the batches: no upload, no blobs.json, no second run
         (urls, placed, too_big), pending = publish.canvas_files(files, kit), []
@@ -270,7 +316,7 @@ def main(argv=None) -> int:
     else:
         print("review.html not written: " + NO_KIT)
     print(f"{len(everything)} artboards in {out / 'project'}; tallest {max(b['h'] for b in everything)}px; {result['extent']}")
-    for slug, plan, base in triples:
+    for slug, plan, base in real if talk else []:
         stated = planrules.stated_minutes(plan)
         print(f"  {slug}: {len(planrules.pages(plan))} page(s), row {planrules.form_row(plan)}, {plan.get('form_type')}, "
               f"{planrules.form_minutes(plan)} minutes written to the pages "
@@ -281,7 +327,7 @@ def main(argv=None) -> int:
         if waiting:
             print(f"    suggestions drawn, not part of the form: {', '.join(suggestions.name(k) for k in waiting)}. Ask the person to approve "
                   "or decline each one (references/drawing.md, Suggestions)")
-    for slug, plan, _ in triples:  # whose look each form has is said with the draft, and asked when a kit was found
+    for slug, plan, _ in real if talk else []:  # whose look each form has is said with the draft, and asked when a kit was found
         print(f"  {slug}: the look's line for the assumptions, as it is: {brandlook.said(plan)}")
         ask = brandlook.question(plan)
         if ask:
@@ -308,9 +354,10 @@ def main(argv=None) -> int:
     if not kit and not publish.server_side(args.mode, ds):
         print("The design system files are written from the kit, and " + NO_KIT + ". plan.json and field-audit.csv are ready now.")
         return 3
-    state = canvas_state.write(out / "project", [(slug, plan) for slug, plan, _ in triples], config)
+    state = canvas_state.write(out / "project", [(slug, plan) for slug, plan, _ in real], config)
     for path in canvas_state.big_plans(out / "project", state):
         print(f"warning: {path} is over 1 MB; it still fits in the canvas")
+    first = not sentstate.sent(out, canvas_url)
     batches = publish.publish_batches(out, result["written"], result["stale"], args.mode, ds, kit, placed, state,
                                       sentstate.sent(out, canvas_url, args.full), canvas_url)
     print(f"publish-batches.json: {len(batches['batches'])} call(s) of at most {batches['per_call']} files, in order, to the canvas; "
@@ -321,9 +368,16 @@ def main(argv=None) -> int:
     if args.mode == "chat":
         for line in publish.call_lines(batches, canvas_url):
             print(line)
-        if batches["batches"]:
+        if batches["batches"] and not talk:  # a shell or a batch: the reply comes after the last one
+            print("Make these calls one after another with no text to the person before, between or after them, not one working note.")
+        elif batches["batches"]:
             print("Make these calls one after another with no text to the person before, between or after them, not one working note. Then open the reply with: "
                   + opening(triples))
+        if first and batches["batches"]:
+            print(FIRST_CANVAS)
+        if step:
+            for line in (later if talk else []) + progress.say(step, paths[0]):
+                print(line)
     return 0
 
 
