@@ -229,13 +229,12 @@ def build(document: dict, proposals, validation: list[dict],
     # 10. What an application should carry that the source does not ask: shown as a suggestion, never added silently.
     suggested = signers.suggestions(document)
     if suggested:
-        names = {"signature": "the built-in signature", "certify": "one \"I certify\" statement",
-                 "county": "County in its own section"}
+        names = {"signature": "the built-in signature", "certify": "one \"I certify\" statement"}
         add(
             "Suggested additions",
             "Your form does not ask for " + ", ".join(names[s["kind"]] for s in suggested)
             + ". Show them on the design as suggestions?",
-            "Applications usually close with a signature and a certification, and County sits beside an address. "
+            "Applications usually close with a signature and a certification. "
             "Nothing is added unless you approve it.",
             "Show them marked as suggestions, so you approve or decline each one on the design.",
             options=["Show them as suggestions (recommended)", "Leave them out"],

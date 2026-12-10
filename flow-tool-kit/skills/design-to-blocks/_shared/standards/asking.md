@@ -111,7 +111,7 @@ Only these are asked, and only when one is real for this form, after the draft a
 | The org's type is unknown and the form saves people | The conversion setup returns no values: adding a Contact to an Account means something different in NPSP, Nonprofit Cloud and regular Salesforce | With the draft, only with an org connected. No org connected: an assumption (regular Salesforce), checked when one is |
 | NPSP or Nonprofit Cloud without the Flow Tool Kit extension, no earlier answer, and the form saves people | The conversion setup returns no values until it is installed or declined | With the draft: install it first (recommended), or build your own |
 | A shared component would be changed in place | It changes every form that uses it; never a default | Its own question, naming everything it reaches |
-| A suggestion (the signature, I certify, County) has no answer | build-template writes nothing while one is neither approved nor declined; the draft is never stopped | With the draft: approve or decline each |
+| A suggestion (the signature, I certify) has no answer | build-template writes nothing while one is neither approved nor declined; the draft is never stopped | With the draft: approve or decline each |
 | New fields the org lacks | build-template stops and writes nothing | When the build starts, once, with every field listed: it is the build's own yes (Changes in the org). In chat, where each answer goes is asked first (the org connector standard, A field the org lacks) |
 | A `[placeholder]` still in an email's words | build-email-templates refuses to build the email | When the emails are built. The draft avoids it ("reply to this email") where it can |
 

@@ -111,7 +111,7 @@ def say(step: dict, plan_path: pathlib.Path) -> list[str]:
     again = f"python3 scripts/draw_plan.py {plan_path} --mode chat --published all --next"
     if done(step):
         lines.append(f"All sections drawn ({step['total']} of {step['total']}). Publish these calls; then the design notes and assumptions, "
-                     "then the org work.")
+                     "then the component library check, never an org query first.")
         return lines
     names = ", ".join(f"pages[{p}].sections[{s}]" for p, s in step["held"])
     drawn = f"{len(step['drawn'])} of {step['total']} section(s) drawn"

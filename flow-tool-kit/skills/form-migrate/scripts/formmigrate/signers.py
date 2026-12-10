@@ -12,7 +12,7 @@ It is safe to run twice. ``place(proposals, document)`` then plans them:
   When the parent is the only person who signs, theirs is the built-in signature.
 
 ``suggestions(document)`` names what the house rules want on an application and the source does not ask: the built-in
-signature, one "I certify" statement and County beside an address. They are shown for the person to approve, never
+signature and one "I certify" statement. County is never suggested; it appears only when the source has it or the person asks. They are shown for the person to approve, never
 added silently.
 """
 
@@ -224,10 +224,6 @@ def suggestions(document: dict) -> list[dict]:
         out.append({"kind": "certify", "message":
                     "Suggested, not in the source: one \"I certify\" statement with the signature. Show it on the design "
                     "for the person to approve or decline; its wording is theirs."})
-    if fieldplan._address_blocks(document) and not any(_COUNTY.search(f.get("label") or "") for f in fields):
-        out.append({"kind": "county", "message":
-                    "Suggested, not in the source: County, in its own section beside the address (an address section "
-                    "holds only its address). Show it on the design for the person to approve or decline."})
     return out
 
 

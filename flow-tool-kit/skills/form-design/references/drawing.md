@@ -34,15 +34,15 @@ What `draw_plan.py` draws and why, the checks it runs before drawing, and how th
 
 ### Suggestions
 
-What an application lacks (`suggestions` in plan.json: `signature`, `certify`, `county`) is drawn from its status. An entry that says neither approved nor declined is proposed, and the run writes one for each suggestion of `source.ir`, or of an `ir.json` beside the plan, that the plan lacks. **One nobody answered stops the build (build-template refuses it), never the draft.**
+What an application lacks (`suggestions` in plan.json: `signature`, `certify`; an older plan's `county` is drawn, never created) is drawn from its status. An entry that says neither approved nor declined is proposed, and the run writes one for each suggestion of `source.ir`, or of an `ir.json` beside the plan, that the plan lacks. **One nobody answered stops the build (build-template refuses it), never the draft.**
 
 | Status | On the canvas | In `pages` |
 |---|---|---|
-| `proposed` | A card: what it is, what approving does, what declining does, and how it would look. County goes under the address, the statement under the form's signature, and the rest at the end of the form. The statement's wording is an example, said to be one | Never. It is not built, not counted, and not on the review screen or in the field audit |
+| `proposed` | A card: what it is, what approving and declining do, and how it would look. County (older plans) goes under the address, the statement under the form's signature, and the rest at the end of the form. The statement's wording is an example, said to be one | Never. It is not built, not counted, and not on the review screen or in the field audit |
 | `approved` | Part of the form, drawn like any section | Its section, added in the same run as the status |
 | `declined` | Nothing | Never |
 
-Only the person approves or declines, in a comment on the card or in their reply; silence is not an answer. Write what they said as the status and in `decisions`. For an approved one, add its section with the same `--edits`: County as its own section right after the address, the signature as the last section (Printed Name, Date and the signature pad), and the statement as one attestation in the signature section, in their words. With the original look, also list each added question in `changes_from_source` with its `source_id` and `approved` true. The run stops when an answer and the form disagree: a declined one still in `pages`, or an approved one that is missing. A section put in `pages` before its suggestion is answered is drawn inside the same box ("Suggestion: not approved yet"), left off the review screen and the field audit, and warned about.
+Only the person approves or declines, in a card comment or their reply; silence is no answer. Write what they said as the status and in `decisions`. For an approved one, add its section with the same `--edits`: County (older plans) right after the address, the signature as the last section (Printed Name, Date and the signature pad), and the statement as one attestation in the signature section, in their words. With the original look, also list each added question in `changes_from_source` with its `source_id` and `approved` true. The run stops when an answer and the form disagree: a declined one still in `pages`, or an approved one that is missing. A section put in `pages` before its suggestion is answered is drawn inside the same box ("Suggestion: not approved yet"), left off the review screen and the field audit, and warned about.
 
 ### Size
 
@@ -126,7 +126,7 @@ Every error is listed in the same run, so fix them all in one: `--edits` takes a
 
 - No source link; no inactive message; an API name in respondent copy.
 - A source question form-migrate marked `sensitive` whose plan field carries no mark.
-- A suggestion (the signature, I certify, County) nobody has approved or declined: the run writes it into the plan as `proposed` and the draft goes on. Only build-template stops on it. It is drawn as a suggestion, its section included when `pages` already holds it.
+- A suggestion (the signature, I certify) nobody has approved or declined: the run writes it into the plan as `proposed` and the draft goes on. Only build-template stops on it. It is drawn as a suggestion, its section included when `pages` already holds it.
 - With the original look: a confirmation or closed message that states a next step or promise (a review, a call, a time). Keep it only when the source or the org confirms it.
 - A headerless section with a frame, or a titled section with fields and no frame.
 - A one-page survey with no Survey Section.
