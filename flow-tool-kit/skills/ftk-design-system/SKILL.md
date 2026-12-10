@@ -52,6 +52,10 @@ A canvas never needs one: form-design and design-to-blocks write these files int
 4. **A pasted link** is saved at once, with **ftk-start**'s `python3 <ftk-start>/scripts/ftk_config.py set-design-system forms --url <link>` (or `site_blocks`). Then check the copy (Is an installed copy current, below) and save again with `--kit-version <the version the check printed>`. When its files cannot be read in this session, the link is saved without a version and the reply says the copy was not checked. An older copy is updated in place, same link (Is an installed copy current, step 6).
 5. **Answer B, or a listing that found none**, is the only start to an install: load `flow-tool-kit:ftk-start` with the Skill tool (in chat, read its SKILL.md) and follow its design system step. A second copy is never made without the person saying none exists: a copy that exists is updated in place instead.
 
+## Are the plugin's own kits intact
+
+One command, no other step: `python3 -I <ftk-start>/scripts/ds_install.py status` checks every bundled kit file against `kits.json` and prints one line per kit, such as `ftk-forms: plugin ships 2.2.4; bundled kit ok`. Report each line as printed. It reads no account and no org.
+
 ## Is an installed copy current
 
 A copy is current only when its files are the shipped ones. Its title, its date, its README and its tokens prove nothing: an older copy can hold the same README and tokens and still draw with an older component bundle.
