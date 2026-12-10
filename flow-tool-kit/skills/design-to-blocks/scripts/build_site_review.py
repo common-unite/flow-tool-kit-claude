@@ -2,6 +2,7 @@
 """Draw a site's review canvas from its page.json files with the real FlowToolKit Site Blocks components.
 
     python3 -I build_site_review.py --site _site/<slug> [--mode code|chat] [--kit DIR] [--config flow-tool-kit.json] [--no-measure]
+                                    [--published all|N] [--full]
     python3 -I build_site_review.py --site _site/<slug> --record-blobs '<{"name or file": "/_blob/<id>"}>'
 
 page.json is the source of truth and this draws it; every house rule for a site canvas lives here once. Rerun after any
@@ -14,18 +15,26 @@ assets) and pages/<urlName>.json (references/page-json.md). Writes, under <site>
   project/SectionJobs.dc.html                    every section's job and design card, and the handoff checklist
   project/ContentToCollect.dc.html               photos, copy and numbers still owed, every [CONFIRM: ...], sample records
   project/canvas.json                            the canvas index, with the Site Blocks design system installed (namespace sb)
-  publish-batches.json                           the publish as `files` maps (root design/), in order, within the per-call limit
+  publish-batches.json                           the publish as `files` maps (root design/), in order, within the per-call limit:
+                                                 only the files that changed since the last confirmed publish
+  publish-pending.json, publish-state.json       what the printed calls send, and what is confirmed on the canvas (_shared/lib/sentstate.py)
   uploads.json                                   images the artboards draw that are not uploaded to the canvas yet
   review.html                                    one self-contained page with every artboard, for when the Design type is off
 
---mode code (Claude Code): the design system's code and tokens are copied server side from the person's own Site Blocks
-design system (its link is design_systems.site_blocks.url in flow-tool-kit.json). --mode chat: chat cannot copy between
-artifacts, so those files are written from the kit the plugin ships (its ftk-design-system skill) into design/project/ds/sb/ and sent 16 to a call. Images are
-never copied: the canvas serves an image only as an upload to it.
+--mode code (Claude Code) with a Site Blocks link (design_systems.site_blocks.url in flow-tool-kit.json): the design
+system's code and tokens are copied server side from the person's own copy. Otherwise (chat always, Claude Code with no
+link) those files are written from the kit the plugin ships (its ftk-design-system skill) into design/project/ds/sb/ and
+published from there, 16 to a call in chat: a canvas never needs an installed design system. Images are never copied: the
+canvas serves an image only as an upload to it.
+
+A redraw sends only the files that changed since the last confirmed publish: the design system files go once, an unchanged
+artboard never twice, and nothing changed means no publish call. --published all|N, given on the next draw, records the
+calls of this one that went through (nothing is recorded without it, so a failed publish is never counted as sent); --full,
+or a different canvasUrl in site.json, sends everything again.
 
 Components are mounted as <x-import component-from-global-scope="SB.Section">, nested, each one's props from renderVals()
-through dc-props. No screenshots, no look-alikes. Exit codes: 0 drawn, 1 errors (nothing publishable), 3 drawn without
-a design system link (review.html is still written).
+through dc-props. No screenshots, no look-alikes. Exit codes: 0 drawn, 1 errors (nothing publishable), 3 the Site Blocks kit
+itself is missing (nothing drawn).
 """
 import argparse
 import base64
@@ -45,6 +54,7 @@ sys.path.insert(0, str(HERE))
 import htmlcheck  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import siblings  # noqa: E402
+import sentstate  # noqa: E402
 
 NS = "sb"  # the folder the design system is installed in on the canvas: project/ds/sb/
 DESKTOP, PHONE = 1280, 390
@@ -78,6 +88,10 @@ FREE_FORM_OBJECTS = {"Account", "Contact", "Lead", "Case", "Campaign", "Campaign
 
 class SiteError(SystemExit):
     pass
+
+
+class KitMissing(SiteError):
+    """The Site Blocks kit the plugin ships is not there: exit 3"""
 
 
 def esc(s):
@@ -115,7 +129,7 @@ def default_kit(skill_dir=HERE.parent):
         return pathlib.Path(siblings.find(str(skill_dir), "ftk-design-system", markers=["site-blocks/project"],
                                           env=KITS_ENV)) / "site-blocks"
     except siblings.NotFound as missing:
-        raise SiteError(f"Site Blocks kit not found. {missing}")
+        raise KitMissing(f"Site Blocks kit not found. {missing}")
 
 
 def find_kit(arg=None):
@@ -123,7 +137,7 @@ def find_kit(arg=None):
     kit = Kit(root)
     missing = [p for p in ["tokens.json", LWR_CSS] + DS_FILES + REACT_FILES if not kit.file(p)]
     if missing:
-        raise SiteError(f"Site Blocks kit not found or incomplete at {root} (missing {', '.join(missing)}). The kits ship in "
+        raise KitMissing(f"Site Blocks kit not found or incomplete at {root} (missing {', '.join(missing)}). The kits ship in "
                         "the plugin's ftk-design-system skill: install the whole Flow Tool Kit plugin, or pass --kit to use "
                         "another copy.")
     schema_file = root / "tools/schema.json"
@@ -1011,18 +1025,19 @@ def site_js(image_urls, asset_base, lwr=False):
             "  SB.Section.canvasAdapter = true;\n})();\n")
 
 
-def publish_batches(design, files, stale, mode, ds_url, kit, lwr):
+def publish_batches(design, files, stale, mode, ds_url, kit, lwr, confirmed=None, canvas_url=None):
     """design/publish-batches.json: the publish as `files` maps (root design/), in order, each within the mode's per-call limit.
 
-    code: the design system's code and tokens copied server side from the person's own Site Blocks artifact. chat: written from
-    the kit into design/project/ds/sb/ first. canvas.json goes in the last batch, so the canvas opens on a complete set.
-    Images are never in a batch: they are uploads (uploads.json). Returns None when code mode has no design system link."""
+    code with a link: the design system's code and tokens copied server side from the person's own Site Blocks artifact.
+    Otherwise (chat, or code with no link): written from the kit into design/project/ds/sb/ first. canvas.json goes in the
+    last batch, so the canvas opens on a complete set. Images are never in a batch: they are uploads (uploads.json).
+
+    `confirmed` (sentstate.sent: the files confirmed on this canvas by their digest) leaves out every file the canvas already
+    holds as it is now, the design system files included; nothing changed means no batch. design/publish-pending.json records
+    what these calls send, for the next draw's --published."""
     entries = [(f, f) for f in files]
     ds = [stylesheet(lwr)] + DS_FILES[1:] + ["tokens.json"]
-    if mode == "code":
-        if not ds_url:
-            (design / "publish-batches.json").unlink(missing_ok=True)
-            return None
+    if mode == "code" and ds_url:
         entries += [(f"project/ds/{NS}/{f}", {"artifact": ds_url, "path": f"project/{f}"}) for f in ds]
     else:
         for f in ds:
@@ -1031,10 +1046,9 @@ def publish_batches(design, files, stale, mode, ds_url, kit, lwr):
             shutil.copyfile(kit.file(f), target)
             entries.append((f"project/ds/{NS}/{f}", f"project/ds/{NS}/{f}"))
     entries += [(f"project/{name}", None) for name in stale]
-    size = BATCH[mode] - 1
-    batches = [dict(entries[i:i + size]) for i in range(0, len(entries), size)] or [{}]
-    batches[-1]["project/canvas.json"] = "project/canvas.json"
-    out = {"mode": mode, "root": str(design.resolve()), "per_call": BATCH[mode], "design_system": ds_url, "batches": batches}
+    batches, kept = sentstate.batch(design, entries, {}, BATCH[mode], confirmed, canvas_url)
+    out = {"mode": mode, "root": str(design.resolve()), "per_call": BATCH[mode], "design_system": ds_url, "batches": batches,
+           "unchanged": kept}
     (design / "publish-batches.json").write_text(json.dumps(out, indent=1) + "\n")
     return out
 
@@ -1152,10 +1166,15 @@ def write_standalone(path, site, page_boards, static_boards, kit, site_dir, ds_p
 
 # ---------- main ----------
 
-def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None):
+def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None, published=None, full=False):
     kit, schema, limits = find_kit(kit_arg)
     site_dir = pathlib.Path(site_dir).resolve()
     site, pages = load_site(site_dir)
+    if published:  # first, so this draw sends only what changed since the calls that went through
+        try:
+            print(sentstate.confirm(site_dir / "design", published, site.get("canvasUrl")))
+        except ValueError as exc:
+            raise SiteError(f"Stopped: {exc}. Nothing was changed.")
     config, _ = find_config(site_dir, config_arg)
     ds = design_system(config)
     warnings = [w for entry, page in pages for w in validate(entry["urlName"], page, schema, site, entry)]
@@ -1250,8 +1269,11 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None)
     kept_notes = {k: v for k, v in (previous.get("notes") or {}).items() if not re.match(r"^(t|n)_", k)}  # notes people drew stay
     systems = [s for s in previous.get("designSystems") or [] if s.get("namespace") != NS]
     old = next((s for s in previous.get("designSystems") or [] if s.get("namespace") == NS), {})
-    systems.append({"title": ds.get("title") or "FlowToolKit Site Blocks", "namespace": NS, "artifact": ds.get("url"),
-                    "version": ds.get("kit_version") or old.get("version"), "copiedAt": old.get("copiedAt") or created["at"]})
+    system = {"title": ds.get("title") or "FlowToolKit Site Blocks", "namespace": NS, "artifact": ds.get("url"),
+              "version": ds.get("kit_version") or old.get("version"), "copiedAt": old.get("copiedAt") or created["at"]}
+    if not ds.get("url"):
+        del system["artifact"]  # written from the plugin's kit: no installed copy to point at
+    systems.append(system)
     # Keep the index keys this run does not own: the canvas editor adds some of its own
     canvas = {**previous, "v": 3, "createdOnFiles": created, "title": previous.get("title") or site.get("canvasTitle") or f"{site.get('title', 'Site')} site review",
               "launch": previous.get("launch") or {"view": "canvas"}, "pages": previous.get("pages") or [], "boards": boards, "order": order,
@@ -1264,7 +1286,8 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None)
     # the drawn trees too: a record-field photo is drawn with a package stand-in the pages never name
     uploads, missing = used_images(site, [p for _, p in pages] + [b[3] for b in boards_src], ds_path, kit, site_dir)
     files = [f"project/{p.name}" for p in sorted(project.iterdir()) if p.is_file() and p.name != "canvas.json"]
-    publish = publish_batches(design, files, stale, mode, ds.get("url"), kit, lwr)
+    publish = publish_batches(design, files, stale, mode, ds.get("url"), kit, lwr,
+                              sentstate.sent(design, site.get("canvasUrl"), full), site.get("canvasUrl"))
     paths = [u["file"] for u in stage_uploads(design, uploads)]
     (design / "uploads.json").write_text(json.dumps({"canvas": site.get("canvasUrl"), "files": uploads,
                                                      "file_paths": [paths[i:i + 25] for i in range(0, len(paths), 25)]}, indent=1) + "\n")
@@ -1282,15 +1305,19 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None)
     size = write_standalone(design / "review.html", site, standalone_pages, statics, kit, site_dir, ds_path, fonts_href, lwr)
     if size > 15_000_000:
         warnings.append(f"review.html is {size // 1_000_000} MB, near the 16 MB page limit; fewer photos keep it smaller")
-    if publish is None:
-        warnings.append("No FlowToolKit Site Blocks design system link in flow-tool-kit.json (design_systems.site_blocks.url): run ftk-start's design "
-                        "system step to install your own copy, then rerun. review.html is written meanwhile; in chat, use --mode chat")
     failing = [c for c in checks if c[0][2] == "Fix"]
     print(f"pages {len(pages)} artboards {len(boards)} sections {sum(len(p.get('sections') or []) for _, p in pages)} "
           f"to-collect {collect} handoff-fixes {len(failing)} errors {len(errors)} measured {'yes' if heights else 'no'} "
-          f"drawn as {'LWR' if lwr else 'Aura'} publish {'%d batch(es), %s mode' % (len(publish['batches']), mode) if publish else 'waiting for a design system link'}")
+          f"drawn as {'LWR' if lwr else 'Aura'} publish {len(publish['batches'])} batch(es), {mode} mode, design system {'copied from ' + ds['url'] if mode == 'code' and ds.get('url') else "files from the plugin's kit"}, "
+          f"{len(publish['unchanged'])} file(s) unchanged on the canvas not sent again")
     for line in warnings + errors:
         print("  " + line)
+    if errors:  # nothing publishable: no call to confirm later
+        (design / sentstate.PENDING).unlink(missing_ok=True)
+    else:
+        preface = None if mode == "chat" else "Each call's files map is in design/publish-batches.json, in order: publish it as written."
+        for line in sentstate.call_lines(publish["batches"], publish["unchanged"], site.get("canvasUrl"), publish["root"], preface):
+            print(line)
     return {"boards": boards, "errors": errors, "warnings": warnings, "publish": publish, "checks": checks}
 
 
@@ -1298,20 +1325,27 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--site", default=".", help="the site folder (_site/<slug>) holding site.json and pages/")
     parser.add_argument("--mode", choices=("code", "chat"), default="code",
-                        help="code: Claude Code copies the design system server side; chat: files from the bundled kit, 16 a call")
+                        help="code: Claude Code copies the design system server side from its link (no link: files from the "
+                             "plugin's kit); chat: files from the plugin's kit, 16 a call")
     parser.add_argument("--kit", help="the Site Blocks kit folder (default: site-blocks/ in the plugin's ftk-design-system skill)")
     parser.add_argument("--config", help=f"the project config (default: {CONFIG_NAME} in the site folder or a folder above it)")
     parser.add_argument("--no-measure", action="store_true", help="estimate heights instead of rendering each artboard here")
     parser.add_argument("--record-blobs", metavar="JSON", help="a file or inline JSON object mapping each design/uploads.json name or file to the "
                         "/_blob/ url its upload returned; written into site.json assets before the build")
+    parser.add_argument("--published", metavar="all|N", help="the publish calls the last draw printed went through: all, or the first N. "
+                        "Recorded first, so this draw sends only what changed since")
+    parser.add_argument("--full", action="store_true", help="send every file again, the design system included (a new canvas, or one "
+                        "changed somewhere else)")
     args = parser.parse_args(argv)
     if args.record_blobs:
         raw = pathlib.Path(args.record_blobs).read_text() if pathlib.Path(args.record_blobs).is_file() else args.record_blobs
         print(f"recorded {record_blobs(args.site, json.loads(raw))} blobs in site.json")
-    result = build(args.site, args.kit, not args.no_measure, args.mode, args.config)
-    if result["errors"]:
-        return 1
-    return 3 if result["publish"] is None else 0
+    try:
+        result = build(args.site, args.kit, not args.no_measure, args.mode, args.config, args.published, args.full)
+    except KitMissing as missing:
+        print(missing.code)
+        return 3
+    return 1 if result["errors"] else 0
 
 
 if __name__ == "__main__":

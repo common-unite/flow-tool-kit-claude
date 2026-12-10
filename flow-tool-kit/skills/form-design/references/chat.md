@@ -2,20 +2,27 @@
 
 ## Few steps
 
-A chat reply stops after a limited number of steps ("This response ended early"), and a long form can use them all before the canvas is drawn. Every command, file read or publish sent on its own is one step, so:
+A chat reply stops after a limited number of steps ("This response ended early"), and a long form can use them all before the canvas is drawn. Every command, file read or publish sent on its own is one step, so the person sees a canvas first and the rest fills it in:
 
-1. **Read together, one page per command.** Open [before-drawing.md](before-drawing.md), [decisions.md](decisions.md), [_shared/standards/plan-format.md](../_shared/standards/plan-format.md), [_shared/standards/plan-components-emails.md](../_shared/standards/plan-components-emails.md), [_shared/standards/form-type-rules.md](../_shared/standards/form-type-rules.md) and the design system README in one step, each once and each with its own command: never two pages in one command, and never the file a cut output was kept in ([_shared/standards/asking.md](../_shared/standards/asking.md), Reading the plugin's pages in chat). [drawing.md](drawing.md) is for a step that fails: a run prints every error, every publish call and the reply's opening by itself.
+1. **First canvas first, in one command.** As soon as `ir.json` is written and the look is answered (a brief has none to answer), before the org catalog and before any page below is read:
+
+   ```bash
+   python3 scripts/starter_plan.py _forms/<slug> --look original && python3 scripts/draw_plan.py _forms/<slug>/plan.json --mode chat
+   ```
+
+   The script writes a starter `plan.json` that passes the checks: every question in the source's order, page and section, with its control, widths, required flag and show/hide rule, a proposed field the draw moves to a packaged one, and a placeholder contact in the confirmation. It also records the objects the form creates or updates (`intake.objects`), from form-migrate's mappings or the source's connector; when neither names one, `questions` carries one question with a suggested answer from the form's questions, asked in the first canvas's reply (the canvas never waits for it), and the answer goes into `intake.objects`. The draw applies the form-type rules. Then create the canvas from the Design type and publish the calls the run printed: about four steps from the source to a canvas. A brand kit the person chose goes on in a later draw ([Restyle with the kit, in one pass](#restyle-with-the-kit-in-one-pass)); one that is wanted and not ready, or not made yet, never holds the canvas: brand-kit runs as its own step after it ([before-drawing.md](before-drawing.md), step 6). A fillable PDF's read is confirmed first, as always: the script stops until it is. It never overwrites a `plan.json` that exists.
+2. **Then the org and the rules. Read together, one page per command.** The org catalog runs now (ftk-start, step 3): one round, every metadata and record component with its look, no field read. Fields are read only for Form Submission and the objects in `intake.objects`, at the mapping step (org-catalog, The field read); `match` puts the components on those objects first. With no brand kit chosen and a look that is not the original's, the org's look goes on the next draw: org-catalog's `catalog.py look <catalog.json> --plan _forms/<slug>/plan.json --edits` prints its brand color and fonts (inherited: drawn, never saved) and the theme its templates wear as edits for the same `--edits` list (step 4), so the redraw looks like the org's own forms. Open [chat-rules.md](chat-rules.md), the one rule sheet chat needs to edit the plan (about 12 KB, in place of six pages of about 106 KB), in the same step, each with its own command: never two pages in one command, and never the file a cut output was kept in ([_shared/standards/asking.md](../_shared/standards/asking.md), Reading the plugin's pages in chat). A page it points to is opened only for the question it names there. [drawing.md](drawing.md) is for a step that fails: a run prints every error, every publish call and the reply's opening by itself.
    With no brand named, the list of this account's artifacts is read in this step too ([before-drawing.md](before-drawing.md), step 6): the list only, no kit is opened before a yes.
-2. **The source in one run:** `python3 scripts/source_brief.py _forms/<slug>/ir.json`. Nothing else is printed from `ir.json`, unless a script listed there looks like form logic.
-3. **Write it to pass the first time.** The check refuses anything else, so use only these:
+3. **The source in one run:** `python3 scripts/source_brief.py _forms/<slug>/ir.json`. Nothing else is printed from `ir.json`, unless a script listed there looks like form logic.
+4. **Edit the starter, never write the plan again.** The catalog's reuse questions, the copy, the components, `intake.catalog` (the catalog's path) and the rest go in as `--edits` on the next draw (below), all in one list. Until `intake.catalog` is set, a question about a target object asked on Form Submission is a warning on the starter's canvas; from then on it stops the draw. Every edit has to pass, so use only these:
    - a page's button: Continue, Submit, Save, Submit Form, Submit Application, Save Proposal, Apply Now, Learn More, Get Started or Start Step (Continue on an ordinary page, never Next);
    - the submit button: Submit, Submit Form, Submit Survey, Submit Application, Submit Registration, Submit Payment, Save, Save Proposal, Register, Apply Now or Update;
    - the confirmation message (optimised look): at least two paragraphs of four words or more, at least four sentences and 45 words, saying what happens next and giving a contact (a name, mailbox or phone, or a `[placeholder]` listed in `questions`).
-   **Write the whole `plan.json` in one step, then draw it:** `python3 scripts/draw_plan.py _forms/<slug>/plan.json --mode chat`. One command can do both. No `--check` first: the run checks before it draws.
-4. **Every error in one command.** A run lists them all. Put every fix in one list, and the same command applies it, checks again and draws:
+   With no source to start from, write the whole `plan.json` in one step, then draw it: `python3 scripts/draw_plan.py _forms/<slug>/plan.json --mode chat`. One command can do both. No `--check` first: the run checks before it draws.
+5. **Every error in one command.** A run lists them all. Put every fix in one list, and the same command applies it, checks again and draws. Add `--published all` when every call of the last draw went through (`--published 2` when only the first two did), so this draw sends only what changed since:
 
    ```bash
-   python3 scripts/draw_plan.py _forms/<slug>/plan.json --mode chat --edits - <<'EDITS'
+   python3 scripts/draw_plan.py _forms/<slug>/plan.json --mode chat --published all --edits - <<'EDITS'
    [{"at": "pages[0].sections[1].Header_Subtitle__c", "remove": true},
     {"at": "field[tfa_12].required", "set": true},
     {"at": "dropped", "append": {"source_id": "tfa_99", "reason": "A spam timer, not a question"}}]
@@ -24,9 +31,9 @@ A chat reply stops after a limited number of steps ("This response ended early")
 
    Paths count from 0: the error's "page 1, section 5" is `pages[0].sections[4]`. `field[tfa_12]` is the question placed from that source id, wherever it is. An edit of `plan.json` was refused: [_shared/standards/asking.md](../_shared/standards/asking.md), A refused write to a local file.
    A title or a frame that stops it: [A title or a frame that stops a run](#a-title-or-a-frame-that-stops-a-run), below.
-5. **Publish the calls the run printed**, one after another. `publish-batches.json` never has to be opened. Every file is a local one the run wrote: copy none from another artifact, the person's installed design system included, even when the bytes are identical, because a copy asks the person for permission and the reply stops there. The files are the design system's install, so skip that step of the Design type's instructions and compare nothing with the installed copy.
-6. **A canvas that opens too small to see** (1%, a speck at the top left): read its `project/canvas.json` back and run `scripts/check_canvas.py` on it, which names the cause or says the places are not it ([canvas-too-small.md](canvas-too-small.md)).
-7. **When the steps may run out, `plan.json` comes first.** Write it before anything else that takes steps. A reply that has to stop ends with what is done and the one next step: "The plan is written. Say continue and I'll draw the canvas."
+6. **Publish the calls the run printed**, one after another. `publish-batches.json` never has to be opened. A redraw prints only the files that changed since the last publish it was told went through: the design system files go once, and an unchanged board is never sent again. "Nothing changed" means no call. A new canvas, or one changed somewhere else, takes `--full`. Every file is a local one the run wrote: copy none from another artifact, the person's installed design system included, even when the bytes are identical, because a copy asks the person for permission and the reply stops there. The files are the design system's install, so skip that step of the Design type's instructions and compare nothing with the installed copy.
+7. **A canvas that opens too small to see** (1%, a speck at the top left): read its `project/canvas.json` back and run `scripts/check_canvas.py` on it, which names the cause or says the places are not it ([canvas-too-small.md](canvas-too-small.md)).
+8. **When the steps may run out, the first canvas comes first**, then `plan.json`'s edits. A reply that has to stop ends with what is done and the one next step: "Your first draft is on the canvas. Say continue and I'll check it against your org and finish it."
 
 ## What the person sees
 
@@ -51,7 +58,7 @@ A chat's working folder is emptied between chats, so the run keeps the plan and 
 
 ## Restyle with the kit, in one pass
 
-When a brand kit arrives after the form was drawn (or a pick in it changes), the canvas is restyled once, with nothing asked on the way (which org it is built in waits for the build):
+When a brand kit arrives after the form was drawn (made as its own step after the first canvas, or a pick in it changes), the canvas is restyled once, with nothing asked on the way (which org it is built in waits for the build):
 
 1. **Read the kit with its pictures:** `kit_artifact.py read <file> --images <folder>` in the brand-kit skill's folder, so the logo and banner are here.
 2. **Take every key it gives:** `brandkit.py plan-style _brand/<slug>/brand-kit.json --plan-dir _forms/<slug>` prints `style`, `assets`, `images` and `brand_board`. Put all of them in the plan in one `--edits` list, with `intake.brand`'s `answer` and `yes`.

@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timezone
 
 from ocmatch import THRESHOLD, is_candidate, score
-from ocqueries import PLATFORM_OBJECTS, ftk_present
+from ocqueries import CONVERSION, PLATFORM_OBJECTS, PROBE, THEME_FIELDS, detail_read, ftk_present
 from ocutil import NS, SUBMISSION, bare, canonical_object, failed, ns, parse_json, plain, ran, records, val
 
 CATALOG_VERSION = 1
@@ -27,7 +27,7 @@ def empty(status, note, taken_at=None, org=None):
             "repeated_sections": [], "mapped_forms": [], "placements": {}, "run_time_forms": [], "filing": {"folders": {}, "tags": {}},
             "brand_kit": {"found": "none" if status == "no package" else "unknown",
                                                                         "summary": note},
-            "fields_index": {}, "counts": {}, "problems": [], "warnings": []}
+            "look": {}, "fields_index": {}, "counts": {}, "problems": [], "warnings": []}
 
 
 # ---- fields ----------------------------------------------------------------------------------------------------------
@@ -179,17 +179,28 @@ def metadata_components(raw, index, durable, problems):
         for field in sorted(fields_by_form.get(name, []), key=lambda f: (val(f, f"{NS}position__c") or 0)):
             field_obj = canonical_object(val(field, f"{NS}Object__r.QualifiedApiName") or obj)
             field_obj, field_name = resolve_durable(val(field, f"{NS}fieldName__c"), field_obj, durable)
+            named = val(field, f"{NS}fieldName__r.QualifiedApiName")
+            if named and field_name is None:
+                field_name = ns(named)  # the relationship names the field, with or without the field read
             field_config = parse_json(ns(val(field, f"{NS}config__c") or ""))
             reference = val(field, f"{NS}referenceFormComponent__r.QualifiedApiName")
             section_title = titles.get(val(field, f"{NS}Form_Section__r.QualifiedApiName"), "")
             if reference:
                 uses.append({"component": reference, "via": "field", "where": section_title})
+            unresolved = False
             if field_name is None:
-                if val(field, f"{NS}fieldName__c"):
-                    problems.append(f"Component {name}: a field points to a field this catalog could not resolve "
-                                    f"({val(field, NS + 'fieldName__c')}); it may be deleted or unreadable")
-                continue
+                stored = val(field, f"{NS}fieldName__c")
+                if stored and field_obj not in index:
+                    # A custom field named by its Id, before the field read: kept with its label, resolved at that read
+                    field_name, unresolved = str(stored).rpartition(".")[2], True
+                else:
+                    if stored:
+                        problems.append(f"Component {name}: a field points to a field this catalog could not resolve "
+                                        f"({stored}); it may be deleted or unreadable")
+                    continue
             item = labelled(field_obj, field_name, val(field_config, "customLabel__c"), index, val(field, "MasterLabel"))
+            if unresolved:
+                item["unresolved"] = True
             item["section"] = section_title
             fields.append(item)
         out.append({"name": name, "ref": name, "kind": "metadata", "packaged": (val(row, "NamespacePrefix") or "") == "FlowToolKit",
@@ -235,10 +246,12 @@ def record_components(raw, index, metadata_names, problems):
         name = val(row, f"{NS}QualifiedApiName__c") or row.get("Name")
         by_name.setdefault(name, []).append(row)
     child_fields, child_sections = {}, {}
-    for row in records(raw, "component_fields"):
-        child_fields.setdefault(val(row, f"{NS}Form_Component__c"), []).append(row)
-    for row in records(raw, "component_sections"):
-        child_sections.setdefault(val(row, f"{NS}Form_Component__c"), []).append(row)
+    detailed = detail_read(raw)
+    for key in raw.get("queries") or {}:
+        for row in records(raw, key) if key.split(":")[0] == "component_fields" else []:
+            child_fields.setdefault(val(row, f"{NS}Form_Component__c"), []).append(row)
+        for row in records(raw, key) if key.split(":")[0] == "component_sections" else []:
+            child_sections.setdefault(val(row, f"{NS}Form_Component__c"), []).append(row)
     out, tracked = [], []
     for name, rows in sorted(by_name.items(), key=lambda item: str(item[0])):
         record_type = val(rows[0], "RecordType.DeveloperName")
@@ -249,6 +262,7 @@ def record_components(raw, index, metadata_names, problems):
         row = rows[-1]
         root = parse_json(ns(val(row, f"{NS}FormConfigJSON__c") or ""))
         obj = canonical_object(val(row, f"{NS}ObjectApiName__c") or val(root, "ObjectApiName__c") or SUBMISSION)
+        detail = None
         if root:
             fields, sections, uses = json_fields(root, obj, index)
             rules = len(val(root, "conditionalLogic__r") or [])
@@ -269,8 +283,9 @@ def record_components(raw, index, metadata_names, problems):
                     uses.append({"component": val(child, f"{NS}Default_Table_Form__c"), "via": "table form", "where": plain(val(child, f"{NS}title__c"))})
                 if val(child, f"{NS}Default_Table_Form_bulk__c"):
                     uses.append({"component": val(child, f"{NS}Default_Table_Form_bulk__c"), "via": "bulk table form", "where": plain(val(child, f"{NS}title__c"))})
-            if not fields and not ran(raw, "component_fields"):
-                problems.append(f"Component {name}: its JSON is blank and its field rows were not read")
+            if not fields and not ({"*", row.get("Id")} & detailed):
+                # Its detail is read with the field read when it is on one of the form's objects; until then it is listed
+                detail = "not read"
         version_ids = sorted({val(r, f"{NS}VersionId__c") for r in rows if val(r, f"{NS}VersionId__c")})
         out.append({"name": name, "ref": f"{name}_v0", "refs": version_ids, "kind": "record" if record_type != "Metadata_Component" else "metadata",
                     "packaged": False, "label": val(row, f"{NS}Label__c") or val(root, "Label") or name, "object": obj,
@@ -280,7 +295,8 @@ def record_components(raw, index, metadata_names, problems):
                     "tags": split_tags(val(row, f"{NS}Tags__c") or val(root, "Tags__c")),
                     "fields": fields, "sections": sections, "uses": uses, "rules": rules, "id": row.get("Id"),
                     "versions": len(rows), "modified": val(row, "LastModifiedDate"),
-                    "submission_map": submission_map(val(row, f"{NS}Submission_Field_Map__c")) or _map_in(root)})
+                    "submission_map": submission_map(val(row, f"{NS}Submission_Field_Map__c")) or _map_in(root),
+                    **({"detail": detail} if detail else {})})
     return out, tracked
 
 
@@ -357,7 +373,7 @@ def templates_tree(raw, components, index_fields, problems):
         t_id, t_name = template.get("Id"), val(template, "Name")
         entry = {"id": t_id, "name": t_name, "active": bool(val(template, f"{NS}IsActive__c")),
                  "header": None, "footer": None, "logo": val(template, f"{NS}Logo__c"),
-                 "logo_override": val(template, f"{NS}Logo_Override__c"), "pages": []}
+                 "logo_override": val(template, f"{NS}Logo_Override__c"), "theme": val(template, f"{NS}Theme__c"), "pages": []}
         for role, field in (("header", "FormQualifiedApiName_Header__c"), ("footer", "FormQualifiedApiName_Footer__c")):
             ref = val(template, NS + field)
             if ref:
@@ -543,16 +559,6 @@ def brand_kit(raw, templates):
             style[key] = val(org_row, NS + field)
     # The template Logo formula falls back to the org default logo, so a template without its own override shows it
     logo_seen = next((t["logo"] for t in templates if t.get("logo") and not t.get("logo_override")), None)
-    libraries = {}
-    for row in records(raw, "brand_file_libraries"):
-        libraries.setdefault(val(row, "ContentDocumentId"), []).append(val(row, "ContentWorkspace.Name") or val(row, "ContentWorkspace.DeveloperName"))
-    older = []
-    for row in records(raw, "brand_files"):
-        doc = val(row, "ContentDocumentId")
-        names = libraries.get(doc, [])
-        older.append({"title": val(row, "Title"), "content_version_id": row.get("Id"), "content_document_id": doc,
-                      "libraries": names, "in_asset_library": any("asset" in str(n).lower() for n in names),
-                      "modified": val(row, "LastModifiedDate")})
     has_style = bool(style.get("color_primary") or style.get("default_logo"))
     if has_style:
         found = "styles"
@@ -570,13 +576,10 @@ def brand_kit(raw, templates):
     lead = {"styles": "The org's styles have a brand", "logo only": "The org has a default logo",
             "none": "No brand in the org's styles", "unknown": "No brand seen in the org's styles"}[found]
     summary = lead + (": " + "; ".join(parts) if parts else "") + ". The brand kit itself is not in the org: it is an artifact in Claude."
-    if older:
-        summary += (f" The org has an older brand kit file ({', '.join(str(f['title']) for f in older)}), which nothing reads until the"
-                    " person says yes to bringing it in.")
     if not style["readable"]:
         summary += (" The org's Form Style defaults could not be read (a protected setting in an installed package);"
                     " the Global Styles tab shows them.")
-    return {"found": found, "summary": summary, "style_defaults": style, "default_logo_from_templates": logo_seen, "older_files": older}
+    return {"found": found, "summary": summary, "style_defaults": style, "default_logo_from_templates": logo_seen}
 
 
 def platforms(raw):
@@ -626,6 +629,8 @@ def conversion(raw):
     defaults = {val(r, "DeveloperName"): val(r, f"{NS}Flow_API_Name__c") or "" for r in records(raw, "conversion_defaults")}
     packages = {val(r, "SubscriberPackage.Name"): r for r in records(raw, "packages")}
     out = {"org_type": org_type(plat, ran(raw, "platform_objects") and not failed(raw, "platform_objects")),
+           # False until the field read: the extensions' packages, flows and defaults, and person accounts, are read then
+           "read": all(ran(raw, q["key"]) for q in CONVERSION),
            "defaults_read": ran(raw, "conversion_defaults") and not failed(raw, "conversion_defaults"),
            "controller": defaults.get("Controller") or None, "extensions": {}}
     for key, ext in EXTENSIONS.items():
@@ -657,6 +662,65 @@ def package(raw):
     return {"namespace": "FlowToolKit", "name": None, "version": None}
 
 
+# ---- the org's look --------------------------------------------------------------------------------------------------
+
+DEFAULT_THEME = NS + "Form_Default"
+HEADING_BACKGROUND = ("headingBackgroundColor__c", "headingBackgroundGradient__c", "headingBackgroundImage__c")
+
+
+def _theme_key(name):
+    return bare(str(name or "")).lower()
+
+
+def look(raw, templates):
+    """The Form Themes the org's templates wear, most worn first, each with its row as form-design keeps it in
+    style.theme (QualifiedApiName and every heading value, blanks as null). A template with no theme wears the packaged
+    Form Default. Active templates count; with none active, every template does."""
+    if not ran(raw, "themes") or failed(raw, "themes"):
+        return {"read": False, "themes": [], "theme": None}
+    worn = [t for t in templates if t.get("active")] or templates
+    counts = {}
+    for template in worn:
+        key = _theme_key(template.get("theme") or DEFAULT_THEME)
+        counts[key] = counts.get(key, 0) + 1
+    themes = []
+    for row in records(raw, "themes"):
+        name = val(row, "QualifiedApiName")
+        if not name:
+            continue
+        values = {NS + f: val(row, NS + f) for f in THEME_FIELDS}
+        themes.append({"name": name, "label": val(row, "MasterLabel") or name, "packaged": (val(row, "NamespacePrefix") or "") == "FlowToolKit",
+                       "templates": counts.get(_theme_key(name), 0), "row": {"QualifiedApiName": name, **values}})
+    themes.sort(key=lambda t: (-t["templates"], t["packaged"], t["name"]))
+    top = themes[0]["name"] if themes and themes[0]["templates"] else None
+    return {"read": True, "themes": themes, "theme": top}
+
+
+def probe_baseline(raw):
+    """What the change probe compares, per query (Form Components, Form Templates): how many records, and their last change."""
+    if any(not ran(raw, q["key"]) or failed(raw, q["key"]) for q in PROBE):
+        return None
+    out = {"queries": [{"key": q["key"], "soql": q["soql"]} for q in PROBE]}
+    for q in PROBE:
+        stamps = [str(val(r, "LastModifiedDate") or "") for r in records(raw, q["key"])]
+        stamps = [s for s in stamps if s]
+        out[q["key"]] = {"count": len(records(raw, q["key"])), "last_modified": max(stamps) if stamps else None}
+    return out
+
+
+def field_reads(raw):
+    """Which objects' fields were read, and whether the conversion reads ran: the field read happens at the step that
+    maps or creates fields, never in the first read."""
+    objects = sorted(k.split(":", 1)[1] for k in (raw.get("queries") or {}) if k.startswith("fields:") and ran(raw, k))
+    conversion_read = all(ran(raw, q["key"]) for q in CONVERSION)
+    out = {"first": True, "fields": objects, "conversion": conversion_read}
+    if not (SUBMISSION in objects and conversion_read):
+        out["later"] = ("Fields, installed packages, conversion flows and person accounts are read at the step that maps or creates "
+                        "fields, for the objects the form maps to: catalog.py next-queries raw.json --fields <plan.json or objects>, "
+                        "or catalog.py collect --fields ... in Claude Code.")
+    return out
+
+
 # ---- the catalog -----------------------------------------------------------------------------------------------------
 
 def org_info(raw):
@@ -680,7 +744,7 @@ def build(raw, edition=None):
         return catalog
     problems, warnings = [], []
     index, durable, twins = field_index(raw)
-    if not index.get(SUBMISSION):
+    if failed(raw, "fields:" + SUBMISSION):
         warnings.append("Form Submission fields were not read, so name checks and twin checks are unavailable")
     for obj, names in twins.items():
         for name in names:
@@ -723,7 +787,7 @@ def build(raw, edition=None):
                            "lookup_field": smap["lookup_field"], "mapped": len(smap["fields"]),
                            "fields": len(sources), "templates": component["templates"],
                            "map": smap["fields"]})
-        elif any(u["role"] == "section" for u in component["used_in"]):
+        elif not component.get("detail") and any(u["role"] == "section" for u in component["used_in"]):  # unread: not known
             problems.append(f"Component {component['name']} is on {component['object']} with no Form Template Mapping but is placed in a "
                             f"template section, so nothing it collects reaches the Form Submission")
     for template in templates:
@@ -746,7 +810,9 @@ def build(raw, edition=None):
                     for obj, fields in sorted(index.items())}
     for key in (k for k in (raw.get("queries") or {}) if k.startswith("fields:") and failed(raw, k)):
         fields_index[key.split(":", 1)[1]] = {"read": False, "count": 0, "twins": [], "fields": None}
-    refused = [k for k, e in (raw.get("queries") or {}).items() if isinstance(e, dict) and "error" in e and k != "person_accounts"]
+    # An IN field read that failed is read again one object at a time, so only those reads count
+    refused = [k for k, e in (raw.get("queries") or {}).items()
+               if isinstance(e, dict) and "error" in e and k != "person_accounts" and not k.startswith("fields_in:")]
     for key, entry in (raw.get("queries") or {}).items():
         if isinstance(entry, dict) and entry.get("dropped_columns"):
             warnings.append(f"{key}: left out {', '.join(entry['dropped_columns'])}, which this Flow Tool Kit version does not have")
@@ -764,8 +830,8 @@ def build(raw, edition=None):
             "status_note": note, "source": raw.get("source"), "org": org, "package": package(raw), "edition": edition,
             "platforms": platforms(raw), "conversion": conversion(raw), "components": components, "templates": templates, "repeated_sections": repeats,
             "mapped_forms": mapped, "placements": places, "run_time_forms": dynamic, "filing": filing(components),
-            "brand_kit": brand_kit(raw, templates), "fields_index": fields_index,
-            "counts": counts, "problems": problems, "warnings": warnings}
+            "brand_kit": brand_kit(raw, templates), "look": look(raw, templates), "reads": field_reads(raw), "probe": probe_baseline(raw),
+            "fields_index": fields_index, "counts": counts, "problems": problems, "warnings": warnings}
 
 
 def used_in_text(component):
@@ -782,11 +848,22 @@ def used_in_text(component):
     return ", ".join(parts)
 
 
+def look_summary(look_):
+    if not look_.get("read"):
+        return "the Form Themes were not read."
+    if not look_.get("theme"):
+        return "no template wears a theme the catalog read."
+    top = next(t for t in look_["themes"] if t["name"] == look_["theme"])
+    return f"most templates wear the Form Theme {top['label']} ({top['templates']} template(s))."
+
+
 def conversion_summary(conv):
     if not conv:
         return "not read."
     label = {"npsp": "NPSP", "nonprofit_cloud": "Nonprofit Cloud", "sales_cloud": "Sales Cloud (no NPSP or Nonprofit Cloud found)",
              "unknown": "not known (the object read failed)"}[conv["org_type"]]
+    if conv.get("read") is False:
+        return f"{label}. Whether a conversion extension is installed is read with the fields, at the step that maps them."
     ext = (conv.get("extensions") or {}).get(
         {"npsp": "npsp", "nonprofit_cloud": "npc"}.get(conv["org_type"], ""), {})
     if not ext:
@@ -819,6 +896,7 @@ def markdown(catalog):
         f"| Sections repeated across templates | {c['repeated_sections']} |",
         f"| Mapped forms on other objects | {c['mapped_forms']} |", "",
         f"**Brand:** {catalog['brand_kit']['summary']}", "",
+        f"**Look:** {look_summary(catalog.get('look') or {})}", "",
         f"**Org type and conversion extension:** {conversion_summary(catalog.get('conversion') or {})}", ""]
     own = [x for x in catalog["components"] if not x["packaged"]]
     if own:

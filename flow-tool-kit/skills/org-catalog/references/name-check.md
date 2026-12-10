@@ -16,7 +16,7 @@ python3 scripts/catalog.py meaning-check ftk-catalog/<org Id>/catalog.json --pla
 | `slot` | 8 | No field means it, but a packaged answer slot of the right type holds it (Yes/No Question, Text Question). Use it, or say why the answer needs a field of its own |
 | `choose` | 7 | Fields that may mean the same. Use one, or say why each does not fit: wrong type, wrong values, a different meaning |
 | `none` | 0 | A new field is right. Check its name (below) |
-| `unknown` | 6 | The object's fields are not in the catalog, so nothing was checked. Say so |
+| `unknown` | 6 | The object's fields are not in the catalog yet, so nothing was checked. Run the field read for it (SKILL.md, The field read), then check again |
 
 - **Contact1 and Contact2 are two people.** The pair is never reported as duplicates; the answer is the right person's field, the applicant being Contact1. `--person 2` (or words such as "alternate" or "emergency contact") asks about the other person.
 - **Standard first:** a Status or Stage question is the object's standard Status or Stage field. Form Submission's own Status is the package's and never holds an answer.

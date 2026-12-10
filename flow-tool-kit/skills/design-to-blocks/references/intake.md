@@ -13,7 +13,7 @@ Write it all into `_site/<slug>/intake.md`. It is the record the design is check
 | `_brand/<slug>/brand-kit.json` and its `canvas/` images | Colours with their roles (already at 4.5:1 on white), fonts and their stacks, button corners, logo and photos by what they are for (named as this org names them, from `flow-tool-kit.json`), voice and sample headings | brand-kit, or read from the kit's artifact (format: [_shared/standards/brand-kit.md](../_shared/standards/brand-kit.md)) |
 | `_brand/<slug>/site-copy.md` | The organization's own words, page by page | brand-kit |
 
-`start_site.py` reads the first three and writes `site.json`. Anything missing is a question, asked once: run ftk-start for the config, org-catalog for the catalog, brand-kit for the brand, or ask the edition and audience questions directly and record the answers in `flow-tool-kit.json`.
+`start_site.py` reads the first three and writes `site.json`. Anything missing is a question, asked once: run ftk-start for the config, org-catalog for the catalog, or ask the edition and audience questions directly and record the answers in `flow-tool-kit.json`. A missing brand kit is not: the first canvas is drawn without it, and brand-kit is offered after it as its own step.
 
 ## Research
 

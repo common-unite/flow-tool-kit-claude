@@ -58,15 +58,6 @@ python3 scripts/kit_artifact.py read <file> [--images <folder>]
 
 `<file>` is `brand-kit.json` as read from the artifact by its path, or the kit file a person attached (the text of **The kit file** on its page, in a file of any name). It is checked, every value, and `_brand/<slug>/` gets it. A picture that is missing is listed with its path: read it from the artifact by that path when a step needs it, save it unchanged, and run the command again with `--images` and the folder it is in. A picture whose checksum differs from the kit's is not used. One that is refused (an SVG that is more than a drawing) is said with its reason, and the rest of the kit is used: ask the person for a PNG of it. From another Claude organization the pictures come as files the person attaches.
 
-## An older kit file in an org
+## An older kit file in the project
 
-org-catalog lists one in `brand_kit.older_files`. Ask once, unless `flow-tool-kit.json` has the answer (`brand_kit.older_file`) or this organization's kit is already an artifact:
-
-> This org has an older brand kit file. Bring it into your Claude account?
-> A. Yes, show me what it says first (recommended)
-> B. No, leave it
-
-- **No:** `ftk_config.py set-brand-kit <org Id> --older declined`. It is ignored, and never offered again.
-- **Yes:** read it, once. Claude Code: `python3 scripts/orgsave.py older-file --org <org-alias> --id <content_version_id> --out _brand/older-kit.json`. In chat, when the connector cannot give a file's text, the person downloads it (Files, Libraries, Asset Library) and attaches it. Then `python3 scripts/kit_artifact.py older _brand/older-kit.json` prints its values and writes nothing. Show them. Only on a yes to them: the same with `--confirmed`, then the pictures' files (`brand_assets.py _brand/<slug> --file logo=<path>`, each one the person has or downloads from that org), publish it as above, and record that org's names: `ftk_config.py set-brand-kit <org Id> --images _brand/<slug>/older-images.json --older brought-in`.
-
-The file in the org is left as it is. The person may delete it in Salesforce afterward. Tell them where it is and no more. It is a private file, so visitors never saw it. A project with an older `_brand/<slug>/brand-kit.json` is brought in the same way, from that file.
+A project with an older `_brand/<slug>/brand-kit.json` (from before the kit was an artifact) is brought in only when the person asks: `python3 scripts/kit_artifact.py older _brand/<slug>/brand-kit.json` prints its values and writes nothing. Show them. Only on a yes to them: the same with `--confirmed`, then publish it as above. **Nothing looks for an older kit file in a Salesforce org, and nothing offers one:** the brand kit lives in Claude.

@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""Write a starter plan.json from a form's source, so the first canvas is drawn within a minute and Claude edits a plan
+instead of writing one.
+
+    python3 starter_plan.py _forms/<slug> [--look original|optimised] [--name TEXT] [--kind KIND] [--edition paid|free]
+                            [--org-id 00D...] [--force]
+
+Reads `_forms/<slug>/ir.json` (form-migrate's, or brief mode's) and `mappings.json` beside it when form-migrate wrote one.
+Writes `_forms/<slug>/plan.json`: every question in the source's order, in its own section and page, with a control, a
+variant, widths at three sizes, a Salesforce target (the field form-migrate proposed, else a proposed new Form Submission
+field that the draw moves to a packaged field when one holds it), the source's required flags and show/hide rules kept as
+they are, a confirmation message with a placeholder contact, and the defaults taken listed as assumptions. The form-type
+rules (row, buttons, page times, spacing, tokens) are then written by draw_plan.py, as for any plan, so nothing here
+repeats them.
+
+Nothing is read from the org and no catalog is needed: every component is marked `reason: "no catalog"`, and the later
+publishes add the reuse questions and the catalog's choices. A plan.json that exists is never overwritten without --force,
+because it holds what Claude and the person already decided.
+
+--look is the person's answer to "look like your original, or optimised for Flow Tool Kit?": required for a source form
+(the drawing stops on a source form whose look was not asked), not asked for a brief.
+
+Then draw it in the same command:
+    python3 starter_plan.py _forms/<slug> --look original && python3 draw_plan.py _forms/<slug>/plan.json --mode chat
+
+Exit codes: 0 written, 1 refused (the reason is printed), 2 the source could not be read.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from formdesign import planrules  # noqa: E402
+import canvas_state  # noqa: E402  this org's entry in the project config
+import draw_plan  # noqa: E402  the project config, found as the draw finds it
+import addressparts  # noqa: E402  on the path through draw_plan
+import siblings  # noqa: E402
+
+
+NO_CATALOG = "no catalog"
+# Questions the source holds that a respondent never answers
+NOT_ASKED = ("hidden", "submit", "button", "reset", "image", "password")
+CHOICE = ("choice-group", "select", "radio", "multiselect")
+# (control, variant) by the source's input type; a choice question is decided below by its options
+CONTROLS = {
+    "email": ("FormattedInput", "email"),
+    "tel": ("FormattedInput", "phone"),
+    "url": ("FormattedInput", "url"),
+    "number": ("NumberInput", "standard"),
+    "date": ("DateInput", "standard"),
+    "datetime": ("DateInput", "standard"),
+    "datetime-local": ("DateInput", "standard"),
+    "textarea": ("TextArea", "standard"),
+    "file": ("FileUpload", "standard"),
+    "signature": ("SignaturePad", "standard"),
+}
+# Widths at large, medium and small, by control: the house widths (form-type-rules.md, Widths)
+WIDTHS = {"TextArea": [12, 12, 12], "Picklist": [12, 12, 12], "MultiPicklist": [12, 12, 12], "Checkbox": [12, 12, 12],
+          "FileUpload": [12, 12, 12], "SignaturePad": [12, 12, 12], "FormattedInput": [6, 6, 12], "DateInput": [4, 6, 12],
+          "NumberInput": [4, 6, 12], "TextInput": [6, 6, 12]}
+KINDS = ("registration", "application", "survey", "intake", "consent", "request", "donation", "feedback", "other")
+CONTACT_PLACEHOLDER = "[program contact]"
+PRINTED = re.compile(r"\b(print(ed)?|full)?\s*name\b", re.I)
+# Placeholder copy the check accepts, replaced from the source or the person's words on a later publish
+PAGE_LINE = "Please answer the questions below. Required questions are marked, and the rest can be left blank."
+SECTION_LINE = "Answer each question in this part of the form."
+
+
+def fillable_unconfirmed(ir: dict, folder: pathlib.Path) -> bool:
+    """A fillable PDF whose read the person has not confirmed: form-migrate's own gate (plan_form.py), so the read is shown
+    and confirmed before any plan or canvas, on every surface."""
+    try:
+        sys.path.insert(0, siblings.find(str(HERE.parent), "form-migrate", "scripts", markers=["plan_form.py"]))
+        import plan_form  # noqa: E402
+    except (siblings.NotFound, ImportError):
+        raise SystemExit("Stopped: form-migrate was not found beside this skill, so a fillable PDF's read cannot be checked. "
+                         "Install the whole Flow Tool Kit plugin. Nothing was written.")
+    return plan_form.is_fillable_pdf(ir) and not (folder / plan_form.CONFIRMED_FILE).exists()
+
+
+def slugify(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")[:60] or "form"
+
+
+def api_name(label: str, used: set) -> str:
+    """A proposed custom field's API name from the question's words: at most 40 characters before __c, unique in the plan."""
+    words = re.findall(r"[A-Za-z0-9]+", label or "") or ["Question"]
+    base = "_".join(w[:1].upper() + w[1:].lower() for w in words)
+    base = re.sub(r"^(\d)", r"Q_\1", base)[:36].rstrip("_") or "Question"
+    name, n = base, 2
+    while name.lower() in used:
+        name, n = f"{base[:33]}_{n}", n + 1
+    used.add(name.lower())
+    return f"{name}__c"
+
+
+def option_labels(field: dict) -> list[str]:
+    out = []
+    for option in field.get("options") or []:
+        label = option.get("label") or option.get("value") if isinstance(option, dict) else option
+        if label not in (None, ""):
+            out.append(str(label).strip())
+    return out
+
+
+def control_for(field: dict) -> tuple[str, str]:
+    kind = (field.get("input_type") or field.get("tag") or "text").lower()
+    options = option_labels(field)
+    if kind == "checkbox":
+        return ("MultiPicklist", "multiselectcheckbox") if len(options) > 1 else ("Checkbox", "standard")
+    checks = "checkbox" in " ".join(map(str, field.get("validation") or [])) or field.get("multiple")
+    if kind in ("multiselect", "checkbox-group") or (kind == "choice-group" and checks and len(options) > 1):
+        return "MultiPicklist", "multiselectcheckbox"
+    if kind in CHOICE and len(options) == 1:  # one box to tick: an agreement or a yes
+        return "Checkbox", "standard"
+    if kind in CHOICE or (kind == "text" and options):
+        return ("Picklist", "radio") if len(options) <= 5 else ("Picklist", "standard")
+    return CONTROLS.get(kind, ("TextInput", "standard"))
+
+
+def targets(folder: pathlib.Path) -> dict:
+    """(field, new) form-migrate proposed for each source id (mappings.json): an existing or packaged field, or a field to
+    create, kept as new so the draw's field ladder still moves it to a packaged one when one holds it."""
+    path = folder / "mappings.json"
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text())
+    out = {}
+    for row in (data.get("rows") if isinstance(data, dict) else data) or []:
+        name = str(row.get("Form Submission Field Name") or "").strip()
+        new = bool(re.search(r"\b(create|new)\b", str(row.get("Disposition") or ""), re.I))
+        # An address part alone is the Address component's business (all five parts): left to the later pass
+        if row.get("Field ID") and re.fullmatch(r"[A-Za-z0-9_]+__c", name) and not addressparts.loose_part({"field": name}):
+            out[row["Field ID"]] = (name, new)
+    return out
+
+
+SUBMISSION_NAMES = {"form_submission", "form_submission__c", "flowtoolkit__form_submission__c"}
+WRITES = {"create", "update", "upsert", "write", "insert"}
+PERSON_WORDS = re.compile(r"\b(first name|last name|full name|your name|e-?mail)\b", re.I)
+ORGANIZATION_WORDS = re.compile(r"\b(organi[sz]ation|company|business|agency|employer)( name)?\b", re.I)
+
+
+def target_objects(ir: dict, folder: pathlib.Path) -> tuple[list[str], str]:
+    """The objects the form creates or updates (plan.json intake.objects, after Form_Submission), and where they came from:
+    form-migrate's mappings (Target Object), else the source's own connector (its steps that write a record). ([], "")
+    when neither names one."""
+    path = folder / "mappings.json"
+    if path.exists():
+        data = json.loads(path.read_text())
+        named = {o.strip() for row in (data.get("rows") if isinstance(data, dict) else data) or []
+                 for o in str(row.get("Target Object") or "").split(",") if o.strip()}
+        named = sorted(o for o in named if o.lower() not in SUBMISSION_NAMES)
+        if named:
+            return named, "form-migrate's mappings"
+    nodes = ((ir.get("connector") or {}).get("nodes")) or []
+    written = set()
+    for node in nodes.values() if isinstance(nodes, dict) else nodes:
+        action = str(node.get("action") or "write").lower()
+        lookup = node.get("lookup") or {}
+        upserts = action == "lookup" and node.get("mappings") and re.search(r"create|update", f"{lookup.get('on_no_match')} {lookup.get('on_one_match')}", re.I)
+        if node.get("sobject") and (action in WRITES or upserts):
+            written.add(str(node["sobject"]))
+    named = sorted(o for o in written if o.lower() not in SUBMISSION_NAMES)
+    return (named, "the source's connector") if named else ([], "")
+
+
+def suggested_objects(ir: dict) -> tuple[list[str], str]:
+    """With no source naming them: the objects the form's questions point to, as a suggestion only, with the reason."""
+    labels = " ".join(str(f.get("label") or "") for f in ir.get("fields") or [])
+    out, why = [], []
+    if PERSON_WORDS.search(labels):
+        out.append("Contact")
+        why.append("it asks a person's name or email")
+    if ORGANIZATION_WORDS.search(labels):
+        out.append("Account")
+        why.append("it asks about an organization")
+    return out, " and ".join(why)
+
+
+def condition_for(field: dict, rules: dict, by_option: dict, placed: dict) -> dict | None:
+    """The source's show/hide rule on this question, as the plan writes one, when it reads a single choice of a question
+    already placed; anything else stays in the rule's words for Claude to finish (show_when) and is listed."""
+    rule = rules.get(field.get("id"))
+    if not rule:
+        return None
+    refs = rule.get("references") or []
+    words = rule.get("reads_as") or rule.get("expression") or ""
+    if len(refs) == 1 and refs[0] in by_option and by_option[refs[0]][0] in placed:
+        owner, value = by_option[refs[0]]
+        target = placed[owner]
+        return {"label": f"{value} chosen", "show_when": f"{owner} = {value}", "object": "Form_Submission__c", "mode": "showWhen",
+                "type": "AND", "conditions": [{"field": target, "operator": "==", "value": value, "source_id": owner}]}
+    return {"label": "Shown by the source's rule", "show_when": words or json.dumps(rule.get("tree") or refs)}
+
+
+def page_of(structure: list) -> dict:
+    """Each structure id's page: the page it is, or the page above it."""
+    nodes = {n.get("id"): n for n in structure if n.get("id") is not None}
+
+    def up(node_id, seen=()):
+        node = nodes.get(node_id)
+        if node is None or node_id in seen:
+            return None
+        if node.get("tag") == "page":
+            return node_id
+        return up(node.get("parent_id"), (*seen, node_id))
+
+    return {node_id: up(node_id) for node_id in nodes}
+
+
+def signature(section: dict) -> None:
+    """A source that signs is Flow Tool Kit's built-in signature, all three parts in one section (planrules,
+    signature_problems): the signing question becomes the pad, a printed name and a date beside it take theirs, and a part
+    the source does not ask is added, so the first draw passes."""
+    fields = section["fields"]
+    sign = next((f for f in fields if f.get("control") != "Checkbox" and planrules.SIGNATURE_WORDS.search(
+        f"{f.get('source_id') or ''} {f.get('label') or ''}".replace("_", " "))), None)
+    if sign is None:
+        return
+    parts = {"pad": sign}
+    for f in fields:
+        if f is sign:
+            continue
+        if "print" not in parts and f.get("control") == "TextInput" and PRINTED.search(f.get("label") or ""):
+            parts["print"] = f
+        elif "date" not in parts and f.get("control") == "DateInput":
+            parts["date"] = f
+    at = fields.index(sign)
+    for part, name in planrules.SIGNATURE_FIELDS.items():
+        entry = parts.get(part)
+        if entry is None:
+            entry = {"label": {"print": "Printed name", "date": "Date"}[part], "object": "Form_Submission__c", "required": sign.get("required", True)}
+            at += 1
+            fields.insert(at, entry)
+        for key in ("new_field", "meaning_check"):
+            entry.pop(key, None)
+        entry.update(field=f"FlowToolKit__{name}", control={"pad": "SignaturePad", "print": "TextInput", "date": "DateInput"}[part],
+                     variant="standard", widths=list(WIDTHS[{"pad": "SignaturePad", "print": "TextInput", "date": "DateInput"}[part]]),
+                     placement="submission: the packaged signature", status="supported")
+
+
+def emails(name: str, pages: list) -> dict:
+    """A confirmation email when the form collects an email address (every form gets one then); none otherwise."""
+    asks_email = any(f.get("variant") == "email" for page in pages for s in page["sections"] for f in s["fields"])
+    if not asks_email:
+        return {}
+    slug = "_".join(w.capitalize() for w in re.findall(r"[A-Za-z0-9]+", name))[:60] or "Form"
+    return {"confirmation": {"name": f"{slug}_Confirmation", "subject": f"Thank you for your {name.lower()}",
+                             "heading": "Thank you", "body": ["We have your answers and will be in touch soon about the next step.",
+                                                              f"Questions? Contact {CONTACT_PLACEHOLDER}."]}}
+
+
+def confirmation(name: str) -> str:
+    style = 'style="font-size: 16px; line-height: 1.5"'
+    return (f"<p {style}>Thank you. Your {name} is in, and we are glad you took the time to send it.</p>"
+            f"<p {style}>Every answer helps us get things right for you. We will review it and be in touch soon about the next step. If you have a question before then, "
+            f"contact {CONTACT_PLACEHOLDER} and we will help.</p>")
+
+
+def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, kind: str, edition: str | None,
+          org_id: str | None) -> dict:
+    source = ir.get("source") or {}
+    form_name = name or source.get("form_name") or (ir.get("form") or {}).get("name") or "Form"
+    brief = (source.get("platform") or "") == "brief"
+    original = look == "original" and not brief  # the source's words only: no line of the run's own
+    mapped = targets(folder)
+    structure = ir.get("structure") or []
+    pages_by_id = page_of(structure)
+    page_titles = {n.get("id"): n.get("label") or n.get("id") for n in structure if n.get("tag") == "page"}
+    section_titles = {n.get("id"): n.get("label") or n.get("id") for n in structure}
+    rules = {r.get("element_id"): r for r in ir.get("conditions") or [] if r.get("governs", "field") == "field"}
+    by_option = {}
+    for field in ir.get("fields") or []:
+        for option in field.get("options") or []:
+            if isinstance(option, dict) and option.get("id"):
+                by_option[option["id"]] = (field.get("id"), str(option.get("label") or option.get("value") or "").strip())
+    used: set = set()
+    placed: dict = {}
+    pages: list = []
+    dropped: list = []
+    shown_by_words: list = []
+    no_choices: list = []
+    seen_pages: set = set()
+    for field in ir.get("fields") or []:
+        kind_of = (field.get("input_type") or field.get("tag") or "").lower()
+        if kind_of in NOT_ASKED or field.get("present_in_rendered_form") is False:
+            dropped.append({"source_id": field.get("id"), "reason": "Not a question the respondent answers (a hidden or system value)"})
+            continue
+        if not (field.get("label") or "").strip():
+            dropped.append({"source_id": field.get("id"), "reason": "No label in the source, so no question to ask"})
+            continue
+        section_key = field.get("section_id") or field.get("section_path") or ""
+        page_key = pages_by_id.get(section_key) or pages_by_id.get(field.get("section_path")) or (page_titles and next(iter(page_titles))) or ""
+        seen_pages.add(page_key)
+        if not pages or pages[-1]["_key"] != page_key:
+            pages.append({"_key": page_key, "Page_Label__c": str(page_titles.get(page_key) or (form_name if not pages else f"Page {len(pages) + 1}"))[:80],
+                          "sections": []})
+        page = pages[-1]
+        if not page["sections"] or page["sections"][-1]["_key"] != section_key:
+            title = section_titles.get(section_key) or field.get("section_path") or ("Your details" if not page["sections"] else "More details")
+            page["sections"].append({"_key": section_key, "Header_Title__c": str(title)[:80], "fields": []})
+            if not original:
+                page["sections"][-1]["Header_Subtitle__c"] = SECTION_LINE
+        control, variant = control_for(field)
+        options = option_labels(field)
+        if control in ("Picklist", "MultiPicklist") and not options:
+            control, variant = "TextInput", "standard"
+            no_choices.append(field.get("id"))
+        target = mapped.get(field.get("id"))
+        entry = {"source_id": field.get("id"), "label": field["label"].strip(), "object": "Form_Submission__c"}
+        if target and not target[1]:
+            entry.update(field=target[0], placement="submission: the field form-migrate proposed", status="supported")
+        elif target:
+            used.add(target[0][:-3].lower())
+            entry.update(field=target[0], new_field=True, placement="submission: the new field form-migrate proposed", status="verify")
+        else:
+            entry.update(field=api_name(field["label"], used), new_field=True,
+                         placement="submission: proposed new field until the field ladder or the catalog places it", status="verify")
+        entry.update(control=control, variant=variant, widths=list(WIDTHS.get(control, [12, 12, 12])), required=bool(field.get("required")))
+        if options and control in ("Picklist", "MultiPicklist"):
+            entry["options"] = options
+        if field.get("help_text"):
+            entry["help"] = str(field["help_text"])
+        rule = condition_for(field, rules, by_option, placed)
+        if rule:
+            entry["condition"] = rule
+            if "conditions" not in rule:
+                shown_by_words.append(field.get("id"))
+        placed[field.get("id")] = entry["field"]
+        page["sections"][-1]["fields"].append(entry)
+    for page in pages:
+        for section in page["sections"]:
+            signature(section)
+    if not pages:
+        raise ValueError("the source has no question a respondent answers, so there is nothing to draw")
+    components = []
+    for p, page in enumerate(pages):
+        page.pop("_key")
+        page["Description__c"] = PAGE_LINE
+        page["Button_Label__c"] = "Continue"
+        for s, section in enumerate(page["sections"]):
+            section.pop("_key")
+            key = f"p{p + 1}s{s + 1}"
+            section["component"] = key
+            components.append({"key": key, "decision": "form-only", "object": "Form_Submission__c", "reason": NO_CATALOG})
+    questions = [{"ask": f"Who answers questions about this form? The confirmation says {CONTACT_PLACEHOLDER} until you tell me.",
+                  "why": "The source names no contact"}]
+    if no_choices:
+        questions.append({"ask": f"The source gives no choices for {', '.join(map(str, no_choices))}, so each is a text box for now; what are the choices?",
+                          "why": "A choice question needs its choices"})
+    empty = [str(page_titles[k]) for k in page_titles if k not in seen_pages]
+    if empty:
+        questions.append({"ask": f"The source's page(s) {', '.join(empty)} hold text and no questions; paste their words to add them.",
+                          "why": "A page with no questions is left out of the starter"})
+    if shown_by_words:
+        questions.append({"ask": f"Show/hide rules kept in the source's words on {', '.join(map(str, shown_by_words))}; check each on the canvas.",
+                          "why": "A rule on more than one choice is finished by hand"})
+    known, said_by = target_objects(ir, folder)
+    decisions = []
+    if known:
+        decisions.append({"what": f"The form creates or updates {', '.join(known)} (intake.objects)", "why": f"Named by {said_by}"})
+    else:
+        guess, because = suggested_objects(ir)
+        offer = (f"I suggest {' and '.join(guess)}, because {because}" if guess else "I suggest Form Submission only, because no question "
+                 "points to another record")
+        # One question in the first canvas's reply; the canvas never waits for it. Its answer goes into intake.objects, and
+        # only those objects' fields are read (org-catalog's field read), with their components put first for reuse
+        questions.append({"ask": f"Which Salesforce records should this form create or update? {offer}; or name others (Account, "
+                                 "Contact, Case, your own object).",
+                          "why": "The source names no Salesforce object; the fields read and the components offered for reuse follow the answer",
+                          "suggested": guess or ["Form_Submission"]})
+    intake = {"audience": "public guests", "edition": edition or "free", "catalog": "", "objects": ["Form_Submission", *known],
+              "build": "Form Template", "starter": True,
+              "gap": {"asked": [], "defaults_taken": ["confirmation", "emails", "save_progress", "header"]}}
+    if org_id:
+        intake["org_id"] = org_id
+    if not brief:
+        intake["source_fidelity"] = look
+    plan = {
+        "plan_version": "1",
+        "slug": slugify(form_name) if not folder.name else folder.name,
+        "form_kind": kind,
+        "source": {"ir": "ir.json", "platform": source.get("platform"), "form_id": source.get("form_id") or "",
+                   "form_name": form_name, "url": source.get("source_url") or ""},
+        "intake": intake,
+        "template": {"Name": form_name, "Submit_Button_Label__c": "Submit", "Confirmation_Page_Message__c": confirmation(form_name.lower())},
+        "components": components,
+        "pages": pages,
+        "emails": emails(form_name, pages),
+        "questions": questions,
+        "notes": [],
+        "dropped": dropped,
+        "gaps": [],
+        "decisions": [{"what": "Starter plan written from the source by the script: every question kept in its order, page and section",
+                       "why": "The first canvas comes first; the catalog's reuse questions and the rest follow on the next publish"},
+                      *decisions],
+        "keep": [],
+    }
+    if not plan["emails"]:
+        plan["no_email_reason"] = "The form collects no email address"
+    return plan
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("form", help="the form's folder (holding ir.json), or its ir.json")
+    ap.add_argument("--look", choices=("original", "optimised"), help="the person's answer: look like the original, or optimised")
+    ap.add_argument("--name", help="the form's name (default: the source's)")
+    ap.add_argument("--kind", choices=KINDS, default="other", help="the form's kind, when the source or the request says it")
+    ap.add_argument("--edition", choices=("paid", "free"), help="the org's edition (default: the one flow-tool-kit.json holds for this org, else free, the rules every org has)")
+    ap.add_argument("--org-id", help="the org's Id (default: the one org flow-tool-kit.json holds)")
+    ap.add_argument("--force", action="store_true", help="overwrite an existing plan.json (it holds decisions: only on the person's word)")
+    args = ap.parse_args(argv)
+    path = pathlib.Path(args.form)
+    ir_path = path / "ir.json" if path.is_dir() else path
+    folder = ir_path.parent
+    try:
+        ir = json.loads(ir_path.read_text())
+    except (OSError, ValueError) as exc:
+        print(f"error: {ir_path} could not be read: {exc}", file=sys.stderr)
+        return 2
+    out = folder / "plan.json"
+    if out.exists() and not args.force:
+        print(f"Stopped: {out} exists and holds decisions already made. Draw it as it is; nothing was written.")
+        return 1
+    brief = ((ir.get("source") or {}).get("platform") or "") == "brief"
+    if fillable_unconfirmed(ir, folder):
+        print("Stopped: a fillable PDF's read is confirmed by the person before any plan or canvas. Run form-migrate's plan_form.py, "
+              "show its READ line and ask \"Is that right?\"; their answer goes in with --read-confirmed. Nothing was written.")
+        return 1
+    if not brief and not args.look:
+        print("Stopped: a source form's look is the person's answer, asked before drawing: \"Do you want the form to look like your "
+              "original, or optimised for Flow Tool Kit?\" Run again with --look original or --look optimised. Nothing was written.")
+        return 1
+    config, _ = draw_plan.find_config(folder, None)
+    org_id, entry = canvas_state.org_entry(config, {"intake": {"org_id": args.org_id}})
+    try:
+        plan = build(ir, folder, args.look, args.name, args.kind, args.edition or entry.get("edition"), args.org_id or org_id)
+    except ValueError as exc:
+        print(f"Stopped: {exc}. Nothing was written.")
+        return 1
+    out.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
+    count = sum(len(s["fields"]) for p in plan["pages"] for s in p["sections"])
+    print(f"{out}: starter plan written: {len(plan['pages'])} page(s), {count} question(s), {len(plan['dropped'])} dropped. "
+          "Draw it now; the catalog and the rules come after the first canvas.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

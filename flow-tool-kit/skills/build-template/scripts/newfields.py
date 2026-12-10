@@ -953,11 +953,7 @@ def chat_access(plan: dict, org: str, check: dict, made_file: dict | None, reade
                                  "say": f"The permission set {name}: created.",
                                  "read_back": f"{cb.API}/sobjects/PermissionSet/{cb.whole_id('set')}?fields=" + ",".join(cb.SET_FIELDS),
                                  "expect": {"Name": name, "NamespacePrefix": check["namespace"], "Label": meta["label"], "Description": meta["description"]}}]
-    for request, full in made:
-        row = {"step": request["step"].replace("field:", "access:"), "kind": "create", "object": "FieldPermissions", "method": "POST",
-               "path": f"{cb.API}/sobjects/FieldPermissions", "say": f"Access to {request['label']}: added.",
-               "body": {"ParentId": cb.whole_id("set"), "SobjectType": full.split(".", 1)[0], "Field": full, "PermissionsRead": True, "PermissionsEdit": True}}
-        requests.append({**row, "waits_for": cb.waits(row)})
+    requests += grants(made)
     these = "this field" if len(made) == 1 else f"these {len(made)} fields"
     start = f"Add {these} to the permission set {name}, which I made in {org}" if have else f"Create the permission set {label} (API name {name}) in {org}"
     other = [orgsets.title(r) for r in taken if orgsets.answers_to(r, pairs[0])]
@@ -974,6 +970,19 @@ def chat_access(plan: dict, org: str, check: dict, made_file: dict | None, reade
                     name=None if have else name, keeps="A permission set", yes_to=yes_to, permission_set=name, opens=[r["label"] for r, _ in made], set_record=have)
     out["ids"] = {"set": have["id"]} if have else {}
     return cb.sealed(out)
+
+
+def grants(made: list[tuple[dict, str]]) -> list[dict]:
+    """Read and Edit on each field just made, one FieldPermissions record each (made: [(its create, its stored name)]). They are saved together,
+    up to 200 in one collection call, each record's own result read (chatbuild.py, issue 361), and read back in one query."""
+    import chatbuild as cb
+    out = []
+    for request, full in made:
+        row = {"step": request["step"].replace("field:", "access:"), "kind": "create", "object": "FieldPermissions", "method": "POST", "together": "access",
+               "path": f"{cb.API}/sobjects/FieldPermissions", "say": f"Access to {request['label']}: added.",
+               "body": {"ParentId": cb.whole_id("set"), "SobjectType": full.split(".", 1)[0], "Field": full, "PermissionsRead": True, "PermissionsEdit": True}}
+        out.append({**row, "waits_for": cb.waits(row)})
+    return out
 
 
 def person_named(name: str, reader) -> str | None:
@@ -1114,8 +1123,9 @@ def known_people(people: list[str], users: list[dict], account: str, which: str)
 
 
 def assignments(set_id: str, who: dict) -> list[dict]:
+    """One PermissionSetAssignment for each person; two or more are saved together in one collection call (issue 361)."""
     import chatbuild as cb
-    return [{"step": f"person:{n}", "kind": "create", "object": "PermissionSetAssignment", "method": "POST", "waits_for": [],
+    return [{"step": f"person:{n}", "kind": "create", "object": "PermissionSetAssignment", "method": "POST", "waits_for": [], "together": "assign",
              "path": f"{cb.API}/tooling/sobjects/PermissionSetAssignment", "body": {"AssigneeId": user, "PermissionSetId": set_id},
              "say": f"The permission set for {name}: added."} for n, (user, name) in enumerate(zip(who["people"], who["names"]), 1)]
 

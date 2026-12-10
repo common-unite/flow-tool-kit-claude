@@ -5,11 +5,11 @@ description: Catalogs a Salesforce org's Flow Tool Kit (FTK) Form Components and
 
 # Org Catalog
 
-A reuse map of what the org already has, taken before anything is designed. Reuse is about Form Components: the blocks of questions placed in the sections of many Form Templates. A Form Template is one whole form. It reads every Form Component (with its shape: metadata or record), every Form Template with its pages and sections (each section's shape: the component it places, or JSON fixed to that section), and how they connect, and every flow, Lightning page, Experience Cloud page and wrapper component that names a component, and writes `catalog.json` (for the other skills) and `catalog.md` (for people) into the project. It also finds the org's platforms, the brand in the org's styles, and Form Submission field names that would clash with packaged ones.
+A reuse map of what the org already has, taken before anything is designed. Reuse is about Form Components: the blocks of questions placed in the sections of many Form Templates. A Form Template is one whole form. It reads every Form Component (with its shape: metadata or record), every Form Template with its pages and sections (each section's shape: the component it places, or JSON fixed to that section), and how they connect, and every flow, Lightning page, Experience Cloud page and wrapper component that names a component, and writes `catalog.json` (for the other skills) and `catalog.md` (for people) into the project. It also finds the org's platforms and its look: the Form Style defaults and the Form Themes its templates wear. Fields are read later, at the step that maps them ([The field read](#the-field-read-at-the-step-that-maps-fields)).
 
 It never changes the org, and it never decides reuse. When a new design has a section that looks like something the org already has, it names the existing component, its shape, its fields and where it is used, and the person chooses **reuse**, **extend** or **new**. For anything extended or new it also recommends a **shape**, with the reason, and asks: a metadata component, a record component or JSON ([_shared/standards/component-shapes.md](_shared/standards/component-shapes.md)).
 
-It reads configuration only: components, templates, field definitions, style settings and file names. It never reads a Form Submission or any respondent's answers.
+It reads configuration only: components, templates, style settings, themes and, at the field read, field definitions. It never reads a Form Submission or any respondent's answers.
 
 ## Where it runs
 
@@ -31,6 +31,8 @@ Python 3 standard library only; nothing to install. Run the script by its path i
 
 In Claude Code use the org the project points at: the alias in `flow-tool-kit.json` for this org if ftk-start saved one, otherwise the Salesforce CLI's default org. In chat, look for a Salesforce connector with a query tool. If there is none, go to step 6.
 
+**A catalog of this org under 24 hours old is reused, after one change probe.** `catalog.py check <catalog.json> --org-id <Id>` names the probe's two queries (how many Form Component and Form Template records, and their last change); send them together in one round and pass the rows with `--probe components=<rows file> --probe templates=<rows file>`. Exit 0: nothing changed, reuse it and read nothing else. Exit 2: changed or stale, read it again. Claude Code's `collect` does this by itself (`--refresh` reads again regardless).
+
 ### 2. Read it
 
 **Claude Code:**
@@ -39,9 +41,9 @@ In Claude Code use the org the project points at: the alias in `flow-tool-kit.js
 python3 scripts/catalog.py collect --target-org <org-alias> --config flow-tool-kit.json
 ```
 
-It runs the queries in passes (each pass depends on the one before: which objects the forms use, which components have no JSON), retries a tooling query through the data API, and drops any column an older Flow Tool Kit version does not have yet, noting it in the catalog.
+It runs the first read's queries at the same time, retries a tooling query through the data API, and drops any column an older Flow Tool Kit version does not have yet, noting it in the catalog. It reads no field: that is the field read, below.
 
-**Chat with a connector:** loop until nothing is left.
+**Chat with a connector:** the first read is **one round**. Send every query `next-queries` lists together, in one message (none depends on another), then add each one's rows. Nothing follows it.
 
 ```bash
 python3 scripts/catalog.py next-queries raw.json        # JSON list of {key, soql, tooling, optional, why}; [] when done
@@ -72,9 +74,9 @@ What each query and retrieve reads and why: [references/reading-the-org.md](refe
 
 ### 3. Save where the other skills find it
 
-The catalog also carries `conversion`: the org type (NPSP, Nonprofit Cloud, Sales Cloud or unknown) and, per Flow Tool Kit extension, whether it is installed and wired in (`_shared/standards/org-types-and-households.md`, section 1). Every skill that plans a conversion reads it first; the two extensions share the package namespace, so they are told apart by package and flow name.
+The catalog also carries `conversion`: the org type (NPSP, Nonprofit Cloud, Sales Cloud or unknown) from the first read and, once the field read ran (`conversion.read`), per Flow Tool Kit extension, whether it is installed and wired in (`_shared/standards/org-types-and-households.md`, section 1). Every skill that plans a conversion reads it first; the two extensions share the package namespace, so they are told apart by package and flow name.
 
-Both paths write `ftk-catalog/<org Id>/catalog.json` and `catalog.md` (and `raw.json` in Claude Code). The catalog records the time it was taken (`taken_at`, UTC) so form-design can refuse a stale one. Put the catalog's path in `flow-tool-kit.json` under this org (`orgs.<org Id>.catalog`), and its `platforms` there too, so ftk-start does not ask what the org already says. In chat, write the files to the outputs folder and suggest adding them to the claude.ai Project's files, so the next chat reads them.
+Both paths write `ftk-catalog/<org Id>/catalog.json`, `catalog.md` and `raw.json` (the rows, kept for the field read and the next reuse). The catalog records the time it was taken (`taken_at`, UTC) so form-design can refuse a stale one. Put the catalog's path in `flow-tool-kit.json` under this org (`orgs.<org Id>.catalog`), and its `platforms` there too, so ftk-start does not ask what the org already says. In chat, write the files to the outputs folder and suggest adding them to the claude.ai Project's files, so the next chat reads them.
 
 The format, key by key: [_shared/standards/catalog-format.md](_shared/standards/catalog-format.md).
 
@@ -116,6 +118,21 @@ It writes `ftk-catalog/no-org/catalog.json` with status `no org`. Once an org is
 
 If the org is reachable but Flow Tool Kit is not installed, the catalog's status is `no package` and says so; there is nothing to reuse.
 
+## The field read, at the step that maps fields
+
+The first read reads no field. Field definitions (Form Submission and the form's target objects, `intake.objects`: the objects it creates or updates, never any other), the installed package versions, the conversion flows and defaults, and person accounts are read **at the step that maps or creates fields**, and only for the objects that form maps to: build-template before it proposes or creates a field, new-mapping-flow before its work list (its run stops and names the objects while they are unread). One round, in the same raw.json:
+
+```bash
+python3 scripts/catalog.py next-queries raw.json --fields _forms/<slug>/plan.json   # chat: send them together, add each, then build
+python3 scripts/catalog.py collect --target-org <org-alias> --fields _forms/<slug>/plan.json   # Claude Code
+```
+
+`--fields` also takes object names separated by commas; there is no "every object the org uses". The same round reads the detail of any record component on a target object whose JSON is blank; one on another object stays listed for reuse, its detail `not read`. The field definitions come in one IN query (`fields_in:`); `add` puts its rows under each object. If it fails, add the error: `next-queries` then gives one query per object. Then `build` again. `reads` in the catalog says which objects are read; an object missing from `fields_index` is **not read yet**, never "has no fields". Meaning check, name check, a component's field checks and an email's merge fields all need their object read first.
+
+## The org's look
+
+The first read keeps the org's Form Style defaults (`brand_kit.style_defaults`) and the Form Themes its templates wear (`look`), so a new form can look like the ones already built. `catalog.py look <catalog.json> --plan <plan.json> --edits` prints them as plan edits: the brand color and fonts as `style.inherited` (drawn, never saved, so the form keeps following the org's defaults), and the theme most active templates wear (`template.Theme__c` with its row in `style.theme`, a real choice of the template's); form-design puts them on the next draw when no brand kit is chosen and the look is not the original's. A theme with a picture behind headings is named, not drawn.
+
 ## Where each component is used
 
 `components[].used_in` is every place that names the component: Form Templates, flows, Lightning pages, Experience Cloud pages and the org's own wrapper components. What each kind covers, the components inside components, the forms chosen at run time, and what to say before any update in place: [references/where-used.md](references/where-used.md), read when someone asks where a component is used or before a shared component is updated in place. When `placements.complete` is false, say which kinds of place were not read before any update in place.
@@ -126,7 +143,7 @@ form-design runs this for every section of its plan, before drawing components i
 
 ## Meaning check, then name check, before any new field
 
-**First, does a field that means the same already exist?** Before any skill plans or creates a field, run `catalog.py meaning-check` with the question's words, its type and the object (or `--plan` for every field a plan proposes). It looks at the object's standard fields, the packaged fields and the org's own, and answers with the field to use and why, or the candidates to rule out. "Is this field name free?" gets this answer first: name the existing field and recommend it. Contact1 and Contact2 fields are two people, never duplicates of each other. The answers and how a plan records them: [references/name-check.md](references/name-check.md); the rule, and what is added to the org when nothing fits: [_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md).
+**First, does a field that means the same already exist?** Before any skill plans or creates a field, and after the field read for its object, run `catalog.py meaning-check` with the question's words, its type and the object (or `--plan` for every field a plan proposes). It looks at the object's standard fields, the packaged fields and the org's own, and answers with the field to use and why, or the candidates to rule out. "Is this field name free?" gets this answer first: name the existing field and recommend it. Contact1 and Contact2 fields are two people, never duplicates of each other. The answers and how a plan records them: [references/name-check.md](references/name-check.md); the rule, and what is added to the org when nothing fits: [_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md).
 
 Then the name. Before any skill creates a field on Form Submission (or any object the catalog read), check the name with `catalog.py name-check`, and never create a `twin` (a name that matches a packaged Form Submission field without its prefix): the command, its answers and why are in [references/name-check.md](references/name-check.md).
 
@@ -134,11 +151,12 @@ Field existence comes from FieldDefinition (Tooling API) or a metadata list of C
 
 ## The brand it sees in the org
 
-The catalog reports the brand in the org's Form Style defaults (`brand_kit.found`, `summary`) and lists an older brand kit file without reading it (`older_files`). The brand kit itself is an artifact in Claude, found by the skill that uses it, never in the org. What each value means: [references/brand-kit-detection.md](references/brand-kit-detection.md), read when the catalog found styles or an older file, or the person asks about a brand kit.
+The catalog reports the brand in the org's Form Style defaults (`brand_kit.found`, `summary`). The brand kit itself is an artifact in Claude, found by the skill that uses it, never in the org, so the catalog looks for no kit file there. What each value means: [references/brand-kit-detection.md](references/brand-kit-detection.md), read when the catalog found styles or the person asks about a brand kit.
 
 ## Done when
 
-- `catalog.json` and `catalog.md` are saved in the project with the time they were taken, or an empty catalog marked `no org` or `no package`.
+- `catalog.json` and `catalog.md` are saved in the project with the time they were taken, or an empty catalog marked `no org` or `no package`; a fresh one was reused after its change probe instead.
+- The first read was one round with no field read; fields were read at the step that maps them, for that form's objects.
 - The person has heard the counts, the reusable components, and the problems worth acting on, in a few lines.
 - `flow-tool-kit.json` points to the catalog and holds the org's platforms.
 - A question about reusing, extending or building a form piece went on to build-form-component (through ftk-start), and the person saw reuse, extend and new as three choices with one recommended.

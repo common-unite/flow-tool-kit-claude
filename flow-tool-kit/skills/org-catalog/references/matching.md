@@ -69,7 +69,7 @@ Rules that keep it honest:
 
 | Key | What |
 |---|---|
-| `candidates` | Up to three components, best first (one that covers every design field before one that would need extending; then the higher score). Each has `component`, `label`, `kind`, `packaged`, `object`, `compared_on`, `by_field`, `exact`, `fit`, `fields`, `design_adds`, `existing_only`, `relabelled`, `lookup_field`, `templates`, `inside_components`, `where_used` |
+| `candidates` | Up to three components, best first (with the plan's `intake.objects` named, one on a target object first: the org built it for the records this form writes; then one that covers every design field before one that would need extending; then the higher score). Each has `component`, `label`, `kind`, `packaged`, `object`, `on_target`, `compared_on`, `by_field`, `exact`, `fit`, `fields`, `design_adds`, `existing_only`, `relabelled`, `lookup_field`, `templates`, `inside_components`, `where_used` |
 | `fit` | `covers`: the component has every field the section needs (reuse fits). `extend`: the section adds fields (`design_adds`), so reuse would drop them and extend would put them in a new version of the component |
 | `similar_sections` | Repeated template sections (built in place, not as components) that match this section |
 | `question` | The reuse question, multiple choice ([_shared/standards/asking.md](../_shared/standards/asking.md)): names the component, its fields, its shape and where it is used, then lettered options with the recommended one first, Other and Additional information. Empty when nothing matches and nothing repeats |

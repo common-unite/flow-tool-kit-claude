@@ -52,12 +52,24 @@ def kind(plan: dict) -> str:
     return (plan.get("form_kind") or "other").lower()
 
 
+INHERITED = ("brand", "font", "heading_font")  # the org's Form Style defaults a form shows without saving them
+
+
+def inherited(plan: dict) -> dict:
+    """style.inherited: the org's Form Style defaults (org-catalog's `look`) the form inherits. Drawn when the plan sets none
+    of its own; build-template never saves them (brandstyles.plan_tokens), so the form keeps following the org's defaults."""
+    given = (plan.get("style") or {}).get("inherited")
+    return {k: v for k, v in given.items() if k in INHERITED and v} if isinstance(given, dict) else {}
+
+
 def style(plan: dict) -> dict:
-    """The plan's style with defaults: a plan from a brief with no brand kit still draws in a neutral palette."""
-    s = {**DEFAULT_STYLE, **(plan.get("style") or {})}
-    if (plan.get("style") or {}).get("font") and not (plan.get("style") or {}).get("font_css"):
+    """The plan's style with defaults: a plan from a brief with no brand kit still draws in a neutral palette, or in the org's
+    own defaults when the plan inherits them."""
+    given = {**inherited(plan), **{k: v for k, v in (plan.get("style") or {}).items() if k != "inherited"}}
+    s = {**DEFAULT_STYLE, **given}
+    if given.get("font") and not given.get("font_css"):
         s["font_css"] = f"'{s['font']}', Arial, sans-serif"
-    if (plan.get("style") or {}).get("heading_font") and not (plan.get("style") or {}).get("heading_font_css"):
+    if given.get("heading_font") and not given.get("heading_font_css"):
         s["heading_font_css"] = f"'{s['heading_font']}', Georgia, serif"
     s["form_style"] = {**tokens.DEFAULT_FORM_STYLE, **(s.get("form_style") or {})}
     s.setdefault("advanced", {"font-family-heading": s["heading_font_css"], "line-height": "1.875"})

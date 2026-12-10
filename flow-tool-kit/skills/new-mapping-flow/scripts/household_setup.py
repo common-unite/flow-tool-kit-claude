@@ -234,6 +234,12 @@ def conversion_setup(plan: dict, catalog: dict, spec: dict, *, version: str | No
                                        "mapping-spec.json to convert the people with no Account.")
         return out
 
+    if conv.get("read") is False:
+        # org-catalog's first read leaves the extensions' packages, flows and defaults to the field read
+        out["status"] = "not-read"
+        out["problems"].append("Whether the Flow Tool Kit extension is installed and wired in is not read yet: run org-catalog's field read "
+                               "(org-catalog SKILL.md, The field read), then this again. Nothing about the extension is assumed.")
+        return out
     ext = (conv.get("extensions") or {}).get(EXT_KEY[org_type]) or {}
     label = "NPSP" if org_type == "npsp" else "Nonprofit Cloud"
     out["plan_url"] = plan_url(org_type, version)

@@ -1604,6 +1604,8 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     template_fields[N + "FormQualifiedApiName_Header__c"] = head_name
     report["header"] = {"mode": head["mode"], "shape": head.get("shape"), "component": head_name}
     brand = (plan.get("style") or {}).get("brand") or (plan.get("styleTokens") or {}).get("--ftk-color-primary")
+    if "--ftk-color-primary" in brandstyles.inherited_tokens(plan):
+        brand = None  # only inherited from the org's defaults: the header follows them too
     if brand_color_field and brand:
         template_fields.setdefault(header.BRAND_COLOR_FIELD, brand)
 

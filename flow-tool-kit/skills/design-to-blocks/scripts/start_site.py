@@ -43,6 +43,10 @@ PLATFORM_PAGES = {
     "person_accounts": "Person accounts are on: a portal page about the signed-in person reads the Account, not a separate Contact",
 }
 
+PERSON_ACCOUNTS_UNREAD = ("Person accounts were not read yet, so no portal page assumes they are on or off. Before a page about the signed-in "
+                          "person, run org-catalog's field read for Account and Contact (one round: catalog.py next-queries raw.json --fields "
+                          "Account,Contact, or collect --fields Account,Contact), save its platforms in flow-tool-kit.json, and run this again")
+
 
 def find(start, name, given=None):
     if given:
@@ -211,6 +215,10 @@ def main(argv=None):
     for key, on in (org.get("platforms") or {}).items():
         if on and key in PLATFORM_PAGES:
             notes.append(PLATFORM_PAGES[key])
+    if org and "portal" in audiences and (org.get("platforms") or {}).get("person_accounts") is None:
+        # org-catalog's first read leaves person accounts to its field read: never a guess either way
+        site["unread"] = ["person_accounts"]
+        notes.append(PERSON_ACCOUNTS_UNREAD)
     if site["edition"] == "free":
         notes.append("Free edition: blocks on a record page read Account, Contact, Case, Lead and Form Template records only, and a repeater's "
                      "cards need an object free forms use (Account, Contact, Lead, Case, Campaign, Form Submission)")

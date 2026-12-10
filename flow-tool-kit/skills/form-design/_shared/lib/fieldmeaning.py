@@ -258,7 +258,8 @@ def check(catalog: dict, obj: str, label: str, intent: str = "", kind: str | Non
             out["sentence"] = sentence(out)
             return out
         out["verdict"] = "unknown"
-        out["sentence"] = (f"{bare(obj)} fields are not in the catalog, so nothing was checked. Read them with org-catalog first, or list the "
+        out["sentence"] = (f"{bare(obj)} fields are not in the catalog, so nothing was checked. Run org-catalog's field read for it first "
+                           "(catalog.py next-queries raw.json --fields <object>), or list the "
                            "field as 'not checked against the org' wherever it is proposed.")
         return out
     kind = kind_of(kind, options)

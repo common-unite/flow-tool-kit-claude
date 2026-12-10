@@ -26,5 +26,6 @@ Each row restates a rule in ftk-start's SKILL.md. Read it when a run went wrong 
 | Asking about something because it feels important | If no script or standard refuses to go on without the answer, it is an assumption |
 | Planning a request you did not understand | One plain question first, with a best guess |
 | Treating a sandbox's unlimited behaviour as proof of the paid edition | Ask; production's edition is what matters |
-| Using another account's design system link | Install this account's own copy from the shipped files |
+| Using another account's design system link | None for a canvas: it carries the plugin's own files. This account's own copy only when the person wants one |
+| Installing a design system when one exists, or a second copy | Find it by link, or by title and type; update it in place, same link (`ds_install.py decide`) |
 | Promising a deploy, or a route that is not on from chat yet | Say the case that fits in What chat builds (the org connector standard): "Not from chat yet", and how it gets done |

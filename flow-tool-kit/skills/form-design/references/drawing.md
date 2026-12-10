@@ -149,7 +149,7 @@ Every error is listed in the same run, so fix them all in one: `--edits` takes a
 | `_forms/<slug>/plan.json` | Updated in place with the rule-decided values (each change printed) |
 | `_forms/<slug>/field-audit.csv` | One row per field, for the admin |
 | `design/project/*.dc.html`, `design/project/canvas.json` | The artboards and the canvas layout |
-| `design/publish-batches.json` | The publish, in order, as `files` maps (root `design/`), each within the per-call limit |
+| `design/publish-batches.json` | The publish, in order (root `design/`): only files changed since the last confirmed one (`publish-state.json`) |
 | `design/uploads.json` | Images still to upload to the canvas (Claude Code only) |
 | `design/project/ds/ftk/`, `design/project/images/` | The design system files and every image, as canvas files (chat only) |
 | `design/review.html` | The self-contained fallback page |

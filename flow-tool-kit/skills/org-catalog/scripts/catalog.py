@@ -3,9 +3,12 @@
 
 Claude Code (Salesforce CLI):
     python3 catalog.py collect --target-org <org-alias> [--out <dir>] [--config flow-tool-kit.json] [--skip-placements]
+        [--fields <plan.json | objects>] [--refresh]
+    A fresh catalog of the same org is reused after one change probe; --fields adds the field read (mapping step).
 
-claude.ai chat with a Salesforce connector (no CLI): run the queries through the connector, one pass at a time.
-    python3 catalog.py next-queries raw.json            # the queries still needed, as JSON; [] when done
+claude.ai chat with a Salesforce connector (no CLI): run the queries through the connector, every query listed in one round.
+    python3 catalog.py next-queries raw.json            # the first read still needed, as JSON; [] when done
+    python3 catalog.py next-queries raw.json --fields _forms/<slug>/plan.json   # the field read, at the mapping step
     python3 catalog.py add raw.json --key <key> --records-file rows.json   # or --error "<message>"
     python3 catalog.py add-placements raw.json --dir <folder of retrieved metadata>             # optional
     python3 catalog.py build raw.json [--out <dir>] [--config flow-tool-kit.json]
@@ -18,6 +21,8 @@ Reading a catalog (never write a script for it):
     python3 catalog.py find <catalog.json> "address"                       # everything that asks for it, copies grouped
         [--object Contact] [--shape metadata|record|json] [--limit 12] [--json]
     python3 catalog.py check <catalog.json> [--org-id <Id>] [--max-age-hours 24]   # exit 0 fresh, 2 stale, 3 other org
+    python3 catalog.py check <catalog.json> --org-id <Id> --probe components=c.json --probe templates=t.json   # 2 when changed
+    python3 catalog.py look <catalog.json> [--plan plan.json] [--edits]    # the org's look as plan.json edits
     python3 catalog.py match <catalog.json> <plan.json> [--out match.json] [--threshold 0.8]
     python3 catalog.py meaning-check <catalog.json> --object Form_Submission__c --label "Preferred language" --type picklist
     python3 catalog.py meaning-check <catalog.json> --plan plan.json       # every new field a plan proposes
@@ -29,6 +34,7 @@ library only; reads configuration, never a respondent's answers.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import pathlib
 import subprocess
@@ -40,12 +46,12 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "_shared" / "lib"))
 
 import fieldmeaning  # noqa: E402
-from ocbuild import build, empty, markdown, now  # noqa: E402
+from ocbuild import DEFAULT_THEME, HEADING_BACKGROUND, build, empty, markdown, now  # noqa: E402
 from ocfind import find, find_text, summary_text  # noqa: E402
 from ocmatch import THRESHOLD, match_design, match_markdown  # noqa: E402
 from ocplaces import KINDS, scan_folder  # noqa: E402
-from ocqueries import MISSING_COLUMN, ftk_present, next_queries, without_missing_column  # noqa: E402
-from ocutil import NS, bare, canonical_object  # noqa: E402
+from ocqueries import MISSING_COLUMN, ftk_present, next_queries, store, without_missing_column  # noqa: E402
+from ocutil import FTK_OBJECTS, NS, bare, canonical_object  # noqa: E402
 
 MAX_AGE_HOURS = 24
 API_VERSION = "v61.0"
@@ -182,6 +188,26 @@ def read_placements(raw, org):
                 placements[kind] = entry
 
 
+def run_all(queries, org):
+    """Every query of one round at once, as a connector in chat sends them together."""
+    def one(query):
+        if query["key"].startswith(("fields:", "fields_in:")):  # descriptions help the meaning check; a connector's rows stay short without them
+            query = dict(query, soql=query["soql"].replace("DataType, DurableId", "DataType, DurableId, Description"))
+        return query["key"], run_query(query, org)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        return list(pool.map(one, queries))
+
+
+def reusable_raw(folder, org_id, org, refresh):
+    """The raw.json of a fresh catalog of this org whose change probe finds nothing changed, else None."""
+    old, old_raw = load(folder / "catalog.json"), load(folder / "raw.json")
+    if refresh or not old or not old_raw or not old.get("probe") or freshness(old, org_id)[0]:
+        return None
+    results = {key: entry.get("records") for key, entry in run_all(old["probe"].get("queries") or [], org)}
+    changed, _ = probe_changed(old, results)
+    return old_raw if changed is False else None
+
+
 def collect(args):
     ok, info = sf(["org", "display", "--target-org", args.target_org] if args.target_org else ["org", "display"])
     if not ok:
@@ -190,23 +216,71 @@ def collect(args):
         print(one_line(catalog, folder))
         return 0
     org = args.target_org or (info or {}).get("alias") or (info or {}).get("username")
-    raw = {"source": "sf-cli", "taken_at": now(), "queries": {}}
+    org_id = (info or {}).get("id")
+    folder = pathlib.Path(args.out or f"ftk-catalog/{org_id or 'no-org'}")
+    fields = parse_fields(args.fields)
+    raw = reusable_raw(folder, org_id, org, args.refresh) if org_id else None
+    reused = raw is not None
+    raw = raw or {"source": "sf-cli", "taken_at": now(), "queries": {}}
     while True:
-        todo = next_queries(raw)
+        todo = next_queries(raw, fields)
         if not todo:
             break
-        for query in todo:
-            if query["key"].startswith("fields:"):  # descriptions help the meaning check; a connector's rows stay short without them
-                query = dict(query, soql=query["soql"].replace("DataType, DurableId", "DataType, DurableId, Description"))
-            raw["queries"][query["key"]] = run_query(query, org)
-    if ftk_present(raw) and not args.skip_placements:
+        for key, entry in run_all(todo, org):
+            store(raw, key, entry)
+    if ftk_present(raw) and not args.skip_placements and "placements" not in raw:
         read_placements(raw, org)
     org_row = ((raw["queries"].get("org") or {}).get("records") or [{}])[0]
     catalog = build(raw, edition_from(args.config, org_row.get("Id")))
     folder = write_catalog(catalog, args.out)
     save(folder / "raw.json", raw)
-    print(one_line(catalog, folder))
+    print(("Reused the catalog taken " + catalog["taken_at"] + ": nothing changed since. " if reused else "") + one_line(catalog, folder))
     return 0
+
+
+def plan_objects(plan):
+    """Every object a plan.json names (components, sections, fields, intake), as org-catalog spells it."""
+    found = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "object" and isinstance(value, str):
+                    found.add(value)
+                elif key == "objects" and isinstance(value, list):
+                    found.update(v for v in value if isinstance(v, str))
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+    walk(plan)
+    out = set()
+    for name in found:
+        name = name.strip().replace("*__", NS)
+        if not name or not all(ch.isalnum() or ch == "_" for ch in name):
+            continue
+        if not name.endswith("__c") and bare(name) + "__c" in FTK_OBJECTS:
+            name += "__c"  # intake.objects writes Form_Submission
+        out.add(canonical_object(name))
+    return sorted(out)
+
+
+def parse_fields(value):
+    """--fields: a plan.json (its target objects) or object names with commas. Only Form Submission and the form's target
+    objects are ever read, so there is no "every object the org uses". None when not given: the first read only."""
+    if value is None:
+        return None
+    names = []
+    for part in (p.strip() for p in str(value).split(",")):
+        if part.lower() == "used":
+            raise SystemExit("--fields used is gone: only Form Submission and the objects this form creates or updates are read. "
+                             "Pass the plan.json (its intake.objects) or name those objects.")
+        if part.endswith(".json") and pathlib.Path(part).is_file():
+            names += plan_objects(load(part, {}))
+        elif part:
+            names.append(part)
+    return names
 
 
 # ---- the connector path (chat) ---------------------------------------------------------------------------------------
@@ -224,16 +298,13 @@ def rows_from(data):
 
 def cmd_next(args):
     raw = load(args.raw, {"queries": {}})
-    print(json.dumps(next_queries(raw), indent=1))
+    print(json.dumps(next_queries(raw, parse_fields(args.fields)), indent=1))
     return 0
 
 
 def cmd_add(args):
     raw = load(args.raw, None) or {"source": "connector", "taken_at": now(), "queries": {}}
-    if args.error:
-        raw["queries"][args.key] = {"error": args.error}
-    else:
-        raw["queries"][args.key] = {"records": rows_from(load(args.records_file, []))}
+    store(raw, args.key, {"error": args.error} if args.error else {"records": rows_from(load(args.records_file, []))})
     save(args.raw, raw)
     left = next_queries(raw)
     print(f"added {args.key}; {len(left)} queries left in this pass" if left else f"added {args.key}; all reads done, run build")
@@ -270,6 +341,8 @@ def cmd_build(args):
     org_row = ((raw.get("queries", {}).get("org") or {}).get("records") or [{}])[0]
     catalog = build(raw, edition_from(args.config, org_row.get("Id")))
     folder = write_catalog(catalog, args.out)
+    if pathlib.Path(args.raw).resolve() != (folder / "raw.json").resolve():
+        save(folder / "raw.json", raw)  # beside the catalog, for the field read at the mapping step
     print(one_line(catalog, folder))
     return 0
 
@@ -298,14 +371,124 @@ def freshness(catalog, org_id=None, max_age_hours=MAX_AGE_HOURS):
     return 0, f"The catalog is fresh ({age:.1f} hours old, status {catalog.get('status')})."
 
 
+def _probe_values(rows):
+    """(count, last change) from the probe's one row, whatever the connector called the two values."""
+    row = (rows or [{}])[0] if isinstance(rows, list) else {}
+    count, last = None, None
+    for value in (row or {}).values():
+        if isinstance(value, bool):
+            continue
+        if count is None and isinstance(value, (int, float)):
+            count = int(value)
+        elif last is None and isinstance(value, str) and len(value) >= 19 and value[4] == "-" and value[10] in "T ":
+            last = value
+    return count, last
+
+
+def _same_moment(a, b):
+    """Two Salesforce times as the API or a connector writes them (+0000, Z, milliseconds or not), to the second."""
+    return str(a or "")[:19].replace(" ", "T") == str(b or "")[:19].replace(" ", "T")
+
+
+PROBE_WORDS = {"components": "Form Components", "templates": "Form Templates"}
+
+
+def probe_changed(catalog, results):
+    """(changed, sentence) from the probe's rows by query key ({"components": rows, "templates": rows}): False when both are
+    as the catalog saw them, True when either is not, None when the probe could not be compared."""
+    base = catalog.get("probe") or {}
+    keys = [q["key"] for q in base.get("queries") or []]
+    if not keys:
+        return None, "The change probe could not be compared; run org-catalog again."
+    for key in keys:
+        count, last = _probe_values((results or {}).get(key))
+        then = base.get(key) or {}
+        if count is None:
+            return None, "The change probe could not be compared; run org-catalog again."
+        if count != then.get("count") or not _same_moment(last, then.get("last_modified")):
+            return True, (f"The org's {PROBE_WORDS.get(key, key)} changed since the catalog was taken ({then.get('count')} then, {count} now, "
+                          f"last change {last}); run org-catalog again.")
+    return False, "Nothing changed in the org's Form Components or Form Templates since the catalog was taken: reuse it."
+
+
+def probe_results(pairs):
+    """--probe components=<rows file> --probe templates=<rows file> as {key: rows}."""
+    out = {}
+    for pair in pairs or []:
+        key, _, path = str(pair).partition("=")
+        out[key.strip()] = rows_from(load(path.strip(), []))
+    return out
+
+
 def cmd_check(args):
     catalog = load(args.catalog)
     if catalog is None:
         print("No catalog file: run org-catalog first.")
         return 2
     code, sentence = freshness(catalog, args.org_id, args.max_age_hours)
+    probe = catalog.get("probe")
+    if code == 0 and probe and args.probe:
+        changed, said = probe_changed(catalog, probe_results(args.probe))
+        print(f"{sentence} {said}")
+        return 0 if changed is False else 2
+    if code == 0 and probe:
+        sent = "; ".join(f"{q['key']}: {q['soql']}" for q in probe.get("queries") or [])
+        sentence += (f" Before reusing it, send its change probe's queries together ({sent}) and check again with "
+                     "--probe components=<rows file> --probe templates=<rows file>.")
     print(sentence)
     return code
+
+
+def look_edits(catalog, plan=None):
+    """(sentence, edits): the org's look as plan.json edits for form-design's draw: the Form Style defaults' brand color and
+    fonts as style.inherited (drawn, never saved: the form inherits them), and the Form Theme most of the org's templates
+    wear (template.Theme__c and its row in style.theme, a real choice of the template's). With the plan,
+    a plan with no style (or no template) yet gets it whole, since an edit sets a key only in a place that exists."""
+    style = (catalog.get("brand_kit") or {}).get("style_defaults") or {}
+    values, said = {"style": {}, "template": {}}, []
+    inherited = {}
+    for key, at in (("color_primary", "brand"), ("font_family", "font"), ("font_family_heading", "heading_font")):
+        if style.get(key):
+            inherited[at] = style[key]
+            said.append(f"{at.replace('_', ' ')} {style[key]}")
+    if inherited:
+        # Drawn, never saved on the form: it inherits the org's defaults (form-design planrules.style, build-template brandstyles)
+        values["style"]["inherited"] = inherited
+    look_ = catalog.get("look") or {}
+    top = next((t for t in look_.get("themes") or [] if t["name"] == look_.get("theme")), None)
+    if top:
+        row = top["row"]
+        if row.get(NS + "headingBackgroundImage__c"):
+            said.append(f"not the theme {top['label']}: it puts a picture behind headings, which the canvas cannot draw")
+        elif top["name"] != DEFAULT_THEME:
+            values["template"]["Theme__c"] = top["name"]
+            values["style"]["theme"] = row
+            said.append(f"the Form Theme {top['label']} ({top['templates']} template(s))")
+        elif any(row.get(NS + f) for f in HEADING_BACKGROUND):
+            values["style"]["theme"] = row
+            said.append("the Form Default theme with the heading background an admin gave it")
+    edits = []
+    for place in ("style", "template"):
+        if not values[place]:
+            continue
+        if plan is not None and not isinstance(plan.get(place), dict):
+            edits.append({"at": place, "set": values[place]})
+        else:
+            edits += [{"at": f"{place}.{key}", "set": value} for key, value in values[place].items()]
+    if not said:
+        return "The org's forms wear the package defaults; the draw keeps its own look.", []
+    return "The org's look: " + "; ".join(said) + ".", edits
+
+
+def cmd_look(args):
+    catalog = load(args.catalog)
+    if catalog is None:
+        print("No catalog file: run org-catalog first.")
+        return 2
+    sentence, edits = look_edits(catalog, load(args.plan, {}) if args.plan else None)
+    text = json.dumps(edits, indent=1, ensure_ascii=False)
+    print(text if args.edits else f"{sentence}\n{text}")
+    return 0
 
 
 def cmd_find(args):
@@ -351,8 +534,8 @@ def name_check(catalog, obj, field):
     obj = canonical_object(obj)
     info = (catalog.get("fields_index") or {}).get(obj)
     if not info or not info.get("read") or info.get("fields") is None:
-        return "unknown", (f"{obj} fields are not in the catalog. Check with a Tooling API FieldDefinition query or a metadata "
-                           f"list of CustomField, never with a describe: a describe leaves out fields you cannot read.")
+        return "unknown", (f"{obj} fields are not in the catalog yet: run the field read for it (catalog.py next-queries raw.json "
+                           f"--fields {obj}, or collect --fields {obj}), never a describe: a describe leaves out fields you cannot read.")
     fields = info["fields"]
     name = field.replace("*__", NS)
     if not name.startswith(NS) and NS + name in fields:
@@ -388,11 +571,14 @@ def main(argv=None):
     p.add_argument("--target-org")
     p.add_argument("--out")
     p.add_argument("--config", help="the project's flow-tool-kit.json, to copy the edition answer into the catalog")
+    p.add_argument("--fields", help="also the field read: a plan.json (its target objects) or objects separated by commas")
+    p.add_argument("--refresh", action="store_true", help="read the org again even when a fresh catalog's probe finds nothing changed")
     p.add_argument("--skip-placements", action="store_true",
                    help="do not retrieve flows, Lightning pages, site pages and components (used_in is then templates only)")
     p.set_defaults(fn=collect)
     p = sub.add_parser("next-queries", help="the queries raw.json still needs (connector path)")
     p.add_argument("raw")
+    p.add_argument("--fields", help="the field read too: a plan.json (its target objects) or objects separated by commas")
     p.set_defaults(fn=cmd_next)
     p = sub.add_parser("add", help="put one query's rows (or its error) into raw.json")
     p.add_argument("raw")
@@ -416,7 +602,13 @@ def main(argv=None):
     p.add_argument("catalog")
     p.add_argument("--org-id")
     p.add_argument("--max-age-hours", type=float, default=MAX_AGE_HOURS)
+    p.add_argument("--probe", action="append", help="key=file: the rows each change probe query returned (components=, templates=)")
     p.set_defaults(fn=cmd_check)
+    p = sub.add_parser("look", help="the org's look (Form Style defaults, the theme its templates wear) as plan.json edits")
+    p.add_argument("catalog")
+    p.add_argument("--plan", help="the plan.json the edits are for (a plan with no style yet gets it whole)")
+    p.add_argument("--edits", action="store_true", help="print only the edits, for draw_plan.py --edits")
+    p.set_defaults(fn=cmd_look)
     p = sub.add_parser("find", help="what does the org already have like this? no words: a summary of the whole catalog")
     p.add_argument("catalog")
     p.add_argument("words", nargs="*", help="what the piece is for: address, emergency contact, date of birth")
