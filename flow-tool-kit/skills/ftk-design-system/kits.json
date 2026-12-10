@@ -1,14 +1,15 @@
 {
- "about": "Written by tools/build_kits.py; never edit by hand. The design-system kits this plugin ships, in this skill's folder: each kit's version (the plugin version in which its files last changed) and content checksum (sha256 over its sorted 'path<TAB>sha256' lines). ftk-start's ds_install.py reads it to report the bundled version and to offer an update of an older installed design system. from_forms: the folders Site Blocks reads from the Forms kit beside it.",
- "plugin_version": "2.2.17",
+ "about": "Written by tools/build_kits.py; never edit by hand. The design-system kits this plugin ships, in this skill's folder: each kit's version (the plugin version in which its files last changed) and content checksum (sha256 over its sorted 'path<TAB>sha256' lines, each path as an account's copy publishes it, so a Forms file is project/<its path in design-system/>). dir: where the kit's files are, from this folder: FlowToolKit Forms only in the plugin's design-system/ folder. ftk-start's ds_install.py reads it to report the bundled version and to offer an update of an older installed design system. from_forms: the folders Site Blocks reads from the FlowToolKit Forms design-system folder, named as an account's copy publishes them (project/components/lib/ is design-system/components/lib/).",
+ "plugin_version": "2.2.18",
  "notices": "THIRD_PARTY_NOTICES.md",
  "kits": {
   "ftk-forms": {
    "title": "FlowToolKit Forms",
-   "version": "2.2.4",
-   "files": 139,
-   "bytes": 5850203,
-   "content_sha256": "a37579d1c7da3dc4d5e8ff781a73a90d7c90d2d2d3a3b2ba19964bccf3b568e2"
+   "version": "2.2.18",
+   "files": 140,
+   "bytes": 5854777,
+   "content_sha256": "faebaaff4642d9a31039ed35874f4f530dd6e31db7d7d8d3224510f4d57cf1b6",
+   "dir": "../../design-system"
   },
   "site-blocks": {
    "title": "FlowToolKit Site Blocks",
@@ -16,6 +17,7 @@
    "files": 192,
    "bytes": 4392993,
    "content_sha256": "56ad7ae505102f3d0a87effce70c679a8fd927ff49785a972358cc3dbd64de92",
+   "dir": "site-blocks",
    "from_forms": [
     "project/components/lib/",
     "project/assets/"

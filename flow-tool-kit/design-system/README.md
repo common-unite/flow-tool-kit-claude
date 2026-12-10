@@ -4,8 +4,6 @@ The visual reference for designing Flow Tool Kit forms in Claude. Implementation
 
 These components are for designing, not for shipping. They redraw what the package renders in a Salesforce org so a design looks right. Production forms always come from the FlowToolKit LWCs.
 
-**Files.** `tokens.json` (every color, text style, spacing, radius, size and shadow, each with its use), `tokens.css` (the same values as CSS variables and text-style classes, generated from `tokens.json`), `components/` (`bundle.js`, `bundle.css`, `index.d.ts`, one card per component, and the React, SLDS icon and illustration libraries in `components/lib/`), `assets/` (the packaged photos, mascots and FlowToolKit logos, one folder per group).
-
 ## How FlowToolKit draws a form
 
 FlowToolKit is built on Salesforce, so the Salesforce Lightning Design System (SLDS) is the base. Three layers decide what you see:

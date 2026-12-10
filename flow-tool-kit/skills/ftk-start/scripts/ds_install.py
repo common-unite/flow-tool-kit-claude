@@ -19,9 +19,11 @@ when the entry carries one. Several: the newest is used and the rest are named, 
 prepare --update <link> plans the same files for publishing into that existing artifact, same link; --existing (the
 copy's own file list, one path per line) adds the files the kit no longer has, to remove in the first call.
 
-The kits ship inside the plugin, in the ftk-design-system skill beside this one (kits.json names each kit's version and
-content checksum). Nothing is downloaded or attached. The skill is found with _shared/lib/siblings.py, as
-`ftk-design-system/` or `<plugin>:ftk-design-system/`; --kits-dir or $FTK_DESIGN_SYSTEMS_DIR points at another copy.
+The kits ship inside the plugin: FlowToolKit Forms only in the plugin's own design-system/ folder (the plugin design
+system Claude Desktop reads), Site Blocks in the ftk-design-system skill beside this one, whose kits.json names each
+kit's version and content checksum. Nothing is downloaded or attached. Both are found with _shared/lib/siblings.py: the
+skill as `ftk-design-system/` or `<plugin>:ftk-design-system/` (--kits-dir or $FTK_DESIGN_SYSTEMS_DIR points at another
+copy), the Forms folder with forms_dir ($FTK_DESIGN_SYSTEM_DIR points at another one).
 
 status prints, per kit, the version this plugin ships, whether its files match kits.json, and the kit_version saved in
 flow-tool-kit.json for the person's installed design system, with what to do when that one is older.
@@ -75,12 +77,12 @@ def now() -> str:
 
 
 def kits_root(given: str | None = None, skill_dir: str = SKILL_DIR) -> str:
-    """The folder holding ftk-forms/ and site-blocks/: --kits-dir, else $FTK_DESIGN_SYSTEMS_DIR, else the
-    ftk-design-system skill beside this one, in any install layout."""
+    """The folder holding kits.json and site-blocks/: --kits-dir, else $FTK_DESIGN_SYSTEMS_DIR, else the
+    ftk-design-system skill beside this one, in any install layout. The Forms folder is found from it (forms_dir)."""
     if given:
         return os.path.abspath(given)
     try:
-        return siblings.find(skill_dir, LIBRARY, markers=["ftk-forms/project"], env=KITS_ENV)
+        return siblings.find(skill_dir, LIBRARY, markers=["kits.json"], env=KITS_ENV)
     except siblings.NotFound as missing:
         raise InstallError(str(missing))
 
@@ -134,23 +136,28 @@ def load_meta(kits_dir: str) -> dict:
         raise InstallError(f"Cannot read the kits' kits.json at {path}: {exc}")
 
 
+def kit_dir(kits_dir: str, kit: str) -> str | None:
+    """The folder holding the kit's files: Forms is the plugin's design-system/ folder, Site Blocks site-blocks/."""
+    if kit == "ftk-forms":
+        return siblings.forms_dir(kits_dir)
+    found = os.path.join(kits_dir, kit)
+    return found if os.path.isdir(found) else None
+
+
 def _kit_hashes(kits_dir: str, kit: str) -> dict:
+    """{path as an account's copy publishes it: sha256} for every file of the kit, the paths kits.json checksums."""
     hashes = {}
-    root = os.path.join(kits_dir, kit)
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d != "__pycache__"]
-        for name in filenames:
-            if name.startswith(".") or name.endswith(".pyc"):
-                continue
-            full = os.path.join(dirpath, name)
-            with open(full, "rb") as handle:
-                hashes[os.path.relpath(full, root).replace(os.sep, "/")] = hashlib.sha256(handle.read()).hexdigest()
+    for path, full in siblings.kit_files(kits_dir, kit).items():
+        with open(full, "rb") as handle:
+            hashes[path] = hashlib.sha256(handle.read()).hexdigest()
     return hashes
 
 
 def kit_intact(kits_dir: str, kit: str, entry: dict) -> bool:
     """True when the kit's files hash to kits.json's content checksum (sha256 over sorted 'path<TAB>sha256' lines)."""
     hashes = _kit_hashes(kits_dir, kit)
+    if not hashes:
+        return False
     lines = "".join(f"{p}\t{hashes[p]}\n" for p in sorted(hashes))
     return hashlib.sha256(lines.encode("utf-8")).hexdigest() == entry.get("content_sha256")
 
@@ -166,7 +173,7 @@ def status(kits_dir: str | None = None, config: str | None = None, meta: dict | 
     rows = []
     for kit, entry in meta["kits"].items():
         installed = systems.get(CONFIG_KEYS[kit]) or {}
-        row = {"kit": kit, "ships": entry["version"], "path": os.path.join(kits_dir, kit),
+        row = {"kit": kit, "ships": entry["version"], "path": kit_dir(kits_dir, kit),
                "installed": installed.get("kit_version") if installed.get("url") else None,
                "installed_url": installed.get("url")}
         row["bundled"] = ("ok" if kit_intact(kits_dir, kit, entry) else
@@ -262,11 +269,15 @@ def prepare(kit: str, out: str, kits_dir: str | None = None, surface: str = "cod
     if surface not in BATCH:
         raise InstallError("surface must be code or chat")
     kits_dir = kits_root(kits_dir)
-    kit_dir = os.path.join(kits_dir, kit, "project")
-    forms_dir = os.path.join(kits_dir, "ftk-forms", "project")
-    if not os.path.isdir(kit_dir):
-        raise InstallError(f"Kit files not found at {kit_dir}: install the whole Flow Tool Kit plugin, which ships them "
-                           f"in its {LIBRARY} skill, or pass --kits-dir")
+    try:
+        forms_dir = siblings.find_forms(kits_dir)
+    except siblings.NotFound as missing:
+        raise InstallError(str(missing))
+    blocks = kit_dir(kits_dir, kit) if kit != "ftk-forms" else None
+    own = forms_dir if kit == "ftk-forms" else blocks and os.path.join(blocks, "project")
+    if not own or not os.path.isdir(own):
+        raise InstallError(f"Kit files not found for {kit}: install the whole Flow Tool Kit plugin, which ships Site "
+                           f"Blocks in its {LIBRARY} skill, or pass --kits-dir")
     if meta is None and os.path.isfile(os.path.join(kits_dir, "kits.json")):
         meta = load_meta(kits_dir)
     kit_version = ((meta or {}).get("kits") or {}).get(kit, {}).get("version")
@@ -278,7 +289,7 @@ def prepare(kit: str, out: str, kits_dir: str | None = None, surface: str = "cod
         for shared in SHARED_FROM_FORMS:
             if os.path.isdir(os.path.join(forms_dir, shared)):
                 _copy_tree(os.path.join(forms_dir, shared), os.path.join(project, shared))
-    _copy_tree(kit_dir, project)  # a kit's own file wins over a shared one
+    _copy_tree(own, project)  # a kit's own file wins over a shared one
 
     placeholders = []
     for path in _files(out):
@@ -348,7 +359,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("status")
     s.add_argument("--config", default="flow-tool-kit.json")
-    s.add_argument("--kits-dir", help="the folder holding ftk-forms/ and site-blocks/ (default: the ftk-design-system skill)")
+    s.add_argument("--kits-dir", help="the folder holding kits.json and site-blocks/ (default: the ftk-design-system skill)")
     d = sub.add_parser("decide")
     d.add_argument("--kit", required=True, choices=sorted(KITS))
     d.add_argument("--listing", help="the person's artifacts, saved as a JSON list of {url, title, type, updated_at}")
@@ -362,7 +373,7 @@ def main(argv=None) -> int:
     p.add_argument("--surface", default="code", choices=sorted(BATCH))
     p.add_argument("--forms-url", help="the person's FlowToolKit Forms link (Site Blocks needs it)")
     p.add_argument("--title")
-    p.add_argument("--kits-dir", help="the folder holding ftk-forms/ and site-blocks/ (default: the ftk-design-system skill)")
+    p.add_argument("--kits-dir", help="the folder holding kits.json and site-blocks/ (default: the ftk-design-system skill)")
     p.add_argument("--update", metavar="LINK", help="the existing copy to update in place (same link), from decide")
     p.add_argument("--existing", help="the existing copy's file list, one path per line, to remove what the kit no longer has")
     a = ap.parse_args(argv)

@@ -5,12 +5,12 @@ description: The FlowToolKit Forms and Site Blocks design-system kits the other 
 
 # Flow Tool Kit design systems
 
-The files the other skills draw with. Nothing to download or attach: the kits ship inside the plugin, at the version that matches it.
+The files the other skills draw with. FlowToolKit Forms lives only in the plugin's own `design-system/` folder, beside its `skills/` (the layout Claude Desktop reads as a plugin design system); any other skill prints its path with its shared sibling finder and the argument `design-system`. Nothing to download or attach: the kits ship inside the plugin, at the version that matches it.
 
 | Folder or file | What it holds |
 |---|---|
-| `ftk-forms/project/` | **FlowToolKit Forms**: `README.md` (every component and variant, how a Form Theme and Form Style change the look), `tokens.json`, `design-system.json` (the index), `components/` (the bundle, its stylesheet, `index.d.ts` and one card per component), `components/lib/` (React, the SLDS icons and illustrations), `assets/` (the packaged photos, mascots and FlowToolKit logos) |
-| `site-blocks/project/` | **FlowToolKit Site Blocks**: `README.md`, `Choosing-blocks.md` (how to pick blocks for a page), `tokens.json`, the index, `components/` (the bundle, the Aura and LWR stylesheets, `index.d.ts`, one card per block), `assets/resources/` (the volunteer art). Its libraries and photos are the Forms kit's, read from `ftk-forms/project/` |
+| the plugin's `design-system/` folder | **FlowToolKit Forms**: `README.md` (every component and variant, how a Form Theme and Form Style change the look), `tokens.json`, `design-system.json` (the index), `components/` (the bundle, its stylesheet, `index.d.ts` and one card per component), `components/lib/` (React, the SLDS icons and illustrations), `assets/` (the packaged photos, mascots and FlowToolKit logos) |
+| `site-blocks/project/` | **FlowToolKit Site Blocks**: `README.md`, `Choosing-blocks.md` (how to pick blocks for a page), `tokens.json`, the index, `components/` (the bundle, the Aura and LWR stylesheets, `index.d.ts`, one card per block), `assets/resources/` (the volunteer art). Its libraries and photos are the Forms kit's, read from the plugin's `design-system/` folder |
 | `site-blocks/tools/` | `schema.json` (every block type, field and collection) and `column_limits.json` (the narrowest column each design holds up in) |
 | `kits.json` | Each kit's version and content checksum, and the plugin version they ship with |
 | `images.json`, `images.html` | The packaged images by Content Asset name and preview size, and a contact sheet of the photos to show the person |
@@ -28,7 +28,7 @@ The scripts that read the kits (ftk-start's `ds_install.py`, form-design's `draw
 
 ## Reading the kits
 
-- Start a form design from `ftk-forms/project/README.md`, a site page from `site-blocks/project/README.md` and `Choosing-blocks.md`. A component, block, design or prop they do not name cannot be built.
+- Start a form design from the plugin's `design-system/README.md`, a site page from `site-blocks/project/README.md` and `Choosing-blocks.md`. A component, block, design or prop they do not name cannot be built.
 - A block card holds the props, the rules and a table of numbered designs. The larger cards (Hero, Cards) keep each design's settings and JSON in `design-NN.md` beside the card: read the table, pick a design, then read only that file.
 - Each token in `tokens.json` has a `layer` and `set_by`: `theme-field` and `site-token` values change through the Form Theme, Form Style or site field that `set_by` names; `block-setting` through one block's setting; `derived` follows the value it names; `slds-fixed`, `package-fixed` and `platform-fixed` never change in a design.
 - Name an image by its Content Asset name from `images.json` (`FlowToolKit__Background_Forest_Sunbeams` and so on). Show `images.html` when the person wants to see the photos.
