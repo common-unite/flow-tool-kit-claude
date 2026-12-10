@@ -29,7 +29,7 @@ On Claude Code on the web the CLI is signed in from a secret the person stored i
 
 ## Before you start
 
-1. **The org and the catalog.** The org's alias comes from `flow-tool-kit.json` ([_shared/standards/project-config.md](_shared/standards/project-config.md)), else the CLI's default org. Run **org-catalog** first if its `catalog.json` is older than a day, or was taken before the latest templates were built: the catalog is what knows every template. Keep this skill's files in `_forms/consolidate-<yyyy-mm-dd>/` ([_shared/standards/documentation.md](_shared/standards/documentation.md), section 6, Naming).
+1. **The org and the catalog.** The org's alias comes from `flow-tool-kit.json` ([_shared/standards/project-config.md](_shared/standards/project-config.md)), else the CLI's default org. Run **org-catalog** first if its `catalog.json` is older than a day, or was taken before the latest templates were built: the catalog is what knows every template. Its fields are read separately: run `catalog.py collect --fields <objects>` with the objects of the groups being consolidated, the records those sections write (org-catalog SKILL.md, The field read), so their fields carry their labels and twin names; no other object is read. Keep this skill's files in `_forms/consolidate-<yyyy-mm-dd>/` ([_shared/standards/documentation.md](_shared/standards/documentation.md), section 6, Naming).
 2. **Plans.** If any of these templates are rebuilt from a `plan.json` by build-template, a rebuild from the old plan would put each section's own JSON back. Pass those plans to `build --plan` (step 4), which records the shared component in them, or use the plan route below instead.
 
 ## 1. Read the member sections

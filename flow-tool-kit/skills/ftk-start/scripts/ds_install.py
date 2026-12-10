@@ -1,9 +1,23 @@
 #!/usr/bin/env python3
-"""Report the design-system kits this plugin ships, and prepare one for publishing to the person's Design System artifact.
+"""Report the design-system kits this plugin ships, decide whether to install, update or leave the person's copy, and
+prepare a kit for publishing to their Design System artifact.
 
     python3 ds_install.py status [--config flow-tool-kit.json]
-    python3 ds_install.py prepare --kit ftk-forms --out <dir> [--surface code|chat]
+    python3 ds_install.py decide --kit ftk-forms [--listing <file> | --no-listing] [--config flow-tool-kit.json] [--wanted]
+                                 [--verdict current|older|not-checked]
+    python3 ds_install.py prepare --kit ftk-forms --out <dir> [--surface code|chat] [--update <link> [--existing <file>]]
     python3 ds_install.py prepare --kit site-blocks --out <dir> --forms-url <FlowToolKit Forms link>
+
+decide settles one kit: a canvas never needs a design system, so nothing is installed unless the
+person wants to use the design system themselves (--wanted), and a copy that exists is updated in place, never a second
+one. Its copies are the link in flow-tool-kit.json and the --listing entries (the person's artifacts, saved as a JSON
+list of {"url", "title", "type", "updated_at"}) titled FlowToolKit Forms (or FlowToolKit Site Blocks), of the Design
+System type when the entry names a type, and with that kit's namespace (FTK or SB, from its project/design-system.json)
+when the entry carries one. Several: the newest is used and the rest are named, never deleted. It prints the action
+(nothing, ask-link, install, check, reuse or update), the copy to use and the line to tell the person.
+
+prepare --update <link> plans the same files for publishing into that existing artifact, same link; --existing (the
+copy's own file list, one path per line) adds the files the kit no longer has, to remove in the first call.
 
 The kits ship inside the plugin, in the ftk-design-system skill beside this one (kits.json names each kit's version and
 content checksum). Nothing is downloaded or attached. The skill is found with _shared/lib/siblings.py, as
@@ -160,13 +174,89 @@ def status(kits_dir: str | None = None, config: str | None = None, meta: dict | 
         row["design_system"] = ("not installed" if not row["installed_url"] else
                                 "ok" if row["installed"] == row["ships"] else
                                 f"installed {row['installed'] or 'unknown version'}, plugin ships {row['ships']}: "
-                                "offer to install the new version")
+                                "offer to update it in place, same link (decide), never a second copy")
         rows.append(row)
     return rows
 
 
+DESIGN_SYSTEM_TYPE = "design system"
+NAMESPACES = {"ftk-forms": "FTK", "site-blocks": "SB"}
+VERDICTS = ("current", "older", "not-checked")
+TIME_KEYS = ("updated_at", "updatedAt", "modified_at", "created_at", "createdAt")
+
+
+def _words(value) -> str:
+    return " ".join(str(value or "").replace("-", " ").replace("_", " ").replace("/", " ").casefold().split())
+
+
+def _link(item: dict) -> str | None:
+    return item.get("url") or item.get("link") or item.get("id")
+
+
+def _when(item: dict) -> str:
+    """The entry's newest known time, as ISO text (compares in order); an entry with none sorts as the oldest."""
+    return next((str(item[k]) for k in TIME_KEYS if item.get(k)), "")
+
+
+def is_copy(kit: str, item: dict) -> bool:
+    """A listed artifact is this kit's copy: its title, and its type and namespace when the entry names them."""
+    if not isinstance(item, dict) or not _link(item) or _words(item.get("title")) != _words(KITS[kit]):
+        return False
+    kind = _words(item.get("type") or item.get("type_slug") or item.get("type_url"))
+    if kind and DESIGN_SYSTEM_TYPE not in kind:
+        return False  # a canvas (Design type) titled the same is not the design system
+    return not item.get("namespace") or str(item["namespace"]).upper() == NAMESPACES[kit]
+
+
+def decide(kit: str, listing: list | None = None, config_url: str | None = None, wanted: bool = False,
+           verdict: str | None = None) -> dict:
+    """What to do about one kit's design system in the person's account. listing None: the account could not be listed.
+
+    Never a second copy: a copy found by link or listing is checked, then reused or updated in place. An install only when
+    the person wants to use the design system themselves and none exists. A canvas needs none of it."""
+    if kit not in KITS:
+        raise InstallError(f"Unknown kit {kit!r}; use one of {', '.join(KITS)}")
+    if verdict is not None and verdict not in VERDICTS:
+        raise InstallError(f"verdict must be one of {', '.join(VERDICTS)}")
+    title = KITS[kit]
+    found = sorted((i for i in listing or [] if is_copy(kit, i)), key=_when, reverse=True)
+    links = list(dict.fromkeys(_link(i) for i in found))
+    if config_url and config_url not in links:
+        links.append(config_url)  # saved earlier: renamed, or not in this listing; still a copy, never a reason to install
+    use, others = (links[0] if links else None), links[1:]
+    row = {"kit": kit, "title": title, "use": use, "others": others}
+    if not wanted:
+        return {**row, "action": "nothing",
+                "say": "" if not links else f"Your {title} design system stays as it is: the canvas carries this plugin's own files."}
+    if not links:
+        if listing is None:
+            return {**row, "action": "ask-link",
+                    "say": f"I can't see your claude.ai artifacts from this session, so I can't check for an existing copy myself."}
+        return {**row, "action": "install", "say": f"You have no {title} design system yet, so I'll install one."}
+    several = (f" You have {len(links)} copies; I'm using the newest, {use}. The others stay as they are: "
+               + ", ".join(others) + ". Say which to delete, by link, and I'll delete only those.") if others else ""
+    if verdict is None:
+        return {**row, "action": "check", "say": f"Checking your {title} design system, {use}, against this plugin's files." + several}
+    if verdict == "current":
+        return {**row, "action": "reuse", "say": f"Your {title} design system is current: {use}." + several}
+    return {**row, "action": "update",
+            "say": f"Your {title} design system is older than this plugin's, so I'll update it in place: same link, {use}." + several}
+
+
+def read_existing(path: str) -> list[str]:
+    """The copy's own file list: one path per line, or a JSON list. Paths are kept as published (project/...)."""
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    try:
+        items = json.loads(text)
+    except ValueError:
+        items = text.splitlines()
+    return sorted({str(p).strip().lstrip("/") for p in items if str(p).strip()})
+
+
 def prepare(kit: str, out: str, kits_dir: str | None = None, surface: str = "code",
-            forms_url: str | None = None, title: str | None = None, meta: dict | None = None) -> dict:
+            forms_url: str | None = None, title: str | None = None, meta: dict | None = None,
+            update: str | None = None, existing: list | None = None) -> dict:
     if kit not in KITS:
         raise InstallError(f"Unknown kit {kit!r}; use one of {', '.join(KITS)}")
     if surface not in BATCH:
@@ -209,12 +299,19 @@ def prepare(kit: str, out: str, kits_dir: str | None = None, surface: str = "cod
     with open(os.path.join(out, INDEX), encoding="utf-8") as handle:
         index = json.load(handle)
     paths = [p for p in _files(out) if p != INDEX]
-    return _finish(kit, out, index, title, surface, placeholders, {
+    extra = {
         "kit_version": kit_version,
         "files": len(paths) + 1,
         "bytes": sum(os.path.getsize(os.path.join(out, p)) for p in paths + [INDEX]),
         "batches": batches(paths, out, BATCH[surface]),
-    })
+    }
+    if update:  # the same artifact, same link: publish into it, and remove what the kit no longer has
+        shipped = set(paths) | {INDEX}
+        extra.update({"action": "update", "artifact": update,
+                      "remove": None if existing is None else [p for p in existing if p.startswith("project/") and p not in shipped]})
+    else:
+        extra["action"] = "install"
+    return _finish(kit, out, index, title, surface, placeholders, extra)
 
 
 def _finish(kit: str, out: str, index: dict, title: str | None, surface: str, placeholders: list, extra: dict) -> dict:
@@ -224,8 +321,9 @@ def _finish(kit: str, out: str, index: dict, title: str | None, surface: str, pl
     index["createdOnFiles"] = {"v": 1, "at": stamp}
     index.pop("convertedFrom", None)
     index["title"] = title or KITS[kit]
+    done = "Updated {} in place" if extra.get("action") == "update" else "Installed {}"
     index["lastChange"] = {"by": "Claude", "at": stamp, "via": "Claude Code" if surface == "code" else "claude.ai chat",
-                           "note": f"Installed {index['title']} from the Flow Tool Kit plugin"}
+                           "note": done.format(index["title"]) + " from the Flow Tool Kit plugin"}
     with open(index_path, "w", encoding="utf-8") as handle:
         json.dump(index, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
@@ -251,6 +349,13 @@ def main(argv=None) -> int:
     s = sub.add_parser("status")
     s.add_argument("--config", default="flow-tool-kit.json")
     s.add_argument("--kits-dir", help="the folder holding ftk-forms/ and site-blocks/ (default: the ftk-design-system skill)")
+    d = sub.add_parser("decide")
+    d.add_argument("--kit", required=True, choices=sorted(KITS))
+    d.add_argument("--listing", help="the person's artifacts, saved as a JSON list of {url, title, type, updated_at}")
+    d.add_argument("--no-listing", action="store_true", help="the account could not be listed in this session")
+    d.add_argument("--config", default="flow-tool-kit.json")
+    d.add_argument("--wanted", action="store_true", help="the person wants to use the design system themselves")
+    d.add_argument("--verdict", choices=VERDICTS, help="check_copy.py's verdict on the copy decide named")
     p = sub.add_parser("prepare")
     p.add_argument("--kit", required=True, choices=sorted(KITS))
     p.add_argument("--out", required=True, help="an empty folder; chat: the system's own folder")
@@ -258,6 +363,8 @@ def main(argv=None) -> int:
     p.add_argument("--forms-url", help="the person's FlowToolKit Forms link (Site Blocks needs it)")
     p.add_argument("--title")
     p.add_argument("--kits-dir", help="the folder holding ftk-forms/ and site-blocks/ (default: the ftk-design-system skill)")
+    p.add_argument("--update", metavar="LINK", help="the existing copy to update in place (same link), from decide")
+    p.add_argument("--existing", help="the existing copy's file list, one path per line, to remove what the kit no longer has")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "status":
@@ -265,13 +372,45 @@ def main(argv=None) -> int:
                 print(f"{row['kit']}: plugin ships {row['ships']}; bundled kit {row['bundled']}; "
                       f"design system {row['design_system']}")
             return 0
-        plan = prepare(a.kit, a.out, a.kits_dir, a.surface, a.forms_url, a.title)
-    except InstallError as exc:
+        if a.cmd == "decide":
+            return _print_decision(a)
+        plan = prepare(a.kit, a.out, a.kits_dir, a.surface, a.forms_url, a.title, update=a.update,
+                       existing=read_existing(a.existing) if a.existing else None)
+    except (InstallError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    print(f"{plan['title']}: {plan['files']} files, {plan['bytes'] // 1024} KB, "
+    where = f"into {plan['artifact']} (same link)" if plan["action"] == "update" else "to a new artifact"
+    print(f"{plan['title']}: {plan['files']} files, {plan['bytes'] // 1024} KB, {where}, "
           f"{len(plan['batches'])} call(s) then the index, kit {plan.get('kit_version') or 'unstamped'}. "
           f"Plan: {os.path.join(a.out, 'install-plan.json')}")
+    if plan["action"] == "update":
+        print("remove in the first call: " + (", ".join(plan["remove"]) or "nothing") if plan["remove"] is not None else
+              "files the kit no longer has: not checked (no --existing), so none are removed")
+    return 0
+
+
+def _print_decision(a) -> int:
+    if a.listing and a.no_listing:
+        raise InstallError("give --listing or --no-listing, not both")
+    listing = None
+    if a.listing:
+        with open(a.listing, encoding="utf-8") as handle:
+            listing = json.load(handle)
+        if isinstance(listing, dict):
+            listing = listing.get("artifacts") or listing.get("items") or []
+    # no --listing: treated as not listed, so a missing listing can never lead to a second copy
+    url = None
+    if a.config and os.path.isfile(a.config):
+        with open(a.config, encoding="utf-8") as handle:
+            url = ((json.load(handle).get("design_systems") or {}).get(CONFIG_KEYS[a.kit]) or {}).get("url")
+    row = decide(a.kit, listing, url, a.wanted, a.verdict)
+    print(f"action: {row['action']}")
+    if row["use"]:
+        print(f"use: {row['use']}")
+    if row["others"]:
+        print("others, kept: " + ", ".join(row["others"]))
+    if row["say"]:
+        print("say: " + row["say"])
     return 0
 
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 
-from ocutil import NS, SUBMISSION, bare, canonical_object, norm_label
+from ocutil import FTK_OBJECTS, NS, SUBMISSION, bare, canonical_object, norm_label
 
 THRESHOLD = 0.8
 GENERIC_SLOT = re.compile(r"^(?:Text|Long_Text|Number|Yes_No|Boolean|Date|Picklist|Currency)_Question_\d+__c$", re.I)
@@ -145,10 +145,25 @@ def where_used(component):
     return out
 
 
+def targets(design):
+    """The objects the form creates or updates (plan.json intake.objects) with Form Submission; empty when none are named."""
+    named = (design.get("intake") or {}).get("objects") if isinstance(design.get("intake"), dict) else None
+    if not named:
+        return set()
+    out = {SUBMISSION}
+    for name in named:
+        name = str(name).strip()
+        if name:
+            out.add(canonical_object(name + "__c" if not name.endswith("__c") and bare(name) + "__c" in FTK_OBJECTS else name))  # Form_Submission
+    return out
+
+
 def match_design(catalog, design, threshold=THRESHOLD, limit=3):
     """For each design section, the existing components (and repeated template sections) that look like it.
-    Never a decision: each section gets candidates, the fit of each, and a question for the person."""
+    Never a decision: each section gets candidates, the fit of each, and a question for the person. A component on one
+    of the form's target objects comes first: the org already built it for the records this form writes."""
     twins = {obj: info.get("twins") or [] for obj, info in (catalog.get("fields_index") or {}).items()}
+    aims = targets(design)
     components = catalog.get("components") or []
     by_name = {c["name"]: c for c in components}
     results = []
@@ -167,6 +182,7 @@ def match_design(catalog, design, threshold=THRESHOLD, limit=3):
             diff = differences(section["fields"], fields, twins)
             candidates.append({"component": component["name"], "kind": component["kind"], "packaged": component.get("packaged", False),
                                "label": component.get("label"), "object": component["object"], "compared_on": view,
+                               "on_target": component["object"] in aims,
                                "by_field": scores[1], "exact": scores[0],
                                "fit": "covers" if not diff["design_adds"] else "extend",
                                "fields": [f.get("label") for f in answers(fields)], **diff,
@@ -174,7 +190,8 @@ def match_design(catalog, design, threshold=THRESHOLD, limit=3):
                                "templates": component.get("templates", 0), "places": component.get("places") or {},
                                "inside_components": len({u["component"] for u in component.get("used_by_components") or []}),
                                "where_used": where_used(component)})
-        candidates.sort(key=lambda c: (c["fit"] != "covers", -c["by_field"], -c["exact"], -c["templates"], c["packaged"], c["component"]))
+        candidates.sort(key=lambda c: (bool(aims) and not c["on_target"], c["fit"] != "covers", -c["by_field"], -c["exact"], -c["templates"],
+                                       c["packaged"], c["component"]))
         similar = []
         for group in catalog.get("repeated_sections") or []:
             scores = score(section["fields"], group["fields"], twins)

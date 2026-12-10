@@ -35,10 +35,10 @@ The scripts that read the kits (ftk-start's `ds_install.py`, form-design's `draw
 
 ## Install or reuse: the link comes before any install
 
-Each account holds one copy of each kit, so whether one already exists is settled before an install is offered. Follow these in order and stop at the first that answers it:
+A canvas never needs one: form-design and design-to-blocks write these files into the canvas themselves. A design system is installed only when the person wants to use it themselves, and each account holds one copy of each kit: one that exists is updated in place, same link, never a second copy. ftk-start's `scripts/ds_install.py decide` makes the call from the steps below (ftk-start's `references/design-systems.md`). Follow these in order and stop at the first that answers it:
 
 1. **A link in `flow-tool-kit.json`** (`design_systems.forms.url`, `design_systems.site_blocks.url`): reuse that copy.
-2. **The account can be listed** (this session has the Artifact tool and the listing works): list the person's artifacts made from the Design System type and look for the title **FlowToolKit Forms** (or **FlowToolKit Site Blocks**). Found: reuse it and save its link. An install is offered only when none is found.
+2. **The account can be listed** (this session has the Artifact tool and the listing works): list the person's artifacts made from the Design System type and look for the title **FlowToolKit Forms** (or **FlowToolKit Site Blocks**); save the listing for `decide --listing`. Found: that copy, checked below, then reused or updated in place, and its link saved. Several: the newest, the others named by link and kept. An install is offered only when none is found.
 3. **It cannot be listed** (no Artifact tool, or the listing is refused or fails): say so plainly and ask for the link, in this shape. The reply ends at the question: no install option, steps or versions to compare come with it.
 
    > I can't see your claude.ai artifacts from this session, so I can't check for an existing copy myself.
@@ -49,8 +49,12 @@ Each account holds one copy of each kit, so whether one already exists is settle
    > B. No, install it (recommended if you're not sure)
 
    Ask it once for the kit the request needs; when both are needed, name both in the one question.
-4. **A pasted link** is saved at once, with **ftk-start**'s `python3 <ftk-start>/scripts/ftk_config.py set-design-system forms --url <link>` (or `site_blocks`). Then check the copy (Is an installed copy current, below) and save again with `--kit-version <the version the check printed>`. When its files cannot be read in this session, the link is saved without a version and the reply says the copy was not checked.
-5. **Answer B, or a listing that found none**, is the only start to an install: load `flow-tool-kit:ftk-start` with the Skill tool (in chat, read its SKILL.md) and follow its design system step. A second copy is never made without the person saying none exists.
+4. **A pasted link** is saved at once, with **ftk-start**'s `python3 <ftk-start>/scripts/ftk_config.py set-design-system forms --url <link>` (or `site_blocks`). Then check the copy (Is an installed copy current, below) and save again with `--kit-version <the version the check printed>`. When its files cannot be read in this session, the link is saved without a version and the reply says the copy was not checked. An older copy is updated in place, same link (Is an installed copy current, step 6).
+5. **Answer B, or a listing that found none**, is the only start to an install: load `flow-tool-kit:ftk-start` with the Skill tool (in chat, read its SKILL.md) and follow its design system step. A second copy is never made without the person saying none exists: a copy that exists is updated in place instead.
+
+## Are the plugin's own kits intact
+
+One command, no other step: `python3 -I <ftk-start>/scripts/ds_install.py status` checks every bundled kit file against `kits.json` and prints one line per kit, such as `ftk-forms: plugin ships 2.2.4; bundled kit ok`. Report each line as printed. It reads no account and no org.
 
 ## Is an installed copy current
 
@@ -61,12 +65,12 @@ A copy is current only when its files are the shipped ones. Its title, its date,
 3. `python3 <form-design>/scripts/check_copy.py --kit ftk-forms --copy <folder> [--copy <folder> ...]` compares every file by its checksum and gives one verdict per copy: **current**, **older** (the files that differ are named) or **not checked** (a listed file was not read).
 4. Tell the person what it printed, with the number of files compared. Never call a copy current, or exactly a version, on anything else. When the files cannot be read in this session, say the copy was not checked.
 5. Save `kit_version` in `flow-tool-kit.json` only when the script printed "kit_version to save", on the copy whose link is saved, in every chat and session alike. Otherwise save the link without a version, and remove a version that a check did not give.
-6. Several copies: say which one is current, by its link, use that one, and offer to tidy up the rest. Delete none without a yes that names it. None current: offer to install the shipped one as a new artifact (ftk-start's design system step).
+6. Several copies: use the newest (`decide` names it), say which, by its link, and offer to tidy up the rest. Delete none without a yes that names each one. An older copy is updated in place with the shipped files, same artifact, same link: ftk-start's `ds_install.py prepare --update <link>`, never a new artifact.
 
-A canvas published from claude.ai chat draws with this plugin's own files whatever the copy is; one published from Claude Code draws with the installed copy's.
+A canvas published from claude.ai chat draws with this plugin's own files whatever the copy is; one published from Claude Code draws with the installed copy's when the project config links one, and with the plugin's own files when it does not.
 
 ## Rules
 
 - This folder may be read-only. Never write into it: copy a file out before changing it (ds_install.py and the canvases already do).
 - The kits are previews of what the package renders, not the package. Production forms and pages come from the Flow Tool Kit components in the org.
-- Each person installs their own Design System from these files (ftk-start's design system step). Never point anyone at a design system on another account.
+- A person who wants a design system of their own installs it from these files once, and it is updated in place after that (ftk-start's design system step). Never point anyone at a design system on another account.

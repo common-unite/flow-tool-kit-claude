@@ -44,6 +44,12 @@ BRAND_TOKENS = ("--ftk-color-primary", "--ftk-color-primary-hover", "--ftk-color
                 "--ftk-radius-small", "--ftk-radius-medium", "--ftk-radius-large", "--ftk-input-radius", "--ftk-button-radius")
 # What a brand kit sets that the drawing's styles do not carry: plan.style key (brandkit.py plan-style) -> style token
 KIT_STYLES = {"heading_color": "--ftk-header-title-color", "button_radius": "--ftk-button-radius", "heading_weight": "--ftk-font-weight-heading"}
+# The org's Form Style defaults a plan inherits (style.inherited, from org-catalog's look): drawn, never saved on the form, so
+# the form keeps following the org's defaults. plan.style key -> the token that would hold it
+INHERITED_TOKENS = {"brand": "--ftk-color-primary", "font": "--ftk-font-family", "heading_font": "--ftk-font-family-heading"}
+# The section tokens the drawing derives from the brand (form-design tokens.section_tokens): not saved either when the brand is
+# only inherited, so the form follows the org's defaults entirely
+BRAND_DERIVED = ("--ftk-section-border-color", "--ftk-header-title-color", "--ftk-heading-border-color")
 LOGO = {"logo": "Default_Logo__c", "logoAlt": "Default_Logo_Alt_Text__c"}
 TEMPLATE_LOGO = {"logo": "Logo_Override__c", "logoAlt": "Logo_Alt_Text_Override__c"}
 IMPORT_FILE = "global-styles-import.json"
@@ -64,11 +70,27 @@ def org_wide(answer) -> bool:
     return answer is True
 
 
+def inherited_tokens(plan: dict) -> dict:
+    """The drawn values the form takes from the org's Form Style defaults and never saves (style.inherited, org-catalog's
+    look): the brand color, fonts and, with an inherited brand, the section colors drawn from it. A plan's own value wins:
+    its style.brand or font is saved as before."""
+    style = plan.get("style") or {}
+    inherited = style.get("inherited") if isinstance(style.get("inherited"), dict) else {}
+    drawn = plan.get("styleTokens") or {}
+    out = {token: drawn.get(token) or inherited[key] for key, token in INHERITED_TOKENS.items() if inherited.get(key) and not style.get(key)}
+    brand = out.get(INHERITED_TOKENS["brand"])
+    if brand:
+        out.update({t: drawn[t] for t in BRAND_DERIVED if str(drawn.get(t) or "").lower() == str(brand).lower()})
+    return out
+
+
 def plan_tokens(plan: dict) -> dict:
     """Every style value the build sets: the drawn ones, then what only the brand kit carries (a plan whose style came from
     a kit has style.brand_kit). An advanced value set in the plan wins, and a section band keeps its own title color."""
     tokens, style = dict(plan.get("styleTokens") or {}), plan.get("style") or {}
     tokens = {**headings.pins(tokens), **brandlook.pins(), **tokens}  # a plan drawn before they were saved gets them too
+    for token in inherited_tokens(plan):
+        tokens.pop(token, None)
     if not style.get("brand_kit"):
         return tokens
     advanced = {"--ftk-" + k.removeprefix("--ftk-").lstrip("-") for k in style.get("advanced") or {}}

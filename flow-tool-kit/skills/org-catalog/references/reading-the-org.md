@@ -2,21 +2,21 @@
 
 What org-catalog reads, in which order, and the Salesforce details behind each read. The query text lives in one place, `scripts/ocqueries.py`; `catalog.py next-queries` prints it for whichever runner is in use.
 
-## The passes
+## The reads
 
-| Pass | Keys | Why this order |
+| Read | Keys | When |
 |---|---|---|
-| 1 | `org`, `platform_objects`, `packages` (tooling, optional), `person_accounts` (optional) | Which org, and whether Flow Tool Kit is installed at all. `platform_objects` is an EntityDefinition query, so it works through a plain SOQL connector even without the Tooling API |
-| 2 | `forms_mdt`, `sections_mdt`, `fields_mdt`, `components`, `templates`, `pages`, `page_sections`, `fields:FlowToolKit__Form_Submission__c` (tooling), `style_defaults` (optional), `brand_files` (optional) | Everything the reuse map is made of. Runs only when Flow Tool Kit is installed |
-| 3 | `fields:<object>` for every object a component or section uses (tooling, optional); `component_fields` and `component_sections` only for record components whose JSON is blank; `brand_file_libraries` when an older kit file was found | Depend on what pass 2 found |
-| 4 | Claude Code only: a read-only retrieve of `Flow`, `FlexiPage`, `ExperienceBundle` and `DigitalExperienceBundle`, and `LightningComponentBundle` (the org's own components), into a temporary folder | Where else each component is used. Metadata, not records, so no SOQL reads it. `--skip-placements` leaves it out |
+| First read, one round | `org` (with the org's namespace), `platform_objects`, `forms_mdt`, `sections_mdt`, `fields_mdt`, `components`, `templates`, `pages`, `page_sections`, `style_defaults` (optional), `themes` (optional): 11 queries, none depending on another, sent together | Right after the first canvas (ftk-start step 3). Every metadata and record component with its sections, fields and JSON: everything the reuse map and the org's look are made of. In an org without Flow Tool Kit the package reads fail and the catalog says `no package`. `platform_objects` is an EntityDefinition query, so it works through a plain SOQL connector even without the Tooling API |
+| Field read, one round | `packages` (tooling, optional), `conversion_flows`, `conversion_defaults`, `person_accounts` (optional), FieldDefinition for Form Submission and the form's target objects only (`intake.objects`, the objects it creates or updates), in one `fields_in:` query (tooling; one `fields:<object>` query each when the IN query fails), and `component_fields:<Ids>` and `component_sections:<Ids>` for a record component on a target object whose JSON is blank | At the step that maps or creates fields (build-template's new fields, new-mapping-flow): `--fields <plan.json>`. No other object's fields are ever read; a component on another object is listed from the first read, its blank-JSON detail `not read` |
+| Change probe, one round | `COUNT(Id)` and `MAX(LastModifiedDate)` of the Form Component records and of the Form Templates: two queries sent together | Before a catalog under 24 hours old is reused: `catalog.py check <catalog.json> --org-id <Id> --probe components=<rows file> --probe templates=<rows file>` |
+| Placements | Claude Code only: a read-only retrieve of `Flow`, `FlexiPage`, `ExperienceBundle` and `DigitalExperienceBundle`, and `LightningComponentBundle` (the org's own components), into a temporary folder | With the first read. Where else each component is used. Metadata, not records, so no SOQL reads it. `--skip-placements` leaves it out |
 
 Nothing reads a Form Submission, an answer, or any record a respondent created.
 
 ## What each read gives
 
 - **Metadata components** are three custom metadata types: the Form (`FlowToolKit__Form__mdt`), its sections (`Form_Section__mdt`) and its fields (`Form_Field__mdt`). A section can place another component (`formComponent__c`), a table form (`Default_Table_Form__c`) or the table's bulk edit form (`Default_Table_Form_bulk__c`); a field can show a lookup as a component (`referenceFormComponent__c`). A record component's sections carry the same three, in its JSON or its `Form_Component_Section__c` rows. Those are the layers. Rows with `Delete__c` checked are soft-deleted and left out.
-- **A metadata field's `fieldName__c` is a durable Id**, such as `Account.Website` for a standard field, `Account.ShippingAddress.ShippingCity` for part of a compound field, or `Account.<field Id>` and `<object Id>.<field Id>` for custom fields. The catalog resolves each one through the FieldDefinition rows of that object (`DurableId`), the same way the package does.
+- **A metadata field's `fieldName__c` is a durable Id**, such as `Account.Website` for a standard field, `Account.ShippingAddress.ShippingCity` for part of a compound field, or `Account.<field Id>` and `<object Id>.<field Id>` for custom fields. The first read names it through its relationship (`fieldName__r.QualifiedApiName`); after the field read the catalog also resolves it through the FieldDefinition rows of that object (`DurableId`), the same way the package does. A field named only by an Id before the field read keeps its label, marked `unresolved`.
 - **Record components** are `FlowToolKit__Form_Component__c` rows. Their whole design is in `FormConfigJSON__c` (sections in `*__sections__r`, fields in `*__fields__r`, `*__` standing for the package prefix). A component can have several version rows (`VersionId__c` is `<name>_v<n>`); the catalog reads the latest active one and lists every version Id. Rows of the **Metadata Component** record type only track a metadata form and are folded into it.
 - **Folder and tags** are how the component browser files a component: `Folder__c` (a path, names joined with a slash) and `Tags__c` (comma separated) on `Form_Component__c`; a metadata form keeps the same keys in its `config__c`. Both fields arrived in version 4.49, so an older org drops them as missing columns and the catalog leaves folder and tags empty.
 - **Form Template Mapping** is the JSON in a record component's `Submission_Field_Map__c` (or the same key inside a metadata form's `config__c`): `{"lookupField": "ALL" or a Form Submission lookup, "fields": {Form Submission field: the component's own field}}`.
@@ -60,14 +60,16 @@ Newer fields do not exist in an org on an older version (for example the templat
 ## The brand reads
 
 - **Style defaults.** `FlowToolKit__Form_Style_Defaults__c` is a protected hierarchy setting; only the org-level row (`SetupOwnerId` is the org Id) is used. Whether an installed package lets an admin read it through the API can differ by org; when the read is refused, the catalog records it and falls back to the template Logo formula, which shows the org default logo on any template without its own Logo Override.
-- **An older kit file.** A ContentVersion titled `brand-kit...` with the `json` extension, latest version only; `brand_file_libraries` says whether it sits in the Asset Library. It is listed by title and Id, and its text is not read: the kit is an artifact in Claude now ([brand-kit-detection.md](brand-kit-detection.md)).
+- **Form Themes.** `FlowToolKit__Form_Theme__mdt` is public custom metadata, read whole (every heading value, the same list as form-design's `headings.py`). Each template's `Theme__c` names one; a template with none wears the packaged Form Default. `catalog.py look` turns the theme most active templates wear, and the style defaults, into plan edits.
+- **No brand files.** No read looks for a brand kit file in the org: the kit is an artifact in Claude ([brand-kit-detection.md](brand-kit-detection.md)).
 
 ## The Tooling API and connectors
 
 | Read | Tooling API | Plain SOQL instead |
 |---|---|---|
 | `packages` (installed version) | Yes | Not available; the version shows as not read. Flow Tool Kit itself is still detected from EntityDefinition |
-| `fields:<object>` | Preferred | The same FieldDefinition query works |
+| `fields:<object>`, `fields_in:<objects>` | Preferred | The same FieldDefinition query works |
+| `probe` | No | Plain SOQL (an aggregate query) |
 | Everything else | No | Plain SOQL |
 
 A connector that returns long text fields cut short breaks a component's JSON (`unreadable` in the catalog). Page the `components` and `page_sections` queries with `LIMIT 50 OFFSET n` or by Id so each row arrives whole.

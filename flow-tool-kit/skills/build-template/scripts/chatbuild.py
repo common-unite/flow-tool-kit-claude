@@ -13,8 +13,9 @@
     python3 chatbuild.py compare <before.json> <after.json> [--expect <path>=<value as JSON>]...
 
 buildtemplate.py (--dry-run --chat) and newfields.py (--chat) write requests.json: the question to ask, then every request in
-order, each with its method, path, body, what it waits for and the line to say. The connector sends one create or update per
-record (a whole form in one call is refused by it), so an Id a later request needs stands in it as {{id:<step>}}.
+order, each with its method, path, body, what it waits for and the line to say. Each record is a request of its own in the file, and an Id
+a later request needs stands in it as {{id:<step>}}. Records marked `together` (issue 361) go out two or more at once, as one collection
+call (composite/sobjects, allOrNone false, up to MOST), each judged by its own result: a level of a form, the access, who gets it.
 
 The org's namespace is read before anything else, and no file is written without it: an org with none gets no prefix, and in one
 that has one what is created is stored under it. No prefix is ever assumed. Every name the org gives is read back by Id, and
@@ -52,9 +53,10 @@ connector refuses the skill's Id are discover and describe run, once for the fil
 Then one Tooling read gives every field's stored name; `reads` gives each definition to read back together, and one `check` says
 what failed, field by field.
 
-A form's build is compared as it goes: each record's read back is a request of its own in the file, one record's answer at a time, and
-the next record is not given before the one before it is compared. `next` after the last one gives the words the reply opens with, and
-only a comparison that ran and found nothing says the form was built as designed.
+A form's build is compared as it goes, level by level: the form itself, every page, every section. Each level is read back in one query
+(in parts when it is long), every record compared by its Id with what was sent, and the level counted, before the next level is given:
+anything not as designed is a stop that names it, except a record only out of its place, which is put back once. `next` after the last
+one gives the words the reply opens with, and only a comparison that ran and found nothing says the form was built as designed.
 
 words     those words, at any moment: before the comparison is finished they say so, and that nothing is known to match. The Ids the org
           gave go into plan.json as they come, whatever happens after, so the next build updates the same form.
@@ -662,6 +664,44 @@ def listing(kind: str) -> dict:
     return {**read(f"every:{kind}", soql, f"every:{kind}", f"Every {kind} of the form: counted."), "lists": kind}
 
 
+LEVEL_SIZE = 9000  # what one level's read back holds, as sent: an answer chat saves whole stays small, so a long form's sections are read in parts
+PLACE = N + "Position__c"
+LEVELS = {PAGE: "page", SECTION: "section"}
+
+
+def of_template(obj: str) -> str:
+    return f"{N}Form_Template__c = '{whole_id('template')}'" if obj == PAGE else f"{N}Form_Template_Page__r.{N}Form_Template__c = '{whole_id('template')}'"
+
+
+def level_reads(obj: str, records: list, name: str, counts: bool = True) -> list[dict]:
+    """The read back of one level, every page or every section (issue 361): each record compared with what was sent, and the level counted, so a
+    record the package added or moved is found before the next level is written. One query when the level is small: every record of the form at
+    that level. A larger one in parts by Id, and its count in one more."""
+    kind = LEVELS[obj]
+    fields = ", ".join(dict.fromkeys(["Id", "SystemModstamp", *(k for r in records for k in r["body"])]))
+
+    def level(step: str, soql: str, recs: list, counted: bool, say: str) -> dict:
+        return {**read(step, soql, step, say), "level": obj, "group": name, "compares_all": [r["step"] for r in recs], "counts": counted}
+
+    if counts and sum(len(json.dumps(r["body"])) for r in records) <= LEVEL_SIZE:
+        return [level(name, f"SELECT {fields} FROM {obj} WHERE {of_template(obj)}", records, True, f"Every {kind} of the form: compared with the design, and counted.")]
+    parts, part, carried = [], [], 0
+    for r in records:
+        size = len(json.dumps(r["body"]))
+        if part and (carried + size > LEVEL_SIZE or len(part) >= CHUNK):
+            parts.append(part)
+            part, carried = [], 0
+        part.append(r)
+        carried += size
+    parts += [part] if part else []
+    out = [level(f"{name}:{n}" if len(parts) > 1 else name, f"SELECT {fields} FROM {obj} WHERE Id IN ({', '.join(repr(whole_id(r['step'])) for r in p)})", p, False,
+                 f"The {kind}s, {'part ' + str(n) + ' of ' + str(len(parts)) if len(parts) > 1 else 'each one'}: compared with the design.") for n, p in enumerate(parts, 1)]
+    if counts:
+        named = N + ("Page_Label__c" if obj == PAGE else "Title__c")
+        out.append(level(f"{name}:count", f"SELECT Id, SystemModstamp, {named} FROM {obj} WHERE {of_template(obj)}", [], True, f"Every {kind} of the form: counted."))
+    return out
+
+
 def build_requests(template: dict, pages: list, known: dict, ids: dict | None = None, existing: dict | None = None,
                    resume: bool = False, empty: dict | None = None) -> tuple[list, dict, list]:
     """(requests, the Ids already known, what the org has and the plan no longer does).
@@ -670,7 +710,10 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
     ones Flow Tool Kit makes: they are filled by an update. Everything else is a create. `existing`, for a rebuild:
     {"pages": [rows], "sections": [rows]}, matched by the page's ExternalId and the section's place. Nothing is ever deleted.
     resume: a build another chat started, so the package's own first page may be there still, not filled.
-    empty: {a record's Id: the texts to empty on it}, for the records the plan says a build wrote (becomes)."""
+    empty: {a record's Id: the texts to empty on it}, for the records the plan says a build wrote (becomes).
+
+    Level by level (issue 361): the template, then every page, then every section. A level's records are saved together, its updates in one
+    collection call and its creates in another (`together`), and the level is read back and compared in one query before the next one is written."""
     ids, existing, requests, left = dict(ids or {}), existing or {}, [], []
     total, rebuild = len(pages), bool((ids or {}).get("template"))
     empty = empty or {}
@@ -683,8 +726,9 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
                              "Flow Tool Kit made its Pre-fill Template."))
         requests.append(read("page:1/made", f"SELECT Id FROM {PAGE} WHERE {N}Form_Template__c = '{whole_id('template')}'", "page:1",
                              "Found the page Flow Tool Kit made."))
+    requests.append(compare(requests[0], f"The form itself, {template.get('Name')}"))
     by_key = {r.get(N + "ExternalId__c"): r for r in existing.get("pages") or [] if r.get(N + "ExternalId__c")}
-    used = set()
+    used, page_writes, section_writes, new_pages = set(), [], [], []
     for n, (page, sections) in enumerate(pages, 1):
         step, label = f"page:{n}", page.get(N + "Page_Label__c") or f"page {n}"
         old = by_key.get(page.get(N + "ExternalId__c")) if rebuild else None
@@ -695,31 +739,36 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
             ids[step] = old["Id"]
             used.add(old["Id"])
         if old or (n == 1 and not rebuild):
-            requests.append(write(step, PAGE, cleared(PAGE, page, known[PAGE], empty.get(ids.get(step))), f"{place}: filled in.", step))
+            page_writes.append(write(step, PAGE, cleared(PAGE, page, known[PAGE], empty.get(ids.get(step))), f"{place}: filled in.", step))
         else:
-            requests.append(write(step, PAGE, page, f"{place}: created.", None, (N + "Form_Template__c", "template")))
+            page_writes.append(write(step, PAGE, page, f"{place}: created.", None, (N + "Form_Template__c", "template")))
         mine = sorted((r for r in existing.get("sections") or [] if old and r.get(N + "Form_Template_Page__c") == old["Id"]),
                       key=lambda r: (float(r.get(N + "Position__c") or 0), r["Id"]))
         if not old:
-            requests.append(read(f"{step}/section:1/made", f"SELECT Id FROM {SECTION} WHERE {N}Form_Template_Page__c = '{whole_id(step)}'",
-                                 f"{step}/section:1", f"{place}: found the section Flow Tool Kit made."))
+            new_pages.append(step)
         for m, section in enumerate(sections, 1):
             key, title = f"{step}/section:{m}", section.get(N + "Title__c") or section.get(N + "Header_Title__c") or f"section {m}"
             if m <= len(mine):
                 ids[key] = mine[m - 1]["Id"]
             fill_it = m <= len(mine) or (not old and m == 1)
-            requests.append(write(key, SECTION, cleared(SECTION, section, known[SECTION], empty.get(ids.get(key))) if fill_it else section,
-                                  f"{place}, {title} (section {m} of {len(sections)}): {'filled in' if fill_it else 'added'}.", key if fill_it else None,
-                                  (N + "Form_Template_Page__c", step)))
-            requests.append(compare(requests[-1], f"{place}, {title} (section {m} of {len(sections)})"))
-        requests.append(compare(next(r for r in requests if r["step"] == step), place))  # after its sections: each new one touches its page
+            section_writes.append(write(key, SECTION, cleared(SECTION, section, known[SECTION], empty.get(ids.get(key))) if fill_it else section,
+                                        f"{place}, {title} (section {m} of {len(sections)}): {'filled in' if fill_it else 'added'}.", key if fill_it else None,
+                                        (N + "Form_Template_Page__c", step)))
         left += [{"what": "section", "page": label, "title": r.get(N + "Title__c"), "id": r["Id"]} for r in mine[len(sections):]]
     if rebuild:
         gone = [r for r in existing.get("pages") or [] if r["Id"] not in used]
         left += [{"what": "page", "title": r.get(N + "Page_Label__c"), "id": r["Id"]} for r in gone]
         left += [{"what": "section", "page": r.get(N + "Page_Label__c"), "title": s.get(N + "Title__c"), "id": s["Id"]} for r in gone
                  for s in existing.get("sections") or [] if s.get(N + "Form_Template_Page__c") == r["Id"]]
-    requests += [compare(requests[0], f"The form itself, {template.get('Name')}"), listing("page"), listing("section")]
+    for r in page_writes + section_writes:
+        r["together"] = "pages" if r["object"] == PAGE else "sections"
+    requests += page_writes + level_reads(PAGE, page_writes, "level:page")
+    if new_pages:  # the section Flow Tool Kit makes on each new page, all of them in one read
+        soql = f"SELECT Id, {N}Form_Template_Page__c FROM {SECTION} WHERE {N}Form_Template_Page__c IN ({', '.join(repr(whole_id(s)) for s in new_pages)})"
+        requests.append({**read("sections/made", soql, "sections/made", "Found the section Flow Tool Kit made on each new page."),
+                         "parents": {s: f"{s}/section:1" for s in new_pages}})
+    requests += section_writes + (level_reads(SECTION, section_writes, "level:section") if section_writes else [])
+    requests += [listing("page"), listing("section")]
     return requests, ids, left
 
 
@@ -1234,10 +1283,12 @@ def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
     state.pop("refused", None)
     if state.get("batch"):  # the fields that were not created go again under this yes, each counted anew
         batch_of(state).update(failed={}, tries={})
+    if state.get("together"):  # so do the records of a collection call the org refused
+        together_of(state).update(failed={}, tries={})
     if compares(state):  # what was listed before a stop says nothing about what changed during it: the lists, and what they asked for, come again
         state["requests"] = [r for r in state["requests"] if not r.get("again")]
         state.pop("listed", None)
-        state["done"] = [s for s in state["done"] if not s.startswith("every:") and not s.endswith("/compare:again")]
+        state["done"] = [s for s in state["done"] if not s.startswith("every:") and not s.endswith("/compare:again") and not (s.startswith("level:") and ":again" in s)]
     if any(r["kind"] != "read" and r["step"] not in state["done"] for r in state["requests"]):
         again = {r["step"] for r in state["requests"] if {"expects_rows", "expects_whole", "expects_xml"} & set(r) and r.get("until") not in state["done"]}
         state["done"] = [s for s in state["done"] if s not in again]  # what a question rests on is read after its own yes, every time
@@ -1294,6 +1345,10 @@ def give(state: dict) -> dict:
                 "next": "run it, save what came back, and chatbuild.py sent --rows"}
     if batched(request):
         return give_batch(state, request["batch"])
+    if together_now(state, request):
+        out = give_together(state, request)
+        if out:
+            return out
     if request["kind"] != "read" and state.get("out") == request["step"]:  # handed out before, and no answer recorded: never again without a read
         unclear(state, request["step"], "no answer was recorded")
         return give(state)
@@ -1317,6 +1372,8 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
         raise BuildError("The yes in this file is another chat's, or an old one, so nothing is recorded on it: chatbuild.py next reads what is there first.")
     if in_batch(state, step):
         return batch_sent(state, step, new_id, rows)
+    if in_together(state, step):
+        return together_sent(state, step, rows)
     if step == "org":
         return org_read(state, rows)
     request, waiting, renamed = find(state, step), upcoming(state), []
@@ -1346,7 +1403,7 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
         wanted = skill_first(state, step, rows)
         if wanted:
             return wanted
-        if "compares" in request or "lists" in request:
+        if "compares" in request or "lists" in request or "compares_all" in request:
             return compared(state, request, rows)
         try:
             found, gives = (xml_rows if "expects_xml" in request else answer_rows)(rows), request["gives"]
@@ -1369,6 +1426,18 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
             lost, renamed = stored_names(state, request, found)
             if lost:
                 return refused(state, step, f"the org has no field by the Id it gave for {', '.join(lost)}")
+        elif "parents" in request:  # the section Flow Tool Kit made on each new page: one on each, or a stop
+            on: dict = {}
+            for row in found:
+                on.setdefault(str(row.get(N + "Form_Template_Page__c"))[:15], []).append(row)
+            for page_step, section_step in request["parents"].items():
+                there_now = on.get(state["ids"][page_step][:15], [])
+                if len(there_now) == 1 and RECORD_ID.match(str(there_now[0].get("Id"))):
+                    state["ids"][section_step] = there_now[0]["Id"]
+                elif not there_now and find_update(state, section_step):
+                    as_create(state, section_step)  # an org whose Flow Tool Kit makes none: it is created instead
+                elif there_now or find_update(state, section_step):
+                    return refused(state, step, f"{len(there_now)} sections are on {title(find(state, page_step))} where one was expected")
         elif gives == "prefill":
             if found and found[0].get(N + "Prefill_Template__c"):
                 state["ids"]["prefill"] = found[0][N + "Prefill_Template__c"]
@@ -1455,8 +1524,13 @@ def resume(state: dict) -> dict:
         for step in b["out"]:
             b["unclear"].setdefault(step, {"error": "no answer was recorded", "id": None})
         b["out"] = []
+    if state.get("together"):  # records handed out together with no answer recorded are looked for before any is sent again
+        t = together_of(state)
+        for step in t["out"]:
+            t["unclear"].setdefault(step, {"error": "no answer was recorded", "id": None})
+        t["out"], t["step"] = [], None
     state["resume"] = [{"step": "resume:org", **apart(get(ORGANIZATION))}] + [
-        {"step": f"{x['step']}/resume", "of": x["step"], **asked(x)} for x in read_back(state) if x["step"] in state["done"] and x.get("path")]
+        {"step": f"{x['step']}/resume", "of": x["step"], **asked(x)} for x in read_back(state, one_each=True) if x["step"] in state["done"] and x.get("path")]
     ask_now(state, "I am reading what is already there.")
     state["question"]["answered"] = True
     return {"next": "chatbuild.py next gives the reads, one at a time; nothing is sent before they are in and the person is asked again"}
@@ -1523,6 +1597,8 @@ def as_sent(state: dict, request: dict, row: dict) -> bool:
 def refused(state: dict, step: str, error, answer=None, looked_at: bool = False) -> dict:
     if step in (batch_now(state).get("out") or []):  # one of the fields sent together: its answer is recorded, and the stop comes when all are in
         return batch_sent(state, step, None, answer if answer is not None else error, refusal=True)
+    if in_together(state, step):  # a collection call: each record by its own result, and what is not one is read first
+        return together_sent(state, step, answer if answer is not None else error, refusal=True)
     wanted = None if looked_at else skill_first(state, step, error if answer is None else answer)
     if wanted:
         return wanted
@@ -1585,6 +1661,8 @@ def looks(state: dict, request: dict, new_id: str | None) -> list[dict]:
 def unclear(state: dict, step: str, error: str, new_id: str | None = None, looked_at: bool = False) -> dict:
     if step in (batch_now(state).get("out") or []):
         return batch_sent(state, step, new_id, error, doubt=True)
+    if in_together(state, step):
+        return together_sent(state, step, error, doubt=True)
     request, waiting = find(state, step), upcoming(state)
     if not waiting or waiting["step"] != step or request["kind"] == "read":
         raise BuildError(f"{step} is not the change that was given.")
@@ -1875,6 +1953,247 @@ def batch_looked(state: dict, look: dict, answer) -> dict:
     return {"say": said or "Read.", "next": "chatbuild.py next"}
 
 
+# ---------------------------------------------------------------- records saved together, in one collection call (issue 361)
+TOGETHER_PATH = f"{API}/composite/sobjects"  # up to MOST records of any objects in one call; allOrNone false answers for each record
+MOST = 200  # Salesforce's own limit for one collection call
+WRITE_SIZE = 60000  # what one collection call carries, as sent: a long form's sections go in more than one
+TOGETHER_NEXT = ("send it as printed, in one call (Headless 360: dispatch with url = path, method and body; no skillId is printed for it). Save the whole answer, "
+                 "the list with one result for each record, and record it with chatbuild.py sent --step <its step> --rows <that file>, then chatbuild.py next. "
+                 "Say the say line, and nothing else")
+KEYS = {"FieldPermissions": ("Field",), "PermissionSetAssignment": ("AssigneeId",), PAGE: (N + "ExternalId__c", N + "Page_Label__c"),
+        SECTION: (N + "Form_Template_Page__c", N + "Title__c", N + "Header_Title__c")}  # what tells a record of the call from another, when an answer may have worked
+UNDER = {"FieldPermissions": "ParentId", "PermissionSetAssignment": "PermissionSetId", PAGE: N + "Form_Template__c", SECTION: N + "Form_Template_Page__c"}
+
+
+def together_of(state: dict) -> dict:
+    """What the records saved together are waiting for: handed out (and as which call), refused, not known, sent how often, the reads that look."""
+    t = state.setdefault("together", {})
+    for key, empty in (("out", []), ("step", None), ("failed", {}), ("unclear", {}), ("tries", {}), ("looks", []), ("calls", 0)):
+        t.setdefault(key, empty)
+    return t
+
+
+def together_group(state: dict, request: dict) -> list[dict]:
+    """The records that go in the same call as this one: of its level, of its kind, not sent yet, not refused, their Ids known."""
+    failed = (state.get("together") or {}).get("failed") or {}
+    return [r for r in state["requests"] if r.get("together") == request.get("together") and r["kind"] == request["kind"] and r["step"] not in state["done"]
+            and r["step"] not in failed and all(w in state["ids"] for w in r["waits_for"])]
+
+
+def together_now(state: dict, request: dict | None) -> bool:
+    """Whether `next` gives a collection call: two records or more of one level to save, or an earlier call still to settle."""
+    if not request or not request.get("together") or request["kind"] not in ("create", "update"):
+        return False
+    t = state.get("together") or {}
+    return bool(t.get("out") or t.get("unclear") or t.get("looks") or request["step"] in (t.get("failed") or {}) or len(together_group(state, request)) > 1)
+
+
+def in_together(state: dict, step: str) -> bool:
+    t = state.get("together") or {}
+    return bool(step) and (step == t.get("step") or any(x["step"] == step for x in t.get("looks") or []))
+
+
+def chunked(group: list[dict], size) -> list[dict]:
+    """The first call's records: at most MOST, and no more than `size` of them by what they carry (one record always goes)."""
+    out, carried = [], 0
+    for r in group[:MOST]:
+        carried += len(json.dumps(r.get("body") or {}))
+        if out and carried > size:
+            break
+        out.append(r)
+    return out
+
+
+def target_id(state: dict, request: dict) -> str:
+    """The Id of the record an update changes, as its own path names it (a place put back is an update of its own of that record)."""
+    return fill(request["path"], state["ids"]).rsplit("/", 1)[-1]
+
+
+def as_record(state: dict, request: dict) -> dict:
+    """One record of a collection call: its object, its Id when it is an update, and the very body a call of its own would send."""
+    return {"attributes": {"type": request["object"]}, **({"Id": target_id(state, request)} if request["kind"] == "update" else {}),
+            **fill(request.get("body") or {}, state["ids"])}
+
+
+def give_together(state: dict, request: dict) -> dict:
+    """Every record of the level still to save, of one kind, in one collection call; before it, the reads that say whether one sent before went through."""
+    t = together_of(state)
+    for step in t["out"]:  # handed out, and no answer recorded: never again without a read
+        t["unclear"].setdefault(step, {"error": "no answer was recorded", "id": None})
+    t["out"], t["step"] = [], None
+    if t["unclear"] and not t["looks"]:
+        try:
+            t["looks"] = together_looks(state, [find(state, s) for s in t["unclear"]])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            t["looks"] = []
+        if not t["looks"]:
+            names = "; ".join(title(find(state, s)) for s in t["unclear"])
+            ask_now(state, "")
+            state["question"]["answered"] = True
+            state["refused"] = {"step": next(iter(t["unclear"])), "error": "not known whether it went through"}
+            state["stuck"] = (f"I do not know whether these went through, and I have no way to read them from here: {names}. I stopped. Nothing more is sent from "
+                              "this file: look at it in your org, and ask for a new one.")
+            return {"tell_them": state["stuck"]}
+    waiting = [x for x in t["looks"] if "rows" not in x]
+    if waiting:
+        return {"reads": [{"step": x["step"], "kind": "read", "method": "GET", **asked(x)} for x in waiting], "say": "I am checking whether those went through.",
+                "next": "send these reads together, save each answer whole, record each with chatbuild.py sent --step <its step> --rows <its file>, then chatbuild.py next"}
+    if t["failed"]:
+        return together_stop(state, request["together"])
+    group = together_group(state, request)
+    if len(group) == 1:
+        return {}  # one record goes by itself, as any other
+    to_send = chunked(group, WRITE_SIZE)
+    at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    t["calls"] += 1
+    t["out"], t["step"] = [r["step"] for r in to_send], f"{request['together']}/{request['kind']}:{t['calls']}"
+    for r in to_send:
+        t["tries"][r["step"]] = t["tries"].get(r["step"], 0) + 1
+        state.setdefault("given", {})[r["step"]] = at
+    saying = "saving" if request["kind"] == "update" else "creating"
+    return {"step": t["step"], "kind": "together", "method": "PATCH" if request["kind"] == "update" else "POST", "path": TOGETHER_PATH,
+            "body": {"allOrNone": False, "records": [as_record(state, r) for r in to_send]},
+            "say": f"I am {saying} {len(to_send)} records together: {'; '.join(title(r) for r in to_send)}.", "records": len(to_send), "next": TOGETHER_NEXT}
+
+
+def together_looks(state: dict, requests: list[dict]) -> list[dict]:
+    """The records whose answer may have worked, looked for: an update by its Id, a create by what tells it apart, under its parent; one read for
+    each object and kind."""
+    out, by = [], {}
+    for r in requests:
+        by.setdefault((r["object"], r["kind"]), []).append(r)
+    for (obj, kind), rs in sorted(by.items()):
+        bodies = [fill(r.get("body") or {}, state["ids"]) for r in rs]
+        if kind == "update":
+            fields = list(dict.fromkeys(k for b in bodies for k in b))
+            soql = f"SELECT Id, {', '.join(fields)} FROM {obj} WHERE Id IN ({quoted(sorted(target_id(state, r) for r in rs))})"
+            by_what = "Id"
+        else:
+            keys = [k for k in KEYS[obj] if any(k in b for b in bodies)]
+            parents = sorted({str(b[UNDER[obj]]) for b in bodies})
+            if not keys or any("{{id:" in p for p in parents):
+                raise ValueError("nothing tells them apart")
+            soql = f"SELECT Id, {', '.join(dict.fromkeys([UNDER[obj], *keys]))} FROM {obj} WHERE {UNDER[obj]} IN ({quoted(parents)})"
+            if obj in (PAGE, SECTION):  # what was there before is not what this call made
+                first = min(datetime.datetime.fromisoformat(state.get("given", {}).get(r["step"]) or now().isoformat()) for r in rs) - EARLIER
+                soql += f" AND CreatedDate >= {first.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}"
+            by_what = "name"
+        out.append({"step": f"together/look:{len(out) + 1}", "object": obj, "kind": kind, "of": [r["step"] for r in rs], "by": by_what, **apart(get(soql))})
+    return out
+
+
+def together_sent(state: dict, step: str, answer, refusal: bool = False, doubt: bool = False) -> dict:
+    """The answer of one collection call: each record by its own result, in the order sent. A record the org refused is said with its own error;
+    one whose answer may have worked is read first. Never all of them counted as saved on the call's status alone."""
+    if not state.get("yes") or state.get("refused"):
+        raise BuildError("Nothing was to be sent here: there is no yes, or a request was refused.")
+    t = together_of(state)
+    look = next((x for x in t["looks"] if x["step"] == step), None)
+    if look:
+        return together_looked(state, look, answer)
+    if step != t["step"] or not t["out"]:
+        raise BuildError(f"{step} is not the call that was given: chatbuild.py next.")
+    members = [find(state, s) for s in t["out"]]
+    t["out"], t["step"] = [], None
+    statuses, value = opened(answer) if answer is not None else (set(), None)
+    results = value if isinstance(value, list) and len(value) == len(members) and all(isinstance(x, dict) and "success" in x for x in value) else None
+    if answer is not None and not doubt and results is None and wants_skill(answer) and not t.get("skill_asked"):
+        t["skill_asked"] = True
+        for r in members:
+            t["tries"][r["step"]] -= 1  # nothing was written: it is not a try
+        return {"nothing_was_written": True, "next": skill_words({**members[0], "path": TOGETHER_PATH}) + "then chatbuild.py next, which gives the same call again: send "
+                "it with that skillId and nothing else added. Say nothing about it and ask nothing"}
+    unsure = doubt or answer is None or any(s >= 500 or s in UNSURE_STATUS for s in statuses)
+    for n, r in enumerate(members):
+        result = results[n] if results is not None and not unsure else None
+        if result is None:
+            whole = "" if answer is None else answer if isinstance(answer, str) else words(answer)
+            if not unsure and answer is not None and is_refusal(answer):
+                t["failed"][r["step"]] = whole or "the org refused the call"
+            else:
+                t["unclear"][r["step"]] = {"error": whole or "nothing that says what was saved", "id": None}
+            continue
+        got = str(result.get("id") or "")
+        if result.get("success") in (True, "true"):
+            if r["kind"] == "create" and not RECORD_ID.match(got) or r["kind"] == "update" and got and got[:15] != target_id(state, r)[:15]:
+                t["unclear"][r["step"]] = {"error": f"it came back with no Id of its own ({got or 'nothing'})", "id": None}
+                continue
+            if r["kind"] == "create":
+                state["ids"][r["step"]] = got
+            state["done"].append(r["step"])
+            continue
+        said = "; ".join(": ".join(str(x) for x in (e.get("statusCode") or e.get("errorCode"), e.get("message")) if x)
+                         for e in result.get("errors") or [] if isinstance(e, dict)) or "the org answered success: false, with no error"
+        if set(re.findall(r"\b[A-Z]+(?:_[A-Z0-9]+)*\b", said)) & UNSURE or UNSURE_WORDS.search(said):
+            t["unclear"][r["step"]] = {"error": said, "id": None}
+        else:
+            t["failed"][r["step"]] = said
+    lines = [r["say"] if r["step"] in state["done"] else f"{title(r)}: not saved: {t['failed'][r['step']]}." if r["step"] in t["failed"]
+             else f"{title(r)}: not known yet whether it went through." for r in members]
+    if t["failed"] and not t["unclear"]:  # every answer is in: the stop comes now, each record named
+        return {"say": " ".join(lines), **together_stop(state, members[0]["together"])}
+    return {"say": " ".join(lines), "saved": sum(r["step"] in state["done"] for r in members), "of": len(members),
+            "left": len(state["requests"]) - len(state["done"]), "next": "chatbuild.py next"}
+
+
+def together_looked(state: dict, look: dict, answer) -> dict:
+    """A read that looks came back. When all are in: a record that is there is kept, one that is not goes once more under the same yes."""
+    t = state["together"]
+    if answer is None:
+        raise BuildError(f"{look['step']} is a read: give what came back (--rows).")
+    try:
+        look["rows"] = answer_rows(answer)
+    except BuildError as error:
+        raise BuildError(f"I still do not know. Nothing is sent: run that read again, or say what it answered and stop. {error}") from None
+    if any("rows" not in x for x in t["looks"]):
+        return {"next": "record the other reads, then chatbuild.py next"}
+    there, again = [], []
+    for x in t["looks"]:
+        known = {str(v)[:15] for k, v in state["ids"].items() if k not in x["of"]}
+        for step in x["of"]:
+            request, doubt = find(state, step), t["unclear"].get(step) or {}
+            body = fill(request.get("body") or {}, state["ids"])
+            if x["kind"] == "update":
+                rows = [r for r in x["rows"] if str(r.get("Id"))[:15] == target_id(state, request)[:15]]
+                is_there = len(rows) == 1 and all(same_field(request.get("object"), k, v, rows[0].get(k)) for k, v in body.items())
+                found = target_id(state, request) if is_there else None
+            else:
+                keys = [k for k in KEYS[request["object"]] if k in body]
+                rows = [r for r in x["rows"] if str(r.get("Id"))[:15] not in known and all(same_field(request.get("object"), k, body[k], r.get(k)) for k in [UNDER[request["object"]], *keys])]
+                found = str(rows[0]["Id"]) if len(rows) == 1 else None
+                if len(rows) > 1:
+                    t["failed"][step] = f"{len(rows)} records answer to it, so I cannot say which one it is"
+                    continue
+            if found:
+                if x["kind"] == "create":
+                    state["ids"][step] = found
+                state["done"].append(step)
+                known.add(found[:15])
+                there.append(title(request))
+            elif t["tries"].get(step, 0) >= ONCE_MORE:
+                t["failed"][step] = f"it is not there, after it was sent {t['tries'][step]} times; the last answer was: {doubt.get('error') or 'none'}"
+            else:
+                again.append(title(request))
+    t["unclear"], t["looks"] = {}, []
+    said = " ".join(filter(None, [f"It did go through: {'; '.join(there)}." if there else "",
+                                  f"Not there, so it goes once more under the same yes: {'; '.join(again)}." if again else ""]))
+    return {"say": said or "Read.", "next": "chatbuild.py next"}
+
+
+def together_stop(state: dict, name: str) -> dict:
+    """Once a call's answers are in: each record that was not saved, with what the org said of it, and a new question. Nothing more is sent before it."""
+    t = state["together"]
+    failed = [(find(state, s), e) for s, e in t["failed"].items()]
+    made = [title(r) for r in state["requests"] if r.get("together") == name and r["step"] in state["done"]]
+    one = len(failed) == 1
+    lines = "\n".join(f"- {title(r)}: {who_said(e)}: {str(e).rstrip('. ')}." for r, e in failed)
+    text = (f"{'This record was' if one else f'These {len(failed)} records were'} not saved{in_org(state)}:\n{lines}\n"
+            + (f"Saved: {'; '.join(made)}. " if made else "Nothing of these was saved. ")
+            + f"I deleted nothing and tried no other way. Shall I send {'it' if one else 'them'} once more{in_org(state)}?")
+    state["refused"] = {"step": failed[0][0]["step"], "error": "; ".join(f"{title(r)}: {e}" for r, e in failed)}
+    return {"failed": [{"record": title(r), "step": r["step"], "error": str(e)} for r, e in failed], "exists": made, "tell_them": text, "question": ask_now(state, text)}
+
+
 def stored_names(state: dict, request: dict, found: list[dict]) -> tuple[list[str], list[tuple[str, str]]]:
     """(the fields the read did not find by their Id, [(the name sent, the name the org stored)] where they differ). The stored name is
     the org's own answer for that Id, never the one sent."""
@@ -1917,12 +2236,17 @@ def progress(state: dict) -> dict:
 
 
 # ---------------------------------------------------------------- the read back
-def read_back(state: dict) -> list[dict]:
+def read_back(state: dict, one_each: bool = False) -> list[dict]:
     """One read by Id for every record sent. New fields too, one each, read together: a Tooling query that selects Metadata or FullName answers
-    for one record at most (an error otherwise), so their definitions cannot be folded into one query. Their stored names are (stored_names)."""
-    out = []
+    for one record at most (an error otherwise), so their definitions cannot be folded into one query. Their stored names are (stored_names).
+    Records saved together (issue 361), access and assignments, are read in one query for each kind, by their Ids (`of` names them), unless
+    one_each (what a resume reads, record by record)."""
+    out, together = [], {}
     for r in state["requests"]:
         if r["kind"] not in ("create", "update", "replace") or r["step"] not in state["ids"]:
+            continue
+        if not one_each and r.get("together") and r.get("object") and not r.get("read_back") and r["object"] not in PACKAGE:
+            together.setdefault((r["together"], r["object"]), []).append(r)
             continue
         if not (r.get("read_back") or r.get("object")):
             out.append({"step": r["step"], "method": "GET", "path": None, "no_read": "this kind has no read back, so the check cannot pass"})
@@ -1930,6 +2254,12 @@ def read_back(state: dict) -> list[dict]:
         path = fill(r["read_back"], state["ids"]) if r.get("read_back") else \
             f"{API}/sobjects/{r['object']}/{state['ids'][r['step']]}?fields=" + ",".join(r["body"])
         out.append({"step": r["step"], "method": "GET", **apart(path)})
+    for (name, obj), rs in together.items():
+        fields = list(dict.fromkeys(k for r in rs for k in r["body"]))
+        for n in range(0, len(rs), CHUNK):
+            part = rs[n:n + CHUNK]
+            soql = f"SELECT Id, {', '.join(fields)} FROM {obj} WHERE Id IN ({quoted([state['ids'][r['step']] for r in part])})"
+            out.append({"step": f"{name}/read" + (f":{n // CHUNK + 1}" if len(rs) > CHUNK else ""), "method": "GET", "of": [r["step"] for r in part], **apart(get(soql))})
     template = state["ids"].get("template")
     if template:
         out += [{"step": "count:pages", "method": "GET", **apart(get(f"SELECT COUNT() FROM {PAGE} WHERE {N}Form_Template__c = '{template}'"))},
@@ -2101,6 +2431,19 @@ def check(state: dict, rows: dict) -> dict:
             elif int(total) != planned:
                 differ.append({"where": f"how many {what}s the form has", "sent": planned, "in_the_org": total})
             continue
+        if "of" in item:  # records saved together: one query for all of them, each matched by its Id
+            try:
+                found = {str(r.get("Id"))[:15]: r for r in answer_rows(rows.get(step))}
+            except BuildError:
+                found = {}
+            for member in item["of"]:
+                request, row = find(state, member), found.get(state["ids"][member][:15])
+                if row is None:
+                    unread.append(member)
+                    continue
+                differ += [{"where": f"{title(request)}, {key.removeprefix(N)}", "sent": value, "in_the_org": row.get(key)}
+                           for key, value in fill(request["body"], state["ids"]).items() if not same_field(request.get("object"), key, value, row.get(key))]
+            continue
         request = find(state, step)
         try:
             found = answer_rows(rows.get(step))
@@ -2139,7 +2482,7 @@ def check(state: dict, rows: dict) -> dict:
 
 # ---------------------------------------------------------------- a build is compared as it goes
 def compares(state: dict) -> bool:
-    return any("compares" in r for r in state.get("requests") or [])
+    return any("compares" in r or "compares_all" in r for r in state.get("requests") or [])
 
 
 def compared(state: dict, request: dict, rows) -> dict:
@@ -2156,15 +2499,99 @@ def compared(state: dict, request: dict, rows) -> dict:
         raise BuildError(f"{error} {again}") from None
     if "lists" in request:
         listed(state, request, found, again)
+    elif "compares_all" in request:
+        levelled(state, request, found, again)
     else:
         one(state, request, found, again)
     state["done"].append(step)
     if step == "every:section":
         second_look(state)
+    stop = level_settled(state, request)
+    if stop:
+        return stop
+    if "compares_all" in request:
+        bad = [s for s in request["compares_all"] if (state["compared"].get(s) or {}).get("differences")]
+        return {"say": title(request) + (f": {len(bad)} not as sent." if bad else f": {len(request['compares_all'])} the same as the design." if request["compares_all"] else ": done."),
+                "left": len(state["requests"]) - len(state["done"])}
     bad = (state["compared"].get(request.get("compares")) or {}).get("differences")
     return {"say": title(request) + (": something in it is not as it was sent, and I read it once more at the end." if bad and not request.get("again") else
                                      ": something in it is not as it was sent." if bad else ": done." if "lists" in request else ": the same as the design."),
             "left": len(state["requests"]) - len(state["done"])}
+
+
+def levelled(state: dict, request: dict, found: list[dict], again: str) -> None:
+    """A level's answer (issue 361): every record it compares, by its Id, against what was sent, as strictly as one record's own read (one): its Id,
+    its SystemModstamp and every field sent must be in the answer. A record that is not there is a difference. When it counts, every record of
+    the level the design does not have (the package's own page or section, left over) and every one missing is named too."""
+    obj, kind = request["level"], LEVELS[request["level"]]
+    if not all(RECORD_ID.match(str(r.get("Id"))) and stamp_of(r) for r in found):
+        raise BuildError(f"That is not the org's whole answer: every row has an Id and a SystemModstamp. {again}")
+    if not found and request["compares_all"] or len({str(r["Id"])[:15] for r in found}) != len(found):
+        raise BuildError(f"That is not the org's whole answer: {'no rows came back for the records just written' if not found else 'a record is in it twice'}. {again}")
+    rows = {str(r["Id"])[:15]: r for r in found}
+    for step in request["compares_all"]:
+        sent_as, record = find(state, step), state["ids"][step][:15]
+        row = rows.get(record)
+        if row is not None and [k for k in sent_as["body"] if k not in row]:
+            lacking = [k for k in sent_as["body"] if k not in row]
+            raise BuildError(f"That is not the org's whole answer: {', '.join(lacking)} {'is' if len(lacking) == 1 else 'are'} not in it. {again}")
+    for step in request["compares_all"]:
+        sent_as, row = find(state, step), rows.get(state["ids"][step][:15])
+        state.setdefault("compared", {})[step] = {"stamp": stamp_of(row), "differences": differences(state, sent_as, row)} if row is not None else \
+            {"stamp": "", "differences": [{"where": title(sent_as), "sent": "a record", "in_the_org": None, "plain": f"{title(sent_as)}: it is not in the org."}]}
+    if request.get("counts"):
+        planned = {state["ids"][r["step"]][:15]: r for r in state["requests"] if r.get("object") == obj and r["kind"] != "read" and not r.get("fix") and r["step"] in state["ids"]}
+        stay = {str(x.get("id"))[:15] for x in state.get("stay") or [] if x["what"] == kind}
+        lines = [f"The form has a {kind} the design does not have: {r.get(N + 'Page_Label__c') or r.get(N + 'Title__c') or r.get(N + 'Header_Title__c') or 'untitled'} "
+                 f"({r['Id']})." for k, r in rows.items() if k not in planned and k not in stay]
+        lines += [f"{title(r)}: it is not in the org." for k, r in planned.items() if k not in rows and r["step"] not in request["compares_all"]]
+        many = len(planned) + len(stay)
+        if len(rows) != many:
+            lines.append(f"The form has {len(rows)} {kind}{'s' if len(rows) != 1 else ''} in the org, and the design has {many}.")
+        state.setdefault("counted", {})[request["step"]] = lines
+
+
+def level_settled(state: dict, request: dict) -> dict | None:
+    """Once every read of a level is in, before the next level is written: a record only out of its place (the package moves what it adds) is put
+    back by one update of its place, and the whole level is read and counted again. Anything else not as designed, or a place still wrong after
+    that, is a stop, each thing named, and the next level waits for a new yes. A read made at the end (again) only records."""
+    if request.get("again") or "compares" not in request and "compares_all" not in request:
+        return None
+    if "compares" in request:  # the form itself, the first level: its own read
+        if request["compares"] != "template" or not state["compared"]["template"]["differences"]:
+            return None
+        lines = [d.get("plain") or d["where"] for d in state["compared"]["template"]["differences"]]
+        return level_stop(state, request, "form itself", lines)
+    group = request.get("group") or request["step"]
+    reads = [r for r in state["requests"] if "compares_all" in r and (r.get("group") or r["step"]) == group]
+    if any(r["step"] not in state["done"] for r in reads):
+        return None
+    obj, kind = request["level"], LEVELS[request["level"]]
+    steps = [s for r in reads for s in r["compares_all"]]
+    found = [d for s in steps for d in (state["compared"].get(s) or {}).get("differences") or []]
+    counted = [x for r in reads for x in (state.get("counted") or {}).get(r["step"]) or []]
+    if not found and not counted:
+        return None
+    moved = [s for s in steps if (state["compared"].get(s) or {}).get("differences") and all(d.get("key") == PLACE for d in state["compared"][s]["differences"])]
+    if not counted and all(d.get("key") == PLACE for d in found) and kind not in state.get("placed", []):
+        state.setdefault("placed", []).append(kind)
+        fixes = [{**write(f"{s}/place", obj, {PLACE: fill(find(state, s)["body"], state["ids"])[PLACE]}, f"{title(find(state, s))}: put back in its place.", s),
+                  "together": f"{kind}s/places", "fix": True} for s in moved]
+        level = [r for r in state["requests"] if r.get("object") == obj and r["kind"] != "read" and not r.get("fix")]
+        again = level_reads(obj, level, f"level:{kind}:placed")
+        at = max(state["requests"].index(r) for r in reads) + 1
+        state["requests"][at:at] = fixes + again
+        return None
+    return level_stop(state, request, f"{kind}s", [d.get("plain") or d["where"] for d in found] + counted)
+
+
+def level_stop(state: dict, request: dict, what: str, lines: list[str]) -> dict:
+    """A level not as designed: each thing named, and nothing more written before a new yes."""
+    org = in_org(state)
+    text = (f"I compared the {what} with the design{org} before writing anything more, and {len(lines)} thing{'s are' if len(lines) != 1 else ' is'} not as designed:\n"
+            + "\n".join(f"- {x}" for x in lines) + f"\nI deleted nothing and wrote nothing more. Shall I go on{org}?")
+    state["refused"] = {"step": request["step"], "error": "; ".join(lines)}
+    return {"differences": lines, "tell_them": text, "question": ask_now(state, text)}
 
 
 def stamp_of(row) -> str:
@@ -2187,7 +2614,7 @@ def one(state: dict, request: dict, found: list[dict], again: str) -> None:
 
 
 def differences(state: dict, request: dict, row: dict) -> list[dict]:
-    return [{"where": f"{title(request)}, {key.removeprefix(N)}", "sent": value, "in_the_org": row.get(key), "plain": plainly(request, key, value, row.get(key)),
+    return [{"where": f"{title(request)}, {key.removeprefix(N)}", "key": key, "sent": value, "in_the_org": row.get(key), "plain": plainly(request, key, value, row.get(key)),
              **({"below": json_below(value, row.get(key))} if key.endswith("JSON__c") else {})}
             for key, value in fill(request["body"], state["ids"]).items() if not same_field(request.get("object"), key, value, row.get(key))]
 
@@ -2363,22 +2790,30 @@ def listed(state: dict, request: dict, found: list[dict], again: str) -> None:
 
 
 def second_look(state: dict) -> None:
-    """Once, at the end: a record that changed since it was compared, or that was not as sent, is read and compared again."""
+    """Once, at the end: a record that changed since it was compared, or that was not as sent, is read and compared again; the pages and the
+    sections that did, in one read for each level (issue 361)."""
+    changed: dict = {}
     for step, was in list((state.get("compared") or {}).items()):
         request = find(state, step)
         kind = {TEMPLATE: "template", PAGE: "page", SECTION: "section"}[request["object"]]
         is_now = state["listed"][kind].get(state["ids"][step][:15])
         if is_now and (was["differences"] or is_now != was["stamp"]):
+            if request["object"] in LEVELS:
+                changed.setdefault(request["object"], []).append(request)
+                continue
             read_it = find(state, f"{step}/compare")
             state["requests"].append({**read_it, "step": f"{step}/compare:again", "gives": f"{step}/compare:again", "again": True})
+    for obj, records in changed.items():
+        state["requests"] += [{**x, "again": True} for x in level_reads(obj, records, f"level:{LEVELS[obj]}:again", counts=False)]
 
 
 def found_out(state: dict) -> dict:
     """What the comparison says: every record compared, how many there are, and each difference."""
-    writes = [r for r in state["requests"] if r["kind"] != "read"]
+    writes = [r for r in state["requests"] if r["kind"] != "read" and not r.get("fix")]
     unsent = [title(r) for r in writes if r["step"] not in state["done"]]
-    looked_at = {r["compares"] for r in state["requests"] if "compares" in r and r["step"] in state["done"]}
-    waiting = {r["compares"] for r in state["requests"] if "compares" in r and r["step"] not in state["done"]}
+    reads = [(r, [r["compares"]] if "compares" in r else r["compares_all"]) for r in state["requests"] if "compares" in r or "compares_all" in r]
+    looked_at = {s for r, of in reads if r["step"] in state["done"] for s in of}
+    waiting = {s for r, of in reads if r["step"] not in state["done"] for s in of}
     unread = [title(r) for r in writes if r["step"] in state["done"] and (r["step"] in waiting or r["step"] not in looked_at)]
     differ = [d for x in (state.get("compared") or {}).values() for d in x["differences"]]
     for kind in ("page", "section"):
@@ -2398,7 +2833,7 @@ def found_out(state: dict) -> dict:
 def closing(state: dict) -> dict:
     """The words a reply about this build opens with, from what the comparison found and from nothing else."""
     found, org = found_out(state), state.get("org") or state["namespace_check"].get("name")
-    writes = [r for r in state["requests"] if r["kind"] != "read"]
+    writes = [r for r in state["requests"] if r["kind"] != "read" and not r.get("fix")]
     pages, sections = (sum(r.get("object") == kind for r in writes) for kind in (PAGE, SECTION))
     whole = f"the form, {pages} page{'s' if pages != 1 else ''} and {sections} section{'s' if sections != 1 else ''}"
     later = state.get("follow_ups") or []
@@ -2662,7 +3097,7 @@ def main(argv=None) -> int:
                                "run chatbuild.py words with --plan <the plan's file>")
             if "tell_them" in out:
                 out["say_first"] = closing(state)["say_first"]
-            if args.action == "sent" and "left" in out and "compares" in (upcoming(state) or {}):
+            if args.action == "sent" and "left" in out and {"compares", "compares_all"} & set(upcoming(state) or {}):
                 try:
                     out["then"] = give(state)  # its read back, so it needs no call of its own
                 except BuildError:

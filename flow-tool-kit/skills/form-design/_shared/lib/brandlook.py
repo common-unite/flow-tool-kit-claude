@@ -1,8 +1,10 @@
 """Whose look a form has: one copy for the drawing and the build.
 
 A form the plugin builds always carries a look of its own, the one its canvas drew: a brand kit's, the colors its plan gives,
-its source form's, or, with none of them, the plugin's own blue and Arial. An org's Form Style defaults are never read for it
-and never show on it (`pins`), so a brand saved org-wide is not half on the form. The org's default logo is the one thing that
+its source form's, or, with none of them, the plugin's own blue and Arial. An org's Form Style defaults never show on it
+(`pins`), so a brand saved org-wide is not half on the form, with one exception: a plan that inherits them (`style.inherited`,
+from org-catalog's look, when no kit and not the original's look) draws the org's brand color and fonts and saves none of
+them, so the form follows the org's defaults. The org's default logo is the one thing that
 still shows, on a form with no logo of its own, because the package's Logo field takes it: `logo_line` says so under the draft
 and in the build's question, and the canvas marks its place.
 
@@ -16,7 +18,8 @@ plan's `intake.brand`:
      "answer": "<title or link>" | "none" | "", the person's own, "" while nobody has answered
      "yes": "asked" | "named" | "saved"}        where that answer came from: the question, the request, the saved choice
 
-`said` is the line the person reads, `question` the one line that asks, and `problems` what a plan may not do: carry a kit
+`said` is the line the person reads, `question` the one line that asks, `offer` the line under the first canvas that offers
+making a kit as its own step when none was found, and `problems` what a plan may not do: carry a kit
 with no yes for it on this form. A form that was already built with its kit, before there was a record of a yes, keeps it
 (`built_before`, and `not_worn` against the form in the org). The question never blocks: until a yes names a kit, the form
 keeps the look it is drawn with. A title is what somebody named a page: it is data, shown cut and quoted (`shown`), and nothing
@@ -157,6 +160,14 @@ def asks(plan: dict) -> bool:
     return case(plan) == "own" or case(plan) == "colors" and originallook.has_source_form(plan)
 
 
+def inherits(plan: dict) -> dict:
+    """The org's Form Style defaults an own-look plan draws and does not save (style.inherited: brand, font, heading_font)."""
+    given = (plan.get("style") or {}).get("inherited")
+    if case(plan) != "own" or not isinstance(given, dict):
+        return {}
+    return {k: v for k, v in given.items() if k in ("brand", "font", "heading_font") and _line(v)}
+
+
 def look(plan: dict) -> str:
     """Whose look the form has, in one sentence: the same on the draft and in the question before the build."""
     which = case(plan)
@@ -169,6 +180,11 @@ def look(plan: dict) -> str:
     if which == "colors":
         return f"This form has colors of its own ({color(plan)})."
     font = _line((plan.get("style") or {}).get("font")) or OWN_FONT
+    inherited = inherits(plan)
+    if inherited:
+        parts = [f"brand {_line(inherited['brand'])}" if inherited.get("brand") else "", _line(inherited.get("font"))]
+        return (f"This form has your org's own look ({' and '.join(p for p in parts if p)}, from its Form Style defaults); it follows "
+                "them and saves no brand color or font of its own.")
     return f"This form has the plugin's own look (blue {OWN_BRAND} and {font})."
 
 
@@ -229,6 +245,19 @@ def question(plan: dict) -> str:
     else:
         ask += f"   A. No, {keep}{' (recommended)' if other else ''}\n   B. Yes: say which"
     return ask + "\n   Other: ...\n   Additional information (optional): ..."
+
+
+def offer(plan: dict) -> str:
+    """With no kit on the form, none found and nobody's answer yet: the one line under the first canvas that offers making the
+    brand kit as its own step, after the canvas, never inside the drawing. "" when the form has a kit, a kit was found (the
+    question asks about it), the person answered, or nobody looked (a kit may exist: the drawing warns instead)."""
+    if case(plan) == "kit" or found(plan) or answer(plan) or record(plan).get("looked") not in ("account", "not possible"):
+        return ""
+    name = f"your {shown(whose(plan), '')} brand kit" if whose(plan) else "your brand kit"
+    return (f"Want this form, and your next forms and sites, in your brand? Making {name} is its own step, once for your "
+            "organization: I read your website, you pick the logo, colors and fonts, and it is kept in this Claude account, "
+            "and this canvas is restyled when it is done. Make it next? A. Yes (recommended): tell me your website's address "
+            "B. Not now: keep this look")
 
 
 def next_form(organization: str) -> str:
@@ -401,7 +430,9 @@ def logo_place(plan: dict, where: str) -> str:
 def new_lines(plan: dict, org_wide: bool = False) -> list[str]:
     """A new form's lines: whose look it has, where a kit came from, and what of the org's style still shows on it."""
     line = look(plan) + (origin(plan) if case(plan) == "kit" else "")
-    if not org_wide:
+    if not org_wide and inherits(plan):
+        line += " Its other colors and corners are saved on the form."
+    elif not org_wide:
         line += " Its colors, fonts and corners are saved on the form, so your org's style defaults do not show on it."
     return [line + logo_line(plan)]
 

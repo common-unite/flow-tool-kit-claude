@@ -136,9 +136,11 @@ def parts(section: dict) -> list[dict]:
 
 
 def saved_styles(plan: dict) -> dict:
-    """Every style the form is saved with, as the build merges them (build-template brandstyles.plan_tokens)."""
+    """Every style the form shows: what it is saved with, as the build merges them (build-template brandstyles.plan_tokens),
+    over the org's Form Style defaults it inherits instead of saving (style.inherited, from org-catalog's look)."""
     _load()
-    return headings.style_tokens(importlib.import_module("brandstyles").plan_tokens(plan), (plan.get("template") or {}).get("Style_Overrides__c"))
+    brandstyles = importlib.import_module("brandstyles")
+    return headings.style_tokens({**brandstyles.inherited_tokens(plan), **brandstyles.plan_tokens(plan)}, (plan.get("template") or {}).get("Style_Overrides__c"))
 
 
 def address_part(section: dict, field: dict) -> dict | None:

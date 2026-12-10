@@ -433,6 +433,15 @@ def work_list(plan: dict, catalog: dict, config: dict, report: dict, spec: dict,
             item["flow"]["change"] = ("clone the starter template or extend the step for the Transform rows (SKILL.md Step 2)"
                                       if edition == "paid" else "the Transform rows go in the conversion flow (free edition)")
         out["objects"].append(item)
+    # --- the field read: org-catalog's first read reads no field, so this step has it read the objects the form maps to
+    if catalog.get("reads"):
+        index = catalog.get("fields_index") or {}
+        unread = [o for o in sorted({N + SUBMISSION} | {item["object"] for item in out["objects"]}) if o not in index]
+        if unread:
+            out["field_read"] = unread
+            out["problems"].append(f"The org's fields of {', '.join(bare(o) for o in unread)} are not read yet: run org-catalog's field read "
+                                   "for this plan (org-catalog SKILL.md, The field read: catalog.py next-queries raw.json --fields <plan.json>, "
+                                   "or collect --fields <plan.json>), then this again. The maps and the completeness are checked against them.")
     # --- completeness: how many of the form's fields reach each record. A conversion rule is never proof that they do
     template_rules = mapping_coverage.split_rules(template.get("Conversion_Rules__c")) or out["conversion_rules"]
     fields = [{"label": f.get("label"), "object": f.get("object") or SUBMISSION, "field": f.get("field"), "control": f.get("control"),

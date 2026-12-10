@@ -2,8 +2,9 @@
 
 The Design canvas loads the FlowToolKit Forms design system from `project/ds/ftk/` inside the canvas, five files:
 
-- Claude Code copies them server side from the person's own copy of the design system (its link is in flow-tool-kit.json,
-  written by ftk-start; {"artifact": <link>, "path": ...} in the files map), up to 255 files a call;
+- Claude Code copies them server side from the person's own copy of the design system when flow-tool-kit.json has its link
+  ({"artifact": <link>, "path": ...} in the files map), up to 255 files a call; with no link it writes them from the kit the
+  plugin ships, as chat does, so a canvas never waits for a design system install;
 - chat publishes local files only, written from the kit the plugin ships (its ftk-design-system skill), at most 16 files a
   call. Chat can copy from another artifact, but each copy asks the person for permission, so its batches and its printed
   calls never name one (CHAT_FILES).
@@ -31,7 +32,7 @@ import re
 import shutil
 from datetime import datetime, timezone
 
-from . import boards, built, nodes
+from . import boards, built, nodes, sentstate
 
 DS_NAMESPACE = "ftk"
 # Canvas path -> path inside the design system (the kit's project/ tree, as ftk-start installs it)
@@ -375,10 +376,15 @@ def shipped_version(kit: pathlib.Path | None) -> str | None:
         return None
 
 
+def server_side(mode: str, ds: dict) -> bool:
+    """Claude Code with a design system link copies the five files from that copy; everything else writes them from the kit."""
+    return mode == "code" and bool(ds.get("url"))
+
+
 def drawn_version(mode: str, ds: dict, kit: pathlib.Path | None) -> str | None:
-    """The version of the files the canvas draws with. Chat writes them from the plugin's kit, whatever the installed copy
-    is; Claude Code copies the installed copy's, so its recorded version is all there is."""
-    return (shipped_version(kit) if mode == "chat" else None) or ds.get("kit_version")
+    """The version of the files the canvas draws with. Chat, and Claude Code with no design system link, write them from the
+    plugin's kit, whatever the installed copy is; Claude Code with a link copies the copy's, so its recorded version is all there is."""
+    return (None if server_side(mode, ds) else shipped_version(kit)) or ds.get("kit_version")
 
 
 def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: dict, fonts_href: str | None,
@@ -412,8 +418,9 @@ def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: di
     created = previous.get("createdOnFiles") or {"v": 1, "at": now()}
     systems = [s for s in previous.get("designSystems") or [] if s.get("namespace") != DS_NAMESPACE]
     old = next((s for s in previous.get("designSystems") or [] if s.get("namespace") == DS_NAMESPACE), {})
-    systems.append({"title": ds.get("title") or "FlowToolKit Forms", "namespace": DS_NAMESPACE, "artifact": ds.get("url"),
-                    "version": version or old.get("version"), "copiedAt": old.get("copiedAt") or created["at"]})
+    system = {"title": ds.get("title") or "FlowToolKit Forms", "namespace": DS_NAMESPACE, "artifact": ds.get("url"),
+              "version": version or old.get("version"), "copiedAt": old.get("copiedAt") or created["at"]}
+    systems.append({k: v for k, v in system.items() if k != "artifact" or v})  # no link: the canvas names no design system artifact
     canvas = {**previous, "v": 3, "createdOnFiles": created, "title": previous.get("title") or title,
               "launch": previous.get("launch") or {"view": "canvas"}, "pages": previous.get("pages") or [], "boards": frames,
               "order": order, "notes": {**kept_notes, **notes}, "designSystems": systems}
@@ -422,29 +429,33 @@ def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: di
 
 
 def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str, ds: dict, kit: pathlib.Path | None,
-                    images: dict | None = None, state: dict | None = None) -> dict:
+                    images: dict | None = None, state: dict | None = None, confirmed: dict | None = None,
+                    canvas_url: str | None = None) -> dict:
     """design/publish-batches.json: the publish as `files` maps (root design/), in order, each within the mode's per-call limit.
 
-    code: the design system copied server side from the person's own artifact. chat: its files written from the kit,
-    copied first into design/project/ds/ftk/, and every image of `images` (canvas_files) copied into the canvas folder and
-    listed the same way; an image an earlier run placed and this one does not is removed. Only the run reads the plugin's
+    code with a design system link: its files copied server side from the person's own artifact. chat, and code with no
+    link: its files written from the kit, copied first into design/project/ds/ftk/. Chat also copies every image of `images`
+    (canvas_files) into the canvas folder and lists it the same way; an image an earlier run placed and this one does not is removed. Only the run reads the plugin's
     files: everything it writes is under design/. canvas.json goes in the last batch, so the canvas opens on a complete set,
     and `state` (canvas_state.write: the plan files and ftk-settings.json) goes in that batch with it, so a later chat never
-    reads a canvas without them."""
+    reads a canvas without them.
+
+    `confirmed` (sentstate.sent: the files confirmed on this canvas by their digest) leaves out every file the canvas
+    already holds as it is now, the design system files included, so a redraw sends only what changed; canvas.json still
+    closes every publish that sends anything. design/publish-pending.json records what these calls send, for the next
+    draw's --published."""
     entries = [(f"project/{name}", f"project/{name}") for name in written]
-    if mode == "code":
-        if not ds.get("url"):
-            raise SystemExit("no FlowToolKit Forms design system link: run ftk-start's design system step, which installs your own copy "
-                             "and saves its link in flow-tool-kit.json (design_systems.forms.url)")
+    if server_side(mode, ds):
         entries += [(path, {"artifact": ds["url"], "path": src}) for path, src in DS_FILES.items()]
-    else:
+    else:  # chat, or Claude Code with no design system link: the kit's own files, so no install is ever needed for a canvas
         if not kit:
-            raise SystemExit("chat publishing writes the design system files from the kit, and it was not found: it ships in the plugin's ftk-design-system skill, so install the whole Flow Tool Kit plugin, or pass --kit")
+            raise SystemExit("the design system files are written from the kit, and it was not found: it ships in the plugin's ftk-design-system skill, so install the whole Flow Tool Kit plugin, or pass --kit")
         for path, src in DS_FILES.items():
             target = design / path
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(kit / src, target)
             entries.append((path, path))
+    if mode == "chat":
         images = images or {}
         for path, source in sorted(images.items()):
             target = design / path
@@ -459,18 +470,15 @@ def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str,
                     entries.append((path, None))
     entries += [(f"project/{name}", None) for name in stale]
     size = BATCH[mode]
-    last = {**(state or {}), "project/canvas.json": "project/canvas.json"}
+    last = {**(state or {}), sentstate.CANVAS: sentstate.CANVAS}
     if len(last) > size:
         raise SystemExit(f"Stopped: one canvas holds the plans of at most {size - 2} forms, so a later chat can read them all in its "
                          "last publish call. Draw fewer forms on one canvas.")
-    batches = [dict(entries[i:i + size]) for i in range(0, len(entries), size)] or [{}]
-    if len(batches[-1]) + len(last) > size:
-        batches.append({})
-    batches[-1].update(last)
-    out = {"mode": mode, "root": str(design), "per_call": BATCH[mode], "batches": batches}
-    if mode == "code":
+    batches, kept = sentstate.batch(design, entries, last, size, confirmed, canvas_url)
+    out = {"mode": mode, "root": str(design), "per_call": BATCH[mode], "batches": batches, "unchanged": kept}
+    if server_side(mode, ds):
         out["design_system"] = ds.get("url")
-    else:
+    elif mode == "chat":
         out["note"] = CHAT_FILES  # and no link to the design system: nothing here is copied from it
     (design / "publish-batches.json").write_text(json.dumps(out, indent=1) + "\n")
     return out
@@ -479,12 +487,7 @@ def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str,
 def call_lines(out: dict, canvas_url: str | None) -> list[str]:
     """The publish, call by call, for the run to print: publish-batches.json never has to be opened in chat. Every file is
     published at the path it has below the root."""
-    lines = [CHAT_FILES, f"Publish to {canvas_url or 'the canvas (create it from the Design type first)'}, root {out['root']}:"]
-    for n, batch in enumerate(out["batches"], 1):
-        send = [path for path, source in batch.items() if source is not None]
-        gone = [path for path, source in batch.items() if source is None]
-        lines.append(f"  call {n}: {' '.join(send)}" + (f" ; remove: {' '.join(gone)}" if gone else ""))
-    return lines
+    return sentstate.call_lines(out["batches"], out.get("unchanged") or [], canvas_url, out["root"], CHAT_FILES)
 
 
 def write_uploads(design: pathlib.Path, pending: list, canvas_url: str | None) -> list:

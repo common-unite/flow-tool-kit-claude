@@ -19,7 +19,7 @@ Each page artboard loads the design system (`ds/sb/components/bundle.js` and its
 
 ## Create the canvas, once per site
 
-1. Artifact tool `quickstart` with intent `design`, then publish with the Design type's `type_url`, a `title` (`site.json` `canvasTitle`) and `auto_open: "after_first_write"`, naming the person's **FlowToolKit Site Blocks** design system (the link in `flow-tool-kit.json`) so the type does not fall back to another system. Follow the type's own instructions that come back with the create result.
+1. Artifact tool `quickstart` with intent `design`, then publish with the Design type's `type_url`, a `title` (`site.json` `canvasTitle`) and `auto_open: "after_first_write"`, naming the person's **FlowToolKit Site Blocks** design system (the link in `flow-tool-kit.json`, when there is one; with none, the run's own files are the design system) so the type does not fall back to another system. Follow the type's own instructions that come back with the create result.
 2. Write the canvas link into `site.json` as `canvasUrl` and give it to the person. The canvas is private to them until they share it.
 
 ## Upload the images, then publish
@@ -35,9 +35,19 @@ The canvas serves an image only as an upload to it (`/_blob/<id>`), never as a f
    ```
 
    Map each uploaded file (or its `name` in `uploads.json`) to its `/_blob/` url exactly as returned. `uploads.json` should now list nothing.
-4. Publish each batch of `design/publish-batches.json` in order: `url` the canvas, `root` and `files` as written. `canvas.json` is in the last batch, so the canvas opens on a complete set.
-   - **Claude Code (`--mode code`):** the design system's bundle, stylesheet, libraries and `tokens.json` are copied server side from the person's own design system (`{"artifact": <link>, "path": ...}` entries), never its images. Up to 255 files a call, so usually one call.
-   - **Chat (`--mode chat`):** chat cannot copy between artifacts, so the run writes those files from the Site Blocks kit the plugin ships (its ftk-design-system skill) into `design/project/ds/sb/`, and each batch holds at most 16 files.
+4. Publish the calls the run printed, in order, one after another: `url` the canvas, `root` and `files` as written (each call's `files` map is a batch of `design/publish-batches.json`). `canvas.json` is in the last call, so the canvas opens on a complete set.
+   - **Claude Code (`--mode code`) with a Site Blocks link in `flow-tool-kit.json`:** the design system's bundle, stylesheet, libraries and `tokens.json` are copied server side from the person's own design system (`{"artifact": <link>, "path": ...}` entries), never its images. Up to 255 files a call, so usually one call.
+   - **Chat (`--mode chat`), or Claude Code with no link:** the run writes those files from the Site Blocks kit the plugin ships (its ftk-design-system skill) into `design/project/ds/sb/`, so a canvas never needs an installed design system, and `canvas.json` names no design system link. Chat cannot copy between artifacts, so each chat batch holds at most 16 files.
+
+## Redraws send only what changed
+
+A redraw prints only the files that changed since the last publish it was told went through: the design system files go once, and an unchanged artboard is never sent again. "Nothing changed" means no publish call. When every call of the last draw went through, add `--published all` to the next run (`--published 2` when only the first two did); nothing is recorded without it, so a failed publish is sent again in full:
+
+```bash
+python3 -I scripts/build_site_review.py --site _site/<slug> [--mode chat] --published all
+```
+
+A new canvas (a different `canvasUrl` in `site.json`), or one changed somewhere else and not pulled back, takes `--full`, which sends every file again. Each publish adds to the canvas, never replacing it. What the canvas holds is kept in `design/publish-state.json` and `design/publish-pending.json`, never published.
 
 Later redraws reuse the blobs in `site.json`: only an image a page newly draws is listed, so only it uploads. A changed image is a new upload: remove its `blob` from `site.json` and rerun.
 
@@ -50,7 +60,7 @@ Before every later publish, read the canvas first (`read`, `project/canvas.json`
 - `node scripts/site_review.cjs check _site/<slug>/design` draws each artboard of `review.html` alone in a window of its own width, so the phone artboard gets a real 390px viewport, and measures it. It fails, naming the artboard, the width, the section and the element, on: anything past the right or left edge; text cut off by a box that hides its overflow; cards more than one across on a phone (a Repeater, or a Cards, Pricing or Record Card grid); a heading, a button, a card's title, value or button, or a Repeater's empty message that was given and is not drawn; console errors, unknown components and broken images. "0 problem(s)" means every artboard passed all of them. It screenshots each one into `design/render/` and needs nothing from the canvas.
 - After publishing, read the canvas's own runtime once (Artifact `read`, `path` `artifact-type/dc-runtime.js`), then `node scripts/site_review.cjs site _site/<slug>/design <dc-runtime.js> <screenshot folder>`. It plays every artboard at its frame size, serving uploads from `site.json` as the canvas serves `/_blob/` urls, and prints one line each: console errors, missing files, broken images, any image that is not an upload, unresolved components, clipped content, whether each section's height matches the measured render, and the edge, cut-off text and card measurements above. Every line must say `ok`.
 
-Then open every screenshot and look. **In chat**, open the published canvas and look at every artboard at both widths, top to bottom. A canvas swapped while open can show a stale render; reload before judging. Check again after every publish, the last small one included.
+Then open every screenshot and look. **In chat**, open the published canvas and look at every artboard at both widths, top to bottom. A canvas swapped while open can show a stale render; reload before judging. Look once, at the end of a round of changes (after its last publish), never after each publish in between.
 
 ## No Design type
 
