@@ -5,7 +5,7 @@ The Design canvas loads the FlowToolKit Forms design system from `project/ds/ftk
 - Claude Code copies them server side from the person's own copy of the design system when flow-tool-kit.json has its link
   ({"artifact": <link>, "path": ...} in the files map), up to 255 files a call; with no link it writes them from the kit the
   plugin ships, as chat does, so a canvas never waits for a design system install;
-- chat publishes local files only, written from the kit the plugin ships (its ftk-design-system skill), at most 16 files a
+- chat publishes local files only, written from the kit the plugin ships (its design-system folder), at most 16 files a
   call. Chat can copy from another artifact, but each copy asks the person for permission, so its batches and its printed
   calls never name one (CHAT_FILES).
 
@@ -35,7 +35,8 @@ from datetime import datetime, timezone
 from . import boards, built, nodes, sentstate
 
 DS_NAMESPACE = "ftk"
-# Canvas path -> path inside the design system (the kit's project/ tree, as ftk-start installs it)
+# Canvas path -> path inside the person's design system (project/..., as ftk-start installs it); the same file in the
+# plugin's design-system/ folder is that path without project/ (PUBLISHED)
 DS_FILES = {
     "project/ds/ftk/components/bundle.css": "project/components/bundle.css",
     "project/ds/ftk/components/bundle.js": "project/components/bundle.js",
@@ -43,8 +44,9 @@ DS_FILES = {
     "project/ds/ftk/components/lib/ftk-illustrations.js": "project/components/lib/ftk-illustrations.js",
     "project/ds/ftk/tokens.json": "project/tokens.json",
 }
-REACT_FILES = ("project/components/lib/react.production.min.js", "project/components/lib/react-dom.production.min.js")
-PACKAGE_BANNER = {"asset": "FlowToolKit__Background_Forest_Sunbeams", "path": "project/assets/Backgrounds/Background_Forest_Sunbeams.jpg"}
+REACT_FILES = ("components/lib/react.production.min.js", "components/lib/react-dom.production.min.js")
+PACKAGE_BANNER = {"asset": "FlowToolKit__Background_Forest_Sunbeams", "path": "assets/Backgrounds/Background_Forest_Sunbeams.jpg"}
+PUBLISHED = "project/"  # an installed design system keeps each kit file under project/; the plugin's design-system/ has none
 BATCH = {"code": 255, "chat": 16}
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
 # Chat: where the run writes the images, below the canvas folder (design/)
@@ -146,7 +148,7 @@ def canvas_files(files: dict, kit: pathlib.Path | None) -> tuple[dict, dict, dic
     the organization's own images and source screenshots land in project/images/<key><ext>. {key: bytes} of too_big are the
     images over CANVAS_FILE_MAX: left out, so each board draws what it draws without one, never a broken picture."""
     urls, placed, too_big = {}, {}, {}
-    own = (kit / "project").resolve() if kit else None
+    own = kit.resolve() if kit else None
     for key, file in files.items():
         source = file.resolve()
         if source.stat().st_size > CANVAS_FILE_MAX:
@@ -368,10 +370,11 @@ def extent_line(boards_at: dict, notes: dict, panel: tuple = PANEL) -> str:
                if edges else ""))
 
 
-def shipped_version(kit: pathlib.Path | None) -> str | None:
-    """The FlowToolKit Forms version this plugin ships: kits.json beside the kit. None when it is not there."""
+def shipped_version(kits: pathlib.Path | None) -> str | None:
+    """The FlowToolKit Forms version this plugin ships: kits.json in the folder given (draw_plan.find_kits). None when it
+    is not there."""
     try:
-        return json.loads((kit.parent / "kits.json").read_text())["kits"]["ftk-forms"]["version"] if kit else None
+        return json.loads((kits / "kits.json").read_text())["kits"]["ftk-forms"]["version"] if kits else None
     except (OSError, ValueError, KeyError):
         return None
 
@@ -381,10 +384,10 @@ def server_side(mode: str, ds: dict) -> bool:
     return mode == "code" and bool(ds.get("url"))
 
 
-def drawn_version(mode: str, ds: dict, kit: pathlib.Path | None) -> str | None:
+def drawn_version(mode: str, ds: dict, kits: pathlib.Path | None) -> str | None:
     """The version of the files the canvas draws with. Chat, and Claude Code with no design system link, write them from the
     plugin's kit, whatever the installed copy is; Claude Code with a link copies the copy's, so its recorded version is all there is."""
-    return (None if server_side(mode, ds) else shipped_version(kit)) or ds.get("kit_version")
+    return (None if server_side(mode, ds) else shipped_version(kits)) or ds.get("kit_version")
 
 
 def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: dict, fonts_href: str | None,
@@ -449,11 +452,11 @@ def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str,
         entries += [(path, {"artifact": ds["url"], "path": src}) for path, src in DS_FILES.items()]
     else:  # chat, or Claude Code with no design system link: the kit's own files, so no install is ever needed for a canvas
         if not kit:
-            raise SystemExit("the design system files are written from the kit, and it was not found: it ships in the plugin's ftk-design-system skill, so install the whole Flow Tool Kit plugin, or pass --kit")
+            raise SystemExit("the design system files are written from the kit, and it was not found: it ships as the plugin's design-system folder, so install the whole Flow Tool Kit plugin, or pass --kit")
         for path, src in DS_FILES.items():
             target = design / path
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(kit / src, target)
+            shutil.copyfile(kit / src[len(PUBLISHED):], target)
             entries.append((path, path))
     if mode == "chat":
         images = images or {}
@@ -553,16 +556,16 @@ BOARDS.forEach(function (b, i) {{
 
 def icon_subset(kit: pathlib.Path, wanted: set) -> str:
     """Only the icons the boards use, plus every utility icon the components draw on their own."""
-    text = (kit / "project/components/lib/slds-icons-2.30.7.js").read_text()
+    text = (kit / "components/lib/slds-icons-2.30.7.js").read_text()
     lib = json.loads(text[text.index("window.SLDSIcons=") + len("window.SLDSIcons="):].rstrip().rstrip(";"))
-    bundle = (kit / "project/components/bundle.js").read_text()
+    bundle = (kit / "components/bundle.js").read_text()
     wanted = set(wanted) | set(re.findall(r"utility:[a-z0-9_]+", bundle))
     return json.dumps({k: v for k, v in lib.items() if k in wanted}, separators=(",", ":"))
 
 
 def tokens_css(kit: pathlib.Path) -> str:
     """The design system's base tokens as CSS variables (on the canvas the Design runtime defines them from tokens.json)."""
-    data = json.loads((kit / "project/tokens.json").read_text())
+    data = json.loads((kit / "tokens.json").read_text())
     decls = []
     for group in ("color", "spacing", "radius", "sizing", "shadow"):
         for token in (data.get(group) or {}).get("tokens") or []:
@@ -583,10 +586,10 @@ def write_standalone(path: pathlib.Path, all_boards: list, style: dict, fonts_hr
     page = STANDALONE.format(
         title=nodes.esc(title), title_text=nodes.esc(title),
         fonts=f'<link rel="stylesheet" href="{nodes.esc(fonts_href)}">\n' if fonts_href else "",
-        bundle_css=(kit / "project/components/bundle.css").read_text().replace("</style", "<\\/style"),
+        bundle_css=(kit / "components/bundle.css").read_text().replace("</style", "<\\/style"),
         css=boards.page_css(style), tokens=tokens_css(kit),
         react=script_safe((kit / REACT_FILES[0]).read_text()), react_dom=script_safe((kit / REACT_FILES[1]).read_text()),
-        icons=script_safe(icon_subset(kit, icons)), bundle_js=script_safe((kit / "project/components/bundle.js").read_text()),
+        icons=script_safe(icon_subset(kit, icons)), bundle_js=script_safe((kit / "components/bundle.js").read_text()),
         images=script_safe(json.dumps(images or {})), boards=script_safe(json.dumps(trees, ensure_ascii=False)))
     path.write_text(page)
     return len(page.encode())

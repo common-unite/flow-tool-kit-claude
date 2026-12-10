@@ -61,7 +61,8 @@ DESKTOP, PHONE = 1280, 390
 BAR = 40  # the page bar above each page artboard
 CAP = 8000  # the tallest artboard the Design canvas takes
 # The kits ship in the plugin's ftk-design-system skill; FTK_SITE_BLOCKS_KIT (the site-blocks folder) or
-# FTK_DESIGN_SYSTEMS_DIR (the folder holding site-blocks/ and ftk-forms/) points at another copy
+# FTK_DESIGN_SYSTEMS_DIR (the folder holding site-blocks/) points at another copy. The libraries and photos it shares
+# with Forms come from the plugin's design-system/ folder (siblings.forms_dir; FTK_DESIGN_SYSTEM_DIR overrides it)
 KITS_ENV = "FTK_DESIGN_SYSTEMS_DIR"
 CONFIG_NAME = "flow-tool-kit.json"
 NOW = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -111,9 +112,9 @@ class Kit:
     def __init__(self, root):
         self.root = pathlib.Path(root)
         self.roots = [self.root / "project"]
-        forms = self.root.parent / "ftk-forms" / "project"
-        if forms.is_dir():
-            self.roots.append(forms)
+        forms = siblings.forms_dir(str(self.root.parent))
+        if forms:
+            self.roots.append(pathlib.Path(forms))
 
     def file(self, rel):
         for base in self.roots:

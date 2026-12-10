@@ -49,10 +49,11 @@ sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import brandlook  # noqa: E402  whose look a form has
 import siblings  # noqa: E402
 
-# The kits ship in the plugin's ftk-design-system skill; FTK_DESIGN_SYSTEMS_DIR (the folder holding ftk-forms/) overrides it
+# FlowToolKit Forms is the plugin's own design-system/ folder (siblings.forms_dir; FTK_DESIGN_SYSTEM_DIR overrides it);
+# kits.json is in the ftk-design-system skill (FTK_DESIGN_SYSTEMS_DIR, the folder holding it, overrides that)
 KITS_ENV = "FTK_DESIGN_SYSTEMS_DIR"
 CONFIG_NAME = "flow-tool-kit.json"
-NO_KIT = ("the FlowToolKit Forms kit was not found: it ships in the plugin's ftk-design-system skill, so install the whole "
+NO_KIT = ("the FlowToolKit Forms kit was not found: it ships as the plugin's design-system folder, so install the whole "
           "Flow Tool Kit plugin, or pass --kit")
 
 
@@ -88,23 +89,33 @@ def org_settings(config: dict, plan: dict) -> dict:
     return canvas_state.org_entry(config, plan)[1]
 
 
+def find_kits(kit: pathlib.Path | None, skill_dir: pathlib.Path = HERE.parent) -> pathlib.Path | None:
+    """The folder holding kits.json: beside a --kit folder when it carries one, else the ftk-design-system skill beside
+    this one (ftk-design-system/ or <plugin>:ftk-design-system/), or $FTK_DESIGN_SYSTEMS_DIR."""
+    if kit is not None and (kit.parent / "kits.json").exists():
+        return kit.parent
+    try:
+        return pathlib.Path(siblings.find(str(skill_dir), "ftk-design-system", markers=["kits.json"], env=KITS_ENV))
+    except siblings.NotFound:
+        return None
+
+
 def find_kit(given: str | None, skill_dir: pathlib.Path = HERE.parent) -> pathlib.Path | None:
-    """The FlowToolKit Forms kit folder (holding project/): --kit, else the ftk-design-system skill beside this one, found
-    as ftk-design-system/ or <plugin>:ftk-design-system/ (claude.ai's per-skill mounts), or $FTK_DESIGN_SYSTEMS_DIR."""
+    """The FlowToolKit Forms design system folder (README.md, tokens.json, tokens.css, components/, assets/): --kit, else
+    the plugin's own design-system/ folder in any install layout (siblings.forms_dir), or $FTK_DESIGN_SYSTEM_DIR."""
     if given:
         kit = pathlib.Path(given)
     else:
-        try:
-            kit = pathlib.Path(siblings.find(str(skill_dir), "ftk-design-system", markers=["ftk-forms/project"],
-                                             env=KITS_ENV)) / "ftk-forms"
-        except siblings.NotFound:
+        found = siblings.forms_dir(str(skill_dir))
+        if not found:
             return None
-    return kit if (kit / "project" / "components" / "bundle.js").exists() else None
+        kit = pathlib.Path(found)
+    return kit if (kit / "components" / "bundle.js").exists() else None
 
 
 def kit_file(rel: str, kit: pathlib.Path | None) -> pathlib.Path | None:
-    """A file of the FlowToolKit Forms kit, by its path below the kit folder: the one place form-design looks up kit
-    files, so a change in where the kit lives changes only find_kit and this function."""
+    """A file of the FlowToolKit Forms kit, by its path below the design-system folder: the one place form-design looks
+    up kit files, so a change in where the kit lives changes only find_kit and this function."""
     if kit is not None and (kit / rel).exists():
         return kit / rel
     return None
@@ -118,7 +129,7 @@ def main(argv=None) -> int:
                          "bundled kit and every image as a canvas file, 16 a call, nothing uploaded")
     ap.add_argument("--out", help="the canvas folder (default: design/ beside the first plan)")
     ap.add_argument("--config", help=f"the project config (default: {CONFIG_NAME} next to the first plan or above it)")
-    ap.add_argument("--kit", help="the FlowToolKit Forms kit folder holding project/ (default: ftk-forms/ in the plugin's ftk-design-system skill)")
+    ap.add_argument("--kit", help="the FlowToolKit Forms design system folder (default: the plugin's design-system/ folder)")
     ap.add_argument("--check", action="store_true", help="change nothing; exit 1 when a plan is out of step or fails a check")
     ap.add_argument("--title", help="the canvas title (default: the first form's name)")
     ap.add_argument("--edits", metavar="FILE", help="JSON fixes for the plan, applied before the checks, all or none; - reads them from the command's input")
@@ -154,7 +165,8 @@ def main(argv=None) -> int:
         print(f"{paths[0]}: {len(lines)} edit(s) applied")
     config, config_path = find_config(paths[0].parent, args.config)
     kit = find_kit(args.kit)
-    types_path = kit_file("project/components/index.d.ts", kit)
+    kits = find_kits(kit)
+    types_path = kit_file("components/index.d.ts", kit)
     types = kittypes.load(types_path) if types_path else None
     if types is None:
         print("warning: the kit's index.d.ts was not found, so the plan was not checked against the components' types")
@@ -244,7 +256,7 @@ def main(argv=None) -> int:
             writer = csv.writer(fh)
             writer.writerow(boards.AUDIT_COLUMNS)
             writer.writerows(form_rows)
-    result = publish.write_canvas(out, everything, groups, style, fonts, ds, measured, title, publish.drawn_version(args.mode, ds, kit))
+    result = publish.write_canvas(out, everything, groups, style, fonts, ds, measured, title, publish.drawn_version(args.mode, ds, kits))
     if args.mode == "code":
         publish.write_uploads(out, pending, plans[0][1].get("canvas_url"))
     else:
@@ -288,7 +300,7 @@ def main(argv=None) -> int:
     if pending:
         print(f"{len(pending)} image(s) to upload to the canvas (uploads.json): " + ", ".join(p["name"] for p in pending)
               + ". Upload them as canvas assets, record each url and sha1 in blobs.json, and run again; until then they draw as placeholders.")
-    shipped = publish.shipped_version(kit)
+    shipped = publish.shipped_version(kits)
     if publish.server_side(args.mode, ds) and shipped and ds.get("kit_version") != shipped:
         print(f"warning: the installed FlowToolKit Forms copy is recorded as {ds.get('kit_version') or 'no version'} and this plugin ships "
               f"{shipped}. The canvas draws with the copy's files: compare them with scripts/check_copy.py, and when the copy is "

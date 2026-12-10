@@ -80,5 +80,5 @@ Never from the org. A kit goes on the form only on a yes that names it (`intake.
 | Why the run chose a row, or a house rule for frames, widths and controls | [form-type-rules.md](../_shared/standards/form-type-rules.md) |
 | A decision in full: original-look layout, tables, field shape, escape hatches, the answers PDF | [decisions.md](decisions.md) |
 | The project config, a design system copy, the brand kit search, the gap list | [before-drawing.md](before-drawing.md) |
-| A variant or option this page does not list | `ftk-forms/project/README.md` in the ftk-design-system skill |
+| A variant or option this page does not list | `README.md` in the plugin's `design-system/` folder |
 | An error message that is not clear | [drawing.md](drawing.md), The design checks |

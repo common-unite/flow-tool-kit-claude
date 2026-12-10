@@ -269,6 +269,20 @@ function kitsRoot() {
   return path.join(parent, found[0] || name);
 }
 
+// The FlowToolKit Forms kit (the libraries and photos Site Blocks shares) is the plugin's own design-system/ folder, the
+// same rule as _shared/lib/siblings.py forms_dir: $FTK_DESIGN_SYSTEM_DIR, else <skill>/../../design-system, else a sibling
+// <plugin>:design-system or design-system folder where skills sit side by side as <plugin>:<skill>.
+function formsDir(skill) {
+  const parent = path.dirname(skill);
+  const name = path.basename(skill);
+  const places = [];
+  if (process.env.FTK_DESIGN_SYSTEM_DIR) places.push(process.env.FTK_DESIGN_SYSTEM_DIR);
+  places.push(path.join(path.dirname(parent), 'design-system'));
+  if (name.includes(':')) places.push(path.join(parent, name.slice(0, name.lastIndexOf(':')) + ':design-system'));
+  places.push(path.join(parent, 'design-system'));
+  return places.find((p) => fs.existsSync(path.join(p, 'README.md')) && fs.existsSync(path.join(p, 'design-system.json'))) || places[0];
+}
+
 function checkSiteReview() {
   // Plays every artboard of the review canvas the way the canvas will, and screenshots each one. Claude Code only.
   // Usage: node site_review.cjs site <site>/design <dc-runtime.js> <screenshot folder> [--kit <site-blocks kit>]
@@ -284,7 +298,7 @@ function checkSiteReview() {
   if (!designArg || !runtimeArg || !shotsArg) { console.error('usage: node site_review.cjs site <design folder> <dc-runtime.js> <screenshot folder> [--kit DIR]'); process.exit(2); }
   const design = path.resolve(designArg);
   const project = path.join(design, 'project');
-  const kitRoots = [path.join(path.resolve(kitArg), 'project'), path.join(path.resolve(kitArg), '..', 'ftk-forms', 'project')];
+  const kitRoots = [path.join(path.resolve(kitArg), 'project'), formsDir(path.resolve(kitArg, '..'))];
   const ORIGIN = 'http://canvas.local/';
   const batchesFile = path.join(design, 'publish-batches.json');
   const published = new Set();
