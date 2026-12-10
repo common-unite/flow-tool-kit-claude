@@ -21,13 +21,8 @@
     if (el && /^(OPTION|INPUT)$/.test(el.tagName)) lines.push('C ' + id + ' ' + (label(id) || text(el) || el.getAttribute('title') || ''));
   }
   for (const script of Array.prototype.filter.call(document.scripts, (s) => !s.src)) {
-    if (!/tfa_/.test(script.textContent)) continue;
-    lines.push('S ' + Array.from(new Set(script.textContent.match(/tfa_[1-9]\d*/g) || [])).join(' '));
-    // Chrome withholds results that look like cookie or query string data, so such strings and the word cookie are masked.
-    const code = script.textContent
-      .replace(/(['"`])(?:\\.|(?!\1)[^\\\n])*\1/g, (s) => (/https?:|[?&;]\s*[\w.-]+=|cookie/i.test(s) ? '"STRING"' : s))
-      .replace(/cookie/gi, 'ck').replace(/\s+/g, ' ').trim();
-    lines.push('J ' + (code.length > 6000 ? code.slice(0, 6000) + ' [cut at 6000 of ' + code.length + ' characters]' : code));
+    // Only the ids: Chrome withholds script code as cookie or query string data (issue 359), so the code is never returned.
+    if (/tfa_/.test(script.textContent)) lines.push('S ' + Array.from(new Set(script.textContent.match(/tfa_[1-9]\d*/g) || [])).join(' '));
   }
   window.__ftkRules = lines.join('\n');
   return window.__ftkRules.length;

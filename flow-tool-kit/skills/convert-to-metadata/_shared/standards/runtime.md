@@ -16,7 +16,7 @@ Without any sign-in, a skill still designs and writes files, marks every Salesfo
 
 ## What the skills fetch
 
-On Claude Code on the web, choose **Limited** network access, keep **Allow package managers** on (npm and PyPI, for the Salesforce CLI, Playwright and Pillow), and allow these domains. On your computer nothing needs setting up. In claude.ai chat no form is fetched from its link, whatever the builder: the link is opened in Claude in Chrome, checked first, nobody is asked for a saved page, and the only fallback is a pasted copy of the questions and choices ([asking.md](asking.md), A form link in chat). For the chat's own code, an Owner adds the organization's website, and `tfaforms.com` for a FormAssembly form, to the domains Claude is allowed to reach ([asking.md](asking.md), Websites Claude may reach).
+On Claude Code on the web, choose **Limited** network access, keep **Allow package managers** on (npm and PyPI, for the Salesforce CLI, Playwright and Pillow), and allow these domains. On your computer nothing needs setting up. In claude.ai chat a public FormAssembly form is fetched by the chat's own code first, when it can reach `tfaforms.com`; no other form is fetched from its link: the link is opened in Claude in Chrome, checked first, nobody is asked for a saved page, and the only fallback is a pasted copy of the questions and choices ([asking.md](asking.md), A form link in chat). For the chat's own code, an Owner adds the organization's website, and `tfaforms.com` for a FormAssembly form, to the domains Claude is allowed to reach ([asking.md](asking.md), Websites Claude may reach).
 
 | Domains | Fetched by | For |
 |---|---|---|
