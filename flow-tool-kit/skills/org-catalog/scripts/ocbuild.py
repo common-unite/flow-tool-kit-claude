@@ -7,12 +7,14 @@ import re
 from datetime import datetime, timezone
 
 from ocmatch import THRESHOLD, is_candidate, score
-from ocqueries import CONVERSION, PLATFORM_OBJECTS, PROBE, THEME_FIELDS, detail_read, ftk_present
+from ocqueries import CONVERSION, PLATFORM_OBJECTS, PROBE, THEME_FIELDS, ftk_present, names_of, read_in_detail, use_counts
 from ocutil import NS, SUBMISSION, bare, canonical_object, failed, ns, parse_json, plain, ran, records, val
 
 CATALOG_VERSION = 1
 # A refused read of one of these leaves a hole in the reuse map, so the catalog is marked partial
 ESSENTIAL = {"forms_mdt", "sections_mdt", "fields_mdt", "components", "templates", "pages", "page_sections", "fields:" + SUBMISSION}
+DETAIL_LATER = ("Read in detail later, only for the components and templates chosen: catalog.py next-queries raw.json "
+                "--detail <names> or --templates <names> (collect --detail / --templates in Claude Code), then build again.")
 ID_LIKE = re.compile(r"^(?=[a-zA-Z0-9]*\d)[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$")  # a record Id has digits; ShippingPostalCode does not
 
 
@@ -147,8 +149,37 @@ def _map_in(root):
     return None
 
 
+def keyed_rows(raw, prefix, column):
+    """{value of column: row} over every query of the detail read with this prefix (detail:, mdt_forms:, ...)."""
+    out = {}
+    for key in raw.get("queries") or {}:
+        if key.split(":")[0] == prefix:
+            for row in records(raw, key):
+                if val(row, column):
+                    out[val(row, column)] = row
+    return out
+
+
+def has_column(row, column):
+    """True when the row carries this column at all (the slim first read leaves config and JSON out)."""
+    return any(k.lower() == column.lower() for k in (row or {}))
+
+
+def _config(row, detail, column):
+    """(config text, read?) from the row itself (an older full read) or from its detail row."""
+    name = val(row, "QualifiedApiName")
+    if has_column(row, column):
+        return val(row, column) or "", True
+    if name in detail:
+        return val(detail[name], column) or "", True
+    return "", False
+
+
 def metadata_components(raw, index, durable, problems):
     forms = {val(r, "QualifiedApiName"): r for r in records(raw, "forms_mdt") if val(r, "QualifiedApiName")}
+    form_config = keyed_rows(raw, "mdt_forms", "QualifiedApiName")
+    section_config = keyed_rows(raw, "mdt_sections", "QualifiedApiName")
+    field_config = keyed_rows(raw, "mdt_fields", "QualifiedApiName")
     sections_by_form, fields_by_form = {}, {}
     for row in records(raw, "sections_mdt"):
         if not val(row, f"{NS}Delete__c"):
@@ -158,14 +189,15 @@ def metadata_components(raw, index, durable, problems):
             fields_by_form.setdefault(val(row, f"{NS}Form__r.QualifiedApiName"), []).append(row)
     out = []
     for name, row in sorted(forms.items()):
-        config = parse_json(ns(val(row, f"{NS}config__c") or ""))
+        text, config_read = _config(row, form_config, f"{NS}config__c")
+        config = parse_json(ns(text))
         obj = canonical_object(val(row, f"{NS}Form_Object__r.{NS}Object__r.QualifiedApiName") or "")
         titles, sections, uses = {}, [], []
         for section in sorted(sections_by_form.get(name, []), key=lambda s: val(s, f"{NS}position__c") or 0):
-            section_config = parse_json(ns(val(section, f"{NS}config__c") or ""))
-            title = plain(val(section_config, "title__c")) or val(section, "MasterLabel") or ""
+            s_config = parse_json(ns(_config(section, section_config, f"{NS}config__c")[0]))
+            title = plain(val(s_config, "title__c")) or val(section, "MasterLabel") or ""
             titles[val(section, "QualifiedApiName")] = title
-            sections.append({"title": title, "type": val(section_config, "sectionType__c")})
+            sections.append({"title": title, "type": val(s_config, "sectionType__c")})
             nested = val(section, f"{NS}formComponent__r.QualifiedApiName")
             if nested:
                 uses.append({"component": nested, "via": "section", "where": title})
@@ -182,7 +214,7 @@ def metadata_components(raw, index, durable, problems):
             named = val(field, f"{NS}fieldName__r.QualifiedApiName")
             if named and field_name is None:
                 field_name = ns(named)  # the relationship names the field, with or without the field read
-            field_config = parse_json(ns(val(field, f"{NS}config__c") or ""))
+            f_config = parse_json(ns(_config(field, field_config, f"{NS}config__c")[0]))
             reference = val(field, f"{NS}referenceFormComponent__r.QualifiedApiName")
             section_title = titles.get(val(field, f"{NS}Form_Section__r.QualifiedApiName"), "")
             if reference:
@@ -198,7 +230,7 @@ def metadata_components(raw, index, durable, problems):
                         problems.append(f"Component {name}: a field points to a field this catalog could not resolve "
                                         f"({stored}); it may be deleted or unreadable")
                     continue
-            item = labelled(field_obj, field_name, val(field_config, "customLabel__c"), index, val(field, "MasterLabel"))
+            item = labelled(field_obj, field_name, val(f_config, "customLabel__c"), index, val(field, "MasterLabel"))
             if unresolved:
                 item["unresolved"] = True
             item["section"] = section_title
@@ -207,7 +239,10 @@ def metadata_components(raw, index, durable, problems):
                     "label": val(row, "MasterLabel") or name, "object": obj, "type": val(row, f"{NS}type__c"),
                     "active": bool(val(row, f"{NS}Active__c")), "description": plain(val(row, f"{NS}Description__c")),
                     "folder": tidy_folder(val(config, "Folder__c")), "tags": split_tags(val(config, "Tags__c")), "fields": fields, "sections": sections, "uses": uses,
-                    "rules": None, "submission_map": _map_in(config)})
+                    "rules": None, "submission_map": _map_in(config),
+                    # Its config was not read (the slim first read): fields and labels are listed, its folder, tags, map and
+                    # section types come with its detail read
+                    **({} if config_read else {"detail": "not read"})})
     return out
 
 
@@ -240,13 +275,29 @@ def json_fields(root, obj, index):
     return fields, sections, uses
 
 
+def record_type(row, types):
+    """A Form Component row's record type: Record_Component or Metadata_Component (a metadata component's tracking row)."""
+    return val(row, "RecordType.DeveloperName") or types.get(str(val(row, "RecordTypeId") or ""))
+
+
+def _child_detail(raw):
+    """The record components whose child rows were read by an older catalog, by Id ("*" for every one)."""
+    out = read_in_detail(raw, "component_fields")
+    if ran(raw, "component_fields"):
+        out.add("*")
+    return out
+
+
 def record_components(raw, index, metadata_names, problems):
     by_name = {}
+    types = {str(r.get("Id")): val(r, "DeveloperName") for r in records(raw, "record_types") if r.get("Id")}
+    json_rows = keyed_rows(raw, "detail", "Id")
+    json_read = read_in_detail(raw, "detail")
     for row in records(raw, "components"):
         name = val(row, f"{NS}QualifiedApiName__c") or row.get("Name")
         by_name.setdefault(name, []).append(row)
     child_fields, child_sections = {}, {}
-    detailed = detail_read(raw)
+    detailed = _child_detail(raw)
     for key in raw.get("queries") or {}:
         for row in records(raw, key) if key.split(":")[0] == "component_fields" else []:
             child_fields.setdefault(val(row, f"{NS}Form_Component__c"), []).append(row)
@@ -254,13 +305,15 @@ def record_components(raw, index, metadata_names, problems):
             child_sections.setdefault(val(row, f"{NS}Form_Component__c"), []).append(row)
     out, tracked = [], []
     for name, rows in sorted(by_name.items(), key=lambda item: str(item[0])):
-        record_type = val(rows[0], "RecordType.DeveloperName")
-        if record_type == "Metadata_Component" and (name in metadata_names or NS + str(name) in metadata_names):
+        kind = record_type(rows[0], types)
+        if kind == "Metadata_Component" and (name in metadata_names or NS + str(name) in metadata_names):
             tracked.append(name)
             continue
         rows.sort(key=lambda r: (bool(val(r, f"{NS}Active__c")), val(r, f"{NS}Version__c") or 0))
         row = rows[-1]
-        root = parse_json(ns(val(row, f"{NS}FormConfigJSON__c") or ""))
+        source = row if has_column(row, f"{NS}FormConfigJSON__c") else json_rows.get(row.get("Id"), {})
+        root = parse_json(ns(val(source, f"{NS}FormConfigJSON__c") or ""))
+        mapping = val(row, f"{NS}Submission_Field_Map__c") or val(json_rows.get(row.get("Id"), {}), f"{NS}Submission_Field_Map__c")
         obj = canonical_object(val(row, f"{NS}ObjectApiName__c") or val(root, "ObjectApiName__c") or SUBMISSION)
         detail = None
         if root:
@@ -283,11 +336,13 @@ def record_components(raw, index, metadata_names, problems):
                     uses.append({"component": val(child, f"{NS}Default_Table_Form__c"), "via": "table form", "where": plain(val(child, f"{NS}title__c"))})
                 if val(child, f"{NS}Default_Table_Form_bulk__c"):
                     uses.append({"component": val(child, f"{NS}Default_Table_Form_bulk__c"), "via": "bulk table form", "where": plain(val(child, f"{NS}title__c"))})
-            if not fields and not ({"*", row.get("Id")} & detailed):
-                # Its detail is read with the field read when it is on one of the form's objects; until then it is listed
+            json_seen = has_column(row, f"{NS}FormConfigJSON__c") or row.get("Id") in json_read
+            if not fields and not ({"*", row.get("Id")} & detailed) and not json_seen:
+                # Listed for reuse without its JSON (the slim first read): its fields, sections and map come with its detail
+                # read (a component chosen, or one on the form's objects at the field read)
                 detail = "not read"
         version_ids = sorted({val(r, f"{NS}VersionId__c") for r in rows if val(r, f"{NS}VersionId__c")})
-        out.append({"name": name, "ref": f"{name}_v0", "refs": version_ids, "kind": "record" if record_type != "Metadata_Component" else "metadata",
+        out.append({"name": name, "ref": f"{name}_v0", "refs": version_ids, "kind": "record" if kind != "Metadata_Component" else "metadata",
                     "packaged": False, "label": val(row, f"{NS}Label__c") or val(root, "Label") or name, "object": obj,
                     "type": val(row, f"{NS}type__c"), "active": bool(val(row, f"{NS}Active__c")),
                     "description": plain(val(row, f"{NS}Description__c")),
@@ -295,7 +350,8 @@ def record_components(raw, index, metadata_names, problems):
                     "tags": split_tags(val(row, f"{NS}Tags__c") or val(root, "Tags__c")),
                     "fields": fields, "sections": sections, "uses": uses, "rules": rules, "id": row.get("Id"),
                     "versions": len(rows), "modified": val(row, "LastModifiedDate"),
-                    "submission_map": submission_map(val(row, f"{NS}Submission_Field_Map__c")) or _map_in(root),
+                    "submission_map": submission_map(mapping) or _map_in(root),
+                    "has_map": bool(val(row, f"{NS}Has_Submission_Map__c")),
                     **({"detail": detail} if detail else {})})
     return out, tracked
 
@@ -351,13 +407,42 @@ def section_source(row, index_fields):
     return {"source": "empty"}
 
 
+def rows_of(raw, key, prefix):
+    """The rows of a whole read (an older catalog's pages, page_sections) and of every detail chunk (tpl_pages:...)."""
+    out = list(records(raw, key))
+    for name in raw.get("queries") or {}:
+        if name.split(":")[0] == prefix:
+            out += records(raw, name)
+    return out
+
+
+def detailed_templates(raw):
+    """The templates whose pages and sections were read: every one in an older full read ("*"), else those read in detail."""
+    if ran(raw, "pages") and ran(raw, "page_sections"):
+        return {"*"}
+    return read_in_detail(raw, "tpl_pages") & read_in_detail(raw, "tpl_sections")
+
+
+def _aggregate(raw, key):
+    return {str(val(r, "t")): int(val(r, "n") or 0) for r in records(raw, key) if val(r, "t")}
+
+
 def templates_tree(raw, components, index_fields, problems):
     index = ComponentIndex(components)
-    pages_by_template = {}
-    for page in records(raw, "pages"):
+    detailed = detailed_templates(raw)
+    page_counts, section_counts = _aggregate(raw, "template_pages"), _aggregate(raw, "template_sections")
+    pages_by_template, seen = {}, set()
+    for page in rows_of(raw, "pages", "tpl_pages"):
+        if page.get("Id") and page["Id"] in seen:
+            continue
+        seen.add(page.get("Id"))
         pages_by_template.setdefault(val(page, f"{NS}Form_Template__c"), []).append(page)
     sections_by_page = {}
-    for section in records(raw, "page_sections"):
+    seen = set()
+    for section in rows_of(raw, "page_sections", "tpl_sections"):
+        if section.get("Id") and section["Id"] in seen:
+            continue
+        seen.add(section.get("Id"))
         sections_by_page.setdefault(val(section, f"{NS}Form_Template_Page__c"), []).append(section)
     templates, custom_sections = [], []
 
@@ -373,7 +458,11 @@ def templates_tree(raw, components, index_fields, problems):
         t_id, t_name = template.get("Id"), val(template, "Name")
         entry = {"id": t_id, "name": t_name, "active": bool(val(template, f"{NS}IsActive__c")),
                  "header": None, "footer": None, "logo": val(template, f"{NS}Logo__c"),
-                 "logo_override": val(template, f"{NS}Logo_Override__c"), "theme": val(template, f"{NS}Theme__c"), "pages": []}
+                 "logo_override": val(template, f"{NS}Logo_Override__c"), "theme": val(template, f"{NS}Theme__c"), "pages": [],
+                 "modified": val(template, "LastModifiedDate")}
+        if not ({"*", t_id} & detailed):
+            # The slim first read: its counts only. Its pages and sections (with their JSON) come with its detail read
+            entry.update(detail="not read", page_count=page_counts.get(str(t_id), 0), section_count=section_counts.get(str(t_id), 0))
         for role, field in (("header", "FormQualifiedApiName_Header__c"), ("footer", "FormQualifiedApiName_Footer__c")):
             ref = val(template, NS + field)
             if ref:
@@ -403,6 +492,67 @@ def templates_tree(raw, components, index_fields, problems):
             entry["pages"].append(page_entry)
         templates.append(entry)
     return templates, custom_sections
+
+
+USE_ROLES = (("section", "FormQualifiedApiName__c"), ("table form", "Alternate_FormQualifiedApiName__c"),
+             ("bulk form", "Bulk_FormQualifiedApiName__c"), ("edit form", "Edit_FormQualifiedApiName__c"))
+
+
+def component_names(component):
+    """Every name a template section may use for a component: its name, its _v0 name and version Ids, with and without
+    the package prefix."""
+    out = set()
+    for name in [component["name"], component.get("ref")] + list(component.get("refs") or []):
+        if name:
+            out |= names_of({"QualifiedApiName": name})
+    return out
+
+
+def named_uses(raw, index, templates, detailed):
+    """Add where the components read in detail are used (the uses: reads: every template section that names one) to their
+    used_in, on the templates whose sections were not read in detail (those come from the template itself). Returns the
+    names whose every place in a template was read."""
+    names = {t["id"]: t["name"] for t in templates}
+    complete, seen = set(), set()
+    for key in raw.get("queries") or {}:
+        entry = raw["queries"][key]
+        if key.split(":")[0] != "uses" or not ran(raw, key) or failed(raw, key) or (isinstance(entry, dict) and entry.get("more")):
+            continue
+        complete.update(key.split(":", 1)[1].split(","))
+        for row in records(raw, key):
+            t_id = val(row, f"{NS}Form_Template_Page__r.{NS}Form_Template__c")
+            if {"*", t_id} & detailed:
+                continue
+            title = plain(val(row, f"{NS}Header_Title__c")) or plain(val(row, f"{NS}Title__c")) or "(untitled)"
+            for role, column in USE_ROLES:
+                component = index.get(val(row, NS + column))
+                if component is None or (component["name"], row.get("Id"), role) in seen:
+                    continue
+                seen.add((component["name"], row.get("Id"), role))
+                component.setdefault("used_in", []).append({
+                    "template_id": t_id, "template": names.get(t_id, t_id), "page": int(val(row, f"{NS}Form_Template_Page__r.{NS}Position__c") or 0),
+                    "position": int(val(row, f"{NS}Position__c") or 0), "section": title, "role": role,
+                    # The section names this component; whether it shows it or keeps its own copy of the JSON is in the
+                    # template's detail read
+                    "named": True})
+    return complete
+
+
+def estimated_templates(raw, components, index):
+    """{component name: templates using it, about}, from the first read's counts: the templates whose sections name it
+    (component_uses) and those using it as a table, bulk or edit form (component_roles)."""
+    counts = use_counts(raw)
+    roles = {}
+    for row in records(raw, "component_roles"):
+        for _, column in USE_ROLES[1:]:
+            component = index.get(val(row, NS + column))
+            if component:
+                roles.setdefault(component["name"], set()).add(val(row, f"{NS}Form_Template_Page__r.{NS}Form_Template__c"))
+    out = {}
+    for component in components:
+        named = sum(counts.get(n, 0) for n in component_names(component))
+        out[component["name"]] = (named, roles.get(component["name"], set()))
+    return out
 
 
 def section_tag(section, labels):
@@ -558,7 +708,8 @@ def brand_kit(raw, templates):
                            ("default_logo_alt_text", "Default_Logo_Alt_Text__c")):
             style[key] = val(org_row, NS + field)
     # The template Logo formula falls back to the org default logo, so a template without its own override shows it
-    logo_seen = next((t["logo"] for t in templates if t.get("logo") and not t.get("logo_override")), None)
+    logo_seen = next((t["logo"] for t in templates if t.get("logo") and not t.get("logo_override")), None) \
+        or val((records(raw, "template_logo") or [None])[0], f"{NS}Logo__c")
     has_style = bool(style.get("color_primary") or style.get("default_logo"))
     if has_style:
         found = "styles"
@@ -714,6 +865,12 @@ def field_reads(raw):
     objects = sorted(k.split(":", 1)[1] for k in (raw.get("queries") or {}) if k.startswith("fields:") and ran(raw, k))
     conversion_read = all(ran(raw, q["key"]) for q in CONVERSION)
     out = {"first": True, "fields": objects, "conversion": conversion_read}
+    detailed = detailed_templates(raw)
+    if "*" not in detailed:
+        # The slim first read: an inventory. What was read in detail, and how to read more
+        out["inventory"] = True
+        out["detail"] = {"components": sorted(read_in_detail(raw, "detail") | read_in_detail(raw, "mdt_forms")),
+                         "templates": sorted(detailed), "later": DETAIL_LATER}
     if not (SUBMISSION in objects and conversion_read):
         out["later"] = ("Fields, installed packages, conversion flows and person accounts are read at the step that maps or creates "
                         "fields, for the objects the form maps to: catalog.py next-queries raw.json --fields <plan.json or objects>, "
@@ -755,6 +912,9 @@ def build(raw, edition=None):
     components = metadata + records_
     templates, custom_sections = templates_tree(raw, components, index, problems)
     by_name = ComponentIndex(components)
+    detailed = detailed_templates(raw)
+    where_complete = named_uses(raw, by_name, templates, detailed)
+    estimates = estimated_templates(raw, components, by_name)
     for section in custom_sections:
         for use in section.get("uses", []):
             target = by_name.get(use["component"])
@@ -775,6 +935,15 @@ def build(raw, edition=None):
         component.setdefault("used_in", [])
         component.setdefault("used_by_components", [])
         component["places"] = place_counts(component)
+        # Every place in a template is known after an older full read, or once its where-used read (uses:) ran; until
+        # then the count is the first read's, about (a section that keeps its own copy of the JSON counts too)
+        primary = names_of({"QualifiedApiName": component["name"]}) | names_of({"QualifiedApiName": component["ref"]})
+        component["where_read"] = "*" in detailed or primary <= where_complete
+        if not component["where_read"]:
+            named, role_templates = estimates[component["name"]]
+            exact = {u["template_id"] for u in component["used_in"] if u.get("template_id")}
+            header_footer = {u["template_id"] for u in component["used_in"] if u.get("role") in ("header", "footer")}
+            component["places"]["templates"] = max(len(exact | role_templates), named + len(header_footer - role_templates))
         component["templates"] = component["places"]["templates"]
     mapped = []
     for component in components:
@@ -821,7 +990,10 @@ def build(raw, edition=None):
     essential = [k for k in refused if k in ESSENTIAL]
     counts = {"components": len(components), "metadata_components": len(metadata), "record_components": len(records_),
               "packaged_components": sum(1 for c in components if c["packaged"]), "templates": len(templates),
-              "pages": sum(len(t["pages"]) for t in templates), "sections": sum(len(p["sections"]) for t in templates for p in t["pages"]),
+              "pages": sum(t["page_count"] if t.get("detail") else len(t["pages"]) for t in templates),
+              "sections": sum(t["section_count"] if t.get("detail") else sum(len(p["sections"]) for p in t["pages"]) for t in templates),
+              "templates_read_in_detail": sum(1 for t in templates if not t.get("detail")),
+              "components_not_read_in_detail": sum(1 for c in components if c.get("detail")),
               "custom_sections": len(custom_sections), "repeated_sections": len(repeats), "mapped_forms": len(mapped),
               "layered_components": sum(1 for c in components if c["uses"]), "tracked_metadata_rows": len(tracked),
               "places_outside_templates": sum(places[k]["places"] for k in PLACE_KINDS), "run_time_forms": len(dynamic)}
@@ -894,7 +1066,12 @@ def markdown(catalog):
         f"| Components built from other components | {c['layered_components']} |",
         f"| Form Templates | {c['templates']} ({c['pages']} pages, {c['sections']} sections, {c['custom_sections']} with their own JSON form) |",
         f"| Sections repeated across templates | {c['repeated_sections']} |",
-        f"| Mapped forms on other objects | {c['mapped_forms']} |", "",
+        f"| Mapped forms on other objects | {c['mapped_forms']} |", ""]
+    if (catalog.get("reads") or {}).get("inventory"):
+        lines += [f"Read as an inventory: {c.get('components_not_read_in_detail', 0)} component(s) and "
+                  f"{c['templates'] - c.get('templates_read_in_detail', 0)} template(s) without their JSON, so their fields, sections "
+                  f"and repeated sections are not read yet. {DETAIL_LATER}", ""]
+    lines += [
         f"**Brand:** {catalog['brand_kit']['summary']}", "",
         f"**Look:** {look_summary(catalog.get('look') or {})}", "",
         f"**Org type and conversion extension:** {conversion_summary(catalog.get('conversion') or {})}", ""]
@@ -904,7 +1081,9 @@ def markdown(catalog):
                   "|---|---|---|---|---|---|---|---|"]
         for x in sorted(own, key=lambda x: (-x["templates"], x["name"])):
             built = ", ".join(sorted({u["component"] for u in x["uses"]})) or ""
-            lines.append(f"| {x['name']} ({x['label']}) | {x['kind']} | {bare(x['object'])} | {len(x['fields'])} | {used_in_text(x)} | {built} "
+            count = "not read" if x.get("detail") and not x["fields"] else len(x["fields"])
+            used = used_in_text(x) + ("" if x.get("where_read", True) else " (about)")
+            lines.append(f"| {x['name']} ({x['label']}) | {x['kind']} | {bare(x['object'])} | {count} | {used} | {built} "
                          f"| {x.get('folder') or ''} | {', '.join(x.get('tags') or [])} |")
         lines.append("")
     packaged = sorted((x for x in catalog["components"] if x["packaged"] and x["fields"]), key=lambda x: (-x["templates"], x["label"]))
@@ -942,6 +1121,10 @@ def markdown(catalog):
         lines += ["## Templates", "", "Each section shows its component's label and shape (metadata or record), or how it is built: JSON (its own form, "
                   "fixed to that section), flow, lwc or text.", ""]
         for t in catalog["templates"]:
+            if t.get("detail"):
+                lines.append(f"- **{t['name']}**{'' if t['active'] else ' (inactive)'}: {t.get('page_count', 0)} page(s), "
+                             f"{t.get('section_count', 0)} section(s), not read in detail")
+                continue
             lines.append(f"- **{t['name']}**{'' if t['active'] else ' (inactive)'}: " + "; ".join(
                 f"p{p['position']} {p['label']}: " + ", ".join(
                     f"{s['title']} [{section_tag(s, label)}]" for s in p["sections"]) for p in t["pages"]))

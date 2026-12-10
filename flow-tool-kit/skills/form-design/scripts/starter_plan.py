@@ -36,7 +36,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import planrules  # noqa: E402
+from formdesign import consistency, ladder, planrules, starterlook  # noqa: E402
 import canvas_state  # noqa: E402  this org's entry in the project config
 import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
@@ -66,7 +66,11 @@ WIDTHS = {"TextArea": [12, 12, 12], "Picklist": [12, 12, 12], "MultiPicklist": [
           "NumberInput": [4, 6, 12], "TextInput": [6, 6, 12]}
 KINDS = ("registration", "application", "survey", "intake", "consent", "request", "donation", "feedback", "other")
 CONTACT_PLACEHOLDER = "[program contact]"
-PRINTED = re.compile(r"\b(print(ed)?|full)?\s*name\b", re.I)
+# A signer's printed name says "print" ("Printed Name", "Print name"): a bare "Reference 1 Name" is another question
+PRINTED = re.compile(r"\bprint(ed)?\b.*\bname\b|\bname\b.*\(print(ed)?\)", re.I)
+# The packaged field's type, when form-migrate placed the question on one
+FIELD_TYPES = {"Email": ("FormattedInput", "email"), "Phone": ("FormattedInput", "phone"), "Date": ("DateInput", "standard")}
+WEEKDAY = re.compile(r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b\W*$", re.I)
 # Placeholder copy the check accepts, replaced from the source or the person's words on a later publish
 PAGE_LINE = "Please answer the questions below. Required questions are marked, and the rest can be left blank."
 SECTION_LINE = "Answer each question in this part of the form."
@@ -109,7 +113,7 @@ def option_labels(field: dict) -> list[str]:
     return out
 
 
-def control_for(field: dict) -> tuple[str, str]:
+def control_for(field: dict, mapped_name: str | None = None) -> tuple[str, str]:
     kind = (field.get("input_type") or field.get("tag") or "text").lower()
     options = option_labels(field)
     if kind == "checkbox":
@@ -121,7 +125,20 @@ def control_for(field: dict) -> tuple[str, str]:
         return "Checkbox", "standard"
     if kind in CHOICE or (kind == "text" and options):
         return ("Picklist", "radio") if len(options) <= 5 else ("Picklist", "standard")
+    if kind == "text" and field.get("source_kind") != "signature":
+        typed = packaged_type(mapped_name) or consistency.typed(field)
+        if typed:
+            return typed
     return CONTROLS.get(kind, ("TextInput", "standard"))
+
+
+def packaged_type(name: str | None) -> tuple[str, str] | None:
+    """The control a packaged Form Submission field's own type gives (an Email, Phone or Date field), or None."""
+    if not name:
+        return None
+    from formdesign import fieldfit  # noqa: E402  the package's own field list
+    row = next((r for r in fieldfit.packaged_rows() if r.get("name") == name), None)
+    return FIELD_TYPES.get((row or {}).get("type"))
 
 
 def targets(folder: pathlib.Path) -> dict:
@@ -215,35 +232,115 @@ def page_of(structure: list) -> dict:
     return {node_id: up(node_id) for node_id in nodes}
 
 
-def signature(section: dict) -> None:
-    """A source that signs is Flow Tool Kit's built-in signature, all three parts in one section (planrules,
-    signature_problems): the signing question becomes the pad, a printed name and a date beside it take theirs, and a part
-    the source does not ask is added, so the first draw passes."""
+PART_CONTROLS = {"pad": "SignaturePad", "print": "TextInput", "date": "DateInput"}
+PART_LABELS = {"print": "Printed name", "date": "Date"}
+
+
+def signers_of(section: dict, marks: dict) -> dict:
+    """{who: {part: field}} for a section's signature questions: form-migrate's marks (fields[].signature, part and who) when
+    the source has them, else the respondent's by the words (the signing question, a printed name and a date beside it)."""
     fields = section["fields"]
+    if marks:
+        out: dict = {}
+        for f in fields:
+            mark = marks.get(f.get("source_id"))
+            if mark and mark.get("part") in PART_CONTROLS:
+                out.setdefault(mark.get("who") or "respondent", {}).setdefault(mark["part"], f)
+        return out
     sign = next((f for f in fields if f.get("control") != "Checkbox" and planrules.SIGNATURE_WORDS.search(
         f"{f.get('source_id') or ''} {f.get('label') or ''}".replace("_", " "))), None)
     if sign is None:
-        return
+        return {}
     parts = {"pad": sign}
     for f in fields:
         if f is sign:
             continue
         if "print" not in parts and f.get("control") == "TextInput" and PRINTED.search(f.get("label") or ""):
             parts["print"] = f
-        elif "date" not in parts and f.get("control") == "DateInput":
+        elif "date" not in parts and (f.get("control") == "DateInput" or re.search(r"\bdate\b", str(f.get("label") or ""), re.I)):
             parts["date"] = f
-    at = fields.index(sign)
-    for part, name in planrules.SIGNATURE_FIELDS.items():
-        entry = parts.get(part)
-        if entry is None:
-            entry = {"label": {"print": "Printed name", "date": "Date"}[part], "object": "Form_Submission__c", "required": sign.get("required", True)}
-            at += 1
-            fields.insert(at, entry)
-        for key in ("new_field", "meaning_check"):
-            entry.pop(key, None)
-        entry.update(field=f"FlowToolKit__{name}", control={"pad": "SignaturePad", "print": "TextInput", "date": "DateInput"}[part],
-                     variant="standard", widths=list(WIDTHS[{"pad": "SignaturePad", "print": "TextInput", "date": "DateInput"}[part]]),
-                     placement="submission: the packaged signature", status="supported")
+    return {"respondent": parts}
+
+
+def signature(section: dict, marks: dict) -> None:
+    """A source that signs is Flow Tool Kit's built-in signature, all three parts in one section (planrules,
+    signature_problems): the signing question becomes the pad, a printed name and a date beside it take theirs, and a part
+    the source does not ask is added, so the first draw passes. A parent or guardian who signs beside the respondent signs
+    on fields of their own, new ones named for the role (planrules.GUARDIAN_FIELDS), never the respondent's: two questions
+    on one field and the second signer replaces the first one's answer."""
+    fields = section["fields"]
+    for who, parts in signers_of(section, marks).items():
+        sign = parts.get("pad")
+        if sign is None:  # a printed name or date whose signature is elsewhere keeps the field form-migrate proposed
+            continue
+        guardian = who == "guardian"
+        names = planrules.GUARDIAN_FIELDS if guardian else planrules.SIGNATURE_FIELDS
+        for part, name in names.items():
+            entry = parts.get(part)
+            if entry is None:  # a printed name goes before the pad, a date after the signer's last part
+                # The respondent signs: every part required, the signature's assumption; a guardian keeps the source's flag
+                entry = {"label": PART_LABELS[part], "object": "Form_Submission__c", "required": bool(sign.get("required")) or not guardian}
+                at = fields.index(sign) if part == "print" else max(fields.index(f) for f in parts.values()) + 1
+                fields.insert(at, entry)
+                parts[part] = entry
+            for key in ("new_field", "meaning_check"):
+                entry.pop(key, None)
+            entry.update(control=PART_CONTROLS[part], variant="standard", widths=list(WIDTHS[PART_CONTROLS[part]]))
+            if guardian:
+                entry.update(field=name, new_field=True, status="verify",
+                             placement="submission: a new field for the parent or guardian's own signature, named for the role")
+            else:
+                entry.update(field=f"FlowToolKit__{name}", placement="submission: the packaged signature", status="supported")
+
+
+def fit_rows(section: dict) -> None:
+    """With the original look, the questions the source prints on one line (source_row) share one grid row: their large
+    widths add up to 12 (planrules.row_problems). Known-length answers keep their width and free text takes the rest."""
+    runs: list = []
+    for f in section["fields"]:
+        row = f.get("source_row")
+        if f.get("control") == "Address" or row is None:
+            runs.append([])
+            continue
+        if runs and runs[-1] and runs[-1][0].get("source_row") == row:
+            runs[-1].append(f)
+        else:
+            runs.append([f])
+    for run in (r for r in runs if r):
+        if len(run) == 1:
+            run[0]["widths"][0] = 12
+            continue
+        free = [f for f in run if f.get("control") in ("TextInput", "TextArea") or f.get("variant") == "email"] or [run[-1]]
+        total = sum(f["widths"][0] for f in run)
+        if total > 12:
+            share = 12 // len(run)
+            for f in run:
+                f["widths"][0] = share
+            total = share * len(run)
+        free[-1]["widths"][0] += 12 - total
+
+
+def box_runs(section: dict) -> None:
+    """Separate check boxes that are the choices of one question ("Role One-on-One Tutor", "Role Book Drives", as a fillable
+    PDF names each box) carry `choice_of`, the words they share, so the ladder's merge makes them one multi-select. A day
+    run needs none: a box ending in a day name is a day. A consent, agreement or policy box is its own question."""
+    fields, i = section["fields"], 0
+    while i < len(fields):
+        first = fields[i]
+        words = str(first.get("label") or "").split()
+        if first.get("control") != "Checkbox" or first.get("variant") == "attestation" or len(words) < 2 or WEEKDAY.search(first["label"]):
+            i += 1
+            continue
+        run = [first]
+        while (i + len(run) < len(fields) and fields[i + len(run)].get("control") == "Checkbox"
+               and fields[i + len(run)].get("variant") != "attestation"
+               and str(fields[i + len(run)].get("label") or "").split()[:1] == words[:1]
+               and len(str(fields[i + len(run)].get("label") or "").split()) > 1):
+            run.append(fields[i + len(run)])
+        if len(run) > 1:
+            for f in run:
+                f["choice_of"] = words[0]
+        i += len(run)
 
 
 def emails(name: str, pages: list) -> dict:
@@ -257,8 +354,13 @@ def emails(name: str, pages: list) -> dict:
                                                               f"Questions? Contact {CONTACT_PLACEHOLDER}."]}}
 
 
-def confirmation(name: str) -> str:
+def confirmation(name: str, original: bool = False) -> str:
+    """The confirmation message. With the original look it says only what is known: thanks, the form, and who to ask (no
+    next step or promise the source does not make)."""
     style = 'style="font-size: 16px; line-height: 1.5"'
+    if original:
+        return (f"<p {style}>Thank you. Your {name} is in, and we are glad you took the time to send it.</p>"
+                f"<p {style}>If you have a question about it, contact {CONTACT_PLACEHOLDER}.</p>")
     return (f"<p {style}>Thank you. Your {name} is in, and we are glad you took the time to send it.</p>"
             f"<p {style}>Every answer helps us get things right for you. We will review it and be in touch soon about the next step. If you have a question before then, "
             f"contact {CONTACT_PLACEHOLDER} and we will help.</p>")
@@ -300,7 +402,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         page_key = pages_by_id.get(section_key) or pages_by_id.get(field.get("section_path")) or (page_titles and next(iter(page_titles))) or ""
         seen_pages.add(page_key)
         if not pages or pages[-1]["_key"] != page_key:
-            pages.append({"_key": page_key, "Page_Label__c": str(page_titles.get(page_key) or (form_name if not pages else f"Page {len(pages) + 1}"))[:80],
+            pages.append({"_key": page_key, "Page_Label__c": str(page_titles.get(page_key) or "")[:80],
                           "sections": []})
         page = pages[-1]
         if not page["sections"] or page["sections"][-1]["_key"] != section_key:
@@ -308,13 +410,17 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             page["sections"].append({"_key": section_key, "Header_Title__c": str(title)[:80], "fields": []})
             if not original:
                 page["sections"][-1]["Header_Subtitle__c"] = SECTION_LINE
-        control, variant = control_for(field)
+        control, variant = control_for(field, (mapped.get(field.get("id")) or ("",))[0])
         options = option_labels(field)
         if control in ("Picklist", "MultiPicklist") and not options:
             control, variant = "TextInput", "standard"
             no_choices.append(field.get("id"))
         target = mapped.get(field.get("id"))
-        entry = {"source_id": field.get("id"), "label": field["label"].strip(), "object": "Form_Submission__c"}
+        # With the original look a question keeps the words the source prints beside it (form-migrate's label_as_printed),
+        # "(optional)" and all, only a closing colon dropped; else the reader's label (a fillable PDF's tooltip)
+        printed = str(field.get("label_as_printed") or "").strip().rstrip(":").strip()
+        entry = {"source_id": field.get("id"), "label": printed if original and printed else field["label"].strip(),
+                 "object": "Form_Submission__c"}
         if target and not target[1]:
             entry.update(field=target[0], placement="submission: the field form-migrate proposed", status="supported")
         elif target:
@@ -328,6 +434,13 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             entry["options"] = options
         if field.get("help_text"):
             entry["help"] = str(field["help_text"])
+            if original:  # the source's own words, so the original look keeps them
+                entry["help_source"] = entry["help"]
+        if field.get("sensitive"):  # form-migrate's mark goes with the question to the build (sensitive.py)
+            entry["sensitive"] = {"category": field["sensitive"].get("category")}
+        row = field.get("source_row", field.get("row"))  # the line the source prints it on, from the reader's positions
+        if original and row not in (None, ""):
+            entry["source_row"] = row
         rule = condition_for(field, rules, by_option, placed)
         if rule:
             entry["condition"] = rule
@@ -335,21 +448,39 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                 shown_by_words.append(field.get("id"))
         placed[field.get("id")] = entry["field"]
         page["sections"][-1]["fields"].append(entry)
+    marks = {f.get("id"): f["signature"] for f in ir.get("fields") or [] if isinstance(f.get("signature"), dict)}
     for page in pages:
+        # A section the source does not name (a fillable PDF's "Page 2") is grouped by what its questions ask
+        starterlook.regroup(page, page_titles.get(page["_key"]), marks)
         for section in page["sections"]:
-            signature(section)
+            signature(section, marks)
+        for section in page["sections"]:
+            box_runs(section)
+        if original:
+            for section in page["sections"]:
+                fit_rows(section)
+    # Page names, numbered sections with icons, short choices side by side, consents, the address section
+    starterlook.finish(pages, [page_titles.get(page["_key"]) for page in pages], form_name, kind)
+    head, banner = starterlook.header_words(ir, form_name)
     if not pages:
         raise ValueError("the source has no question a respondent answers, so there is nothing to draw")
+    intros = {b.get("section"): str(b.get("text") or "").strip() for b in (ir.get("form") or {}).get("content_blocks") or []
+              if b.get("section") in page_titles and str(b.get("text") or "").strip()}
     components = []
     for p, page in enumerate(pages):
-        page.pop("_key")
-        page["Description__c"] = PAGE_LINE
+        intro = intros.get(page.pop("_key"))
+        if intro:  # the source's own words above the page's questions
+            page["Description__c"] = page["description_source"] = intro
+        elif not original:  # with the original look a page shows only the source's words
+            page["Description__c"] = PAGE_LINE
         page["Button_Label__c"] = "Continue"
         for s, section in enumerate(page["sections"]):
             section.pop("_key")
             key = f"p{p + 1}s{s + 1}"
             section["component"] = key
-            components.append({"key": key, "decision": "form-only", "object": "Form_Submission__c", "reason": NO_CATALOG})
+            # The shape is the default taken on a single first form, never a question (the component shapes standard)
+            components.append({"key": key, "decision": "form-only", "object": "Form_Submission__c", "reason": NO_CATALOG, "shape": "json",
+                               "shape_asked": {"question": "", "recommended": "json", "answer": "json"}})
     questions = [{"ask": f"Who answers questions about this form? The confirmation says {CONTACT_PLACEHOLDER} until you tell me.",
                   "why": "The source names no contact"}]
     if no_choices:
@@ -388,9 +519,10 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         "slug": slugify(form_name) if not folder.name else folder.name,
         "form_kind": kind,
         "source": {"ir": "ir.json", "platform": source.get("platform"), "form_id": source.get("form_id") or "",
-                   "form_name": form_name, "url": source.get("source_url") or ""},
+                   "form_name": form_name, "url": source.get("source_url") or "", **({"header": head} if head else {})},
         "intake": intake,
-        "template": {"Name": form_name, "Submit_Button_Label__c": "Submit", "Confirmation_Page_Message__c": confirmation(form_name.lower())},
+        "template": {"Name": form_name, "Submit_Button_Label__c": "Submit", "Confirmation_Page_Message__c": confirmation(form_name.lower(), original),
+                     **({"banner": banner} if banner else {})},
         "components": components,
         "pages": pages,
         "emails": emails(form_name, pages),
@@ -400,9 +532,25 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         "gaps": [],
         "decisions": [{"what": "Starter plan written from the source by the script: every question kept in its order, page and section",
                        "why": "The first canvas comes first; the catalog's reuse questions and the rest follow on the next publish"},
+                      {"what": "New sections are built just for this form (shape json); they can be shared later",
+                       "why": "The default on a single first form (the component shapes standard)"},
                       *decisions],
         "keep": [],
     }
+    # The house defaults every draw applies (consistency.py): the address, the signature blocks, the guardian's section and
+    # rule. Then separate boxes of one question become one multi-select, so the first draw shows the question as built
+    consistency.apply(plan, ir)
+    ladder.merge_runs(plan, [])
+    if not brief:  # what the online form changes from the source, kind web (the original look's fidelity rule)
+        fields = [f for page in pages for section in page["sections"] for f in section["fields"]]
+        if any(f.get("control") == "Address" for f in fields):
+            plan.setdefault("changes_from_source", []).append(
+                {"change": "The address is Flow Tool Kit's Address component: one address with its five parts",
+                 "why": "every address is the Address component, with search, the original look included", "kind": "web"})
+        if any(f.get("control") == "SignaturePad" for f in fields):
+            plan.setdefault("changes_from_source", []).append(
+                {"change": "Each signature line is the built-in signature: a signature pad, a printed name and a date",
+                 "why": "an online form signs on a signature pad", "kind": "web"})
     if not plan["emails"]:
         plan["no_email_reason"] = "The form collects no email address"
     return plan

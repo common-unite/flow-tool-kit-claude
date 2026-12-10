@@ -1124,6 +1124,9 @@ def _propose(entry, hits, schema, person_slots, label_to_ids, computed_ids,
     ranked = []
     for candidate in pool:
         score = _score(asked, _tokens(candidate.label))
+        # A question that says what it is about ("Other Languages") never matches on a bare word alone ("Other")
+        if asked - _BARE_WORDS and not (asked & _tokens(candidate.label)) - _BARE_WORDS:
+            score = 0.0
         # A mapped target field name is often a better clue than the question text.
         for _, mapping in hits:
             score = max(score, _similarity(mapping["target_field_label"], candidate.label))

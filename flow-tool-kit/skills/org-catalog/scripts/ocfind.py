@@ -52,7 +52,9 @@ def blocks(catalog):
                "fields": answers(c.get("fields") or []), "map": c.get("submission_map"),
                "description": c.get("description") or "", "folder": c.get("folder") or "", "tags": c.get("tags") or [],
                "titles": [s.get("title") or "" for s in c.get("sections") or []], "places": where_used(c),
-               "templates": c.get("templates") or 0}
+               "templates": c.get("templates") or 0,
+               # listed by the slim first read without its JSON: its fields come with its detail read, never "no questions"
+               "unread": bool(c.get("detail")) and not c.get("fields"), "about": c.get("where_read") is False}
     for t in catalog.get("templates") or []:
         for page in t.get("pages") or []:
             for s in page.get("sections") or []:
@@ -61,7 +63,8 @@ def blocks(catalog):
                 yield {"shape": "json", "label": s.get("title") or "Untitled section", "name": None, "object": s.get("object"),
                        "packaged": False, "active": t.get("active", True), "fields": answers(s["fields"]), "map": s.get("map"),
                        "description": "", "folder": "", "tags": [], "titles": [f.get("section") or "" for f in s["fields"]],
-                       "places": [f"{t.get('name')} p{page.get('position')} '{s.get('title') or 'Untitled section'}'"], "templates": 1}
+                       "places": [f"{t.get('name')} p{page.get('position')} '{s.get('title') or 'Untitled section'}'"], "templates": 1,
+                       "unread": False, "about": False}
 
 
 def fit(block, query, meant):
@@ -113,7 +116,10 @@ def find(catalog, words, obj=None, shape=None):
         group = groups.setdefault(key, {"label": block["label"], "shape": block["shape"], "object": block["object"],
                                         "packaged": block["packaged"], "named": hit[0], "copies": 0, "names": [], "templates": 0,
                                         "used_in": [], "matched": [f.get("label") or f.get("field") for f in hit[1]],
-                                        "fields": [f.get("label") or f.get("field") for f in block["fields"]], "map": block["map"]})
+                                        "fields": [f.get("label") or f.get("field") for f in block["fields"]], "map": block["map"],
+                                        "unread": False, "about": False})
+        group["unread"] |= block["unread"]
+        group["about"] |= block["about"]
         group["copies"] += 1
         group["templates"] += block["templates"]
         group["used_in"] += block["places"]
@@ -139,19 +145,33 @@ def said(group):
     copies = f", {group['copies']} copies" if group["copies"] > 1 else ""
     uses = sorted(set(group["used_in"]))
     used = f"used in {len(group['used_in'])} place(s): {some(uses, 3)}" if uses else "placed nowhere yet"
+    if group["about"] and group["templates"]:
+        used = f"used on about {group['templates']} template(s)" + (f", among them {some(uses, 3)}" if uses else "")
     mapped = ""
     if group["map"] and group["object"] != SUBMISSION:
         mapped = " Mapped to the Form Submission."
     name = f" Name: {some(group['names'], 2)}." if group["names"] else ""
     return (f"{group['label']} ({shape}{whose}{copies}) on {bare(group['object'] or 'no object')}: "
-            f"{some(group['fields'], 10) or 'asks no questions'}. {used[0].upper() + used[1:]}.{mapped}{name}")
+            f"{questions(group)}. {used[0].upper() + used[1:]}.{mapped}{name}")
+
+
+def questions(group):
+    if group["unread"] and not group["fields"]:
+        names = ",".join(group["names"][:3]) or group["label"]
+        return f"its fields are not read yet (read it in detail: catalog.py next-queries raw.json --detail \"{names}\")"
+    return some(group["fields"], 10) or "asks no questions"
 
 
 def not_read(catalog):
     placements = catalog.get("placements") or {}
+    out = []
+    detail = (catalog.get("reads") or {}).get("detail")
+    if (catalog.get("reads") or {}).get("inventory") and detail:
+        out.append("Read as an inventory: questions built in place on a template are searched only on the templates read in detail "
+                   f"({len(detail.get('templates') or [])}), and a component's fields only once it is read in detail.")
     if placements.get("complete"):
-        return []
-    return ["'Used in' is not every place: " + (placements.get("note") or "flows, Lightning pages or site pages were not read").rstrip(".") + "."]
+        return out
+    return out + ["'Used in' is not every place: " + (placements.get("note") or "flows, Lightning pages or site pages were not read").rstrip(".") + "."]
 
 
 def heading(catalog):

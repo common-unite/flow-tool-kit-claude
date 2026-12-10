@@ -5,7 +5,7 @@ description: Catalogs a Salesforce org's Flow Tool Kit (FTK) Form Components and
 
 # Org Catalog
 
-A reuse map of what the org already has, taken before anything is designed. Reuse is about Form Components: the blocks of questions placed in the sections of many Form Templates. A Form Template is one whole form. It reads every Form Component (with its shape: metadata or record), every Form Template with its pages and sections (each section's shape: the component it places, or JSON fixed to that section), and how they connect, and every flow, Lightning page, Experience Cloud page and wrapper component that names a component, and writes `catalog.json` (for the other skills) and `catalog.md` (for people) into the project. It also finds the org's platforms and its look: the Form Style defaults and the Form Themes its templates wear. Fields are read later, at the step that maps them ([The field read](#the-field-read-at-the-step-that-maps-fields)).
+A reuse map of what the org already has, taken before anything is designed. Reuse is about Form Components: the blocks of questions placed in the sections of many Form Templates. A Form Template is one whole form. It reads every Form Component (with its shape: metadata or record), every Form Template with its page and section counts (its sections, each with its shape, when the template is read in detail), how they connect, and every flow, Lightning page, Experience Cloud page and wrapper component that names a component, and writes `catalog.json` (for the other skills) and `catalog.md` (for people) into the project. It also finds the org's platforms and its look: the Form Style defaults and the Form Themes its templates wear. Fields are read later, at the step that maps them ([The field read](#the-field-read-at-the-step-that-maps-fields)).
 
 It never changes the org, and it never decides reuse. When a new design has a section that looks like something the org already has, it names the existing component, its shape, its fields and where it is used, and the person chooses **reuse**, **extend** or **new**. For anything extended or new it also recommends a **shape**, with the reason, and asks: a metadata component, a record component or JSON ([_shared/standards/component-shapes.md](_shared/standards/component-shapes.md)).
 
@@ -43,10 +43,12 @@ python3 scripts/catalog.py collect --target-org <org-alias> --config flow-tool-k
 
 It runs the first read's queries at the same time, retries a tooling query through the data API, and drops any column an older Flow Tool Kit version does not have yet, noting it in the catalog. It reads no field: that is the field read, below.
 
-**Chat with a connector:** the first read is **one round**. Send every query `next-queries` lists together, in one message (none depends on another), then add each one's rows. Nothing follows it.
+**The first read is an inventory, never the form JSON.** Per component its name, object, description, filing, use count and last change (a metadata component's fields and labels too); per template its theme and its page and section counts. A component's JSON, its map and a template's sections come with the **detail read**, below, only for what is chosen. In a well-used org the JSON weighs megabytes; a connector result in chat holds about 150,000 characters.
+
+**Chat with a connector:** send every query `next-queries` lists together, in one message (none depends on another), then add each one's rows. A query with `page` and `limit` is one page: after adding, run `next-queries` again; it lists the next page of each query whose page came back full (`... > '<last>' ORDER BY ... LIMIT ...`), until it prints `[]`. Send those pages together too.
 
 ```bash
-python3 scripts/catalog.py next-queries raw.json        # JSON list of {key, soql, tooling, optional, why}; [] when done
+python3 scripts/catalog.py next-queries raw.json        # JSON list of {key, soql, tooling, optional, why[, page, limit]}; [] when done
 ```
 
 For each query, run its `soql` through the connector, save what came back to a file, and add it:
@@ -60,7 +62,7 @@ python3 scripts/catalog.py add raw.json --key <key> --error "<the error message>
 - An error that says **No such column 'X'**: the org runs an older Flow Tool Kit version. Remove that column from the SELECT, run it again and add the rows. Do the same for each further missing column.
 - Any other error: run the same query **once more**, as it is. Failed again: add it with `--error` and go on. `optional` queries may fail; the catalog says what is missing.
 - **Say what was not read, in one line,** in the reply: what could not be read and what that means for this form. "I couldn't read your Form Components, so I didn't check for a section to reuse; the design builds new ones, marked to check." Never a list of errors, and never a stop for it.
-- Rows can be pasted as the connector returns them (a list, `{"records": [...]}` or `{"result": {"records": [...]}}`). Long JSON fields must arrive whole: if the connector truncates long text, page the query with `LIMIT` and `OFFSET`, or by Id, and add the pages together as one list.
+- Rows can be pasted as the connector returns them (a list, `{"records": [...]}` or `{"result": {"records": [...]}}`). Add each page under its key as it comes: the pages join, and a page added twice counts once. A result the connector refuses as too large, or cuts short (`done: false`, a `nextRecordsUrl`): add it with `--error`; the next `next-queries` asks for that page, or that detail chunk, at half the size. Never run the SOQL without its `LIMIT`.
 
 - Optional: if the connector can retrieve metadata (Flow, FlexiPage, ExperienceBundle or DigitalExperienceBundle, LightningComponentBundle), or the person shares the project's source pulled from this org, put the files in one folder and run `catalog.py add-placements raw.json --dir <folder>`. Only the kinds whose files are in the folder count as read; a folder pulled earlier is only as current as that pull.
 
@@ -118,6 +120,17 @@ It writes `ftk-catalog/no-org/catalog.json` with status `no org`. Once an org is
 
 If the org is reachable but Flow Tool Kit is not installed, the catalog's status is `no package` and says so; there is nothing to reuse.
 
+## The detail read, for what is chosen
+
+The JSON of a component (its fields, sections, rules and map), where it is used, and a template's pages and sections with their JSON are read **only for what is chosen**: the components picked for reuse or as style examples, and the templates used as examples. One round, chunked so each result stays under about 100,000 characters:
+
+```bash
+python3 scripts/catalog.py next-queries raw.json --detail "Household Contact,Org_Details" --templates "Volunteer Intake"   # names, labels or Ids
+python3 scripts/catalog.py collect --target-org <org-alias> --detail "..." --templates "..."   # Claude Code
+```
+
+Then `build` again. A component listed without its JSON says `detail: "not read"` (a record component then has no fields yet), and a template `detail: "not read"` with `page_count` and `section_count`; `templates` on a component is a count, about, until its detail read (`where_read`). `find` and `match` name those components (`detail_needed`) instead of treating them as empty: read them in detail before deciding. `--templates all` reads every template (consolidate-sections needs it).
+
 ## The field read, at the step that maps fields
 
 The first read reads no field. Field definitions (Form Submission and the form's target objects, `intake.objects`: the objects it creates or updates, never any other), the installed package versions, the conversion flows and defaults, and person accounts are read **at the step that maps or creates fields**, and only for the objects that form maps to: build-template before it proposes or creates a field, new-mapping-flow before its work list (its run stops and names the objects while they are unread). One round, in the same raw.json:
@@ -127,11 +140,11 @@ python3 scripts/catalog.py next-queries raw.json --fields _forms/<slug>/plan.jso
 python3 scripts/catalog.py collect --target-org <org-alias> --fields _forms/<slug>/plan.json   # Claude Code
 ```
 
-`--fields` also takes object names separated by commas; there is no "every object the org uses". The same round reads the detail of any record component on a target object whose JSON is blank; one on another object stays listed for reuse, its detail `not read`. The field definitions come in one IN query (`fields_in:`); `add` puts its rows under each object. If it fails, add the error: `next-queries` then gives one query per object. Then `build` again. `reads` in the catalog says which objects are read; an object missing from `fields_index` is **not read yet**, never "has no fields". Meaning check, name check, a component's field checks and an email's merge fields all need their object read first.
+`--fields` also takes object names separated by commas; there is no "every object the org uses". The same round reads the detail of the components on each target object used most (8 per object) and of every component the plan reuses, extends or updates; one on another object stays listed for reuse, its detail `not read`. The field definitions come in one IN query (`fields_in:`); `add` puts its rows under each object. If it fails, add the error: `next-queries` then gives one query per object. Then `build` again. `reads` in the catalog says which objects are read; an object missing from `fields_index` is **not read yet**, never "has no fields". Meaning check, name check, a component's field checks and an email's merge fields all need their object read first.
 
 ## The org's look
 
-The first read keeps the org's Form Style defaults (`brand_kit.style_defaults`) and the Form Themes its templates wear (`look`), so a new form can look like the ones already built. `catalog.py look <catalog.json> --plan <plan.json> --edits` prints them as plan edits: the brand color and fonts as `style.inherited` (drawn, never saved, so the form keeps following the org's defaults), and the theme most active templates wear (`template.Theme__c` with its row in `style.theme`, a real choice of the template's); form-design puts them on the next draw when no brand kit is chosen and the look is not the original's. A theme with a picture behind headings is named, not drawn.
+The first read keeps the org's Form Style defaults (`brand_kit.style_defaults`) and the Form Themes its templates wear (`look`), so a new form can look like the ones already built. `catalog.py look <catalog.json> --plan <plan.json> --edits` prints them as plan edits: the brand color and fonts as `style.inherited` (drawn, never saved, so the form keeps following the org's defaults), and the theme most active templates wear (`template.Theme__c` with its row in `style.theme`, a real choice of the template's); with no brand kit chosen, form-design asks about them in its one brand question and puts them on the next draw only on a yes. A theme with a picture behind headings is named, not drawn.
 
 ## Where each component is used
 
@@ -156,7 +169,7 @@ The catalog reports the brand in the org's Form Style defaults (`brand_kit.found
 ## Done when
 
 - `catalog.json` and `catalog.md` are saved in the project with the time they were taken, or an empty catalog marked `no org` or `no package`; a fresh one was reused after its change probe instead.
-- The first read was one round with no field read; fields were read at the step that maps them, for that form's objects.
+- The first read was an inventory with no field read and no form JSON, paged under the connector's result size; fields were read at the step that maps them, for that form's objects, and JSON only for what was chosen.
 - The person has heard the counts, the reusable components, and the problems worth acting on, in a few lines.
 - `flow-tool-kit.json` points to the catalog and holds the org's platforms.
 - A question about reusing, extending or building a form piece went on to build-form-component (through ftk-start), and the person saw reuse, extend and new as three choices with one recommended.

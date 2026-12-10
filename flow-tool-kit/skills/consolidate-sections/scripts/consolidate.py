@@ -1131,6 +1131,12 @@ def load_catalog(path, allow_stale=False):
     if catalog.get("status") not in (None, "ok"):
         raise ConsolidateError(f"The catalog's status is {catalog.get('status')!r} ({catalog.get('status_note')}); "
                                "it needs a complete read of the org", 2)
+    unread = [t.get("name") for t in catalog.get("templates") or [] if t.get("detail")]
+    if unread:
+        # org-catalog's first read is an inventory: a template's sections (and their JSON) come with its detail read
+        raise ConsolidateError(f"The catalog lists {len(unread)} template(s) without their sections ({', '.join(map(str, unread[:3]))}"
+                               f"{', ...' if len(unread) > 3 else ''}): read every template in detail first (org-catalog: "
+                               "catalog.py collect --templates all, or next-queries raw.json --templates all in chat, then build)", 2)
     return catalog
 
 

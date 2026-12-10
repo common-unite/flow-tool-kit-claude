@@ -262,7 +262,6 @@
               "status": "supported",
               "condition": null
             },
-            {"source_id": "signature", "label": "Signature", "object": "Form_Submission__c", "field": "Electronic_Signature__c", "control": "SignaturePad", "variant": "signaturePad", "widths": [12, 12, 12], "required": true, "placement": "submission: packaged electronic signature field", "status": "supported", "condition": null},
             {
               "source_id": "printed_name",
               "label": "Printed Name",
@@ -276,7 +275,8 @@
               "status": "supported",
               "condition": null
             },
-            {"source_id": "date", "label": "Date", "object": "Form_Submission__c", "field": "Electronic_Signature_Date__c", "control": "DateInput", "variant": "date", "widths": [4, 4, 12], "required": true, "placement": "submission: packaged electronic signature block", "status": "supported", "condition": null}
+            {"source_id": "date", "label": "Date", "object": "Form_Submission__c", "field": "Electronic_Signature_Date__c", "control": "DateInput", "variant": "date", "widths": [4, 4, 12], "required": true, "placement": "submission: packaged electronic signature block", "status": "supported", "condition": null},
+            {"source_id": "signature", "label": "Signature", "object": "Form_Submission__c", "field": "Electronic_Signature__c", "control": "SignaturePad", "variant": "signaturePad", "widths": [12, 12, 12], "required": true, "placement": "submission: packaged electronic signature field", "status": "supported", "condition": null}
           ],
           "Title__c": "Release",
           "Top_Margin__c": "slds-m-top_none",

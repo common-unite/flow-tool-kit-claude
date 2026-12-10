@@ -386,10 +386,20 @@ def server_side(mode: str, ds: dict) -> bool:
     return mode == "code" and bool(ds.get("url"))
 
 
+def plugin_version(kits: pathlib.Path | None) -> str | None:
+    """The plugin version whose kit files these are: kits.json's plugin_version (build_kits.py writes it from plugin.json)."""
+    try:
+        return json.loads((kits / "kits.json").read_text()).get("plugin_version") if kits else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def drawn_version(mode: str, ds: dict, kits: pathlib.Path | None) -> str | None:
     """The version of the files the canvas draws with. Chat, and Claude Code with no design system link, write them from the
-    plugin's kit, whatever the installed copy is; Claude Code with a link copies the copy's, so its recorded version is all there is."""
-    return (None if server_side(mode, ds) else shipped_version(kits)) or ds.get("kit_version")
+    plugin's kit, whatever the installed copy is, so the canvas names the installed plugin's version (a kit whose files last
+    changed in an earlier release is still this release's kit); Claude Code with a link copies the copy's, so its recorded
+    version is all there is."""
+    return (None if server_side(mode, ds) else plugin_version(kits) or shipped_version(kits)) or ds.get("kit_version")
 
 
 def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: dict, fonts_href: str | None,

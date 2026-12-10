@@ -205,8 +205,14 @@ def match_design(catalog, design, threshold=THRESHOLD, limit=3):
                         "fields": len(section["fields"]), "candidates": candidates[:limit], "more": max(0, len(candidates) - limit),
                         "similar_sections": similar, "also_in_design": [o["title"] for o in also_here], "decision": None, "shape": shape,
                         "question": question(section, candidates[:limit], similar, shape)})
+    # Components listed by the slim first read without their JSON cannot be compared: the ones on the form's objects are
+    # named so their detail is read (catalog.py next-queries raw.json --detail ...), never taken as "no match"
+    unread = sorted((c for c in components if c.get("detail") and not c.get("fields") and (not aims or c["object"] in aims)),
+                    key=lambda c: (-(c.get("templates") or 0), c["name"]))
     return {"threshold": threshold, "catalog_taken_at": catalog.get("taken_at"), "catalog_status": catalog.get("status"),
-            "org": (catalog.get("org") or {}).get("name"), "sections": results}
+            "org": (catalog.get("org") or {}).get("name"), "sections": results,
+            "detail_needed": [{"component": c["name"], "label": c.get("label"), "object": c["object"], "templates": c.get("templates", 0)}
+                              for c in unread[:DETAIL_NEEDED]], "detail_needed_more": max(0, len(unread) - DETAIL_NEEDED)}
 
 
 def places_in_design(section, sections, twins, threshold):
@@ -308,6 +314,9 @@ def question(section, candidates, similar, shape=None):
     return text + " Use it here?" + choices(options)
 
 
+DETAIL_NEEDED = 12
+
+
 def match_markdown(result):
     lines = [f"## Reuse check against {result['org'] or 'no org'}", "",
              f"Catalog taken {result['catalog_taken_at']}. A section is a match at {pct(result['threshold'])} of shared fields over the "
@@ -320,6 +329,11 @@ def match_markdown(result):
                          f"{pct(top['exact'])} | {top['fit']} | {top['templates']} template(s) | {s['shape']['recommended']} (recommended) |")
         else:
             lines.append(f"| {s['id']} {s['title']} | none | | | new | | {s['shape']['recommended']} (recommended) |")
+    if result.get("detail_needed"):
+        names = ",".join(d["component"] for d in result["detail_needed"])
+        lines += ["", f"Not compared yet, their fields not read: {', '.join(d['label'] or d['component'] for d in result['detail_needed'])}"
+                  + (f" and {result['detail_needed_more']} more" if result.get("detail_needed_more") else "")
+                  + f". Read them in detail (catalog.py next-queries raw.json --detail \"{names}\", then build) and match again."]
     asks = [s["question"] for s in result["sections"] if s["question"]]
     if asks:
         lines += ["", "### Questions", ""]

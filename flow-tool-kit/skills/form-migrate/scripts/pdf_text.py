@@ -105,7 +105,8 @@ def main(argv=None):
     fields = fillable_fields(path)
     if fields:
         with open(os.path.join(out_dir, "pdf-fields.json"), "w", encoding="utf-8") as handle:
-            json.dump(fields, handle, indent=1)
+            # The boxes' rectangles are for the adapter's layout read, not for a person transcribing the form
+            json.dump([{k: v for k, v in f.items() if k != "boxes"} for f in fields], handle, indent=1)
     if fields is None and found["form"] != "none":
         boxes = ("NOT READ, on the person's word: pypdf is not installed, so the boxes' types, choices and "
                  "required flags come from the printed text only")

@@ -3,11 +3,13 @@
 
 Claude Code (Salesforce CLI):
     python3 catalog.py collect --target-org <org-alias> [--out <dir>] [--config flow-tool-kit.json] [--skip-placements]
-        [--fields <plan.json | objects>] [--refresh]
-    A fresh catalog of the same org is reused after one change probe; --fields adds the field read (mapping step).
+        [--fields <plan.json | objects>] [--detail <components>] [--templates <templates>] [--refresh]
+    A fresh catalog of the same org is reused after one change probe; --fields adds the field read (mapping step);
+    --detail and --templates read those components' JSON and those templates' sections (names, labels or Ids).
 
 claude.ai chat with a Salesforce connector (no CLI): run the queries through the connector, every query listed in one round.
-    python3 catalog.py next-queries raw.json            # the first read still needed, as JSON; [] when done
+    python3 catalog.py next-queries raw.json            # the first read still needed (or its next pages), as JSON; [] when done
+    python3 catalog.py next-queries raw.json --detail "Household Contact,Org_Details" --templates "Volunteer Intake"
     python3 catalog.py next-queries raw.json --fields _forms/<slug>/plan.json   # the field read, at the mapping step
     python3 catalog.py add raw.json --key <key> --records-file rows.json   # or --error "<message>"
     python3 catalog.py add-placements raw.json --dir <folder of retrieved metadata>             # optional
@@ -50,7 +52,7 @@ from ocbuild import DEFAULT_THEME, HEADING_BACKGROUND, build, empty, markdown, n
 from ocfind import find, find_text, summary_text  # noqa: E402
 from ocmatch import THRESHOLD, match_design, match_markdown  # noqa: E402
 from ocplaces import KINDS, scan_folder  # noqa: E402
-from ocqueries import MISSING_COLUMN, ftk_present, next_queries, store, without_missing_column  # noqa: E402
+from ocqueries import CLI_PAGE_CHARS, MISSING_COLUMN, ftk_present, next_queries, store, without_missing_column  # noqa: E402
 from ocutil import FTK_OBJECTS, NS, bare, canonical_object  # noqa: E402
 
 MAX_AGE_HOURS = 24
@@ -219,15 +221,16 @@ def collect(args):
     org_id = (info or {}).get("id")
     folder = pathlib.Path(args.out or f"ftk-catalog/{org_id or 'no-org'}")
     fields = parse_fields(args.fields)
+    detail = parse_names(args.detail) + plan_components(args.fields)
     raw = reusable_raw(folder, org_id, org, args.refresh) if org_id else None
     reused = raw is not None
     raw = raw or {"source": "sf-cli", "taken_at": now(), "queries": {}}
     while True:
-        todo = next_queries(raw, fields)
+        todo = next_queries(raw, fields, detail, parse_names(args.templates), page_chars=CLI_PAGE_CHARS)
         if not todo:
             break
         for key, entry in run_all(todo, org):
-            store(raw, key, entry)
+            store(raw, key, entry, page_chars=CLI_PAGE_CHARS)
     if ftk_present(raw) and not args.skip_placements and "placements" not in raw:
         read_placements(raw, org)
     org_row = ((raw["queries"].get("org") or {}).get("records") or [{}])[0]
@@ -266,6 +269,23 @@ def plan_objects(plan):
     return sorted(out)
 
 
+def parse_names(value):
+    """--detail / --templates: names, labels or Ids separated by commas."""
+    return [part.strip() for part in str(value or "").split(",") if part.strip()]
+
+
+def plan_components(value):
+    """The org components a plan.json reuses, extends or updates: their detail (JSON and map) is read with the field read."""
+    out = []
+    for part in (p.strip() for p in str(value or "").split(",")):
+        if part.endswith(".json") and pathlib.Path(part).is_file():
+            plan = load(part, {}) or {}
+            for component in plan.get("components") or [] if isinstance(plan, dict) else []:
+                if isinstance(component, dict) and component.get("decision") in ("reuse", "extend", "update") and component.get("name"):
+                    out.append(str(component["name"]))
+    return out
+
+
 def parse_fields(value):
     """--fields: a plan.json (its target objects) or object names with commas. Only Form Submission and the form's target
     objects are ever read, so there is no "every object the org uses". None when not given: the first read only."""
@@ -296,18 +316,34 @@ def rows_from(data):
     return []
 
 
+def more_rows(data):
+    """True when a connector's result says rows are left behind (done false, or a nextRecordsUrl): a page cut short."""
+    if isinstance(data, dict):
+        if data.get("done") is False or data.get("nextRecordsUrl"):
+            return True
+        return any(more_rows(data[k]) for k in ("result", "data") if k in data)
+    return False
+
+
 def cmd_next(args):
     raw = load(args.raw, {"queries": {}})
-    print(json.dumps(next_queries(raw, parse_fields(args.fields)), indent=1))
+    detail = parse_names(args.detail) + plan_components(args.fields)
+    print(json.dumps(next_queries(raw, parse_fields(args.fields), detail, parse_names(args.templates)), indent=1))
     return 0
 
 
 def cmd_add(args):
     raw = load(args.raw, None) or {"source": "connector", "taken_at": now(), "queries": {}}
-    store(raw, args.key, {"error": args.error} if args.error else {"records": rows_from(load(args.records_file, []))})
+    data = None if args.error else load(args.records_file, [])
+    if data is not None and more_rows(data):
+        # The connector cut the page short: asked again at half the size, never taken as the last page
+        store(raw, args.key, {"error": "the connector returned part of the page (done false)"})
+    else:
+        store(raw, args.key, {"error": args.error} if args.error else {"records": rows_from(data)})
     save(args.raw, raw)
     left = next_queries(raw)
-    print(f"added {args.key}; {len(left)} queries left in this pass" if left else f"added {args.key}; all reads done, run build")
+    print(f"added {args.key}; {len(left)} queries left in this pass (run next-queries for the next pages)" if left
+          else f"added {args.key}; all reads done, run build")
     return 0
 
 
@@ -572,6 +608,8 @@ def main(argv=None):
     p.add_argument("--out")
     p.add_argument("--config", help="the project's flow-tool-kit.json, to copy the edition answer into the catalog")
     p.add_argument("--fields", help="also the field read: a plan.json (its target objects) or objects separated by commas")
+    p.add_argument("--detail", help="also the detail read (JSON, map, where used) of these components: names, labels or Ids")
+    p.add_argument("--templates", help="also the detail read (pages, sections with their JSON) of these templates: names or Ids")
     p.add_argument("--refresh", action="store_true", help="read the org again even when a fresh catalog's probe finds nothing changed")
     p.add_argument("--skip-placements", action="store_true",
                    help="do not retrieve flows, Lightning pages, site pages and components (used_in is then templates only)")
@@ -579,6 +617,8 @@ def main(argv=None):
     p = sub.add_parser("next-queries", help="the queries raw.json still needs (connector path)")
     p.add_argument("raw")
     p.add_argument("--fields", help="the field read too: a plan.json (its target objects) or objects separated by commas")
+    p.add_argument("--detail", help="the detail read of these components too: names, labels or Ids separated by commas")
+    p.add_argument("--templates", help="the detail read of these templates too: names or Ids separated by commas")
     p.set_defaults(fn=cmd_next)
     p = sub.add_parser("add", help="put one query's rows (or its error) into raw.json")
     p.add_argument("raw")

@@ -264,6 +264,11 @@ def work_list(plan: dict, catalog: dict, config: dict, report: dict, spec: dict,
         org_component = catalog_component(catalog, component.get("name")) if component.get("decision") in ("reuse", "extend") else None
         if component.get("decision") in ("reuse", "extend") and catalog and not org_component:
             out["warnings"].append(f"Component {component.get('name')!r} ({key}) is not in the catalog: its map in the org is unknown.")
+        if org_component and org_component.get("detail"):
+            # org-catalog's first read lists components without their JSON and map: never read that as "no map"
+            out["problems"].append(f"Component {component.get('name')!r} ({key}) was listed without its detail, so its map in the org is not "
+                                   "read: run org-catalog's field read for this plan (catalog.py next-queries raw.json --fields <plan.json> "
+                                   "reads the detail of the components it reuses), then this again.")
         if not fields and org_component:
             apply_to, fields = org_map(org_component)
             source = "org"

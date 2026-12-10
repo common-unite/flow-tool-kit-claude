@@ -475,7 +475,7 @@ def banner_placement(plan: dict) -> str:
     return "header" if is_long(plan) else "singleCardHeader"
 
 
-SHORT_SET, SHORT_LABEL = 4, 30
+SHORT_SET, SHORT_LABEL = 6, 30
 BOOLEAN_LABELS = "booleanPicklistTypeOverride__c"
 TEXTAREA_HEIGHT, LONG_ANSWER = "textAreaMinHeight__c", "120px"  # flowFormField: unset, a text area opens about two lines tall
 COLUMNS = re.compile(r"^(auto|grow|none|[1-9]|1[0-2])$")
@@ -494,7 +494,7 @@ def _table_script():
 
 
 def short_set(field: dict) -> bool:
-    """Four or fewer options, each a few words: a short choice set, which sits side by side and wraps at content width."""
+    """Six or fewer options, each a few words: a short choice set, which sits side by side and wraps at content width."""
     options = conditions.options_of(field)
     return len(options) <= SHORT_SET and all(len(str(o["label"])) <= SHORT_LABEL for o in options)
 
@@ -557,6 +557,11 @@ def closed_message(name: str) -> str:
     """The closed message (Offline_Message__c) when the plan has none, in both modes: general, no promise. The package
     shows Offline_Message__c as it is stored, with no merge, so the form's name is written in."""
     return f"<p>{html.escape(name, quote=False)} is not currently accepting responses. Contact us if you have any questions.</p>"
+
+
+# A MultiPicklist variant said in plain words, and the package's name for it
+MULTI_ALIASES = {"checkbox": "multiselectcheckbox", "checkboxes": "multiselectcheckbox", "checkbox-group": "multiselectcheckbox",
+                 "checkboxgroup": "multiselectcheckbox"}
 
 
 def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
@@ -626,6 +631,9 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
                 for key, value in _table_script().section_defaults(section).items():
                     ch.set(section, key, value, f"{here}.{key}")
             for f, field in enumerate(section.get("fields") or []):
+                alias = MULTI_ALIASES.get(str(field.get("variant") or "").lower()) if field.get("control") == "MultiPicklist" else None
+                if alias:  # a group of check boxes said in plain words is the package's check box multi-select
+                    ch.set(field, "variant", alias, f"{here}.fields[{f}].variant")
                 if field.get("control") == "MultiPicklist" and "columns" not in field:
                     ch.set(field, "columns", choice_columns(field), f"{here}.fields[{f}].columns")
                 elif fixed_short_set(plan, field):
@@ -764,16 +772,39 @@ SIGNATURE_FIELDS = {"pad": "Electronic_Signature__c", "print": "Electronic_Signa
 
 # A parent or guardian beside the respondent signs on fields of their own (form-type-rules, Always rules).
 GUARDIAN_FIELDS = {"pad": "Guardian_Signature__c", "print": "Guardian_Signature_Print__c", "date": "Guardian_Signature_Date__c"}
+# The guardian's own fields, new ones named for the role (form-migrate's signers.GUARDIAN_FIELDS): never moved by the field
+# ladder to a packaged field or slot, which would put the guardian's answer where the respondent's or another question's goes.
+ROLE_FIELDS = set(GUARDIAN_FIELDS.values()) | {"Guardian_Consent__c", "Guardian_Liability_Waiver__c", "Guardian_Photo_Video_Consent__c"}
 # One person's answer each: two questions on one of these and the second signer replaces the first one's answer.
-ONE_SIGNER = set(SIGNATURE_FIELDS.values()) | set(GUARDIAN_FIELDS.values()) | {
-    "Agree_Consent__c", "Liability_Waiver_Agreement__c", "Photo_Video_Consent__c",
-    "Guardian_Consent__c", "Guardian_Liability_Waiver__c", "Guardian_Photo_Video_Consent__c"}
+ONE_SIGNER = set(SIGNATURE_FIELDS.values()) | ROLE_FIELDS | {
+    "Agree_Consent__c", "Liability_Waiver_Agreement__c", "Photo_Video_Consent__c"}
 BIRTHDATE = re.compile(r"Birthdate(__c)?$")
 AGE = re.compile(r"Contact[12]_Age_Calculated__c$")
 
 
 def _bare(field_name: str | None) -> str:
     return (field_name or "").split("__", 1)[1] if (field_name or "").startswith("FlowToolKit__") else (field_name or "")
+
+
+def source_texts(ir: dict | None) -> list[str]:
+    """Every word the source prints that form-migrate kept: its headings, labels, help, choices, text blocks, and what its
+    reader says the source states (an age, "The source says 18 or older")."""
+    ir = ir or {}
+    out = [str(n.get("label") or n.get("id") or "") for n in ir.get("structure") or []]
+    out += [str(b.get(k) or "") for b in (ir.get("form") or {}).get("content_blocks") or [] for k in ("title", "text")]
+    for f in ir.get("fields") or []:
+        out += [str(f.get(k) or "") for k in ("label", "label_as_printed", "help_text", "section_path")]
+        out += [str(o.get("label") if isinstance(o, dict) else o) for o in f.get("options") or []]
+    out += [str(f.get("message") or "") for f in ir.get("findings") or [] if f.get("source") == "age"]
+    return out
+
+
+def stated_rules(plan: dict, ir: dict | None) -> int:
+    """The plan's show/hide rules that the source states in words rather than as a rule (a heading "If Under 18" beside an
+    age question): each records those words in `source_stated`, and they must be the source's own."""
+    text = " ".join(source_texts(ir)).casefold()
+    return sum(1 for _, rule in conditions.iter_rules(plan)
+               if str(rule.get("source_stated") or "").strip() and str(rule["source_stated"]).strip().casefold() in text)
 
 
 def signature_problems(plan: dict) -> list[str]:
@@ -799,8 +830,11 @@ def signature_problems(plan: dict) -> list[str]:
                     problems.append(f"pages[{p}].sections[{s}]: a parent or guardian signs here on fields of their own: Printed Name "
                                     "(Guardian_Signature_Print__c), Date (Guardian_Signature_Date__c) and the signature pad "
                                     f"(Guardian_Signature__c, control SignaturePad); missing: {', '.join(gone)}")
-                # The respondent's own parts, when one section holds both, are still checked below.
+                # The section is the guardian's: a question whose words say it signs is theirs, so the built-in signature's
+                # check speaks only when the respondent's own parts are here too (one section that holds both signers).
                 signs = [f for f in signs if f not in guardian]
+                if not any(_bare(f.get("field")) in SIGNATURE_FIELDS.values() for f in fields):
+                    signs = []
             if not signs:
                 continue
             missing = [part for part, name in SIGNATURE_FIELDS.items() if name not in names]

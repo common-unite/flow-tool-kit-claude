@@ -13,7 +13,9 @@ field: the days of the week always, and any other run whose boxes name the same 
 joined. Its other boxes go in `dropped` with the reason, and with a source form the change is listed in
 `changes_from_source` (kind web): the form still shows a box for each choice.
 
-A field the question's `meaning_check.rejected` names is never used for it, so the designer's stated reason wins (any slot
+A parent or guardian's own field (Guardian_Signature__c and the rest, planrules.ROLE_FIELDS) is never moved: it is new by
+design, so the guardian never writes a slot another question or the respondent uses. A field the question's
+`meaning_check.rejected` names is never used for it, so the designer's stated reason wins (any slot
 named there keeps it off the slots). A question on a person who is neither the respondent nor the second contact (a
 reference, a doctor, an employer) never goes on a Contact 1 or Contact 2 field. The fields come from the package's own list
 (form-migrate's form-submission-fields.json); without it nothing moves. draw_plan.py runs this before its other rules, so
@@ -40,6 +42,8 @@ DAY = {**{d.lower(): d for d in DAYS}, **{d.lower()[:3]: d for d in DAYS}, "tues
 AGREEMENT = re.compile(r"\b(?:consent\w*|agree\w*|waiver\w*|waive|polic(?:y|ies)|acknowledg\w*|attest\w*|release|terms)\b", re.I)
 # Someone the form asks about who is neither the respondent (Contact 1) nor the second contact (Contact 2)
 THIRD_PARTY = re.compile(r"\b(?:references?|referees?|doctors?|physicians?|employers?|supervisors?|teachers?|pastors?)\b", re.I)
+# A box named for its question and a day ("Available Monday"), as a fillable PDF names each box
+DAY_END = re.compile(r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\W*$", re.I)
 CATALOG_TYPES = {"LongTextArea": "Long Text Area", "Html": "Rich Text Area", "MultiselectPicklist": "Picklist (Multi-Select)",
                  "TextArea": "Text Area", "DateTime": "Date/Time", "Url": "URL"}
 CHOICE_TYPES = {"Picklist": "Picklist", "MultiPicklist": "MultiselectPicklist"}
@@ -83,7 +87,7 @@ def box_key(field: dict):
         return None
     if field.get("choice_of"):
         return ("question", str(field["choice_of"]).strip())
-    if DAY.get(label.rstrip(":.").lower()):
+    if DAY.get(label.rstrip(":.").lower()) or DAY_END.search(label):
         return ("days", "Days available")
     return None
 
@@ -94,7 +98,10 @@ def choice(field: dict) -> str:
     asked = str(field.get("choice_of") or "").strip()
     if asked and label.lower().startswith(asked.lower().rstrip("?:") + ":"):
         return label.split(":", 1)[1].strip()
-    return DAY.get(label.rstrip(":.").lower()) or label
+    if asked and label.lower().startswith(asked.lower().rstrip("?:") + " "):  # "Role Book Drives": the box's own words
+        return label[len(asked.rstrip("?:")):].strip()
+    day = DAY_END.search(label)
+    return DAY.get(label.rstrip(":.").lower()) or (DAY.get(day.group(1).lower()) if day else None) or label
 
 
 def field_name(label: str) -> str:
@@ -229,6 +236,8 @@ def place(plan: dict) -> list[str]:
         for s, section in enumerate(page.get("sections") or []):
             for i, field in enumerate(section.get("fields") or []):
                 if not field.get("new_field") or not field.get("field") or not on_submission(field, section, components):
+                    continue
+                if fm.bare(field["field"]) in planrules.ROLE_FIELDS:  # the guardian's own field, named for the role: never moved
                     continue
                 refused = rejected(field)
                 found = named(field, cat, used, refused) or slot(field, used, refused)
