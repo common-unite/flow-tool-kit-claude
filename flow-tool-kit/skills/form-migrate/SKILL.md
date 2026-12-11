@@ -32,7 +32,7 @@ Say which runtime you are in when it limits the result (for example, "no org con
 
 ## Sources, files, running it and where each question is built
 
-**In chat, a PDF after the look answer:** form-design's `first_pass.py --pdf <the upload>` is the first and only command; it runs the pdf reader and `plan_form.py` itself (no connector describe: rows stay verify until the org work after the first canvas), so no page of this skill is read before it.
+**In chat, a PDF after the look answer:** form-design's `first_pass.py --pdf <the upload>` is the first command (the read; chat then writes the plan); it runs the pdf reader and `plan_form.py` itself (no connector describe: rows stay verify until the org work after the first canvas), so no page of this skill is read before it.
 
 To pick the source's reader, run the readers and the planner, and place each question, read [references/sources-and-running.md](references/sources-and-running.md) (Pick a source, Where files go, Running it, Reading the org, Where each question is built: the mapping preference).
 

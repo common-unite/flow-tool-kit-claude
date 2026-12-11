@@ -12,7 +12,7 @@ writes pages/: each page starts from the closest Page example card in the design
 - flow-tool-kit.json (ftk-start writes it, format in _shared/standards/project-config.md): the org's edition, its audiences
   (guest, portal, internal) and its platforms (org-catalog finds them). The edition decides which objects a record page or
   repeater can use; the audiences decide what the HTML Editor may show; the platforms suggest the pages.
-- brand-kit.json (read from the kit's artifact into _brand/<slug>/, format in _shared/standards/brand-kit.md): the palette,
+- brand-kit.json (read from the kit's design system into _brand/<slug>/, format in _shared/standards/brand-kit.md): the palette,
   fonts, button corners, logo, photos, tone and sample headings. A picture is named as this org serves it
   (flow-tool-kit.json); one the org does not have yet gets the name it would take, and is listed. Images are listed in
   site.json assets with the canvas copies (assets/manifest.json, its "canvas" files), so the review canvas uploads them. No

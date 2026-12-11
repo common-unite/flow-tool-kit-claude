@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gather the brand candidates and write the review: candidates.json, the picker page and a plain numbered list.
+"""Gather the brand candidates and write the review: candidates.json and the picker page, the one place the person picks.
 
     python3 make_picker.py _brand/<slug> [--crawl site-crawl.json] [--styles site-styles.json] [--rendered render-scan.json ...]
                            [--previous brand-kit.json] [--tone "warm, plain"] [--no-thumbs] [--width 240]
@@ -19,13 +19,13 @@ Reads from the brand folder (default file names shown) and writes there:
                    file, the person copies or downloads them as picks.json. Nothing is served from this computer.
                    --captured gives the images as Chrome rendered the page ({address: file}): their thumbnails come from
                    those files, with nothing fetched.
-- brand-picks.md   the first reply's list: every pick in one run of numbers (logos, colors with their contrast, fonts,
-                   corners, photos, tone), a few options each, the recommended one marked. Printed too, to paste as it is.
-                   --tone gives the tone lines ("warm, plain"; repeat it for another). `brandkit.py picks` reads the answer.
-- brand-review.md  everything found, as a longer numbered list: "logo 3, banner 12, brand color 2".
+- brand-review.md  everything found, for Claude's own reference; never shown as a list to answer with numbers.
 
-Thumbnails need Pillow (python3 -m pip install pillow). Without it the first line printed says so, and the page shows
-each image from its web address instead; --no-thumbs does that on purpose. The numbered list works either way.
+The picker is the interface: it is published as an artifact, with every recommendation pre-selected, and the run prints the
+steps and the one line to say. The person never answers with numbers. candidates.json keeps `chatPicks`, numbered for
+`brandkit.py picks` only: `--numbers ""` is "go with your recommendations". --tone gives the tones to offer ("warm, plain";
+repeat it for another); the first is pre-selected. Thumbnails need Pillow (python3 -m pip install pillow). Without it the
+first line printed says so, and the page shows each image from its web address instead; --no-thumbs does that on purpose.
 """
 import argparse
 import base64
@@ -237,7 +237,6 @@ def pillow_available():
 
 # ---- the first reply's list ---------------------------------------------------------------------------------------------
 
-RECOMMENDED = " (recommended)"
 COLOR_PICKS = (("primary", "Brand color (buttons, links, banner)"), ("heading", "Heading color"), ("accent", "Accent color"),
                ("background", "Background tint"))
 CORNERS = (("cornerRadius", "Corner roundness", "8px"), ("buttonRadius", "Button corners", None))
@@ -312,16 +311,6 @@ def chat_picks(candidates, tones=(), most=4):
     return groups
 
 
-def chat_list(candidates, groups):
-    """The list as the reply shows it."""
-    lines = [f"Here is what I found for {candidates.get('brandName') or 'the organization'} on {candidates.get('source') or 'the website'}. "
-             "Reply with the numbers you want. Anything you leave out keeps the recommended one."]
-    for heading, entries in groups:
-        lines += ["", f"**{heading}**", ""]
-        lines += [f"{e['n']}. {e['text']}{RECOMMENDED if e['recommended'] else ''}" for e in entries]
-    return "\n".join(lines) + "\n"
-
-
 # ---- outputs -------------------------------------------------------------------------------------------------------
 
 CAPABILITIES = {"db": {}, "user": {}}
@@ -332,12 +321,19 @@ def picks_path(slug):
     return "picks/" + (re.sub(r"[^a-z0-9-]", "-", str(slug or ""), flags=re.I) or "brand")
 
 
+PICK_LINE = ("Pick your logos, colors, fonts, corners, photos and tone in the picker; my recommendations are already selected, so "
+             "change only what you want and tell me when you are done.")
+
+
 def chat_steps(candidates):
-    """What the conversation does with the chat picker: publish, declare the database, read the picks back."""
+    """What the conversation does with the picker, in chat and in Claude Code: publish, declare the database, say one line, read
+    the picks back. Never a numbered list, and never a request for numbers."""
     title, path = f"{candidates.get('brandName') or 'Brand'} brand picker", picks_path(candidates.get("slug"))
-    return (f"In chat: publish brand-picker.html as an artifact titled \"{title}\", then declare its capabilities as exactly "
-            f"{json.dumps(CAPABILITIES)} (after the first publish), so the picks save themselves. When the person is done, read "
-            f"the document {path} from that artifact's database (read_db, or db_get with its slug) before saying they are saved.")
+    return (f"Publish brand-picker.html as an artifact titled \"{title}\", then declare its capabilities as exactly "
+            f"{json.dumps(CAPABILITIES)} (after the first publish), so the picks save themselves. Give its link with this one line, "
+            f"and end the turn:\n  {PICK_LINE}\nWhen the person is done, read the document {path} from that artifact's database "
+            "(read_db, or db_get with its slug) into picks.json before saying they are saved. \"Go with your recommendations\", or "
+            "no document: brandkit.py picks <candidates.json> --numbers \"\" --out picks.json.")
 
 
 def picker_page(candidates, thumbs, chat=False):
@@ -429,6 +425,8 @@ def main(argv=None):
         print(f"--edited: no candidates.json in {folder}", file=sys.stderr)
         return 1
     groups = chat_picks(candidates, a.tone)
+    if a.tone and not (candidates.get("defaults") or {}).get("voice"):  # the first tone is pre-selected in the picker too
+        candidates.setdefault("defaults", {})["voice"] = {"adjectives": [w.strip() for w in a.tone[0].split(",") if w.strip()]}
     candidates["chatPicks"] = [entry for _, entries in groups for entry in entries]
     (folder / "candidates.json").write_text(json.dumps(candidates, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     thumbs = {}
@@ -452,12 +450,9 @@ def main(argv=None):
         for n, image in enumerate(candidates["images"]):
             if image["url"] not in thumbs:
                 print(f"  {n}. {image.get('label') or image['url'].rsplit('/', 1)[-1]}")
-    if a.chat:
-        print(chat_steps(candidates))
-    print(f"{folder / 'brand-review.md'}: everything found, numbered")
-    (folder / "brand-picks.md").write_text(chat_list(candidates, groups), encoding="utf-8")
-    print(f"{folder / 'brand-picks.md'}: the list for the reply, below\n")
-    print(chat_list(candidates, groups))
+    print(f"{folder / 'brand-review.md'}: everything found, for your reference only")
+    (folder / "brand-picks.md").unlink(missing_ok=True)  # an older run's numbered list: never shown
+    print(chat_steps(candidates))
     return 0
 
 

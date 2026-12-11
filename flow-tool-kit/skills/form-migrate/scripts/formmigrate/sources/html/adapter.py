@@ -171,6 +171,7 @@ def _build_structure(fields) -> list[dict]:
         {
             "id": path,
             "tag": "section",
+            "label": path.split("/")[-1],
             "layout": [],
             "parent_id": parent,
             "has_condition": False,

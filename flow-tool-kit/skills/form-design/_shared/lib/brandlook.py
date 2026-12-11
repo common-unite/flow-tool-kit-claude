@@ -13,7 +13,7 @@ plan's `intake.brand`:
 
     {"looked": "account" | "not possible",      the account's artifacts were listed, or this session has no way to list them
      "organization": "<who the form is for>",   "" when nobody said
-     "found": [{"title": "...",                 every artifact titled "<Organization> brand kit"
+     "found": [{"title": "...",                 every artifact titled "<Organization> brand", the brand design system
                 "owner": "own" | "shared" | "unknown", "by": "<whose, when the list says>", "link": "..."}],
      "answer": "<title or link>" | "none" | "", the person's own, "" while nobody has answered
      "yes": "asked" | "named" | "saved"}        where that answer came from: the question, the request, the saved choice
@@ -61,7 +61,8 @@ WORDS = {PRIMARY: "brand color", ON_PRIMARY: "button text color", "--ftk-color-p
 LOOKED, OWNERS, YES = ("account", "not possible", "before"), ("own", "shared", "unknown"), ("asked", "named", "saved")
 CARD = headings.CARD  # every form drawn since 2.2.4 saves it, and none did before
 RECORD_ID = re.compile(r"[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?")
-SUFFIX = " brand kit"
+SUFFIX = " brand"  # the brand kit is the "<Organization> brand" design system
+OLDER = " brand kit"  # an older kit page: never found again, but a plan or a saved yes that named one before 2.2.24 keeps it
 
 
 # ---------------------------------------------------------------- what the form saves
@@ -82,15 +83,26 @@ def record(plan: dict) -> dict:
     return brand if isinstance(brand, dict) else {}
 
 
-def is_kit(title) -> bool:
-    """Whether a title is exactly "<Organization> brand kit", the one form a kit is published with."""
-    return isinstance(title, str) and title.endswith(SUFFIX) and bool(title[:-len(SUFFIX)].strip())
+def is_kit(title, suffix: str = SUFFIX) -> bool:
+    """Whether a title is exactly "<Organization> brand", the one form a kit (its design system) is published with."""
+    return isinstance(title, str) and title.endswith(suffix) and bool(title[:-len(suffix)].strip())
+
+
+def was_kit(title) -> bool:
+    """An older kit page's title, "<Organization> brand kit": a kit only where a plan or a saved yes already named it."""
+    return is_kit(title, OLDER)
+
+
+def titled_for(title, organization: str) -> bool:
+    """Whether a kit's title is the organization's own: "<Organization> brand", or its older page's."""
+    return bool(organization) and title in (organization + SUFFIX, organization + OLDER)
 
 
 def found(plan: dict) -> list[dict]:
-    """The kits the list showed. An entry that is not titled as a kit is none."""
-    kits = record(plan).get("found")
-    return [k for k in kits if isinstance(k, dict) and is_kit(k.get("title"))] if isinstance(kits, list) else []
+    """The kits the list showed. An entry that is not titled as a kit is none; an older kit page only when the answer names it."""
+    kits, said = record(plan).get("found"), answer(plan)
+    return [k for k in kits if isinstance(k, dict) and (is_kit(k.get("title")) or was_kit(k.get("title")) and said in (k.get("title"), k.get("link") or None))
+            ] if isinstance(kits, list) else []
 
 
 def answer(plan: dict) -> str:
@@ -115,7 +127,7 @@ def chosen(plan: dict) -> dict | None:
 def kit_title(plan: dict) -> str:
     """The title of the kit the plan carries: the one the person said yes to, else its board's name, else its slug."""
     entry = chosen(plan)
-    if entry or is_kit(yes(plan)):
+    if entry or is_kit(yes(plan)) or was_kit(yes(plan)):
         return entry["title"] if entry else yes(plan)
     return _board(plan) or str(plan["style"]["brand_kit"]).replace("-", " ").title() + SUFFIX
 
@@ -268,7 +280,7 @@ def next_form(organization: str) -> str:
 def stop(plan: dict) -> str:
     """The words to say for a kit that is on a plan with no yes for it."""
     title, name = kit_title(plan), whose(plan)
-    other = bool(name) and title != name + SUFFIX
+    other = bool(name) and not titled_for(title, name)
     ask = f"Use {shown(title)} for this form" + (f", which is for {shown(name, '')}?" if name else "?")
     return "\n".join([ask, *(["   A. No, keep the form's own look (recommended)", "   B. Yes, use it"] if other else ["   A. Yes, use it", "   B. No, keep the form's own look"])])
 
@@ -357,7 +369,7 @@ def problems(plan: dict, saved: dict | None = None) -> tuple[list[str], list[str
         errors.append("intake.brand.found holds two kits with one title: give each its link, and the link as the answer")
     odd = len(given.get("found") or []) - len(kits)
     if odd:
-        warnings.append(f'{odd} of intake.brand.found {"is" if odd == 1 else "are"} not titled exactly "<Organization> brand kit", so not a kit, and left out')
+        warnings.append(f'{odd} of intake.brand.found {"is" if odd == 1 else "are"} not titled exactly "<Organization> brand", so not a kit, and left out')
     if case(plan) == "kit":
         if not kept(plan):
             errors += _no_yes(plan, saved)
@@ -365,7 +377,7 @@ def problems(plan: dict, saved: dict | None = None) -> tuple[list[str], list[str
             errors.append(f"the plan carries the values of {shown(_board(plan))} and the person chose {shown(kit_title(plan))}")
     elif asks(plan):
         if raw is None:
-            warnings.append('no brand is named and intake.brand is missing: list this Claude account\'s artifacts for titles that are exactly "<Organization> brand kit" '
+            warnings.append('no brand is named and intake.brand is missing: list this Claude account\'s artifacts for titles that are exactly "<Organization> brand" '
                             "and write what was found, or that this session cannot list them (before-drawing.md, step 6). Leave it out only when the "
                             "person said before that forms here use no kit")
         elif yes(plan):
@@ -385,11 +397,11 @@ def _no_yes(plan: dict, saved: dict | None) -> list[str]:
         why = "the answer names no one kit that was found"
     elif how == "saved" and not whose(plan):
         why = "nobody said who this form is for, so a saved yes may be for another organization's forms"
-    elif how == "saved" and title != whose(plan) + SUFFIX:
+    elif how == "saved" and not titled_for(title, whose(plan)):
         why = f"the saved yes is for another organization's forms, and this one is for {shown(whose(plan), '')}"
     elif how == "saved" and (saved.get("choice") != "use" or yes(plan) not in (saved.get("title"), saved.get("artifact") or None)):
         why = "the project config holds no saved yes for it (brand_kit.choice use, with this title or link, for this org)"
-    elif how == "saved" and _board(plan) not in ("", title):
+    elif how == "saved" and _board(plan) not in ("", title, title.removesuffix(OLDER) + SUFFIX):
         why = f"it has the values of {shown(_board(plan))}, and the saved yes is for another kit"
     return [_ask(plan, why)] if why else []
 

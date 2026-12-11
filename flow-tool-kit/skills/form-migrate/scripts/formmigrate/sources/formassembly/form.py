@@ -68,6 +68,10 @@ class FormSection:
     # A single question that repeats on its own ("Add another transcript"): FormAssembly
     # marks the question's oneField wrapper, not a section, with ``repeat``.
     repeats_field: str | None = None
+    # The words the respondent sees as the section's title: its own <legend>. None for a layout group, which has none.
+    label: str | None = None
+    # A page of a multi-page form: the "pageSection" inside each wfPage.
+    page: bool = False
 
 
 @dataclass
@@ -164,6 +168,9 @@ class _FormParser(HTMLParser):
         self.text_block: dict | None = None
         self.text_depth = 0
         self.text_buffer: list[str] = []
+        # The section whose <legend> is being read, and the words read so far.
+        self.legend_for: str | None = None
+        self.legend_buffer: list[str] = []
 
     @property
     def section_stack(self) -> list[str]:
@@ -205,6 +212,8 @@ class _FormParser(HTMLParser):
             self.text_block = {"id": element_id, "section": self.section_stack[-1] if self.section_stack else None}
             self.text_depth = len(self.element_stack)
             self.text_buffer = []
+        if tag == "legend" and self.section_stack and self.model.sections[self.section_stack[-1]].label is None:
+            self.legend_for, self.legend_buffer = self.section_stack[-1], []
         if is_section:
             self._start_section(tag, element_id, classes, attributes)
         elif tag in _INPUT_TAGS and element_id:
@@ -223,6 +232,11 @@ class _FormParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "script":
             self._finish_script()
+        if tag == "legend" and self.legend_for:
+            words = " ".join("".join(self.legend_buffer).split())
+            if words:
+                self.model.sections[self.legend_for].label = words
+            self.legend_for = None
 
         # Unwind to the matching open tag. Malformed markup that never closes an
         # element would otherwise strand the stack and mis-parent every section
@@ -251,7 +265,10 @@ class _FormParser(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self.script_attrs is not None:
             self.script_buffer.append(data)
-        elif self.text_block is not None:
+            return
+        if self.legend_for:
+            self.legend_buffer.append(data)
+        if self.text_block is not None:
             self.text_buffer.append(data)
 
     def _finish_text_block(self) -> None:
@@ -275,6 +292,7 @@ class _FormParser(HTMLParser):
             repeat="repeat" in classes,
             repeat_label=attributes.get("data-repeatlabel", "").strip() or None if "repeat" in classes else None,
             repeats_field=element_id[:-2] if "oneField" in classes and element_id.endswith("-D") else None,
+            page="pageSection" in classes,
         )
         self.model.sections[element_id] = section
 

@@ -144,7 +144,8 @@ def regroup(page: dict, page_label, signers: dict) -> None:
     signature mark by source id ({"part", "who"}). A section the source names is kept as it is."""
     out = []
     for section in page["sections"]:
-        if not generic(section.get("Header_Title__c"), page_label) or len(section["fields"]) < 2:
+        if (not generic(section.get("Header_Title__c"), page_label) or len(section["fields"]) < 2
+                or any(f.get("control") == "Address" for f in section["fields"])):  # an address is one component, never split
             out.append(section)
             continue
         runs: list = []
@@ -226,8 +227,8 @@ def finish(pages: list, page_labels: list, form_name: str, kind: str) -> None:
         used.add(_norm(name))
         page["Page_Label__c"] = name
         for section in page["sections"]:
-            number += 1
             title = str(section.get("Header_Title__c") or "")
+            number += 1 if title else 0  # a section with no title of its own (a question that leads into an address) takes no number
             if title and not numbered and not NUMBERED.match(title):
                 section["Header_Title__c"] = f"{number} {title}"[:80]
             icons = kind_of(section)[1]

@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""The org's brand design system, "<Org> brand": the brand kit's colors, fonts and pictures as a Design System artifact
-that builds on FlowToolKit Forms. One per org, found by its title; made and refreshed only when the person asks; their
-edits on its page are kept by every refresh (references/brand-design-system.md).
+"""The brand kit: the org's "<Org> brand" design system, its colors, fonts and pictures as a Design System artifact that
+builds on FlowToolKit Forms, with brand-kit.json inside at project/brand-kit.json, the file every skill reads. One per org,
+found by its title; published when the person confirms the kit; refreshed only when they ask; their edits on its page are kept
+by every refresh (references/brand-design-system.md). No other artifact is made for a kit.
 
     python3 brand_system.py title "<Org>"                                   # the title and namespace
-    python3 brand_system.py find --artifacts list.json --org "<Org>"        # use, create or ask
+    python3 brand_system.py find --artifacts list.json --org "<Org>"        # use, create (from an older kit page) or ask
     python3 brand_system.py build [_brand/<slug>] --out <dir> --org "<Org>" [--org-id <Id>] [--system <dir>]
                                   [--image <slot>=<kit role or file> ...] [--font "<Family>=<file>"]
     python3 brand_system.py finish <dir> --blobs blobs.json [--system <dir>]
     python3 brand_system.py link-canvas <canvas.json> --system <dir> [--url <link>]
     python3 brand_system.py plan-style --system <dir> [--plan-dir _forms/<slug>] [--config flow-tool-kit.json] [--org <org Id>]
 
---system is the system as it is now, read from its artifact (project/design-system.json, tokens.json, README.md and
-brand.json): with it, build is a refresh that writes only what changed and keeps the person's edits. Without a brand folder,
-build adds only the --image pictures (an upload in a form chat) and leaves the tokens as they are.
+--system is the system as it is now, read from its artifact (project/design-system.json, tokens.json, README.md, brand.json
+and brand-kit.json): with it, build is a refresh that writes only what changed and keeps the person's edits. Without a brand
+folder, build adds only the --image pictures (an upload in a form chat) and leaves the tokens as they are. A brand folder's
+kit is built only when the confirm step wrote it on the person's yes (or kit_artifact.py read it from a published kit).
 
 Slots: logo, logo-alternate, favicon, header, banner/<purpose> (form, program, thank-you, email-header, or any other) and
 photo/<name>. build writes <dir>/publish.json: `upload` (pictures, each published as an asset of the system), `write`
@@ -41,8 +43,8 @@ import brandkit  # noqa: E402
 import picturecheck  # noqa: E402
 import siblings  # noqa: E402
 
-DS, TOKENS, CSS, README, BRAND = ("project/design-system.json", "project/tokens.json", "project/tokens.css",
-                                  "project/README.md", "project/brand.json")
+DS, TOKENS, CSS, README, BRAND, KIT = ("project/design-system.json", "project/tokens.json", "project/tokens.css",
+                                       "project/README.md", "project/brand.json", "project/brand-kit.json")
 FORMS_TITLE, FORMS_NAMESPACE = "FlowToolKit Forms", "ftk"
 ADDED_BY = "brand-kit brand system"
 END = "<!-- end of the brand notes: a refresh rewrites only what is above this line, and only when nobody edited it -->"
@@ -56,6 +58,7 @@ PURPOSES = {"form": ("Default form banner", "the full-size banner a form page or
             "program": ("Program or campaign banner", "the form for one program or campaign"),
             "thank-you": ("Thank-you page image", "the confirmation page after a person submits"),
             "email-header": ("Email header", "the top of confirmation and notice emails")}
+KIT_SLOTS = {"logo": "logo", "logoAlternate": "logo-alternate", "favicon": "favicon", "banner": "banner/form", "tile": "photo/tile"}
 KIT_DEFAULTS = {"logo": ("logo", "file"), "logo-alternate": ("logoAlternate", "file"), "favicon": ("favicon", "file"),
                 "header": ("banner", "canvas"), "banner/form": ("banner", "file"), "photo/tile": ("tile", "file")}
 SLOT = re.compile(r"(logo|logo-alternate|favicon|header|(?:banner|photo)/[a-z0-9][a-z0-9-]{0,39})")
@@ -97,7 +100,10 @@ def sha(data) -> str:
 
 # ---- naming and finding ------------------------------------------------------------------------------------------------
 
-def title_for(org: str) -> str:
+def title_for(org: str, kit: dict | None = None) -> str:
+    """"<Org> brand"; a design kept for one form or program only is "<Org> <design> design" (brandkit.title)."""
+    if kit and kit.get("design") and kit.get("brandName"):
+        return brandkit.title(kit)
     return f"{(org or '').strip() or 'Your org'} brand"
 
 
@@ -110,12 +116,21 @@ def namespace(org: str) -> str:
 
 
 def find(artifacts, org: str) -> dict:
-    """Find-or-create by title: the one artifact titled exactly "<Org> brand" is used, none is made, several are asked about."""
+    """Find-or-create by title: the one artifact titled exactly "<Org> brand" is used, none is made, several are asked about.
+    With none, an older "<Org> brand kit" page is named as the source to read (`source`): it is never updated or published."""
     rows = artifacts.get("artifacts") if isinstance(artifacts, dict) else artifacts
     title = title_for(org)
-    hits = [a for a in rows or [] if isinstance(a, dict) and (a.get("title") or "").strip() == title]
+    titled = lambda t: [a for a in rows or [] if isinstance(a, dict) and (a.get("title") or "").strip() == t]
+    hits = titled(title)
     if not hits:
-        return {"action": "create", "title": title, "namespace": namespace(org)}
+        made = {"action": "create", "title": title, "namespace": namespace(org)}
+        old = [{k: a.get(k) for k in ("title", "url", "updated_at") if a.get(k)} for a in titled(title + " kit")]
+        if old:
+            made["source"] = old if len(old) > 1 else old[0]
+            made["next"] = ("An older kit page: read its brand-kit.json by its path (and its pictures, images/), run kit_artifact.py "
+                            "read on it, then build from that brand folder. Never update or publish the old page." if len(old) == 1 else
+                            "Several older kit pages: ask which is the source, by title and last change.")
+        return made
     if len(hits) == 1:
         return {"action": "use", "title": title, "url": hits[0].get("url") or hits[0].get("link") or hits[0].get("id")}
     return {"action": "ask", "title": title, "candidates": [{k: a.get(k) for k in ("title", "url", "updated_at") if a.get(k)} for a in hits]}
@@ -124,11 +139,11 @@ def find(artifacts, org: str) -> dict:
 def read_system(folder) -> dict:
     """The system as it is now, from a folder holding project/ or being it."""
     if not folder:
-        return {"index": None, "tokens": None, "readme": None, "brand": None}
+        return {"index": None, "tokens": None, "readme": None, "brand": None, "kit": None}
     base = pathlib.Path(folder)
     base = base.parent if base.name == "project" else base
     readme = base / README
-    return {"index": load(base / DS), "tokens": load(base / TOKENS), "brand": load(base / BRAND), "base": base,
+    return {"index": load(base / DS), "tokens": load(base / TOKENS), "brand": load(base / BRAND), "kit": load(base / KIT), "base": base,
             "readme": readme.read_text(encoding="utf-8") if readme.is_file() else None}
 
 
@@ -350,16 +365,16 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
         kit = load(kit_dir / "brand-kit.json")
         if not kit:
             raise Stop(f"{kit_dir / 'brand-kit.json'}: no brand kit here.")
-        problems = brandvalues.problems(kit)
+        problems = brandkit.validate(kit) or brandkit.save_problems(kit) or brandkit.receipt_problems(kit_dir, kit)
         if problems:
-            raise Stop("\n".join(problems))
+            raise Stop("Not published.\n" + "\n".join(problems))
     elif prev:
-        kit = prev.get("kit") or {}
+        kit = system["kit"] or prev.get("kit") or {}
     else:
         raise Stop("Nothing to build from: give the brand folder (_brand/<slug>), or --system with the brand system as it is now.")
-    org = org or (prev.get("org") or {}).get("name") or kit.get("brandName") or ""
-    title = index.get("title") or title_for(org)
-    ns = index.get("namespace") or prev.get("namespace") or namespace(org)
+    org = org or (kit.get("brandName") if kit_dir else "") or (prev.get("org") or {}).get("name") or kit.get("brandName") or ""
+    title = title_for(org, kit) if kit_dir else index.get("title") or title_for(org, kit)  # a refresh follows a renamed kit
+    ns = index.get("namespace") or prev.get("namespace") or namespace(org)[:-1] + ("D" if kit.get("design") else "B")
     given = given_sources(images, kit_dir, kit)  # asked for now: it goes in even over an edit made on the page
     sources = {**kit_sources(kit_dir, kit), **given}
     labels = {"photo/" + r.split("/", 1)[1]: (v or {}).get("label") for r, v in (kit.get("images") or {}).items() if r.startswith("photos/")}
@@ -371,7 +386,12 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
         data = path.read_bytes()
         ext = picturecheck.content_kind(data)
         if ext not in TYPES:
-            problems.append(f"{slot}: {path.name} is not a PNG, JPG or SVG, which the Flow Tool Kit image picker lists; send one of those.")
+            problems.append(f"{slot}: {path.name} is not a PNG, JPG or SVG, which the Flow Tool Kit image picker lists; send one of those "
+                            f"(brand_assets.py --file <role>=<path>, or --image {slot}=<path>).")
+            continue
+        why = picturecheck.problem(data, path.suffix or None)
+        if why:  # what a reader would refuse is never published
+            problems.append(f"{slot}: {why}; pass another file: brand_assets.py --file <role>=<path>, or --image {slot}=<path>.")
             continue
         group, name = slot_place(slot, ext)
         rel = f"assets/{group}/{name}"
@@ -384,6 +404,7 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
                 continue
             if record.get("blob") != old.get("blob"):
                 kept.append(f"{slot}: replaced on the page, kept")
+                assets[old_path] = {**old, "replaced": True}
                 continue
             if old.get("md5") == hashlib.md5(data).hexdigest() and old_path == rel:
                 continue
@@ -431,6 +452,10 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
         (out / README).write_text(readme + tail.lstrip("\n"), encoding="utf-8")
         write.append(README)
         readme_sha = sha(readme.split(END, 1)[0].encode())
+    kit_text = kit_json(kit, assets, tokens)
+    if kit_text != system["kit"]:
+        dump(out / KIT, kit_text)
+        write.append(KIT)
     stamp = now()
     state = {"v": 1, "title": title, "namespace": ns, "org": {"id": org_id or (prev.get("org") or {}).get("id"), "name": org},
              "kit": {k: kit.get(k) for k in ("brandName", "slug", "version", "source", "colors", "fonts", "style", "voice", "images") if kit.get(k)},
@@ -442,6 +467,28 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
               "problems": problems, "new": system["index"] is None}
     dump(out / "publish.json", result)
     return result
+
+
+def kit_json(kit: dict, assets: dict, tokens: dict | None) -> dict:
+    """brand-kit.json as the system holds it (project/brand-kit.json), the file every skill reads: the kit's values with the
+    person's token edits where they are values a kit may hold, and each picture by its path under project/ and its checksum.
+    A picture deleted on the page has no file; one replaced there, no checksum (the reader takes the page's)."""
+    base = {k: v for k, v in kit.items() if k != "digest"}
+    edited = plan_kit({"brand": {"kit": base}, "tokens": tokens})
+    out = edited if not brandvalues.problems(edited) else json.loads(json.dumps(base))
+    if "slug" not in base:
+        out.pop("slug", None)
+    by_slot = {a["slot"]: (path, a) for path, a in assets.items()}
+    for role, entry in (out.get("images") or {}).items():
+        entry.pop("file", None)
+        entry.pop("md5", None)
+        path, a = by_slot.get(KIT_SLOTS.get(role) or "photo/" + role.split("/", 1)[-1], (None, None))
+        if a and not a.get("gone"):
+            entry["file"] = path
+            if not a.get("replaced"):
+                entry["md5"] = a["md5"]
+    out["digest"] = sha({k: v for k, v in out.items() if k != "digest"})
+    return out
 
 
 def alt_for(kit: dict, slot: str) -> str | None:

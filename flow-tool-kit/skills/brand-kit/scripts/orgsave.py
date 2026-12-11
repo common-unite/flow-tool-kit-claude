@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Put a confirmed brand kit's pictures in the org, asked first: public Asset Files in the Asset Library. With --org-wide, only
 on the person's org-wide answer for this save, also the brand's style values into the org's Form Style defaults (add-only),
-which changes every form. The kit itself is an artifact in the person's Claude organization (kit_artifact.py): no kit file is
+which changes every form. The kit itself is the "<Organization> brand" design system in the person's Claude organization (brand_system.py): no kit file is
 ever written, updated or deleted in an org.
 
 Claude Code (the Salesforce CLI):

@@ -28,6 +28,7 @@ Exit codes: 0 written, 1 refused (the reason is printed), 2 the source could not
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import pathlib
 import re
@@ -232,6 +233,108 @@ def page_of(structure: list) -> dict:
     return {node_id: up(node_id) for node_id in nodes}
 
 
+NOT_SECTIONS = ("page", "content", "form")  # a page, a text block and a corpus's form are never a question's section
+REPEAT_MAX = 99  # a Repeater's maximum when the source states none (repeating-rows: room for as many as they need)
+
+
+def title_of(node: dict | None) -> str:
+    """A structure node's title as the respondent reads it: its label, else an id that is words (a Google Forms section's
+    title is its id). Never a source's id ("tfa_193"): a layout group has no title of its own."""
+    if not node:
+        return ""
+    for text in (node.get("label"), node.get("id") if not node.get("label") else None):
+        text = str(text or "").strip()
+        if text and not planrules.looks_like_id(text):
+            return text
+    return ""
+
+
+def place_of(field: dict, nodes: dict) -> tuple[str, str | None]:
+    """(section key, repeat key) for a question: its nearest titled section, walking up from the group it sits in, else its
+    page; and the group that repeats, when the question is in one (a one-question repeat stays a question)."""
+    node_id = field.get("section_id") if field.get("section_id") in nodes else field.get("section_path")
+    repeat, seen = None, set()
+    while node_id in nodes and node_id not in seen:
+        seen.add(node_id)
+        node = nodes[node_id]
+        if node.get("tag") == "page":
+            return node_id, repeat
+        if repeat is None and node.get("repeat") and not node.get("repeats_field"):
+            repeat = node_id
+        if node.get("tag") not in NOT_SECTIONS and title_of(node):
+            return node_id, repeat
+        node_id = node.get("parent_id")
+    return field.get("section_id") or field.get("section_path") or "", repeat
+
+
+def dateparts():
+    """form-migrate's date reader (formmigrate.dateparts), the one place a date asked as Month, Day and Year lists is found
+    and asked as one date question, or None when form-migrate is not beside this skill."""
+    try:
+        sys.path.insert(0, siblings.find(str(HERE.parent), "form-migrate", "scripts", markers=["plan_form.py"]))
+        from formmigrate import dateparts as module  # noqa: E402
+    except (siblings.NotFound, ImportError):
+        return None
+    return module
+
+
+def date_groups(ir: dict) -> dict:
+    """{source id: its date group}: the first of a Month, Day and Year trio is asked as one date question, the others fold in."""
+    module = dateparts()
+    return {i: group for group in (module.groups(ir) if module else []) for i in group.ids}
+
+
+def section_words(ir: dict, nodes: dict, skip: set) -> dict:
+    """{section key: [the source's text blocks in it]}: a text block in a section, or in a group inside it, stays with that
+    section. `skip` holds the words already used (a date's own heading, "Date of Birth:")."""
+    out = {}
+    for block in (ir.get("form") or {}).get("content_blocks") or []:
+        text = str(block.get("text") or "").strip()
+        if not text or text.strip(" :") in skip:
+            continue
+        key, _ = place_of({"section_id": block.get("section")}, nodes)
+        if (nodes.get(key) or {}).get("tag") != "page":  # a page's own words are its intro (Details__c), never a section's
+            out.setdefault(key, []).append(text)
+    return out
+
+
+def put_words(section: dict, texts: list, original: bool) -> None:
+    """The source's own words in a section: one short line is its subtitle, anything longer the section's text."""
+    if not texts:
+        return
+    if len(texts) == 1 and len(texts[0]) <= 140 and len(re.findall(r"[.!?](\s|$)", texts[0])) <= 1:
+        section["Header_Subtitle__c"] = texts[0]
+        if original:
+            section["subtitle_source"] = texts[0]
+        return
+    section["rich_text"] = "".join(f"<p>{html.escape(t)}</p>" for t in texts)
+
+
+def fit_values(entry: dict, adds: list) -> None:
+    """A packaged choice field form-migrate proposed that lacks some of the question's choices gets them added (add_values,
+    said as an assumption); one that offers none of them, or a scale, is a new field instead (the field-fit rule)."""
+    from formdesign import fieldfit  # noqa: E402  the package's own field list
+    known = fieldfit.packaged().get(fieldfit.bare(entry.get("field")).lower()) if not entry.get("new_field") else None
+    values = {str(v).casefold() for v in (known or {}).get("values") or []}
+    missing = [o for o in entry["options"] if o.casefold() not in values]
+    if not values or not missing:
+        return
+    if len(missing) == len(entry["options"]) or fieldfit.SCALE.match(fieldfit.bare(entry["field"])):
+        entry.update(field=api_name(entry["label"], set()), new_field=True, status="verify",
+                     placement="submission: a new field, the proposed one offers none of its choices")
+        return
+    entry["add_values"] = missing
+    adds.append(f"{', '.join(missing)} added to {fieldfit.bare(entry['field'])} for {entry['label']!r}")
+
+
+def repeater(section: dict, node: dict) -> None:
+    """A section the source repeats ("Add another school") is a Repeater section: every question of a row on the page, with
+    a minimum of 1 and, with no limit stated, a maximum of 99 (repeating-rows). The look's Table choice comes later."""
+    section.update(component_type="Repeater", Min__c=1, Max__c=REPEAT_MAX, Enable_New_Action__c=True)
+    if node.get("repeat_label"):
+        section["New_Action_Button_Label__c"] = str(node["repeat_label"])[:80]
+
+
 PART_CONTROLS = {"pad": "SignaturePad", "print": "TextInput", "date": "DateInput"}
 PART_LABELS = {"print": "Printed name", "date": "Date"}
 
@@ -374,9 +477,11 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     original = look == "original" and not brief  # the source's words only: no line of the run's own
     mapped = targets(folder)
     structure = ir.get("structure") or []
+    nodes = {n.get("id"): n for n in structure if n.get("id") is not None}
     pages_by_id = page_of(structure)
-    page_titles = {n.get("id"): n.get("label") or n.get("id") for n in structure if n.get("tag") == "page"}
-    section_titles = {n.get("id"): n.get("label") or n.get("id") for n in structure}
+    page_titles = {n.get("id"): title_of(n) for n in structure if n.get("tag") == "page"}
+    dates = date_groups(ir)
+    repeats: list = []
     rules = {r.get("element_id"): r for r in ir.get("conditions") or [] if r.get("governs", "field") == "field"}
     by_option = {}
     for field in ir.get("fields") or []:
@@ -388,9 +493,16 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     pages: list = []
     dropped: list = []
     shown_by_words: list = []
+    adds: list = []
     no_choices: list = []
     seen_pages: set = set()
     for field in ir.get("fields") or []:
+        group = dates.get(field.get("id"))
+        if group and field.get("id") != group.anchor:
+            dropped.append({"source_id": field.get("id"), "reason": f"Asked with the one {group.title} question (Month, Day and Year are one date)"})
+            continue
+        if group:
+            field = dateparts().as_date_question(field, group)
         kind_of = (field.get("input_type") or field.get("tag") or "").lower()
         if kind_of in NOT_ASKED or field.get("present_in_rendered_form") is False:
             dropped.append({"source_id": field.get("id"), "reason": "Not a question the respondent answers (a hidden or system value)"})
@@ -398,18 +510,23 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         if not (field.get("label") or "").strip():
             dropped.append({"source_id": field.get("id"), "reason": "No label in the source, so no question to ask"})
             continue
-        section_key = field.get("section_id") or field.get("section_path") or ""
+        section_key, repeat_key = place_of(field, nodes)
         page_key = pages_by_id.get(section_key) or pages_by_id.get(field.get("section_path")) or (page_titles and next(iter(page_titles))) or ""
         seen_pages.add(page_key)
         if not pages or pages[-1]["_key"] != page_key:
             pages.append({"_key": page_key, "Page_Label__c": str(page_titles.get(page_key) or "")[:80],
                           "sections": []})
         page = pages[-1]
-        if not page["sections"] or page["sections"][-1]["_key"] != section_key:
-            title = section_titles.get(section_key) or field.get("section_path") or ("Your details" if not page["sections"] else "More details")
-            page["sections"].append({"_key": section_key, "Header_Title__c": str(title)[:80], "fields": []})
+        if not page["sections"] or page["sections"][-1]["_key"] != (section_key, repeat_key):
+            # The section's own heading, else the page's (a Google Forms section), never an id
+            title = (title_of(nodes.get(section_key)) or page_titles.get(page_key)
+                     or ("Your details" if not page["sections"] else "More details"))
+            page["sections"].append({"_key": (section_key, repeat_key), "Header_Title__c": str(title)[:80], "fields": []})
             if not original:
                 page["sections"][-1]["Header_Subtitle__c"] = SECTION_LINE
+            if repeat_key:
+                repeater(page["sections"][-1], nodes[repeat_key])
+                repeats.append((page["sections"][-1]["Header_Title__c"], nodes[repeat_key]))
         control, variant = control_for(field, (mapped.get(field.get("id")) or ("",))[0])
         options = option_labels(field)
         if control in ("Picklist", "MultiPicklist") and not options:
@@ -432,6 +549,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         entry.update(control=control, variant=variant, widths=list(WIDTHS.get(control, [12, 12, 12])), required=bool(field.get("required")))
         if options and control in ("Picklist", "MultiPicklist"):
             entry["options"] = options
+            fit_values(entry, adds)
         if field.get("help_text"):
             entry["help"] = str(field["help_text"])
             if original:  # the source's own words, so the original look keeps them
@@ -441,6 +559,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         row = field.get("source_row", field.get("row"))  # the line the source prints it on, from the reader's positions
         if original and row not in (None, ""):
             entry["source_row"] = row
+        if group:
+            entry["label_change"] = f"The source asks {group.question}; a date picker asks it once"
         rule = condition_for(field, rules, by_option, placed)
         if rule:
             entry["condition"] = rule
@@ -449,6 +569,15 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         placed[field.get("id")] = entry["field"]
         page["sections"][-1]["fields"].append(entry)
     marks = {f.get("id"): f["signature"] for f in ir.get("fields") or [] if isinstance(f.get("signature"), dict)}
+    # The source's own words in each section ("Please enter your legal name..."); a date's heading is its question's label
+    words = section_words(ir, nodes, {g.context for g in dates.values() if g.context})
+    for page in pages:
+        for section in page["sections"]:
+            if not section["_key"][1]:
+                put_words(section, words.pop(section["_key"][0], []), original)
+    # Each address is the Address component in its own section before the sections are numbered: a second address on the
+    # other packaged address fields, a question that leads into it titled for it (consistency.py, which every draw runs)
+    consistency.address_blocks({"pages": pages, "components": []})
     for page in pages:
         # A section the source does not name (a fillable PDF's "Page 2") is grouped by what its questions ask
         starterlook.regroup(page, page_titles.get(page["_key"]), marks)
@@ -469,13 +598,16 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     components = []
     for p, page in enumerate(pages):
         intro = intros.get(page.pop("_key"))
-        if intro:  # the source's own words above the page's questions
+        if intro:  # the source's own words above the page's questions: on the page itself and in the stages overview
             page["Description__c"] = page["description_source"] = intro
+            page["Details__c"] = f"<p>{html.escape(intro)}</p>"
         elif not original:  # with the original look a page shows only the source's words
             page["Description__c"] = PAGE_LINE
         page["Button_Label__c"] = "Continue"
         for s, section in enumerate(page["sections"]):
-            section.pop("_key")
+            section.pop("_key", None)
+            if not original and section.get("Header_Title__c") and not section.get("Header_Subtitle__c"):
+                section["Header_Subtitle__c"] = SECTION_LINE
             key = f"p{p + 1}s{s + 1}"
             section["component"] = key
             # The shape is the default taken on a single first form, never a question (the component shapes standard)
@@ -541,8 +673,18 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     # rule. Then separate boxes of one question become one multi-select, so the first draw shows the question as built
     consistency.apply(plan, ir)
     ladder.merge_runs(plan, [])
+    for line in adds:
+        plan["decisions"].append({"what": line, "why": "The packaged field has the question's other choices; the build adds the missing ones after its one yes"})
+    for title, node in repeats:
+        plan["decisions"].append({"what": f"{title} is a Repeater: each row asks every question on the page, with room for as many as they need "
+                                          f"(maximum {REPEAT_MAX}); a Table would show one line each and open a window",
+                                  "why": f"The source repeats it ({node.get('repeat_label') or 'add another'}) and prints no table"})
     if not brief:  # what the online form changes from the source, kind web (the original look's fidelity rule)
         fields = [f for page in pages for section in page["sections"] for f in section["fields"]]
+        for group in {id(g): g for g in dates.values()}.values():
+            plan.setdefault("changes_from_source", []).append(
+                {"change": f"{group.question} is one date question", "why": "a date picker asks a date once, and saves it to one date field",
+                 "kind": "web", "source_id": group.anchor})
         if any(f.get("control") == "Address" for f in fields):
             plan.setdefault("changes_from_source", []).append(
                 {"change": "The address is Flow Tool Kit's Address component: one address with its five parts",

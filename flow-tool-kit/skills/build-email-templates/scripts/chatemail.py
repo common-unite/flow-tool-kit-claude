@@ -266,7 +266,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("context")
     p.add_argument("plans", nargs="+", help="plan.json, or an emails.json with the same keys")
     p.add_argument("--catalog", help="org-catalog's catalog.json, for the brand kit's images")
-    p.add_argument("--brand", help="the brand kit's brand-kit.json, as read from its artifact, for its images")
+    p.add_argument("--brand", help="the brand kit's brand-kit.json, as read from its design system, for its images")
     p.add_argument("--config", help="flow-tool-kit.json, for this org's names for them (default: found above the plan)")
     p.add_argument("--instance-url", help="the org's My Domain URL, when the emails show an image")
     cc.arguments(p)

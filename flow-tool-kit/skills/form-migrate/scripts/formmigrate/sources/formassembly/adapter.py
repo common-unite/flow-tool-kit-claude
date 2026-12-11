@@ -119,17 +119,35 @@ def _build_fields(alias_export, form_model) -> list[dict]:
                     {"id": option.alias_id, "label": option.label}
                     for option in field.options
                 ],
+                # Check boxes under one question: pick several, never one
+                **({"multiple": True} if _boxes(form_model, field) else {}),
             }
         )
     return entries
 
 
+def _boxes(form_model, field) -> bool:
+    """True when a question's choices are check boxes (two or more), so the respondent picks several."""
+    kinds = [getattr(form_model.inputs.get(option.alias_id), "input_type", None) for option in field.options]
+    return len(kinds) > 1 and all(kind == "checkbox" for kind in kinds)
+
+
 def _build_structure(form_model) -> list[dict]:
-    """Section tree, in document order, with layout preserved."""
-    return [
-        {
+    """Section tree, in document order, with layout preserved, in the keys every reader writes (the PDF reader's too):
+    ``tag`` "page" for each page of the form (``label`` its own legend, else "Page N"), "section" for a section with a
+    legend (``label`` the legend), and "group" for a layout group the respondent sees no title on (no ``label``: a
+    reader takes the title from the section above it, never the id). ``element`` keeps the HTML tag."""
+    nodes, pages = [], 0
+    for section in form_model.sections.values():
+        if section.page:
+            pages += 1
+        tag = "page" if section.page else "section" if section.label else "group"
+        label = section.label or (f"Page {pages}" if section.page else None)
+        nodes.append({
             "id": section.element_id,
-            "tag": section.tag,
+            "tag": tag,
+            **({"label": label} if label else {}),
+            "element": section.tag,
             "layout": section.layout,
             "parent_id": section.parent_id,
             "has_condition": section.condition is not None,
@@ -137,9 +155,8 @@ def _build_structure(form_model) -> list[dict]:
             "repeat_label": section.repeat_label,
             # A one-question repeat names the question it repeats.
             **({"repeats_field": section.repeats_field} if section.repeats_field else {}),
-        }
-        for section in form_model.sections.values()
-    ]
+        })
+    return nodes
 
 
 def _build_conditions(form_model) -> list[dict]:
