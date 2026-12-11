@@ -53,6 +53,15 @@ CONTROL_WORDS = {
 }
 CHOICE_CONTROLS = ("Picklist", "MultiPicklist")
 SIGNERS = {"respondent": "respondent", "applicant": "respondent", "guardian": "guardian", "parent": "guardian"}
+# A section reuses a library component on its own only on a strong overlap: the fields they share (labels ignored, as
+# org-catalog's match counts them) are at least AUTO_REUSE of the larger set, and every question of the section is on the
+# component, so a reused section never loses a question. 0.8 lets a component carry at most one field in five the source
+# does not ask (named on its LIBRARY line); anything looser is the person's question, never automatic.
+AUTO_REUSE = 0.8
+# A control's answer saves into an existing field of these types only (words of fields.json's type, lower case)
+FIELD_TYPES = {"TextInput": ("text", "string"), "TextArea": ("textarea", "text area", "long text", "rich text"),
+               "FormattedInput": ("text", "string", "email", "phone", "url"), "NumberInput": ("number", "currency", "percent", "double", "int"),
+               "DateInput": ("date",), "Checkbox": ("checkbox", "boolean"), "Picklist": ("picklist",), "MultiPicklist": ("multi",)}
 WHEN = re.compile(r"^show when\s+(.+?)\s*(!=|=)\s*(.+)$", re.I)
 
 
@@ -209,8 +218,10 @@ def section_opts(section: dict, errors: list) -> dict:
             out["when"] = parse_when(word, section["line"], errors)
         elif low.startswith("reuse "):
             out["reuse"] = word[6:].strip()
+        elif low == "new":
+            out["new"] = True  # never matched to a library component: the person undid the match, or wants it new
         else:
-            errors.append(f"line {section['line']}: {word!r} is not a section setting (repeater, table, once, show when, reuse)")
+            errors.append(f"line {section['line']}: {word!r} is not a section setting (repeater, table, once, show when, reuse, new)")
     return out
 
 
@@ -387,13 +398,15 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
                           "as a suggestion with the draft (references/drawing.md, Suggestions)")
 
     library = None
-    if any(s["settings"].get("reuse") for s in spec.sections()):
+    if head.get("library") or any(s["settings"].get("reuse") for s in spec.sections()):
         library = read_library(head.get("library"), folder, errors)
-        known = {c.get("name"): c for c in (library or {}).get("components") or []}
+        known = {c.get("name"): c for c in ((library or {}).get("index") or {}).get("components") or []}
         for s in spec.sections():
             name = s["settings"].get("reuse")
             if name and library is not None and name not in known:
                 errors.append(f"line {s['line']}: reuse {name!r}: the linked component library has no component of that name")
+            if name and s["settings"].get("new"):
+                errors.append(f"line {s['line']}: reuse and new on one section: keep the one the person chose")
     if errors:
         return None, errors
 
@@ -448,17 +461,187 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
 
 
 def read_library(path, folder: pathlib.Path, errors: list) -> dict | None:
-    """The org component library's index (org-components.json), from the spec's library line."""
+    """The org component library from the spec's library line: {index: org-components.json, fields: fields.json or {}}.
+    A relative folder is the form's own, else the working folder's. A library from before the mapped mark loads the same."""
     if not path:
         errors.append("reuse needs the linked component library: add \"library: <its folder>\"")
         return None
-    base = pathlib.Path(path) if pathlib.Path(path).is_absolute() else folder / path
-    base = base.parent if base.name == "project" else base
+    places = [pathlib.Path(path)] if pathlib.Path(path).is_absolute() else [folder / path, pathlib.Path(path)]
+    for base in places:
+        base = base.parent if base.name == "project" else base
+        try:
+            index = json.loads((base / "project" / "org-components.json").read_text())
+        except (OSError, ValueError):
+            continue
+        try:
+            fields = json.loads((base / "project" / "fields.json").read_text())
+        except (OSError, ValueError):
+            fields = {}
+        return {"index": index, "fields": fields if isinstance(fields, dict) else {}}
+    errors.append(f"library {path!r}: no project/org-components.json there")
+    return None
+
+
+def reuse(component: dict, known: dict, why: str, question: str, auto: dict | None = None) -> None:
+    """A plan component made a reuse of a library component, the way a catalog match is recorded (catalog_match and the
+    reuse question, recommended reuse and unanswered until the person says). auto: the run matched it, not the spec."""
+    key = component["key"]
+    component.clear()
+    component.update(key=key, decision="reuse", name=known["name"], object=known.get("object") or "Form_Submission__c",
+                     shape=known.get("kind") or "record", reason=("Library match: " if auto else "Catalog match: ") + why,
+                     catalog_match={"name": known["name"], "why": why, **(auto or {})},
+                     asked={"question": question, "recommended": "reuse", "answer": ""})
+
+
+def _object(name) -> str:
+    return str(name or "Form_Submission__c").removeprefix("FlowToolKit__").lower()
+
+
+def _fits(entry: dict, info: dict) -> bool:
+    """An existing field takes the question's answer: a type the control saves into, and every choice among its values."""
+    kind = str(info.get("type") or "").lower()
+    control = entry.get("control")
+    if control not in FIELD_TYPES or not any(w in kind for w in FIELD_TYPES[control]):
+        return False
+    if control == "Picklist" and "multi" in kind:
+        return False
+    if control in CHOICE_CONTROLS:
+        values = info.get("values")
+        if not isinstance(values, list):
+            return False
+        offered = {str(v if isinstance(v, str) else v.get("value")).casefold() for v in values}
+        offered |= {str(v.get("label")).casefold() for v in values if isinstance(v, dict)}
+        return all(str(o).casefold() in offered for o in entry.get("options") or [])
+    return True
+
+
+def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
+    """A new field the plan proposes that the library's fields.json already has on that object (the same API name, else
+    the same label of two words or more, one field only), and that fits the question, is used instead of a new one."""
+    objects = {_object(o): d.get("fields") or {} for o, d in (fields_doc.get("objects") or {}).items()}
+    used = {(_object(f.get("object")), str(f.get("field") or "").lower()) for _, s in plan_sections(plan) for f in s["fields"]}
+    out = []
+    for _, section in plan_sections(plan):
+        for entry in section["fields"]:
+            sid = entry.get("source_id")
+            if not entry.get("new_field") or sid not in placed or "new" in placed[sid][2]:
+                continue  # an explicit "new" on the question line is the spec's own pick
+            obj = _object(entry.get("object"))
+            known = objects.get(obj) or {}
+            name = next((n for n in known if n.lower() == str(entry.get("field") or "").lower()), None)
+            why = "the same API name"
+            if name is None and len(_plain(entry.get("label")).split()) >= 2:
+                hits = [n for n, info in known.items() if _plain(info.get("label")) == _plain(entry.get("label"))]
+                name, why = (hits[0], "the same label") if len(hits) == 1 else (None, "")
+            taken = (obj, name.lower()) in used and name.lower() != str(entry.get("field") or "").lower() if name else True
+            if name is None or taken or not _fits(entry, known[name]):
+                continue
+            used.add((obj, name.lower()))
+            for key in ("new_field", "meaning_check"):
+                entry.pop(key, None)
+            where = "submission" if obj == _object(None) else "source-object"
+            entry.update(field=name, status="supported", placement=f"{where}: the org's existing field, from the component library")
+            line = (f"LIBRARY: {sid} {entry.get('label')!r} uses the org's existing field {entry.get('object') or 'Form_Submission__c'}."
+                    f"{name} ({why}), no new field")
+            out.append({"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": why, "line": line})
+    return out
+
+
+def plan_sections(plan: dict):
+    return [(page, section) for page in plan["pages"] for section in page["sections"]]
+
+
+def matcher():
+    """org-catalog's section match (ocmatch: the share of fields two sections hold), found beside this skill; None without it."""
+    sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+    import siblings  # noqa: E402
     try:
-        return json.loads((base / "project" / "org-components.json").read_text())
-    except (OSError, ValueError):
-        errors.append(f"library {path!r}: no project/org-components.json there")
+        sys.path.insert(0, siblings.find(str(HERE.parent), "org-catalog", subdir="scripts", markers=["ocmatch.py"], env="ORG_CATALOG_SCRIPTS"))
+    except siblings.NotFound:
         return None
+    import ocmatch  # noqa: E402
+    return ocmatch
+
+
+def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
+    """Each section whose questions a library component holds (AUTO_REUSE) reuses it, a mapped one first. Never a section the
+    spec decided (reuse or new), never a Repeater or Table section unless the component is a row form, and the reverse. A
+    component is reused once per form, and never where its own fields are asked by another section (two addresses on one
+    set of Contact fields)."""
+    fields_doc = (library.get("fields") or {}).get("objects") or {}
+    aims = {_object(o) for o in (plan.get("intake") or {}).get("objects") or []} | {_object(None)}
+    rows = []
+    for row in (library.get("index") or {}).get("components") or []:
+        if not row.get("field_names") or row.get("active") is False or _object(row.get("object")) not in aims:
+            continue  # an older library row lists no fields; a component on an object the form does not write is not reused
+        fields = []
+        for text in row["field_names"]:
+            obj, _, name = str(text).rpartition(".")
+            info = ((fields_doc.get(obj) or {}).get("fields") or {}).get(name) or {}
+            fields.append({"object": obj, "field": name, "label": info.get("label") or name})
+        smap = row.get("submission_map") or {}
+        rows.append((row, {"name": row["name"], "fields": fields, "submission_map": {"fields": smap} if smap else None}))
+    components = {c.get("key"): c for c in plan.get("components") or []}
+    design_of = lambda section: [{"object": f.get("object") or "Form_Submission__c", "field": None if f.get("new_field") else f.get("field"),
+                                  "label": f.get("label")} for f in section["fields"]]
+    keys = {id(s): {ocmatch.field_key(f) for f in ocmatch.answers(design_of(s))} - {None} for _, s in plan_sections(plan)}
+    out, taken = [], set()
+    for _, section in plan_sections(plan):
+        first = next((f.get("source_id") for f in section["fields"] if f.get("source_id") in placed), None)
+        component = components.get(section.get("component"))
+        if first is None or component is None or component.get("decision") == "reuse":
+            continue
+        settings = placed[first][0]["settings"]
+        if settings.get("reuse") or settings.get("new"):
+            continue
+        repeat = (section.get("component_type") or section.get("Component_Type__c")) in ("Repeater", "Table")
+        design = design_of(section)
+        if not ocmatch.answers(design):
+            continue
+        elsewhere = set().union(*(k for i, k in keys.items() if i != id(section)))
+        best = None
+        for row, candidate in rows:
+            if bool(row.get("repeats")) != repeat or row["name"] in taken:
+                continue
+            if {ocmatch.field_key(f) for f in candidate["fields"]} & elsewhere:
+                continue
+            for view, fields in ocmatch.component_views(candidate, {}):
+                exact, loose = ocmatch.score(design, fields)
+                diff = ocmatch.differences(design, fields)
+                if loose < AUTO_REUSE or diff["design_adds"]:
+                    continue
+                rank = (bool(row.get("mapped")), loose, exact, -len(diff["existing_only"]))
+                if best is None or rank > best[0]:
+                    best = (rank, row, view, len(ocmatch.answers(fields)), diff)
+        if best is None:
+            continue
+        _, row, view, held, diff = best
+        taken.add(row["name"])
+        title = str(section.get("Header_Title__c") or f"{placed[first][0]['title']} ({next(f.get('label') for f in section['fields'] if f.get('source_id') == first)})")
+        asked = len(ocmatch.answers(design))
+        why = f"it holds all {asked} of this section's questions" + (" through its Form Template Mapping" if view == "mapped" else "")
+        if diff["existing_only"]:
+            why += f", and adds {', '.join(map(str, diff['existing_only']))} that the source does not ask"
+        mapped = bool(row.get("mapped"))
+        reuse(component, row, why, f"I reused {row.get('label') or row['name']} from your component library for {title} ({why}). "
+                                   "Keep it, or build this section new?",
+              {"auto": True, "mapped": mapped, **({"submission_map": row["submission_map"]} if mapped else {}), "overlap": f"{asked} of {held}"})
+        line = (f"LIBRARY: section {title!r} reuses {row['name']} ({row.get('label') or row['name']}): {why}; "
+                + ("mapped to Form Submission" if mapped else "not mapped") + f". To undo: \"section: {placed[first][0]['title']} | new\"")
+        out.append({"kind": "section", "auto": True, "section": title, "component": row["name"], "mapped": mapped, "why": why, "line": line})
+    return out
+
+
+def match_library(plan: dict, placed: dict, library: dict) -> list:
+    """Before drawing, with no line from chat: the library's existing fields for new ones, then its components for whole
+    sections. Every match is one LIBRARY line and one entry of plan.library_matches; nothing is reused silently."""
+    matches = existing_fields(plan, placed, library.get("fields") or {})
+    ocmatch = matcher()
+    if ocmatch is not None:
+        matches += library_sections(plan, placed, library, ocmatch)
+    if matches:
+        plan["library_matches"] = matches
+    return matches
 
 
 def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict, owner: dict, by_id: dict, head: dict,
@@ -522,14 +705,10 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             if (repeat_of.get(id(section)) or {}).get("source_table"):
                 built["source_table"] = True
         if settings.get("reuse"):
-            known = {c.get("name"): c for c in (library or {}).get("components") or []}[settings["reuse"]]
+            known = {c.get("name"): c for c in ((library or {}).get("index") or {}).get("components") or []}[settings["reuse"]]
             component = next(c for c in plan["components"] if c["key"] == built["component"])
-            component.clear()
-            component.update(key=built["component"], decision="reuse", name=known["name"], object=known.get("object") or "Form_Submission__c",
-                             shape=known.get("kind") or "record", reason="Catalog match: the spec's pick from the component library",
-                             catalog_match={"name": known["name"], "why": "the spec's pick from the org's component library"},
-                             asked={"question": f"Reuse {known.get('label') or known['name']} as is, extend it, or build new?",
-                                    "recommended": "reuse", "answer": ""})
+            reuse(component, known, "the spec's pick from the org's component library",
+                  f"Reuse {known.get('label') or known['name']} as is, extend it, or build new?")
     for p, page in enumerate(spec.pages):
         if page["button"] and p < len(plan["pages"]):
             plan["pages"][p]["Button_Label__c"] = page["button"]
@@ -552,6 +731,8 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     plan["decisions"][0] = {"what": "Plan expanded from the compact spec: its pages, sections, titles and choices; the rest derived from the source",
                             "why": "Chat writes only what needs judgement; spec_plan.py derives widths, blocks, emails and defaults"}
     place_on_objects(plan)
+    if library is not None and not shell:
+        match_library(plan, placed, library)
     plan["spec"] = {"file": SPEC_FILE, "shell": shell}
     if errors:
         return None, errors
@@ -667,6 +848,8 @@ def main(argv=None) -> int:
     count = sum(len(s["fields"]) for p in plan["pages"] for s in p["sections"])
     print(f"{out}: plan written from the {'shell ' if args.shell else ''}spec: {len(plan['pages'])} page(s), "
           f"{sum(len(p['sections']) for p in plan['pages'])} section(s), {count} question(s), {len(plan['dropped'])} dropped")
+    for match in plan.get("library_matches") or []:
+        print(match["line"])
     if args.no_draw:
         return 0
     draw = [str(out), "--mode", args.mode]

@@ -9,7 +9,7 @@ A design system of one org's own Form Components, metadata and record, so a form
 | Path in the artifact | What it is |
 |---|---|
 | `project/README.md` | For Claude: what is here and how to find a component |
-| `project/org-components.json` | The index: org Id and name, `last_refresh` (UTC), and per component its name, kind (`record` or `metadata`), form object, purpose folder (Contact, Address, Household, Signature, Payment, Consent, Organization, Program, General), the org's own folder, tags, description, last change in the org, checksum and path |
+| `project/org-components.json` | The index: org Id and name, `last_refresh` (UTC), and per component its name, kind (`record` or `metadata`), form object, purpose folder (Contact, Address, Household, Signature, Payment, Consent, Organization, Program, General), the org's own folder, tags, description, last change in the org, checksum and path; `mapped` (it carries a Form Template Mapping to Form Submission fields: the most valuable components for a Form Template, listed first by `find` and preferred by form-design), its `submission_map` (Form Submission field to its own field) and `field_names` |
 | `project/components/<Component>/` | One folder per component, named from its label (letters and digits, at most 32 characters, made unique; every path at most 64 characters, which the publish tool accepts): `README.md` (its label as the title, description, tags, fields, sections and the components placed inside) and `preview.html` (drawn through form-design's renderer; line 1 `<!-- @dsCard group="<Purpose>" ... -->` files it under its purpose folder, and its subtitle carries the description and tags) |
 | `project/components/bundle.js`, `bundle.css`, `lib/`, `project/tokens.css` | The copy of FlowToolKit Forms the previews run on (with `copy`); copied again only when the plugin's Forms files change |
 | `project/fields.json` | The field dictionary: Form Submission and every object the components use, each field's API name, label, help text, data type and active choices |
@@ -60,4 +60,4 @@ After build-template or build-form-component creates a component (record or meta
 
 ## Canvases
 
-When the org has a library, form-design links it on the canvas beside FlowToolKit Forms: `link-canvas design/project/canvas.json --library current/ --url <the library's link>` (four systems at most on a canvas; a redraw keeps it). Reuse suggestions come from `org-components.json`.
+When the org has a library, form-design links it on the canvas beside FlowToolKit Forms: `link-canvas design/project/canvas.json --library current/ --url <the library's link>` (four systems at most on a canvas; a redraw keeps it). Reuse comes from `org-components.json`: form-design matches a section to a component, and a new field to an existing one, before it draws (its references/spec.md), mapped components first.

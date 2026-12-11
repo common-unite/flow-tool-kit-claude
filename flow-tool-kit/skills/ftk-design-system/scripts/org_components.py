@@ -203,7 +203,8 @@ def to_read(raw: dict, index: dict) -> list:
         if is_tracking(row, types, metas):
             continue
         had = known.get(name)
-        if not had or had.get("id") != row.get("Id") or had.get("last_change") != val(row, "LastModifiedDate"):
+        # A row from before the mapped mark is read once more, so it gains its mark and its field names
+        if not had or had.get("id") != row.get("Id") or had.get("last_change") != val(row, "LastModifiedDate") or "mapped" not in had:
             out.append(row["Id"])
     return out
 
@@ -431,6 +432,10 @@ def place(label: str, taken: set) -> str:
 
 
 def entry(c: dict, controls: list, kit, label: str, path: str) -> dict:
+    """The component's index row. `mapped` marks a Form Template Mapping to Form Submission fields (the valuable ones for
+    form templates), `submission_map` is that map (Form Submission field: the component's own field) and `field_names` its
+    fields as Object.Field, so a form's sections are matched against it before drawing (form-design's spec_plan.py)."""
+    smap = dict((c.get("submission_map") or {}).get("fields") or {})
     org_tags = list(c.get("tags") or [])
     folder = orgdraw.purpose({**c, "org_folder": c.get("folder")}, controls)
     _, built, _, _ = kit
@@ -442,6 +447,8 @@ def entry(c: dict, controls: list, kit, label: str, path: str) -> dict:
             "org_folder": c.get("folder"), "tags": tags, "description": plain(c.get("description") or ""), "active": bool(c.get("active")),
             "path": path, "fields": len(c.get("fields") or []), "sections": [s.get("title") for s in c.get("sections") or [] if s.get("title")],
             "uses": sorted({u["component"] for u in c.get("uses") or []}), "id": c.get("id"), "last_change": c.get("last_change"),
+            "mapped": bool(smap), "submission_map": smap,
+            "field_names": sorted({f"{f['object']}.{f['field']}" for f in c.get("fields") or [] if f.get("object") and f.get("field")}),
             "checksum": c["checksum"], "added_by": ADDED_BY}
 
 
@@ -528,12 +535,17 @@ def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: p
         if old and old.get("path") != e["path"] and old.get("added_by") == ADDED_BY:
             remove += [f"{old['path']}/README.md", f"{old['path']}/preview.html"]
         if not old or old.get("checksum") != e["checksum"] or touched or old.get("path") != e["path"]:
-            card = {**c, **{k: v for k, v in e.items() if k != "fields"}}
+            card = {**c, **{k: v for k, v in e.items() if k not in ("fields", "submission_map", "uses")}}  # the card keeps the parsed lists
             for name, text in (("README.md", orgdraw.readme(card, fields_doc)), ("preview.html", orgdraw.preview_html(card, tree, height, kit, copied))):
                 (out / e["path"]).mkdir(parents=True, exist_ok=True)
                 (out / e["path"] / name).write_text(text, encoding="utf-8")
                 write.append(f"{e['path']}/{name}")
         entries[c["name"]] = e
+    # A component another one places as its Table's row form is a repeat component: only a Repeater or Table section reuses it
+    for c in components:
+        for use in c.get("uses") or []:
+            if use.get("via") in ("table form", "bulk table form") and use.get("component") in entries:
+                entries[use["component"]]["repeats"] = True
     if refresh and complete:
         seen = {c["name"] for c in components} | set(lib.get("unchanged") or [])
         for name, old in old_entries.items():
@@ -632,7 +644,9 @@ def project_readme(index: dict) -> str:
            f"It builds on {orgdraw.FORMS_TITLE} (linked beside it, never copied here) and holds no kit files of its own."), "",
         "## Finding a component", "",
         "- `org-components.json` is the index: each component's name, kind (record or metadata), form object, purpose folder, the org's "
-        "own folder, tags, description, last change in the org and checksum. Read it first, never every card.",
+        "own folder, tags, description, last change in the org and checksum, its fields (`field_names`), and `mapped` when it has a "
+        "Form Template Mapping to Form Submission fields (`submission_map`): those are the ones to reuse in form templates. Read it "
+        "first, never every card.",
         "- `components/<Component>/` holds its README (fields, sections, the components placed inside) and its preview; the folder "
         "is named from its label, and the preview's `@dsCard` group is its purpose folder.",
         "- `fields.json` is the field dictionary: Form Submission and every object the components use (API name, label, help "
@@ -821,12 +835,14 @@ def main(argv=None) -> int:
     elif args.cmd == "find":
         words = [w.lower() for w in args.words.split()]
         hits = []
-        for c in index.get("components") or []:
+        # Mapped components first: their Form Template Mapping makes them the valuable ones for form templates
+        for c in sorted(index.get("components") or [], key=lambda c: not c.get("mapped")):
             text = " ".join(str(c.get(k) or "") for k in ("name", "label", "description", "folder", "org_folder", "object")).lower() + " " + " ".join(c.get("tags") or []).lower()
             if (not words or all(w in text for w in words)) and (not args.object or canonical_object(args.object) in [c.get("object")] + c.get("objects", [])):
                 hits.append(c)
         for c in hits[:args.limit]:
-            print(f"{c['folder']}/{c['name']} ({c['kind']}, {c.get('object')}): {c['label']}; {c['fields']} fields; tags {', '.join(c['tags'])}")
+            print(f"{c['folder']}/{c['name']} ({c['kind']}, {c.get('object')}): {c['label']}; {c['fields']} fields; tags {', '.join(c['tags'])}"
+                  + ("; mapped to Form Submission" if c.get("mapped") else ""))
         print(f"{len(hits)} of {len(index.get('components') or [])} components match.")
     elif args.cmd == "as-catalog-raw":
         raw = load(args.raw, {"queries": {}})

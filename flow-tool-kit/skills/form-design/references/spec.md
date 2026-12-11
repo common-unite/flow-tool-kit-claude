@@ -22,8 +22,8 @@ tfa_914
 drop: tfa_99 | A spam timer, not a question
 ```
 
-- **Head lines.** `look:` `original` or `optimised` (the person's answer; required for a source form). `objects:` the records the form creates or updates (required). `signers:` `respondent`, `guardian` or `none` (required when the source signs, and the same people; a signature the source lacks is a suggestion with the draft, never a spec line). `form:`, `kind:` (registration, application, survey, intake, consent, request, donation, feedback, other), `submit:` (a button from [chat.md](chat.md), step 4) and `contact:` (the confirmation's contact) are optional. `library: <folder>` links the org's component library for `reuse`.
-- **`page: <title>`**, optionally `| button <label>`; **`section: <title>`**, the title as the source prints it, never an id. Section settings: `repeater` (`min N`, `max N`, `add <label>`), `table`, `once`, `show when <q> = <value>`, `reuse <Component>`.
+- **Head lines.** `look:` `original` or `optimised` (the person's answer; required for a source form). `objects:` the records the form creates or updates (required). `signers:` `respondent`, `guardian` or `none` (required when the source signs, and the same people; a signature the source lacks is a suggestion with the draft, never a spec line). `form:`, `kind:` (registration, application, survey, intake, consent, request, donation, feedback, other), `submit:` (a button from [chat.md](chat.md), step 4) and `contact:` (the confirmation's contact) are optional. `library: <folder>` links the org's component library (its `org-components.json` and `fields.json`).
+- **`page: <title>`**, optionally `| button <label>`; **`section: <title>`**, the title as the source prints it, never an id. Section settings: `repeater` (`min N`, `max N`, `add <label>`), `table`, `once`, `show when <q> = <value>`, `reuse <Component>`, `new` (never a library match).
 - **A question: its source id** (its printed label works when only one question has it), in the order the form asks. Add a setting only when the source does not settle it: a control (`text`, `long`, `email`, `phone`, `url`, `number`, `currency`, `date`, `select`, `radio`, `buttons`, `multi`, `checkbox`, `consent`, `file`, `image`, `signature`, or `Control/variant`), `field <ApiName>` or `new [<ApiName>]`, `req` or `opt`, `show when <q> = <value>` (`!=`; several values with `or`), `always` (no rule), `label <text>`, `options A; B; C`.
 - **`drop: <q> | <why>`** for a question the form leaves out. Every source question is listed or dropped; the parts of a date asked as Month, Day and Year come with the first.
 
@@ -36,7 +36,7 @@ drop: tfa_99 | A spam timer, not a question
 - A follow-up sits under the question it qualifies with its own `show when`; a rule the source states only in words is written out or `always`.
 - Separate boxes of one question ("Role ...", "Available Monday") are listed one by one: the script makes them one multi-select.
 - Where answers save: the mappings' field unless the person says otherwise; `new` only when no field means the same ([plan-format.md](../_shared/standards/plan-format.md)).
-- Reuse only a component the linked library lists, never silently ([plan-components-emails.md](../_shared/standards/plan-components-emails.md)).
+- With `library:`, the run matches before drawing: a section whose questions a library component holds reuses it (mapped to Form Submission first), and a new field the library already has is that field. Each match prints one `LIBRARY:` line: tell the person; `| new` on the section undoes it. `reuse` names one by hand, never silently ([plan-components-emails.md](../_shared/standards/plan-components-emails.md)).
 - What nothing settles is the default, drawn and listed under the draft as an assumption ([before-drawing.md](before-drawing.md)).
 
 ## The commands
