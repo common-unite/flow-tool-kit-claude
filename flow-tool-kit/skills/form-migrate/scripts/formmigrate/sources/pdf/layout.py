@@ -325,6 +325,7 @@ def place(fields: list[dict], widget_list: list[dict], text: dict | None) -> dic
     # Labels and choice words, top of the page first (a table's later rows take the column heading over them).
     fields.sort(key=lambda f: (boxes[f["id"]][0].page, -boxes[f["id"]][0].y1, boxes[f["id"]][0].x0))
     above_label: dict[int, tuple[Box, str]] = {}
+    headed: set[int] = set()  # boxes whose label is printed over them: a column heading a later row may share
     for f in fields:
         first = boxes[f["id"]][0]
         f["_order"] = (first.page, row_of[id(first)], first.x0)
@@ -351,29 +352,28 @@ def place(fields: list[dict], widget_list: list[dict], text: dict | None) -> dic
                     f["label_as_printed"] = label_case(printed_words(question.runs), proper)
             continue
         f["source_width"] = round((first.x1 - first.x0) / content_width[first.page], 2)
+        # The label: the nearest printed words on the box's own line to its left, else the words directly above
+        # it, else (a table's later rows) the column heading printed over the box above. A label printed beside
+        # one box never passes to a box on another line (#382: "Full Name:" named the bicycle boxes below it).
+        row = row_boxes[(first.page, row_of[id(first)])]
+        start = max([b.x1 for b in row if b.x1 <= first.x0 + 1], default=0)
+        left = [run for line in pages.get(first.page, []) for run in line.runs
+                if first.y0 - 2 <= run.y <= first.y1 + 2 and start - 1 <= run.x < first.x0 and not run.used]
         line = line_above(first)
-        label = []
-        if line:
-            label = [run for run in line.runs if first.x0 - 4 <= run.x < first.x1 - 2]
-        if label:
-            for run in label:
+        above = [run for run in line.runs if first.x0 - 4 <= run.x < first.x1 - 2] if line else []
+        if left or above:
+            for run in left or above:
                 run.used = True
-            above_label[id(first)] = (first, printed_words(label))
+            above_label[id(first)] = (first, printed_words(left or above))
+            if not left:
+                headed.add(id(first))
         else:
-            # A table's later rows: the column heading over the box above, in the same column.
-            column = [(box, words) for box, words in above_label.values() if box.page == first.page
-                      and abs(box.x0 - first.x0) <= 3 and abs(box.x1 - first.x1) <= 3 and box.y0 > first.y1]
+            column = [(box, words) for box, words in above_label.values() if id(box) in headed
+                      and box.page == first.page and abs(box.x0 - first.x0) <= 3 and abs(box.x1 - first.x1) <= 3
+                      and box.y0 > first.y1]
             if column:
                 above_label[id(first)] = (first, min(column, key=lambda item: item[0].y0)[1])
-            else:
-                row = row_boxes[(first.page, row_of[id(first)])]
-                start = max([b.x1 for b in row if b.x1 <= first.x0 + 1], default=0)
-                left = [run for line in pages.get(first.page, []) for run in line.runs
-                        if first.y0 - 2 <= run.y <= first.y1 + 2 and start - 1 <= run.x < first.x0]
-                if left:
-                    for run in left:
-                        run.used = True
-                    above_label[id(first)] = (first, printed_words(left))
+                headed.add(id(first))
         if id(first) in above_label and above_label[id(first)][1]:
             f["label_as_printed"] = label_case(above_label[id(first)][1], proper)
 

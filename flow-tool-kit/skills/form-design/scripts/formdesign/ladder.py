@@ -173,12 +173,13 @@ def other_field(field: dict, about: str | None, cat: dict, fits) -> tuple[str, s
     return None
 
 
-def named(field: dict, cat: dict, used: set, refused: set, before: list = ()) -> tuple[str, str] | None:
+def named(field: dict, cat: dict, used: set, refused: set, before: list = (), title: str = "") -> tuple[str, str] | None:
     """Rung 1: (packaged field, why) for a packaged named field that holds this question, or None. `before` is the questions
-    above it in its section, which a bare "Other" box belongs to."""
+    above it in its section, which a bare "Other" box belongs to. `title` is its section's: a plain "Phone" under
+    "Emergency Contact" is the second contact's (the Contact 2 block, form-type-rules), never the respondent's (#382)."""
     label, kind = str(field.get("label") or ""), fm.plan_kind(field)
-    third = bool(THIRD_PARTY.search(label))
-    person = "2" if fm.PERSON_TWO.search(label) else None
+    third = bool(THIRD_PARTY.search(label) or (THIRD_PARTY.search(title) and not fm.PERSON_TWO.search(label)))
+    person = "2" if fm.PERSON_TWO.search(label) or (not third and fm.PERSON_TWO.search(title)) else None
     asked = options(field)
     fields = cat["fields_index"][fm.SUBMISSION]["fields"]
     values = {r["name"]: [str(v) for v in r.get("picklistValues") or []] for r in fieldfit.packaged_rows()}
@@ -273,7 +274,8 @@ def place(plan: dict) -> list[str]:
                 if fm.bare(field["field"]) in planrules.ROLE_FIELDS:  # the guardian's own field, named for the role: never moved
                     continue
                 refused = rejected(field)
-                found = named(field, cat, used, refused, section["fields"][:i]) or slot(field, used, refused)
+                found = (named(field, cat, used, refused, section["fields"][:i], str(section.get("Header_Title__c") or ""))
+                         or slot(field, used, refused))
                 if not found:
                     continue
                 old, (new, why) = field["field"], found

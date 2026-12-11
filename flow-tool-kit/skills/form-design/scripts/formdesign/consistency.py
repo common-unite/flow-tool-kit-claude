@@ -14,6 +14,10 @@ on who wrote the plan (a script or chat by hand) or how many times it was drawn.
   a two-choice question, the guardian's section shows when the answer says under 18. The rule records the source's words
   in `source_stated`, and the rule count takes it as the source's (planrules.stated_rules).
 
+**Sections are the plan's** (#382): the pass never creates, splits or retitles a section of a plan chat wrote. It
+normalises an address only when its parts are a section of their own, and leaves the guardian's questions where the
+plan put them. Only starter_plan.py, the script's own plan, asks it to split (split=True).
+
 Separate check boxes of one question become one multi-select in the ladder (ladder.merge_runs), which every design draw
 also runs. A plan handed to build-template (a `build` record) or build-template's own redraw (--keep-fields) is left as it
 is: its fields may exist already. Python 3 standard library only.
@@ -115,13 +119,18 @@ def _block(block: list, fields: dict, new: bool) -> list[dict]:
     return out
 
 
-def address_blocks(plan: dict) -> list[str]:
+def address_blocks(plan: dict, split: bool = False) -> list[str]:
     """Street, City, State and ZIP asked as questions are Flow Tool Kit's Address component, each address in its own section:
     one row and all five parts (an address with a part left out draws one blank box). The row carries the street question's
     words, id and show rule; each part its own question's. Questions beside one address stay in their section, the address
-    right after it; with two addresses in one section each takes the place of its first part."""
+    right after it; with two addresses in one section each takes the place of its first part. Without split (every draw)
+    only a section that is one address and nothing else is normalised, in place, its title kept."""
     found = [(p, s, block) for p, page in enumerate(planrules.pages(plan)) for s, section in enumerate(page.get("sections") or [])
              for block in _blocks(section)]
+    if not split:
+        alone = {(p, s) for p, s, block in found if len([1 for pp, ss, _ in found if (pp, ss) == (p, s)]) == 1
+                 and {id(f) for f, _ in block} == {id(f) for f in planrules.pages(plan)[p]["sections"][s].get("fields") or []}}
+        found = [item for item in found if item[:2] in alone]
     if not found:
         return []
     used = _used_sets(plan)
@@ -276,9 +285,12 @@ GUARDIAN_TITLE = "Parent or Guardian Signature"
 PRINT_W, DATE_W, PAD_W = [8, 8, 12], [4, 4, 12], [12, 12, 12]
 
 
-def guardian_sections(plan: dict) -> list[str]:
-    """The guardian's own fields leave a section that holds anything else, into a section of their own right after it."""
+def guardian_sections(plan: dict, split: bool = False) -> list[str]:
+    """The guardian's own fields leave a section that holds anything else, into a section of their own right after it:
+    only with split (the starter's own plan); a plan chat wrote keeps its sections."""
     lines = []
+    if not split:
+        return lines
     for p, page in enumerate(planrules.pages(plan)):
         out = []
         for s, section in enumerate(page.get("sections") or []):
@@ -322,14 +334,15 @@ def signature_layout(plan: dict) -> list[str]:
     return lines
 
 
-def apply(plan: dict, ir: dict | None = None, fields: bool = True) -> list[str]:
-    """Write the house defaults into the plan in place. Returns what changed, one line each (none on a second run)."""
+def apply(plan: dict, ir: dict | None = None, fields: bool = True, split: bool = False) -> list[str]:
+    """Write the house defaults into the plan in place. Returns what changed, one line each (none on a second run).
+    split: the starter's own plan only; a plan chat wrote never has a section created, split or retitled."""
     if not fields or plan.get("build"):
         return []
     import json
     before = json.dumps(plan, sort_keys=True)
     lines = typed_controls(plan) + consents(plan)
     if not planrules.kept(plan, "custom_address"):
-        lines += address_blocks(plan)
-    lines += guardian_sections(plan) + signature_layout(plan) + guardian_rule(plan, ir)
+        lines += address_blocks(plan, split)
+    lines += guardian_sections(plan, split) + signature_layout(plan) + guardian_rule(plan, ir)
     return lines if json.dumps(plan, sort_keys=True) != before else []

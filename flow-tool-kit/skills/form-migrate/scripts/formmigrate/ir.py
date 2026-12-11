@@ -350,6 +350,26 @@ def to_json(document: dict) -> str:
 
 
 def load(path: str) -> dict:
-    """Read an ir.json from disk."""
+    """Read an ir.json from disk. A key an older or hand-written ir.json leaves out (the connector of a source that has
+    none, a field's section_path) reads as empty, so every reader works (#382: plan_form.py stopped with KeyError)."""
     with open(path, encoding="utf-8") as handle:
-        return json.load(handle)
+        document = json.load(handle)
+    skeleton = new_document(str((document.get("source") or {}).get("platform") or ""))
+    for key, empty in skeleton.items():
+        if key not in ("schema_version", "source") and document.get(key) is None:
+            document[key] = empty
+    for entry in document.get("fields") or []:
+        entry.setdefault("section_path", "")
+        entry.setdefault("present_in_rendered_form", True)  # every adapter's default: the question is on the form
+        if entry.get("options") is None:
+            entry["options"] = []
+    for entry in document.get("conditions") or []:
+        entry.setdefault("references", [])
+        entry.setdefault("unresolved_references", [])
+    connector = document.get("connector")
+    if not isinstance(connector, dict):
+        connector = document["connector"] = {}
+    for key, empty in (("nodes", []), ("options", {}), ("declared_target_fields", []), ("branches", [])):
+        if connector.get(key) is None:
+            connector[key] = empty
+    return document

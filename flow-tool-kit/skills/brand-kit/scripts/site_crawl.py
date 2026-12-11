@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""Crawl every page an organization's site navigation links to, and list its images, headings, buttons and copy.
+"""Crawl an organization's home page and its key pages, and list their images, headings, buttons and copy.
 
-    python3 site_crawl.py https://www.example.org/ --program https://www.example.org/volunteer/ --out _brand/<slug>/site-crawl.json [--name "Riverside Community Garden"]
+    python3 site_crawl.py https://www.example.org/ --program https://www.example.org/volunteer/ --out _brand/<slug>/site-crawl.json [--name "Riverside Community Garden"] [--all]
 
 Standard library only, no browser. It fetches the start page (following its redirect first, so a bare host that redirects
-to www is crawled as www), collects every same-site link on it (header and footer menus, every level, body links), fetches
-those pages a few at a time and records for each: the title, h1 and h2 headings, body button labels, readable copy, and
+to www is crawled as www), then the key pages its links name: about, donate or give, programs or what we do (the
+--program page takes this place) and contact, at most 5 pages in all. --all, only when the person asks for the whole
+site, fetches every same-site link instead (header and footer menus, every level, body links). Pages are fetched a few
+at a time, and for each it records: the title, h1 and h2 headings, body button labels, readable copy, and
 every image: img src and the largest srcset entry, lazy data-* attributes, picture sources, noscript copies, gallery links
 to image files, inline and <style> backgrounds, image URLs in page scripts and JSON, og:image and favicons. Images are
 merged across pages (one entry, many pages; one media file served at many sizes is one image), measured from their file
 headers, and given a group and a size fit for the picker.
 
-Why the whole site: the photos people want are rarely all on the home page, and the picker is where the list narrows,
-never the scan.
+Why key pages, not the whole site: a few key pages plus the person's uploads give the brand and its photos in seconds;
+a whole-site crawl of 80 pages takes minutes (issue 375).
 
 Exit code 3 means the site could not be reached at all (for example a code sandbox with no outside network): read the
 pages with a web fetch tool instead (SKILL.md, "When the site cannot be crawled").
@@ -50,6 +52,12 @@ TITLE_SPLIT = re.compile(r"\s+[|:" + chr(0x2013) + chr(0x2014) + r"\-]\s+")  # "
 PERSON_ALT = re.compile(r"^[A-Z][a-zA-Z'\-]+( [A-Z][a-zA-Z'\-]+){1,2}$")
 DOCUMENTS = re.compile(r"brochure|annual-report|impact-report|newsletter|flyer|digest|/en-espanol/|spanish-version", re.I)
 SHOP = re.compile(r"/(shop|store|product|products|catalog|cart)[-/]", re.I)
+# The key pages a default crawl reads after the home page, in this order, each matched on its link's path or words
+KEY_PAGES = (("about", re.compile(r"\babout\b|who[- ]we[- ]are|our[- ]story|\bmission\b", re.I)),
+             ("donate", re.compile(r"donat|\bgive\b|\bgiving\b", re.I)),
+             ("programs", re.compile(r"program|what[- ]we[- ]do|our[- ]work", re.I)),
+             ("contact", re.compile(r"contact", re.I)))
+MOST_PAGES = 5  # the home page and up to four key pages
 
 
 def canonical(url):
@@ -117,13 +125,13 @@ class Page(HTMLParser):
         self.url, self.home = url, home
         self.title, self.site_name = "", ""
         self.headings, self.copy, self.buttons = [], [], []
-        self.images, self.links = {}, set()
+        self.images, self.links, self.link_words = {}, set(), {}
         self.stylesheets, self.styles, self.fonts_links, self.theme_color = [], [], [], ""
         self.open = []  # (tag, header-ish, home link) for every element still open
         self.text_target, self.buffer = None, []
         self.raw = {"script": 0, "style": 0}
         self.raw_text = []
-        self.anchor_depth, self.anchor_buffer, self.anchor_class = 0, [], ""
+        self.anchor_depth, self.anchor_buffer, self.anchor_class, self.anchor_url = 0, [], "", ""
         self.order = 0
 
     def absolute(self, value):
@@ -201,13 +209,15 @@ class Page(HTMLParser):
             self.anchor_depth += 1
             self.anchor_buffer = []
             self.anchor_class = attributes.get("class", "")
+            self.anchor_url = ""
             href = attributes.get("href")
             if href:
                 url = self.absolute(href)
                 if url and IMAGE_URL.search(url):
                     self.add_image(href, "gallery link")
                 elif url and not SKIP_LINK.search(href):
-                    self.links.add(url.rstrip("/") + "/")
+                    self.anchor_url = url.rstrip("/") + "/"
+                    self.links.add(self.anchor_url)
         if tag == "img":
             src = (self.largest(attributes.get("srcset") or attributes.get("data-srcset") or attributes.get("data-lazy-srcset"))
                    or next((attributes[a] for a in LAZY_ATTRS if attributes.get(a)), None) or attributes.get("src"))
@@ -258,6 +268,8 @@ class Page(HTMLParser):
         if tag == "a" and self.anchor_depth:
             self.anchor_depth -= 1
             text = re.sub(r"\s+", " ", "".join(self.anchor_buffer)).strip()
+            if self.anchor_url and text:
+                self.link_words.setdefault(self.anchor_url, text)
             if (text and len(text) <= 40 and self.where() == "body" and re.search(r"button|btn|cta", self.anchor_class or "")
                     and text not in self.buttons):
                 self.buttons.append(text)
@@ -429,17 +441,36 @@ def parse(url, home):
     return url, page, None
 
 
-def crawl(start_url, program="", name="", workers=4):
-    """The whole crawl as a dict (what --out writes)."""
+def key_pages(home, start, program_url=""):
+    """The home page and the key pages its links name (about, donate, programs, contact), at most MOST_PAGES; the program
+    page, when given, takes the programs place. A link whose path or words name the page; the shortest path wins."""
+    links = sorted((link for link in home.links if same_site(link, start) and link != start), key=lambda u: (len(u), u))
+    chosen = [start]
+    for kind, pattern in KEY_PAGES:
+        if kind == "programs" and program_url:
+            chosen.append(program_url)
+            continue
+        found = next((link for link in links if link not in chosen and not SHOP.search(link)
+                      and (pattern.search(urllib.parse.urlsplit(link).path) or pattern.search(home.link_words.get(link, "")))), None)
+        if found:
+            chosen.append(found)
+    if program_url and program_url not in chosen:
+        chosen.append(program_url)
+    return chosen[:MOST_PAGES]
+
+
+def crawl(start_url, program="", name="", workers=4, everything=False):
+    """The crawl as a dict (what --out writes): the home page and its key pages, or with everything every page it links to."""
     _, final = POLITE.text(start_url)
     start = final.split("?")[0].split("#")[0].rstrip("/") + "/"
     _, home, error = parse(start, start)
     if error:
         raise RuntimeError("start page failed: " + error)
-    urls = sorted({start, *(link for link in home.links if same_site(link, start))})
     program_url = program.rstrip("/") + "/" if program else ""
-    if program_url:
-        urls = sorted({*urls, program_url})
+    if everything:
+        urls = sorted({start, *(link for link in home.links if same_site(link, start)), *([program_url] if program_url else [])})
+    else:
+        urls = key_pages(home, start, program_url)
     program_path = urllib.parse.urlsplit(program_url).path if program_url else ""
     program_copy, pages, errors, images, titles, styles = [], {}, {}, {}, [], {}
     with concurrent.futures.ThreadPoolExecutor(workers) as pool:
@@ -498,10 +529,11 @@ def main(argv=None):
     arguments.add_argument("--name", default="", help="the organization's name, for telling its logo from partners' (default: the site's own)")
     arguments.add_argument("--workers", type=int, default=4)
     arguments.add_argument("--delay", type=float, default=0.3, help="seconds between requests to the site")
+    arguments.add_argument("--all", action="store_true", help="every page the site links to, only when the person asks for the whole site")
     options = arguments.parse_args(argv)
     POLITE.delay = options.delay
     try:
-        output = crawl(options.start, options.program, options.name, options.workers)
+        output = crawl(options.start, options.program, options.name, options.workers, options.all)
     except NetworkUnavailable as error:
         print(f"site unreachable from here: {error}. Read the pages with a web fetch tool instead (SKILL.md). {egress_steps(options.start)}", file=sys.stderr)
         return 3

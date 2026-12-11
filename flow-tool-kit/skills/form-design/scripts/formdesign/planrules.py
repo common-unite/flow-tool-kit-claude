@@ -1517,9 +1517,6 @@ def repeat_columns(section: dict) -> list:
 
 # A source's own id where the respondent reads words: a FormAssembly tfa_ id anywhere in it, or a whole Salesforce record Id
 SOURCE_ID = re.compile(r"\btfa_\d+|^(?=[a-zA-Z0-9]*\d)[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$")
-# The errors a first chat draw stops on too: the plan saves answers where they cannot go, or shows an id as words, and
-# a canvas drawn so is not the form (issue 382)
-STOPS_FIRST_DRAW = re.compile(r"is written by \d+ questions|cannot save into|is on Id, which|looks like an id")
 
 
 def looks_like_id(text) -> bool:
@@ -1527,12 +1524,30 @@ def looks_like_id(text) -> bool:
     return bool(SOURCE_ID.search(str(text or "").strip()))
 
 
+# A question that asks one part of a date: "Month", "Birth Day", "Year:" (form-migrate's dateparts reads the same trio)
+DATE_PART = re.compile(r"^(?:[\w ]*\s)?(month|day|year)\W*$", re.I)
+
+
+def date_trios(section: dict) -> list[list[dict]]:
+    """Each Month, Day and Year asked as three questions next to each other in a section, in any order."""
+    fields, found = [f for f in section.get("fields") or [] if f.get("control") != "DateInput"], []
+    for i in range(len(fields) - 2):
+        run = fields[i:i + 3]
+        parts = [DATE_PART.match(str(f.get("label") or "").strip()) for f in run]
+        if all(parts) and {m.group(1).lower() for m in parts} == {"month", "day", "year"}:
+            found.append(run)
+    return found
+
+
 def wiring_problems(plan: dict) -> list[str]:
-    """What a canvas must never show, the first draw included (STOPS_FIRST_DRAW): one field written by two questions (the
+    """What a canvas must never show, the first draw included: one field written by two questions (the
     second answer replaces the first; each Repeater or Table section's rows are records of their own), a question other than
-    the Address row on Id, and a page or section titled with an id."""
+    the Address row on Id, a page or section titled with an id, and a date asked as Month, Day and Year."""
     problems, asked = [], {}
     for p, s, page, section, where in _sections(plan):
+        for trio in date_trios(section):
+            problems.append(f"{where}: {', '.join(repr(f.get('label')) for f in trio)} ask one date as three questions: write one date "
+                            "question (control DateInput) on one date field, the other two parts in dropped (form-migrate's DATES line)")
         if s == 0 and looks_like_id(page.get("Page_Label__c")):
             problems.append(f"pages[{p}]: the page name {page.get('Page_Label__c')!r} looks like an id: use the source's own page name, else "
                             "name it from its sections")

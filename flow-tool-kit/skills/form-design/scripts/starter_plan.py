@@ -577,7 +577,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                 put_words(section, words.pop(section["_key"][0], []), original)
     # Each address is the Address component in its own section before the sections are numbered: a second address on the
     # other packaged address fields, a question that leads into it titled for it (consistency.py, which every draw runs)
-    consistency.address_blocks({"pages": pages, "components": []})
+    consistency.address_blocks({"pages": pages, "components": []}, split=True)
     for page in pages:
         # A section the source does not name (a fillable PDF's "Page 2") is grouped by what its questions ask
         starterlook.regroup(page, page_titles.get(page["_key"]), marks)
@@ -671,7 +671,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     }
     # The house defaults every draw applies (consistency.py): the address, the signature blocks, the guardian's section and
     # rule. Then separate boxes of one question become one multi-select, so the first draw shows the question as built
-    consistency.apply(plan, ir)
+    consistency.apply(plan, ir, split=True)
     ladder.merge_runs(plan, [])
     for line in adds:
         plan["decisions"].append({"what": line, "why": "The packaged field has the question's other choices; the build adds the missing ones after its one yes"})

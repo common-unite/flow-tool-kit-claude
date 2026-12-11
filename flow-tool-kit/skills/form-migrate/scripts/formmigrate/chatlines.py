@@ -1,0 +1,121 @@
+"""The lines plan_form.py prints for the chat that writes plan.json from the read: what the source holds that the plan must
+keep, said once, in the words the respondent reads.
+
+- REPEATS: each block that repeats, named by its label (a group with none by its questions' words), never its id.
+- DATES: a date asked as Month, Day and Year (formmigrate.dateparts) is one date question on one date field.
+- MULTI: a question whose choices are picked several at a time is one MultiPicklist on one field, never a box per choice.
+- TITLES: each page's and section's title from the read's labels, never a source id ("tfa_193").
+
+starter_plan.py used to apply these itself; chat writes the plan now, so the read says them (#382).
+Python 3 standard library only.
+"""
+from __future__ import annotations
+
+import re
+
+from . import dateparts
+
+# A source's own id where words belong: a FormAssembly tfa_ id anywhere, or a whole Salesforce record Id. The same pattern
+# as form-design's planrules.SOURCE_ID, which stops a plan that shows one
+SOURCE_ID = re.compile(r"\btfa_\d+|^(?=[a-zA-Z0-9]*\d)[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$")
+NOT_SECTIONS = ("page", "content", "form")
+MULTI_KINDS = ("multiselect", "checkbox-group")
+
+
+def looks_like_id(text) -> bool:
+    return bool(SOURCE_ID.search(str(text or "").strip()))
+
+
+def _in(node: dict, fields: list) -> list:
+    return [f for f in fields if node.get("id") in (f.get("section_id"), f.get("repeat_section"), f.get("section_path"))]
+
+
+def title(node: dict | None, fields: list = ()) -> str:
+    """A node's title as the respondent reads it: its label or name, else an id that is words (a brief's or a Google Forms
+    page is named by its id), else (a group, never a page) its questions' words; never a source id. "" when none."""
+    if not node:
+        return ""
+    for text in (node.get("label"), node.get("name"), str(node.get("id") or "").rsplit("/", 1)[-1]):  # a path id: its last step
+        text = str(text or "").strip()
+        if text and not looks_like_id(text):
+            return text
+    if node.get("tag") == "page":
+        return ""
+    words = [str(f.get("label") or "").strip() for f in _in(node, list(fields))]
+    words = [w for w in words if w and not looks_like_id(w)]
+    return " and ".join(words[:2]) if words else ""
+
+
+def repeats(document: dict) -> list[str]:
+    """One line per block that repeats: a printed table follows the look, anything else what a row is."""
+    fields, lines = document.get("fields") or [], []
+    for node in document.get("structure") or []:
+        if not node.get("repeat") and "repeat" not in (node.get("layout") or []):
+            continue
+        asked = _in(node, fields)
+        name = title(node, fields) or str(node.get("repeat_label") or "").strip() or "a repeating block"
+        lines.append(f"REPEATS: {name}, {len(asked)} questions a row. A block the "
+                     "source prints as a table is a Table in the original look, people included (source_table true); undecided until "
+                     "the look is answered. Optimised, or not printed as a table: a person typed in full is a Repeater, a record in "
+                     "short cells a Table. Load flow-tool-kit:repeating-data to decide, and say which and why.")
+    return lines
+
+
+def dates(document: dict, targets: dict | None = None) -> list[str]:
+    """One line per date asked in parts. targets: {source id: the field form-migrate proposed}."""
+    lines = []
+    for group in dateparts.groups(document):
+        field = (targets or {}).get(group.anchor)
+        lines.append(f"DATES: {group.question} is one date question ({group.title!r}, DateInput) on one date field"
+                     + (f", {field}" if field else "") + f", with the source id {group.anchor}; "
+                     f"{' and '.join(group.folded)} go in dropped (Month, Day and Year are one date). Never three picklists.")
+    return lines
+
+
+def is_multi(field: dict) -> bool:
+    """A question whose choices are picked several at a time: check boxes of one question, a multi-select list."""
+    kind = str(field.get("input_type") or field.get("tag") or "").lower()
+    options = field.get("options") or []
+    checks = "checkbox" in " ".join(map(str, field.get("validation") or [])) or field.get("multiple")
+    return len(options) > 1 and (kind in MULTI_KINDS or kind == "checkbox" or (kind == "choice-group" and bool(checks)))
+
+
+def multi(document: dict, targets: dict | None = None) -> list[str]:
+    lines = []
+    for f in document.get("fields") or []:
+        if is_multi(f):
+            field = (targets or {}).get(f.get("id"))
+            lines.append(f"MULTI: {str(f.get('label') or '').strip()!r} ({f.get('id')}), {len(f['options'])} choices picked several at "
+                         "a time: one question, MultiPicklist (multiselectcheckbox), on one field" + (f", {field}" if field else "")
+                         + ", never a box or a field per choice.")
+    return lines
+
+
+def titles(document: dict) -> list[str]:
+    """One line per page: its title and its sections' titles from the read's labels; a node named only by an id is said so."""
+    structure = document.get("structure") or []
+    fields = document.get("fields") or []
+    nodes = {n.get("id"): n for n in structure if n.get("id") is not None}
+
+    def page_of(node):
+        seen = set()
+        while node and node.get("tag") != "page" and node.get("id") not in seen:
+            seen.add(node.get("id"))
+            node = nodes.get(node.get("parent_id"))
+        return node
+
+    lines = []
+    for page in [n for n in structure if n.get("tag") == "page"] or [None]:
+        sections = [n for n in structure if n.get("tag") not in NOT_SECTIONS and page_of(n) is page
+                    and (n.get("label") or n.get("name") or n.get("tag") == "section")]
+        named = [title(n, fields) or "untitled: name it from its questions" for n in sections]
+        if page is None and not named:
+            continue
+        lines.append((f"TITLES: page {title(page, fields) or 'untitled: name it from its sections'!r}" if page else "TITLES: ")
+                     + (f"{', ' if page else ''}sections {', '.join(repr(t) for t in named)}" if named else "")
+                     + ". Title the plan's pages and sections with these words, never a source id.")
+    return lines
+
+
+def lines(document: dict, targets: dict | None = None) -> list[str]:
+    return titles(document) + repeats(document) + dates(document, targets) + multi(document, targets)
