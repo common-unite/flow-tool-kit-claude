@@ -74,7 +74,7 @@ request and it is the real mapping spec.
 | Key | Notes |
 | --- | --- |
 | `fields[]` | `id`, `label`, `section_path`, `input_type`, `required`, `validation[]`, `options[]`, `present_in_rendered_form` |
-| `structure[]` | `id`, `parent_id`, `layout[]`, `has_condition` |
+| `structure[]` | `id`, `parent_id`, `layout[]`, `has_condition`, `tag` (`page`, `section`, or `group` for a layout group with no title) and `label`, the words the respondent reads (a page's name, else "Page N"; a section's heading). Never an id as a `label`: form-design titles from it |
 | `conditions[]` | `element_id`, `governs` (`section`/`field`/`element`), `tree` |
 | `connector` | only when the platform has one; otherwise leave empty and declare it |
 | `findings[]` | `{"source": ..., "message": ...}` - anything a human must decide |

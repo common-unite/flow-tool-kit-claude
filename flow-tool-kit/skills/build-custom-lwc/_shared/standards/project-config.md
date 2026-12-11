@@ -19,7 +19,7 @@ A skill that needs an answer the file lacks asks the same single question ftk-st
       "edition": "paid",
       "edition_source": "asked",
       "audiences": ["guest", "internal"],
-      "brand_kit": {"choice": "use", "artifact": "<the brand kit's link>", "title": "Riverside Community Garden brand kit",
+      "brand_kit": {"choice": "use", "artifact": "<the brand kit's link>", "title": "Riverside Community Garden brand",
                     "images": {"riverside": {"logo": "Riverside_Logo", "banner": "Riverside_Banner"}}, "older_file": "declined"},
       "platforms": {"outbound_funds": true, "nonprofit_cloud": false},
       "catalog": "<path of org-catalog's file>",

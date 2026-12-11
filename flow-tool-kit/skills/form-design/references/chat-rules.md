@@ -1,14 +1,13 @@
-# The chat rule sheet: what you need to edit the starter plan
+# The chat rule sheet: what a later chat needs to edit a drawn plan
 
-In claude.ai chat, read this one page before editing `plan.json`, instead of [before-drawing.md](before-drawing.md), [decisions.md](decisions.md), [plan-format.md](../_shared/standards/plan-format.md), [plan-components-emails.md](../_shared/standards/plan-components-emails.md), [form-type-rules.md](../_shared/standards/form-type-rules.md) and the design system README. They stay whole for Claude Code; open one only when the last section names it, one page per command.
+The first `plan.json` is always written from the full pages, read before it ([chat.md](chat.md), Few steps, step 2). A later claude.ai chat that picks up a drawn plan without them reads this one page before editing it, instead of [before-drawing.md](before-drawing.md), [decisions.md](decisions.md), [plan-format.md](../_shared/standards/plan-format.md), [plan-components-emails.md](../_shared/standards/plan-components-emails.md), [form-type-rules.md](../_shared/standards/form-type-rules.md) and the design system README. They stay whole for Claude Code; open one only when the last section names it, one page per command.
 
-**Read after the first canvas is published and every section is drawn ("All sections drawn"), never before it**: every edit below is a later redraw.
+**Read after the first canvas is published and every section is drawn ("All sections drawn"), never before it**, and never in place of the full pages when the plan is written: every edit below is a later redraw. A later chat never overwrites a `plan.json` that exists: it holds decisions, so every change is an `--edits` list.
 
 ## The scripts already do this: never redo or restate it
 
-- **The starter** (`starter_plan.py`): every question in the source's order, its control, variant, widths, required flag and show/hide rule, a proposed field, a confirmation with a `[placeholder]` contact, the defaults taken; page names from the source or its sections, never the form's title; numbered section titles, each a `utility:` icon by what it asks (no two neighbors alike); short choices side by side (`columns` `auto`); "I agree" as `attestation`; the source's heading words in the banner. It never overwrites a `plan.json` that exists.
 - **The draw writes** (and prints each change): the form-type row (banner, buttons, indicator, stages mode, Save Progress, review screen, the answers PDF), Continue on ordinary pages, page minutes, section spacing and header style, Style Editor tokens, rich text scaled to the Text size, the closed message when missing, a text area's height, a standard address's five parts, the signature as required, and the field ladder for every `new_field` (separate boxes with the same `choice_of` become one multi-select). A value you set on purpose that the run would change goes in `keep`.
-- **The checks stop the run and name the fix** (a first chat draw lists them instead and draws): controls, variants, widths, placement, contrast, unplaced source questions, rules the source lacks, invented text with the original look, signatures and second signers, unanswered reuse or kit questions. The whole list: [drawing.md](drawing.md), The design checks.
+- **The checks stop the run and name the fix**, on every draw: controls, variants, widths, placement, contrast, unplaced source questions, rules the source lacks, invented text with the original look, signatures and second signers, unanswered reuse or kit questions. The whole list: [drawing.md](drawing.md), The design checks.
 
 ## Asking: draft first
 

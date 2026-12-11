@@ -1,6 +1,6 @@
 # Loading the kit's pictures into an org
 
-The kit is an artifact ([publishing-the-kit.md](publishing-the-kit.md)). An org gets only what the person said yes to: the pictures, and, org-wide, the style values. **No kit file is ever written, updated or deleted there.** `orgsave.py` plans it from the org's current state, so a second run changes nothing that is already right. In an org that does not have the pictures yet, they come from the kit (`kit_artifact.py read --images`), not from the website again.
+The kit is the "<Organization> brand" design system ([brand-design-system.md](brand-design-system.md)). An org gets only what the person said yes to: the pictures, and, org-wide, the style values. **No kit file is ever written, updated or deleted there.** `orgsave.py` plans it from the org's current state, so a second run changes nothing that is already right. In an org that does not have the pictures yet, they come from the kit (`kit_artifact.py read --images`), not from the website again.
 
 ## What the save needs
 

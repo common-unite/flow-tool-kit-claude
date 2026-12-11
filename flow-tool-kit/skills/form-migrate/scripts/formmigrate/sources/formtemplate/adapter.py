@@ -524,7 +524,7 @@ def build(export: dict) -> dict:
     for page in pages:
         page_id = page["Id"]
         page_label = _get(page, namespace, "Page_Label__c") or page.get("Name") or page_id
-        page_node = {"id": page_id, "tag": "page", "label": page_label, "layout": [], "parent_id": None,
+        page_node = {"id": page_id, "tag": "page", "label": page_label if page_label != page_id else None, "layout": [], "parent_id": None,
                      "has_condition": False}
         structure.append(page_node)
         page_node["has_condition"] = template_rule(_get(page, namespace, "Conditional_Logic__c"),
@@ -551,7 +551,7 @@ def build(export: dict) -> dict:
                 ("section_tag", _get(section, namespace, "Section_Tag__c")),
                 ("message_variant", _get(section, namespace, "Message_Variant__c")),
             ) if value not in (None, "")})
-            node = {"id": section_id, "tag": "section", "label": section_title, "layout": [],
+            node = {"id": section_id, "tag": "section", "label": section_title if section_title != section_id else None, "layout": [],
                     "parent_id": page_id, "has_condition": False, "section": details}
             if component_type in ("Repeater", "Table"):
                 node["repeat"] = True
@@ -713,7 +713,7 @@ def build(export: dict) -> dict:
                   "custom_scripts": "none_exist"})
     document["source"]["extracted_on"] = export.get("extracted_on", "")
     document["source"]["org"] = export.get("org", "")
-    document["form"]["section_paths"] = [n["label"] for n in structure if n["tag"] == "page"]
+    document["form"]["section_paths"] = [n["label"] or n["id"] for n in structure if n["tag"] == "page"]
     document["form"]["template"] = {key: value for key, value in sorted(template.items())
                                     if key != "attributes" and value not in (None, "", False)}
     document["form"]["component_sources"] = kinds

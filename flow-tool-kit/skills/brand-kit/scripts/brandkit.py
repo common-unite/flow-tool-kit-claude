@@ -3,15 +3,16 @@
 
     python3 brandkit.py contrast <hex> [<hex> ...]
     python3 brandkit.py picks <candidates.json> --numbers "2 8 11" --out <picks.json> [--name "<brand name>"]
-    python3 brandkit.py confirm <candidates.json> <picks.json> --out <brand-kit.json> [--previous <the kit read from its artifact>] [--confirmed]
+    python3 brandkit.py confirm <candidates.json> <picks.json> --out <brand-kit.json> [--previous <the kit read from its design system>] [--confirmed]
     python3 brandkit.py validate <brand-kit.json>
     python3 brandkit.py tokens <brand-kit.json>
     python3 brandkit.py global-styles <brand-kit.json> --org-wide [--export <exported.json>] --out <global-styles-import.json>
     python3 brandkit.py plan-style <brand-kit.json> [--plan-dir _forms/<slug>] [--config flow-tool-kit.json] [--org <org Id>]
 
 contrast       each color's contrast with white, and the darkened shade that reaches 4.5:1 when it falls short.
-picks          the person's numbers from the chat list (make_picker.py's brand-picks.md) as picks.json; a pick they gave no
-               number for keeps the recommendation. `names` holds each pick by its number and name, to say back.
+picks          picks.json from candidates.json's numbered `chatPicks`, numbers kept internal (the person picks in the picker,
+               never by number): --numbers "" is every recommendation, the picker's pre-selected picks. A pick given no
+               number keeps the recommendation. `names` holds each pick by its name, to say back.
 confirm        writes brand-kit.json in the plugin's shared format (_shared/standards/brand-kit.md): brand color and
                heading color darkened to 4.5:1 on white when needed (the original kept as the accent), fonts with their
                CSS stacks, each picked picture by what it is for, the voice. --previous raises the version. --confirmed, only
@@ -106,11 +107,11 @@ def image_name(kit, role):
 
 
 def title(kit):
-    """The artifact's title, found again by it: "<Organization> brand kit", the organization's default, or, for a design kept
-    for one form or program only, "<Organization> <design> design"."""
+    """The design system's title, found again by it: "<Organization> brand", the organization's brand kit, or, for a design
+    kept for one form or program only, "<Organization> <design> design"."""
     if kit.get("design"):
         return f"{kit['brandName']} {kit['design']} design"
-    return f"{kit['brandName']} brand kit"
+    return f"{kit['brandName']} brand"
 
 
 def is_asset_name(value):
@@ -429,7 +430,7 @@ def picks_from_numbers(candidates, text, brand_name=None):
         entry = listed.get(number)
         if entry is None:
             raise ValueError(f"{number} is not in the list (1 to {len(listed)})")
-        name = f"{number}. {entry.get('text') or entry['value']}"
+        name = str(entry.get("text") or entry["value"])  # said back by its name, never its number
         if entry["pick"] == "photos":
             photos += [] if entry["value"] is None else [entry["value"]]
             names["photos"] = names.get("photos", []) + ([] if entry["value"] is None else [name])
@@ -441,7 +442,7 @@ def picks_from_numbers(candidates, text, brand_name=None):
     for entry in listed.values():  # the tone has no guess in the scan, so the recommended one is written out
         if entry.get("recommended") and entry["pick"] == "voice" and "voice" not in picks:
             picks["voice"] = entry["value"]
-            names["voice"] = f"{entry['n']}. {entry.get('text')}"
+            names["voice"] = str(entry.get("text"))
     if names:
         picks["names"] = names  # every pick by its name, so the person and the chat read the same thing back
     return picks
@@ -470,7 +471,7 @@ def command(argv=None):
     p.add_argument("candidates")
     p.add_argument("picks")
     p.add_argument("--out", required=True)
-    p.add_argument("--previous", help="the kit read from its artifact, when this is an update")
+    p.add_argument("--previous", help="the kit read from its design system, when this is an update")
     p.add_argument("--today")
     p.add_argument("--confirmed", action="store_true", help="only after the person said yes to the summary: dates the kit")
     p = sub.add_parser("validate")

@@ -20,7 +20,9 @@ SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 PREFIX = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
 IMAGE_ROLES = ("logo", "logoAlternate", "favicon", "banner", "tile")
 PHOTO_ROLE = re.compile(r"photos/[a-z0-9][a-z0-9-]{0,79}")
-IMAGE_FILE = re.compile(r"images/(?:photos/)?[a-z0-9][a-z0-9-]{0,79}\.(?:png|jpe?g|svg)")  # a picture beside brand-kit.json; never another path
+# a picture beside brand-kit.json, never another path: in the "<Org> brand" design system, its asset under project/
+# (assets/Logos/logo.png); in an older kit page, images/logo.png
+IMAGE_FILE = re.compile(r"(?:images/(?:photos/)?|assets/(?:Logos|Header|Photos|Banners/[a-z0-9][a-z0-9-]{0,39})/)[a-z0-9][a-z0-9-]{0,79}\.(?:png|jpe?g|svg)")
 MD5, DIGEST = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{64}")
 STYLE_RULES = {"cornerRadius": (lambda v: LENGTH.fullmatch(v), "a length such as 8px, 0.5rem or 50%"),
                "buttonRadius": (lambda v: LENGTH.fullmatch(v), "a length such as 8px, 0.5rem or 999px"),
@@ -112,7 +114,7 @@ def problems(kit):
         if not isinstance(entry, dict) or not all(isinstance(v, str) for v in entry.values()):
             out.append(f"{where}: an object of texts (file, md5, alt, label)")
             continue
-        need("file" not in entry or IMAGE_FILE.fullmatch(entry["file"]), f"{where}.file: {short(entry.get('file'))} is not images/<name>.png, .jpg or .svg")
+        need("file" not in entry or IMAGE_FILE.fullmatch(entry["file"]), f"{where}.file: {short(entry.get('file'))} is not assets/<group>/<name> or images/<name>, a .png, .jpg or .svg")
         need("md5" not in entry or MD5.fullmatch(entry["md5"]), f"{where}.md5: {short(entry.get('md5'))} is not a checksum")
         for key, value in entry.items():
             if key not in ("file", "md5"):

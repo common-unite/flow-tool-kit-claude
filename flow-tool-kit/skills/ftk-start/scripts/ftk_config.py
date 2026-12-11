@@ -7,7 +7,7 @@
                                   [--edition-source asked|assumed] [--audiences guest,portal,internal]
                                   [--brand-kit use|update|new|none] [--brand-found TEXT]
                                   [--platform outbound_funds=true] [--catalog PATH]
-    python3 ftk_config.py set-brand-kit [<org-id>] [--artifact LINK --title "<Organization> brand kit"]
+    python3 ftk_config.py set-brand-kit [<org-id>] [--artifact LINK --title "<Organization> brand"]
                                   [--images org-save.json | older-images.json] [--slug <kit slug>] [--older brought-in|declined]
     python3 ftk_config.py set-design-system forms|site_blocks --url URL [--kit-version V]
     python3 ftk_config.py validate
@@ -155,13 +155,17 @@ def set_org(data: dict, org_id: str, **values) -> dict:
 
 
 def set_brand_kit(data: dict, org_id: str | None, artifact=None, title=None, slug=None, images=None, older=None) -> dict:
-    """The kit's link and title (for an org, or for the project when no org is known), and one org's names for its pictures."""
+    """The kit's link and title, the "<Organization> brand" design system (for an org, or for the project when no org is known),
+    and one org's names for its pictures. An older "<Organization> brand kit" page is never recorded: it is only a source."""
     if bool(artifact) != bool(title):
         raise ConfigError("Give the kit's link and its title together (--artifact, --title)")
     if artifact and not re.fullmatch(r"https://[!-~]{1,500}", artifact):
         raise ConfigError("The kit's link is one address that starts with https://")
     if title and (len(title) > 160 or not title.isprintable()):
         raise ConfigError("The kit's title is one line, at most 160 characters")
+    if title and title.endswith(" brand kit"):
+        raise ConfigError("That is an older kit page, only a source: build the \"<Organization> brand\" design system from it "
+                          "(brand-kit, step 5) and record that one's link and title")
     if (images is not None or older) and not org_id:
         raise ConfigError("Picture names and an older file belong to one org: give its Id")
     if images is not None and not slug:
@@ -207,10 +211,10 @@ def main(argv=None) -> int:
     s.add_argument("--brand-found")
     s.add_argument("--platform", action="append", help="name=true or name=false, repeatable")
     s.add_argument("--catalog")
-    b = sub.add_parser("set-brand-kit", help="the brand kit's artifact, and this org's names for its pictures")
+    b = sub.add_parser("set-brand-kit", help="the brand kit's design system, and this org's names for its pictures")
     b.add_argument("org_id", nargs="?", help="left out when no org is known: the link is saved for the project")
-    b.add_argument("--artifact", help="the kit's link")
-    b.add_argument("--title", help="its title: <Organization> brand kit")
+    b.add_argument("--artifact", help="the link of the kit's design system")
+    b.add_argument("--title", help="its title: <Organization> brand")
     b.add_argument("--images", help="orgsave.py's org-save.json, or kit_artifact.py's older-images.json: this org's picture names by role")
     b.add_argument("--slug", help="the kit's slug (older-images.json has its own)")
     b.add_argument("--older", choices=("brought-in", "declined"), help="the answer about an older kit file in this org, asked once")

@@ -26,14 +26,13 @@ Steps, in order:
    A redraw sends only the files that changed since the last confirmed publish (formdesign/sentstate.py): the design
    system files go once, an unchanged board never twice. --published all|N, given on the next draw, records the calls of
    this one that went through; --full sends everything again. A chat draw with nothing yet confirmed on this canvas (a first
-   publish) ends with FIRST_CANVAS: publish it now, refine in a later redraw. It never stops on a plan error: it draws, and
-   prints each error as a "Fix before build (next redraw):" line. Every later draw stops on an error, and so does
-   build-template's own redraw of the plan.
-4. progressive first canvas (chat, formdesign/progress.py): --shell draws the banner, the pages and each section's header
-   and frame with one "Building this section..." line; each --next draws the next 2 or 3 sections in full, top to bottom, and
-   a section that fails a check stays a shell while the others go on, its errors under "Fix, then run --next again:". The
-   last line says "Publish these calls, then run --next" or "All sections drawn"; the facts, the look and the warnings come
-   once, with the last batch. first_pass.py runs the read, the starter plan and the shell.
+   publish) ends with FIRST_CANVAS: publish it now, refine in a later redraw. Every draw stops on a plan error, the first
+   chat draw included (as in 2.2.15): the chat writes plan.json from the rule pages, and fixes every error in one --edits run.
+4. progressive first canvas (chat, formdesign/progress.py), on a plan that passes the checks: --shell draws the banner, the
+   pages and each section's header and frame with one "Building this section..." line; each --next draws the next 2 or 3
+   sections in full, top to bottom. Both check the whole plan first and stop on an error, like any draw. The last line says
+   "Publish these calls, then run --next" or "All sections drawn"; the facts, the look and the warnings come once, with the
+   last batch.
 
 The design system link comes from flow-tool-kit.json (design_systems.forms.url), found next to the first plan or in a
 folder above it. A canvas never needs it: chat, and Claude Code with no link, write the five design system files from the
@@ -152,10 +151,10 @@ def main(argv=None) -> int:
     ap.add_argument("--full", action="store_true", help="send every file again, the design system included (a new canvas, or one changed "
                                                         "somewhere else)")
     ap.add_argument("--shell", action="store_true", help="chat's progressive first canvas: the banner, the pages and every section's header "
-                                                         "and frame, each section saying it is being built; never stopped by a check")
+                                                         "and frame, each section saying it is being built; the plan is checked first")
     ap.add_argument("--next", nargs="?", const=progress.BATCH, type=int, metavar="N",
                     help=f"chat's progressive first canvas: draw the next N sections in full, top to bottom (default {progress.BATCH}); "
-                         "a section that fails a check stays a shell and its errors are printed")
+                         "the plan is checked first")
     args = ap.parse_args(argv)
     stepwise = args.shell or args.next is not None
     if stepwise and (args.mode != "chat" or args.check or len(args.plans) != 1):
@@ -189,10 +188,8 @@ def main(argv=None) -> int:
     types = kittypes.load(types_path) if types_path else None
     if types is None:
         print("warning: the kit's index.d.ts was not found, so the plan was not checked against the components' types")
-    # A chat draw with nothing yet on this canvas, and the progressive first canvas, never stop on a plan error: the canvas
-    # goes up and the errors are fixed in the next redraw. Every later draw, and build-template's, stops as before.
-    lenient = args.mode == "chat" and not args.check and (stepwise or not sentstate.sent(out, canvas_url))
-    failed, blocked, held = False, False, []
+    # Every draw stops on a plan error, the first chat draw and the progressive canvas included (2.2.15's strict draw)
+    failed = False
     later = []  # the progressive canvas says its warnings once, with the last batch
     for path, plan in plans:
         base = path.parent
@@ -224,23 +221,14 @@ def main(argv=None) -> int:
         warnings += more
         for w in warnings:
             (later.append if stepwise else print)(f"  warning: {w}")
-        for e in brand + (errors if not lenient else []):
+        for e in brand + errors:
             print(f"  ERROR: {e}")
-        held += errors
-        failed = failed or bool(errors)
-        blocked = blocked or bool(brand)
-    if blocked or (failed and not lenient):
+        failed = failed or bool(errors) or bool(brand)
+    if failed:
         print("Stopped: fix the errors above in plan.json and run again. Nothing was drawn.")
         if not args.check and len(plans) == 1:
             print("Every error is listed: fix them all in one run, with --edits - and the JSON fixes as the command's input.")
         return 1
-    if stepwise:  # a section's errors come with --next's step; the form's own wait for the last batch
-        later += [f"  Fix before build (next redraw): {e}" for e in held if not progress.PLACE.search(e)]
-    elif failed:
-        print("Fix before build (next redraw): the canvas is drawn now; these are fixed in plan.json with --edits on a later draw, "
-              "and build-template builds nothing until they are")
-        for e in held:
-            print(f"  Fix before build (next redraw): {e}")
     if args.check:
         print("All plans pass.")
         return 0
@@ -257,12 +245,10 @@ def main(argv=None) -> int:
     real = triples
     step = None
     if stepwise:
-        step = progress.advance(out, plans[0][1], held, args.next, args.shell)
+        step = progress.advance(out, plans[0][1], [], args.next, args.shell)
         triples = [(slug, progress.view(plan, step["drawn"]), base) for slug, plan, base in triples]
     else:
         progress.clear(out)
-        if held:  # a first draw with errors: a section an error names is drawn as a shell, the rest in full
-            triples = [(slug, progress.view(plan, progress.passing(plan, held)), base) for slug, plan, base in triples]
     talk = not step or progress.done(step)  # the facts, the look and the warnings: once, with the whole form
     files = publish.local_images(triples, kit)
     if args.mode == "chat":  # every image rides in the batches: no upload, no blobs.json, no second run

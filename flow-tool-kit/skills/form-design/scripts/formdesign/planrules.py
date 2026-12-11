@@ -1515,6 +1515,47 @@ def repeat_columns(section: dict) -> list:
     return fields or ((section.get("repeater_design") or {}).get("repeater") or {}).get("columns") or []
 
 
+# A source's own id where the respondent reads words: a FormAssembly tfa_ id anywhere in it, or a whole Salesforce record Id
+SOURCE_ID = re.compile(r"\btfa_\d+|^(?=[a-zA-Z0-9]*\d)[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$")
+# The errors a first chat draw stops on too: the plan saves answers where they cannot go, or shows an id as words, and
+# a canvas drawn so is not the form (issue 382)
+STOPS_FIRST_DRAW = re.compile(r"is written by \d+ questions|cannot save into|is on Id, which|looks like an id")
+
+
+def looks_like_id(text) -> bool:
+    """True when a title is a source's id rather than words: "tfa_193", "1 tfa_193", "tfa_193 and tfa_1009-D", an Id."""
+    return bool(SOURCE_ID.search(str(text or "").strip()))
+
+
+def wiring_problems(plan: dict) -> list[str]:
+    """What a canvas must never show, the first draw included (STOPS_FIRST_DRAW): one field written by two questions (the
+    second answer replaces the first; each Repeater or Table section's rows are records of their own), a question other than
+    the Address row on Id, and a page or section titled with an id."""
+    problems, asked = [], {}
+    for p, s, page, section, where in _sections(plan):
+        if s == 0 and looks_like_id(page.get("Page_Label__c")):
+            problems.append(f"pages[{p}]: the page name {page.get('Page_Label__c')!r} looks like an id: use the source's own page name, else "
+                            "name it from its sections")
+        if looks_like_id(section.get("Header_Title__c")):
+            problems.append(f"{where}: the title looks like an id: use the source's own heading (its legend), else name it from its questions")
+        rows = section.get("component_type") in REPEATING or section.get("Component_Type__c") in REPEATING
+        for field in section.get("fields") or []:
+            name = _bare(str(field.get("field") or "").replace("*__", "FlowToolKit__"))
+            if name == "Id":
+                if (field.get("control"), field.get("variant") or "Address") != ("Address", "Address"):
+                    problems.append(f"{where}: {field.get('label')!r} is on Id, which only the Address row may use (an address kept in "
+                                    "separate fields): give the question its own field")
+                continue
+            obj = str(field.get("object") or section.get("object") or "Form_Submission__c").removeprefix("FlowToolKit__")
+            if name and name not in ONE_SIGNER:
+                asked.setdefault((id(section) if rows else None, obj, name), []).append(f"{where} {field.get('label')!r}")
+    for (_, _, name), places in asked.items():
+        if len(places) > 1:
+            problems.append(f"{name} is written by {len(places)} questions ({'; '.join(places)}): the last answer replaces the others. Give "
+                            "each question its own field; a second address takes the other packaged address fields")
+    return problems
+
+
 def table_problems(plan: dict) -> list[str]:
     """A Repeater or Table section draws only with its row's questions. With the original look, a block the source prints
     as a table (source_table: a header row over blank rows) is a Table section, which keeps the column headers; a

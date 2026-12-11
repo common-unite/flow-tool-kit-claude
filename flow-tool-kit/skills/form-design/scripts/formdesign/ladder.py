@@ -48,6 +48,10 @@ CATALOG_TYPES = {"LongTextArea": "Long Text Area", "Html": "Rich Text Area", "Mu
                  "TextArea": "Text Area", "DateTime": "Date/Time", "Url": "URL"}
 CHOICE_TYPES = {"Picklist": "Picklist", "MultiPicklist": "MultiselectPicklist"}
 SLOT_KIND = {"email": "text", "phone": "text"}
+# A text box that names no subject of its own ("Other:", "If other, please specify"): it means the "Other" of the choice
+# question it belongs to, so it goes on that question's packaged Other field (Gender Identity's is Contact1_Gender_Other__c)
+# and never on another one's (Contact1_Other_Race__c)
+BARE_OTHER = re.compile(r"^\W*(if\s+)?other\b[\s\W]*((please\s+)?(specify|describe|explain)\W*)?$|^\W*please\s+(specify|describe|explain)\W*$", re.I)
 
 
 def catalog() -> dict:
@@ -148,8 +152,30 @@ def merge_runs(plan: dict, ch: list) -> None:
 
 
 # ---------------------------------------------------------------- the ladder
-def named(field: dict, cat: dict, used: set, refused: set) -> tuple[str, str] | None:
-    """Rung 1: (packaged field, why) for a packaged named field that holds this question, or None."""
+def owner(field: dict, before: list) -> str | None:
+    """The words of the choice question a bare "Other" box belongs to: the one its show rule reads, else the question just
+    before it that offers Other. None when there is none."""
+    reads = {c.get("source_id") for c in (field.get("condition") or {}).get("conditions") or [] if isinstance(c, dict)}
+    asked = [f for f in before if f.get("source_id") in reads] or [f for f in before[-1:] if any(re.match(r"\s*other\b", o, re.I) for o in options(f))]
+    return str(asked[-1].get("label") or "") if asked else None
+
+
+def other_field(field: dict, about: str | None, cat: dict, fits) -> tuple[str, str] | None:
+    """Rung 1 for a bare "Other" box: the packaged Other field of the question it belongs to, or None."""
+    if not about:
+        return None
+    found = fm.check(cat, fm.SUBMISSION, f"{about} Other", "", fm.plan_kind(field), None, None, ())
+    words = fm.label_words(about)
+    for entry in (found.get("choice") or []) + (found.get("candidates") or []):
+        name = str(entry.get("field") or "")
+        if name.startswith(N) and "Other" in name and words & fm.name_words(name) and fits(name):
+            return name, f"the packaged {html.unescape(entry.get('label') or fm.bare(name))} field holds the Other answer to {about!r}"
+    return None
+
+
+def named(field: dict, cat: dict, used: set, refused: set, before: list = ()) -> tuple[str, str] | None:
+    """Rung 1: (packaged field, why) for a packaged named field that holds this question, or None. `before` is the questions
+    above it in its section, which a bare "Other" box belongs to."""
     label, kind = str(field.get("label") or ""), fm.plan_kind(field)
     third = bool(THIRD_PARTY.search(label))
     person = "2" if fm.PERSON_TWO.search(label) else None
@@ -163,6 +189,8 @@ def named(field: dict, cat: dict, used: set, refused: set) -> tuple[str, str] | 
         held = {v.casefold() for v in values.get(name) or []}
         return not asked or (bool(held) and all(o.casefold() in held for o in asked))
 
+    if BARE_OTHER.match(label):
+        return other_field(field, owner(field, list(before)), cat, fits)
     found = fm.check(cat, fm.SUBMISSION, fm.PERSON_TWO.sub(" ", label) if person else label, "", kind, field.get("options"), person, used)
     if found["verdict"] == "reuse":
         choice_ = next((e for e in found["choice"] if e["origin"] == "packaged" and fits(e["field"])), None)
@@ -210,16 +238,21 @@ def forget(plan: dict, name: str) -> None:
 
 
 def rename(node, old: str, new: str) -> None:
-    """Every rule, mapping and link parameter follows the question to its field."""
+    """Every rule, mapping and link parameter follows the question to its field. A packaged field of the same name is another
+    field: a new "Mailing_Street__c" moved to a slot never takes the Address component's FlowToolKit__Mailing_Street__c with it."""
     if isinstance(node, dict):
         for k, v in node.items():
-            if k == "field" and isinstance(v, str) and fm.bare(v) == fm.bare(old):
+            if k == "field" and isinstance(v, str) and fm.bare(v) == fm.bare(old) and _packaged(v) == _packaged(old):
                 node[k] = new
             else:
                 rename(v, old, new)
     elif isinstance(node, list):
         for v in node:
             rename(v, old, new)
+
+
+def _packaged(name: str) -> bool:
+    return name.replace("*__", N).startswith(N)
 
 
 def place(plan: dict) -> list[str]:
@@ -240,7 +273,7 @@ def place(plan: dict) -> list[str]:
                 if fm.bare(field["field"]) in planrules.ROLE_FIELDS:  # the guardian's own field, named for the role: never moved
                     continue
                 refused = rejected(field)
-                found = named(field, cat, used, refused) or slot(field, used, refused)
+                found = named(field, cat, used, refused, section["fields"][:i]) or slot(field, used, refused)
                 if not found:
                     continue
                 old, (new, why) = field["field"], found

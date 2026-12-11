@@ -184,6 +184,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     original = planrules.is_original(plan)
     (errors if original else warnings).extend(planrules.address_section_problems(plan))
     errors += planrules.name_problems(plan)  # a whole name on Contact's Name is two questions when built: drawn so before the yes
+    errors += planrules.wiring_problems(plan)  # one field per question, Id only for the Address row, no id as a title
 
     # Copy
     if original:

@@ -103,7 +103,7 @@ def build(model, form_id: str = "", form_name: str = "", source_url: str = "") -
     document["form"]["section_paths"] = [s.title for s in model.sections]
     document["form"]["content_blocks"] = list(model.content_blocks)
     document["structure"] = [
-        {"id": s.title, "tag": "page", "layout": [], "parent_id": None,
+        {"id": s.title, "tag": "page", "label": s.title, "layout": [], "parent_id": None,
          "has_condition": False, "item_id": s.item_id, "description": s.description}
         for s in model.sections
     ]
