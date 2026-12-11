@@ -360,8 +360,9 @@ def main(argv=None) -> int:
     first = not sentstate.sent(out, canvas_url)
     batches = publish.publish_batches(out, result["written"], result["stale"], args.mode, ds, kit, placed, state,
                                       sentstate.sent(out, canvas_url, args.full), canvas_url)
-    print(f"publish-batches.json: {len(batches['batches'])} call(s) of at most {batches['per_call']} files, in order, to the canvas; "
-          f"{len(batches['unchanged'])} file(s) unchanged on it are not sent again")
+    print(f"{(out / 'publish-batches.json').resolve()}: {len(batches['batches'])} call(s) of at most {batches['per_call']} files, in order, "
+          f"to the canvas; {len(batches['unchanged'])} file(s) unchanged on it are not sent again. The calls are printed below: "
+          "never open or look for this file")
     if placed:
         print(f"{len(placed)} image(s) written into the canvas folder and listed in the batches: " + ", ".join(sorted(urls))
               + ". Nothing to upload.")

@@ -22,7 +22,7 @@ The kit is published **the moment it is confirmed**. It never waits for a form, 
 | No org connected | Everything but loading the pictures into an org, which is done later with the same step |
 | Cowork | Not tried |
 
-Python 3. `site_crawl.py`, `site_styles.py`, `brandkit.py`, `kit_artifact.py`, `make_site_copy.py` and `orgsave.py` use the standard library only. Thumbnails, format conversion and the banner crop use Pillow: step 2 installs it when it is missing (`python3 -m pip install pillow`, in Claude Code and in chat) and says so in one line; a failed install is said plainly, and the scripts say what they skipped. Run every script by its path in this skill's `scripts/` folder.
+Python 3. `site_crawl.py`, `site_styles.py`, `brandkit.py`, `kit_artifact.py`, `make_site_copy.py`, `orgsave.py` and `brand_system.py` use the standard library only. Thumbnails, format conversion and the banner crop use Pillow: step 2 installs it when it is missing (`python3 -m pip install pillow`, in Claude Code and in chat) and says so in one line; a failed install is said plainly, and the scripts say what they skipped. Run every script by its path in this skill's `scripts/` folder.
 
 ## Before you start
 
@@ -126,6 +126,8 @@ python3 scripts/kit_artifact.py publish _brand/<slug>
 ```
 
 It writes the page (`index.html`), `brand-kit.json` and the pictures, and prints each publish call: chat's, as the command stands; Claude Code adds `--claude-code`. Publish them in order, each as it is, with the title it prints on every call, **read the title back and check it** (`kit_artifact.py title`), save the link with ftk-start's `ftk_config.py set-brand-kit`, and give it to the person. An update adds `--url` and `--previous`, the file exactly as it was read and never edited, and keeps the same link; an organization that was renamed is asked about, and has its own flag. How, in both cases, and what to do when a session cannot publish: [references/publishing-the-kit.md](references/publishing-the-kit.md), read before the first publish.
+
+**Then the brand design system, optional.** Unless the org has one, ask one time whether to make its "<Org> brand" design system too (logos, the default header, banners by purpose); it is made or refreshed only when the person says so, they can edit it, and a refresh keeps their edits: [references/brand-design-system.md](references/brand-design-system.md).
 
 ## 6. Load the pictures into the org, when the person said so
 

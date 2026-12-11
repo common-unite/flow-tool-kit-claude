@@ -1,6 +1,6 @@
 # The org's component library
 
-A design system of one org's own Form Components, metadata and record, so a form-building chat finds and reuses them without reading the org each time. One per org, titled **"<Org> component library"**, in the person's own account. It builds on FlowToolKit Forms (each preview draws with the Forms components, linked beside it) and holds no kit files of its own. The script is `scripts/org_components.py`; every command is in its header.
+A design system of one org's own Form Components, metadata and record, so a form-building chat finds and reuses them without reading the org each time. One per org, titled **"<Org> component library"**, in the person's own account. Each preview draws with the FlowToolKit Forms components, from a copy of Forms' bundle, tokens and libraries in the library (`build --forms-files copy`, the default; `none` leaves them out, and the previews then do not run). The script is `scripts/org_components.py`; every command is in its header.
 
 **Nothing here is automatic.** The library is pulled the first time and refreshed only when the person asks. The one exception is what a build creates (below): it goes in at once, with no read of the org.
 
@@ -10,9 +10,10 @@ A design system of one org's own Form Components, metadata and record, so a form
 |---|---|
 | `project/README.md` | For Claude: what is here and how to find a component |
 | `project/org-components.json` | The index: org Id and name, `last_refresh` (UTC), and per component its name, kind (`record` or `metadata`), form object, purpose folder (Contact, Address, Household, Signature, Payment, Consent, Organization, Program, General), the org's own folder, tags, description, last change in the org, checksum and path |
-| `project/components/<Purpose>/<Component>/` | `README.md` (its fields, sections and the components placed inside) and `preview.html` (drawn with the FlowToolKit Forms components through form-design's renderer) |
+| `project/components/<Component>/` | One folder per component, named from its label (letters and digits, at most 32 characters, made unique; every path at most 64 characters, which the publish tool accepts): `README.md` (its label as the title, description, tags, fields, sections and the components placed inside) and `preview.html` (drawn through form-design's renderer; line 1 `<!-- @dsCard group="<Purpose>" ... -->` files it under its purpose folder, and its subtitle carries the description and tags) |
+| `project/components/bundle.js`, `bundle.css`, `lib/`, `project/tokens.css` | The copy of FlowToolKit Forms the previews run on (with `copy`); copied again only when the plugin's Forms files change |
 | `project/fields.json` | The field dictionary: Form Submission and every object the components use, each field's API name, label, help text, data type and active choices |
-| `project/design-system.json` | The index the Design type reads: the title, a namespace from the org's name, `createdOnFiles`, `lastRefresh`, and FlowToolKit Forms as the system it builds on |
+| `project/design-system.json` | The index the Design System type reads: the title, the copied bundle's namespace and libraries (with `copy`), `createdOnFiles`, `lastRefresh`, and FlowToolKit Forms at the plugin's version as the system it builds on |
 
 ## 1. The offer, in a form-building chat
 
@@ -30,7 +31,7 @@ The first canvas never waits for this: ask after it is drawn. "Not now" is not a
 Use the connector recorded for this org ([org-connector.md](../_shared/standards/org-connector.md)); every query reads configuration only.
 
 1. `python3 scripts/org_components.py next-queries raw.json` prints the queries still needed. Run every query it lists in one round through the connector, then put each result back with `add raw.json --key <key> --records-file rows.json` (or `--error "<the message>"`). Repeat until it prints `[]`.
-2. The reads are paged (200 rows, 100 for metadata fields) and the form JSON is read 5 components at a time, so no result runs past about 100,000 characters. A chunk that comes back cut off or too large is put back with `--error`; the next round reads those components one at a time. A column an older package lacks is dropped and asked again on its own.
+2. The component and metadata lists are paged (200 rows, 100 for metadata fields), and the form JSON is read 5 components at a time. Each object's fields are one EntityParticle query (it ignores LIMIT and takes only `=`), and its picklist choices one PicklistValueInfo query. A result that comes back refused, cut off or too large is put back with `--error`: form JSON is then read one component at a time, choices in halves. A column an older package lacks is dropped and asked again on its own.
 3. `build raw.json --out library/` writes the library and `library/publish.json`.
 4. Publish `write` as a new Design System artifact titled as the index says, from these local files. Say in one line how many components went in and by which folders.
 

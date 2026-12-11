@@ -71,7 +71,7 @@ A canvas published from claude.ai chat draws with this plugin's own files whatev
 
 ## The org's component library
 
-An org's own Form Components, metadata and record, as a design system of their own ("<Org> component library"), one per org in the person's account, drawn with FlowToolKit Forms and holding no kit files. Follow [references/org-components.md](references/org-components.md) exactly; in short:
+An org's own Form Components, metadata and record, as a design system of their own ("<Org> component library"), one per org in the person's account, drawn with FlowToolKit Forms, whose bundle it copies so its previews render. Follow [references/org-components.md](references/org-components.md) exactly; in short:
 
 - **Offered, never automatic.** In a form-building chat, only when the org has no library yet: "This org has no component library yet. Want me to generate one from your org, so these forms reuse your existing form components and fields?" The org is read only after a yes (`scripts/org_components.py`, paged reads through the org's connector, [_shared/standards/org-connector.md](_shared/standards/org-connector.md)), and published as a new artifact.
 - **Refreshed only on request** ("refresh my component library"): the same reads, only the changed files published to the same artifact, cards of deleted components removed. A probe that sees a change asks "Do you want to refresh your component library?" and nothing more.
