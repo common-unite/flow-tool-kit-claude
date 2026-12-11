@@ -2,9 +2,10 @@
 
 The preview is drawn with the FlowToolKit Forms components through form-design's own renderer: each field becomes the
 control the canvas draws for it (formdesign.boards.control_node), the tree is the canvas's element tree (formdesign.nodes)
-and the page mounts it with the same function the canvas's fallback page uses (formdesign.publish.STANDALONE). The page
-carries no kit file: it loads FlowToolKit Forms as a second design system, from ds/ftk/ beside the library's own files.
-Python 3 standard library only.
+and the page mounts it with the same function the canvas's fallback page uses (formdesign.publish.STANDALONE). With
+FlowToolKit Forms' files copied into the library (--forms-files copy) the Design System type loads them, as it does for
+Forms' own previews; without them the page loads Forms from ds/ftk/ beside the library's own files.
+Python 3.8 or later, standard library only (no backslash inside an f-string expression).
 """
 from __future__ import annotations
 
@@ -19,8 +20,8 @@ sys.path.insert(0, str(SKILL / "_shared" / "lib"))
 import siblings  # noqa: E402
 
 FORMS_TITLE, FORMS_NAMESPACE = "FlowToolKit Forms", "ftk"
-# From components/<Folder>/<Component>/preview.html up to project/, then the Forms system's own folder
-FORMS_BASE = "../../../ds/" + FORMS_NAMESPACE + "/"
+# From components/<Component>/preview.html up to project/, then the Forms system's own folder
+FORMS_BASE = "../../ds/" + FORMS_NAMESPACE + "/"
 FORMS_CSS = ("tokens.css", "components/bundle.css")
 FORMS_REACT = ("components/lib/react.production.min.js", "components/lib/react-dom.production.min.js")
 FORMS_JS = ("components/lib/slds-icons-2.30.7.js", "components/lib/ftk-illustrations.js", "components/bundle.js")
@@ -156,19 +157,32 @@ def drawn(component: dict, fields_doc: dict, kit) -> tuple[dict, list, int]:
     return tree, controls, min(height, 4000)
 
 
-def preview_html(component: dict, tree: dict, height: int, kit) -> str:
-    _, _, nodes, publish = kit
-    esc = lambda s: html.escape(str(s), quote=True)
+def one_line(text, limit: int = 0) -> str:
+    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    return t[:limit - 1].rstrip() + "…" if limit and len(t) > limit else t
+
+
+def subtitle(component: dict) -> str:
     kind = "Record" if component["kind"] == "record" else "Metadata"
-    subtitle = f"{kind} component on {component.get('object') or 'Form Submission'}"
-    links = "".join(f'<link rel="stylesheet" href="{FORMS_BASE}{p}">\n' for p in FORMS_CSS)
-    react = "".join(f'<script src="{FORMS_BASE}{p}"></script>' for p in FORMS_REACT)
-    scripts = "".join(f'<script src="{FORMS_BASE}{p}"></script>\n' for p in FORMS_JS)
+    parts = [f"{kind} component on {component.get('object') or 'Form Submission'}", one_line(component.get("description"), 140)]
+    tags = ", ".join(component.get("tags") or [])
+    return " · ".join(p for p in parts + ([f"Tags: {tags}"] if tags else []) if p)
+
+
+def preview_html(component: dict, tree: dict, height: int, kit, copied: bool = True) -> str:
+    _, _, nodes, publish = kit
+    esc = lambda s: html.escape(one_line(s), quote=True)
+    if copied:  # the Design System type loads the library's copy of Forms (tokens, bundle, libraries), as for Forms' own previews
+        head = f"<!-- Drawn with {FORMS_TITLE}: its files are in this library, loaded by the Design System type -->\n"
+    else:
+        links = "".join(f'<link rel="stylesheet" href="{FORMS_BASE}{p}">\n' for p in FORMS_CSS)
+        react = json.dumps("".join(f'<script src="{FORMS_BASE}{p}"></script>' for p in FORMS_REACT)).replace("</", "<\\/")
+        scripts = "".join(f'<script src="{FORMS_BASE}{p}"></script>\n' for p in FORMS_JS)
+        head = (f"<!-- Builds on {FORMS_TITLE}: its files load from the linked system, never copied here -->\n{links}"
+                f"<script>window.React || document.write({react});</script>\n{scripts}")
     data = json.dumps(nodes.to_react(tree, "#0176d3"), ensure_ascii=False).replace("</", "<\\/")
-    return (f'<!-- @dsCard group="{esc(component["folder"])}" height={height} width=900 subtitle="{esc(subtitle)}" -->\n'
-            f"<!doctype html>\n<html>\n<head><meta charset=\"utf-8\"><title>{esc(component['label'])} preview</title>\n"
-            f"<!-- Builds on {FORMS_TITLE}: its files load from the linked system, never copied here -->\n{links}"
-            f"<script>window.React || document.write({json.dumps(react).replace('</', '<\\/')});</script>\n{scripts}"
+    return (f'<!-- @dsCard group="{esc(component["folder"])}" height={height} width=900 subtitle="{esc(subtitle(component))}" -->\n'
+            f"<!doctype html>\n<html>\n<head><meta charset=\"utf-8\"><title>{esc(component['label'])} preview</title>\n{head}"
             "<style>body{margin:0;background:var(--ftk-color-background,#fff)}.pv{padding:24px 28px 32px;font-family:var(--font-sans);"
             "box-sizing:border-box;max-width:900px}.oc-uses{margin:4px 0;font-size:13px;color:#444}</style></head>\n<body>\n"
             f"<div id=\"root\" class=\"pv\"></div>\n<script>\nvar TREE = {data};\nvar IMAGES = {{}};\n"
@@ -176,21 +190,30 @@ def preview_html(component: dict, tree: dict, height: int, kit) -> str:
             "ReactDOM.createRoot(document.getElementById('root')).render(build(TREE, 'oc'));\n</script>\n</body>\n</html>\n")
 
 
+def md(text) -> str:
+    """Org text made safe in Markdown: one line, no raw HTML, no table breaks."""
+    return html.escape(one_line(text), quote=False).replace("|", "\\|")
+
+
 def readme(component: dict, fields_doc: dict) -> str:
     kind = "Record component (Form Component record)" if component["kind"] == "record" else "Metadata component (Form custom metadata)"
-    rows = [("Kind", kind), ("API name", component["name"]), ("Form object", component.get("object") or ""),
-            ("Purpose folder", component["folder"]), ("Folder in the org", component.get("org_folder") or "unfiled"),
-            ("Tags", ", ".join(component.get("tags") or []) or "none"), ("Active", "yes" if component.get("active") else "no"),
-            ("Last change in the org", component.get("last_change") or "not read"), ("Record Id", component.get("id") or "")]
-    out = [f"# {component['label']}", "", component.get("description") or "No description in the org.", "", "| | |", "|---|---|"]
+    tags = ", ".join(component.get("tags") or [])
+    rows = [("Kind", kind), ("API name", f"`{one_line(component['name'])}`"), ("Form object", md(component.get("object") or "")),
+            ("Purpose folder", md(component["folder"])), ("Folder in the org", md(component.get("org_folder") or "unfiled")),
+            ("Tags", md(tags or "none")), ("Active", "yes" if component.get("active") else "no"),
+            ("Last change in the org", md(component.get("last_change") or "not read")), ("Record Id", md(component.get("id") or ""))]
+    out = [f"# {md(component['label'])}", "", md(component.get("description") or "No description in the org."), "",
+           f"**Tags:** {md(tags or 'none')}", "", "| | |", "|---|---|"]
     out += [f"| {k} | {v} |" for k, v in rows if v]
     out += ["", "## Fields", "", "| Section | Label | Field | Type |", "|---|---|---|---|"]
     for f in component.get("fields") or []:
         info = field_info(fields_doc, f.get("object"), f.get("field"))
-        out.append(f"| {f.get('section') or ''} | {f.get('label') or ''} | {f.get('object')}.{f.get('field')} | {info.get('type') or f.get('type') or ''} |")
+        out.append(f"| {md(f.get('section') or '')} | {md(f.get('label') or '')} | {md(f.get('object'))}.{md(f.get('field'))} | "
+                   f"{md(info.get('type') or f.get('type') or '')} |")
     uses = component.get("uses") or []
     if uses:
-        out += ["", "## Components placed inside", ""] + [f"- {u['component']} ({u['via']}{', ' + u['where'] if u.get('where') else ''})" for u in uses]
+        out += ["", "## Components placed inside", ""] + [f"- {md(u.get('component'))} ({md(u.get('via') or 'placed')}"
+                                                          f"{', ' + md(u['where']) if u.get('where') else ''})" for u in uses]
     out += ["", "## Reusing it", "", "Name it by its API name in the form's plan as a reused component: the build places the org's own "
             "component and never copies its fields. The preview draws it with FlowToolKit Forms; the live form comes from the org."]
     return "\n".join(out) + "\n"

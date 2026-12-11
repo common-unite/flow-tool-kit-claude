@@ -1,6 +1,6 @@
 # The chat rule sheet: what you need to edit the starter plan
 
-In claude.ai chat, read this one page before editing `plan.json`, instead of [before-drawing.md](before-drawing.md), [decisions.md](decisions.md), [plan-format.md](../_shared/standards/plan-format.md), [plan-components-emails.md](../_shared/standards/plan-components-emails.md), [form-type-rules.md](../_shared/standards/form-type-rules.md) and the design system README. Those pages stay whole for Claude Code, and for one question: open one only when the last section here names it, one page per command.
+In claude.ai chat, read this one page before editing `plan.json`, instead of [before-drawing.md](before-drawing.md), [decisions.md](decisions.md), [plan-format.md](../_shared/standards/plan-format.md), [plan-components-emails.md](../_shared/standards/plan-components-emails.md), [form-type-rules.md](../_shared/standards/form-type-rules.md) and the design system README. They stay whole for Claude Code; open one only when the last section names it, one page per command.
 
 **Read after the first canvas is published and every section is drawn ("All sections drawn"), never before it**: every edit below is a later redraw.
 
@@ -18,7 +18,7 @@ In claude.ai chat, read this one page before editing `plan.json`, instead of [be
 
 ## The look
 
-- **Original**: the source's pages, sections, order, wording, colours and layout. Add nothing it does not show: no question, subtitle, page description or help of your own (`subtitle_source`, `description_source`, `help_source` hold its words). Labels as printed; one printed line is one grid row (`source_row`); a printed table is a `Table` section (`source_table` true). Departures go in `changes_from_source` as `{change, why, kind}`: `web` for what the online form forces (a signature becomes the built-in signature, the office strip goes).
+- **Original**: the source's pages, sections, order, wording, colours and layout. Add nothing it does not show: no question, subtitle, page description or help of your own (`subtitle_source`, `description_source`, `help_source` hold its words). Labels as printed; one printed line is one grid row (`source_row`); a printed table is a `Table` section (`source_table` true). Departures go in `changes_from_source` as `{change, why, kind}`: `web` for what the online form forces (the built-in signature, no office strip).
 - **Optimised**: the house structure; each change is `kind` `design`.
 - Either way: every address is the Address component (`keep` `custom_address` only when the partner asks), County only when the source has it or the person asks, in its own section beside it; a consent is one section, its text in the section's `rich_text`.
 
@@ -66,7 +66,7 @@ Read the catalog's `conversion` first. Regular Salesforce: Account conversion an
 
 ## The brand
 
-Never from the org as a kit. A kit goes on the form only on a yes that names it (`intake.brand` `answer` and `yes`), never on the first draw, restyled in one pass ([chat.md](chat.md), Restyle with the kit). The org's form style (`catalog.py look`) is offered in that question, never applied unasked. The source's own colours and logo go in `style`, darkened to 4.5:1 where needed, with one line saying where they came from. No saved kit: the draw prints one offer to make it as its own step (brand-kit).
+Never from the org as a kit. A kit goes on the form only on a yes that names it (`intake.brand` `answer` and `yes`), never on the first draw, restyled in one pass ([chat.md](chat.md), Restyle with the kit). The org's form style (`catalog.py look`) is offered in that question, never applied unasked. The org's "<Org> brand" design system is used unasked (brand-kit `references/brand-design-system.md`). The source's own colours and logo go in `style`, darkened to 4.5:1 where needed, with one line saying where they came from. No saved kit: the draw prints one offer to make it as its own step (brand-kit).
 
 ## Plan shapes you edit most
 
