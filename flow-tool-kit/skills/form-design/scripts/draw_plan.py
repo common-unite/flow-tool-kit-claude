@@ -27,7 +27,8 @@ Steps, in order:
    system files go once, an unchanged board never twice. --published all|N, given on the next draw, records the calls of
    this one that went through; --full sends everything again. A chat draw with nothing yet confirmed on this canvas (a first
    publish) ends with FIRST_CANVAS: publish it now, refine in a later redraw. Every draw stops on a plan error, the first
-   chat draw included (as in 2.2.15): the chat writes plan.json from the rule pages, and fixes every error in one --edits run.
+   chat draw included (as in 2.2.15): the chat writes a compact spec that spec_plan.py expands into plan.json, and fixes
+   every error in one --edits run.
 4. progressive first canvas (chat, formdesign/progress.py), on a plan that passes the checks: --shell draws the banner, the
    pages and each section's header and frame with one "Building this section..." line; each --next draws the next 2 or 3
    sections in full, top to bottom. Both check the whole plan first and stop on an error, like any draw. The last line says

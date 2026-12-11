@@ -470,7 +470,9 @@ def confirmation(name: str, original: bool = False) -> str:
 
 
 def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, kind: str, edition: str | None,
-          org_id: str | None) -> dict:
+          org_id: str | None, named_sections: bool = False) -> dict:
+    """The plan from ir.json. `named_sections`: every section is already titled by the person's spec (spec_plan.py), so
+    the grouping of a section the source does not name is not run."""
     source = ir.get("source") or {}
     form_name = name or source.get("form_name") or (ir.get("form") or {}).get("name") or "Form"
     brief = (source.get("platform") or "") == "brief"
@@ -580,7 +582,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     consistency.address_blocks({"pages": pages, "components": []}, split=True)
     for page in pages:
         # A section the source does not name (a fillable PDF's "Page 2") is grouped by what its questions ask
-        starterlook.regroup(page, page_titles.get(page["_key"]), marks)
+        if not named_sections:
+            starterlook.regroup(page, page_titles.get(page["_key"]), marks)
         for section in page["sections"]:
             signature(section, marks)
         for section in page["sections"]:
