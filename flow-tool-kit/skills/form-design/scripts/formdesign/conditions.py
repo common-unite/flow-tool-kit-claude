@@ -204,6 +204,32 @@ def alternatives(rule: dict | None):
     return fields.pop(), [str(c.get("value")) for c in conds]
 
 
+def unread_problems(plan: dict) -> list[str]:
+    """A rule that reads a field no question on the form fills: the question was removed, or moved to another field, and the
+    rule stayed behind. The build stops partway on such a rule, so the design says it first. The package's calculated age
+    is no question of the form, and a rule may read it."""
+    index = field_index(plan)
+    for _, _, field in iter_fields(plan):
+        for column in (field.get("repeater") or {}).get("columns") or []:
+            if column.get("field"):
+                index.setdefault(column["field"], column)
+    # A component the org already has (reuse, update) may hold questions the plan does not list: then the plan cannot say
+    components = {c.get("key"): c for c in plan.get("components") or []}
+    if any(not section.get("fields") and (components.get(section.get("component")) or {}).get("decision") in ("reuse", "update")
+           for page in plan.get("pages") or [] for section in page.get("sections") or []):
+        return []
+    problems = []
+    for where, rule in iter_rules(plan):
+        for n, c in enumerate(rule.get("conditions") or [], 1):
+            name = c.get("field")
+            if not name or str(name).endswith("_Age_Calculated__c") or _controller(c, index):
+                continue
+            problems.append(f"{where}: the rule {rule.get('label') or ''!r} reads {name} (condition {n}), which no question on this form "
+                            "fills: the question was removed or moved to another field. Point the condition at the question's field, "
+                            "or take the rule out")
+    return problems
+
+
 def rule_problems(where: str, rule: dict) -> list[str]:
     """What the build refuses: no label, a label over 40 characters, a condition without its field, operator or value. And
     what it cannot write: a field's rule goes in the component, which only ever shows the field, so it cannot hide one."""

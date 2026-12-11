@@ -50,6 +50,7 @@ import ocqueries  # noqa: E402
 from ocutil import NS, SUBMISSION, canonical_object, ns, parse_json, plain, records, soql_list, val  # noqa: E402
 
 ADDED_BY = "ftk-design-system org components"
+ROW_FORM_VIA = ("table form", "bulk table form")
 INDEX, FIELDS, DS, README = "project/org-components.json", "project/fields.json", "project/design-system.json", "project/README.md"
 REFRESH_QUESTION = "Do you want to refresh your component library?"
 JSON_CHUNK = 5
@@ -203,8 +204,8 @@ def to_read(raw: dict, index: dict) -> list:
         if is_tracking(row, types, metas):
             continue
         had = known.get(name)
-        # A row from before the mapped mark is read once more, so it gains its mark and its field names
-        if not had or had.get("id") != row.get("Id") or had.get("last_change") != val(row, "LastModifiedDate") or "mapped" not in had:
+        # A row from before the mapped mark and its lookup field is read once more, so it gains them and its field names
+        if not had or had.get("id") != row.get("Id") or had.get("last_change") != val(row, "LastModifiedDate") or "mapped" not in had or "lookup_field" not in had:
             out.append(row["Id"])
     return out
 
@@ -433,9 +434,12 @@ def place(label: str, taken: set) -> str:
 
 def entry(c: dict, controls: list, kit, label: str, path: str) -> dict:
     """The component's index row. `mapped` marks a Form Template Mapping to Form Submission fields (the valuable ones for
-    form templates), `submission_map` is that map (Form Submission field: the component's own field) and `field_names` its
-    fields as Object.Field, so a form's sections are matched against it before drawing (form-design's spec_plan.py)."""
+    form templates), `submission_map` is that map (Form Submission field: the component's own field), `lookup_field` the
+    Form Submission lookup the mapping applies to (ALL: every conversion) and `field_names` its fields as Object.Field, so a
+    form's sections are matched against it before drawing (form-design's spec_plan.py). `row_forms` are the components it
+    places as a Table's row form: assemble() marks those `repeats`."""
     smap = dict((c.get("submission_map") or {}).get("fields") or {})
+    lookup = (c.get("submission_map") or {}).get("lookup_field") if smap else None
     org_tags = list(c.get("tags") or [])
     folder = orgdraw.purpose({**c, "org_folder": c.get("folder")}, controls)
     _, built, _, _ = kit
@@ -447,7 +451,8 @@ def entry(c: dict, controls: list, kit, label: str, path: str) -> dict:
             "org_folder": c.get("folder"), "tags": tags, "description": plain(c.get("description") or ""), "active": bool(c.get("active")),
             "path": path, "fields": len(c.get("fields") or []), "sections": [s.get("title") for s in c.get("sections") or [] if s.get("title")],
             "uses": sorted({u["component"] for u in c.get("uses") or []}), "id": c.get("id"), "last_change": c.get("last_change"),
-            "mapped": bool(smap), "submission_map": smap,
+            "mapped": bool(smap), "submission_map": smap, "lookup_field": lookup,
+            "row_forms": sorted({u["component"] for u in c.get("uses") or [] if u.get("via") in ROW_FORM_VIA}),
             "field_names": sorted({f"{f['object']}.{f['field']}" for f in c.get("fields") or [] if f.get("object") and f.get("field")}),
             "checksum": c["checksum"], "added_by": ADDED_BY}
 
@@ -534,18 +539,25 @@ def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: p
         touched = set(e["objects"]) & changed_objects
         if old and old.get("path") != e["path"] and old.get("added_by") == ADDED_BY:
             remove += [f"{old['path']}/README.md", f"{old['path']}/preview.html"]
-        if not old or old.get("checksum") != e["checksum"] or touched or old.get("path") != e["path"]:
-            card = {**c, **{k: v for k, v in e.items() if k not in ("fields", "submission_map", "uses")}}  # the card keeps the parsed lists
+        # A card from before the lookup field is drawn once more, so a mapped one says so on its card
+        if not old or old.get("checksum") != e["checksum"] or touched or old.get("path") != e["path"] or "lookup_field" not in old:
+            card = {**c, **{k: v for k, v in e.items() if k not in ("fields", "submission_map", "uses")},
+                    "lookup_field": e["lookup_field"]}  # the card keeps the parsed lists
             for name, text in (("README.md", orgdraw.readme(card, fields_doc)), ("preview.html", orgdraw.preview_html(card, tree, height, kit, copied))):
                 (out / e["path"]).mkdir(parents=True, exist_ok=True)
                 (out / e["path"] / name).write_text(text, encoding="utf-8")
                 write.append(f"{e['path']}/{name}")
         entries[c["name"]] = e
     # A component another one places as its Table's row form is a repeat component: only a Repeater or Table section reuses it
-    for c in components:
-        for use in c.get("uses") or []:
-            if use.get("via") in ("table form", "bulk table form") and use.get("component") in entries:
-                entries[use["component"]]["repeats"] = True
+    # Read from every row in the library, so the mark holds when the Table's own component was not rebuilt in this run;
+    # a row from before `row_forms` cannot say, so until it is read again an earlier mark stays
+    row_forms = {n for e in entries.values() for n in e.get("row_forms") or []}
+    unsure = any("row_forms" not in e for e in entries.values())
+    for name, e in entries.items():
+        if name in row_forms or (unsure and (old_entries.get(name) or {}).get("repeats")):
+            e["repeats"] = True
+        else:
+            e.pop("repeats", None)
     if refresh and complete:
         seen = {c["name"] for c in components} | set(lib.get("unchanged") or [])
         for name, old in old_entries.items():
@@ -579,7 +591,8 @@ def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: p
     if long:
         raise SystemExit(f"Stopped: {len(long)} path(s) over {PATH_MAX} characters, which the publish tool refuses: {long[0]}")
     text = project_readme(index)
-    if not old_index or (old_index.get("title"), old_index.get("org")) != (index["title"], index["org"]):
+    # Rewritten only when what it says changed: the library's name or org, or which components are mapped
+    if not old_index or (old_index.get("title"), old_index.get("org")) != (index["title"], index["org"]) or mapped_lines(old_index) != mapped_lines(index):
         (out / README).parent.mkdir(parents=True, exist_ok=True)
         (out / README).write_text(text, encoding="utf-8")
         write.append(README)
@@ -634,6 +647,15 @@ def design_system(index: dict, old: dict, kit_version: str | None) -> dict:
                            "note": "The org's own Form Components, drawn with FlowToolKit Forms"}}
 
 
+def mapped_lines(index: dict) -> list:
+    """The mapped components, named in the library's README: the Design System type orders cards by folder, never by value."""
+    rows = [c for c in index.get("components") or [] if c.get("mapped")]
+    if not rows:
+        return []
+    return ["- Mapped to Form Submission, the first to reuse in a form template: "
+            + "; ".join(f"{c['label']} (`{c['name']}`, {len(c.get('submission_map') or {})} fields)" for c in rows) + "."]
+
+
 def project_readme(index: dict) -> str:
     org = index.get("org") or {}
     return "\n".join([
@@ -645,8 +667,9 @@ def project_readme(index: dict) -> str:
         "## Finding a component", "",
         "- `org-components.json` is the index: each component's name, kind (record or metadata), form object, purpose folder, the org's "
         "own folder, tags, description, last change in the org and checksum, its fields (`field_names`), and `mapped` when it has a "
-        "Form Template Mapping to Form Submission fields (`submission_map`): those are the ones to reuse in form templates. Read it "
-        "first, never every card.",
+        "Form Template Mapping to Form Submission fields (`submission_map`, and `lookup_field`, the Form Submission lookup it "
+        "applies to): those are the ones to reuse in form templates. Read it first, never every card.",
+        *mapped_lines(index),
         "- `components/<Component>/` holds its README (fields, sections, the components placed inside) and its preview; the folder "
         "is named from its label, and the preview's `@dsCard` group is its purpose folder.",
         "- `fields.json` is the field dictionary: Form Submission and every object the components use (API name, label, help "
@@ -842,7 +865,8 @@ def main(argv=None) -> int:
                 hits.append(c)
         for c in hits[:args.limit]:
             print(f"{c['folder']}/{c['name']} ({c['kind']}, {c.get('object')}): {c['label']}; {c['fields']} fields; tags {', '.join(c['tags'])}"
-                  + ("; mapped to Form Submission" if c.get("mapped") else ""))
+                  + ("; mapped to Form Submission" + (f" (lookup {c['lookup_field']})" if c.get("lookup_field") not in (None, "ALL") else "")
+                     if c.get("mapped") else ""))
         print(f"{len(hits)} of {len(index.get('components') or [])} components match.")
     elif args.cmd == "as-catalog-raw":
         raw = load(args.raw, {"queries": {}})

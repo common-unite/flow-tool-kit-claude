@@ -1,6 +1,6 @@
 {
  "about": "Written by tools/build_kits.py; never edit by hand. The design-system kits this plugin ships, in this skill's folder: each kit's version (the plugin version in which its files last changed) and content checksum (sha256 over its sorted 'path<TAB>sha256' lines, each path as an account's copy publishes it, so a Forms file is project/<its path in design-system/>). dir: where the kit's files are, from this folder: FlowToolKit Forms only in the plugin's design-system/ folder. ftk-start's ds_install.py reads it to report the bundled version and to offer an update of an older installed design system. from_forms: the folders Site Blocks reads from the FlowToolKit Forms design-system folder, named as an account's copy publishes them (project/components/lib/ is design-system/components/lib/).",
- "plugin_version": "2.2.28",
+ "plugin_version": "2.2.29",
  "notices": "THIRD_PARTY_NOTICES.md",
  "kits": {
   "ftk-forms": {
