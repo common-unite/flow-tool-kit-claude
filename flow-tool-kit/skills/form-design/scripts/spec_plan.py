@@ -277,12 +277,18 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
             if field is None:
                 errors.append(f"line {q['line']}: {why}")
                 continue
+            ref_id = str(q["ref"]).strip().strip("\"'")
+            if dates.get(ref_id) and ref_id != dates[ref_id].anchor:
+                continue  # a Month, Day or Year part: its date question is the anchor's line
             if field.get("id") in placed:
                 errors.append(f"line {q['line']}: {field.get('id')} is listed twice (also line {placed[field.get('id')][1]['line']})")
                 continue
             placed[field.get("id")] = (section, q, question_opts(q, errors))
     dropped: dict = {}
     for ref, reason, line in spec.drops:
+        group = dates.get(ref.strip().strip("\"'"))
+        if group and ref.strip().strip("\"'") != group.anchor:
+            continue  # a Month, Day or Year part folds into its date question (plan_form's DATES line says to drop it)
         field, why = resolve(ref, asked, dates)
         if field is None:
             errors.append(f"line {line}: {why}")
@@ -431,8 +437,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         settings = placed[i][2]
         if "required" in settings:
             f["required"] = settings["required"]
-        if settings.get("label"):
-            f["label"] = f["label_as_printed"] = settings["label"]
+        if settings.get("label") and not (i in dates and dates[i].anchor == i):
+            f["label"] = f["label_as_printed"] = settings["label"]  # a date's own words come from its group (Date of Birth)
         fields.append(f)
         fields += [dict(by_id[j], section_id=where[i], section_path=where[i]) for j in folded if folded[j].anchor == i]
     rest = [f for f in ir.get("fields") or [] if f.get("id") not in placed and f.get("id") not in dropped and f.get("id") not in folded]
