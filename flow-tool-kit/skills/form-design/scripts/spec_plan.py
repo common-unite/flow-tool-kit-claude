@@ -36,7 +36,7 @@ sys.path.insert(0, str(HERE))
 import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
-from formdesign import planrules  # noqa: E402
+from formdesign import ladder, planrules  # noqa: E402
 
 SPEC_FILE = "spec.txt"
 HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library")
@@ -540,7 +540,11 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
             for key in ("new_field", "meaning_check"):
                 entry.pop(key, None)
             where = "submission" if obj == _object(None) else "source-object"
+            old = entry.get("field")
             entry.update(field=name, status="supported", placement=f"{where}: the org's existing field, from the component library")
+            if old and old != name:  # every rule, payment line and link parameter follows the question to its field
+                for part in ("pages", "payment", "url_parameters"):
+                    ladder.rename(plan.get(part), old, name)
             line = (f"LIBRARY: {sid} {entry.get('label')!r} uses the org's existing field {entry.get('object') or 'Form_Submission__c'}."
                     f"{name} ({why}), no new field")
             out.append({"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": why, "line": line})
@@ -580,7 +584,7 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
             info = ((fields_doc.get(obj) or {}).get("fields") or {}).get(name) or {}
             fields.append({"object": obj, "field": name, "label": info.get("label") or name})
         smap = row.get("submission_map") or {}
-        rows.append((row, {"name": row["name"], "fields": fields, "submission_map": {"fields": smap} if smap else None}))
+        rows.append((row, {"name": row["name"], "fields": fields, "submission_map": {"fields": smap, "lookup_field": row.get("lookup_field") or "ALL"} if smap else None}))
     components = {c.get("key"): c for c in plan.get("components") or []}
     design_of = lambda section: [{"object": f.get("object") or "Form_Submission__c", "field": None if f.get("new_field") else f.get("field"),
                                   "label": f.get("label")} for f in section["fields"]]
@@ -625,7 +629,7 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
         mapped = bool(row.get("mapped"))
         reuse(component, row, why, f"I reused {row.get('label') or row['name']} from your component library for {title} ({why}). "
                                    "Keep it, or build this section new?",
-              {"auto": True, "mapped": mapped, **({"submission_map": row["submission_map"]} if mapped else {}), "overlap": f"{asked} of {held}"})
+              {"auto": True, "mapped": mapped, **({"submission_map": row["submission_map"], "lookup_field": row.get("lookup_field") or "ALL"} if mapped else {}), "overlap": f"{asked} of {held}"})
         line = (f"LIBRARY: section {title!r} reuses {row['name']} ({row.get('label') or row['name']}): {why}; "
                 + ("mapped to Form Submission" if mapped else "not mapped") + f". To undo: \"section: {placed[first][0]['title']} | new\"")
         out.append({"kind": "section", "auto": True, "section": title, "component": row["name"], "mapped": mapped, "why": why, "line": line})

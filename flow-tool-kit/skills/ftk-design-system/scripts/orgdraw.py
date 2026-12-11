@@ -164,7 +164,9 @@ def one_line(text, limit: int = 0) -> str:
 
 def subtitle(component: dict) -> str:
     kind = "Record" if component["kind"] == "record" else "Metadata"
-    parts = [f"{kind} component on {component.get('object') or 'Form Submission'}", one_line(component.get("description"), 140)]
+    # A mapped component says so first: the card list is ordered by folder, so the mark is what makes it stand out
+    parts = (["Mapped to Form Submission"] if component.get("mapped") else []) + [
+        f"{kind} component on {component.get('object') or 'Form Submission'}", one_line(component.get("description"), 140)]
     tags = ", ".join(component.get("tags") or [])
     return " · ".join(p for p in parts + ([f"Tags: {tags}"] if tags else []) if p)
 
@@ -201,7 +203,9 @@ def readme(component: dict, fields_doc: dict) -> str:
     rows = [("Kind", kind), ("API name", f"`{one_line(component['name'])}`"), ("Form object", md(component.get("object") or "")),
             ("Purpose folder", md(component["folder"])), ("Folder in the org", md(component.get("org_folder") or "unfiled")),
             ("Tags", md(tags or "none")), ("Active", "yes" if component.get("active") else "no"),
-            ("Last change in the org", md(component.get("last_change") or "not read")), ("Record Id", md(component.get("id") or ""))]
+            ("Last change in the org", md(component.get("last_change") or "not read")), ("Record Id", md(component.get("id") or "")),
+            ("Mapped to Form Submission", ("yes, on every conversion" if component.get("lookup_field") in (None, "ALL") else
+                                           f"yes, through the lookup `{one_line(component['lookup_field'])}`") if component.get("mapped") else "")]
     out = [f"# {md(component['label'])}", "", md(component.get("description") or "No description in the org."), "",
            f"**Tags:** {md(tags or 'none')}", "", "| | |", "|---|---|"]
     out += [f"| {k} | {v} |" for k, v in rows if v]
