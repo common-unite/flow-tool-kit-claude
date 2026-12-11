@@ -5,7 +5,7 @@
 
 1. With --pdf and no ir.json yet, form-migrate's pdf reader writes ir.json, as chat ran it by hand.
 2. With no mappings.json yet (or with --read-confirmed), form-migrate's plan_form.py writes the mappings and its lines are
-   printed (the READ line, a REPEATS line for each repeating block, the count); a fillable PDF's read stops there (exit 3)
+   printed (the READ line; TITLES, REPEATS, DATES and MULTI lines the plan follows; the count); a fillable PDF's read stops there (exit 3)
    until --read-confirmed carries the person's answer to its READ line. A brief's ir.json is used as it is.
 
 It never writes plan.json: the chat writes the whole plan from the read and the rule pages, then draws it

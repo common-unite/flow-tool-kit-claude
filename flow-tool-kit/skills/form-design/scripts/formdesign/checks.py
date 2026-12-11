@@ -170,13 +170,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     warnings += planrules.other_inline_problems(plan) + planrules.band_warnings(plan) + planrules.fixed_copy_warnings(plan)
     warnings += planrules.bare_reference_warnings(plan)
     found = planrules.placement_problems(plan)  # both editions: Contact, Account and Form Submission are all on the free one
-    intake = plan.get("intake") or {}
-    if intake.get("starter") and not intake.get("catalog"):
-        # The first canvas never waits: the starter knows the target objects before the catalog's pass builds the sections
-        # on them, so where a question sits is said, and stops the next draw instead
-        warnings += [f"first canvas: {e} (the next pass, with the catalog, fixes it)" for e in found[0]]
-    else:
-        errors += found[0]
+    errors += found[0]  # every draw, intake.starter or not (#382: 2.2.16 to 2.2.23 plans carry starter)
     warnings += found[1]
     found = planrules.row_problems(plan)
     errors += found[0]

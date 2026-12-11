@@ -13,7 +13,9 @@ overrides it. With neither, placement stays open and the edition becomes the fir
 The read comes first: the run prints what was read ("READ: ..."), and a fillable PDF's stops there (exit 3, nothing
 written) until the person has seen that line and confirmed it. --read-confirmed takes their answer and is kept in
 read-confirmed.txt, so later runs do not ask again. "Go with your recommendations" answers the questions it was sent
-for; it never confirms a read that was not shown.
+for; it never confirms a read that was not shown. After the plan it prints a line for each thing the chat's plan.json keeps
+from the read (formmigrate/chatlines.py): TITLES (page and section titles from the labels, never an id), REPEATS, DATES
+(Month, Day and Year are one date question) and MULTI (a pick-several question is one MultiPicklist).
 
 Reads <form_dir>/ir.json. Writes into <form_dir>:
     mappings.csv, mappings.json   one row per question; the reviewer edits the first three columns
@@ -37,7 +39,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from formmigrate import (decisions, fieldplan, ir, ladder, mappings, projectconfig,  # noqa: E402
+from formmigrate import (chatlines, decisions, fieldplan, ir, ladder, mappings, projectconfig,  # noqa: E402
                          questions, review, schema, sensitive, validate)
 
 _SCHEMA_SOURCE = {
@@ -72,17 +74,8 @@ def read_summary(document: dict) -> str:
 
 
 def repeating_lines(document: dict) -> list[str]:
-    """One line per block that repeats: a printed table follows the look, anything else what a row is."""
-    fields, lines = document.get("fields") or [], []
-    for node in document.get("structure") or []:
-        if not node.get("repeat") and "repeat" not in (node.get("layout") or []):
-            continue
-        asked = [f for f in fields if node.get("id") in (f.get("section_id"), f.get("repeat_section"), f.get("section_path"))]
-        lines.append(f"REPEATS: {node.get('label') or node.get('name') or node.get('id')}, {len(asked)} questions a row. A block the "
-                     "source prints as a table is a Table in the original look, people included (source_table true); undecided until "
-                     "the look is answered. Optimised, or not printed as a table: a person typed in full is a Repeater, a record in "
-                     "short cells a Table. Load flow-tool-kit:repeating-data to decide, and say which and why.")
-    return lines
+    """One line per block that repeats, named by its words, never its id (formmigrate.chatlines)."""
+    return chatlines.repeats(document)
 
 
 def is_fillable_pdf(document: dict) -> bool:
@@ -254,7 +247,9 @@ def main(argv=None):
                   options.org_id, options.config)
     verify = sum(1 for p in result["proposals"] if p.verify)
     source = "argument" if options.edition else ("flow-tool-kit.json" if result["edition"] else "unknown, asked")
-    for line in repeating_lines(ir.load(os.path.join(options.form_dir, "ir.json"))):
+    # What the chat's plan keeps from the read: titles, repeating blocks, dates asked in parts, pick-several questions
+    targets = {p.field_id: p.staging_field for p in result["proposals"] if p.staging_field}
+    for line in chatlines.lines(ir.load(os.path.join(options.form_dir, "ir.json")), targets):
         print(line)
     print(f"edition: {result['edition'] or 'not set'} ({source}); "
           f"{len(result['proposals'])} rows ({', '.join(f'{k} {v}' for k, v in result['summary'].items())}); "
