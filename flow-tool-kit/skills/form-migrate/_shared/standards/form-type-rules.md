@@ -7,11 +7,11 @@ Pick the row from the form's kind, page count and length. **Long** means an appl
 | # | Form | Header | Buttons | Indicator and stages mode | Page headings | First page |
 |---|---|---|---|---|---|---|
 | 1 | Survey, one page | Banner Compact, Small, placement `singleCardHeader` | Footer bar, `spread`. Submit label Submit Survey | Hidden (`Hide_Stage_Indicator__c`). Stages off. Each question section is a Survey Section | None | A meaningful label. No intro page |
-| 2 | Survey, two or more pages | Banner Overlay, Small; `singleCardHeader` without the vertical indicator, `header` with it | Two pages: Footer bar, `spread`. Three or more: Docked. Continue on every page, Submit Survey on the last | Two pages: hidden. Three or more and long: row 6. Three or more and shorter: plain pages, indicator hidden, review screen off | A page header on each page (its label and the first sentence of its description) | A meaningful label, never Welcome |
+| 2 | Survey, two or more pages | Banner Compact, Small, `singleCardHeader` without the vertical indicator; Overlay, `header` with it (row 6) | Two pages: Footer bar, `spread`. Three or more: Docked. Continue on every page, Submit Survey on the last | Two pages: hidden. Three or more and long: row 6. Three or more and shorter: plain pages, indicator hidden, review screen off | Page headings (below): the banner's subtitle or a Stacked page header | A meaningful label, never Welcome |
 | 3 | Simple single-page form (contact, sign-up, request) | Banner Compact, Small, `singleCardHeader` | Footer bar, `spread` | Hidden. Stages off | None | A meaningful label; no cover page |
-| 4 | Two pages (details, then a release or a second task) | Banner Overlay, Small, `singleCardHeader` | Footer bar, `spread`. The forward button reads Continue | Hidden. Stages off | None | A meaningful label |
-| 5 | Three or more pages, not an application or grant, not long (registration, intake, onboarding) | Banner Overlay, Small, `singleCardHeader`: the banner stays flush with square bottom corners | Docked, `spread`. Continue on every page | Hidden (`Hide_Stage_Indicator__c`). Stages off | A page header on each page (its label and the first sentence of its description): with no indicator, it says where the respondent is | A meaningful label. As a rule no intro page |
-| 6 | Long: an application or grant with three or more pages, or any form with three or more pages and about 10 minutes or more, long surveys included | Banner Overlay, Small, placement `header`, and `Stage_Mode_Layout__c` Display Template Header so the banner sits above the stage list | Docked, `center`, with Save Progress. Inside a step the package shows Return, Save Progress, Mark Complete; the overview shows Save Progress | Stages mode, Save Progress, `vertical` indicator, review screen | Stage rows show each page's label, description and minutes; every section titled with a one-line subtitle (with the original look, only the subtitles the source prints) | The one valid place for an intro page, and only when it helps: an About the Program or Learn More page before the application, button Learn More or Get Started. Question stages are named for what they ask, button Start Step |
+| 4 | Two pages (details, then a release or a second task) | Banner Compact, Small, `singleCardHeader` | Footer bar, `spread`. The forward button reads Continue | Hidden. Stages off | Page headings (below), with no Page n of m | A meaningful label |
+| 5 | Three or more pages, not an application or grant, not long (registration, intake, onboarding) | Banner Compact, Small, `singleCardHeader`: the banner stays flush with square bottom corners | Docked, `spread`. Continue on every page | Hidden (`Hide_Stage_Indicator__c`). Stages off | Page headings (below): with no indicator, the page's title and Page n of m say where the respondent is | A meaningful label. As a rule no intro page |
+| 6 | Long: an application or grant with three or more pages, or any form with three or more pages and about 10 minutes or more, long surveys included | Banner Overlay, Small, placement `header`, and `Stage_Mode_Layout__c` Display Template Header so the banner sits above the stage list | Docked, `center`, with Save Progress. Inside a step the package shows Return, Save Progress, Mark Complete; the overview shows Save Progress | Stages mode, Save Progress, `vertical` indicator, review screen | A Stacked page header on each step (Page headings, below); stage rows show each page's label, description and minutes; every section titled with a one-line subtitle (with the original look, only the subtitles the source prints) | The one valid place for an intro page, and only when it helps: an About the Program or Learn More page before the application, button Learn More or Get Started. Question stages are named for what they ask, button Start Step |
 
 On every row:
 
@@ -21,17 +21,41 @@ On every row:
 - **always rules** (below): a source signature is never dropped, an application has the signature and one "I certify", a second signer is Contact 2 with their own fields, an age rule uses Age (Calculated), the client's facts stay as written;
 - payment stays its own step when that is the workflow;
 - no path indicator on a Form Template page, and no `footer base` or `footer path`;
-- no "Page N of M" heading anywhere: the indicator or the stage list already shows position, and one- and two-page forms need none;
+- On a form of three or more pages, a Stacked page header may carry Page n of m as its kicker, never as the title. One- and two-page forms need none;
+- never the same title twice, one right under the other: a first section named like the page header or the banner above it has no header of its own (Page headings, below);
 - the forward button reads Continue, never Next;
 - most forms need no intro page; never leave a page labelled Welcome.
 
 ## Why each choice
 
 - **Footer bar on one or two pages, Docked on three or more:** a short form ends where the card ends; on long pages the docked bar stays in reach.
-- **No indicator outside stages mode:** the out-of-the-box base indicator reads as clutter on an ordinary multi-page form; each page opens with its own page header instead. The vertical indicator belongs to stages mode.
+- **No indicator outside stages mode:** the out-of-the-box base indicator reads as clutter on an ordinary multi-page form; each page says what it is instead (Page headings, below). The vertical indicator belongs to stages mode.
+- **Compact banner without the vertical indicator:** it blends into the card as the form's title and leaves the page's own heading the room; Overlay stands alone beside the vertical indicator.
 - **Stages mode for long forms:** people finish long applications over several sittings, so they need Save Progress, a start screen with each step's minutes, and a review before submitting.
 - **Square bottom corners without the vertical indicator:** the banner is the top of the form card; only beside the vertical indicator does it stand alone with rounded corners.
 - **Templates keep the default theme:** a brand goes in Form Style values, which an admin can still change in the Style Editor. A template never gets its own new Form Theme record.
+
+## Page headings
+
+How each page of a multi-page form says what it is. Every page header the run writes is the package's **Stacked** header (`Header_Style__c` `hero`, shown with `Show_Header__c`), and it fills itself from the page's merge fields, so it stays right when an admin renames or reorders a page:
+
+| Part | Field | Written |
+|---|---|---|
+| Title | `Header_Title__c` | `{{$Page.FlowToolKit__Page_Label__c}}` |
+| Kicker (pretitle) | `Header_Kicker__c` | `Page {{$Page.Number}} of {{$Page.Count}}`, only on a form of three or more pages |
+| Body | `Header_Lead__c` | `{{$Page.FlowToolKit__Description__c}}`, when the page has a description: what people need to know to fill the page in |
+| Badges | `Header_Tags__c` | In stages mode, the step's minutes (`{{$Page.FlowToolKit__Estimated_Time__c}} min`); others only where they help |
+
+`{{$Page.Number}}` and `{{$Page.Count}}` count the visible pages. Packaged fields keep their `FlowToolKit__` prefix; a custom page field works the same way. Page n of m is the kicker only, never the title and never a badge.
+
+- **Stages mode:** a Stacked page header on every step.
+- **Multi-page without stages:** one of two patterns, chosen for the form and recorded in the plan's `page_headings` with its reason, which the canvas notes show so a reviewer can flip it (set `page_headings.pattern` and add `page_headings` to `keep`):
+  1. `banner`, a very simple form (the template needs no subtitle of its own, and every page is short: two sections or fewer, about two minutes or less): the Compact banner's title is the form's title and its subtitle is the current page's title by merge field (`{{$Page.FlowToolKit__Page_Label__c}}`). No page headers.
+  2. `page`, a template with its own title and subtitle, or a page that needs explaining: a Stacked page header on each page as above.
+
+  Pattern 1 needs the template header to read the page, which a later Flow Tool Kit release brings. Until then the design may show pattern 1, and build-template builds pattern 2 and says so.
+- **A plain review request** ("can we switch out the header", "add a page title and numbering here", "show which page they are on") is answered with this Stacked header and its merge fields, never a title typed into one page.
+- **Never the same title twice.** When the banner's title, its page title or the page header's title says the same as the first section's title right under it, that section has no header and a clean frame (its title stays as its name in Form Builder, `Title__c`). An untitled section is never named for its page. form-design's check stops on a repeated title.
 
 ## House rules for Flow Tool Kit forms
 
@@ -76,7 +100,7 @@ These hold on every form, the original look included, whoever fills it in.
 
 ### Frames and headers
 
-- **Every section that holds fields has a frame** (`box`). `clean` is only for a headerless section: a follow-up to a shared block, a lone question on a highlight bar, or a standalone note on a highlight bar.
+- **Every section that holds fields has a frame** (`box`). `clean` is only for a headerless section: a follow-up to a shared block, a lone question on a highlight bar, a standalone note on a highlight bar, or a first section whose title the page header or banner right above it already says.
 - **Framed sections use the Outlined header** (title on the border), the icon at the large size, transparent behind it.
 - **Inside a frame:** 20px from the border to the fields and header text, even left and right, 24px under the last field; title, subtitle and fields share one left edge.
 - **Section frames sit 68px apart**, border to border: Top Margin `xx-large` on every page section after the first, and Bottom Margin `none` (a bottom margin lands inside a framed section, under its last field). The first section of a page has Top Margin `none`, so it sits right under the banner or page header. Flow Tool Kit has no Form Styles setting for the gap between sections yet; when it has one, the gap moves there and the per-section margins go.
@@ -111,8 +135,7 @@ These hold on every form, the original look included, whoever fills it in.
 
 Every form gets a banner in the Form Template header, not a logo row and not a page header repeating the title. It carries the form's title and a one-line subtitle in the organization's voice, up to three tags (season, time to complete, audience), a background photo with a scrim so the text stays readable, and the logo on a white card at the right.
 
-- **Single-page form:** layout Compact, height Small, placement `singleCardHeader`, unless the person asks for another.
-- **No vertical indicator** (every form outside stages mode): the banner sits flush on the form card with square bottom corners, placement `singleCardHeader`.
+- **No vertical indicator** (every form outside stages mode, one page or several): layout Compact, height Small, placement `singleCardHeader`, flush on the form card with square bottom corners, unless the person asks for another. On a very simple multi-page form its subtitle is the page's title (Page headings, above).
 - **Vertical indicator or stages mode:** Overlay at Small height, placement `header`, rounded on all corners, with one or two tags. The scrim, the tags' color and the logo's card are the package's own: no header the build uses sets them.
 - **Split** only for a very simple title, never the default. Medium and Large only for a form that features its photo.
 - The banner does not show on the confirmation or inactive screens (package behavior), so the canvas does not draw it there.

@@ -4,7 +4,9 @@ draws a form (form-design) and the skill that builds it (build-template), so a d
     record_rule   a page, section or payment rule, the JSON of Conditional_Logic__c and Payment_Conditions__c
     field_rule    a field's rule inside a component's JSON (conditionalLogic__r)
     template_settings   the form-type switches the build adds for the template keys a plan leaves out
-    page_header   a page's own header fields
+    page_header   a page's own header fields, a Stacked header's kicker, body, badges and footer included
+    stacked       the Stacked page header that fills itself from the page's merge fields
+    header_request   whether a review request asks for a page header, a page title or page numbering
 
 Field names pass through `name`, so the build can resolve them in the org and the drawing can leave them as the plan
 writes them. Python 3 standard library only.
@@ -88,11 +90,78 @@ def template_settings(plan: dict) -> tuple[dict, list[str]]:
     return settings, notes
 
 
-def page_header(page: dict) -> dict:
-    """A page's own header, as Form Template Page fields; {} when it has none."""
+# A page header's parts as the plan writes them (page["header"]) and the Form Template Page fields the build writes them to
+HEADER_FIELDS = {"title": "Header_Title__c", "subtitle": "Header_Subtitle__c", "icon": "Header_Icon_Name__c", "style": "Header_Style__c",
+                 "kicker": "Header_Kicker__c", "lead": "Header_Lead__c", "tags": "Header_Tags__c", "tags_position": "Header_Tags_Position__c",
+                 "footer": "Header_Footer__c"}
+STACKED = "hero"  # Header_Style__c's value for the package's Stacked header (label "Stacked")
+TAG_POSITIONS = ("belowLead", "aboveEyebrow", "aboveKicker", "aboveTitle")
+# The page's own merge fields (flowFormHelper.buildMergeContext): packaged fields keep their namespace, and Number and Count
+# are the page's place among the visible pages
+PAGE_LABEL, PAGE_DESCRIPTION = "{{$Page.FlowToolKit__Page_Label__c}}", "{{$Page.FlowToolKit__Description__c}}"
+PAGE_TIME = "{{$Page.FlowToolKit__Estimated_Time__c}} min"
+PAGE_OF = "Page {{$Page.Number}} of {{$Page.Count}}"
+NUMBERED_FROM = 3  # Page n of m only on a form of three or more pages, and only as a Stacked header's kicker
+# The template header and footer read page fields only from the Flow Tool Kit release that gives them page context. Until
+# then a plan whose banner carries the page's title (page_headings pattern "banner") is built with a Stacked header on each
+# page instead, and the build says so (fallback)
+PAGE_CONTEXT_IN_TEMPLATE_HEADER = False
+
+
+def stacked(page: dict, count: int, stages: bool = False) -> dict:
+    """The Stacked page header (Header_Style__c hero) that fills itself in: the page's label as its title, Page n of m as its
+    kicker on a form of three or more pages, the page's description as its body when it has one, and in stages mode the
+    page's minutes as a badge. Plan keys (page["header"])."""
+    out = {"style": STACKED, "title": PAGE_LABEL}
+    if count >= NUMBERED_FROM:
+        out["kicker"] = PAGE_OF
+    if str(page.get("Description__c") or "").strip():
+        out["lead"] = PAGE_DESCRIPTION
+    if stages and page.get("Estimated_Time__c"):
+        out["tags"] = PAGE_TIME
+    return out
+
+
+def page_header(page: dict, plan: dict | None = None) -> dict:
+    """A page's own header, as Form Template Page fields; {} when it has none. With the plan (the build), a page whose header
+    the plan puts in the banner gets the Stacked header while the template header cannot read the page (fallback)."""
     head = page.get("header") or {}
+    if not head and plan is not None and fallback(plan):
+        head = stacked(page, len(plan.get("pages") or []), bool((plan.get("template") or {}).get("Stages_Mode__c")))
     if not head:
         return {}
-    return {k: v for k, v in {"Header_Title__c": head.get("title"), "Header_Subtitle__c": head.get("subtitle"),
-                              "Header_Icon_Name__c": head.get("icon"), "Header_Style__c": head.get("style"),
-                              "Show_Header__c": True if head.get("title") else None}.items() if v is not None}
+    out = {field: head.get(key) for key, field in HEADER_FIELDS.items()}
+    tags = out["Header_Tags__c"]
+    if isinstance(tags, (list, tuple)):
+        out["Header_Tags__c"] = "; ".join(str(t) for t in tags if str(t).strip()) or None
+    if out["Header_Style__c"] != STACKED:  # the package draws a kicker and a body only in the Stacked header
+        out["Header_Kicker__c"] = out["Header_Lead__c"] = out["Header_Tags_Position__c"] = None
+    out["Show_Header__c"] = True if head.get("title") else None
+    return {k: v for k, v in out.items() if v is not None and v != ""}
+
+
+def pattern(plan: dict) -> str | None:
+    """Where a multi-page form outside stages mode names its page (form-type rules, Page headings): "banner" (the Compact
+    banner's subtitle is the page's title, no page headers) or "page" (a Stacked header on each page)."""
+    return ((plan.get("page_headings") or {}).get("pattern")) or None
+
+
+def fallback(plan: dict) -> bool:
+    """The build writes the Stacked header on each page in place of the banner's page title: the plan chose the banner, and
+    the template header cannot read the page yet."""
+    return pattern(plan) == "banner" and not PAGE_CONTEXT_IN_TEMPLATE_HEADER
+
+
+FALLBACK_NOTE = ("Page titles: the design shows each page's title as the banner's subtitle, but the template header cannot read the "
+                 "page until a later Flow Tool Kit release, so the build gives each page a Stacked page header with its title instead.")
+
+# Plain review requests that ask for a page's own heading ("switch out the header", "add a page title and numbering here")
+_ASKS = ("header", "heading", "page title", "title on each page", "title on every page", "page number", "numbering",
+         "page n of m", "page 1 of", "which page", "where they are")
+
+
+def header_request(text: str) -> bool:
+    """Whether a review request asks for a page header, a page title or page numbering. Such a request is answered with the
+    Stacked page header filled by merge fields (stacked), never a title typed into one page or a "Page n of m" title."""
+    said = " ".join(str(text or "").lower().split())
+    return any(ask in said for ask in _ASKS) and "banner" not in said  # a banner request changes the template header

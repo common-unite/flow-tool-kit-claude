@@ -15,7 +15,7 @@ import html
 import math
 import re
 
-from . import bannerhtml, built, conditions, letterhead, planrules, sensitive, suggestions
+from . import bannerhtml, built, conditions, consistency, letterhead, planrules, sensitive, suggestions
 from . import orglogo  # where the org's own logo will stand
 from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
@@ -128,12 +128,17 @@ def source_line(ctx: Ctx, extra: str = "") -> dict:
     return raw(f'<p style="margin: 0; font-size: 13px; color: #353535">Source: {link}{esc(extra)}</p>')
 
 
-def banner(ctx: Ctx) -> dict:
+def banner(ctx: Ctx, index: int | None = None) -> dict:
+    """The template header's banner. On page `index` of a form whose banner names the page (page_headings pattern "banner"),
+    its subtitle is that page's title, as the template header's page merge field fills it in."""
     b = ctx.template.get("banner") or {}
     image, logo, place = ctx.picture("banner"), ctx.picture("logo"), ctx.pictures.get("logo") == "not built"
     assets = ctx.plan.get("assets") or {}
     own = built.banner(ctx.plan)  # what the built header holds: no tag color, scrim or logo shape unless the plan names its own
     title, subtitle = b.get("title") or ctx.title, b.get("subtitle") or None
+    if index is not None and built.writtenform.pattern(ctx.plan) == "banner":
+        subtitle = ctx.pages[index].get("Page_Label__c") or subtitle
+    title, subtitle = sample(title, ctx, index, True), sample(subtitle, ctx, index, True) if subtitle else None
     props = {
         "layout": b.get("layout") or planrules.banner_layout(ctx.plan), "placement": b.get("placement") or planrules.banner_placement(ctx.plan),
         "height": own.get("height") or "small", "title": f"<p>{esc(title)}</p>",
@@ -354,7 +359,9 @@ def field_node(f: dict, ctx: Ctx, section_rule, hide_label: bool, section: dict 
         inner["p"]["labelHidden"] = True
         part = built.address_part(section, f)
         heading = heading_node(headings.inner(part, ctx.tokens, ctx.theme), ctx, "address") if part else None
-    return el("FTK.Column", {"large": w[0], "medium": w[1], "small": w[2]}, badge, sensitive_tag(f), inside, heading, inner)
+    prompt = (f.get("config") or {}).get("fieldPrompt__c")  # a prompt above the input (help.prompt), as flowFormPrompt draws it
+    prompt = el("FTK.FieldPrompt", {"message": prompt}) if prompt else None
+    return el("FTK.Column", {"large": w[0], "medium": w[1], "small": w[2]}, badge, sensitive_tag(f), inside, heading, prompt, inner)
 
 
 def hides_label(section: dict) -> bool:
@@ -475,9 +482,33 @@ def section_props(look: dict, ctx: Ctx, section: dict) -> dict:
             "dividerColor": pagewords.line(ctx.plan, ctx.tokens)["color"] if divider else None, "brandColor": look["brand"] if divider else None}
 
 
+def sample(text, ctx: Ctx, index: int | None, template_header: bool = False) -> str:
+    """Words with their $Page, $Section and $Template merge fields as the form fills them in on page `index` (the
+    letterhead.merge_sample pattern): the canvas shows the page's own label, its place and the template's values."""
+    page = ctx.pages[index] if index is not None and index < len(ctx.pages) else None
+    return letterhead.context_sample(text, page=page, template={**ctx.template, **ctx.built}, number=index + 1 if page is not None else None,
+                                     count=len(ctx.pages) if page is not None else None, template_header=template_header)
+
+
+def page_look(plan: dict, page: dict, tokens: dict, ctx: Ctx | None = None) -> dict | None:
+    """A page's own heading as the form shows it: the build's fields (headings.page), each merge field filled in for this page."""
+    look = headings.page(built.page_header(page), tokens)
+    if not look:
+        return None
+    ctx = ctx or Ctx(plan)
+    index = next((i for i, p in enumerate(ctx.pages) if p is page), None)
+    fill = {key: sample(look[key], ctx, index) for key in ("title", "subtitle", "kicker", "lead", "footer") if look.get(key)}
+    return {**look, **fill, "tags": [sample(t, ctx, index) for t in look.get("tags") or []]}
+
+
 def heading_node(look: dict, ctx: Ctx, kind: str) -> dict:
-    """A page's heading, or the one an address's own part draws: the same package header, on its own."""
+    """A page's heading, or the one an address's own part draws: the same package header, on its own. A Stacked page header
+    (hero) draws its pretitle, body, badges and footer too."""
+    stacked = look["style"] == "hero"
     node = el("FTK.PageHeader", {"headerStyle": look["style"], "title": look["title"], "subtitle": look["subtitle"], "icon": look["icon"],
+                                 "kicker": look.get("kicker") or None if stacked else None, "lead": look.get("lead") or None if stacked else None,
+                                 "tags": look.get("tags") or None, "tagsPosition": look.get("tags_position") if look.get("tags") else None,
+                                 "footer": look.get("footer") or None,
                                  "bottomMargin": "slds-m-bottom_small" if kind == "address" else None,
                                  **heading_colors(look, ctx), "ruleColor": on_brand(look["rule_color"], ctx)})
     return {**node, "heading": kind}
@@ -643,8 +674,10 @@ def split_section(section: dict, room: float) -> list:
 def page_chunks(ctx: Ctx, page: dict) -> list:
     """The page's sections in artboard-sized parts: [(pieces, height)], balanced, each under the cap. A suggestion's card is a
     piece of its own after the section it goes under: (kind, None, False). The first part carries the banner, indicator and any page heading; the last the button bar."""
-    header = page.get("header") or {}
-    head_h = 64 + 230 + (110 if header.get("title") else 0) + (70 if ctx.indicator in ("base", "path") else 0) + (
+    header = built.page_header(page)
+    stacked = header.get("Header_Style__c") == "hero"  # a pretitle, a display title and a body of a few lines
+    head_h = 64 + 230 + ((110 + (40 if header.get("Header_Kicker__c") else 0) + (30 + words_height(header.get("Header_Lead__c")) if header.get("Header_Lead__c") else 0)
+                          + (50 if header.get("Header_Tags__c") else 0)) if stacked else 110 if header.get("Header_Title__c") else 0) + (70 if ctx.indicator in ("base", "path") else 0) + (
         60 if page.get("condition") else 0) + (30 if hidden_description(ctx, page) else 0) + sum(
         8 + words_height(text) for _, text in pagewords.around(page, pagewords.ABOVE)) + (50 * len(pagewords.notes(ctx.plan, ctx.tokens)) if page is ctx.pages[0] else 0) + 40 * len(
         picture_asides(ctx))
@@ -688,7 +721,9 @@ def hidden_description(ctx: Ctx, page: dict) -> str | None:
     stages mode it is kept on the page record. None in stages mode, or when the page's header or its own words say all of it."""
     description, said = plain_text(page.get("Description__c")), pagewords.plain(page.get("Description__c"))
     words = [pagewords.plain(text) for _, text in pagewords.around(page, pagewords.ABOVE + pagewords.BELOW)]
-    shown = said == pagewords.plain(built.page_header(page).get("Header_Subtitle__c")) or any(said in text for text in words)
+    head = built.page_header(page)
+    shown = (said == pagewords.plain(head.get("Header_Subtitle__c")) or any(said in text for text in words)
+             or built.writtenform.PAGE_DESCRIPTION in str(head.get("Header_Lead__c") or ""))  # the Stacked header's body is the description
     return None if ctx.stages or not description or shown else description
 
 
@@ -743,7 +778,7 @@ def page_boards(ctx: Ctx, index: int) -> list:
     for n, (pieces, height) in enumerate(chunks, 1):
         first, final = n == 1, n == len(chunks)
         end = index == len(ctx.pages) - 1 and final
-        look = headings.page(built.page_header(page), ctx.tokens) if first else None
+        look = page_look(ctx.plan, page, ctx.tokens, ctx) if first else None
         heading = heading_node(look, ctx, "page") if look else None
         sections = [suggestions.card(ctx.plan, s) if fields is None else section_node(s, fields, ctx, continued) for s, fields, continued in pieces]
         pay = payment_node(ctx) if end and not ctx.review and not ctx.stages else None  # a form with a review screen: on it
@@ -768,11 +803,11 @@ def page_boards(ctx: Ctx, index: int) -> list:
                 *(picture_asides(ctx) if first else [])]
         body = el("div", {"class": "form-body"}, heading, above, sections, below)
         if split:
-            top = el("div", {"class": "form-card"}, banner(ctx)) if first else None
+            top = el("div", {"class": "form-card"}, banner(ctx, index)) if first else None
             card = el("div", {"class": "form-card", "style": "flex: 1; min-width: 0"}, stage_top(ctx, labels[index]) if first else None, body, foot)
             inner = [line, *kept, rule, top, el("div", {"style": "display: flex; gap: 24px; align-items: flex-start"}, stage_rail(ctx, labels[index]), card)]
         else:
-            inner = [line, *kept, rule, el("div", {"class": "form-card"}, banner(ctx) if first else None, stage_top(ctx, labels[index]) if first else None,
+            inner = [line, *kept, rule, el("div", {"class": "form-card"}, banner(ctx, index) if first else None, stage_top(ctx, labels[index]) if first else None,
                                           body, foot)]
         title = f"{page.get('Page_Label__c') or ctx.title}" + (f" (page {index + 1} of {len(ctx.pages)})" if ctx.multipage else "")
         base = f"{ctx.slug}-p{index + 1}" if ctx.multipage else ctx.slug
@@ -1103,12 +1138,33 @@ def brand_board(ctx: Ctx) -> dict | None:
     return {"name": "Main.dc.html", "title": "Brand: selected assets, copy and tone", "w": 1600, "h": 1800, "tree": tree}
 
 
+HEADING_PATTERNS = {"stages": "a Stacked page header on each step, filled by the page's merge fields",
+                    "banner": "the Compact banner's subtitle is each page's title (no page headers)",
+                    "page": "a Stacked page header on each page: its title, what to know to fill it in"}
+
+
+def heading_notes(ctx: Ctx) -> list[str]:
+    """How each page says what it is, why the design chose it, and how a reviewer flips it; and the build's fallback."""
+    chosen = ctx.plan.get("page_headings") or {}
+    if chosen.get("pattern") not in HEADING_PATTERNS:
+        return []
+    numbered = " Page n of m above the title." if len(ctx.pages) >= built.writtenform.NUMBERED_FROM and chosen["pattern"] != "banner" else ""
+    flip = {"banner": "page", "page": "banner"}.get(chosen["pattern"])
+    out = [f"- Page headings: {HEADING_PATTERNS[chosen['pattern']]}.{numbered} Why: {chosen.get('why') or 'the form-type rules'}."
+           + (f" To flip it, set page_headings.pattern to {flip} and add page_headings to keep." if flip else "")]
+    if built.writtenform.fallback(ctx.plan):
+        out.append("- Build: " + built.writtenform.FALLBACK_NOTE)
+    return out
+
+
 def design_notes(ctx: Ctx) -> str | None:
     lines = [f"- Changed from your original: {c.get('change')} ({c.get('why')})"
              for c in ctx.plan.get("changes_from_source") or [] if isinstance(c, dict)]
     lines += suggestions.notes(ctx.plan)
     lines += [f"- Sensitive: {label} ({why}), asked as you have it" for label, why in sensitive.listed(planrules.pages(ctx.plan))]
     lines += [f"- {n}" for n in ctx.plan.get("notes") or []]
+    lines += heading_notes(ctx)
+    lines += [f"- {n}" for n in consistency.principle_notes(ctx.plan)]  # which org design principle shaped which section
     for where, rule in conditions.iter_rules(ctx.plan):
         lines.append(f"- {where}: {conditions.describe(rule, ctx.index, conditions.rule_level(where))}")
     payment = ctx.plan.get("payment")

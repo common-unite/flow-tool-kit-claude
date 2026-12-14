@@ -21,8 +21,8 @@ The build calls it through anonymous Apex (`scripts/recordcomponents.py`) for ev
 When the reuse question was answered **extend** (an existing component plus fields), the build:
 
 1. reads the named component's stored design from the org (its newest version), or from `components[].design_file` when the org's copy cannot be read (export it from Form Builder);
-2. copies it under a new name from the template's family, dropping record Ids and version keys and renaming every section, field and rule, with every reference to them rewritten;
-3. adds the plan's `add_fields`, with the design the plan gives them, after the last field of its last input section;
+2. copies it under a new name from the template's family with the Python Form Builder's Clone Form ([_shared/lib/formchoices.py](../_shared/lib/formchoices.py)), dropping record Ids and version keys: every section, field, rule and condition is named again from the new form's tag, with every reference to them rewritten;
+3. adds the plan's `add_fields` as field choices, with the design the plan gives them, after the last field of its last input section, through the same builder;
 4. merges the plan's Form Template Mapping for the added fields into the component's own map;
 5. creates it as a record component named `new_name` from the plan (else `<family><id>_<key>`), labelled "<original> with <added fields>", and points the section at it.
 

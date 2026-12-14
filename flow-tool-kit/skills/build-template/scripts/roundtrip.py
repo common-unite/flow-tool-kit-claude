@@ -186,7 +186,7 @@ def compare_fields(where: str, planned: list[dict], built: list[dict], rows: lis
     setup = setup if setup is not None else []
     planned = [f for f in planned if f.get("control") not in bt.NOT_BUILT_CONTROLS]
     if not exact:  # a component the build points at: every planned field must be there
-        have = {field_id(get(b, "fieldName__c")): b for b in built}
+        have = {field_id(bt.formchoices.field_name(b)): b for b in built}
         for f in planned:
             if field_id(f.get("field")) not in have:
                 miss(f"field {f.get('label') or f.get('field')}", "in the component", "missing")
@@ -197,15 +197,17 @@ def compare_fields(where: str, planned: list[dict], built: list[dict], rows: lis
         miss("field count", len(planned), len(built))
     for n, (f, b) in enumerate(zip(planned, built), 1):
         spot = f"field {n} {f.get('label') or f.get('field')}"
-        if field_id(f.get("field")) != field_id(get(b, "fieldName__c")):
-            miss(spot, f.get("field"), get(b, "fieldName__c"))
+        if field_id(f.get("field")) != field_id(bt.formchoices.field_name(b)):
+            miss(spot, f.get("field"), bt.formchoices.field_name(b))
             continue
         widths = [str(w) for w in (f.get("widths") or [12, 12, 12])]
         got = [str(get(b, k)) for k in ("widthLarge__c", "widthMedium__c", "widthSmall__c")]
         if widths != got:
             miss(f"{spot} widths L/M/S", "/".join(widths), "/".join(got))
-        if bool(f.get("required")) != bool(get(b, "required__c")):
-            miss(f"{spot} required", bool(f.get("required")), bool(get(b, "required__c")))
+        # A plain checkbox is never required (Salesforce never requires a boolean): the build leaves it optional and says so
+        wanted = bool(f.get("required")) and not bt.formchoices.plain_checkbox(fieldmap.data_type(f), fieldmap.package_keys(f))
+        if wanted != bool(get(b, "required__c")):
+            miss(f"{spot} required", wanted, bool(get(b, "required__c")))
         keys = fieldmap.package_keys(f)
         for key in ("customLabel__c", "labelVariant__c", "booleanType__c", "picklistType__c", "richTextType__c", "helpText__c"):
             # Wording past 255 characters lives in the long twin, which the package reads first

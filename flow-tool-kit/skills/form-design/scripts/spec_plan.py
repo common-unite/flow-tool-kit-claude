@@ -38,6 +38,9 @@ import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
 from formdesign import ladder, planrules  # noqa: E402
 
+sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+import orgprinciples  # noqa: E402
+
 SPEC_FILE = "spec.txt"
 HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library")
 # A control said in one word, and the (control, variant) the plan writes
@@ -263,13 +266,17 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         errors.append(f"kind {kind!r}: one of {', '.join(starter_plan.KINDS)}")
     if not spec.pages:
         errors.append("no page line: write \"page: <title>\", then its \"section: <title>\" lines")
+    # A bare "section:" (no title) leaves the grouping to the run, only where the person named no sections: a brief, or a
+    # source with no titled sections of its own. The run groups its questions (starterlook.regroup) and the org's rows per
+    # section guides the groups (consistency.follow_rows); a section the person or the source named never splits
+    run_groups = brief or not source_sections(ir, asked_fields(ir, starter_plan.date_groups(ir)))
     for i, page in enumerate(spec.pages, 1):
         if not page["title"]:
             errors.append(f"page {i} (line {page['line']}) has no title: write it after \"page:\"")
         if not page["sections"]:
             errors.append(f"page {i} {page['title']!r} has no section line")
         for section in page["sections"]:
-            if not section["title"]:
+            if not section["title"] and not run_groups:
                 errors.append(f"line {section['line']}: a section with no title: write the title the source prints after \"section:\"")
             elif planrules.looks_like_id(section["title"]):
                 errors.append(f"line {section['line']}: {section['title']!r} is an id, not a title: write the title the source prints")
@@ -354,8 +361,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
                 errors.append(f"{i} {str(by_id[i].get('label') or '').strip()!r} is on no section and not dropped: list it under its "
                               f"section, or write \"drop: {i} | <why>\"")
         for section in spec.sections():
-            if section["title"] and not section["questions"]:
-                errors.append(f"line {section['line']}: section {section['title']!r} lists no question")
+            if not section["questions"]:
+                errors.append(f"line {section['line']}: section {section['title'] or '(no title)'!r} lists no question")
 
     # The source's repeat groups: each one the spec places needs its choice (a Repeater, a Table, or asked once)
     nodes = {n.get("id"): n for n in ir.get("structure") or [] if n.get("id") is not None}
@@ -419,6 +426,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
             sid = f"spec-s{len(owner) + 1}"
             owner[id(section)] = sid
             node = {"id": sid, "tag": "section", "parent_id": f"spec-p{p + 1}", "label": section["title"]}
+            if not section["title"]:
+                node["grouped_by_run"] = True  # the person named no section here: the run groups its questions
             settings = section["settings"]
             if settings.get("repeat") in ("repeater", "table"):
                 group = repeat_of.get(id(section)) or {}
@@ -477,7 +486,7 @@ def read_library(path, folder: pathlib.Path, errors: list) -> dict | None:
             fields = json.loads((base / "project" / "fields.json").read_text())
         except (OSError, ValueError):
             fields = {}
-        return {"index": index, "fields": fields if isinstance(fields, dict) else {}}
+        return {"index": index, "fields": fields if isinstance(fields, dict) else {}, "principles": orgprinciples.load(base)}
     errors.append(f"library {path!r}: no project/org-components.json there")
     return None
 
@@ -735,6 +744,9 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     plan["decisions"][0] = {"what": "Plan expanded from the compact spec: its pages, sections, titles and choices; the rest derived from the source",
                             "why": "Chat writes only what needs judgement; spec_plan.py derives widths, blocks, emails and defaults"}
     place_on_objects(plan)
+    if library is not None and library.get("principles"):
+        # The org's design principles, followed from the first draw (the shell's headers too) by consistency.py
+        plan["principles"] = orgprinciples.for_plan(library["principles"], ((library.get("index") or {}).get("title")))
     if library is not None and not shell:
         match_library(plan, placed, library)
     plan["spec"] = {"file": SPEC_FILE, "shell": shell}
@@ -854,6 +866,10 @@ def main(argv=None) -> int:
           f"{sum(len(p['sections']) for p in plan['pages'])} section(s), {count} question(s), {len(plan['dropped'])} dropped")
     for match in plan.get("library_matches") or []:
         print(match["line"])
+    org = plan.get("principles")
+    if org:
+        print(f"PRINCIPLES: the draw follows {len(org['clear'])} clear design principle(s) of {org.get('library')}; the house default "
+              f"stays for {len(org['unclear'])} with no clear preference (the canvas notes name each one used)")
     if args.no_draw:
         return 0
     draw = [str(out), "--mode", args.mode]

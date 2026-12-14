@@ -55,11 +55,11 @@ Which banner, button position, stage indicator, page headings and first page a f
 | Form | Banner | Buttons | Indicator |
 | --- | --- | --- | --- |
 | One page (survey or simple form) | Compact, Small, `singleCardHeader` | `Footer`, `spread` | Hidden |
-| Two pages | Overlay, Small, `singleCardHeader` | `Footer`, `spread` | Hidden |
-| Three or more pages, not long | Overlay, Small, `singleCardHeader` | `Docked`, `spread` | `base` |
+| Two pages | Compact, Small, `singleCardHeader` | `Footer`, `spread` | Hidden |
+| Three or more pages, not long | Compact, Small, `singleCardHeader` | `Docked`, `spread` | Hidden (`Hide_Stage_Indicator__c`) |
 | Long: an application or grant with three or more pages, or any form of three or more pages and about 10 minutes or more | Overlay, Small, `header`, Display Template Header | `Docked`, `center`, Save Progress | Stages mode, `vertical`, review screen |
 
-Forward buttons read Continue, never Next. No "Page N of M" page headings. Intro pages are rare: most forms need none. The valid case is a long-form application, especially in stages mode, where an About or Learn More page of long-form information before the application is valuable; its label is meaningful ("About the Program", "Learn More"), never "Welcome", and its button Learn More or Get Started. Never leave a page labelled "Welcome". Templates and recipes we ship keep the default theme on the Form Template, with no theme per template and no new packaged Form Theme records; a client's look is Form Style values, and a client org may still use its own theme.
+Forward buttons read Continue, never Next. On a form of three or more pages, a Stacked page header may carry Page n of m as its kicker, never as the title. Intro pages are rare: most forms need none. The valid case is a long-form application, especially in stages mode, where an About or Learn More page of long-form information before the application is valuable; its label is meaningful ("About the Program", "Learn More"), never "Welcome", and its button Learn More or Get Started. Never leave a page labelled "Welcome". Templates and recipes we ship keep the default theme on the Form Template, with no theme per template and no new packaged Form Theme records; a client's look is Form Style values, and a client org may still use its own theme.
 
 ## Components
 

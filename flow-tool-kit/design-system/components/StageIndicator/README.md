@@ -4,7 +4,7 @@ The page progress indicator for a multi-page form template.
 
 **Maps to:** `formStageIndicator`, driven by the Form Template's `Stage_Indicator_Type__c` (`base`, `path`, `vertical`, `footer base`, `footer path`) and `Hide_Stage_Indicator__c`. The package only shows it when the template has 3 or more pages.
 
-Which type (form-type rules, in the form-design skill's house preferences): `base` for a form of three or more pages that is not long, because it shows on phones; `vertical` with Stages mode for a long form, an application or grant with three or more pages or any form of three or more pages and about 10 minutes or more; hidden on one or two pages. `path` hides on phones, so a Form Template page does not use it, and the footer types are not used either. No "Page N of M" heading beside it.
+Which type (form-type rules, in the form-design skill's house preferences): `base` for a form of three or more pages that is not long, because it shows on phones; `vertical` with Stages mode for a long form, an application or grant with three or more pages or any form of three or more pages and about 10 minutes or more; hidden on one or two pages. `path` hides on phones, so a Form Template page does not use it, and the footer types are not used either. On a form of three or more pages, a Stacked page header may carry Page n of m as its kicker, never as the title.
 
 | `type` | Renders |
 | --- | --- |

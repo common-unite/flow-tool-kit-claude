@@ -90,6 +90,14 @@ def get(node, name, default=None):
     return default
 
 
+def field_of(node):
+    """A field's or condition's field API name as the package's import and runtime read it: fieldName__r's
+    QualifiedApiName first, else fieldName__c, whose "Object.Field" form (the Form Builder's) loses its object."""
+    reference = get(node, "fieldName__r")
+    name = reference.get("QualifiedApiName") if isinstance(reference, dict) else None
+    return str(name or (get(node, "fieldName__c") or "").split(".")[-1]).replace(STAR, NS)
+
+
 def bare(name):
     return local(str(name or "").replace(STAR, NS))
 
@@ -223,7 +231,7 @@ def latest_record_design(rows, name):
 def rules_by_name(design):
     out = {}
     for rule in get(design, "conditionalLogic__r") or []:
-        conditions = sorted((bare(get(c, "fieldName__c") or "").lower(), str(get(c, "operation__c") or ""),
+        conditions = sorted((bare(field_of(c)).lower(), str(get(c, "operation__c") or ""),
                              str(get(c, "value__c") if get(c, "value__c") is not None else ""))
                             for c in get(rule, "conditions__r") or [])
         out[rule.get("QualifiedApiName")] = {"type": get(rule, "conditionType__c") or "AND", "logic": get(rule, "customLogic__c") or "",
@@ -259,7 +267,7 @@ def field_label(field, obj, index):
     if custom:
         return custom
     entry = ((index or {}).get(obj) or {}).get("fields") or {}
-    name = str(get(field, "fieldName__c") or "").replace(STAR, NS)
+    name = field_of(field)
     return plain((entry.get(name) or entry.get(bare(name)) or {}).get("label") or bare(name))
 
 
@@ -273,7 +281,7 @@ def questions(design, default_object=None, index=None):
     for section in sorted(get(design, "sections__r") or [], key=lambda s: float(get(s, "position__c") or 0)):
         section_rule = rule_text(rules.get(get(section, "conditionalLogic__c")), get(section, "displayType__c"))
         for field in sorted(get(section, "fields__r") or [], key=lambda f: float(get(f, "position__c") or 0)):
-            name = str(get(field, "fieldName__c") or "").replace(STAR, NS)
+            name = field_of(field)
             if not name or name.lower() == "id":
                 continue
             obj = str(get(field, "Object__c") or root_obj).replace(STAR, NS)
@@ -558,7 +566,7 @@ def find_field_node(design, key):
     root_obj = str(get(design, "ObjectApiName__c") or "").replace(STAR, NS)
     for section in get(design, "sections__r") or []:
         for field in get(section, "fields__r") or []:
-            name = str(get(field, "fieldName__c") or "").replace(STAR, NS)
+            name = field_of(field)
             obj = str(get(field, "Object__c") or root_obj).replace(STAR, NS)
             if name and (bare(name).lower() == key.split(".")[-1] and (key.count(".") == 0 or bare(obj).lower() == key.split(".")[0] or not root_obj)):
                 return field

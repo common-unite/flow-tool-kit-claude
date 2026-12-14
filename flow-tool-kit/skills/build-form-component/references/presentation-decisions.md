@@ -122,8 +122,7 @@ Composition: a `formComponent` section embeds another component by name. That is
 
 ### 8. Traps
 
-- Unset options are absent keys; `config__c` never holds `null` or empty strings. Author the same way.
-- Older builder versions wrote about 35 default keys on every field. The current builder writes only what is set. Expect the long form in old records; do not copy it.
+- In metadata `config__c`, unset options are absent keys and never `null` or empty strings; `component.py cmt` writes it. The component JSON is different: the Python Form Builder (`component.py build`) writes every default explicitly, as the Form Builder hands its save.
 - **The path matters more than any key.** The component JSON and metadata `config__c` differ:
 
   | | Component JSON ([anatomy.md](anatomy.md)) | Metadata `config__c` |

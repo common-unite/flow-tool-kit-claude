@@ -33,7 +33,7 @@ PAGE_BUTTONS = ("Continue", "Next", "Submit", "Save", "Submit Form", "Submit App
 SUBMIT_BUTTONS = ("Submit", "Submit Form", "Submit Survey", "Submit Application", "Submit Registration", "Submit Payment", "Save",
                   "Save Proposal", "Register", "Apply Now", "Update")
 FREE_OBJECTS = ("Form_Submission__c", "Account", "Contact", "Lead", "Case", "Campaign", "CampaignMember")  # mapping-preference.md
-PAGE_OF = re.compile(r"\bpage\s+\d+\s+of\s+\d+\b", re.I)
+PAGE_OF = re.compile(r"\bpage\s+(\d+|\{\{\s*\$Page\.Number\s*\}\})\s+of\s+(\d+|\{\{\s*\$Page\.Count\s*\}\})", re.I)  # typed, or the merge fields
 EM_DASH = chr(0x2014)  # written as a code point so no editor or hook rewrites it
 # The parameters the package maps through URL Parameter Mapping; sourceId is read by the form itself and never mapped
 URL_PARAMETERS = tuple(f"pv{i}" for i in range(1, 10)) + ("utm_source", "utm_content", "utm_medium", "utm_term", "utm_campaign", "payment_intent", "eventType")
@@ -58,6 +58,16 @@ def sentences(text: str) -> int:
 def message_text(markup: str | None) -> str:
     blocks = [plain(b[1]) for b in re.findall(r"<(p|li)\b[^>]*>(.*?)</\1>", markup or "", re.S)]
     return " ".join(blocks) if blocks else plain(markup)
+
+
+def consistency_frame(plan: dict):
+    """The section frame the org's design principles chose, when one is clear."""
+    return (((plan.get("principles") or {}).get("clear") or {}).get("headers.frame") or {}).get("choice")
+
+
+def consistency_density(plan: dict):
+    """How much helper text the org's forms carry (help.density), when the org's design principles say so clearly."""
+    return (((plan.get("principles") or {}).get("clear") or {}).get("help.density") or {}).get("choice")
 
 
 def original_confirmation_problems(markup: str | None) -> list[str]:
@@ -219,17 +229,31 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         if button == "Next" and not long_form:
             errors.append(f"{where}: the forward button reads Continue, never Next")
         header = page.get("header") or {}
-        if header.get("title") and PAGE_OF.search(header["title"]):
-            errors.append(f"{where}: no 'Page N of M' heading; the indicator or the stage list already shows position")
+        numbered = [key for key in ("title", "subtitle", "lead", "tags", "footer") if PAGE_OF.search(str(header.get(key) or ""))]
+        if numbered:
+            errors.append(f"{where}: Page n of m goes only in a Stacked page header's kicker, never its {' or '.join(numbered)}")
+        elif header.get("kicker") and PAGE_OF.search(str(header["kicker"])):
+            if len(planrules.pages(plan)) < 3:
+                errors.append(f"{where}: Page n of m only on a form of three or more pages; this one has {len(planrules.pages(plan))}, so take the kicker off")
+            elif header.get("style") != "hero":
+                errors.append(f"{where}: Page n of m is a Stacked page header's kicker (header.style hero); the package draws no kicker in another style")
+        repeated = planrules.repeated_title(plan, p)
+        if repeated:
+            errors.append(f"{where}: its first section is titled {repeated!r}, the same as the title right above it (the banner or the page header): "
+                          "never the same title twice. Take the section's header off (Show_Header__c false, Section_Frame__c clean, the title kept in Title__c); "
+                          "draw_plan.py does this when it draws the plan again")
         for s, section in enumerate(page.get("sections") or []):
             sw = f"{where}, section {s + 1} ({section.get('Header_Title__c') or section.get('Title__c') or 'untitled'})"
             fields = section.get("fields") or []
             titled = bool(section.get("Header_Title__c"))
-            if titled and not section.get("Header_Subtitle__c") and not original:
+            # A header the org hides shows no subtitle, and an org whose forms are clean (help.density) gets none of the run's own
+            clean = consistency_density(plan) == "clean" or section.get("Show_Header__c") is False
+            if titled and not section.get("Header_Subtitle__c") and not original and not clean:
                 errors.append(f"{sw}: every titled section has a one-line description (Header_Subtitle__c)")
             if not titled and fields and section.get("Section_Frame__c") not in (None, "clean"):
                 warnings.append(f"{sw}: a section without a header is a follow-up or a note on a highlight bar; give it the clean frame or a title")
-            if titled and fields and section.get("Section_Frame__c") == "clean":
+            # A clean frame the org's design principles chose is the org's own look (consistency.follow_principles)
+            if titled and fields and section.get("Section_Frame__c") == "clean" and consistency_frame(plan) != "clean":
                 warnings.append(f"{sw}: every section that holds fields has a frame (box)")
             if not titled and not fields and not section.get("rich_text") and section.get("Component_Type__c") not in ("Flow", "Lightning Web Component"):
                 errors.append(f"{sw}: an empty section with no title, text or fields")

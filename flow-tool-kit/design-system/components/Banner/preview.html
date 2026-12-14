@@ -1,4 +1,4 @@
-<!-- @dsCard group="Sections" height=2600 width=900 subtitle="bannerSection · Banner__c" -->
+<!-- @dsCard group="Sections" height=2860 width=900 subtitle="bannerSection · Banner__c" -->
 <!doctype html>
 <html>
 <head><meta charset="utf-8"><title>Banner preview</title><style>body{margin:0;background:var(--ftk-color-background,var(--surface))}.pv{padding:24px 28px 32px;font-family:var(--font-sans);box-sizing:border-box;width:100%;max-width:900px}.pv-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}.pv-label{font:600 12px/1.4 var(--font-sans);color:var(--label);margin:0 0 6px;text-transform:uppercase;letter-spacing:.06em}.pv-note{font:13px/1.5 var(--font-sans);color:var(--text);margin:6px 0 0}.pv-card{background:var(--surface);border-radius:var(--radius-medium);box-shadow:0 2px 6px rgba(0,0,0,.12);overflow:hidden}.pv-card-body{padding:0 2.5rem 20px}.pv-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.pv-steps{display:grid;grid-template-columns:180px minmax(0,1fr);gap:12px}.pv-step{background:var(--surface);border-radius:var(--radius-medium);box-shadow:0 2px 6px rgba(0,0,0,.12);padding:14px;font:600 13px/1.5 var(--font-sans)}@media (max-width:560px){.pv-row,.pv-steps{grid-template-columns:minmax(0,1fr)}}</style></head>
@@ -15,6 +15,9 @@
     Block('Single-page form · layout compact · placement singleCardHeader', 'The recommended banner for a one-page form: it is the top of the form card, with square bottom corners and the fields lined up with its text.',
       h('div', { className: 'pv-card' }, h(F.Banner, Object.assign({}, base, { layout: 'compact', placement: 'singleCardHeader' })),
         h('div', { className: 'pv-card-body' }, h(F.TextInput, { label: 'First name', required: true, value: 'Sample' })))),
+    Block('Multi-page form without the vertical indicator · layout compact · title {{Name}}', 'Stored as merge fields and shown here filled in: title <p>{{Name}}</p> (the Form Template\'s name) and, on a very simple form, subtitle <p>{{$Page.FlowToolKit__Page_Label__c}}</p> (the current page\'s title). No page headers under it.',
+      h('div', { className: 'pv-card' }, h(F.Banner, Object.assign({}, base, { layout: 'compact', placement: 'singleCardHeader', title: '<p>Become a Member</p>', subtitle: '<p>Household</p>', tags: '' })),
+        h('div', { className: 'pv-card-body' }, h(F.TextInput, { label: 'Household name', required: true, value: 'Sample' })))),
     Block('Multi-page form with the vertical page indicator · layout overlay, height small · placement header', 'Short, so the first step sits right under it. The scrim is the main brand color, with one or two tags.',
       h('div', { className: 'pv-stack', style: { gap: 12 } }, h(F.Banner, Object.assign({}, base, { layout: 'overlay', placement: 'header', scrimColor: '#2b3a1f', tags: 'About 10 minutes' })),
         h('div', { className: 'pv-steps' }, h('div', { className: 'pv-step' }, '1  Household', h('br'), '2  Contact', h('br'), '3  Garden'), h('div', { className: 'pv-step' }, 'Household and income')))),

@@ -59,7 +59,7 @@ It reads the template, its pages and sections, every record component they draw 
 
 ```bash
 python3 scripts/convert.py plan --snapshot _forms/<slug>/convert/snapshot.json --plan _forms/<slug>/plan.json \
-  [--build-report <build-template's report.json>] [--catalog ftk-catalog/<org Id>/catalog.json] \
+  [--build-report <build-template's report.json>] [--catalog ftk-catalog/<customer>/catalog.json] \
   --out _forms/<slug>/convert/conversion.json
 ```
 

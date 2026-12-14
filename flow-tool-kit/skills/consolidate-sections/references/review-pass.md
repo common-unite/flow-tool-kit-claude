@@ -12,7 +12,7 @@ It never reads the org or measures sections itself. org-catalog does both, with 
 2. For each plan, run org-catalog's `catalog.py match <catalog.json> <plan.json> --out <match.json>`: the existing components each section matches, with `fit` covers (the component already has every field) or extend.
 
 ```bash
-python3 scripts/reviewpass.py review --catalog ftk-catalog/<org Id>/catalog.json \
+python3 scripts/reviewpass.py review --catalog ftk-catalog/<customer>/catalog.json \
   --plan _forms/application/plan.json=_forms/application/match.json --plan _forms/sign-up/plan.json --out review
 ```
 

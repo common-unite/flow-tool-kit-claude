@@ -27,7 +27,7 @@ sf data query -o <org-alias> -q "SELECT Id, FlowToolKit__QualifiedApiName__c, Fl
 
 ## The JSON the import takes
 
-The component JSON in [anatomy.md](anatomy.md): root `QualifiedApiName` (no `_v0`), `Label`, `*__ObjectApiName__c`, then `*__sections__r` with their `*__fields__r`, and optional `*__conditionalLogic__r` with `*__conditions__r`. An Export token from another org works as is. Start every section, field, rule and condition name with the component's name: child names are unique across the org, and a clash stops the import naming the component that owns it.
+The component JSON `scripts/component.py build` writes from choices ([boundary-shape-and-json.md](boundary-shape-and-json.md), Build the JSON; keys in [anatomy.md](anatomy.md)): root `QualifiedApiName` (no `_v0`), `Label`, `ObjectApiName__c`, then `sections__r` with their `fields__r`, and `conditionalLogic__r` with `conditions__r`. An Export token from another org works as is. Every section, field, rule and condition name starts with the component's form tag, as the Form Builder names it: child names are unique across the org, and a clash stops the import naming the component that owns it.
 
 ## Who can do it
 

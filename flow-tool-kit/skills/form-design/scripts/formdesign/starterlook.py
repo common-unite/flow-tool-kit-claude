@@ -113,7 +113,12 @@ GENERIC = re.compile(r"(p(age)?[\s_-]*)?\d+", re.I)
 FIELD_KINDS = ("emergency", "references", "organization", "person", "availability", "experience", "help", "agreement")
 TITLES = {"person": "About You", "address": "Address", "availability": "Availability", "experience": "Experience",
           "help": "How You Can Help", "emergency": "Emergency Contact", "references": "References", "organization": "Organization",
-          "agreement": "Agreement", "signature": "Signature", "guardian": "Parent or Guardian Signature", "more": "More About You"}
+          "agreement": "Agreement", "signature": "Signature", "guardian": "Parent or Guardian Signature", "more": "More About You",
+          "closing": "Anything Else"}
+# Kinds that are one group when they sit side by side and one of them is short: a shift, the ways to help and a reminder
+# are one part of the form, never three
+FAMILIES = ({"availability", "help"},)
+SHORT = 2
 OTHER_PEOPLE = ("emergency", "references", "guardian")
 SIGNS = re.compile(r"\b(signature|signed|sign here|e-?signature)\b", re.I)
 
@@ -140,9 +145,12 @@ def field_kind(field: dict, signer: dict | None) -> str | None:
 
 def regroup(page: dict, page_label, signers: dict) -> None:
     """A section the source does not name is split by what its questions ask: About You, Address, Availability, Experience,
-    Agreement, the respondent's signature and a parent or guardian's, in the source's order. `signers` is form-migrate's
-    signature mark by source id ({"part", "who"}). A section the source names is kept as it is."""
-    out = []
+    Agreement, the respondent's signature and a parent or guardian's, in the source's order (#408): an address, an
+    agreement or a signature stays where it was asked. Neighbouring kinds of one family join when one is short (a shift,
+    the ways to help and a reminder are one part); an open question after an agreement or a signature is its own closing
+    part, never inside it; and no two sections on the page share a title. `signers` is form-migrate's signature mark by
+    source id ({"part", "who"}). A section the source names is kept as it is."""
+    out, made = [], []
     for section in page["sections"]:
         if (not generic(section.get("Header_Title__c"), page_label) or len(section["fields"]) < 2
                 or any(f.get("control") == "Address" for f in section["fields"])):  # an address is one component, never split
@@ -151,15 +159,59 @@ def regroup(page: dict, page_label, signers: dict) -> None:
         runs: list = []
         for field in section["fields"]:
             kind = field_kind(field, signers.get(field.get("source_id")))
-            if kind is None:  # words that say nothing join the question before, never someone else's details
+            if kind is None and runs and runs[-1][0] in ("agreement", "signature", "guardian") and _open(field):
+                kind = "closing"  # "Anything else we should know?" after an agreement or a signature: never inside it
+            elif kind is None:  # words that say nothing join the question before, never someone else's details
                 kind = runs[-1][0] if runs and runs[-1][0] not in OTHER_PEOPLE else ("more" if runs else "person")
             if runs and runs[-1][0] == kind:
                 runs[-1][1].append(field)
             else:
                 runs.append((kind, [field]))
+        runs = _families(runs)
         rest = {k: v for k, v in section.items() if k not in ("fields", "Header_Title__c", "_key")}
-        out += [{**rest, "_key": section.get("_key"), "Header_Title__c": TITLES[kind], "fields": fields} for kind, fields in runs]
+        pieces = [{**rest, "_key": section.get("_key"), "Header_Title__c": TITLES[kind], "fields": fields} for kind, fields in runs]
+        out += pieces
+        made += pieces
     page["sections"] = out
+    distinct(out, made)
+
+
+def _open(field: dict) -> bool:
+    """An open question: long text, or words that ask ("Anything else?"); never a date or a signature's own part."""
+    return field.get("control") in ("TextArea", "RichText") or str(field.get("label") or "").strip().endswith("?")
+
+
+def _families(runs: list) -> list:
+    """Neighbouring runs of one family join when one of them is short; the group takes the kind most of it asks."""
+    out: list = []
+    for kind, fields in runs:
+        if out:
+            last_kind, last = out[-1]
+            same = last_kind == kind or any({last_kind, kind} <= family for family in FAMILIES)
+            if same and (last_kind == kind or min(len(last), len(fields)) <= SHORT):
+                tally = {}  # the group's kind: its most asked, the first on a tie
+                for f_kind, f_fields in ((last_kind, last), (kind, fields)):
+                    tally[f_kind] = tally.get(f_kind, 0) + len(f_fields)
+                best = max(tally, key=lambda k: (tally[k], k == last_kind))
+                out[-1] = (best, last + fields)
+                continue
+        out.append((kind, fields))
+    return out
+
+
+def distinct(sections: list, made: list) -> None:
+    """No two sections on a page share a title: a later one the starter named says it is more ("More About You",
+    "Availability, part 2"). A title the source gave is never changed."""
+    seen: dict = {}
+    for section in sections:
+        title = str(section.get("Header_Title__c") or "")
+        if not title:
+            continue
+        n = seen[_norm(title)] = seen.get(_norm(title), 0) + 1
+        if n > 1 and any(section is m for m in made):
+            new = "More About You" if title == TITLES["person"] and "more about you" not in seen else f"{title}, part {n}"
+            section["Header_Title__c"] = new
+            seen[_norm(new)] = seen.get(_norm(new), 0) + 1
 
 
 def split_address(page: dict) -> None:

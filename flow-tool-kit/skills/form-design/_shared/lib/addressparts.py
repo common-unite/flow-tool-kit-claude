@@ -46,9 +46,14 @@ def json_variant(field: dict) -> str | None:
 
 
 def json_name(field: dict) -> str:
+    """The field a component JSON field binds: fieldName__r.QualifiedApiName, as the package reads it, else fieldName__c
+    without the Form Builder's Object. prefix (Contact.MailingStreet)."""
+    for key, value in field.items():
+        if key.endswith("fieldName__r") and isinstance(value, dict) and value.get("QualifiedApiName"):
+            return str(value["QualifiedApiName"])
     for key, value in field.items():
         if key.endswith("fieldName__c") and value:
-            return str(value)
+            return str(value).split(".")[-1]
     return ""
 
 

@@ -47,7 +47,7 @@ sf data query -o <org-alias> -q "SELECT DeveloperName, FlowToolKit__config__c FR
 
 ## 4. Generate the files, never hand-type them
 
-Author the component JSON once (the same JSON a record component takes), check it, then:
+Build the component JSON once from choices (`component.py build`, the same JSON a record component takes), check it, then:
 
 ```
 python3 scripts/component.py cmt _forms/<slug>/components/Emergency_Contact.json \
