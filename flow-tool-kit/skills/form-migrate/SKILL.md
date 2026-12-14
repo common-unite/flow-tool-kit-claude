@@ -9,7 +9,7 @@ This skill answers one question about a form: **what does it actually do?** It r
 
 **Bring us whatever form you have.** FormAssembly and PDF forms get the deepest read (FormAssembly is the only source that also carries its Salesforce mapping). A brief for a form that does not exist yet works the same way. So do a Word document, a custom web form by its address, any other form builder, screenshots or phone photos of a paper form, and a spreadsheet listing the questions. When no reader fits, Claude reads the form itself and writes down every question faithfully, marking what it cannot see as unknown; the draft then takes a recommendation for whatever is missing and lists it as an assumption. No source is turned away for lack of an adapter.
 
-It is usually run by **ftk-start**, which reads the org first and records the setup answers. It can also be run on its own.
+It is usually run by **ftk-start**, which asks the one question a source form needs (its look) and takes the setup defaults. Nothing reads the org before the form's first canvas. It can also be run on its own.
 
 ## Where it runs
 
@@ -32,7 +32,9 @@ Say which runtime you are in when it limits the result (for example, "no org con
 
 ## Sources, files, running it and where each question is built
 
-**In chat, a PDF after the look answer:** form-design's `first_pass.py --pdf <the upload>` is the first command (the read; chat then writes the plan); it runs the pdf reader and `plan_form.py` itself (no connector describe: rows stay verify until the org work after the first canvas), so no page of this skill is read before it.
+**In chat, a PDF after the look answer:** form-design's `first_pass.py --pdf <the upload>` is the first command (the read; chat then writes the short spec); it runs the pdf reader and `plan_form.py` itself (no connector describe: rows stay verify until the org work after the first canvas), so no page of this skill is read before it.
+
+**In chat, a public FormAssembly link:** `python3 -I scripts/capture_public.py <form id> _forms/formassembly-<form id> "<form name>"` fetches and reads it once, read only; after the look answer, form-design's `first_pass.py _forms/formassembly-<form id>` is the next command. No other page of this skill is read for it, and the link is not opened again after the read. When the code cannot reach `tfaforms.com`: [references/chat-extraction.md](references/chat-extraction.md).
 
 To pick the source's reader, run the readers and the planner, and place each question, read [references/sources-and-running.md](references/sources-and-running.md) (Pick a source, Where files go, Running it, Reading the org, Where each question is built: the mapping preference).
 

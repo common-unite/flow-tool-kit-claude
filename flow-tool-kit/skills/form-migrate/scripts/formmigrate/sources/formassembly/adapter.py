@@ -80,6 +80,8 @@ def build(
         {"id": block["id"], "section": block["section"], "title": "", "text": block["text"]}
         for block in form_model.text_blocks
     ]
+    if form_model.save_and_resume:
+        document["form"]["save_and_resume"] = True
     document["images"] = list(form_model.images)
     document["custom_scripts"] = [
         {"index": index, "length": len(body), "body": body}

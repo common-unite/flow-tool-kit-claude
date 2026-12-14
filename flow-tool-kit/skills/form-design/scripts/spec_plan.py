@@ -11,7 +11,8 @@ separate boxes as one multi-select, the confirmation message and email, the hous
 ir.json and plan_form.py's mappings.json, then the normal strict draw runs (draw_plan.py).
 
 A spec that leaves out something it must say (a question neither placed nor dropped, a section with no title, a repeat
-group with no choice, the source's signers, the look, the objects, a show rule the source gives only in words) is refused
+group with no choice, the source's signers, the look, the objects, what the look for a brand kit found, a show rule the
+source gives only in words) is refused
 with one ERROR line per missing piece, and nothing is written or drawn: never a silent guess.
 
 --shell: the first canvas, from the page and section lines alone (each section either titled as the source titles one,
@@ -42,7 +43,15 @@ sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import orgprinciples  # noqa: E402
 
 SPEC_FILE = "spec.txt"
-HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library")
+HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization")
+# What the one look at this Claude account's artifacts found, for the brand kit question or offer the draw prints
+NO_KIT = ("none", "none found", "no kit")
+NOT_LISTED = ("unlisted", "not listed", "not possible", "cannot list")
+OWNERS = ("own", "shared", "unknown")
+NO_BRAND_LINE = ("no brand line: write what the one look at this Claude account's artifacts found, so the run prints the brand kit "
+                 "question or offer for the first canvas's reply: \"brand: none\" (the list was read and holds no \"<Organization> brand\"), "
+                 "\"brand: unlisted\" (this session cannot list them; never write none for a list that was not read), or each kit as "
+                 "\"brand: <its title> | own, shared or unknown | <its link>\", several with \";\" between them")
 # A control said in one word, and the (control, variant) the plan writes
 CONTROL_WORDS = {
     "text": ("TextInput", "standard"), "long": ("TextArea", "standard"), "textarea": ("TextArea", "standard"),
@@ -112,6 +121,31 @@ def parse(text: str) -> Spec:
                 continue
             spec.pages[-1]["sections"][-1]["questions"].append({"ref": parts[0], "opts": parts[1:], "line": n})
     return spec
+
+
+def brand_record(head: dict, errors: list) -> dict | None:
+    """intake.brand from the spec's brand line (and organization line): what the account's list showed, as the brand kit
+    standard writes it (A new design with no brand named). None, with the error, when the line says none of its three forms.
+    Titles are data: kept as written, and brandlook decides which is a kit."""
+    said = str(head.get("brand") or "").strip()
+    record: dict = {"answer": "", "yes": ""}
+    if head.get("organization"):
+        record["organization"] = head["organization"].strip()
+    if said.lower() in NOT_LISTED:
+        return {"looked": "not possible", **record}
+    if said.lower() in NO_KIT:
+        return {"looked": "account", "found": [], **record}
+    found = []
+    for kit in (k.strip() for k in said.split(";") if k.strip()):
+        title, owner, link = ([p.strip() for p in kit.split("|")] + ["", ""])[:3]
+        who, _, by = owner.partition(" by ")
+        if (who.strip().lower() or "unknown") not in OWNERS:
+            errors.append(f"brand: {owner!r} is not whose the kit is: write own, shared (shared by <name>) or unknown")
+            continue
+        found.append({"title": title, "owner": who.strip().lower() or "unknown", "by": by.strip(), "link": link})
+    if not found and not errors:
+        errors.append(NO_BRAND_LINE)
+    return {"looked": "account", "found": found, **record} if found else None
 
 
 def _plain(text) -> str:
@@ -261,6 +295,11 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         errors.append("no look line: write \"look: original\" or \"look: optimised\", the person's answer to the look question")
     if not shell and not head.get("objects"):
         errors.append("no objects line: write \"objects: Form_Submission\" (and Contact, Account or another object the form creates or updates)")
+    brand = None
+    if "brand" in head:
+        brand = brand_record(head, errors)
+    elif not shell:
+        errors.append(NO_BRAND_LINE)
     kind = head.get("kind", "other").lower() or "other"
     if kind not in starter_plan.KINDS:
         errors.append(f"kind {kind!r}: one of {', '.join(starter_plan.KINDS)}")
@@ -466,6 +505,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     rest = [f for f in ir.get("fields") or [] if f.get("id") not in placed and f.get("id") not in dropped and f.get("id") not in folded]
     work["fields"] = [*fields, *(dict(f, section_id=None, section_path=None) for f in rest)]
     plan = starter_plan.build(work, folder, look or None, head.get("form") or None, kind, edition, org_id, named_sections=True)
+    if brand:
+        plan["intake"]["brand"] = brand  # what was really looked at: the draw prints the kit's question, or the offer to make one
     return finish(plan, spec, placed, dropped, repeat_of, owner, by_id, head, library, shell)
 
 
@@ -674,7 +715,7 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         if settings.get("control"):
             control, variant = settings["control"]
             if control in CHOICE_CONTROLS and not entry.get("options"):
-                options = starter_plan.option_labels(by_id.get(i) or {})
+                options = starter_plan.plan_options(by_id.get(i) or {})
                 if not options:
                     errors.append(f"line {q['line']}: {i} as {control} needs its choices: add \"| options A; B; C\"")
                     continue
@@ -797,7 +838,7 @@ def condition(when: tuple, entries: dict, line: int, errors: list) -> dict | Non
         errors.append(f"line {line}: show when {ref!r}: no question of that id or label is on the form")
         return None
     controller = hit[1]
-    options = controller.get("options") or []
+    options = ladder.options(controller)  # the stored values: a choice drawn in the source's longer words keeps its value
     values = [value]
     if options and value not in options:
         values = [v.strip() for v in re.split(r"\s+or\s+", value)]

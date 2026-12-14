@@ -120,7 +120,9 @@ def local_images(plans: list, kit: pathlib.Path | None) -> dict:
         if shot and (base / shot).exists():
             files[f"source-{slug}"] = base / shot
     own = "banner" in files
-    if (not own or any(state(plan) in ("none", "not built") for _, plan, _ in plans)) and kit and (kit / PACKAGE_BANNER["path"]).exists():
+    states = [state(plan) for _, plan, _ in plans]
+    off = bool(states) and all(s == "off" for s in states)  # no form shows a banner picture (the original look, #419): none is sent
+    if (not own and not off or any(s in ("none", "not built") for s in states)) and kit and (kit / PACKAGE_BANNER["path"]).exists():
         files["package-banner" if own else "banner"] = kit / PACKAGE_BANNER["path"]
     return files
 

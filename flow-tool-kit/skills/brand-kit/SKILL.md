@@ -172,7 +172,7 @@ Each brand is its own design system and its own folder. An org's Form Style defa
 
 | Mistake | Fix |
 |---|---|
-| Home page only, or a handful of pages | Every page in the navigation; the picker is where it narrows |
+| Home page only, or the whole site unasked | The home page and up to 4 key pages; the picker narrows |
 | A platform's preset palette taken as the brand | `site_styles.py` leaves untouched presets out and lists them in the review |
 | A light brand color on white buttons | Darkened to 4.5:1 by `confirm`; the original kept as the accent |
 | Picks asked for as a numbered list, bullets or a table, or "reply with the numbers" | The picker artifact, recommendations pre-selected, and one line; the picks come back from its database |
@@ -180,7 +180,7 @@ Each brand is its own design system and its own folder. An org's Form Style defa
 | Saying the picks are saved before reading them back | Read them back from the picker artifact first ([references/review-and-picks.md](references/review-and-picks.md), In chat) |
 | A picker in chat whose pictures come from outside addresses, or "download the file and open it" | An artifact with every picture embedded (`--chat`, `--captured`), each thumbnail checked before it is handed over |
 | Reading the site in chat before checking Claude in Chrome | Check it first; not on, say how to turn it on and stop |
-| A kit written by hand, or a canvas drawn before the kit | Only `confirm --confirmed` on the person's picks and yes makes a kit; ask "draw now in neutral styling, or wait?" |
+| A kit written by hand, or a canvas held for the kit | Only `confirm --confirmed` on the person's picks and yes makes a kit; the canvas is drawn first, restyled after |
 | Saving org-wide without being told to | Asked every time; only an answer that says org-wide changes other forms |
 | Saying that org-wide puts the brand on the next form built here | It does not: the kit does, on a yes. Org-wide reaches forms with no style of their own, and its logo every form with none of its own |
 | A made-up organization name, or a date the person never confirmed | Ask for the name; `--confirmed` only on their yes |

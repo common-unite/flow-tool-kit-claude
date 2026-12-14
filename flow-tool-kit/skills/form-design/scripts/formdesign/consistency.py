@@ -128,14 +128,16 @@ def _block(block: list, fields: dict, new: bool) -> list[dict]:
     return out
 
 
-def address_blocks(plan: dict, split: bool = False) -> list[str]:
+def address_blocks(plan: dict, split: bool = False, original: bool = False) -> list[str]:
     """Street, City, State and ZIP asked as questions are Flow Tool Kit's Address component, each address in its own section:
     one row and all five parts (an address with a part left out draws one blank box). The row carries the street question's
     words, id and show rule; each part its own question's. Questions beside one address stay in their section, the address
     right after it; with two addresses in one section each takes the place of its first part. In a section the run names
     (the starter's own title, or `grouped_by_run`), one address also stays where it was asked: the questions before it,
     the address, then the questions after it, untitled for the starter to group (#408). Without split (every draw)
-    only a section that is one address and nothing else is normalised, in place, its title kept."""
+    only a section that is one address and nothing else is normalised, in place, its title kept. With the original look
+    (`original`) an address taken out of a section the source names stays where it is asked and gets no title of its own,
+    so it reads as part of that section and takes no number: the source's sections and their numbers stay as printed (#419)."""
     found = [(p, s, block) for p, page in enumerate(planrules.pages(plan)) for s, section in enumerate(page.get("sections") or [])
              for block in _blocks(section)]
     if not split:
@@ -183,6 +185,15 @@ def address_blocks(plan: dict, split: bool = False) -> list[str]:
                 address = {**(frame if before else section), "fields": piece, "Header_Title__c": "Address",
                            **({"condition": rule} if rule else {})}
                 pieces = ([{**section, "fields": before}] if before else []) + [address] + ([{**frame, "fields": after}] if after else [])
+            elif len(blocks) == 1 and original and others:
+                # The original look: the address stays where the source asks it, inside the source's own section. The
+                # component is its own section when built, so it is drawn untitled between the questions before and after it
+                block, piece, rule = built[0]
+                first = section["fields"].index(block[0][0])
+                before = [f for f in section["fields"][:first] if id(f) not in taken]
+                after = [f for f in section["fields"][first:] if id(f) not in taken]
+                address = {**(frame if before else section), "fields": piece, **({"condition": rule} if rule else {})}
+                pieces = ([{**section, "fields": before}] if before else []) + [address] + ([{**frame, "fields": after}] if after else [])
             elif len(blocks) == 1:  # one address: the questions beside it keep the section, the address right after it
                 block, piece, rule = built[0]
                 address = {**(frame if others else section), "fields": piece, **({"Header_Title__c": "Address"} if others else {}),
@@ -208,7 +219,7 @@ def address_blocks(plan: dict, split: bool = False) -> list[str]:
                 for n in range(1, len(pieces) - 1):
                     if "title" not in pieces[n] and pieces[n + 1].get("title"):  # questions, then an address
                         pieces[n]["title"], pieces[n + 1]["title"] = pieces[n + 1]["title"], ""
-                pieces = [{**(section if n == 0 else frame), **({"Header_Title__c": piece["title"]} if n and piece.get("title") else {}),
+                pieces = [{**(section if n == 0 else frame), **({"Header_Title__c": piece["title"]} if n and piece.get("title") and not original else {}),
                            **{k: v for k, v in piece.items() if k != "title"}} for n, piece in enumerate(pieces)]
             out += pieces
         page["sections"] = out
@@ -275,6 +286,9 @@ def typed_controls(plan: dict) -> list[str]:
     return lines
 
 
+REQUIRED_MARK = " *"
+
+
 def consents(plan: dict) -> list[str]:
     lines = []
     for _, _, _, section, where in planrules._sections(plan):
@@ -283,7 +297,26 @@ def consents(plan: dict) -> list[str]:
                 f["variant"] = "attestation"
                 f.setdefault("attestation_text", f.get("label"))
                 lines.append(f"{where}.fields[{i}]: {f.get('label')!r} is the consent checkbox (attestation), never the toggle")
+            if f.get("control") == "Checkbox" and f.get("variant") == "attestation" and required_mark(f):
+                lines.append(f"{where}.fields[{i}]: {f.get('label')!r} is required, so its statement ends with the required mark")
     return lines
+
+
+def required_mark(f: dict) -> bool:
+    """A required consent keeps its required mark (#419). The consent card has no label above it (the build hides it,
+    labelVariant none), and the label is where the form draws the mark, so a required box's statement says it itself: the
+    statement the card shows ends with " *", as a paper form prints it ("I agree to a background check. *"). Only a
+    one-line consent, whose statement is its label; the mark goes again when the box is no longer required. True when the
+    statement changed."""
+    text, label = str(f.get("attestation_text") or ""), str(f.get("label") or "").strip()
+    bare = text.removesuffix(REQUIRED_MARK)
+    if not label or bare.strip() != label:
+        return False
+    wanted = bare + REQUIRED_MARK if f.get("required") else bare
+    if wanted == text:
+        return False
+    f["attestation_text"] = wanted
+    return True
 
 
 def _components(plan: dict, page: dict, before: int) -> None:
@@ -778,7 +811,7 @@ def apply(plan: dict, ir: dict | None = None, fields: bool = True, split: bool =
     before = json.dumps(plan, sort_keys=True)
     lines = typed_controls(plan) + consents(plan)
     if not planrules.kept(plan, "custom_address"):
-        lines += address_blocks(plan, split)
+        lines += address_blocks(plan, split, planrules.is_original(plan))
     lines += guardian_sections(plan, split) + signature_layout(plan) + guardian_rule(plan, ir) + follow_principles(plan)
     lines += address_headings(plan)
     return lines if json.dumps(plan, sort_keys=True) != before else []

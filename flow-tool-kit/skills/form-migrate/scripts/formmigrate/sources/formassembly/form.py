@@ -123,6 +123,8 @@ class FormModel:
     findings: list[str] = dataclass_field(default_factory=list)
     # Each htmlSection text block, in page order: {"id", "section", "text"}.
     text_blocks: list[dict] = dataclass_field(default_factory=list)
+    # The page offers FormAssembly's save and resume ("Save my progress and resume later"): the rebuilt form keeps it.
+    save_and_resume: bool = False
 
     def conditional_rules(self) -> list[ConditionalRule]:
         """Every parsed condition, whatever element carried it."""
@@ -389,12 +391,24 @@ class _FormParser(HTMLParser):
             self.model.custom_scripts.append(body)
 
 
+# FormAssembly's save and resume, as its public page carries it: a "saveAndResume" block holding the "Save my progress
+# and resume later" link (tfa_saveForLaterLink) and the link to resume a saved response (/forms/resume/<id>).
+_SAVE_AND_RESUME_RE = re.compile(r"""class=["']saveAndResume|tfa_saveForLater|/forms/resume/""", re.I)
+
+
 def parse(html_text: str) -> FormModel:
     """Parse rendered form HTML into a :class:`FormModel`."""
     model = FormModel()
     parser = _FormParser(model)
     parser.feed(html_text)
     parser.close()
+
+    if _SAVE_AND_RESUME_RE.search(html_text):
+        model.save_and_resume = True
+        model.findings.append(
+            "The form offers save and resume (Save my progress and resume later): the rebuilt form keeps it, as "
+            "Save Progress with its resume link."
+        )
 
     if model.custom_scripts:
         model.findings.append(

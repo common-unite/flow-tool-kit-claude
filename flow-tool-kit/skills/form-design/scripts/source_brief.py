@@ -30,7 +30,13 @@ def flat(value, limit: int | None = None) -> str:
 
 
 def choices(options: list) -> str:
-    names = [str(o.get("label", o.get("value", ""))) if isinstance(o, dict) else str(o) for o in options]
+    """Each choice, with the words the source prints for it when they say more than its stored value ("No" printed as
+    "No, I am 16 or 17 (a parent or guardian co-signs below)"): the form shows the printed words, never the short value."""
+    names = []
+    for o in options:
+        name = str(o.get("label", o.get("value", ""))) if isinstance(o, dict) else str(o)
+        printed = str(o.get("label_as_printed") or "").strip() if isinstance(o, dict) else ""
+        names.append(f'{name} (printed: "{printed}")' if printed and printed != name else name)
     return " | ".join(names[:CHOICES]) + (f" | and {len(names) - CHOICES} more in ir.json" if len(names) > CHOICES else "")
 
 
