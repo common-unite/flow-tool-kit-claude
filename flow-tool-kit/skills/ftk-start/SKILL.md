@@ -92,7 +92,7 @@ Save the answers to the project config right away. What they drive:
 
 ### 5. Design systems: none for a canvas
 
-form-design draws with **FlowToolKit Forms**, this plugin's one design system. A canvas writes the kit's own files into itself, so drawing never installs, updates or looks for a design system. Only when the person wants to use a design system themselves, load `flow-tool-kit:ftk-design-system` with the Skill tool (in chat, read its SKILL.md) and follow [references/design-systems.md](references/design-systems.md): `scripts/ds_install.py decide` finds their copy by link or by title and type, and a copy that exists is updated in place, same link, never a second one. Never point at a design system on someone else's account. Site Blocks is Flow Tool Kit - Sites' own.
+form-design draws with **FlowToolKit Forms**, this plugin's one design system. A canvas writes the kit's own files into itself, so drawing never installs, updates or looks for a design system. Only when the person wants to use a design system themselves, load `flow-tool-kit:ftk-design-system` with the Skill tool (in chat, read its SKILL.md) and follow [references/design-systems.md](references/design-systems.md): `scripts/ds_install.py decide` finds their copy by link or by title and type, and a copy that exists is updated in place, same link, never a second one. Never point at a design system on someone else's account. Site Blocks is Flow Tool Kit (Sites)' own.
 
 ### 6. Show the plan
 
@@ -134,7 +134,7 @@ Then show the draft and list every one of those as an assumption the person can 
 | Check a client's guest exposure (what the public can reach through their sites) | sf-guest-audit |
 | A site page with no form (a landing page, program page or listing) | Sites (below) |
 
-**Sites:** site pages are the **Flow Tool Kit - Sites** plugin's: load `flow-tool-kit-sites:sites-start` with the Skill tool. Not installed: say one line, "Install Flow Tool Kit - Sites from the same marketplace for site pages.", and go on with any form part.
+**Sites:** site pages are the **Flow Tool Kit (Sites)** plugin's: load `flow-tool-kit-sites:sites-start` with the Skill tool. Not installed: say one line, "Install Flow Tool Kit (Sites) from the same marketplace for site pages.", and go on with any form part.
 
 A request that matches two rows runs both, sharing their common steps once. When it is unclear whether the request is about a form or about a site, that is step 2's one question, for example "What should I build? A. A form or flow in Salesforce (recommended) B. Website pages, UX and UI design", and pick the route from the answer.
 

@@ -1,10 +1,10 @@
 ![Flow Tool Kit by Common-Unite](https://raw.githubusercontent.com/common-unite/flow-tool-kit-claude/main/public-assets/flow-tool-kit-by-common-unite.png)
 
-# Flow Tool Kit - Sites
+# Flow Tool Kit (Sites)
 
 Design Experience Cloud site pages with the FlowToolKit Site Blocks design system and build them in Salesforce. Describe a landing page, a program page, a listing or a page that holds a form, or share a mockup or your website, and Claude drafts the page as a review canvas at desktop and phone width, takes your changes, then builds the approved design into your LWR or Aura site, publishes it and checks every section on the live page.
 
-Flow Tool Kit - Sites is the companion to the **Flow Tool Kit** plugin, from the same marketplace. Install both: Sites uses Flow Tool Kit's project setup, org connection, brand kit, forms, record-page forms and guest access skills.
+Flow Tool Kit (Sites) is the companion to the **Flow Tool Kit** plugin, from the same marketplace. Install both: Sites uses Flow Tool Kit's project setup, org connection, brand kit, forms, record-page forms and guest access skills.
 
 By Common-Unite. **Support:** ask in our Slack community first, [https://common-unite.my.site.com/slack](https://common-unite.my.site.com/slack), or email support@common-unite.com.
 

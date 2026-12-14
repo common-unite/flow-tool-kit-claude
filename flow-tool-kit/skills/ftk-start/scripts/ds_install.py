@@ -20,8 +20,8 @@ prepare --update <link> plans the same files for publishing into that existing a
 copy's own file list, one path per line) adds the files the kit no longer has, to remove in the first call.
 
 Each plugin ships its one design system in its own design-system/ folder (the plugin design system Claude Desktop
-reads): FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit - Sites. Beside it, one skill holds
-kits.json, the kit's version and content checksum: ftk-design-system here, sites-start in Flow Tool Kit - Sites. Nothing
+reads): FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit (Sites). Beside it, one skill holds
+kits.json, the kit's version and content checksum: ftk-design-system here, sites-start in Flow Tool Kit (Sites). Nothing
 is downloaded or attached. Both are found with _shared/lib/siblings.py: the kits.json skill as `ftk-design-system/` or
 `<plugin>:ftk-design-system/` (--kits-dir or $FTK_DESIGN_SYSTEMS_DIR points at another one, such as the sites-start
 skill for Site Blocks), the design-system folder from it with forms_dir ($FTK_DESIGN_SYSTEM_DIR points at another one).
@@ -60,7 +60,7 @@ LIBRARY = "ftk-design-system"
 KITS_ENV = "FTK_DESIGN_SYSTEMS_DIR"
 CONFIG_KEYS = {"ftk-forms": "forms", "site-blocks": "site_blocks"}
 KITS = {"ftk-forms": "FlowToolKit Forms", "site-blocks": "FlowToolKit Site Blocks"}
-PLUGINS = {"ftk-forms": "Flow Tool Kit", "site-blocks": "Flow Tool Kit - Sites"}  # the plugin that ships each kit
+PLUGINS = {"ftk-forms": "Flow Tool Kit", "site-blocks": "Flow Tool Kit (Sites)"}  # the plugin that ships each kit
 HOMES = {"ftk-forms": "ftk-design-system", "site-blocks": "sites-start"}  # the skill that holds its kits.json
 FORMS_URL_PLACEHOLDER = "__FTK_FORMS_DESIGN_SYSTEM_URL__"
 INDEX = "project/design-system.json"
@@ -353,7 +353,7 @@ def main(argv=None) -> int:
     s = sub.add_parser("status")
     s.add_argument("--config", default="flow-tool-kit.json")
     s.add_argument("--kits-dir", help="the skill folder holding kits.json (default: the ftk-design-system skill; "
-                                      "Flow Tool Kit - Sites' sites-start for Site Blocks)")
+                                      "Flow Tool Kit (Sites)' sites-start for Site Blocks)")
     d = sub.add_parser("decide")
     d.add_argument("--kit", required=True, choices=sorted(KITS))
     d.add_argument("--listing", help="the person's artifacts, saved as a JSON list of {url, title, type, updated_at}")
@@ -368,7 +368,7 @@ def main(argv=None) -> int:
     p.add_argument("--forms-url", help="the person's FlowToolKit Forms link (Site Blocks needs it)")
     p.add_argument("--title")
     p.add_argument("--kits-dir", help="the skill folder holding kits.json (default: the ftk-design-system skill; "
-                                      "Flow Tool Kit - Sites' sites-start for Site Blocks)")
+                                      "Flow Tool Kit (Sites)' sites-start for Site Blocks)")
     p.add_argument("--update", metavar="LINK", help="the existing copy to update in place (same link), from decide")
     p.add_argument("--existing", help="the existing copy's file list, one path per line, to remove what the kit no longer has")
     a = ap.parse_args(argv)

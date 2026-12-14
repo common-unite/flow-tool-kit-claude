@@ -9,7 +9,7 @@ Flow Tool Kit's form component goes straight onto a Lightning record page or an 
 
 This skill is the pattern guide for that: when to reach for it, which of the two package components fits, how to place and set it up (by hand, or as metadata in Claude Code), the access each audience needs, and the check. Writing a component of your own is the fallback, for the two things the page settings cannot do.
 
-**Called by** Flow Tool Kit - Sites' design-to-blocks and build-site-pages, when a site section needs a simple form or a record display; build-form-component, when a component it built should show on a page; ftk-start, for "put this form on the page". Also directly. **Reads** the project's `flow-tool-kit.json` and the Form Component (or its JSON). **Hands off** guest access to flow-access-fix and sf-guest-audit, building the form itself to build-form-component, site pages to Flow Tool Kit - Sites' build-site-pages, and custom section components to build-custom-lwc (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:sf-guest-audit`, `flow-tool-kit:build-form-component`, `flow-tool-kit-sites:build-site-pages`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
+**Called by** Flow Tool Kit (Sites)' design-to-blocks and build-site-pages, when a site section needs a simple form or a record display; build-form-component, when a component it built should show on a page; ftk-start, for "put this form on the page". Also directly. **Reads** the project's `flow-tool-kit.json` and the Form Component (or its JSON). **Hands off** guest access to flow-access-fix and sf-guest-audit, building the form itself to build-form-component, site pages to Flow Tool Kit (Sites)' build-site-pages, and custom section components to build-custom-lwc (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:sf-guest-audit`, `flow-tool-kit:build-form-component`, `flow-tool-kit-sites:build-site-pages`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
 
 **Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
 
@@ -29,7 +29,7 @@ Not this: a multi-page process with stages, a submission record or a confirmatio
 
 | Runtime | What works |
 |---|---|
-| Claude Code, local or on the web, with the Salesforce CLI | Everything: write the FlexiPage or site page that places the component, deploy it, set up access and check it as each audience. Site pages go through Flow Tool Kit - Sites' build-site-pages |
+| Claude Code, local or on the web, with the Salesforce CLI | Everything: write the FlexiPage or site page that places the component, deploy it, set up access and check it as each audience. Site pages go through Flow Tool Kit (Sites)' build-site-pages |
 | claude.ai chat, with or without a Salesforce connector | The plan and the click-by-click setup in Lightning App Builder or Experience Builder, the settings to tick, the access list. A connector that runs queries can find the Form Component's name. Placing it as metadata and deploying needs Claude Code, which the person hears in one line |
 
 ## Step 1: Pick the component
@@ -67,7 +67,7 @@ The Save button shows unless Hide Save Button is on (Enable Save Actions off on 
 **As metadata (Claude Code).** The placement then lives in the project's source and deploys to every org:
 
 - **Lightning record page:** retrieve the object's FlexiPage, add a `componentInstance` with `<componentName>FlowToolKit:lightningRecordForm</componentName>` and one `componentInstanceProperties` per setting, deploy. The snippet is in [references/deploy-and-check.md](references/deploy-and-check.md). Activation stays in App Builder unless the app's metadata already assigns the page.
-- **Site page:** an item in Flow Tool Kit - Sites' build-site-pages `page.json`, which writes the view, deploys, publishes and checks it logged out:
+- **Site page:** an item in Flow Tool Kit (Sites)' build-site-pages `page.json`, which writes the view, deploys, publishes and checks it logged out:
 
   ```json
   {"kind": "component", "definition": "FlowToolKit:lightningRecordFormDynamicDisplay",
@@ -94,7 +94,7 @@ Ask which permission sets get the grants. A guest form: **flow-access-fix** sets
 As each audience, never only as yourself and never in Builder's preview:
 
 1. **The page:** the form renders, styled like the org's other Flow Tool Kit forms, with its Save button (unless hidden).
-2. **Saving:** change a field, press Save, reload: the value is there. A create form: submit it, see the confirmation (or the page it goes to), and find the new record (`sf data query`).
+2. **Saving, never unasked.** The default is to fill the form in and stop before Save or Submit, and to offer that first: a save changes a real record, and a create form makes one and sets off whatever the org runs on it (flows, assignment rules, emails to staff). Saving or submitting needs the person's yes for that form, in the org it names and, on an edit form, on the record they chose. Then obviously fake data only: text starts `BT_` wherever it can (`BT_Save Check`), and the one email address is `ftk.test.recipient@example.org`, where no one receives mail. Save, reload and see the value; on a create form see the confirmation (or the page it goes to) and find the new record (`sf data query`). Clean up afterwards: put the old value back, name every record the check made, and delete one only on the person's own yes for it. Without the yes, give the person these steps to do themselves and report saving as not checked.
 3. **A rule:** a required field left blank or a validation rule broken: nothing saves and the message shows.
 4. **Read only:** as a user who may read but not edit the record, the form is read only.
 5. **A site:** published, then loaded as a member and, for a public page, as a guest in a fresh private window. On LWR, **FlowToolKit LWR Support** must be in the Theme Footer and the site published after every change and every Flow Tool Kit upgrade, or the form fails to load.

@@ -672,8 +672,11 @@ def dedupe_params(params):
 
 
 # ---------------------------------------------------------------- the command line both scripts share
-def run_cli(argv, kind, check_kind, section_kind, flow_kind, doc):
-    """check | section | flow-screen, the same for both kinds. Exit 0 clean, 1 errors, 2 a bad spec or argument."""
+def run_cli(argv, kind, check_kind, section_kind, flow_kind, doc, org_check=None):
+    """check | section | flow-screen, the same for both kinds. Exit 0 clean, 1 errors, 2 a bad spec or argument.
+
+    org_check(spec, components, direct) adds the findings that need the org's Form Component names (--org-components);
+    direct is true when the output is written straight onto a section in the org, with no build to check it."""
     import argparse
     import sys
     parser = argparse.ArgumentParser(description=doc.splitlines()[0])
@@ -682,6 +685,9 @@ def run_cli(argv, kind, check_kind, section_kind, flow_kind, doc):
         p = sub.add_parser(cmd)
         p.add_argument("spec")
         p.add_argument("--org-tags", help="comma-separated Section Tag values the org has (Data Conversion Tag(s))")
+        if org_check:
+            p.add_argument("--org-components", help="comma-separated API names of the Form Components the org has (a Table's "
+                           "row form is checked against them)")
         p.add_argument("--namespace", default=DEFAULT_NAMESPACE, help="the package namespace (blank inside the package)")
         if cmd == "section":
             p.add_argument("--format", choices=("plan", "record", "values"), default="plan",
@@ -697,6 +703,9 @@ def run_cli(argv, kind, check_kind, section_kind, flow_kind, doc):
         return 2
     tags = [t.strip() for t in (args.org_tags or "").split(",") if t.strip()] or None
     findings = check_kind(spec, tags)
+    if org_check:
+        components = None if args.org_components is None else [c.strip() for c in args.org_components.split(",") if c.strip()]
+        findings += org_check(spec, components, args.command == "section" and args.format != "plan")
     for f in findings:
         print(f, file=sys.stderr if args.command != "check" else sys.stdout)
     if args.command == "check":

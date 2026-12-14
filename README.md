@@ -2,13 +2,13 @@
 
 # Flow Tool Kit for Claude
 
-Two plugins from one marketplace. The `flow-tool-kit` plugin gives Claude the skills, standards and worked examples the makers of Flow Tool Kit use in their own client work. Bring it a FormAssembly link, a PDF, a Word document, a Google Form or just a description, and Claude reads it, asks only what is missing, draws the design for your review, and builds the Form Template, the emails and the flows that save every answer to the right records. The same skills build record-page interfaces and advanced Flow screens on Flow Tool Kit. Its companion, `flow-tool-kit-sites` (**Flow Tool Kit - Sites**), designs Experience Cloud site pages with the FlowToolKit Site Blocks design system and builds them in your org. Install both.
+Two plugins from one marketplace. The `flow-tool-kit` plugin gives Claude the skills, standards and worked examples the makers of Flow Tool Kit use in their own client work. Bring it a FormAssembly link, a PDF, a Word document, a Google Form or just a description, and Claude reads it, asks only what is missing, draws the design for your review, and builds the Form Template, the emails and the flows that save every answer to the right records. The same skills build record-page interfaces and advanced Flow screens on Flow Tool Kit. Its companion, `flow-tool-kit-sites` (**Flow Tool Kit (Sites)**), designs Experience Cloud site pages with the FlowToolKit Site Blocks design system and builds them in your org. Install both.
 
 It works against whichever Salesforce org you connect, on the free or paid Flow Tool Kit edition. Nothing in it names a particular org, computer or company, and it collects no data: everything runs in your own Claude session, against your own org and the websites you name.
 
 **Flow Tool Kit**, 24 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the FlowToolKit Forms design system the others draw with.
 
-**Flow Tool Kit - Sites 1.0.1**, 3 skills: **sites-start** (its front door, which also holds the Site Blocks files), design-to-blocks and build-site-pages.
+**Flow Tool Kit (Sites) 1.0.2**, 3 skills: **sites-start** (its front door, which also holds the Site Blocks files), design-to-blocks and build-site-pages.
 
 By Common-Unite. **Support:** ask in our Slack community first, [https://common-unite.my.site.com/slack](https://common-unite.my.site.com/slack), or email support@common-unite.com.
 
@@ -22,7 +22,7 @@ By Common-Unite. **Support:** ask in our Slack community first, [https://common-
 - Python 3.
 - Opus 5.5, which we recommend whenever you design or convert a form: choose it in the model menu in claude.ai, or with `/model` in Claude Code.
 
-Each plugin's own README ([Flow Tool Kit](flow-tool-kit/README.md), [Flow Tool Kit - Sites](flow-tool-kit-sites/README.md)) lists what each skill runs, sends and fetches, and how the one optional secret (a FormAssembly access token) is kept.
+Each plugin's own README ([Flow Tool Kit (Forms)](flow-tool-kit/README.md), [Flow Tool Kit (Sites)](flow-tool-kit-sites/README.md)) lists what each skill runs, sends and fetches, and how the one optional secret (a FormAssembly access token) is kept.
 
 ## Install in Claude Code
 
@@ -65,7 +65,7 @@ Updates arrive on their own, Team included: the marketplace's **Sync automatical
 
 ## The design systems
 
-The review canvases draw with two design systems, one inside each plugin, in its own `design-system/` folder, at the version that matches that plugin: FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit - Sites. There is nothing to download, attach or unpack, in Claude Code or in claude.ai chat (Team and Enterprise included), and each plugin update brings its matching kit. A canvas carries the files it draws with, so drawing never installs a design system; your own copy in your claude.ai account is installed only when you ask for one, and a copy you have is updated in place, same link, never copied again. Ask Claude to "check my Flow Tool Kit design systems" to see what is installed. Details, including what the status check reports: [The design systems](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#the-design-systems).
+The review canvases draw with two design systems, one inside each plugin, in its own `design-system/` folder, at the version that matches that plugin: FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit (Sites). There is nothing to download, attach or unpack, in Claude Code or in claude.ai chat (Team and Enterprise included), and each plugin update brings its matching kit. A canvas carries the files it draws with, so drawing never installs a design system; your own copy in your claude.ai account is installed only when you ask for one, and a copy you have is updated in place, same link, never copied again. Ask Claude to "check my Flow Tool Kit design systems" to see what is installed. Details, including what the status check reports: [The design systems](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#the-design-systems).
 
 ## Flow Tool Kit videos
 

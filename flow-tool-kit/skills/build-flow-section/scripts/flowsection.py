@@ -11,7 +11,8 @@ plugin's documentation standard.
     python3 flowsection.py check <Flow_Api_Name.flow-meta.xml> [--audiences guest,portal] [--namespace FlowToolKit]
 
 scaffold writes <project-dir>/force-app/main/default/flows/<api_name>.flow-meta.xml and prints its path. It refuses
-to overwrite an existing file unless --force is given. check prints one line per finding and exits 1 when any
+to overwrite an existing file unless --force is given. The flow is written as Draft, so a deploy never turns it on;
+--active writes Active, only after the person's yes to a question that says the deploy turns the flow on. check prints one line per finding and exits 1 when any
 finding is an error.
 
 Exit codes: 0 clean (warnings allowed), 1 errors found, 2 a malformed spec, file or argument.
@@ -216,7 +217,7 @@ def validate_spec(spec):
 # ---------------------------------------------------------------- scaffold
 
 
-def scaffold(spec, namespace=DEFAULT_NAMESPACE, api_version=DEFAULT_API_VERSION, active=True):
+def scaffold(spec, namespace=DEFAULT_NAMESPACE, api_version=DEFAULT_API_VERSION, active=False):
     ns = namespace + "__" if namespace else ""
     pfx = namespace + ":" if namespace else "c:"
     sub_obj = ns + "Form_Submission__c"
@@ -967,8 +968,9 @@ def check(xml_text, audiences=(), namespace=DEFAULT_NAMESPACE, file_name=None):
     if text_of(root, "isTemplate") == "true":
         err("is-template", "isTemplate is true: a template is never active and never listed. Remove it from the clone")
     if text_of(root, "status") != "Active":
-        warn("not-active", "status is %s: the form reads the active version's variables, and the page section "
-             "picklist lists only active flows. Activate it after the deploy" % text_of(root, "status"))
+        warn("not-active", "status is %s, so a deploy does not turn the flow on. The form reads the active version's "
+             "variables, and the page section picklist lists only active flows: activating it is its own question to "
+             "the person, after the deploy" % text_of(root, "status"))
     if not (text_of(root, "description") or "").strip():
         err("no-flow-description", "the flow needs a description: what it does, where it runs, what it hands back")
     label = text_of(root, "label") or ""
@@ -1160,8 +1162,13 @@ def check(xml_text, audiences=(), namespace=DEFAULT_NAMESPACE, file_name=None):
              "each removed saved row in the collection with IsDeleted true (drop only rows with no Id), as the "
              "repeater's prefillRecords output does, so the save and the conversion delete it" % "; ".join(drops))
 
-    # a System Mode read handed to a screen goes through the FLS Record(s) Sanitizer first
+    # System mode is the org's own choice, asked before the flow is built that way; the file cannot show the yes, so
+    # every check says it. A System Mode read handed to a screen then goes through the FLS Record(s) Sanitizer first
     if (text_of(root, "runInMode") or "").startswith("SystemMode"):
+        warn("system-mode-needs-yes", "runInMode is %s: this flow reads without the user's sharing, which is the org's own "
+             "security decision. Deploy it only after the person agreed to system mode for this flow, asked alone, with "
+             "the records it reads and the fields it queries named; a request for the prefill is not that yes. Without "
+             "that yes, take runInMode out: the flow then runs as the user" % text_of(root, "runInMode"))
         reads = {}
         for el in root.findall(Q + "recordLookups"):
             n = text_of(el, "name")
@@ -1269,6 +1276,11 @@ def check(xml_text, audiences=(), namespace=DEFAULT_NAMESPACE, file_name=None):
 
 # ---------------------------------------------------------------- command line
 
+# Turning a flow on is the person's own yes. A Draft file never does it; an Active one can, at the deploy.
+ACTIVE_NOTICE = ("NOTICE [deploys-active] status is Active: where the org deploys flows as active, the deploy turns this flow "
+                 "on, or replaces the version that is running. Deploy it only after the person said yes to a question that "
+                 "says the deploy turns the flow on; without that yes, scaffold again without --active")
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -1279,7 +1291,10 @@ def main(argv=None):
     s.add_argument("--namespace", default=DEFAULT_NAMESPACE, help="the package prefix; FlowToolKit in every org "
                    "that installed the package")
     s.add_argument("--api-version", default=DEFAULT_API_VERSION)
-    s.add_argument("--draft", action="store_true", help="write status Draft instead of Active")
+    status = s.add_mutually_exclusive_group()
+    status.add_argument("--draft", action="store_true", help="write status Draft: the default, so a deploy never turns the flow on")
+    status.add_argument("--active", action="store_true", help="write status Active, so the deploy turns the flow on: only "
+                        "after the person said yes to a question that says the deploy turns it on")
     s.add_argument("--force", action="store_true", help="overwrite an existing file")
     c = sp.add_parser("check", help="check a Flow Section flow file")
     c.add_argument("flow")
@@ -1289,7 +1304,7 @@ def main(argv=None):
     try:
         if args.cmd == "scaffold":
             spec = load_spec(args.spec)
-            root = scaffold(spec, args.namespace, args.api_version, active=not args.draft)
+            root = scaffold(spec, args.namespace, args.api_version, active=args.active)
             out = Path(args.out) / "force-app" / "main" / "default" / "flows" / (spec["api_name"] + ".flow-meta.xml")
             if out.exists() and not args.force:
                 raise SpecError("%s exists; pass --force to overwrite it (retrieve the org's copy first)" % out)
@@ -1299,6 +1314,8 @@ def main(argv=None):
             findings = check(text, spec.get("audiences") or [], args.namespace, out.name)
             for f in findings:
                 print(f)
+            if args.active:
+                print(ACTIVE_NOTICE)
             print(str(out))
             return 1 if any(f.level == "error" for f in findings) else 0
         path = Path(args.flow)

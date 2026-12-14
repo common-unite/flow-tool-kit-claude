@@ -41,7 +41,7 @@ The package's form is exposed to your org as `<FlowToolKit-flow-form>`. Render t
 The page section editor hides its form picker once Component Type is Lightning Web Component, and the form stays on the section when the type changes. So:
 
 - **By hand:** on the section's Component tab, leave Component Type on **Field Set**, choose the form (or build it in the section's own Form Builder), then switch Component Type to **Lightning Web Component** and enter the component name. The form is kept.
-- **From this skill:** `python3 scripts/point_section.py --section <Id> --component c:<name> --form <Form_Component_API_Name> --org <org-alias>`, or `--form-json <file>` for a form built as JSON for this section alone. It writes exactly what the editor writes. Without `--org` it prints the values for a Salesforce connector to save.
+- **From this skill:** `python3 scripts/point_section.py --section <Id> --component c:<name> --form <Form_Component_API_Name> --org <org-alias>`, or `--form-json <file>` for a form built as JSON for this section alone. It writes exactly what the editor writes. Without `--org` it prints the values and saves nothing: from chat this write is not available yet, so hand them to the person or to Claude Code.
 - **The form itself** is built by build-form-component from the section's design in `plan.json`: the plan's `custom-lwc` section carries the questions; this skill builds only the behavior.
 
 ## On a Form Component section: sit beside the admin's sections

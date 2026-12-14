@@ -61,4 +61,4 @@
 
 A spec must return something: a `form`, `rows`, or at least one `sets` entry.
 
-Options: `--namespace` (default `FlowToolKit`, the package prefix in every org that installed it), `--api-version` (default the package's own, 68.0), `--draft` to write the flow as Draft, `--force` to overwrite an existing file (retrieve the org's copy first).
+Options: `--namespace` (default `FlowToolKit`, the package prefix in every org that installed it), `--api-version` (default the package's own, 68.0), `--active` to write the flow as Active instead of Draft (the default; an Active file can turn the flow on at the deploy, so only after the person's yes to a question that says so), `--force` to overwrite an existing file (retrieve the org's copy first).

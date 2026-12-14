@@ -10,8 +10,9 @@ Sets Component Type to Lightning Web Component and LWC Component Name on the sec
 --form-json it also stores the form the component renders, exactly as the section editor stores it,
 because the editor hides its form picker once a section's type is Lightning Web Component.
 
---dry-run (or no --org) prints the field values instead of saving them: in chat, write them with the
-Salesforce connector. Saving needs the Salesforce CLI. Python 3 standard library only.
+--dry-run (or no --org) prints the field values instead of saving them. Saving needs the Salesforce CLI, in Claude
+Code, after the component is deployed and the person said yes; from chat this write is not available yet (no script
+carries it), so the values are handed over. Python 3 standard library only.
 """
 import argparse
 import json
@@ -86,7 +87,8 @@ def main(argv=None):
 
     print(json.dumps({"object": SECTION_OBJECT, "Id": args.section, "fields": fields}, indent=1))
     if args.dry_run or not args.org:
-        print("Not saved. Save these values on the page section (connector, or rerun with --org).")
+        print("Not saved. In Claude Code, once the component is deployed and the person said yes, rerun with --org. From chat this "
+              "write is not available yet: hand these values to the person, or to Claude Code.")
         return 0
     try:
         save(args.org, args.section, fields)

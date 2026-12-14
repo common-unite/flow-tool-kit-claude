@@ -60,7 +60,7 @@ A component is not done until each of these is seen, not assumed:
 
 1. **The template's Preview Form**, desktop and phone width: the section renders, the admin's form inside it is styled like the other sections, and the card follows a change to the Brand color and the section corner radius in the template's Style Overrides.
 2. **Each surface it is placed on**, and each audience: a guest on the site page, a portal user, an internal user.
-3. **The data:** submit once and read the Form Submission back: every field the component writes holds the value shown.
+3. **The data, never by an unasked submit.** The default is to fill the form in and stop before Submit, and to offer that first: a submission is a real record, it runs the form's conversion and it sends the form's emails, staff notices included. Submitting needs the person's yes for that form. Then obviously fake answers only: text starts `BT_` wherever it can (`BT_Fee Check`), and the one email address is `ftk.test.recipient@example.org`, where no one receives mail. Submit once and read the Form Submission back: every field the component writes holds the value shown. Name the submission and every record its conversion made, and delete them only on the person's own yes. Without the yes, the person submits it themselves, or the data is reported as not checked.
 4. **Review and read-only:** the review page shows the values and writes nothing.
 5. **Validation:** a case `validate()` refuses blocks the page and shows its line in the validation summary.
 

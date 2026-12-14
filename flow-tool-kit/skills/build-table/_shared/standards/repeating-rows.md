@@ -39,7 +39,7 @@ Each script's `check` prints the decision and its reason. A printed table whose 
 2. A **record component** (`<Name>_v0`) when reuse is known at design time. Example: a Contact block asked once as "Who is your main support contact?" and again inside a Repeater for additional contacts. One component, both places reference it, one change reaches both.
 3. **Metadata** only later, through convert-to-metadata, once the form is final.
 
-One exception, from the package: a Table's **row form** (the New and Edit window) and a flow repeater's **edit form** are loaded by name only. They are a record component or an existing metadata component, never JSON.
+One exception, from the package: a Table's **row form** (the New and Edit window) and a flow repeater's **edit form** are loaded by name only. They are a record component or an existing metadata component, never JSON. The name is in the org before a Table names it, or New and Edit open an empty window: build-template and `table.py --org-components` refuse a name the org lacks, and in chat, where no component is created, a Table needs a row form the org already has (build-table, section 2).
 
 ## Rows live in their own section
 

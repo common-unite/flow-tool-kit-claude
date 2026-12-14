@@ -19,7 +19,7 @@ Some sections need behavior Flow Tool Kit's controls and a Flow Section cannot g
 
 | Runtime | What works |
 |---|---|
-| claude.ai chat, with or without a Salesforce connector | Decide the design, write every file of the bundle, its Jest test and its metadata, run `scripts/check_lwc.py` in the code sandbox, and print the section values with `scripts/point_section.py` (no `--org`) for the connector to save. Then hand the files over |
+| claude.ai chat, with or without a Salesforce connector | Decide the design, write every file of the bundle, its Jest test and its metadata, run `scripts/check_lwc.py` in the code sandbox, and print the section values with `scripts/point_section.py` (no `--org`). Pointing a section at the component is not available from chat yet: no script carries that write, and the component is not in the org until Claude Code deploys it, so a section pointed at it now would show nothing. Hand over the files and the printed values; Claude Code saves them after the deploy, or build-template's rebuild writes them for a planned form |
 | Claude Code, local or on the web, with the Salesforce CLI | Everything, including Jest, the deploy and the checks in the org |
 
 **Deploying a Lightning web component needs Claude Code.** Say so plainly in chat, in one line, before you start writing files: chat can build the component but not put it in the org.
@@ -109,7 +109,7 @@ Details: [references/deploy-and-place.md](references/deploy-and-place.md).
 3. Access for every audience, in the same deploy as the fields: a field nobody can read hides even from the admin who deployed it, and the form renders blank. Assign the grants to the deploying admin, staff reviewers, portal users and the site guest user; for guests, run **flow-access-fix**.
 4. Point the section: page sections are already named by build-template, otherwise `scripts/point_section.py`; a Form Component section gets a Lightning Web Component section in Form Builder.
 5. LWR sites: add the component to the support component's imports, put it in the Theme Footer beside FlowToolKit LWR Support, and publish. Publish again after every change.
-6. **Check it in the org**, not from the deploy result: the template's Preview Form at desktop and phone width, the card following a Brand color and corner radius change, each audience and surface, a submission read back, the review page, and a `validate()` refusal. Lightning caches builds for a while: reload with the cache cleared before deciding a change failed.
+6. **Check it in the org**, not from the deploy result: the template's Preview Form at desktop and phone width, the card following a Brand color and corner radius change, each audience and surface, the data read back from a submission the person agreed to (never an unasked submit), the review page, and a `validate()` refusal. Lightning caches builds for a while: reload with the cache cleared before deciding a change failed.
 
 ## Report
 
