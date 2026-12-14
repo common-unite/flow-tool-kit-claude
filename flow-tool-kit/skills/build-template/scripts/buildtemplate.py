@@ -1053,12 +1053,13 @@ def check_theme(plan: dict, stored, org) -> None:
                          f"draw the plan again so the person sees it, then build: {json.dumps({'QualifiedApiName': name, **seen})}")
 
 
-def look_lines(plan: dict, row: dict | None, org_id: str, org, chat: bool = False, chrome: bool = False) -> list[str]:
+def look_lines(plan: dict, row: dict | None, org_id: str, org) -> list[str]:
     """What the question before a build says about the form's heading band, card, section color and label weight, by the script
     that asks it. row: the form as the org has it, None for a new one. A new form: that it keeps its own, unless the plan sets
     all four. A rebuild: what it changes there, or that the org's values could not be read, or nothing when nothing changes.
-    Either one: each picture of the design that will not be on the form, and in chat the ways to load it first."""
-    pictures = header.picture_lines(plan, chat, chrome)
+    Either one: each picture of the design that will not be on the form (in chat, chat_report adds that the words to upload
+    and assign it come after the build)."""
+    pictures = header.picture_lines(plan)
     if row is None:
         return pictures + ([] if headings.chosen(plan) else [headings.keeps(plan)])
     new = headings.style_tokens(brandstyles.plan_tokens(plan), (plan.get("template") or {}).get("Style_Overrides__c"))
@@ -1321,17 +1322,13 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         report["form_labels"] = {"tokens": formlabels.tokens(plan), "defined": sorted(formlabels.entries(plan))}
     head = header_choice(plan)
     # The logo, banner and tile: each Asset File looked up, so its name carries its own prefix, or a link used as given
-    try:
-        assets, report["brand_images"], notes = header.brand_images(plan, reader if run.chat else None if dry_run else org, asset_rows,
-                                                                    settings.get("asset_namespace"), bool(run.chat))
-    except header.PicturesNotLoaded as stop:
-        offer = header.load_offer(stop.to_load, bool(settings.get("chrome"))) if run.chat else None
-        if not offer:
-            raise
-        files = [str((out_dir or pathlib.Path.cwd()) / plan["images"][p["role"]]) for p in stop.to_load
-                 if p["do"] == "upload" and (plan.get("images") or {}).get(p["role"])]
-        raise BuildError(f"{stop}\nSay this to the person as it is" + (", and attach these files for them to download: " + ", ".join(files) if files else "")
-                         + ".\n\n" + offer) from None
+    # In chat a picture the org lacks is left off, and the report ends with the words to upload and assign it (issue 410)
+    assets, report["brand_images"], notes = header.brand_images(plan, reader if run.chat else None if dry_run else org, asset_rows,
+                                                                settings.get("asset_namespace"), bool(run.chat))
+    if run.chat:
+        report["picture_files"] = {p["role"]: str((out_dir or pathlib.Path.cwd()) / plan["images"][p["role"]])
+                                   for p in header.to_upload(plan, report["brand_images"], run.form)
+                                   if p["do"] == "upload" and (plan.get("images") or {}).get(p["role"])}
     report["warnings"] += notes
     banner_words(plan, assets, names, template_fields)
 
@@ -1812,13 +1809,12 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
     if any(not header.is_link(v) for v in header.planned_images(plan).values()):
         bare = sorted({m.group(2) for m in (header.SERVED_NAME.match(header.asset_name(v)) for v in header.planned_images(plan).values()
                                             if not header.is_link(v)) if m})
-        header.asset_read(reader, header.ASSET_QUERY.format(names=quoted(bare)), plan)
-        header.asset_read(reader, "SELECT NamespacePrefix FROM Organization", plan)
+        header.asset_read(reader, header.ASSET_QUERY.format(names=quoted(bare)), plan, chat=True)
+        header.asset_read(reader, "SELECT NamespacePrefix FROM Organization", plan, chat=True)
     if not template_id or facts["template"] or (plan.get("template") or {}).get("Theme__c"):
         check_theme(plan, str(facts["template"][0].get(N + "Theme__c") or "") if template_id and facts["template"] else None, reader)
     if not template_id or facts["template"]:
-        facts["look"] = look_lines(plan, facts["template"][0] if template_id else None, facts["organization"]["Id"], reader, True,
-                                   bool((settings or {}).get("chrome")))
+        facts["look"] = look_lines(plan, facts["template"][0] if template_id else None, facts["organization"]["Id"], reader)
     choice = header_choice(plan)
     if choice["mode"] == "created":
         reader.query(chat_header_soql(choice["shape"]))
@@ -2088,10 +2084,17 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
         later.append({"follow_up": "reusable components", "names": reusable, "skill": "build-form-component",
                       "what": "Each goes whole on its own section. Offer to make it one shared component afterwards: its checked "
                               "JSON goes in through Form Builder's Import, then the section points at it."})
+    left_off = header.to_upload(plan, report.get("brand_images"), run.form)
+    if left_off:  # last, so the report ends with it: chat never uploads pictures (issue 410)
+        files = report.get("picture_files") or {}
+        later.append({"follow_up": "pictures to upload and assign", "names": [p.get("served") or p["name"] for p in left_off],
+                      "skill": "the person, in Salesforce", "what": header.upload_words(left_off, run.form),
+                      **({"attach": [files[p["role"]] for p in left_off if p["role"] in files]} if files else {})})
     dropped = chatbuild.questions_dropped(requests, ids, facts["existing"].get("sections") or []) if template_id else []
     ask = chatbuild.build_ask(org, template_fields, by_page, requests, stay, facts["same_name"], reused, bool(template_id),
                               run.resuming and bool(template_id), texts, dropped)
-    ask = with_look(ask, (facts.get("look") or []) + list(settings.get("canvas_changes") or []))  # never a silent change after the canvas's yes
+    ask = with_look(ask, (facts.get("look") or []) + header.chat_picture_lines(plan, report.get("brand_images"), run.form)
+                    + list(settings.get("canvas_changes") or []))  # never a silent change after the canvas's yes
     writes, verb = sum(r["kind"] != "read" for r in requests), "finish" if run.resuming and template_id else "update" if template_id else "build"
     yes_to = {"do": {"build": ["build", "create", "make"], "update": ["update"], "finish": ["finish", "complete"]}[verb],
               "what": ["form", "form template", "template", "record" if writes == 1 else "records", "page" if len(by_page) == 1 else "pages", "whole form"], "names": [run.form], "many": True, "said": ["one at a time"]}
@@ -2468,8 +2471,6 @@ def main(argv=None):
     parser.add_argument("--out", help="write the full report (with --dry-run, every record) to this file")
     parser.add_argument("--refresh-headers", action="store_true", help="rewrite the org's Compact or Split header component from the current settings")
     parser.add_argument("--chat", action="store_true", help="with --dry-run: the reads, then the question and the ordered single requests chat sends")
-    parser.add_argument("--chrome", action="store_true", help="with --chat, when this chat has Claude in Chrome: a picture the org does not have "
-                                                              "is offered to Claude in Chrome first, then Claude Code, then by hand")
     parser.add_argument("--resume", help="with --chat: the requests file of a build another chat started, to go on from the plan and the org's reads")
     parser.add_argument("--org-rows", help="with --chat: the rows the reads brought back, by key, in one JSON file")
     parser.add_argument("--missing-fields", help="records mode, with --dry-run (chat): comma-separated proposed new fields the org lacks; "
@@ -2501,7 +2502,7 @@ def main(argv=None):
             review = earlier
         drift = drift or plan.get("build", {}).pop("canvas_changes_asked", None) or []  # named in the question asked, redrawn since
     looked_up = json.loads(pathlib.Path(args.asset_rows).read_text()) if args.asset_rows else {}
-    settings = {**org_settings(plan, find_config(path, args.config)), "brand_org_wide": args.brand_org_wide, "chrome": args.chrome,
+    settings = {**org_settings(plan, find_config(path, args.config)), "brand_org_wide": args.brand_org_wide,
                 "asset_namespace": looked_up.get("namespace"), "catalog": newfields.find_catalog(plan, path, args.config),
                 "canvas_changes": drift}
     sforg.SAYING["on"] = not args.dry_run  # one line per stage on stderr while it reads and writes; a dry run reads no org

@@ -36,7 +36,7 @@ import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
-import brandimages  # noqa: E402  the ways to load pictures chat could not, one copy with brand-kit's save
+import brandimages  # noqa: E402  the words to upload and assign pictures chat never uploads, one copy with brand-kit's save
 import formnames  # noqa: E402
 from sforg import BuildError, quoted  # noqa: E402
 
@@ -160,60 +160,81 @@ def picture_note(role: str, state: str) -> str | None:
     return None
 
 
-def picture_lines(plan: dict, chat: bool = False, chrome: bool = False) -> list[str]:
-    """What the question before a build says: each picture of the design that will not be on the form. In chat, then the ways to
-    load them first, in brandimages' order (Claude in Chrome when the chat has it, Claude Code, by hand), so the question says
-    them as printed and chat never words its own (issue 290)."""
+def picture_lines(plan: dict) -> list[str]:
+    """What the question before a build says: each picture of the design that will not be on the form. In chat the question
+    then says, once, that the words to upload and assign them come after the build (chat_picture_lines, issue 410)."""
     missing = [role for role, state in pictures(plan).items() if state == "not built"]
-    lines = [f"The {WORD[role]} in the design will not be on this form: it is not loaded into this org" +
-             (", so the form shows Flow Tool Kit's photo instead." if role == "banner" else ".") for role in missing]
-    if not (chat and missing):
-        return lines
-    them = "it" if len(missing) == 1 else "them"
-    return lines + [f"To have {them} on the form from the start, say no, and load {them} into this org first, one of these ways:",
-                    *brandimages.ways("this form's brand pictures", chrome, "the steps I give you"),
-                    f"Then ask me to build again. Or say yes, and the form is built without {them}."]
+    return [f"The {WORD[role]} in the design will not be on this form: it is not loaded into this org" +
+            (", so the form shows Flow Tool Kit's photo instead." if role == "banner" else ".") for role in missing]
 
 
-def _link(role: str, value: str) -> tuple[bool, str]:
-    """(the field takes this link, what to tell the person)."""
-    loads = "brand-kit loads the picture as a public Asset File once you say yes."
+def to_upload(plan: dict, found: dict | None, form: str | None) -> list[dict]:
+    """Chat: each picture of the design the form is built without, as brandimages.upload_and_assign takes them, in the order
+    logo, banner, tile: one the plan names that the org lacks or does not show guests (brand_images left it off), and one the
+    plan has a copy of and names nothing for (a name is suggested from the form's)."""
+    out = {role: f["left_off"] for role, f in (found or {}).items() if isinstance(f, dict) and f.get("left_off")}
+    for role, state in pictures(plan).items():
+        if state == "not built" and role not in out:
+            out[role] = {"role": role, "do": "upload", "name": brandimages.suggested_name(form, role),
+                         "file": pathlib.PurePosixPath(str((plan.get("images") or {}).get(role) or "")).name or None}
+    return [out[role] for role in ROLES if role in out]
+
+
+def chat_picture_lines(plan: dict, found: dict | None, form: str | None) -> list[str]:
+    """Chat: what the question adds about pictures. Each one the plan names that the form is built without, then, once, that
+    the words to upload and assign every missing picture come after the build. Nothing is uploaded from chat (issue 410)."""
+    lines, missing = [], to_upload(plan, found, form)
+    for pic in missing:
+        if ((found or {}).get(pic["role"]) or {}).get("left_off"):
+            word = WORD.get(pic["role"], pic["role"])
+            lines.append(f"The {word} will not be on this form: `{pic.get('served') or pic['name']}` is " +
+                         ("not in this org as an Asset File." if pic["do"] == "upload" else "in this org, but guests cannot see it."))
+    if missing:
+        them = "it" if len(missing) == 1 else "them"
+        lines.append(f"After the build I tell you how to upload {them} to Salesforce as Asset Files and assign {them} on the Form Template's "
+                     f"{brandimages.IMAGES_TAB} tab: chat never uploads pictures. Say yes, and the form is built without {them}.")
+    return lines
+
+
+def upload_words(pictures_left: list[dict], form: str | None) -> str | None:
+    """Chat: the words the build's report ends with, for the pictures it was built without (brandimages.upload_and_assign)."""
+    if not pictures_left:
+        return None
+    some = " and ".join(f"the {brandimages.ROLE_WORDS.get(p['role'], p['role'])}" for p in pictures_left)
+    one = len(pictures_left) == 1
+    return brandimages.upload_and_assign(f"{some[0].upper()}{some[1:]} {'is' if one else 'are'} not on this form yet.", pictures_left, form)
+
+
+def _link(role: str, value: str, chat: bool = False) -> tuple[bool, str]:
+    """(the field takes this link, what to tell the person). Chat never uploads a picture: it says to upload and assign it."""
+    loads = (f"Upload the picture to Salesforce as an Asset File yourself (chat never uploads pictures), and allow guest users to access it, then "
+             f"choose it in {brandimages.IMAGE_FIELDS[role]} on the Form Template's {brandimages.IMAGES_TAB} tab." if chat else
+             "brand-kit loads the picture as a public Asset File once you say yes.")
     if role == "tile":
         return False, f"The tile image is a link, and Flow Tool Kit shows a tile only from an Asset File, so it was left off. {loads}"
     if len(value) > FIELD_LIMIT:
         return False, f"The {role} link is longer than the {FIELD_LIMIT} characters its field holds, so it was left off. {loads}"
     host = re.match(r"https://([^/?#]+)", value, re.I).group(1)
     return True, (f"The {role} is a link to {host}. Open the form as a guest: if the picture is missing, add https://{host} to Trusted URLs "
-                  "in Setup for images, or have brand-kit load it as a public Asset File." +
+                  "in Setup for images, or " + ("upload the picture as a public Asset File yourself." if chat else "have brand-kit load it as a public Asset File.") +
                   (" The Form Banner Image URL formula field does not work with a link." if role == "banner" else ""))
 
 
 WAYS_OUT = "Load them first (brand-kit), give an https:// link, or remove them from assets."
+CHAT_WAYS_OUT = "Upload them to Salesforce as Asset Files yourself (chat never uploads pictures), give an https:// link, or remove them from assets."
 
 
 class PicturesNotLoaded(BuildError):
-    """A picture the plan names is not a public Asset File in the org. `to_load`: each one a person can load or make public,
-    as brandimages.load_offer takes them (a name that means two files, or is not a name, is for the plan to correct)."""
+    """A picture the plan names is not a public Asset File in the org (Claude Code; chat builds without it). `to_load`: each
+    one a person can load or make public, as brandimages.upload_and_assign takes them (a name that means two files, or is not
+    a name, is for the plan to correct)."""
 
     def __init__(self, message: str, to_load: list[dict]):
         super().__init__(message)
         self.to_load = to_load
 
 
-def load_offer(to_load: list[dict], chrome: bool = False) -> str | None:
-    """What chat says when the build finds pictures the org does not have: the same ways as brand-kit's save that chat could not
-    finish (Claude in Chrome when the chat has it, else Claude Code, else by hand) and the steps with each exact name."""
-    if not to_load:
-        return None
-    some = " and ".join(f"the {brandimages.ROLE_WORDS.get(p['role'], p['role'])}" for p in to_load)
-    one = len(to_load) == 1
-    opening = (f"{some[0].upper()}{some[1:]} this form shows {'is' if one else 'are'} not in the org as {'a public picture' if one else 'public pictures'} "
-               "yet, so nothing was built and nothing was changed.")
-    return brandimages.load_offer(opening, to_load, "this form's brand pictures", chrome,
-                                  "Then tell me, and I run the build again: it looks each picture up by its name.")
-
-
-def asset_read(org, soql: str, plan: dict) -> list[dict]:
+def asset_read(org, soql: str, plan: dict, chat: bool = False) -> list[dict]:
     """A read of the org's Asset Files. One the org refuses stops, in words a person can act on: the form would come out without
     the plan's pictures and nobody would have said so."""
     try:
@@ -223,7 +244,7 @@ def asset_read(org, soql: str, plan: dict) -> list[dict]:
             raise
         named = " and ".join(f"the {role} {asset_name(value)}" for role, value in planned_images(plan).items() if not is_link(value))
         raise BuildError(f"The org did not let its pictures (Asset Files) be read, so nobody can say that the form would show {named}, and nothing was written. "
-                         f"{WAYS_OUT} Or give this user access to Asset Files and run it again. What the org said: {said}") from None
+                         f"{CHAT_WAYS_OUT if chat else WAYS_OUT} Or give this user access to Asset Files and run it again. What the org said: {said}") from None
 
 
 def brand_images(plan: dict, org=None, rows: list | None = None, org_namespace: str | None = None, chat: bool = False) -> tuple[dict, dict, list]:
@@ -232,20 +253,21 @@ def brand_images(plan: dict, org=None, rows: list | None = None, org_namespace: 
     Each Asset File is looked up and its own NamespacePrefix goes in front of its name. The prefix is never assumed, so one
     plan builds in an org with no namespace, in a namespaced one, and with a packaged image. An https:// link is used as
     given. Without an org (a dry run) `rows` are the ContentAsset rows a connector read; with neither, names stay as the plan
-    has them and a warning says how to look them up. In chat a picture that will not be on the form gets no warning: the question
-    gives the ways to load it, in their order (picture_lines), and chat has one offer to say (issue 290)."""
+    has them and a warning says how to look them up. In chat a picture the org lacks, or does not show guests, is left off and
+    the form is built without it (found[role]["left_off"]): chat never uploads pictures, and the report ends with the words to
+    upload and assign it (to_upload, upload_words; issue 410). A picture that will not be on the form gets no warning in chat."""
     planned = planned_images(plan)
     assets = {k: v for k, v in (plan.get("assets") or {}).items() if k not in ROLES}
     found, warnings, problems, to_load = {}, [], [], []
     names = {role: asset_name(value) for role, value in planned.items() if not is_link(value)}
     bare = sorted({m.group(2) for m in map(SERVED_NAME.match, names.values()) if m})
     if org is not None:
-        rows = asset_read(org, ASSET_QUERY.format(names=quoted(bare)), plan) if bare else []
+        rows = asset_read(org, ASSET_QUERY.format(names=quoted(bare)), plan, chat) if bare else []
         if rows:
-            org_namespace = asset_read(org, "SELECT NamespacePrefix FROM Organization", plan)[0].get("NamespacePrefix")
+            org_namespace = asset_read(org, "SELECT NamespacePrefix FROM Organization", plan, chat)[0].get("NamespacePrefix")
     for role, value in planned.items():
         if is_link(value):
-            taken, note = _link(role, value)
+            taken, note = _link(role, value, chat)
             warnings.append(note)
             if taken:
                 assets[role], found[role] = value, {"link": value}
@@ -261,12 +283,16 @@ def brand_images(plan: dict, org=None, rows: list | None = None, org_namespace: 
             prefix, bare = SERVED_NAME.match(names[role]).groups()
             to_load.append({"role": role, "do": "upload", "name": bare, "served": names[role] if prefix or not org_namespace else f"{org_namespace}__{bare}",
                             "file": pathlib.PurePosixPath(str((plan.get("images") or {}).get(role) or "")).name or None})
+        if row is None and chat and to_load and to_load[-1]["role"] == role:
+            found[role] = {"left_off": to_load[-1]}  # built without it; the report says how to upload and assign it
+            continue
         if row is None:
             problems.append(f"{role}: {why}")
             continue
         assets[role], found[role] = served_name(row), {"asset": served_name(row), "prefix": row.get("NamespacePrefix") or None}
     if problems:
-        raise PicturesNotLoaded("Brand images not loaded as public Asset Files: " + "; ".join(problems) + ". " + WAYS_OUT, to_load)
+        raise PicturesNotLoaded("Brand images not loaded as public Asset Files: " + "; ".join(problems) + ". " + (CHAT_WAYS_OUT if chat else WAYS_OUT),
+                                [] if chat else to_load)
     if rows is None and names:
         warnings.append("The image names were not looked up, and a name without its prefix shows a broken picture. Read " +
                         ASSET_QUERY.format(names=quoted(bare)) + " and SELECT NamespacePrefix FROM Organization, save both as "

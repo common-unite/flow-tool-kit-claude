@@ -13,7 +13,7 @@ Check your client's guest exposure: what anyone on the internet receives, reads,
 
 Nothing here writes to the org. The live pass is a visitor; it may create a test record only where the form saves as it goes, and only with the person's yes.
 
-**Called by** ftk-start ("is the client's site exposing data", "check the guest access", "is this prefilled form safe"), flow-access-fix (after it wires guest access, so the other direction is checked as well), build-site-pages and build-template once a guest form or site is ready, and directly. **Hands over** to flow-access-fix for any change to a guest flow, a guest permission set's flow grants or a guest sharing rule (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md).
+**Called by** ftk-start ("is the client's site exposing data", "check the guest access", "is this prefilled form safe"), flow-access-fix (after it wires guest access, so the other direction is checked as well), Flow Tool Kit - Sites' build-site-pages and build-template once a guest form or site is ready, and directly. **Hands over** to flow-access-fix for any change to a guest flow, a guest permission set's flow grants or a guest sharing rule (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md).
 
 ## Where it runs
 

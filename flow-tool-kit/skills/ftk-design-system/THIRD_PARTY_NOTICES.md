@@ -1,20 +1,21 @@
 # Third-party notices
 
-The two design-system kits this plugin ships (FlowToolKit Forms, the plugin's own `design-system/` folder, and
-FlowToolKit Site Blocks, `site-blocks/` in this skill) are built for previews: they render designs the way the Flow Tool Kit package renders forms and site blocks in a
-Salesforce org. They hold the code and art below. Everything else in them is Flow Tool Kit's own, under the plugin's
-`LICENSE`.
+Each Flow Tool Kit plugin ships one design system in its `design-system/` folder: FlowToolKit Forms in Flow Tool Kit,
+FlowToolKit Site Blocks in Flow Tool Kit - Sites (with its own copies of the Forms libraries and photos). Both plugins
+carry this same notice. The design systems are built for previews: they render designs the way the Flow Tool Kit package
+renders forms and site blocks in a Salesforce org. They hold the code and art below. Everything else in them is Flow
+Tool Kit's own, under the plugin's `LICENSE`.
 
 | What | Where | Licence |
 | :- | :- | :- |
 | React 18.3.1 and ReactDOM 18.3.1 (with the scheduler and a Modernizr excerpt inside ReactDOM) | `design-system/components/lib/react*.production.min.js` | MIT |
-| Lightning Web Components engine and synthetic shadow (Salesforce) | compiled into `site-blocks/project/components/bundle.js` | MIT |
-| Polymer Project code inside the LWC synthetic shadow | compiled into `site-blocks/project/components/bundle.js` | BSD-3-Clause (Polymer) |
-| tslib helpers (Microsoft) | compiled into `site-blocks/project/components/bundle.js` | 0BSD |
-| Salesforce Lightning Design System (SLDS) stylesheets: the LWR sheet carries the npm build 2.264.3 (`@salesforce-ux/design-system`); the Aura sheet carries SLDS as Aura sites serve it (Salesforce's Aura build of SLDS, captured 2026-11-05, its rules unmodified) | inside `bundle.css` and `bundle-lwr.css` | BSD-3-Clause |
+| Lightning Web Components engine and synthetic shadow (Salesforce) | compiled into the Site Blocks `design-system/components/bundle.js` (Flow Tool Kit - Sites) | MIT |
+| Polymer Project code inside the LWC synthetic shadow | compiled into the Site Blocks `design-system/components/bundle.js` (Flow Tool Kit - Sites) | BSD-3-Clause (Polymer) |
+| tslib helpers (Microsoft) | compiled into the Site Blocks `design-system/components/bundle.js` (Flow Tool Kit - Sites) | 0BSD |
+| Salesforce Lightning Design System (SLDS) stylesheets: the LWR sheet carries the npm build 2.264.3 (`@salesforce-ux/design-system`); the Aura sheet carries SLDS as Aura sites serve it (Salesforce's Aura build of SLDS, captured 2026-11-05, its rules unmodified) | inside the Site Blocks `bundle.css` and `bundle-lwr.css` | BSD-3-Clause |
 | SLDS icons 2.30.7 and SLDS illustrations, unmodified artwork | `design-system/components/lib/slds-icons-2.30.7.js` and `ftk-illustrations.js` | CC BY-ND 4.0 |
 | The DM Sans font | not bundled: the stylesheets link Google Fonts | SIL Open Font License 1.1 (from Google Fonts) |
-| The packaged photos, mascots, volunteer art and FlowToolKit logos | `design-system/assets/`, `site-blocks/project/assets/` | Flow Tool Kit's own, licensed for use with Flow Tool Kit |
+| The packaged photos, mascots, volunteer art and FlowToolKit logos | `design-system/assets/` | Flow Tool Kit's own, licensed for use with Flow Tool Kit |
 
 ## No Salesforce runtime CSS
 

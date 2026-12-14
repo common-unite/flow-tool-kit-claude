@@ -1,6 +1,6 @@
 # Loading the kit's pictures into an org
 
-The kit is the "<Organization> brand" design system ([brand-design-system.md](brand-design-system.md)). An org gets only what the person said yes to: the pictures, and, org-wide, the style values. **No kit file is ever written, updated or deleted there.** `orgsave.py` plans it from the org's current state, so a second run changes nothing that is already right. In an org that does not have the pictures yet, they come from the kit (`kit_artifact.py read --images`), not from the website again.
+The kit is the "<Organization> brand" design system ([brand-design-system.md](brand-design-system.md)). An org gets only what the person said yes to: the pictures, and, org-wide, the style values. **No kit file is ever written, updated or deleted there.** `orgsave.py` plans it from the org's current state, so a second run changes nothing that is already right. In an org that does not have the pictures yet, they come from the kit (`kit_artifact.py read --images`), not from the website again. **Chat never uploads pictures: it tells you to upload them as Asset Files and assign them on the Images tab** ([In chat](#in-chat-the-person-uploads-the-pictures)); the writes below are Claude Code's.
 
 ## What the save needs
 
@@ -20,7 +20,7 @@ The kit is the "<Organization> brand" design system ([brand-design-system.md](br
 | `ContentWorkspaceDoc` for the library | Which of those files are already in the library |
 | The fields of `FlowToolKit__Form_Style_Defaults__c` and its org row (`SetupOwnerId` = the org Id) | Add-only needs the current values. It is a protected setting; when the read is refused, the save falls back to the import file |
 
-In chat, put the results in `org-state.json` in the shape `orgsave.py queries` prints (`stateShape`), then run `orgsave.py plan _brand/<slug> --state org-state.json --inline`, with `--org-wide` only when the person answered org-wide for this save.
+In chat, put the results in `org-state.json` in the shape `orgsave.py queries` prints (`stateShape`), then run `orgsave.py chat _brand/<slug> --state org-state.json`, with `--org-wide` only when the person answered org-wide for this save ([In chat](#in-chat-the-person-uploads-the-pictures)).
 
 The plan stops, with nothing to write, when the kit has a placeholder name or the person has not confirmed it (no `confirmedOn`).
 
@@ -76,21 +76,20 @@ For each field: blank takes the kit's value; the same value does nothing; a diff
 
 **When the org refuses** the read or the write, the save writes `global-styles-import.json` and carries on. In Form Builder, open **Global Styles**, select **Import**, paste the file, **Preview import**, then **Save org defaults**. Import replaces every saved org style, so the file holds the org's current values plus the brand. When even the current values could not be read, the file holds only the brand: export the Global Styles first, then `python3 scripts/brandkit.py global-styles brand-kit.json --org-wide --export exported.json --out global-styles-import.json` merges them. Set Default Logo in the same tab with **Select Image**.
 
-## When chat cannot load the pictures
+## In chat: the person uploads the pictures
 
-A picture's upload through a connector can fail in chat (a file too large for the call, a refusal, a connector that cannot send a file's data). Stop the save there, write nothing more, and run:
+Chat never uploads pictures, makes one public or files one in the library: a picture's data is not sent through a connector. Run:
 
 ```bash
-python3 scripts/orgsave.py fallback _brand/<slug> --state org-state.json --why "<what the org or the connector said>" [--chrome]
+python3 scripts/orgsave.py chat _brand/<slug> --state org-state.json [--org-wide]
 ```
 
-`--chrome` only when this chat has Claude in Chrome. Say what it prints as it is, and attach the files it names so the person can download them. It says plainly that the pictures were not loaded and nothing else was changed, then offers, in this order:
+Say its `say` as it is, and attach the files in `attach` so the person can download them. The words come from [_shared/lib/brandimages.py](../_shared/lib/brandimages.py) (`upload_and_assign`), the same as build-template's chat build:
 
-1. **Claude in Chrome** (only with `--chrome`): it loads them in Salesforce in the person's browser, signed in as them, following the steps below.
-2. **Claude Code**: the same step with the Salesforce CLI (`orgsave.py apply`), on the person's computer.
-3. **By hand**: in Salesforce, Files, Libraries, Asset Library, upload each file, make it an Asset File with the exact name printed, label it, and allow guest users to access it. A picture the org has already gets only what it lacks (made public, or added to the Asset Library).
+1. **Upload each picture by hand**: in Salesforce, Files, Libraries, Asset Library, upload the file, choose Make Asset File, name it exactly as printed (in a namespaced org the words also say the name the org serves), label it, and allow guest users to access it. A picture the org has already gets only what it lacks (made public, or added to the Asset Library).
+2. **Assign it on the Form Template's Form Images tab**: the logo in **Logo Override**, the banner in **Banner/Header Image**, the tile in **Form Tile Image**, on each form that shows them. A form built after the upload finds each one by its name and assigns it itself.
 
-The names are the ones the forms and emails look for; in a namespaced org the step also says the name the org serves. When the person says it is done, read the org again and run `plan`: each picture is found by its checksum, nothing is uploaded twice, and `images` holds the names for `flow-tool-kit.json`. A picture still missing is named by the build's question, as before.
+No other way to load them is offered from chat: no Claude in Chrome, no Claude Code. `org-save.json` holds the names the person will use (`images`), recorded with `ftk_config.py set-brand-kit` as after a Claude Code save, so later builds find them. `ops` holds only the org-wide style write, sent after the yes; while the logo is not a public Asset File yet, the Default Logo is left out of it and the words say to set it in Form Builder's Global Styles tab once it is uploaded.
 
 ## What was proven in an org
 
@@ -98,7 +97,7 @@ In a scratch org (API version 62.0, a System Administrator): a version inserted 
 
 ## After the save
 
-- `org-save.json` lists what was uploaded, reused, added, kept and any fallback, and the names (`images`).
+- `org-save.json` lists what was uploaded, reused, added, kept and any fallback, and the names (`images`); after a chat save, what the person is to upload (`chat`) and the names they will use.
 - Record this org's names and the choice: `python3 <ftk-start folder>/scripts/ftk_config.py set-brand-kit <org Id> --images _brand/<slug>/org-save.json --slug <slug>`, and `set-org <org Id> --brand-kit use`.
 - Check the images with the image picker's own query (SKILL.md) and in Form Builder's image picker.
 - Open a site page or a guest form that shows the logo, to confirm guests can load it.

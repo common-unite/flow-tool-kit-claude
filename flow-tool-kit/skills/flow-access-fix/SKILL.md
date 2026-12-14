@@ -14,7 +14,7 @@ One message, "You do not have the level of access necessary to perform the opera
 
 This skill fixes both for each audience in the project (guest, portal, internal), then the access around the flow: the records it reads, and for guest forms, the save and resume flows.
 
-**Called by** build-flow-section and build-custom-lwc (once per audience, with the flow or component they built), build-template (its `setup` list for guests), build-site-pages, new-mapping-flow, ftk-start ("access errors on a form or flow"), and directly: "the public form says I do not have access", "guests cannot save progress", "the event picker is empty on the site". **Hands over** to build-email-templates for the Save Progress email a guest receives, and to sf-guest-audit to check the other direction, what guests can see that they should not (load each with the Skill tool, `flow-tool-kit:build-email-templates`, `flow-tool-kit:sf-guest-audit`; in chat, read its SKILL.md).
+**Called by** build-flow-section and build-custom-lwc (once per audience, with the flow or component they built), build-template (its `setup` list for guests), Flow Tool Kit - Sites' build-site-pages, new-mapping-flow, ftk-start ("access errors on a form or flow"), and directly: "the public form says I do not have access", "guests cannot save progress", "the event picker is empty on the site". **Hands over** to build-email-templates for the Save Progress email a guest receives, and to sf-guest-audit to check the other direction, what guests can see that they should not (load each with the Skill tool, `flow-tool-kit:build-email-templates`, `flow-tool-kit:sf-guest-audit`; in chat, read its SKILL.md).
 
 ## Where it runs
 

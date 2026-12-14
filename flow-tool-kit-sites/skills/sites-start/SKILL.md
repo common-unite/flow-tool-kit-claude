@@ -1,0 +1,50 @@
+---
+name: sites-start
+description: The front door for Flow Tool Kit - Sites: Experience Cloud site pages built with FlowToolKit Site Blocks. Load it first whenever someone wants a site page designed, built or changed, even when they never say Flow Tool Kit: a landing, program or listing page, "make our site look like this", or a page that holds a form.
+---
+
+# Sites Start
+
+The entry point for site pages. It settles what only the person can answer, states a short plan, and runs the site skills in order. Flow Tool Kit - Sites works with the **Flow Tool Kit** plugin from the same marketplace: the project setup, the org connection, the brand kit, the forms and guest access are its skills, loaded by name here.
+
+**Which surface, before the first reply.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is). **Claude Code** is the terminal, an IDE, or claude.ai/code, when the session's own instructions say so.
+
+Every hand-off loads the next skill with the Skill tool (in chat, read its SKILL.md): never read a skill's SKILL.md as a plain file in Claude Code, and never skip one.
+
+## 1. The project and the org
+
+- **The project config.** Read `flow-tool-kit.json` at the project root ([_shared/standards/project-config.md](_shared/standards/project-config.md)). No config, or a new org: load `flow-tool-kit:ftk-start` with the Skill tool and run its setup step, then come back here. Flow Tool Kit not installed: say so in one line ("Install Flow Tool Kit from the same marketplace; Sites uses its setup, forms and guest access skills.") and go on with the design, which needs no org.
+- **Which org.** Use the connector or alias the config records; with more than one, never pick silently ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)). Reads come before any change, and every change in the org waits for a yes that names the org.
+
+## 2. The brand kit
+
+Ask once, with the first plan, whether the page uses the organization's brand kit ([_shared/standards/brand-kit.md](_shared/standards/brand-kit.md)). Use: design-to-blocks reads it. Update, new or a custom design: load `flow-tool-kit:brand-kit` with the Skill tool as its own step, after the first canvas.
+
+## 3. The plan, then the skills in order
+
+| The request | Steps, in order |
+|---|---|
+| A site page with no form (a landing page, program page or listing) | org-catalog when the page shows records, design-to-blocks, brand-kit if chosen (after the first canvas), build-site-pages, sf-guest-audit when guests see records |
+| A site page with a form | the form route in Flow Tool Kit first when the form is not built, then design-to-blocks, build-site-pages, flow-access-fix and sf-guest-audit for guests (load each with the Skill tool: `flow-tool-kit:ftk-start`, `flow-tool-kit-sites:design-to-blocks`, `flow-tool-kit-sites:build-site-pages`, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:sf-guest-audit`) |
+| A form on a site page that exists | load `flow-tool-kit:new-record-page-form` with the Skill tool |
+
+To draw the page, load `flow-tool-kit-sites:design-to-blocks` with the Skill tool; to build the approved design in the org, load `flow-tool-kit-sites:build-site-pages` with the Skill tool. org-catalog, brand-kit, flow-access-fix and sf-guest-audit are Flow Tool Kit's: load `flow-tool-kit:org-catalog`, `flow-tool-kit:brand-kit`, `flow-tool-kit:flow-access-fix` or `flow-tool-kit:sf-guest-audit` with the Skill tool at their step. State the plan in plain words, one line per step, then start the first step in the same reply.
+
+## The Site Blocks design system
+
+This plugin ships one design system, **FlowToolKit Site Blocks**, in its own `design-system/` folder: `README.md`, `Choosing-blocks.md` (how to pick blocks for a page), `tokens.json`, `tokens.css`, the index, `components/` (the bundle, the Aura and LWR stylesheets, `index.d.ts`, one card per block, and the libraries in `components/lib/`) and `assets/` (the packaged photos and volunteer art). This folder holds the files about it:
+
+| File | What it holds |
+|---|---|
+| `kits.json` | The kit's version and content checksum, and the plugin version it ships with |
+| `tools/schema.json`, `tools/column_limits.json` | Every block type, field and collection, and the narrowest column each design holds up in (design-to-blocks reads them) |
+| `images.json`, `images.html` | The packaged images by Content Asset name, and a contact sheet of the photos to show the person |
+| `THIRD_PARTY_NOTICES.md` | The licences of the bundled code and art |
+
+**A canvas never needs an installed design system:** design-to-blocks writes the kit's own files into the canvas. Only when the person wants to use Site Blocks themselves, follow Flow Tool Kit's design system step (load `flow-tool-kit:ftk-design-system` with the Skill tool) with `--kit site-blocks --kits-dir <this skill's folder>` on its `ds_install.py` and `check_copy.py`, and install Forms first, which Site Blocks links to. `python3 <ftk-start>/scripts/ds_install.py status --kits-dir <this skill's folder>` checks this plugin's own kit files.
+
+## Rules
+
+- This folder and the design system may be read-only: copy a file out before changing it.
+- The design system previews what the package renders. Production pages come from the Flow Tool Kit components in the org.
+- Every question follows [_shared/standards/asking.md](_shared/standards/asking.md).

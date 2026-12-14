@@ -11,7 +11,8 @@ Which Flow Tool Kit skill covers which need, when the next step is not in the ro
 | Logic in a section, custom controls | build-flow-section, build-custom-lwc, new-invocable |
 | Answers to records, prefill | new-mapping-flow |
 | Emails | build-email-templates |
-| Brand, site pages | brand-kit, design-to-blocks, build-site-pages |
+| Brand | brand-kit |
+| Site pages | Flow Tool Kit - Sites (install it from the same marketplace): sites-start |
 | A form on a record or site page | new-record-page-form |
 | Access errors, guest exposure | flow-access-fix, sf-guest-audit |
 | What the org has, where fields are used | org-catalog, field-audit |

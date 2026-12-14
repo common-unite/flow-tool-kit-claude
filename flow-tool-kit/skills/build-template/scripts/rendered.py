@@ -3,8 +3,8 @@
     python3 rendered.py <plan.json> --org <alias> [--url <the form's public address>]
 
 A real build runs it last (buildtemplate.py). No renderer of its own: sf-guest-audit's guest_pass.cjs opens and walks the
-form (rendered_pass.cjs reads each screen inside it), build-site-pages' render_check.cjs opens the same address at desktop
-and phone width, and form-design's check_render.cjs opens the review page. Nothing is submitted, every request that would
+form (rendered_pass.cjs reads each screen inside it), the shared render_check.cjs (this skill's own _shared/browser/ copy,
+the same file build-site-pages runs) opens the same address at desktop and phone width, and form-design's check_render.cjs opens the review page. Nothing is submitted, every request that would
 save is refused, and it never signs in. `passed` only when everything was seen and matched; a difference is `failed`, named;
 what could not be opened is `not verified`, with the Preview Form steps. Python 3 standard library only.
 """
@@ -39,7 +39,7 @@ PREVIEW = ("Check it in Preview Form before you share it: open every page, check
            "controlling question both ways, and on a public form open it signed out.")
 CHECK_IT = f"{PREVIEW} Nothing here has checked what the form draws."
 GUEST_PASS = ("sf-guest-audit", "guest_pass.cjs", "SF_GUEST_AUDIT_SCRIPTS")
-WIDTHS = ("build-site-pages", "render_check.cjs", "BUILD_SITE_PAGES_SCRIPTS")
+WIDTHS = SKILL_DIR / "_shared" / "browser" / "render_check.cjs"  # this skill's own copy (shared/browser/, also build-site-pages')
 DRAWING = ("form-design", "check_render.cjs", "FORM_DESIGN_SCRIPTS")
 SECONDS = 240  # the whole walk; what does not fit is reported as not verified
 MAX_WALKS = 8
@@ -598,8 +598,10 @@ def shows_form(form: dict) -> bool:
 def widths(url: str, find: Findings) -> None:
     """The same address at desktop and phone width, through render_check.cjs."""
     try:
-        done = node([str(tool(WIDTHS)), url], 180)
-    except (siblings.NotFound, subprocess.TimeoutExpired, OSError) as why:
+        if not WIDTHS.is_file():
+            raise OSError("render_check.cjs is missing from this skill's _shared/browser/: reinstall the plugin")
+        done = node([str(WIDTHS), url], 180)
+    except (subprocess.TimeoutExpired, OSError) as why:
         find.unseen.append(f"desktop and phone width ({str(why)[:120]})")
         return
     rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in (done.stdout or "").splitlines() if line.startswith("| http")]

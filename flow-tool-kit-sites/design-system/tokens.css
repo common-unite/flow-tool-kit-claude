@@ -1,0 +1,33 @@
+/* FlowToolKit Site Blocks, generated from tokens.json */
+:root {
+  --site-brand: #2e844a;
+  --site-accent: #032d60;
+  --site-text: #181818;
+  --site-navy: #032d60;
+  --site-surface: #ffffff;
+  --site-surface-muted: #f3f3f3;
+  --part-gap: 28px;
+  --widget-gap: 24px;
+  --column-gutter: 16px;
+  --radius-shell: 32px;
+  --radius-card: 16px;
+  --font-sans: "DM Sans", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 400;
+}
+.block-heading {
+  font-family: var(--font-sans);
+  font-size: 40px;
+  line-height: 1.15;
+  font-weight: 700;
+}
+.section-label {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 700;
+}

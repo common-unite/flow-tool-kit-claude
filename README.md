@@ -2,11 +2,13 @@
 
 # Flow Tool Kit for Claude
 
-The `flow-tool-kit` plugin gives Claude the skills, standards and worked examples the makers of Flow Tool Kit use in their own client work. Bring it a FormAssembly link, a PDF, a Word document, a Google Form or just a description, and Claude reads it, asks only what is missing, draws the design for your review, and builds the Form Template, the emails and the flows that save every answer to the right records. The same skills build record-page interfaces, Experience Cloud pages and advanced Flow screens on Flow Tool Kit.
+Two plugins from one marketplace. The `flow-tool-kit` plugin gives Claude the skills, standards and worked examples the makers of Flow Tool Kit use in their own client work. Bring it a FormAssembly link, a PDF, a Word document, a Google Form or just a description, and Claude reads it, asks only what is missing, draws the design for your review, and builds the Form Template, the emails and the flows that save every answer to the right records. The same skills build record-page interfaces and advanced Flow screens on Flow Tool Kit. Its companion, `flow-tool-kit-sites` (**Flow Tool Kit - Sites**), designs Experience Cloud site pages with the FlowToolKit Site Blocks design system and builds them in your org. Install both.
 
 It works against whichever Salesforce org you connect, on the free or paid Flow Tool Kit edition. Nothing in it names a particular org, computer or company, and it collects no data: everything runs in your own Claude session, against your own org and the websites you name.
 
-**Version 2.2.29**, 26 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, design-to-blocks, build-site-pages, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the two design systems the others draw with.
+**Flow Tool Kit**, 24 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the FlowToolKit Forms design system the others draw with.
+
+**Flow Tool Kit - Sites 1.0.0**, 3 skills: **sites-start** (its front door, which also holds the Site Blocks files), design-to-blocks and build-site-pages.
 
 By Common-Unite. **Support:** ask in our Slack community first, [https://common-unite.my.site.com/slack](https://common-unite.my.site.com/slack), or email support@common-unite.com.
 
@@ -20,7 +22,7 @@ By Common-Unite. **Support:** ask in our Slack community first, [https://common-
 - Python 3.
 - Opus 5.5, which we recommend whenever you design or convert a form: choose it in the model menu in claude.ai, or with `/model` in Claude Code.
 
-The plugin's own [README](flow-tool-kit/README.md) lists what each skill runs, sends and fetches, and how the one optional secret (a FormAssembly access token) is kept.
+Each plugin's own README ([Flow Tool Kit](flow-tool-kit/README.md), [Flow Tool Kit - Sites](flow-tool-kit-sites/README.md)) lists what each skill runs, sends and fetches, and how the one optional secret (a FormAssembly access token) is kept.
 
 ## Install in Claude Code
 
@@ -29,6 +31,7 @@ From your shell:
 ```bash
 claude plugin marketplace add common-unite/flow-tool-kit-claude
 claude plugin install flow-tool-kit@common-unite
+claude plugin install flow-tool-kit-sites@common-unite
 ```
 
 or inside a session:
@@ -36,11 +39,12 @@ or inside a session:
 ```text
 /plugin marketplace add common-unite/flow-tool-kit-claude
 /plugin install flow-tool-kit@common-unite
+/plugin install flow-tool-kit-sites@common-unite
 ```
 
-Each skill then runs as `/flow-tool-kit:<skill-name>`, or Claude picks it up when your request matches. If your computer has no GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` so installs and updates clone over HTTPS.
+Each skill then runs as `/flow-tool-kit:<skill-name>` or `/flow-tool-kit-sites:<skill-name>`, or Claude picks it up when your request matches. Site pages need both plugins: Sites uses Flow Tool Kit's setup, brand kit, forms and guest access skills. If your computer has no GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` so installs and updates clone over HTTPS.
 
-**Turn on auto-update.** It is off by default for a third-party marketplace like this one. Run `/plugin`, open **Marketplaces**, select `common-unite`, then **Enable auto-update**. An administrator can turn it on for everyone with `"autoUpdate": true` on the `common-unite` entry under `extraKnownMarketplaces` in managed settings. Without it, run `claude plugin update flow-tool-kit@common-unite` in your shell. The new version loads in your next session, or after `/reload-plugins`. `claude plugin marketplace update` alone refreshes the listing but does not update the plugin.
+**Turn on auto-update.** It is off by default for a third-party marketplace like this one. Run `/plugin`, open **Marketplaces**, select `common-unite`, then **Enable auto-update**. An administrator can turn it on for everyone with `"autoUpdate": true` on the `common-unite` entry under `extraKnownMarketplaces` in managed settings. Without it, run `claude plugin update flow-tool-kit@common-unite` and `claude plugin update flow-tool-kit-sites@common-unite` in your shell. The new version loads in your next session, or after `/reload-plugins`. `claude plugin marketplace update` alone refreshes the listing but does not update the plugin.
 
 ## Install in claude.ai
 
@@ -48,7 +52,8 @@ A plugin added to your claude.ai account works in chat, in Cowork, and in Claude
 
 1. Open **Customize > Plugins** and select **Add marketplace** (in the **Add** menu).
 2. Paste `https://github.com/common-unite/flow-tool-kit-claude` and add it.
-3. Select the **flow-tool-kit** plugin and select **Install**. Open it to check that its 26 skills are listed (25 that do the work, and ftk-design-system, the design-system library they read).
+3. Select the **flow-tool-kit** plugin and select **Install**. Open it to check that its 24 skills are listed (23 that do the work, and ftk-design-system, the design-system library they read).
+4. Select **flow-tool-kit-sites** and select **Install** too, for site pages: its 3 skills are sites-start, design-to-blocks and build-site-pages.
 
 Updates arrive on their own, Team included: the marketplace's **Sync automatically** switch is on, so each release reaches you with nothing to click. To see it, select **Add > Manage marketplaces** and open the **...** menu on `flow-tool-kit-claude`; **Check for updates** there pulls a release at once. An Owner can also give the plugin to a whole Team or Enterprise organization: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
 
@@ -60,7 +65,7 @@ Updates arrive on their own, Team included: the marketplace's **Sync automatical
 
 ## The design systems
 
-The review canvases draw with two design systems, FlowToolKit Forms and FlowToolKit Site Blocks. Both ship inside the plugin, in its **ftk-design-system** skill, at the version that matches the plugin: there is nothing to download, attach or unpack, in Claude Code or in claude.ai chat (Team and Enterprise included), and each plugin update brings the matching kits. A canvas carries the files it draws with, so drawing never installs a design system; your own copy in your claude.ai account is installed only when you ask for one, and a copy you have is updated in place, same link, never copied again. Ask Claude to "check my Flow Tool Kit design systems" to see what is installed. Details, including what the status check reports: [The design systems](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#the-design-systems).
+The review canvases draw with two design systems, one inside each plugin, in its own `design-system/` folder, at the version that matches that plugin: FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit - Sites. There is nothing to download, attach or unpack, in Claude Code or in claude.ai chat (Team and Enterprise included), and each plugin update brings its matching kit. A canvas carries the files it draws with, so drawing never installs a design system; your own copy in your claude.ai account is installed only when you ask for one, and a copy you have is updated in place, same link, never copied again. Ask Claude to "check my Flow Tool Kit design systems" to see what is installed. Details, including what the status check reports: [The design systems](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#the-design-systems).
 
 ## Flow Tool Kit videos
 
@@ -78,11 +83,11 @@ Short Flow Tool Kit walkthroughs on Vimeo, showing what the skills build. Select
 
 ## Claude Code on the web
 
-Cloud sessions load the skills enabled on your claude.ai account, so install the plugin in claude.ai first. Then, in your cloud environment, allow the Salesforce, FormAssembly and Google Fonts hosts the skills use, install the Salesforce CLI in the setup script, and sign in to your org from an environment variable you keep in your own environment. The [runtime standard](flow-tool-kit/skills/sf-guest-audit/_shared/standards/runtime.md) lists every host and the sign-in steps.
+Cloud sessions load the skills enabled on your claude.ai account, so install the plugins in claude.ai first. Then, in your cloud environment, allow the Salesforce, FormAssembly and Google Fonts hosts the skills use, install the Salesforce CLI in the setup script, and sign in to your org from an environment variable you keep in your own environment. The [runtime standard](flow-tool-kit/skills/sf-guest-audit/_shared/standards/runtime.md) lists every host and the sign-in steps.
 
 ## How updates reach you
 
-Every release raises `version` in `flow-tool-kit/.claude-plugin/plugin.json`, and the design-system kits inside the plugin come with it. Claude Code gives you a new copy only when that version changes. How each install gets it: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
+Every release raises `version` in the `.claude-plugin/plugin.json` of each plugin that changed, and that plugin's design-system kit comes with it. Claude Code gives you a new copy of a plugin only when its version changes. How each install gets it: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
 
 ## License
 

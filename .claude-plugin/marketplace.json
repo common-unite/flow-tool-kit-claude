@@ -8,7 +8,12 @@
     {
       "name": "flow-tool-kit",
       "source": "./flow-tool-kit",
-      "description": "Turn any form you already have into a working Salesforce form, and build interfaces, Experience Cloud sites and advanced Flow screens with Flow Tool Kit."
+      "description": "Turn any form you already have into a working Salesforce form, and build interfaces and advanced Flow screens with Flow Tool Kit."
+    },
+    {
+      "name": "flow-tool-kit-sites",
+      "source": "./flow-tool-kit-sites",
+      "description": "Design Experience Cloud site pages with the FlowToolKit Site Blocks design system and build them in Salesforce. Install it with Flow Tool Kit."
     }
   ]
 }
