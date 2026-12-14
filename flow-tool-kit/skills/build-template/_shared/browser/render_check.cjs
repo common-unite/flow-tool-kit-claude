@@ -43,20 +43,6 @@ async function launch() {
 }
 
 
-const argv = process.argv.slice(2);
-const urls = [];
-let expect = [];
-let shots = null;
-for (let i = 0; i < argv.length; i++) {
-  if (argv[i] === '--expect') expect = String(argv[++i] || '').split(',').map((n) => (n === '' ? null : Number(n)));
-  else if (argv[i] === '--shots') shots = argv[++i];
-  else urls.push(argv[i]);
-}
-if (!urls.length || urls.some((url) => !/^https:\/\//.test(url))) {
-  console.error('Usage: node render_check.cjs <https page url> [...] [--expect 12,8] [--shots <folder>]');
-  process.exit(2);
-}
-if (shots) fs.mkdirSync(shots, { recursive: true });
 const WIDTHS = [[1440, 900], [390, 844]];
 const LOAD_FAILURE = /LWR3008|could not be loaded|Something went wrong/i;
 
@@ -91,10 +77,59 @@ function inspect() {
     components: top.length,
     empty,
     support: support.length > 0,
+    // The Aura framework's own globals: an Aura site page has them, an LWR site page never does
+    aura: typeof window.$A !== 'undefined' || typeof window.Aura !== 'undefined',
   };
 }
 
-(async () => {
+// FlowToolKit LWR Support is what an LWR site's publisher needs to bundle the components Flow Tool Kit loads by name.
+// An Aura site loads them at run time and has no such component to place, so its page never fails for lacking it.
+function supportMissing(row) {
+  return row.components > 0 && !row.support && !row.aura;
+}
+
+function supportCell(row) {
+  if (row.support) return 'yes';
+  return row.aura ? 'not needed (Aura)' : 'no';
+}
+
+function verdict(row) {
+  const countOk = row.expected === null || row.expected === undefined || row.components === row.expected;
+  return row.status === 200 && row.inner === row.width && row.sideways <= 1 && !row.broken.length && !row.errors.length
+    && !row.login && !row.loadFailure && !row.empty.length && countOk && !supportMissing(row);
+}
+
+function tableRow(row) {
+  const ok = verdict(row);
+  const components = row.expected === null || row.expected === undefined ? `${row.components}` : `${row.components} of ${row.expected}`;
+  return `| ${row.url} | ${row.width} | ${row.inner} | ${row.status}${row.login ? ' (login page)' : ''} | ${Math.max(0, row.sideways)} | ${row.broken.length} | ${row.errors.length}${row.loadFailure ? ' (load failure)' : ''} | ${row.failed.length} | ${components} | ${row.empty.length} | ${supportCell(row)} | ${ok ? 'pass' : 'FAIL'} |`;
+}
+
+function detailLines(row) {
+  const lines = [];
+  for (const text of row.errors) lines.push(`- ${row.width}px console: ${text}`);
+  for (const text of row.broken) lines.push(`- ${row.width}px broken image: ${text}`);
+  for (const text of row.failed) lines.push(`- ${row.width}px failed request: ${text}`);
+  for (const text of row.empty) lines.push(`- ${row.width}px empty component: ${text}`);
+  if (supportMissing(row)) lines.push(`- ${row.width}px FlowToolKit LWR Support is not on the page: put it in the Theme Footer and publish`);
+  return lines;
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const urls = [];
+  let expect = [];
+  let shots = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--expect') expect = String(argv[++i] || '').split(',').map((n) => (n === '' ? null : Number(n)));
+    else if (argv[i] === '--shots') shots = argv[++i];
+    else urls.push(argv[i]);
+  }
+  if (!urls.length || urls.some((url) => !/^https:\/\//.test(url))) {
+    console.error('Usage: node render_check.cjs <https page url> [...] [--expect 12,8] [--shots <folder>]');
+    process.exit(2);
+  }
+  if (shots) fs.mkdirSync(shots, { recursive: true });
   const browser = await launch();
   const rows = [];
   for (const [index, url] of urls.entries()) {
@@ -115,7 +150,7 @@ function inspect() {
         window.scrollTo(0, 0);
       }).catch(() => {});
       await page.waitForTimeout(2000);
-      const measured = await page.evaluate(inspect).catch(() => ({ inner: 0, sideways: 0, broken: [], login: false, loadFailure: false, components: 0, empty: [], support: false }));
+      const measured = await page.evaluate(inspect).catch(() => ({ inner: 0, sideways: 0, broken: [], login: false, loadFailure: false, components: 0, empty: [], support: false, aura: false }));
       if (shots) {
         const name = (new URL(url).pathname.replace(/\/+$/, '').split('/').pop() || 'home').replace(/[^\w-]/g, '_');
         await page.screenshot({ path: path.join(shots, `${index + 1}-${name}-${width}.png`), fullPage: true }).catch(() => {});
@@ -131,19 +166,12 @@ function inspect() {
   console.log('|---|---|---|---|---|---|---|---|---|---|---|---|');
   let bad = 0;
   for (const row of rows) {
-    const countOk = row.expected === null || row.components === row.expected;
-    const ok = row.status === 200 && row.inner === row.width && row.sideways <= 1 && !row.broken.length && !row.errors.length
-      && !row.login && !row.loadFailure && !row.empty.length && countOk && (row.components === 0 || row.support);
-    if (!ok) bad++;
-    const components = row.expected === null ? `${row.components}` : `${row.components} of ${row.expected}`;
-    console.log(`| ${row.url} | ${row.width} | ${row.inner} | ${row.status}${row.login ? ' (login page)' : ''} | ${Math.max(0, row.sideways)} | ${row.broken.length} | ${row.errors.length}${row.loadFailure ? ' (load failure)' : ''} | ${row.failed.length} | ${components} | ${row.empty.length} | ${row.support ? 'yes' : 'no'} | ${ok ? 'pass' : 'FAIL'} |`);
+    if (!verdict(row)) bad++;
+    console.log(tableRow(row));
   }
-  for (const row of rows) {
-    for (const text of row.errors) console.log(`- ${row.width}px console: ${text}`);
-    for (const text of row.broken) console.log(`- ${row.width}px broken image: ${text}`);
-    for (const text of row.failed) console.log(`- ${row.width}px failed request: ${text}`);
-    for (const text of row.empty) console.log(`- ${row.width}px empty component: ${text}`);
-    if (row.components && !row.support) console.log(`- ${row.width}px FlowToolKit LWR Support is not on the page: put it in the Theme Footer and publish`);
-  }
+  for (const row of rows) for (const line of detailLines(row)) console.log(line);
   process.exit(bad ? 1 : 0);
-})().catch((error) => { console.error(String(error.message || error)); process.exit(2); });
+}
+
+module.exports = { inspect, verdict, tableRow, detailLines, launch };
+if (require.main === module) main().catch((error) => { console.error(String(error.message || error)); process.exit(2); });

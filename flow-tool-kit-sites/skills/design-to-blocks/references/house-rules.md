@@ -1,6 +1,8 @@
 # Site house rules
 
-The design defaults for every site page, the twin of the form house rules. Apply them on every first draw; depart from one only when the organization asks or the content gives a clear reason, and say so in the page's `_design.notes`. When a canvas comment states a general preference, add it here for the project, with the date and the reviewer's words.
+The design defaults for every site page, the twin of the form house rules. Apply them on every first draw; depart from one only when the organization asks or the content gives a clear reason, and say so in the page's `_design.notes`.
+
+**This page holds only what is true for every organization.** One organization's preferences live with its site, in `_site/<slug>/house-rules.md`: when a canvas comment states a general preference ("no photos of children", "always sentence case", "never an em dash"), write it there with the date and the reviewer's words, and read that file after this one on every draw. Where the two disagree, the project's file wins, and the page's `_design.notes` names the default it departs from. Nothing is added here during a project: this page ships with the plugin, is read-only in chat, and would carry one organization's taste to every other.
 
 **Rich block use is the norm.** Site Blocks can do a lot; a page of plain blocks reads as a document. The worked sample `examples/riverside-sample/` shows every rule. The generator checks the rules marked *Checked*: it prints a line per miss and shows it as Fix in the Section jobs handoff checklist. Read every line before publishing.
 
@@ -17,7 +19,9 @@ The design defaults for every site page, the twin of the form house rules. Apply
 - **Records come from record cards on live records** (a Repeater, or `sectionType: recordCard`), never hand-written cards. Pick the card type for the data: `mediaTop` or `photoOverlay` with photos, `valueSpotlight` for an award amount, `dateTile` or `countdown` for dates, `profile` for people.
 - **Custom markup is the last resort.** The HTML Editor only where no block does the job, with `_design.reason`, at most two a page, static markup only ([html-editor.md](html-editor.md)). *Checked.*
 
-## What "bland" looks like
+## What a page left at its defaults looks like
+
+Each of these is a miss of a rule above, and the generator names most of them:
 
 - A hero with a heading, one sentence and nothing else on a plain gradient.
 - A record page hero with no photo.
@@ -29,11 +33,11 @@ The design defaults for every site page, the twin of the form house rules. Apply
 
 ## Layout, motion and colour
 
-- A supplied design is a floor, not a ceiling. Use the package's photos and motion, record cards, dividers and mixed columns, and look at well-made sites in the organization's field for the mix of colour, white space and type.
+- A supplied design is followed: its sections, order and words stay as the organization drew them. Where it leaves a choice open (a photo, motion, how records are shown), use the package's range: photos, record cards, dividers and mixed columns.
 - One photo band with motion: Ken Burns on the hero, parallax on a mid-page band. One entrance on the opening block only; none below it. A block with an entrance stays hidden until it scrolls into view, and on a phone every block fills the screen, so entrances on every block read as content disappearing and fading back at every scroll. Ken Burns, parallax and count-up are not scroll-gated and are fine. At most two loops per page. *Checked:* at most one entrance.
 - Dividers between chapters (a Flow Tool Kit header with `displayAsDivider`, style `icon`), each with a label and a subtitle worth reading.
 - Unequal columns for copy beside media (7/5, 5/7, 8/4); a page of all 12-column sections reads as a document. *Checked:* widths vary somewhere.
-- Big confident colour fields: a deep colour for the serious sections, one bright accent, generous padding (`x-large` top and bottom for full sections, `medium` for strips and paired blocks), large display type. Alternate white, tint, deep and photo bands.
+- Colour comes from the site's palette: the deep colour for the serious sections, one accent, and white, tint, deep and photo bands in turn. Padding is `x-large` top and bottom for full sections and `medium` for strips and paired blocks.
 - Header and footer come from the design system's sections or the site's standard theme header, menu and footer; no custom component for them.
 - Every page ends with a closing band or an Action Card. *Checked.*
 - Buttons point to `#` until their target page exists: a link to a page that does not exist fails in the preview.
@@ -43,4 +47,4 @@ The design defaults for every site page, the twin of the form house rules. Apply
 - Numbers that may be blank or zero go through a text formula field on the object, so an unset amount shows nothing rather than `$0.00`.
 - A number, quote or date the organization has not confirmed is written in place as `[CONFIRM: ...]`; the canvas lists every one.
 - Copy comes from the organization's own pages and the brand kit's voice; nothing invented is presented as fact.
-- No em dashes in copy.
+- Punctuation, spelling and capitals follow the organization's own pages and the brand kit's voice.

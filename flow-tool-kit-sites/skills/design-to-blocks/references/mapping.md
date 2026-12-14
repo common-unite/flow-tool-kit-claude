@@ -39,7 +39,7 @@ A program portal always has these, and each follows one shape:
 | Parent record (a program, a fund, an event) | Photo hero from the record's image field with `backgroundEffect: kenburns`, badges from picklists, heading `{{Name}}`; an attached `statsBar` of the record's numbers; a split `hero` with the record's story as `description` and `heroMedia: facts`; a Repeater of its children filtered on the lookup `eq {!recordId}`; a closing band naming the record |
 | Child record (a session, a grant, a shift) | Photo hero from the parent's image (`{{Parent__r.Photo__c}}`), the parent's name as the eyebrow, badges for status; an attached facts strip; the description beside a facts card; a closing band |
 
-What the org's platforms suggest (org-catalog finds them; `start_site.py` prints the suggestion): Outbound Funds, a funding listing and a funding program record page; Nonprofit Cloud, a program listing and a program record page; NPSP, campaign or volunteer pages. Applications go in a Form Slot, built with form-design and build-template.
+What the org's platforms suggest (`flow-tool-kit:org-catalog` finds them; `start_site.py` prints the suggestion): Outbound Funds, a funding listing and a funding program record page; Nonprofit Cloud, a program listing and a program record page; NPSP, campaign or volunteer pages. Applications go in a Form Slot, built with `flow-tool-kit:form-design` and `flow-tool-kit:build-template`.
 
 On the free edition, blocks on a record page read records of Account, Contact, Case, Lead and Form Template only, and a Repeater's cards need an object free forms can use. A sandbox shows everything, so ask about the edition before designing a record page on another object.
 

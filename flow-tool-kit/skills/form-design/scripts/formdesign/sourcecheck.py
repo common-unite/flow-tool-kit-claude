@@ -7,20 +7,29 @@ differ, one finding per line:
     DIFFERENCE  the reply states it under "Differences from your original", or the plan is fixed first; never silent
     NOTE        a difference the plan already records with its reason, or one a look allows: said when the person would see it
 
-What is compared: the questions (missing, left out, invented), the pages and sections (count, order, numbers, titles),
-each choice list (count, wording, order), the required marks in both directions, two questions saving to one field, the
-show and hide rules, and the features a source has (save and resume, repeating blocks, uploads).
+What is compared: the questions (missing, left out, invented, their labels, the kind of control, their order and the
+section each sits in), the pages and sections (count, order, numbers, titles, a subtitle of the run's own), each choice
+list (count, wording, order, in the words the source prints), the required marks in both directions, two questions saving
+to one field, the show and hide rules in both directions (a rule left out, and a rule that hides a question the source
+always shows), and the features a source has (save and resume, repeating blocks, uploads).
 
 The look decides how structure counts. "original" keeps the source's pages and sections, so a difference there is a
 DIFFERENCE; "optimised" regroups on purpose, so the same finding is a NOTE. Content (a question missing or invented, a
 choice list, a required mark, a shared field, a rule, a feature) is a DIFFERENCE with either look.
 
-KNOWN is the one list of the changes every web form makes and every reply lists anyway (the Address component, a date
-asked as Month, Day and Year, the signature pad, separate boxes as one question, a guardian's own section). They are
-recognised and counted, never flagged.
+Nothing is exempt by name (issue 452). What the plan may do differently comes from two short lists in
+original.py, and from nowhere else: COMPONENTS, what the design system defines (an address is the Address component with
+its five parts, an agreement line the consent card, a signature line the signature pad: the component and the look are
+the design system's, the content the source's), and WEB, what an online form cannot do the source's way (one date for
+Month, Day and Year; the boxes of one question as one question; a number for a page the source does not name). Each is
+recognised, counted and said once as how Flow Tool Kit asks that item. They never cover content: a question, a label, a
+choice, a required mark, a title or a question's section that differs is a difference whatever control asks it.
 
-A difference the person wants is recorded where the plan already records such things: `required_change` on the
-question, `keep_pages` on the plan, a `dropped` entry with its reason, an approved addition or suggestion, or an entry
+A finding a script can decide carries its fix as `edits` (the --edits shape): original.enforce applies those on every
+draw, before the canvas, and the rest are corrected by the same turn (references/correcting.md).
+
+A difference the person wants is recorded where the plan already records such things: `required_change` or `label_change` on the
+question, an addition asked for by name (`additions`), `keep_pages` on the plan, a `dropped` entry with its reason, an approved addition or suggestion, or an entry
 of `changes_from_source` that carries the finding's code in `difference` ("sections.numbering", or with its question,
 "choices.wording:tfa_12"). A recorded difference is a NOTE that says so.
 
@@ -34,26 +43,27 @@ import html
 import re
 from dataclasses import dataclass
 
-from . import planrules, requiredness, suggestions
+from . import original, planrules, requiredness, suggestions
 
 # "DIFFERENCE", never "ERROR": a draw's ERROR lines stop it, and these never do
 ERROR, NOTE = "DIFFERENCE", "NOTE"
 
-# The changes every web form makes, in one place: (code, how the reply already words it). Recognised, never flagged.
-KNOWN = (
-    ("address", "address lines asked with the Address component"),
-    ("date", "Month, Day and Year asked as one date"),
-    ("signature", "a signature line asked with the signature pad, its printed name and its date"),
-    ("boxes", "separate check boxes of one question asked as one question"),
-    ("guardian", "a parent or guardian signing in a section of their own"),
-)
-KNOWN_WORDS = dict(KNOWN)
+# What the plan may do differently, and how the reply says it once: the design system's components and what an online
+# form forces (original.COMPONENTS and original.WEB). There is no other list, and no skip by name in the comparison.
+KNOWN = tuple(original.SAID.items())
+KNOWN_WORDS = original.SAID
+ADDRESS_PARTS = original.COMPONENTS["address"][3]  # the parts the Address component carries by its own definition
 
 NOT_ASKED = ("hidden", "submit", "button", "reset", "image", "password")  # as starter_plan.NOT_ASKED: never a question
 REPEATING = planrules.REPEATING
 CHOICE_CONTROLS = ("Picklist", "MultiPicklist")
 UPLOAD_CONTROLS = ("FileUpload", "ImageUpload")
-NO_CHOICES_OF_ITS_OWN = ("Address", "DateInput")  # a state list inside an address, a month list inside a date
+NO_CHOICES_OF_ITS_OWN = ("Address", "DateInput")  # the Address component's own state list; the month list of one date (WEB, date)
+# The kind of answer a control takes: what the source decides. Which control of a kind is drawn is the design system's.
+FAMILY = {"TextInput": "text", "FormattedInput": "text", "NumberInput": "text", "TextArea": "text", "RichTextInput": "text",
+          "DateInput": "date", "Picklist": "one choice", "MultiPicklist": "several choices", "Checkbox": "a check box",
+          "FileUpload": "a file", "ImageUpload": "a file", "SignaturePad": "a signature", "Address": "an address"}
+TWO_CHOICES = ("picklist", "radio", "radiobuttons")  # a Checkbox drawn as two labelled choices asks one choice
 # The headings a person reads. Title__c is the section record's own name, written on every section and shown nowhere.
 TITLE_KEYS = ("Header_Title__c", "inner_title", "Divider_Title__c")
 SIGNATURE_FIELDS = set(planrules.SIGNATURE_FIELDS.values()) | set(planrules.GUARDIAN_FIELDS.values())
@@ -65,7 +75,6 @@ NUMBERED = re.compile(r"^\s*(?:(?:section|part|step)\s+)?(\d{1,3})\s*[.):" + DAS
 GENERIC_PAGE = re.compile(r"^(?:page|step)?\s*\d*$", re.I)
 # A required mark the source prints beside the words, which a fillable box's own flag can miss
 PRINTED_REQUIRED = re.compile(r"(?:^\s*\*|\*\s*:?\s*$|\(\s*required\s*\)|\brequired\s*$)", re.I)
-ADDRESS_WORDS = re.compile(r"\b(address|street|apt|apartment|suite|unit|city|town|state|province|zip|postal|postcode|country)\b", re.I)
 SHOWN = 5  # names listed in one finding before "and N more"
 CLOSE = 0.6  # how alike two choices are before one is taken as the other reworded
 
@@ -77,6 +86,7 @@ class Finding:
     text: str   # the difference in plain words, for the reply
     about: str = ""  # the source id or name it is about, when one question or field
     fix: str = ""    # how the plan is fixed, when one edit does it
+    edits: tuple = ()  # the fix as --edits, when a script can decide it: original.enforce applies it on every draw
 
     @property
     def key(self) -> str:
@@ -104,6 +114,20 @@ def clip(value, limit: int = 70) -> str:
 def listed(names: list, limit: int = SHOWN) -> str:
     names = [repr(clip(n)) for n in names]
     return ", ".join(names[:limit]) + (f" and {len(names) - limit} more" if len(names) > limit else "")
+
+
+REQUIRED_MARK = re.compile(r"\s*\*+\s*$")  # a mark beside the words is the required mark, not a word
+
+
+def shared_words(labels: list) -> str:
+    """The words every label opens with, "" when they share none (or one of them is nothing else)."""
+    words = [str(label).split() for label in labels]
+    shared = []
+    for column in zip(*words):
+        if len({w.lower() for w in column}) != 1:
+            break
+        shared.append(column[0])
+    return " ".join(shared) if shared and len(words) > 1 and all(len(w) > len(shared) for w in words) else ""
 
 
 def numbered(title) -> tuple[int | None, str]:
@@ -136,7 +160,13 @@ class Source:
         self.dates = self._dates()
         self.sections, self.section_of = self._sections()
         self.pages = planrules.source_pages(ir, self.platform)
-        self.page_titles = [t for t in (text_of(n.get("label")) for n in self.nodes.values() if n.get("tag") == "page")
+        # A PDF read from its fill boxes alone holds the page each box is on and no heading (planrules.source_places): its
+        # sections are not known, which is not the same as a source that prints none
+        self.frames_unread = not self.sections and bool(self.asked) and all(
+            str(f.get("tag") or "") == "pdf-widget" for f in self.asked)
+        import starter_plan  # a page's title as the plan reads it: its label, else an id that is words
+
+        self.page_titles = [t for t in (text_of(starter_plan.title_of(n)) for n in self.nodes.values() if n.get("tag") == "page")
                             if t and not GENERIC_PAGE.match(t) and not planrules.looks_like_id(t)]
         # Save and resume as every reader records it (form.save_and_resume, written only when the source has it)
         self.saves = bool((ir.get("form") or {}).get("save_and_resume"))
@@ -213,6 +243,15 @@ def choices(value) -> list[str]:
     return [o for o in out if o]
 
 
+def printed_choices(value) -> list[str]:
+    """A source question's choices in the words the source prints for each, where the read kept them beside the stored
+    value (a fillable PDF's box "No" printed "No, I am 16 or 17 ..."): the words a person reads, as starter_plan.plan_options
+    writes them on the plan."""
+    out = [text_of(o.get("label_as_printed") or o.get("label") or o.get("value")) if isinstance(o, dict) else text_of(o)
+           for o in value or []]
+    return [o for o in out if o]
+
+
 class Plan:
     """The plan's sections and questions, each with where it sits."""
 
@@ -221,9 +260,11 @@ class Plan:
         self.sections = []  # (page index, section, title)
         self.fields = []    # (section, field)
         self.placed = {}    # source id: (section, field or repeater column)
+        self.at = {}        # id(section): its path in the plan, for a fix
         for p, page in enumerate(planrules.pages(plan)):
-            for section in page.get("sections") or []:
+            for n, section in enumerate(page.get("sections") or []):
                 self.sections.append((p, section, title_of(section)))
+                self.at[id(section)] = f"pages[{p}].sections[{n}]"
                 for field in section.get("fields") or []:
                     self.fields.append((section, field))
                     for entry in [field, *((field.get("repeater") or {}).get("columns") or [])]:
@@ -260,27 +301,35 @@ class Check:
     def __init__(self, plan: dict, ir: dict):
         self.source, self.form = Source(ir), Plan(plan)
         self.original = planrules.fidelity(plan) != "optimised"  # no answer yet is held to the original
+        self.asked = original.additions(plan)  # what the person asked for by name
         self.findings: list[Finding] = []
         self.known: dict[str, int] = {}
 
     # -- reporting
-    def add(self, severity: str, code: str, text: str, about: str = "", fix: str = "") -> None:
-        finding = Finding(severity, code, text, str(about or ""), fix)
+    def add(self, severity: str, code: str, text: str, about: str = "", fix: str = "", edits: list | None = None,
+            addition: str = "") -> None:
+        """One finding. A difference the plan records (changes_from_source `difference`), or an addition the person asked
+        for by name (`additions`), is a NOTE that says so: it is never corrected back."""
+        finding = Finding(severity, code, text, str(about or ""), fix, tuple(edits or ()))
         said = self.form.stated.get(finding.key) or self.form.stated.get(code)
         if severity == ERROR and said:
             finding = Finding(NOTE, code, f"{text} Recorded in the plan: {clip(said.get('change') or said.get('why'), 120)}", finding.about)
+        elif severity == ERROR and addition and addition in self.asked:
+            finding = Finding(NOTE, code, f"{text} Added on the person's word ({original.ADDITIONS[addition]}).", finding.about)
         self.findings.append(finding)
 
-    def structure(self, code: str, text: str, about: str = "", fix: str = "") -> None:
+    def structure(self, code: str, text: str, about: str = "", fix: str = "", edits: list | None = None, addition: str = "") -> None:
         """A difference in pages or sections: the original look keeps them, the optimised look regroups on purpose."""
-        self.add(ERROR if self.original else NOTE, code, text, about, fix)
+        self.add(ERROR if self.original else NOTE, code, text, about, fix, edits if self.original else None, addition)
 
     def recognise(self, code: str, count: int = 1) -> None:
+        """One more use of something original.COMPONENTS or original.WEB names: counted and said once, never a finding."""
+        assert code in original.SAID, code
         self.known[code] = self.known.get(code, 0) + count
 
     def run(self) -> list[Finding]:
-        for part in (self.questions, self.pages, self.sections, self.choice_lists, self.required_marks, self.shared_fields,
-                     self.rules, self.features):
+        for part in (self.questions, self.labels, self.controls, self.order, self.pages, self.sections, self.choice_lists,
+                     self.required_marks, self.shared_fields, self.rules, self.features):
             part()
         return self.findings
 
@@ -309,16 +358,14 @@ class Check:
         addresses = 0
         for section, field in form.fields:
             sid, label, control = str(field.get("source_id") or ""), clip(field.get("label") or field.get("field")), field.get("control")
-            if control == "Address":
-                addresses += 0 if planrules.is_address_part(field) else 1
-                continue  # the Address component and its parts
             if sid and (sid in source.every or any(sid.startswith(known + "_") for known in source.every)):
-                if control == "SignaturePad":
-                    self.recognise("signature")
+                addresses += 1 if control == "Address" and not planrules.is_address_part(field) else 0
                 continue
             name = bare(field.get("field"))
-            if not sid and name in SIGNATURE_FIELDS and self.signs(section):
-                continue  # the printed name or date of a signature the source has
+            if control == "Address" and field.get("variant") in ADDRESS_PARTS and self.in_address(section, field):
+                continue  # a part the Address component carries by its own definition (Country; the Street line of the row's question)
+            if name in SIGNATURE_FIELDS and self.signs(section):
+                continue  # a printed name or date of the signature section, a trained pattern (original.COMPONENTS, signature)
             if sid in form.approved or id(field) in asking.get("approved", ()):
                 self.add(NOTE, "question.added", f"Added on the person's word: {label!r}.", sid or name)
             elif id(field) in asking.get("proposed", ()):
@@ -329,22 +376,27 @@ class Check:
         if addresses:
             self.recognise("address", addresses)
 
+    def in_address(self, section: dict, field: dict) -> bool:
+        """True for a part of an address whose row asks a question of the source: the component's own part, never a
+        question on its own."""
+        for kind, run in planrules.addressparts.groups(section.get("fields") or []):
+            if kind == "address" and any(f is field for f in run):
+                row = next((f for f in run if not planrules.is_address_part(f)), None)
+                return row is not None and str(row.get("source_id") or "") in self.source.every
+        return False
+
     def folded(self, sid: str) -> str | None:
         """The known change a left-out source question went into, or None when it is simply left out."""
         source, form = self.source, self.form
         if source.dates.get(sid) in form.placed:
             return "date"
         field = source.every.get(sid) or {}
-        if isinstance(field.get("signature"), dict) and (form.has("SignaturePad")):
-            return "signature"
         label = same(field.get("label_as_printed") or field.get("label"))
         if source.kind(sid) == "checkbox":
             for _, other in form.fields:
                 if other.get("control") in CHOICE_CONTROLS and source.kind(str(other.get("source_id") or "")) == "checkbox" \
                         and any(same(option) and same(option) in label for option in choices(other.get("options"))):
                     return "boxes"
-        if form.has("Address") and ADDRESS_WORDS.search(label):
-            return "address"
         return None
 
     def signs(self, section: dict) -> bool:
@@ -359,6 +411,120 @@ class Check:
                 if status != "declined":
                     out.setdefault(status, set()).update(id(f) for f in suggestions._asking(section, kind))
         return out
+
+    # -- each question's words, its kind of control and its place
+    def boxes(self, sid: str, field: dict) -> bool:
+        """True when a source check box was placed as one question of several boxes (WEB, boxes)."""
+        return self.source.kind(sid) == "checkbox" and field.get("control") in CHOICE_CONTROLS
+
+    def labels(self) -> None:
+        """A question keeps the words the source prints for it, with either look; and a label never only repeats the
+        heading of the section it sits in, unless the source prints both."""
+        source, form = self.source, self.form
+        boxed: set = set()
+        for sid in source.ids:
+            if sid not in form.placed:
+                continue
+            section, field = form.placed[sid]
+            asked = source.by_id[sid]
+            printed = text_of(asked.get("label_as_printed") or asked.get("label")).rstrip(":").strip()
+            mine = text_of(field.get("label"))
+            hidden = bool(field.get("label_hidden"))
+            if asked.get("label_source") == "section_heading":  # the source prints no words for it: the reader named it for its section
+                if not hidden and same(mine) == same(title_of(section) and numbered(title_of(section))[1]):
+                    self.add(ERROR, "label.heading", f"{mine!r} is printed once on the original, as its section's heading; the form shows it "
+                             "again as the question's label.", sid, "hide the label (label_hidden true)",
+                             [{"at": f"field[{sid}].label_hidden", "set": True}])
+                continue
+            if self.boxes(sid, field):
+                # The boxes of one question (WEB, boxes): the question's words are the words the boxes share on the source
+                # ("Available Monday", "Available Tuesday": Available), and with none it shows no label. Said once per question
+                if id(field) in boxed or not self.original or text_of(field.get("label_change")):
+                    continue
+                boxed.add(id(field))
+                own = str(field.get("source_id") or sid)
+                offered = [same(o) for o in choices(field.get("options")) if same(o)]
+                group = [i for i in source.ids if source.kind(i) == "checkbox" and (
+                    (i in form.placed and form.placed[i][1] is field) or (i not in form.placed and any(
+                        o in same(source.by_id[i].get("label_as_printed") or source.by_id[i].get("label")) for o in offered)))]
+                words = shared_words([text_of(source.by_id[i].get("label_as_printed") or source.by_id[i].get("label")) for i in group])
+                if words and same(mine) != same(words):
+                    self.add(ERROR, "label", f"The check boxes of one question are asked under {mine!r}; the original prints {words!r} on each.", own,
+                             "use the words the boxes share on the original", [{"at": f"field[{own}].label", "set": words}])
+                elif not words and not hidden and mine:
+                    self.add(ERROR, "label", f"The check boxes of one question are asked under {mine!r}, words the original does not print.", own,
+                             "show the boxes with no label (label_hidden true)", [{"at": f"field[{own}].label_hidden", "set": True}])
+                continue
+            printed = REQUIRED_MARK.sub("", printed).strip()
+            if not printed or same(mine) == same(printed) or text_of(field.get("label_change")) or sid in source.dates.values():
+                continue
+            self.add(ERROR, "label", f"The original prints {clip(printed)!r}; the form asks it as {clip(mine)!r}.", sid,
+                     "write the original's own words, or record the person's reason in label_change",
+                     [{"at": f"field[{sid}].label", "set": printed}])
+
+    def family(self, control, variant=None) -> str:
+        if control == "Checkbox" and str(variant or "") in TWO_CHOICES:
+            return FAMILY["Picklist"]
+        return FAMILY.get(control, str(control or "a question with no control"))
+
+    def controls(self) -> None:
+        """The kind of answer a question takes is the source's: a line to type on, one choice, several, a check box, a
+        date, a file, a signature. Which control of that kind is drawn is the design system's (original.COMPONENTS)."""
+        import starter_plan  # here, as the source's sections are read
+
+        source, form = self.source, self.form
+        for sid in source.ids:
+            if sid not in form.placed:
+                continue
+            _, field = form.placed[sid]
+            asked, control = source.by_id[sid], field.get("control")
+            if "control" not in field or (field.get("repeater") and control == "Repeater"):
+                continue  # a repeater's column, or a question with no control yet: the draw's own checks say so
+            signs = (asked.get("signature") or {}).get("part") == "pad" if isinstance(asked.get("signature"), dict) else False
+            wanted = "a signature" if signs else self.family(*starter_plan.control_for(asked))
+            got = self.family(control, field.get("variant"))
+            if control == "SignaturePad" and (signs or planrules.SIGNATURE_WORDS.search(f"{sid} {source.label(sid)}".replace("_", " "))):
+                self.recognise("signature")
+                continue
+            if control == "Checkbox" and field.get("variant") == "attestation" and wanted in (FAMILY["Checkbox"], FAMILY["Picklist"]):
+                self.recognise("consent")
+                continue
+            if got == wanted or (control == "Address" and wanted == "text"):
+                continue  # an address line asked with the Address component (counted with its row)
+            if wanted == FAMILY["FileUpload"] or (choices(asked.get("options")) and not choices(field.get("options"))):
+                continue  # said by its own line: an upload asked as text, a choice question asked without its choices
+            if self.boxes(sid, field) or sid in source.dates.values() and control == "DateInput":
+                continue  # the boxes of one question, or one date for three lists: recognised where they fold
+            if wanted == FAMILY["Picklist"] and got == FAMILY["Checkbox"] and len(choices(asked.get("options"))) <= 2:
+                continue  # one box for a yes: the same answer
+            self.add(ERROR, "control", f"{source.label(sid)!r} takes {wanted} on the original; the form asks it as {got} ({control}).", sid,
+                     "ask it with a control of the original's kind, or record the person's reason in changes_from_source")
+
+    def order(self) -> None:
+        """With the original look the questions of a section come in the source's order. A section that moved, or a
+        question asked in another section, is said by its own line (sections.order, question.section)."""
+        if not self.original or self.source.frames_unread:
+            return  # fill boxes come in the order the PDF lists them, which is not always the order the page prints
+        source, form = self.source, self.form
+        rank = {sid: n for n, sid in enumerate(source.ids)}
+        seen: dict = {}
+        for _, field in form.fields:
+            for entry in [field, *((field.get("repeater") or {}).get("columns") or [])]:
+                sid = str(entry.get("source_id") or "")
+                if bare(entry.get("field")) in SIGNATURE_FIELDS:
+                    continue  # Printed Name, Date and the pad come in the signature pattern's order (original.COMPONENTS)
+                home = id(source.section_of.get(sid))
+                if sid in rank and sid not in seen.setdefault(home, []):
+                    seen[home].append(sid)
+        for ids in seen.values():
+            last = -1
+            for sid in ids:
+                if rank[sid] < last:
+                    before = next(i for i in ids if rank[i] == last)
+                    self.structure("questions.order", f"{source.label(sid)!r} comes after {source.label(before)!r} on the form; the original "
+                                   "asks it before.", sid, "put the questions in the original's order")
+                    return
+                last = rank[sid]
 
     # -- pages and sections
     def pages(self) -> None:
@@ -378,72 +544,121 @@ class Check:
         own = [n for n in named if same(n) not in {same(t) for t in source.page_titles}]
         if own and source.page_titles:
             self.structure("page.title", f"Page name(s) {listed(own)} are not the original's, which names its pages {listed(source.page_titles)}.")
-        elif own:
-            self.add(NOTE, "page.titles.own", f"The original names no pages, so the page name(s) are the form's own: {listed(own)}.")
+        elif own and all(planrules.GENERIC_PAGE.match(n) for n in own):
+            self.recognise("pages", len(own))  # a page the source does not name is called by its number
+        elif own and len(pages) > 1:  # a one-page form shows its page's name nowhere
+            self.structure("page.titles.own", f"The original names no pages; the page name(s) {listed(own)} are the form's own.",
+                           fix="name each page by its number (Page 1), or record the person's words in changes_from_source",
+                           edits=[{"at": f"pages[{p}].Page_Label__c", "set": f"Page {p + 1}"} for p, page in enumerate(pages)
+                                  if text_of(page.get("Page_Label__c")) in own])
 
     def sections(self) -> None:
+        """Every section the form shows is a section of the source, with the source's title, number and place, and every
+        question sits in the section the source asks it in. No section is passed over by what it holds: an address, a
+        signer or the rest of a split section is compared like any other."""
         source, form = self.source, self.form
         by_words = {}
         for entry in source.sections:
             by_words.setdefault(same(entry["words"]), entry)
-        matched, unmatched, own, counted = [], [], [], 0
+        matched, unmatched, own = [], [], []
         for p, section, title in form.sections:
-            fields = section.get("fields") or []
+            if self.guardian_only(section.get("fields") or []):
+                continue  # a parent or guardian co-signs in a section of their own: the signature pattern (original.COMPONENTS)
             if planrules.looks_like_id(title):
                 self.add(ERROR, "section.title.id", f"A section on page {p + 1} is titled with the source's id, {title!r}, not words.", title)
             number, words = numbered(title)
             entry = by_words.get(same(words)) if title else None
             if entry is not None:
-                counted += 1
-                matched.append((entry, number, title))
-                continue
-            if fields and all(f.get("control") == "Address" for f in fields):
-                if self.original and source.sections:
-                    home = self.homes(fields)
-                    self.add(NOTE, "section.own.address", f"The address is in a section of its own{f', {title!r}' if title else ''}"
-                             + (f"; the original asks it under {listed(home)}." if home else "."), title)
-                continue
-            if self.guardian_only(fields):
-                self.recognise("guardian")
-                continue
-            if not title and len(self.homes(fields)) == 1:
-                continue  # the rest of a source section, after an address asked in its place: no section of its own
-            counted += 1
-            if title and not planrules.looks_like_id(title):
+                matched.append((entry, number, title, section))
+            elif title and not planrules.looks_like_id(title):
                 (unmatched if source.sections else own).append((section, title))
-        if own:
-            self.add(NOTE, "section.titles.own", f"The original prints no section titles, so the section title(s) are the form's own: {listed([t for _, t in own])}.")
+            shown = text_of(section.get("Header_Subtitle__c")) if title else ""
+            if shown and same(shown) != same(section.get("subtitle_source")):
+                self.structure("section.subtitle", f"Under {title!r} the form prints {clip(shown)!r}, words the original does not have.", title,
+                               "take the subtitle out", [{"at": f"{form.at[id(section)]}.Header_Subtitle__c", "remove": True}])
+        if own and source.frames_unread:
+            self.add(NOTE, "section.titles.own", "The read of the original holds its fill boxes and no headings, so the section title(s) "
+                     f"{listed([t for _, t in own])} are not compared: they are the titles the page shows, as the spec wrote them.")
+        elif own:
+            # A page the original prints no headings on is grouped by what it asks (grouped_by_run): a trained pattern, in
+            # either look (issue 452). Any other title of the form's own is a difference
+            grouped = [t for s, t in own if s.get("grouped_by_run")]
+            invented = [t for s, t in own if not s.get("grouped_by_run")]
+            if grouped:
+                self.add(NOTE, "section.titles.grouped", f"The original prints no section titles; the form groups its questions by what they "
+                         f"ask, under {listed(grouped)}, as every Flow Tool Kit form does.")
+            if invented:
+                self.structure("section.titles.own", f"The original prints no section titles; the section title(s) {listed(invented)} "
+                               "are the form's own.", fix="show the questions with no section title, as the original does")
+        seen = {id(entry) for entry, _, _, _ in matched}
+        left = [entry for entry in source.sections if id(entry) not in seen and any(i in form.placed for i in entry["ids"])]
+        self.containment({entry["title"] for entry in left})
         if not source.sections:
             return
-        seen = {id(entry) for entry, _, _ in matched}
-        left = [entry for entry in source.sections if id(entry) not in seen and any(i in form.placed for i in entry["ids"])]
         for section, title in unmatched:
             home = self.homes(section.get("fields") or [])
             renamed = next((e for e in left if [e["title"]] == home), None)
             if renamed is not None:
                 left.remove(renamed)
-                self.structure("section.title", f"The section title {title!r} is not the original's, which prints {renamed['title']!r}.", title)
+                self.structure("section.title", f"The section title {title!r} is not the original's, which prints {renamed['title']!r}.", title,
+                               "write the original's title", [{"at": f"{form.at[id(section)]}.Header_Title__c", "set": renamed["title"]}])
             elif home:
-                self.structure("section.invented", f"The section {title!r} is not a section of the original, which asks its questions under {listed(home)}.", title)
+                self.structure("section.invented", f"The section {title!r} is not a section of the original, which asks its questions under {listed(home)}.",
+                               title)
             else:
                 self.structure("section.invented", f"The section {title!r} is not a section of the original and holds none of its questions.", title)
         for entry in left:
             now = list(dict.fromkeys(title_of(form.placed[i][0]) or "an untitled section" for i in entry["ids"] if i in form.placed))
             self.structure("section.missing", f"The original's section {entry['title']!r} is not a section of the form; its questions are under {listed(now)}.",
                            entry["title"])
-        if counted != len(source.sections):
-            self.structure("sections.count", f"The original has {len(source.sections)} section(s); the form has {counted}"
-                           + (" (not counting an address or a guardian in a section of their own)." if counted != len(form.sections) else "."))
-        order = [source.sections.index(entry) for entry, _, _ in matched]
+        titled = sum(1 for _, section, title in form.sections if title and not self.guardian_only(section.get("fields") or []))
+        if titled != len(source.sections):
+            self.structure("sections.count", f"The original has {len(source.sections)} section(s); the form has {titled}.")
+        order = [source.sections.index(entry) for entry, _, _, _ in matched]
         if order != sorted(order):
             self.structure("sections.order", "The sections are not in the original's order, which is "
                            f"{listed([e['title'] for e in source.sections], 12)}.")
-        shifted = [f"{entry['words']!r} is {entry['number']} there and {number if number is not None else 'not numbered'} here"
-                   for entry, number, _ in matched if entry["number"] is not None and number != entry["number"]]
+        shifted = [(entry, number, section) for entry, number, title, section in matched if number != entry["number"]]
         if shifted:
-            self.structure("sections.numbering", "Section numbers differ from the original: " + "; ".join(shifted[:SHOWN])
-                           + (f"; and {len(shifted) - SHOWN} more" if len(shifted) > SHOWN else "") + ".",
-                           fix="write each section's title with the original's own number")
+            said = [f"{entry['words']!r} is {entry['number'] if entry['number'] is not None else 'not numbered'} there and "
+                    f"{number if number is not None else 'not numbered'} here" for entry, number, _ in shifted]
+            self.structure("sections.numbering", "Section numbers differ from the original: " + "; ".join(said[:SHOWN])
+                           + (f"; and {len(said) - SHOWN} more" if len(said) > SHOWN else "") + ".",
+                           fix="write each section's title as the original prints it, with its number or with none",
+                           edits=[{"at": f"{form.at[id(section)]}.Header_Title__c", "set": entry["title"]} for entry, _, section in shifted],
+                           addition="section_numbers" if all(entry["number"] is None for entry, _, _ in shifted) else "")
+
+    def containment(self, gone: set) -> None:
+        """Each question sits in the section the source asks it in: one finding for each run of questions that left theirs
+        (a question after an address left outside its section's box, a signer moved to a section of their own). A source
+        section the form does not have at all (`gone`) is said by its own line, once."""
+        source, form = self.source, self.form
+        # An address shown by a rule is its own section right under the one the source asks it in: the package shows and
+        # hides a section, never a part of one (original.COMPONENTS, address). It is still that section's question
+        under, above = {}, {}
+        for p, section, title in form.sections:
+            fields = section.get("fields") or []
+            if title:
+                above[p] = title
+            elif section.get("condition") and fields and all(f.get("control") == "Address" for f in fields) and above.get(p):
+                under[id(section)] = above[p]
+        moved: dict = {}
+        for sid in source.ids:
+            if sid not in form.placed:
+                continue
+            section = form.placed[sid][0]
+            there, here = source.section_of.get(sid), numbered(under.get(id(section)) or title_of(section))[1]
+            if same(there["words"] if there else "") != same(here):
+                moved.setdefault((there["title"] if there else "", title_of(section)), []).append(sid)
+        for (there, here), ids in moved.items():
+            if (not there and not source.sections) or there in gone:
+                continue  # the source prints no section at all (said once, as the form's own titles), or the form lacks this one
+            if all((source.every.get(i, {}).get("signature") or {}).get("who") == "guardian" for i in ids):
+                continue  # a guardian's parts in the guardian's own section: the signature pattern (original.COMPONENTS)
+            was = f"under {there!r}" if there else "outside any titled section"
+            now = f"under {here!r}" if here else "in a part with no title"
+            self.structure("question.section", f"The original asks {listed([source.label(i) for i in ids], 3)} {was}; the form asks "
+                           f"{'it' if len(ids) == 1 else 'them'} {now}.", ids[0], "put the question(s) back in the original's section")
 
     def homes(self, fields: list) -> list[str]:
         """The source sections a plan section's questions come from, by title, in the source's order."""
@@ -463,7 +678,7 @@ class Check:
             self.add(NOTE, "choices.unread", "The original's choice lists could not be read, so they are not compared.")
             return
         for sid in source.ids:
-            wanted = choices(source.by_id[sid].get("options"))
+            wanted = printed_choices(source.by_id[sid].get("options"))
             if len(wanted) < 2 or sid not in form.placed:
                 continue
             _, field = form.placed[sid]
@@ -496,12 +711,19 @@ class Check:
         if reworded:
             said = "; ".join(f"{clip(w)!r} is {'shortened to' if len(m) < len(w) else 'written'} {clip(m)!r}" for w, m in reworded[:SHOWN])
             self.add(ERROR, "choices.wording", f"{label!r}: a choice does not read as the original prints it: {said}.", sid,
-                     "write each choice in the original's own words")
+                     "write each choice in the original's own words", self.as_printed(sid))
         if left_w or left_g:
             parts = ([f"missing {listed(left_w)}"] if left_w else []) + ([f"added {listed(left_g)}"] if left_g else [])
             self.add(ERROR, "choices.count", f"{label!r} has {len(wanted)} choice(s) on the original and {len(got)} on the form: {'; '.join(parts)}.", sid)
         if not (reworded or left_w or left_g):
-            self.add(ERROR, "choices.order", f"{label!r}: the choices are in a different order; the original's is {listed(wanted, 12)}.", sid)
+            self.add(ERROR, "choices.order", f"{label!r}: the choices are in a different order; the original's is {listed(wanted, 12)}.", sid,
+                     "list the choices in the original's order", self.as_printed(sid))
+
+    def as_printed(self, sid: str) -> list | None:
+        """The edit that writes a question's choices as the source prints them, with the original look."""
+        import starter_plan
+
+        return [{"at": f"field[{sid}].options", "set": starter_plan.plan_options(self.source.by_id[sid])}] if self.original else None
 
     # -- required marks
     def required_marks(self) -> None:
@@ -516,20 +738,39 @@ class Check:
             wanted = True if printed else asked.get("required")
             if not isinstance(wanted, bool) or source.unread("validation") and not printed:
                 continue  # the source does not say
-            if source.kind(sid) == "checkbox" and field.get("control") in CHOICE_CONTROLS:
+            if self.boxes(sid, field):
                 continue  # one box of several: the question they became has no mark of its own to compare
+            if field.get("control") == "Address":
+                # The Address component takes one required mark, its row's (the design system's Address: `required` for
+                # every part; the package reads the row). It is the source's when any of the address's questions is required
+                run = self.address_of(sid)
+                marks = [source.by_id[i].get("required") for i in run if i in source.by_id]
+                wanted = any(m is True for m in marks)
+                if sid != run[0] or bool(field.get("required")) == wanted:
+                    continue
             now = bool(field.get("required"))
             if now == wanted:
                 continue
+            if field.get("control") == "SignaturePad" and now and not requiredness.says_optional(asked):
+                continue  # a signature is required, the signature pattern's assumption said with the draft (requiredness.py)
             label = source.label(sid)
             words = f"{label!r} is {requiredness.word(wanted)} on the original and {requiredness.word(now)} on the form"
             if text_of(field.get("required_change")):
                 self.add(NOTE, "required", f"{words}. Recorded in the plan: {clip(field.get('required_change'), 120)}", sid)
-            elif field.get("control") == "SignaturePad" and now and not requiredness.says_optional(asked):
-                continue  # a signature is required: the assumption every draft lists
             else:
                 self.add(ERROR, "required", words + (" (the original prints the mark beside the words)." if printed and asked.get("required") is not True else "."),
-                         sid, f"set field[{sid}].required to {str(wanted).lower()}, or record the person's reason in required_change")
+                         sid, f"set field[{sid}].required to {str(wanted).lower()}, or record the person's reason in required_change",
+                         [{"at": f"field[{sid}].required", "set": wanted}] if self.original else None)
+
+    def address_of(self, sid: str) -> list[str]:
+        """The source ids of the address this question is a part of, its row's first."""
+        section, field = self.form.placed[sid]
+        for kind, run in planrules.addressparts.groups(section.get("fields") or []):
+            if kind == "address" and any(f is field for f in run):
+                ids = [str(f["source_id"]) for f in run if f.get("source_id")]
+                row = next((str(f["source_id"]) for f in run if not planrules.is_address_part(f) and f.get("source_id")), None)
+                return ([row] if row else []) + [i for i in ids if i != row]
+        return [sid]
 
     # -- two questions, one field
     def shared_fields(self) -> None:
@@ -555,7 +796,7 @@ class Check:
             if not placed:
                 continue  # it governs nothing the form asks
             compared += 1
-            if any(form.placed[i][1].get("condition") or form.placed[i][0].get("condition") for i in placed):
+            if any(form.placed[i][1].get("condition") or form.placed[i][0].get("condition") or self.row_rule(i) for i in placed):
                 continue
             when = clip(rule.get("reads_as") or rule.get("expression") or "a rule the read kept only as a tree", 110)
             self.add(ERROR, "rule.missing", f"The original shows {listed([source.label(i) for i in placed], 3)} only when {when}; the form always shows it.",
@@ -563,6 +804,37 @@ class Check:
         mine = sum(1 for _, f in form.fields if f.get("condition")) + sum(1 for _, s, _ in form.sections if s.get("condition"))
         if mine < compared:
             self.add(NOTE, "rules.count", f"The original has {compared} show and hide rule(s) on these questions; the form has {mine}.")
+        self.rules_added({i for rule in source.ir.get("conditions") or [] for i in source.governed(rule.get("element_id"))})
+
+    def rules_added(self, ruled: set) -> None:
+        """The other direction: a question the original always shows is never hidden by a rule of the form's own, on the
+        question, on its section or on its address (issue 452: the guardian's rule on a whole section hid the
+        applicant's own agreement and signature). A rule the source states only in words (`source_stated`, a parent or
+        guardian signing "if under 18") reaches that signer's own parts and nothing beside them."""
+        source, form = self.source, self.form
+        hidden: dict = {}
+        for sid in source.ids:
+            if sid not in form.placed or sid in ruled:
+                continue
+            section, field = form.placed[sid]
+            rule = field.get("condition") or section.get("condition") or self.row_rule(sid)
+            if not isinstance(rule, dict) or (rule.get("source_stated") and self.guardians_part(sid, field)):
+                continue
+            hidden.setdefault(id(rule), (rule, []))[1].append(sid)
+        for rule, ids in hidden.values():
+            when = clip(rule.get("show_when") or rule.get("label") or "a rule", 80)
+            self.add(ERROR, "rule.added", f"The form shows {listed([source.label(i) for i in ids], 3)} only when {when}; the original always "
+                     f"shows {'it' if len(ids) == 1 else 'them'}.", ids[0], "take the rule off these questions (put it only on what the original shows by it)")
+
+    def guardians_part(self, sid: str, field: dict) -> bool:
+        """True for a part of a parent's or guardian's signature: the guardian's own field, or a source line that signs as one."""
+        signs = (self.source.every.get(sid) or {}).get("signature")
+        return bare(field.get("field")) in GUARDIAN_FIELDS or (isinstance(signs, dict) and signs.get("who") == "guardian")
+
+    def row_rule(self, sid: str):
+        """The show rule of the address a question is a part of: the Address component shows and hides as one, by its row."""
+        row = self.address_of(sid)[:1]
+        return self.form.placed[row[0]][1].get("condition") if row and row[0] in self.form.placed else None
 
     # -- what the source lets people do
     def features(self) -> None:
@@ -611,6 +883,20 @@ def compare(plan: dict, ir: dict) -> tuple[list[Finding], dict]:
 
 def recognised(known: dict) -> str:
     return "; ".join(f"{KNOWN_WORDS[code]} ({known[code]})" for code, _ in KNOWN if known.get(code))
+
+
+def round_of(plan: dict, ir: dict | None, base) -> dict | None:
+    """One round of the correcting loop for a form drawn to its end: the check's result, kept beside the plan with the
+    loop's state (correcting.py). None for a brief, or a source this check cannot read."""
+    from . import correcting
+
+    if not planrules.has_source_form(plan) or not ir:
+        return None
+    try:
+        findings, known = compare(plan, ir)
+    except Exception:
+        return None
+    return correcting.step(base, plan, findings, known)
 
 
 def said(plan: dict, ir: dict | None, indent: str = "") -> list[str]:

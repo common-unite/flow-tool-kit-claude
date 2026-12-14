@@ -36,9 +36,9 @@ On an Aura site, record pages for Form Templates and Form Submissions come from 
 ## Forms on a page
 
 - A Form Slot becomes Form (Template) bound to its Form Template's record Id, once the template exists. Until then the generator leaves it out and names it.
-- A form saving records for guests needs guest access set up (**flow-access-fix**) and LWR Support in the Theme Footer.
+- A form saving records for guests needs guest access set up (`flow-tool-kit:flow-access-fix`) and LWR Support in the Theme Footer.
 - **Form (Dynamic Component)** on a site shows a success message after each save. To turn it off for one form: in Builder, the component's **Confirmation Settings**, check **Hide Success Messages**, then publish. Error and validation messages still show.
-- A form that loads a custom section component also needs that component's support component in the Theme Footer (`--footer-support c:<name>`; build-custom-lwc ships one).
+- A form that loads a custom section component also needs that component's support component in the Theme Footer (`--footer-support c:<name>`; `flow-tool-kit:build-custom-lwc` ships one).
 
 ## Navigation
 
@@ -48,3 +48,7 @@ On an Aura site, record pages for Form Templates and Form Submissions come from 
 
 - A divider between chapters is `FlowToolKit:header` with `displayAsDivider: true` and a `dividerStyle`.
 - Tabs, Rich Content and the HTML Editor become the LWR standard components; their Aura names are converted.
+
+## Which pages are record pages
+
+SKILL.md, Step 2. A page whose `site.json` entry has a `recordObject` is built as that object's record page; `--record-object <Object>` does the same for a page without one.

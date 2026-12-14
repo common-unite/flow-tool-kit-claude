@@ -132,3 +132,11 @@ After the tests pass in the org, report for the user:
 | Seam calls for 200 requests | 1 read (and 1 save, for an action that saves) |
 | Queries and DML that reached the org in the tests | 0 and 0 |
 | CPU for 200 requests | measured with `Limits.getCpuTime()` around the call in the bulk test |
+
+## What the check reads
+
+SKILL.md, step 5: `python3 <this skill>/scripts/new_invocable.py check <class file>`. It checks: public and `with sharing`; one `@InvocableMethod` with a label and a description; a label and description on every variable, with no em-dash or issue number; the two inner classes, each with at least one variable; user mode on every query and save; every query and save inside the data-access seam; no query, save, callout or describe inside a loop or inside `process`; the API version; and a test class beside it, with no DML, no SOQL, no `SeeAllData`, no `Test.loadData`, a mock that swaps the seam, and a 200-request bulk test. It is a pattern check, not a compiler, and cannot follow a call into another class: read the code too.
+
+## Expected coverage
+
+SKILL.md, step 5. Mock-only tests never run the lines inside the seam that do the real query or save. Expected for the example: about 90 percent (the 4 lines of its aggregate query are the only ones not run); for a fresh scaffold with `--object`, about 93 percent, and about 89 percent with `--saves`. These are estimates by line count: tell the person the expected figure, then the real one from step 6.

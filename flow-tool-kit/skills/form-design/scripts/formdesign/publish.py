@@ -223,7 +223,10 @@ def layout(groups: list) -> tuple[dict, list, dict]:
         h = max(b["h"] for b in g["boards"])
         if g.get("notes"):
             notes[f"n_{g['slug'].replace('-', '_')}"] = {"x": x0, "y": h + 40, "text": g["notes"], "w": 1100, "fill": "orange"}
-        row_h = max(row_h, h + (520 if g.get("notes") else 0))
+        board = g.get("notes_board")  # what the person has to decide, under the form it is about
+        if board:
+            put(board, x0, h + 80)
+        row_h = max(row_h, h + (520 if g.get("notes") else 0) + (board["h"] + 80 if board else 0))
         x += 100
     if singles:
         notes["t_single"] = {"x": 0, "y": -420, "text": "Single-page forms", "kind": "title1", "maxW": max(x - 80, 400)}
@@ -235,6 +238,8 @@ def layout(groups: list) -> tuple[dict, list, dict]:
             x = put(b, x, y)
         if g.get("notes"):
             notes[f"n_{g['slug'].replace('-', '_')}"] = {"x": x, "y": y, "text": g["notes"], "w": 900, "fill": "orange"}
+        if g.get("notes_board"):  # what the person has to decide, beside the pages it is about
+            put(g["notes_board"], x, y)
         y += max(max(b["h"] for b in g["boards"]), 1300) + 520
     if tail:
         notes["t_end"] = {"x": 0, "y": y - 420, "text": "Confirmations, emails and field audit", "kind": "title1", "maxW": 3900}

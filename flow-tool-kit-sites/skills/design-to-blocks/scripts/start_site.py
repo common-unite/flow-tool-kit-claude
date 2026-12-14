@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start a site folder from what the project already knows: the org's answers, the brand kit and org-catalog's platforms.
+"""Start a site folder from what the project already knows: the org's answers, the brand kit and flow-tool-kit:org-catalog's platforms.
 
     python3 -I start_site.py --slug riverside-fund --title "Riverside Community Fund" \
         --page home="Home" --page funding="Funding" --page fund="Fund page:/funding/:recordId:Funding_Opportunity__c" \
@@ -10,7 +10,7 @@ Writes _site/<slug>/site.json (references/page-json.md) and prints what it took 
 writes pages/: each page starts from the closest Page example card in the design system (SKILL.md, Draw).
 
 - flow-tool-kit.json (Flow Tool Kit's ftk-start writes it, format in _shared/standards/project-config.md): the org's edition, its audiences
-  (guest, portal, internal) and its platforms (org-catalog finds them). The edition decides which objects a record page or
+  (guest, portal, internal) and its platforms (flow-tool-kit:org-catalog finds them). The edition decides which objects a record page or
   repeater can use; the audiences decide what the HTML Editor may show; the platforms suggest the pages.
 - brand-kit.json (read from the kit's design system into _brand/<slug>/, format in _shared/standards/brand-kit.md): the palette,
   fonts, button corners, logo, photos, tone and sample headings. A picture is named as this org serves it
@@ -44,7 +44,7 @@ PLATFORM_PAGES = {
 }
 
 PERSON_ACCOUNTS_UNREAD = ("Person accounts were not read yet, so no portal page assumes they are on or off. Before a page about the signed-in "
-                          "person, run org-catalog's field read for Account and Contact (one round: catalog.py next-queries raw.json --fields "
+                          "person, run flow-tool-kit:org-catalog's field read for Account and Contact (one round: catalog.py next-queries raw.json --fields "
                           "Account,Contact, or collect --fields Account,Contact), save its platforms in flow-tool-kit.json, and run this again")
 
 
@@ -186,8 +186,10 @@ def main(argv=None):
         slug = kit.get("slug") or kit_path.resolve().parent.name
         palette, brand, assets, unnamed = brand_from_kit(kit, kit_path.resolve(), site_dir, brandimages.names_in_org(config, slug, args.org))
         if unnamed:
-            notes.append(f"Not known in this org yet: the kit's {', '.join(unnamed)}. They are drawn under the name each would take; before the pages are "
-                         "built, load them into the org (brand-kit, asked first) and put the names it gives in site.json and the pages")
+            notes.append(f"Not known in this org yet: the kit's {', '.join(unnamed)}. They are drawn under the name each would take. Before the pages are "
+                         "built they must be public Asset Files in the org: in Claude Code, flow-tool-kit:brand-kit loads them on the person's yes; in chat "
+                         "nothing uploads a picture, so the person uploads them to the Asset Library under the names that skill gives. Then put those "
+                         "names in site.json and the pages")
         notes.append(f"Brand from {kit_path}: {', '.join(f'{k} {v}' for k, v in palette.items())}; {len(assets)} images to upload to the canvas")
     else:
         palette, brand, assets = dict(DEFAULT_PALETTE), {"tone": "[CONFIRM: tone paragraph]", "copy": ["[CONFIRM: general copy]"]}, {}
@@ -206,7 +208,7 @@ def main(argv=None):
     if assets:
         site["assets"] = assets
     if not args.site_type:
-        notes.append("Site type not given: drawn as LWR. Ask whether the site is LWR or Aura (Setup, All Sites, or org-catalog's site list) and set "
+        notes.append("Site type not given: drawn as LWR. Ask whether the site is LWR or Aura (Setup, All Sites, or flow-tool-kit:org-catalog's site list) and set "
                      "siteType in site.json, since the canvas loads that type's stylesheet")
     if org.get("edition_source") == "assumed":
         notes.append("The edition was assumed paid; ask once which edition the org has before designing record pages")
@@ -216,7 +218,7 @@ def main(argv=None):
         if on and key in PLATFORM_PAGES:
             notes.append(PLATFORM_PAGES[key])
     if org and "portal" in audiences and (org.get("platforms") or {}).get("person_accounts") is None:
-        # org-catalog's first read leaves person accounts to its field read: never a guess either way
+        # flow-tool-kit:org-catalog's first read leaves person accounts to its field read: never a guess either way
         site["unread"] = ["person_accounts"]
         notes.append(PERSON_ACCOUNTS_UNREAD)
     if site["edition"] == "free":

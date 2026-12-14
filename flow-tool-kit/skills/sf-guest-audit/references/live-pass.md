@@ -80,3 +80,19 @@ The same parser reads a HAR and the headless capture, so both paths produce the 
 "Looks sensitive" is by field name and by value shape (a Social Security number or card number pattern, an email address). A name alone is never HIGH: the value must be a real record's own, and not one the Pre-fill Template or the new-record defaults also carry. A Social Security or card number pattern stays HIGH wherever it sits, in a Pre-fill Template too. Read the table for each form: a field named for the client's own business (a case worker's assessment, a household's income band) may need a human eye.
 
 The fixes are in the report, in this order: pass the record through the **FLS Record(s) Sanitizer** action before the form, narrow the guest's field Read, query only the needed fields, avoid system context, scope prefill templates. The flow review ([flow-review.md](flow-review.md)) names the flow and element to change.
+
+## What the headless pass does
+
+SKILL.md, section 2, Claude Code
+
+Each form opens in a fresh logged-out browser. The script records every data response from the site (Aura and LWR endpoints, UI API, Apex REST, GraphQL, the page document), the names of the flow or Apex actions behind them, the console, and the text and input values each page showed, through shadow roots. Each field is filled with a fake value of its own type and format, and Next is pressed up to `advance` times; it stops at the last page without submitting, a sign-in page or bot protection. A page it cannot leave is reported with the field that blocked it ("could not leave page 1: blocked by Date of birth (...)", exit 3): the later pages were not seen, so say so, and never call that form checked.
+
+## The chat path, in short
+
+SKILL.md, section 2.
+
+**Chat:** give the person the developer tools steps in [references/live-pass.md](live-pass.md) (private window, Network tab, Preserve log, fill and step through, stop before submit, export the HAR, copy each page's text into `shown.txt`), then:
+
+```bash
+python3 scripts/exposure.py analyze form.har --shown shown.txt --form "<form name>" --out <outputs folder>
+```

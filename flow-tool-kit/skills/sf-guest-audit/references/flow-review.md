@@ -57,3 +57,26 @@ python3 scripts/exposure.py report --exposure _audits/guest-pass-<date>/exposure
 ```
 
 `guest-report.md` lists every form and flow with its severity, what is exposed and the first fix, and marks a flow finding "confirmed in the live pass" when the live pass saw that flow send fields the form did not show.
+
+## What the review flags
+
+SKILL.md, section 3. The flow review flags, per flow, naming the flow, the element, the component and the fix
+
+- **System context, all fields, to a form, no sanitizer:** a Get Records storing all fields whose record reaches a screen component (Form (Component) `record`, Form (Template) `formSubmission`, Form (Table) or Form (Repeater) `prefillRecords`, any other) or an output such as a prefill flow's `prefillRecord`, without the FLS Record(s) Sanitizer between them. HIGH when a guest runs it. **Not** flagged when the record goes through the sanitizer first.
+- **A lookup by a value the visitor controls,** in system context (an input variable or a URL parameter), whose record reaches the screen: anyone who edits the link reads another person's record. HIGH when a guest runs it, sanitizer or not.
+- **Chosen fields that look sensitive,** in system context: MEDIUM. **All fields in the default context:** LOW.
+
+## The sanitizer fix, in full
+
+SKILL.md, section 4, the first fix for a flow sending whole records.
+
+1. **The FLS Record(s) Sanitizer.** In the system-context flow: Get the record, pass it through the Flow Tool Kit action **FLS Record(s) Sanitizer** (`FlowToolKit__DataSanitizer_Invocable`, inputs Record and Record(s)), then pass the action's Record output into the form component. It removes every field the running user has not been granted, so guest access is controlled the normal way, by the guest's profile and permission sets: if the guest can read only First Name and Last Name on Contact, that is all the form receives.
+
+## The fixes after the sanitizer
+
+SKILL.md, section 4. After the FLS Record(s) Sanitizer, in order
+
+2. **Keep the guest's field Read** to the fields the form shows.
+3. **Query only the needed fields** in the Get Records.
+4. **Avoid system context** where the flow does not need it.
+5. **Scope prefill templates and prefill flows:** a Pre-fill Template holds defaults only, and a prefill flow sets only the fields the form shows.

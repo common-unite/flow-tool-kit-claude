@@ -1,6 +1,6 @@
 ---
 name: convert-to-metadata
-description: Converts a Flow Tool Kit Form Template prototyped in records mode into metadata components, so it lives in source control and deploys to every org, after a dry run the person confirms. Use for "convert this form to metadata", "the prototype is approved, make it metadata", "move the record components into the repo" or "turn the JSON sections into components".
+description: Converts a Flow Tool Kit Form Template prototyped in records mode into metadata components, so it lives in source control and deploys to every org. Use for "convert this form to metadata", "the prototype is approved, make it metadata" or "move the record components into the repo".
 ---
 
 # Convert to Metadata
@@ -36,9 +36,7 @@ A Form Template prototyped in **records mode** has its new and extended componen
 
 On Claude Code on the web the CLI is signed in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([_shared/standards/runtime.md](_shared/standards/runtime.md), Signing in to Salesforce). Every script is Python 3 standard library only; run it by its path in this skill folder.
 
-## Why the skill writes files instead of calling the package
-
-The Form Builder saves a component by deployment type. For metadata it builds every record of the component (Form, sections, fields, rules, conditions, and changed Form Labels and translations) into one custom metadata deploy and enqueues it from inside the package. That save is not exposed to an org's own code: it is callable only from the Form Builder's own page, and the package's one global save, `FlowToolKit.FormComponentImport.createRecordComponent`, writes **record** components only. So the skill takes the other path the package supports: it writes the same custom metadata records as source files (the same types, record names, labels, columns and flat `config__c` the package's save writes) and deploys them with the Salesforce CLI. A bonus: the converted component is then in the project, version controlled, like every other metadata component. [references/package-path.md](references/package-path.md) maps each part of the package's save to what the skill writes.
+The skill writes the components as source files and deploys them with the Salesforce CLI, because the package's own metadata save is not callable from an org's code; why, and how each part maps: [references/package-path.md](references/package-path.md).
 
 ## Before you start
 
@@ -53,7 +51,7 @@ The Form Builder saves a component by deployment type. For metadata it builds ev
 python3 scripts/convert.py snapshot --template "<Id or Name>" --target-org <org-alias> --out _forms/<slug>/convert/snapshot.json
 ```
 
-It reads the template, its pages and sections, every record component they draw (and any those place in turn), every other template, section and record component that names them, the org's Form Objects, the names of the org's own metadata components and their children (so nothing is overwritten), and the Form Labels the designs use. In chat, `python3 scripts/convert.py queries --template "<Id or Name>"` prints the first queries and `queries --snapshot <file>` the follow-up ones; run each through the connector and save the rows under its `key` ([references/snapshot.md](references/snapshot.md)).
+What it reads: [references/exits-and-traps.md](references/exits-and-traps.md), What the snapshot reads. In chat, `python3 scripts/convert.py queries --template "<Id or Name>"` prints the first queries and `queries --snapshot <file>` the follow-up ones; run each through the connector and save the rows under its `key` ([references/snapshot.md](references/snapshot.md)).
 
 ## 2. The dry run
 
@@ -97,7 +95,7 @@ python3 scripts/convert.py build _forms/<slug>/convert/conversion.json --out <pa
   [--clear-managers] [--clear-prefill]
 ```
 
-It writes the metadata record files into the project (`FlowToolKit__Form.<Name>.md-meta.xml`, `FlowToolKit__Form_Section.<Name>.md-meta.xml` and so on), and beside `conversion.json`: `components/<Name>.json` (each converted design, the source to edit from now on), `package.xml` (exactly the new records, for the deploy), `labels.xml` (the org's own Form Labels and translations the components use), `repoint.apex` and `rollback.apex`. A file the project already holds with other content stops the build and nothing is written (exit 4); `--overwrite` only after the person agrees.
+It writes the metadata record files into the project, and `components/<Name>.json`, `package.xml`, `labels.xml`, `repoint.apex` and `rollback.apex` beside `conversion.json` (each file: [references/exits-and-traps.md](references/exits-and-traps.md), What the build writes). A file the project already holds with other content stops the build and nothing is written (exit 4); `--overwrite` only after the person agrees.
 
 ## 4. Deploy, verify, repoint
 
@@ -111,7 +109,7 @@ Each step with the person's yes:
 2. **Land the Form Labels** in the project, so the components deploy anywhere: `sf project retrieve start --manifest _forms/<slug>/convert/labels.xml --target-org <org-alias>` (only when `labels.xml` was written; packaged labels ship with Flow Tool Kit).
 3. **Verify** every component is in the org with every section, field and rule: `python3 scripts/convert.py verify _forms/<slug>/convert/conversion.json --target-org <org-alias>`. Exit 5 names what is missing; do not repoint until it passes.
 4. **Reset Form Cache** in the Form Builder's footer: forms are served from the platform cache.
-5. **Repoint the template**: `sf apex run --file _forms/<slug>/convert/repoint.apex --target-org <org-alias>`. It is all or nothing: it stops and changes nothing when a new component is missing or a section changed since the dry run (then take a new snapshot and dry run). A converted record section now names `<Name>` instead of `<Name>_v0`; a converted JSON section switches to component mode and keeps its old JSON in its configuration, as the section editor does.
+5. **Repoint the template**: `sf apex run --file _forms/<slug>/convert/repoint.apex --target-org <org-alias>`. It is all or nothing: it stops and changes nothing when a new component is missing or a section changed since the dry run (then take a new snapshot and dry run).
 6. **Walk it.** Open the template's **Preview Form** and walk every page: each converted section, every field, every rule both ways. For a public form, open it as a guest too.
 
 `rollback.apex` puts every repointed section back exactly as it was (the metadata components stay in the org, unused) if the walk fails.
@@ -126,35 +124,15 @@ python3 scripts/convert.py cleanup _forms/<slug>/convert/conversion.json --targe
 
 It reads the org again and lists each converted record component that **nothing uses any more** (no template section, header or footer, and no other record component's design names it), and those still in use, which it never offers. It writes `cleanup.apex`; ask *"Delete the original Household Members record component? The template now uses the metadata one, and nothing else uses the record."* and only on a yes run `sf apex run --file _forms/<slug>/convert/cleanup.apex --target-org <org-alias>`. The Apex checks again and deletes nothing if any template still uses one; deleting a component deletes its sections, fields and rules with it. A JSON section leaves no record behind. In chat, the person can delete the record from the Form Components tab instead.
 
-## Exit codes
-
-| Exit | Meaning | What to do |
-|---|---|---|
-| 0 | Done | The next step |
-| 1 | An error, with the CLI's message | Read it out; most often the CLI is not signed in |
-| 2 | The dry run (or the checker) found a problem | Fix each, run the dry run again |
-| 3 | Not confirmed, or changed after it was | Show the dry run, confirm on a yes |
-| 4 | Project files would change | Ask; `--overwrite` on a yes |
-| 5 | Verify found a component missing or incomplete | Read the deploy's errors; deploy again |
-
 ## Report to the person
 
 A few lines, outcome first:
 
-> Converted Household Members and the Plot preferences section of Garden Plot Application into metadata components (2 forms, 2 sections, 7 fields, 2 rules and 2 conditions: 15 files in force-app/main/default/customMetadata, plus 1 Form Label with its Spanish translation), deployed them to the Riverside sandbox and repointed two sections. Contact Details and the packaged header were left as they are. The original Household Members record is still in the org. Tell me when you want it deleted.
+An example: [references/exits-and-traps.md](references/exits-and-traps.md), An example report.
 
-## Traps
+## Exit codes and traps
 
-| Trap | What to do |
-|---|---|
-| The template still shows the old form | Reset Form Cache in Form Builder |
-| A second dry run after the deploy says the names are taken | It sees the components you just deployed. Carry on from the confirmed `conversion.json` (verify, repoint) instead of planning again |
-| A record component and a metadata component share a name until cleanup | Expected. A name ending `_v0` draws the record, the plain name draws the metadata. org-catalog lists both until the record is deleted |
-| A converted record component is used by another template too | The dry run leaves it alone unless included by name; if included, only this template is repointed and the other keeps the record. Cleanup will not offer it while anything uses it |
-| A field in a design is gone from the org | The deploy fails naming it. Create the field, or remove the question in Form Builder, then take a new snapshot |
-| A metadata component that places a record component | Not possible in metadata; the dry run lists it as a problem |
-| A JSON section copied into several templates | Each conversion is this template's only. Convert the other templates separately, or point them at the new component by hand |
-| A public form after the conversion | A metadata component needs no guest sharing rule; the fields still need guest field access as before |
+When a command exits with a code other than 0, or something looks wrong after a step, read [references/exits-and-traps.md](references/exits-and-traps.md): each exit code and each trap, with what to do. Exit 3 means not confirmed (show the dry run and confirm on a yes), and exit 4 means project files would change (ask; `--overwrite` only on a yes).
 
 ## Done when
 

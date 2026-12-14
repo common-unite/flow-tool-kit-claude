@@ -24,6 +24,23 @@ claude plugin install flow-tool-kit-sites@common-unite
 
 Each skill then runs as `/flow-tool-kit-sites:<skill-name>`, or Claude picks it up when your request matches. Without auto-update, run `claude plugin update flow-tool-kit-sites@common-unite` in your shell.
 
+## Fewer permission prompts in Claude Code
+
+In manual permission mode, Claude Code asks before it runs each helper script. Flow Tool Kit's README explains the allow rules you can paste into your Claude Code user settings (`settings.json` in the `.claude` folder of your home folder) to stop that for the scripts that only work on files on your computer, and what they never allow. These are the lines for this plugin; add them to the same `allow` list:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit-sites/*/skills/build-site-pages/scripts/design_to_site.py *)",
+      "Bash(python3 -I /*/plugins/cache/common-unite/flow-tool-kit-sites/*/skills/design-to-blocks/scripts/htmlcheck.py *)",
+      "Bash(python3 -I /*/plugins/cache/common-unite/flow-tool-kit-sites/*/skills/design-to-blocks/scripts/start_site.py *)",
+      "Bash(node /*/plugins/cache/common-unite/flow-tool-kit-sites/*/skills/design-to-blocks/scripts/site_review.cjs check *)"
+    ]
+  }
+}
+```
+
 ## Install in claude.ai
 
 In **Customize > Plugins**, add the marketplace `https://github.com/common-unite/flow-tool-kit-claude` if you have not, then select **flow-tool-kit** and **flow-tool-kit-sites** and select **Install** on each. Its 3 skills are sites-start, design-to-blocks and build-site-pages.

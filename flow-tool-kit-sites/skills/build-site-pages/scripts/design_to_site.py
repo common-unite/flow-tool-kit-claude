@@ -3,7 +3,7 @@
 
     python3 design_to_site.py <page.json | block folder> --bundle <site bundle folder> --page <url-name> [--title T]
         [--blocks <dir>] [--record-page] [--record-object <Object> [--record-prefix <key prefix>]]
-        [--entire-site] [--site-config site.json] [--palette palette.json] [--brand-kit brand-kit.json]
+        [--entire-site [--public-yes]] [--site-config site.json] [--palette palette.json] [--brand-kit brand-kit.json]
         [--footer-support c:<component>]...
 
 The design is a page.json from design-to-blocks, or a block folder this script wrote with --blocks (NN-name.json files
@@ -21,6 +21,12 @@ Experience Builder needs beside it, every record-bound component on {!Route.reco
 the site access and the navigation menu. Their values come from, lowest first: --brand-kit (the brand kit's
 brand-kit.json), --site-config (design-to-blocks' site.json: its palette, brand and shared page settings, plus title,
 branding, headTokens and authenticationType), then the page itself. --palette turns "$name" values into colours.
+
+Site access follows who the pages are for. A page whose audience in site.json includes guest needs the site open to the
+public (LWR: the site's authenticationType; Aura: isAvailableToGuests in the site's config file), whether or not
+site.json names authenticationType. Opening a site is never written without --public-yes, which is passed only after
+the person said yes to making the site public; without it the script says the site is still members only, that a guest
+lands on the login page, and what to ask.
 
 Prints what it wrote, the deploy and publish commands, and every part of the design the site cannot take as drawn
 (the deviations). Ids are stable: a rerun with the same inputs writes the same files. Python 3 standard library only.
@@ -55,6 +61,8 @@ TOKEN_STYLE = re.compile(r"<style data-[\w-]*tokens>.*?</style>\n?", re.S)
 FONT_MARK = "<!-- site-blocks web font -->"
 FONT_LINK = re.compile(re.escape(FONT_MARK) + r"\n?<link[^>]*>\n?")
 LWR_SUPPORT = "FlowToolKit:flowToolKitLwrSupport"
+# An LWR site's access (sfdc_cms__site content.json, authenticationType). An Aura site says the same with isAvailableToGuests
+PUBLIC, MEMBERS = "AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED", "AUTHENTICATED"
 SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
 
 parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -67,9 +75,11 @@ parser.add_argument("--record-page", action="store_true", help="bind every block
 parser.add_argument("--record-object", help="LWR: build the page as this object's record page (detail route and view, list and related-list companions)")
 parser.add_argument("--record-prefix", help="the object's three-character key prefix, when the bundle has no route for it and it is not a standard object in the built-in list")
 parser.add_argument("--entire-site", action="store_true", help="also the theme layout, LWR Support, branding, head tokens, site access and navigation menu")
+parser.add_argument("--public-yes", action="store_true", help="with --entire-site: write public (guest) access on the site. Pass it only after the person "
+                    "said yes to opening the site to the public; without it a members-only site stays as it is and the script says what to ask")
 parser.add_argument("--site-config", help="site.json: design-to-blocks' palette, brand and shared page settings, plus title, branding, headTokens and authenticationType")
 parser.add_argument("--palette", help="palette.json: named colours; any \"$name\" value in the design or the site config becomes the colour")
-parser.add_argument("--brand-kit", help="brand-kit.json from the brand-kit skill: the palette, theme, fonts and button corners when nothing closer sets them")
+parser.add_argument("--brand-kit", help="brand-kit.json from the flow-tool-kit:brand-kit skill: the palette, theme, fonts and button corners when nothing closer sets them")
 parser.add_argument("--footer-support", action="append", default=[], metavar="c:<component>",
                     help="a support component of your own for the theme footer (one that imports the custom components a form loads by name); repeatable")
 args = parser.parse_args()
@@ -247,7 +257,7 @@ def edition_and_audience():
             deviations.append(f"Free edition: a record page or repeater on {obj} shows a notice instead of its content; only Account, Contact, Case, Lead and Form Template records show. Use one of those objects, or the paid edition.")
     if audience:
         guest = "guest" in audience
-        notes.append(f"Audience: {', '.join(audience)}. " + ("Set up guest access (Step 5) and expect the render check to pass logged out"
+        notes.append(f"Audience: {', '.join(audience)}. " + ("Set up guest access (Step 5); the Site access line below says whether a logged-out visitor can reach the page yet"
                                                              if guest else "Members only: logged out, the render check should land on the login page"))
 
 
@@ -318,7 +328,7 @@ def aura_item(item, path):
     if kind == "formSlot":
         if item.get("formTemplate"):
             return site_views.aura_component("FlowToolKit:formTemplate", {"recordId": item["formTemplate"]}, item_id)
-        deviations.append(f"Form Slot \"{item.get('form')}\" ({item.get('formKind')}) has no Form Template in the org yet: build it with form-design and build-template, then give the slot its formTemplate id. Left out.")
+        deviations.append(f"Form Slot \"{item.get('form')}\" ({item.get('formKind')}) has no Form Template in the org yet: build it with flow-tool-kit:form-design and flow-tool-kit:build-template (Flow Tool Kit (Forms)), then give the slot its formTemplate id. Left out.")
         return None
     if kind == "repeater":
         # validate() has refused a Repeater without its object and card
@@ -608,8 +618,8 @@ def aura_site():
         # logo: the Asset File's name as the org serves it, its own prefix included
         if design.get("logo"): branding["values"]["CompanyLogo"] = f"/file-asset/{design['logo']}?v=1"
         write(branding_file, branding)
-    if any(site_config.get(key) for key in ("headTokens", "branding", "authenticationType")):
-        deviations.append("Head tokens, branding values and site access from the site config apply on LWR only; on an Aura site set them in Builder.")
+    if any(site_config.get(key) for key in ("headTokens", "branding")):
+        deviations.append("Head tokens and branding values from the site config apply on LWR only; on an Aura site set them in Builder.")
     return ["."]
 
 
@@ -737,15 +747,87 @@ def lwr_site():
         write(branding_file, branding)
         written.append(str(branding_file.parent.relative_to(bundle)))
     written.append(head_markup())
-    if site_config.get("authenticationType"):
-        site_file = next((bundle / "sfdc_cms__site").glob("*/content.json"))
-        content = json.loads(site_file.read_text())
-        content["contentBody"]["authenticationType"] = site_config["authenticationType"]
-        write(site_file, content)
-        written.append(str(site_file.parent.relative_to(bundle)))
     if design.get("layout") == "customerService":
         deviations.append("The Customer Service theme layout is Aura only; on LWR the header is the design's header Sections.")
     return written
+
+
+def guest_pages():
+    """The pages site.json says a guest sees (each page's own audience, else the site's), this page included"""
+    default = site_config.get("audiences") or []
+    names = [entry.get("urlName") for entry in site_config.get("pages") or [] if entry.get("urlName") and "guest" in (entry.get("audience") or default)]
+    if "guest" in audience and args.page not in names: names.append(args.page)
+    return names
+
+
+def access_file():
+    """(file, what the pulled site says now) for the site's own access setting; (None, None) when the bundle does not hold it"""
+    if lwr:
+        path = next(iter(sorted((bundle / "sfdc_cms__site").glob("*/content.json"))), None)
+        return (path, (json.loads(path.read_text()).get("contentBody") or {}).get("authenticationType") or MEMBERS) if path else (None, None)
+    for path in sorted((bundle / "config").glob("*.json")):
+        settings = json.loads(path.read_text())
+        if isinstance(settings, dict) and "isAvailableToGuests" in settings:
+            return path, PUBLIC if settings["isAvailableToGuests"] else MEMBERS
+    return None, None
+
+
+def site_access():
+    """Who can open the site, following who its pages are for. site.json's authenticationType wins when it is there; without
+    it, a page for guests asks for a public site. Opening a site to the public is written only on the --entire-site run and
+    only with --public-yes (the person's yes to making it public); until then the script says a guest lands on the login
+    page. Returns the folders written."""
+    explicit = site_config.get("authenticationType")
+    guests = guest_pages()
+    wanted = explicit or (PUBLIC if guests else None)
+    path, now = access_file()
+    for_guests = ", ".join("/" + name for name in guests)
+    if explicit == MEMBERS and guests:
+        deviations.append(f"site.json keeps the site to signed-in members (authenticationType {MEMBERS}) and {for_guests} is for guests: a guest lands "
+                          "on the login page. Decide with the person which is meant, then change the page's audience or remove the key.")
+    will_be_public = now is not None and now != MEMBERS
+    written = []
+    if wanted is None:
+        pass
+    elif path is None:
+        deviations.append("The site's access setting is not in the pulled folder, so it was left as it is"
+                          + (f": {for_guests} is for guests, so after the person's yes turn on Public Access in Experience Builder (Settings, General: \"Guest users can see and interact with the site without logging in\") and publish." if wanted != MEMBERS else "."))
+    elif wanted == now:
+        notes.append("Site access: " + ("the site folder already says public; nothing to change" if wanted != MEMBERS
+                                         else "signed-in members only, as site.json says; nothing to change"))
+        # Listed on every --entire-site run, changed or not, so the printed deploy is complete even after a rerun
+        if args.entire_site and lwr: written = [str(path.parent.relative_to(bundle))]
+    elif wanted == MEMBERS:
+        if args.entire_site:
+            written = write_access(path, MEMBERS)
+            will_be_public = False
+            notes.append("Site access: written as signed-in members only, as site.json says; the site stops being public once this is deployed and published")
+        else:
+            notes.append("Site access: the site is public and site.json says signed-in members only; the --entire-site run writes it")
+    elif args.entire_site and args.public_yes:
+        written = write_access(path, wanted)
+        will_be_public = True
+        notes.append("Site access: public access written (--public-yes). Once this is deployed and published, anyone on the internet can open every page "
+                     "that follows the site's default access, without signing in")
+    else:
+        why = f"{for_guests} is for guests" if guests else f"site.json asks for {explicit}"
+        how = "run the --entire-site run again with --public-yes" if args.entire_site else "add --public-yes to the --entire-site run"
+        notes.append(f"Site access: not public, and not changed. The pulled site is for signed-in members only and {why}, so a logged-out visitor lands on "
+                     "the login page and the render check fails until the site is opened. Opening it lets anyone on the internet load every page that "
+                     "follows the site's default access, without signing in: ask the person whether to make the site public, naming the site and the "
+                     f"org, and end the turn there. Only on that yes, {how}")
+    if will_be_public and audience and "guest" not in audience:
+        deviations.append(f"/{args.page} is for signed-in members and the site is public: the page's access follows the site default, so a guest could open it. "
+                          "Set its Page Access to Requires Login in Experience Builder (the page's properties), then publish.")
+    return written
+
+
+def write_access(path, value):
+    settings = json.loads(path.read_text())
+    if lwr: settings.setdefault("contentBody", {})["authenticationType"] = value
+    else: settings["isAvailableToGuests"] = value != MEMBERS
+    write(path, settings)
+    return [str(path.parent.relative_to(bundle))] if lwr else []
 
 
 if lwr:
@@ -757,12 +839,17 @@ else:
     expected = None
 if args.entire_site:
     written += lwr_site() if lwr else aura_site()
+    written += site_access()
     menu = navigation_menu()
     if menu: written.append(str(menu))
-elif args.footer_support:
-    deviations.append("--footer-support applies with --entire-site; rerun with it to write the theme footer.")
-elif site_config:
-    notes.append("Site-wide settings (theme footer, branding, head, site access, menu) are written by the --entire-site run")
+else:
+    if args.footer_support:
+        deviations.append("--footer-support applies with --entire-site; rerun with it to write the theme footer.")
+    elif site_config:
+        notes.append("Site-wide settings (theme footer, branding, head, site access, menu) are written by the --entire-site run")
+    if args.public_yes:
+        deviations.append("--public-yes applies with --entire-site, the run that writes the site's access; nothing about access was written.")
+    site_access()
 if design.get("site") and design["site"] != ("lwr" if lwr else "aura"):
     deviations.append(f"Designed as {design['site']}, built on {'LWR' if lwr else 'Aura'}: the blocks are the same; sections and standard components were converted.")
 blocks = block_files(design["sections"]) if args.blocks else None

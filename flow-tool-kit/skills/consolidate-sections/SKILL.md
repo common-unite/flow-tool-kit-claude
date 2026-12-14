@@ -1,6 +1,6 @@
 ---
 name: consolidate-sections
-description: Optional, only when asked: merges the same questions built as separate sections on several Flow Tool Kit Form Templates into one shared component, after a dry run the person approves. Use for "these forms all ask the same emergency contact questions", "merge the repeated sections", "make this section shared", "which sections repeat across our forms" or "consolidate our templates".
+description: Optional, only when asked: merges the same questions built as separate sections on several Flow Tool Kit Form Templates into one shared component, after a dry run the person approves. Use for "these forms all ask the same emergency contact questions", "merge the repeated sections" or "consolidate our templates".
 ---
 
 # Consolidate Sections
@@ -58,12 +58,7 @@ Nothing changes in the org. It lists every **group**: sections on **two or more 
 
 Read the groups to the person in plain words, one numbered multiple-choice item per group, the recommendation first, at most 4 a round with the rest taken as their recommendation and listed in one line ([_shared/standards/asking.md](_shared/standards/asking.md)), and ask only what the run raises:
 
-> 1. **In case of emergency** is built three times: Volunteer Application, Youth Camp Registration and Garden Plot Application. The first two ask the same four questions; Garden Plot also asks **Alternate phone**. I recommend one shared record component, In_Case_Of_Emergency, used by all three, with Alternate phone added (Volunteer Application and Youth Camp would then ask it too). 
->    A. Merge all three, adding Alternate phone (recommended)
->    B. Merge the first two; keep Garden Plot's section as it is
->    C. Leave all three as they are
->    Other: ...
->    Additional information (optional): ...
+An example of one group's question: [references/exits-and-traps.md](references/exits-and-traps.md), An example question.
 
 Then record the answers and run the dry run again:
 
@@ -93,7 +88,7 @@ python3 scripts/consolidate.py build _forms/consolidate-<date>/consolidation.jso
   [--plan <template's plan.json> ...] [--out <project's customMetadata folder>]
 ```
 
-It writes, beside `consolidation.json`: `components/<Name>.json` (each shared component's JSON: the base member's design under the shared name, every section, field, rule and condition renamed after it, plus any added questions, checked by build-form-component's checker), `create.apex` (record components, through the package's `FormComponentImport.createRecordComponent`; it stops if a component of that name already exists), `repoint.apex` and `rollback.apex`. A metadata component's files go to `--out`, with `package.xml`; a project file that already exists with other content stops the build (exit 4) until the person agrees to `--overwrite`. Every plan given gets each merged section recorded as a reuse of the shared component.
+It writes `components/<Name>.json`, `create.apex`, `repoint.apex` and `rollback.apex` beside `consolidation.json` (each file: [references/exits-and-traps.md](references/exits-and-traps.md), What the build writes). A project file that already exists with other content stops the build (exit 4) until the person agrees to `--overwrite`.
 
 ## 4. Create, repoint, check
 
@@ -122,34 +117,15 @@ It needs a passed round trip. It lists the old JSON each merged section still ca
 
 When the templates are built and rebuilt by build-template from plans in this project, mark the plans instead, and let the rebuild do the work: `scripts/reviewpass.py` proposes switch (an existing component covers a section), promote (the same design on two or more templates) or keep, and changes only the plans the person marks. Members that differ are listed and stay local. Details: [references/review-pass.md](references/review-pass.md).
 
-## Exit codes
-
-| Exit | Meaning | What to do |
-|---|---|---|
-| 0 | Done | The next step |
-| 1 | An error, with the CLI's message | Read it out; most often the CLI is not signed in |
-| 2 | The dry run found a problem, or nothing is marked to merge | Fix each, run the dry run again |
-| 3 | Not confirmed, changed after it was, or cleanup before a passed round trip | Show the dry run and confirm on a yes; run the round trip |
-| 4 | Project files would change | Ask; `--overwrite` on a yes |
-| 5 | The round trip found a difference | Read each; fix, or run `rollback.apex` |
-
 ## Report to the person
 
 A few lines, outcome first:
 
 > Merged In case of emergency on Volunteer Application, Youth Camp Registration and Garden Plot Application into one shared record component, In_Case_Of_Emergency, with Alternate phone added, and repointed the three sections. The round trip found every template asking the approved questions. Event day details stays as two separate sections, as you chose. The old JSON is still on the three sections; tell me when you want it removed.
 
-## Traps
+## Exit codes and traps
 
-| Trap | What to do |
-|---|---|
-| A rebuild puts the JSON back | The template is built from a plan: pass it to `build --plan`, or use the plan route |
-| The dry run groups nothing you expected | The catalog is older than the templates: run org-catalog again. Sections must match at 80% (org-catalog's measure) on two or more templates |
-| A one-off record component is not grouped | org-catalog's scripts were not found beside this skill (as `org-catalog` or `<plugin name>:org-catalog`): only JSON sections are grouped. Install the whole plugin, or pass `--org-catalog-scripts` |
-| The build stops on the checker | Read each error: a field the org lacks, a section with no title, a description the documentation standard rejects. Fix the source section or the answer (`--describe`), then dry run again |
-| A shared component's name exists | Pick another with `--name`; the import would change an existing component in place |
-| The template still shows the old questions | Metadata: Reset Form Cache. An Experience Cloud LWR site serves its last publish: publish it again |
-| Guests see a blank section after the merge | A record component needs the guest sharing rule; flow-access-fix sets it up |
+When a command exits with a code other than 0, or something looks wrong after a step, read [references/exits-and-traps.md](references/exits-and-traps.md): each exit code and each trap, with what to do. Exit 3 means not confirmed (show the dry run and confirm on a yes), and exit 4 means project files would change (ask; `--overwrite` only on a yes).
 
 ## Done when
 

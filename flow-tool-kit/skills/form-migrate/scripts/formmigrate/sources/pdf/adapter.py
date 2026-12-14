@@ -562,7 +562,7 @@ def _group_printed_rows(fields: list[dict], placed: dict, used: set[str]) -> lis
             index += 1
             continue
         question = placed["row_questions"].get(row(start))
-        printed = ""
+        printed, from_heading = "", False
         if question is not None:
             printed = layout_module.label_case(layout_module.printed_words(question.runs), placed["proper"])
             label, help_text = _question_text(printed)
@@ -572,6 +572,7 @@ def _group_printed_rows(fields: list[dict], placed: dict, used: set[str]) -> lis
             words = [field["label"].split() for field in members]
             prefix = [w[0] for w in zip(*words) if len(set(w)) == 1]
             label, help_text = (heading if opens and heading else " ".join(prefix) or members[0]["label"]), ""
+            from_heading = bool(opens and heading)
         group_id = ir.derive_field_id(label.rstrip("?"), used)
         group = {
             **{key: start[key] for key in ("section_path", "section_id", "tag", "default_value",
@@ -588,6 +589,10 @@ def _group_printed_rows(fields: list[dict], placed: dict, used: set[str]) -> lis
         }
         if printed:
             group["label_as_printed"] = printed
+        elif from_heading:
+            # The form prints no question over the row: the heading is its only name, printed once. Whoever draws the
+            # question shows the heading and no second copy of it as a label (issue 452)
+            group["label_source"] = "section_heading"
         fields[index:index + len(members)] = [group]
         groups.append(group)
         index += 1

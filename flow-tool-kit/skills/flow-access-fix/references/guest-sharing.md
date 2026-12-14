@@ -81,3 +81,9 @@ It merges into the retrieved file (other rules kept; the same name replaced), al
 If the screen needs one value from a record no guest should read (a seat count, whether a code is valid), do not share the record. The last resort is a small autolaunched subflow in system context that takes the one input and returns only the one value the screen shows, restricted and granted like any guest flow, with a description saying why it runs in system context and what it returns. Never return whole records to a guest, and never look records up by a value the guest typed.
 
 To check the other direction, what guests can read that they should not, use sf-guest-audit.
+
+## What the proposal reads
+
+SKILL.md, section 6: `python3 scripts/flowaccess.py sharing-proposal <flow file> --site <Site_Name> --existing sharingRules/<Object>.sharingRules-meta.xml`. It reads the flow's own filters (Active equals True, Type equals Workshop) as the rule's criteria, says when an existing rule already covers them, and asks when no fixed filter exists.
+
+The rule, as SKILL.md section 6 gave it in full: A guest sees no record of any object until a **guest sharing rule** shares it: criteria based, read only, for that site's guest user. Object and field read in the guest's set are needed too, and are not enough alone. Whenever a guest flow or form reads records (open events, public Campaigns, programs taking applications, volunteer shifts, a Record Picker's Accounts), remind the person of this, check the org for a rule, and propose the narrowest one for the records the flow actually reads:

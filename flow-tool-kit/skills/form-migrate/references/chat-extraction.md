@@ -19,7 +19,7 @@ Never ask anyone to download, save or attach a form's page. With Claude in Chrom
 
 ### Reading a link in Claude in Chrome
 
-Open the pasted link in Claude in Chrome, in one new tab, read it there and close the tab when the read is done.
+Open the pasted link in Claude in Chrome, in one new tab, read it there and close the tab when the read is done. **This is the form's one read, done whole in the first reply, before the look question is asked:** the page text, the hidden questions and the rules below, written to the capture file and `ir.json` in that reply. A first look that reads only enough to name the form means a second read after the look answer; nothing opens the link after that answer.
 
 - **Read only.** Never type, click, choose, focus or submit anything on the form, and no script sets a value, fires an event or writes anything into the page: a form that changed asks "Leave site?" when its tab closes, and the tab stays open.
 - **A withheld result is not retried.** When Chrome withholds a result ("[BLOCKED: ...]"), what it held is not captured: never ask for it again in another shape. Name it in one line, mark it `not_captured`, and give the two ways to close it: the person pastes it (from the form's builder), or runs formassembly-capture in Claude Code, which reads the whole form.
@@ -96,7 +96,7 @@ Coverage for an image read: sections, questions and choices `hand_authored`; val
 
 ## 3. Show the extraction
 
-This comes before any plan or canvas, in every chat, code execution on or off. **A fillable PDF: end the reply here.** Its first line is the boxes' count and split ("2 pages, 43 fillable fields (26 text, 15 choices, 2 signatures), 9 required"), then "Is that right?", then, when the look is not said, the look question in the same message. While it is out, load the canvas tools (ToolSearch for the artifacts tools). Setup answers and "Go with your recommendations" never stand in for the read: the person has not seen it yet. **Any other source:** show it for correction and go on.
+This comes before any plan or canvas, in every chat, code execution on or off. **A fillable PDF: end the reply here.** Its first line is the boxes' count and split ("2 pages, 43 fillable fields (26 text, 15 choices, 2 signatures), 9 required"). When the look is not said, the look question is the message's one question and its answer confirms the read ("If a count is off, say which with your answer."); the look already said, the read is asked: "Is that right?". While it is out, load the canvas tools (ToolSearch for the artifacts tools). Setup answers and "Go with your recommendations" never stand in for the read: the person has not seen it yet. **Any other source:** show it for correction and go on.
 
 Show one table, then the counts, then what could not be read. A section has the title the form will have, its number once. Keep it short enough to read on a phone.
 

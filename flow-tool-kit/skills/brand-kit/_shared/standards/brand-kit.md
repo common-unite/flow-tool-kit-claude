@@ -14,7 +14,7 @@ Where a brand kit lives, how it is found, and the keys of `brand-kit.json`, so e
 | `<Organization> <Form or program> design` | A design system for one form or program only, when the person said "just this form" (`design` in `brand-kit.json`). The brand kit stays as it is |
 | `<Organization> brand picker` | The picker the person chose from; their picks are saved in its database (`picks/<slug>`) |
 
-A form looks for its own design first, then the organization's brand kit. The first form for an organization asks, after the picks, "global for the organization, or just this form?"; the next form asks "Use your <Organization> brand kit as is, or a custom design for this form?" as a question, first, in the first reply (before what the form is for, and before the org is read), and waits for the answer: never "I'll use it unless you say otherwise". A custom design is brand-kit from its step 2 with that kit as `--previous`, made after the first canvas (drawn with the kit as is), kept as `<Organization> <Form or program> design`; its title is the plan's `answer`, `yes` `named`. **Optional advice for the person:** a claude.ai Project for each organization, whose instructions name its kit and designs by title, keeps them together for every chat in it.
+A form looks for its own design first, then the organization's brand kit. The first form for an organization asks, after the picks, "global for the organization, or just this form?"; the next form asks "Use your <Organization> brand kit as is, or a custom design for this form?" as a question, the first canvas's one ask (never in the first reply, which asks only its one question; issue 452), and the form keeps its drawn look until the answer: never "I'll use it unless you say otherwise". A custom design is brand-kit from its step 2 with that kit as `--previous`, made after the first canvas (drawn with the kit as is), kept as `<Organization> <Form or program> design`; its title is the plan's `answer`, `yes` `named`. **Optional advice for the person:** a claude.ai Project for each organization, whose instructions name its kit and designs by title, keeps them together for every chat in it.
 
 **No kit file is ever written, updated or deleted in a Salesforce org.** What an org holds of a brand is only this, and only after it is asked:
 
@@ -70,7 +70,7 @@ A new design for which nobody named a brand looks for the kit in the Claude acco
 
 | What was found | What the person reads |
 |---|---|
-| The form's own organization's, and the person's own | "I found <title> in this Claude account. Use your <Organization> brand kit as is, or a custom design for this form?", with the kit as is recommended, a custom design, or no kit. Asked first, in the first reply, and waited for (ftk-start, step 2) |
+| The form's own organization's, and the person's own | "I found <title> in this Claude account. Use your <Organization> brand kit as is, or a custom design for this form?", with the kit as is recommended, a custom design, or no kit. Asked as the first canvas's one ask, never in the first reply (ftk-start, step 2) |
 | Another organization's | The same, "and this form is for <organization>", with No recommended |
 | One that is shared, or the list does not say whose it is | The same, named as shared and by whom, when the list says. Never recommended |
 | No organization known | The same. Nothing is recommended |
@@ -87,11 +87,11 @@ A new design for which nobody named a brand looks for the kit in the Claude acco
 | `brand_kit.choice` is `use` for this org | That kit, named in one line | Answered before: `yes` `saved`. A form for **another organization** than the kit's is asked: the saved yes was not for it. So is one nobody said the organization of |
 | `brand_kit.choice` is `none`, said by the person | The plugin's own, said in one line | Answered before. `none` is never saved as a default taken |
 | The request or a brief gives colors of its own | Those, said in one line | A brand was named: its colors (with a source form, `answer` `none` and `yes` `named`) |
-| Looks like your original | The original's | The person chose the look. Asked together with the look, a found kit's line is for B only; the offer to make one, under the first canvas, is for both |
+| Looks like your original | The original's | The person chose the look. A found kit's question is for B only; the offer to make one, under the first canvas, is for both |
 | Optimised for Flow Tool Kit, with colors taken from the source | Those, **and it is asked** under the draft | Nobody named a brand: the colors were only taken from the form |
 | A rebuild | The plan's | Its look was chosen, and a change of it is said in the build's own question |
 
-**The line beside the look question is a convenience** (not the form's own organization's kit, which is asked first), **and nothing is lost when it is skipped:** as long as no answer is recorded, the drawing prints the line and the question for a form that is optimised or has no source, colors or not, and they go under the draft. With the original look the draft has the line alone, and the offer when none was found. When nobody looked at all, the line says so and the drawing warns.
+**A found kit is never asked beside the look question,** the first reply's one question: as long as no answer is recorded, the drawing prints the line and the question for a form that is optimised or has no source, colors or not, and they go under the draft. With the original look the draft has the line alone, and the offer when none was found. When nobody looked at all, the line says so and the drawing warns.
 
 **The org's default logo** shows on a form with no logo of its own. The line under the draft says it, the canvas says it right below the banner, on the side the logo stands, and the build's question says it again. Nothing is read from the org for it.
 

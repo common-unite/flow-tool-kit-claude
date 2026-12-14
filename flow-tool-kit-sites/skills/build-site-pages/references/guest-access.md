@@ -1,6 +1,6 @@
 # Guest access for site pages
 
-A page a logged-out visitor sees runs as the site's guest user. Everything it shows must be granted to that user, and a page that works for you signed in proves nothing about a guest. For a form, **flow-access-fix** checks the guest's access end to end and proposes the narrowest grants; use it before going public. The steps below cover what the pages themselves need.
+A page a logged-out visitor sees runs as the site's guest user. Everything it shows must be granted to that user, and a page that works for you signed in proves nothing about a guest. For a form, `flow-tool-kit:flow-access-fix` (a Flow Tool Kit (Forms) skill) checks the guest's access end to end and proposes the narrowest grants; use it before going public. The steps below cover what the pages themselves need.
 
 ## 1. Field and object access
 
@@ -37,7 +37,8 @@ Guests see a record only through a guest sharing rule (`sharingGuestRules` in `<
 
 ## 4. The site and the guest user
 
-- Public access on the site: `authenticationType` `AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED` (in `site.json`, written by the `--entire-site` run).
+- Public access on the site. On LWR it is the site's `authenticationType`, `AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED` (in the site's own folder, `sfdc_cms__site/<Site1>/content.json`); on Aura it is `isAvailableToGuests` in the site's config file (`config/<site>.json`); in Experience Builder both are Public Access (Settings, General: "Guest users can see and interact with the site without logging in"). When the pulled folder lacks the setting, the generator says to turn that on in Experience Builder instead: that is the person's to do, after the same question (SKILL.md, Step 4). The generator writes it on the `--entire-site` run with `--public-yes`, when a page in `site.json` is for guests or `site.json` names `authenticationType`, and only after the person's yes to making the site public (SKILL.md, Step 4). Without that yes it leaves the site as pulled and says a guest lands on the login page.
+- A page's own access follows the site default unless Builder says otherwise (Page Access in the page's properties: the site default, Public or Requires Login). The generator leaves it at the site default, so on a public site a page meant for members only needs Requires Login set there; the generator names each such page as a deviation.
 - The site must be active (Status Live), or its public address sends visitors to a login page. Activate it in Setup, All Sites, or deploy its Network (`networks/<Site name>.network-meta.xml`, retrieved as `Network:<Site name>`) with `<status>Live</status>` and `<sendWelcomeEmail>false</sendWelcomeEmail>`, so members get no welcome email when it goes live. Guest file access (`enableGuestFileAccess`) is set in the same file.
 - The guest user needs Flow Tool Kit's flow permission set once a form or repeater is on a page: `FlowToolKit__Form_Flow_User`, plus any guest permission set the org's own setup added (an org set up with Flow Tool Kit's installer may have **Form Flow (Guest User)**). [_shared/sf/guest_site_setup.py](../_shared/sf/guest_site_setup.py) assigns what the guest lacks, deploys the guest sharing rules from `--sharing`, then publishes.
 

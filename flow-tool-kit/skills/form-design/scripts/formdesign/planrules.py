@@ -127,6 +127,12 @@ def kept(plan: dict, key: str) -> bool:
     return key in (plan.get("keep") or [])
 
 
+def may_add(plan: dict, name: str) -> bool:
+    """The one switch every adder asks (formdesign/original.py): the original look adds nothing the person did not ask for."""
+    from . import original  # here: original.py is read after this module
+    return original.may_add(plan, name)
+
+
 def load_ir(plan: dict, base: pathlib.Path | None):
     """The source's ir.json (form-migrate) when the plan names one and it is there; None for a brief or a missing file."""
     path = (plan.get("source") or {}).get("ir")
@@ -487,6 +493,7 @@ def banner_layout(plan: dict) -> str:
 
 # ---------------------------------------------------------------- page headings (form-type rules, Page headings)
 SIMPLE_SECTIONS, SIMPLE_MINUTES = 2, 2  # a page this short says enough with its label alone
+GENERIC_PAGE = re.compile(r"^\s*page \d+\s*$", re.I)  # a page named by its number: the source names none (original.FORCED, pages)
 
 
 def page_headings(plan: dict) -> dict | None:
@@ -504,6 +511,8 @@ def page_headings(plan: dict) -> dict | None:
     n = len(pages(plan))
     if n < 2:
         return None
+    if not may_add(plan, "page_headers") and all(GENERIC_PAGE.match(str(p.get("Page_Label__c") or "")) for p in pages(plan)):
+        return None  # the original look: the source names no page, so no page gets a heading the source does not print
     if is_long(plan):
         return {"pattern": "stages", "why": "stages mode: each step opens with a Stacked page header that fills itself from the page"}
     banner = (plan.get("template") or {}).get("banner") or {}
@@ -573,6 +582,8 @@ def repeated_title(plan: dict, p: int) -> str | None:
     sections = pages(plan)[p].get("sections") or []
     first = sections[0] if sections else {}
     title = first.get("Header_Title__c") if first.get("Show_Header__c") is not False else None
+    if is_original(plan) and not first.get("grouped_by_run"):
+        return None  # the original look: a section keeps the title the source prints, whatever its page is called (452)
     return title if title and _plain(title) in titles_above(plan, p) else None
 
 
@@ -1304,6 +1315,8 @@ def address_section_problems(plan: dict) -> list[str]:
     build splits it out), and County is never one of its parts, so a question beside the address is its own section,
     as the form shows it. An error with the original look, a warning otherwise. Either way it is changed in the design
     and drawn before the yes: a build that moves it after the yes builds a form nobody approved (issue 313)."""
+    if is_original(plan):
+        return []  # the original look keeps an address inside the source's own section, drawn there and built as its inner address section
     problems = []
     for _, _, _, section, where in _sections(plan):
         fields = section.get("fields") or []
@@ -1424,11 +1437,16 @@ PAGE_NAME = re.compile(r"^page \d+$", re.I)
 SHARED = ("reuse", "update", "extend", "shared-new")
 
 
-def source_places(ir: dict | None) -> dict:
+def source_places(ir: dict | None, unplaced: bool = False) -> dict:
     """Per source id, the section the source puts the question in, where the read knows it: a fillable PDF's read knows
-    only the page its box is on, which says nothing about a frame."""
-    return {str(f.get("id")): f["section_path"] for f in (ir or {}).get("fields") or []
-            if f.get("id") and f.get("section_path") and not PAGE_NAME.match(str(f["section_path"]).strip())}
+    only the page its box is on, which says nothing about a frame. `unplaced` (the original look): where the read knows
+    sections, a question it found outside every one of them is placed too, at "" (the source prints it outside the
+    frames, so it stands outside them on the form)."""
+    places = {str(f.get("id")): f["section_path"] for f in (ir or {}).get("fields") or []
+              if f.get("id") and f.get("section_path") and not PAGE_NAME.match(str(f["section_path"]).strip())}
+    if unplaced and places:
+        places.update({str(f["id"]): "" for f in (ir or {}).get("fields") or [] if f.get("id") and not f.get("section_path")})
+    return places
 
 
 def same_section(section: dict, frame: dict, places: dict) -> bool | None:
@@ -1436,7 +1454,7 @@ def same_section(section: dict, frame: dict, places: dict) -> bool | None:
     its read does not say, or only says they share an outer section ("Driving > License" beside "Driving > Vehicles")."""
     def found(fields):
         ids = [str(f.get("source_id") or "") for f in fields or []]
-        return {places.get(i) or next((path for key, path in places.items() if i.startswith(key + "_")), None) for i in ids if i}
+        return {places[i] if i in places else next((path for key, path in places.items() if i.startswith(key + "_")), None) for i in ids if i}
     theirs, its = found(section.get("fields")), found(frame.get("fields"))
     if not theirs or not its or None in theirs | its:
         return None
@@ -1523,7 +1541,8 @@ def frame_problems(plan: dict, ir: dict | None = None) -> tuple[list[str], list[
     against that frame through the follow-ups in between, so a follow-up never hides the question after it. A block the
     source itself prints outside the frame says so in `outside_frame`, and is named in a warning."""
     errors, warnings = [], []
-    places, original = source_places(ir), is_original(plan)
+    original = is_original(plan)
+    places = source_places(ir, unplaced=original)
     for p, page in enumerate(pages(plan)):
         frame, between = {}, []
         for s, section in enumerate(page.get("sections") or []):

@@ -1,6 +1,6 @@
 ---
 name: build-custom-lwc
-description: Builds a custom Lightning web component for a Flow Tool Kit form section when no native control or Flow Section can do it: a live total or fee as the person types, a calculator, a picker or widget the package lacks, or a custom way to manage child rows. Use when someone asks to build, fix or restyle a component for a Form Template page section or a Form Component section.
+description: Builds a custom Lightning web component for a Flow Tool Kit form section when no native control or Flow Section can do it: a live total or fee as the person types, a calculator, a picker or widget the package lacks. Use to build, fix or restyle a component for a Form Template page section or a Form Component section.
 ---
 
 # Build Custom LWC
@@ -51,13 +51,7 @@ When a lower rung is enough, say so and hand back. When this skill is right, tel
 3. **The surface** ([references/contract.md](references/contract.md)):
    - **Form Template page section** (the usual one, and what build-template hands over): the component renders the section's own form and adds its behavior under or around it. It can manage child rows.
    - **Form Component section**: the behavior travels with a reusable component to every template that uses it. It sits beside the component's other sections and reads their answers from the live record. No child rows.
-4. **The fields, reused before created.** Every field the component reads or writes goes through the meaning check, on the plan (`--plan plan.json`) or one question at a time, for each field the org does not have under that exact name ([_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md), section 1):
-
-   ```bash
-   python3 _shared/lib/fieldmeaning.py <catalog.json> --object Form_Submission__c --label "Ticket total" --type currency
-   ```
-
-   It answers with the standard, packaged or org field that already means the same. Say the field chosen and why; a new field is planned only when none fits, with the reason each candidate was ruled out ("Total Amount: one price, and this form has three"). **Only fields that are actually new get a new grant**: the package's own permission sets already cover its fields. No org read: say the check was not run.
+4. **The fields, reused before created.** Every field the component reads or writes goes through the meaning check, on the plan (`--plan plan.json`) or one question at a time, for each field the org does not have under that exact name ([_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md), section 1; the command: [references/checks.md](references/checks.md), The meaning check). Say the field chosen and why; a new field is planned only when none fits, with the reason each candidate was ruled out ("Total Amount: one price, and this form has three"). **Only fields that are actually new get a new grant**: the package's own permission sets already cover its fields. No org read: say the check was not run.
 5. **The name**, by purpose, never by one form: `feeSummarySection`, `shiftPicker`, `rosterPicker` (lower camel case; the full name in the org is `c:<name>`, or `<namespace>:<name>` in a namespaced org).
 6. **The standards**: [documentation](_shared/standards/documentation.md) for every description, and its section 6 (Naming) for new fields.
 
@@ -90,7 +84,7 @@ Start from the worked example, [assets/fee-summary-card/](assets/fee-summary-car
 python3 scripts/check_lwc.py force-app/main/default/lwc/<name>
 ```
 
-It checks the contract and the styles: event flags, `fieldApiName`, public inputs and `validate()`, writes to inputs, package imports, the inner form's attributes, every `--ftk-` name against the package's list and every fallback. Zero errors before you deploy. Run it on section components only, not on the LWR support component.
+It checks the contract and the styles (the full list: [references/checks.md](references/checks.md), What the check reads). Zero errors before you deploy. Run it on section components only, not on the LWR support component.
 
 8. **Names against the org.** With a catalog, run the check again with `--catalog <catalog.json>`, before the build is reported done:
 
@@ -98,7 +92,7 @@ It checks the contract and the styles: event flags, `fieldApiName`, public input
 python3 scripts/check_lwc.py force-app/main/default/lwc/<name> --catalog <catalog.json>
 ```
 
-It reads the org's namespace and fields. In an org with no namespace, a packaged object, field or the `<FlowToolKit-flow-form>` tag carries `FlowToolKit__` (or its tag prefix) and your own fields stay bare; in a namespaced org your own fields carry that namespace, and in an org whose namespace is FlowToolKit itself they carry `FlowToolKit__`. An import naming a field the org has only under the other spelling, or does not have and the project does not add, is an error. The section's full component name is printed (`c:<name>` or `<namespace>:<name>`). No catalog: say the names were not checked against the org.
+It reads the org's namespace and fields, and prints the section's full component name (`c:<name>` or `<namespace>:<name>`); which names carry a prefix in which org, and what counts as an error, are in [references/checks.md](references/checks.md) (Names against the org). No catalog: say the names were not checked against the org.
 
 ## Deploy, place and check (Claude Code)
 
@@ -117,21 +111,6 @@ The ladder (why no native control, why no Flow Section), the existing fields use
 
 ## Common mistakes
 
-| Mistake | Instead |
-|---|---|
-| Hand-writing inputs for questions the admin could build | Render the admin's form with `<FlowToolKit-flow-form is-extension>`; code adds behavior |
-| Building a component where a formula, a rule or a Flow Section would do | Climb the ladder from the bottom and say why each rung does not fit |
-| Events without `composed: true` | `bubbles: true, composed: true`, always |
-| Recomputing in a `record` setter | Getters and `renderedCallback`, with a guard against resending |
-| Hard-coded colors and fonts | Form Style variables with fallbacks; base components for buttons |
-| Importing Flow Tool Kit's style sheets or modules | The wrapped form and the variables; the modules are internal |
-| Binding `record` straight to the wrapped form | A copy, replaced only when a value changes |
-| Inventing a permission set for the build | Ask which existing permission sets get the grants |
-| Trusting a fee the browser calculated | Recalculate it in the conversion flow or before payment |
-| Four new fields beside packaged ones that mean the same | The meaning check first; a new field only with the reason each candidate fails |
-| "I'll add a small custom component", with no reason | The three ladder lines first |
-| A bare component name (`feeSummarySection`) | The full name, `c:feeSummarySection` |
-| Deployed but missing on an LWR site | The LWR support component in the Theme Footer, then publish |
-| Calling it done from the deploy result | Preview, each audience and surface, the data read back |
+Check the build against the table of mistakes seen on real builds, each with what to do instead, before you report it done: [references/common-mistakes.md](references/common-mistakes.md).
 
 More, with symptoms and causes: [references/pitfalls.md](references/pitfalls.md).

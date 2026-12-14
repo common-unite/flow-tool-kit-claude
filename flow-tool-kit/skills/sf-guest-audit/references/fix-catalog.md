@@ -74,3 +74,14 @@ The audit reads the code of each class a guest can reach (granted in Apex Class 
 | Packaged classes whose code is hidden | INFO | Keep a package's guest permission sets only on sites that use its guest features |
 
 The checks skip comments and the text inside strings. They are patterns, not a code review: a class with no finding still needs a read if it takes a record Id or a search value from a visitor and returns records.
+
+## How severity is decided
+
+SKILL.md, How severity is decided
+
+| Severity | Means | Examples |
+|---|---|---|
+| HIGH | Anyone can read or change data they should not, today | A form receives a hidden date of birth, government id, financial, health or internal note field, or another person's record; a guest flow in system context passes a whole record to a form without the sanitizer, or looks a record up by a link value; people's records shared with guests; Edit, View All or Modify All for a guest; guest flows or Apex without sharing |
+| MEDIUM | Exposure wider than needed, or one step from HIGH | Hidden contact details or owner and audit fields; chosen sensitive fields in a system-context flow; a flow whose guest use is not known; every record of an object shared; API Enabled; guest member visibility |
+| LOW | Least privilege | Other hidden fields (more than the form needs); all fields in a default-context flow; Read on Contact with nothing shared; a class with nothing to call granted |
+| INFO | Worth knowing | Packaged code a guest reaches; self-registration on |

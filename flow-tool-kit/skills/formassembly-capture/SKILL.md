@@ -1,6 +1,6 @@
 ---
 name: formassembly-capture
-description: Captures every form in an organization's FormAssembly account at once (designs, rules, calculations and Salesforce connectors) to archive it or convert it to Flow Tool Kit (FTK). Use when an organization is leaving FormAssembly with more than a few forms, or someone asks to archive, inventory or bulk-convert a FormAssembly account. Needs Claude Code; for one form, or in chat, use form-migrate.
+description: Captures every form in an organization's FormAssembly account at once (designs, rules, calculations and Salesforce connectors) to archive it or convert it to Flow Tool Kit (FTK). Use when an organization is leaving FormAssembly with more than a few forms, or to archive, inventory or bulk-convert an account. Needs Claude Code; for one form, or in chat, use form-migrate.
 ---
 
 # FormAssembly account capture
@@ -62,7 +62,7 @@ Steps 6, 7 and 10 are deterministic and rerunnable, and none of them touches `su
 
 ### Filling the connector gaps (step 4)
 
-The API lists every connector but returns its mapping as one stored definition that no one has shown to carry the objects, matching rules and field mappings in readable form, so the mapping is taken only from the connector's **read-only view page**. Offer, in this order:
+The API lists every connector but not its mapping in readable form, so the mapping is taken only from the connector's **read-only view page**. Offer, in this order:
 
 1. **Exports (default, works everywhere).** The person opens each listed connector in its read-only view and saves the page into `<exports>/<form id>/connector-<connector id>.html`; then step 2 and step 3 again. verify.py prints the form ids to fill.
 2. **The browser step (Claude Code on your computer only, ask first).** Ask: "Do you also want me to capture the Salesforce connectors (prefill and submit) for these forms in a browser? That needs a browser window where you sign in to FormAssembly yourself; I never type your password." Only on a yes, follow [references/getting-the-forms.md](references/getting-the-forms.md), "The browser step". It reads only the connector pages of the listed forms.
@@ -83,64 +83,24 @@ FormAssembly runs one prefill and one submit connector per form; Flow Tool Kit s
 
 ## What each step writes
 
-| File | From | Holds |
-|---|---|---|
-| `inventory.csv` | collect.py | Every form: responses, last modified, last response when known, status and its basis, connectors |
-| `archive/<id>/form.html`, `aliases.html` | collect.py | The form markup (API definition, public page or export) and the alias page when exported |
-| `archive/<id>/connectors.json`, `connector-<type>-<id>.html` | collect.py, unpack.py | The connector list, and each Salesforce connector's read-only page when captured |
-| `archive/<id>/api-*.json`, `settings.json` | collect.py (form-migrate's reader) | The API responses, and the settings the definition carries (the after-submit redirect, notifications) |
-| `kept.txt` | build.py | The forms built in the last build |
-| `archive/<id>/logic.md` | build.py | Settings, prefill lookups (match rule, outcomes, repeating section filled), calculations with variables shown as fields, repeating sections, every Salesforce step with match rule and field sources, show/hide rules. Field ids replaced by labels; fields that share a label carry their section |
-| `archive/<id>/mapping.csv` | build.py | Every prefill and submit mapping, one row each |
-| `archive/<id>/ir.json` | build.py | form-migrate's form description (with calculations and repeat flags) plus prefill lookups, extra submit connectors and settings |
-| `account-map.md` / `.json` | account_map.py | Form-to-form hand-offs with the parameters passed, the URL parameters each prefill expects, which forms read, create and update each object, shared component candidates |
-| `flow-plan.md` / `.json` | flow_plan.py | The account's conversion rules in controller order (packaged, new, related rows, side records, payment), the forms using each, match rules, record types, order conflicts and steps to drop; the controller choice; each form's rules; shared prefill flows by entry record with each form's extra lookups |
-| `archive/<id>/summary.md` | step 8 | Purpose, plain rules and the rebuild checks, checked |
-| `pages/` | render_pages.py | Account overview and one analysis page per kept form |
+Every file the run writes, the script it comes from and what it holds: [references/outputs-and-checks.md](references/outputs-and-checks.md).
 
 ## Status and the keep list
 
 Capture every form; the keep list only decides what gets built and summarized. A form's status uses a 12-month window ending on `--today` (default: the day of the run), so the same capture always gives the same list:
 
-| Status | Meaning |
-|---|---|
-| active | At least one response in the window: from `forms.csv` in an export, or through the API with `--response-check` |
-| inactive | Responses, none in the window |
-| never used | No responses at all (from the response counts, which carry no answers) |
-| check | Has responses, and when it was last used is not known. Through the API this is the default for every used form |
+The four statuses (active, inactive, never used, check) and what each means: [references/outputs-and-checks.md](references/outputs-and-checks.md), The statuses.
 
 **Respondents' answers are never read unless the person turns it on.** A response in an organization's FormAssembly account is its respondents' personal data, and an archive of form designs and connectors does not need any of it. The API gives each form's response counts without answers, but no last-response date; the only dated call, the response export, returns whole responses, and FormAssembly documents no count-only or date-only version of it. So by default `collect.py api` reads counts only: a form with no responses is "never used" and every other form is "check", which the default keep list keeps.
 
 When the person wants active and inactive told apart, ask once: "To tell which forms were used in the last 12 months, I can read one response from each used form, keep only its submission date, and discard the rest straight away. Nothing from it is saved. Shall I?" Only on a yes, run `collect.py api --response-check`. The alternative that reads no answers: ask the person for each form's last response date (from FormAssembly's own response list) in a `forms.csv`, and run `collect.py exports` with it.
 
-## Why it is shaped this way
+## Why it is shaped this way, and what verify.py enforces
 
-| Constraint | Consequence |
-|---|---|
-| The API's connector definition is one stored string whose contents are not documented | Connector mappings come from the read-only view page; the API list only tells which connectors exist |
-| A connector page loads each object's mappings only when it is opened | The browser step opens every object before saving; an exported page saved with objects collapsed fails verify |
-| Prefill setup pages print the secure-parameter secret key | Every capture blanks it; verify fails if one remains |
-| A plain fetch of a connector page looks complete and is not | verify fails a connector under 2 KB or with objects left collapsed |
-| FormAssembly's error page is a normal 200 response | The browser step counts a page as failed only when its title says so |
-| The token must never reach a file | It is read from the plugin setting or the environment per request; verify scans every captured file for it |
-| Responses are respondents' personal data | None is read by default. With `--response-check`, one row per used form, of which only the submission date is kept, in memory |
-
-## Checks verify.py enforces
-
-A form page with no fields; show/hide rule counts that changed on disk; a Salesforce connector with no page (GAP, or FAIL with `--require-connectors`), with objects still collapsed, under 2 KB while enabled, or with a capture error; any secret key; the access token in any file. These are the ways a capture loses data without an error.
+`verify.py` is the only completeness check: it fails a form page with no fields, a connector page that is missing, collapsed or too small, any secret key, and the access token in any file. Each constraint behind the run and each check in full: [references/outputs-and-checks.md](references/outputs-and-checks.md).
 
 ## Common mistakes
 
-| Mistake | Instead |
-|---|---|
-| Asking for the token in the chat, or saving it to a file "for next time" | The plugin's sensitive setting, or the environment variable; a pasted token is revoked and replaced |
-| Opening a browser without asking | The API and exports first; the browser only on a yes, only for connector pages, only where the person can sign in |
-| Trusting a capture because the parser ran without error | Run `verify.py`; it is the only completeness check |
-| Reading "no connector page" as "no connector" | Coverage stays `not_captured`; the summary says the steps are unknown |
-| Archiving only active forms | Capture all; the keep list only decides what gets built |
-| Typing the keep list by hand | Use the statuses and the "keep too?" lines |
-| Skipping the check pass because the summaries read well | Run it: in real captures about one claim in five was false and plausible, most of them two fields with the same label read as one |
-| Counting steps or mappings by hand for a page | Use the rendered page |
-| Removing a helper field that existed only as the old connector's match key | List it as a retirement candidate (rebuild check 11); the org decides, after its other users are listed |
+Before reporting the capture done, check it against [references/common-mistakes.md](references/common-mistakes.md).
 
 Naming and descriptions for anything built from this archive follow [_shared/standards/documentation.md](_shared/standards/documentation.md) (section 6 is Naming).

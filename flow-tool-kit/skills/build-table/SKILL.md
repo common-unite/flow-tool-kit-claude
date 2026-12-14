@@ -1,9 +1,11 @@
 ---
 name: build-table
-description: Not a front door: when ftk-start has not run in this conversation, load `flow-tool-kit:ftk-start` with the Skill tool first. Builds or changes a Flow Tool Kit Table on a Form Template page section or a screen flow.
+description: Builds or changes a Flow Tool Kit Table, which lists rows in columns and edits each in a window, on a Form Template page section or a screen flow.
 ---
 
 # Build Table
+
+**Not a front door.** When ftk-start has not run in this conversation, load `flow-tool-kit:ftk-start` with the Skill tool first.
 
 A **Table is a form component** (root type `table`) rendered through the Table component: a page section of type `Table`, or the **Form (Table)** flow screen component. The table shows a few key columns, one line per row; New, Edit and Clone open a window with the **row form**, a second form component holding every question of one row. Use it for short records, with many rows (about five or more) or many questions per row, for more than about ten people, and to keep a repeating section compact. A table the source prints stays a Table in the original look, people included. Otherwise a few people typed in full are a Repeater. Example (invented): 20 volunteers, the table shows Name, Email and Role, and each row's Edit opens a window with their role, title, availability and demographics.
 
@@ -74,21 +76,7 @@ One JSON file per Table (`_forms/<slug>/repeating/<section>.json`), with the com
 | Footer (the row count) | Shown, as the package does. No default hides it, and "0 of 0" on an empty table is that footer |
 | Minimum and maximum | Only what the person stated (`rows.stated`). Both are always written, 0 for no limit, so a new section never takes the field defaults 1 and 5 |
 
-Invented example, a volunteer roster on an event sign-up form:
-
-```json
-{"kind": "table", "where": "section", "title": "Volunteer roster",
- "header": {"title": "Your volunteers", "subtitle": "Add each person who will help on the day."},
- "component": "Volunteer_Roster_Table_v0", "component_shape": "record",
- "row_is": "person", "source_table": false, "rows": {"stated": "about 20 volunteers"}, "fields_per_row": 6,
- "actions": {"new": {"label": "Add", "modal_title": "Add a volunteer"},
-             "edit": {"label": "Edit", "modal_title": "Volunteer details"},
-             "delete": {"label": "Remove", "modal_title": "Remove this volunteer?"}},
- "prefill": {"planned": true, "section_tag": "Contacts"},
- "conversion": {"rule": "Contact2", "map_flow": "Default"},
- "table": {"row_form": "Volunteer_Details_v0", "columns": ["Name", "Email", "Role"],
-           "row_fields": ["Name", "Email", "Role", "Title", "T-shirt size", "Availability"]}}
-```
+A whole spec, an invented volunteer roster: [references/spec-and-check.md](references/spec-and-check.md).
 
 ## 4. Check, then write
 
@@ -96,7 +84,7 @@ Invented example, a volunteer roster on an event sign-up form:
 python3 scripts/table.py check <spec.json> --org-tags Default,Contacts,Tasks,Cases,Opportunities
 ```
 
-Fix every error; read every warning to the person when it changes what they will see. On top of the shared rules (component named or JSON, min and max, allowed labels, what a row is and whether the source prints a table, a prefill decision and a Section Tag, conversion values, a maximum never below a count the request states, rows of people on a Contact2 rule and the Contact 2 fields, never the main person's Contact1), it fails a Table with no columns or a blank header, a New or Edit window with no questions or fewer than the row has, a table component whose first section has no fields or whose column is required, a Table whose New, Edit or Clone has no row form, a row form given as JSON or equal to the table component, an unknown row style, and bulk edit without a bulk form. It prints the decision with its reason, for the reply. It warns when the limits differ from `rows.stated` (naming both), when the decision rule points to a Repeater instead, when min or max are set (the Table does not enforce them), when display switches are set on a page section, and when a bulk form is set on a page section.
+Fix every error; read every warning to the person when it changes what they will see. It prints the decision with its reason, for the reply. Everything it fails and warns about: [references/spec-and-check.md](references/spec-and-check.md), What the check reads.
 
 Then write it where it goes:
 
@@ -137,21 +125,7 @@ A Table is built when this walk passes.
 
 ## Traps
 
-| Trap | What to do |
-|---|---|
-| A section planned earlier with Contact 1 on rows of people | Refused, and nothing is changed. Convert the rows still waiting, move the questions to the Contact 2 fields, set the Contact2 rule, run `section` again, rebuild |
-| New or Edit opens an empty window | No row form: set `table.row_form` (both row form fields) or the table component's default row form |
-| The row form given as JSON | The window loads by name only. Build it as a record component |
-| The table component used as the row form | The window then shows only the key columns. The row form is its own form component with every question |
-| Row numbers, row style or hidden headers do not show on the form | Applied only by the Page Section Preview in this package version. Check Preview Form, and tell the person |
-| 20 shifts and a maximum of 5 | The field default, taken when nothing was written. `rows.stated` holds the request's words, and the check fails a maximum below its count |
-| Column headers missing | The table reads its columns from its component's **first** section only. A text block above the rows (`rich_text` on the plan's section) becomes that first section: put the words in `header.text`. `section` writes `rich_text` as null and the build refuses it added back |
-| A maximum that does nothing | The Table does not enforce Min or Max. Use a Repeater for a hard limit |
-| Bulk edit missing on a page section | Not offered there. Use a flow screen, or edit rows one by one |
-| `enableFilter` set to "false" still shows the filter | It is a text input; any value turns it on. Leave it out to keep it off |
-| Every question as a column | A wide table nobody can read on a phone. Three or four key columns; the rest in the row form |
-| A section tag the org lacks | A restricted picklist: add the value to Data Conversion Tag(s) first |
-| A planned section edited in Form Builder | The next build-template rebuild replaces it. Change the spec, then the plan, then rebuild |
+When something looks wrong, and before reporting the Table done, read [references/traps.md](references/traps.md): each trap seen on a real build, with what to do.
 
 ## Done when
 

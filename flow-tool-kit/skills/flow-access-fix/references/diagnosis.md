@@ -69,3 +69,64 @@ A grant inside a permission set group: check the group's component sets; the ass
 5. **The flow's own logic.** Only now read the flow's elements and its fault paths.
 
 Report each finding with its consequence first: "guests cannot run Workshop Picker: it is not restricted", not the other way round.
+
+## The reproduction
+
+SKILL.md, section 4. `python3 scripts/flowaccess.py reproduce --url "<form page>"` makes the request a logged-out visitor's browser makes. It opens the page with no session, reports a sign-in redirect, an HTTP error or the access message, reads the form's record as the guest on an LWR site, and on an Aura site starts the named screen flow as the guest, only when its file shows nothing written before its first screen. It submits nothing. Only on a site of the person's own org. `curl -sL <form page>` reads the same page by hand.
+
+## Looking further
+
+SKILL.md, section 5. Both steps are in place and the error stays. Check, in this order:
+
+1. **Subflows** the flow calls: each needs both steps for the same audience (`flowaccess.py inspect` lists them).
+2. **Apex actions**: a custom invocable needs Apex Class Access in the same set. Packaged actions come with Form (Flow User).
+3. **Object and field access** on everything the flow reads, creates and receives as input.
+4. **Record access**: the rows themselves. Guests: section 6. Portal users: the external sharing model, sharing sets and sharing rules.
+
+## The two steps as metadata
+
+SKILL.md, sections 2 and 3, in full.
+
+### Step one: the flow requires permission to run
+
+The flow file must contain, at the top level between `<interviewLabel>` and `<label>`:
+
+```xml
+    <isAdditionalPermissionRequiredToRun>true</isAdditionalPermissionRequiredToRun>
+```
+
+In Flow Builder it is the advanced setting "Override default behavior and restrict access to enabled profiles or permission sets". Every flow a guest or portal user runs needs it, and so does every subflow it calls. `flowaccess.py restrict <file> --write` sets it; retrieve the flow from the org first, so the fix lands on the version that runs. Saving the flow makes a new version: activate it.
+
+### Step two: the running user's permission set grants it
+
+The permission set must contain:
+
+```xml
+    <flowAccesses>
+        <enabled>true</enabled>
+        <flow>Flow_Api_Name</flow>
+    </flowAccesses>
+```
+
+Use the org's own permission set for that audience ([references/audiences.md](audiences.md)). The package's permission sets grant only the package's own flows, and you cannot add yours to them. For guests, the set is **Form Flow (Guest User)** (`Form_Flow_Guest_User`): the Flow Tool Kit installer may already have created it; if not, create it with that name, and assign it to the guest user beside Form (Flow User).
+
+- **Claude Code:** retrieve the set, `flowaccess.py grant <permset file> --flow <Flow_Api_Name> --write` (add `--apex <Class>` for an Apex action the flow calls), deploy the set. Never deploy a permission set file you did not retrieve first: write into the org's current copy.
+- **Chat with a Salesforce connector:** the grant, after its own yes, below.
+
+## Which flow
+
+SKILL.md, section 1, item 2.
+
+2. **The flow.** A Flow Section: the section's Flow API Name. A flow on a page: the flow component's API name, or `flowDevName` in the failing request. "You do not have permission to run this form's save process": the save flow, `(Form) Upsert | Overridable`. A form that fails as it opens: the template's Prefill Flow. Then the flow that **really runs**: an active override replaces a packaged flow for everyone, so check the override, not the packaged flow.
+
+On an Aura site the reproduction also takes the flow and its retrieved file:
+
+```bash
+python3 scripts/flowaccess.py reproduce --url "<form page>" --flow <Flow_Api_Name> --flow-file <retrieved flow file>   # Aura sites
+```
+
+## The new session
+
+SKILL.md, section 4.
+
+A guest session keeps the access it started with: a grant or an activation never reaches a page that is already open, and the save keeps failing. Test in a new private window, or sign the guest out at `https://<site domain>/<site path>/secur/logout.jsp` and load the form again. Test as the real audience: a guest in a private window, a portal member, a staff user. An admin's test proves nothing about anyone else. In Claude Code, do the guest walk with a headless browser; otherwise give the person the steps.

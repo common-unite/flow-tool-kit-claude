@@ -1,6 +1,6 @@
 ---
 name: field-audit
-description: Shows every Flow Tool Kit (FTK) place a Form Submission field is used (templates, sections, components, rules, URL parameters, merge tokens, emails, prefill, mappings and flows) before an admin deletes, renames or changes its picklist values, and writes a data dictionary with a verdict per custom field. Use for "can I delete or rename this submission field?", before cleaning up fields, or for a data dictionary.
+description: Shows every Flow Tool Kit (FTK) place a Form Submission field is used (templates, components, rules, emails, prefill, mappings and flows) before an admin deletes, renames or changes it, and writes a data dictionary with a verdict per custom field. Use for "can I delete or rename this submission field?", before cleaning up fields, or for a data dictionary.
 ---
 
 # Field Audit
@@ -13,15 +13,7 @@ Those are the places an admin cannot easily see. A Flow Tool Kit form keeps its 
 
 ## The places it reads
 
-| Place | What it reads there |
-|---|---|
-| Form Template | URL parameter mapping (`URL_Parameter_Mapping__c`), prefill values, nullable fields, header and footer forms, payment rules, merge tokens in its text (confirmation message, offline message, header, footer, subtitle, tags, review page label and subtitle, confirmation email body), Form Template Sources and their prefill mappings |
-| Email templates | The stored email templates a template names (`Email_Template_Name_Confirmation__c`, `_Saved__c`, `_Start_Form__c`, `_Resume_Form__c`): their merge fields in Subject, HtmlValue, Body and Markup, in Lightning, Classic and Visualforce syntax |
-| Prefill templates | The prefill template records a template or section names (`Prefill_Template__c`), read by Id: which Form Submission fields they set, and the merge tokens in their values |
-| Form Template page and page section | The form each section shows, page rules and section rules (`Conditional_Logic__c`), a table's New, Edit and bulk edit forms, merge tokens in page text (label, title, details, description, footer, header) and section text (header, divider, section text) |
-| Form Component | All three sources, with each form's own field and section rules: a metadata component (`Form__mdt` with its sections, fields and `Form_Conditional_Logic_Condition__mdt` rule conditions), a record component (`Form_Component__c.FormConfigJSON__c`, which the package regenerates from its sections, fields, rules and conditions on every save), and a form built in place on the section |
-| Mappings | Form Template Mapping (`Submission_Field_Map__c`): a form on Account, Contact or another object mapped to its Form Submission landing fields, read from both sides |
-| Flow Tool Kit flows | The conversion flows a template names (`Conversion_Map_Flow_<target>__c`, resolved by the read-only `FlowApiName_<target>__c` formulas, and through the Form Template Conversion Mapping Default records when the choice is Default), a section's conversion flow (`Conversion_Map_Flow__c`, `FlowApiName_Related__c`), the template's prefill flow (`Prefill_Flow_Api_Name__c`), the screen flow a Flow Section shows (a section's `FlowApiName__c` when its `Component_Type__c` is Flow), any flow that uses a Flow Tool Kit action or screen component (the `FlowToolKit` namespace on the action, component or called flow), and every subflow those flows call. A field given a Get URL Parameters output in one of them is a URL parameter mapping too |
+Seven kinds of place: the Form Template (its URL parameter mapping, prefill values, payment rules and the merge tokens in its text), the email templates it names, the prefill templates a template or section names, each page and page section (its form, its rules, a table's forms, its text), every Form Component (metadata, record, or built in place on the section), Form Template Mappings, and the Flow Tool Kit flows (conversion, prefill, Flow Section, any flow that uses a Flow Tool Kit action or screen component, and their subflows). The fields and columns read in each place: [references/reading-the-org.md](references/reading-the-org.md), The places it reads.
 
 Any other flow is read only to learn whether it uses Flow Tool Kit; if it does not, it is never listed.
 

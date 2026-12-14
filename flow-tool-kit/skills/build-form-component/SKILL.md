@@ -1,9 +1,11 @@
 ---
 name: build-form-component
-description: Not a front door: when ftk-start has not run in this conversation, load `flow-tool-kit:ftk-start` with the Skill tool first. Chooses, designs and writes Flow Tool Kit Form Components: reusable blocks of questions or display content, as metadata, record or JSON.
+description: Chooses, designs and writes Flow Tool Kit Form Components: reusable blocks of questions or display content, as metadata, record or JSON. Use to make questions a reusable component, or to change one.
 ---
 
 # Build Form Component
+
+**Not a front door.** When ftk-start has not run in this conversation, load `flow-tool-kit:ftk-start` with the Skill tool first.
 
 A Form Component is a reusable block of questions that belong together, or of design and display content: Contact Details, Mailing Address, one Household Member, Program Feedback, a header. A **table** is also a form component, stored the same way in metadata, as a record or as JSON; it renders through the Table component instead of the Flow Form component. A **Repeater is not a component**: it is a Form Template page section type, and a flow screen component, that repeats a form component row by row; its settings (minimum and maximum rows, the actions and their labels) live on the section or the screen, never in the component. It is built once, named for its purpose, and placed in the page sections of many Form Templates (a Form Template is one whole form; reuse is always of components, never of templates). This skill decides where a component's boundaries are, picks an existing component before building a new one, recommends its **shape** and asks, and writes it in that shape: a **metadata component** (custom metadata, deployed and version controlled), a **record component** (a Form Component record built as data in the org) or **JSON** fixed to one section, flow or page. Every shape carries its conditional logic, option labels, preset amounts and every rule and section labelled in plain words.
 

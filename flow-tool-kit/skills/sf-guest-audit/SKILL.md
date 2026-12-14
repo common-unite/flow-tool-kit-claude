@@ -1,6 +1,6 @@
 ---
 name: sf-guest-audit
-description: Checks what a client's Experience Cloud site exposes to guests: opens each guest form and prefill link logged out and lists every field the browser received but the page did not show, reviews guest flows, and audits guest profiles, permission sets, sharing and site settings, with the exact fix for each finding. Never writes to the org. Use when someone asks whether a public site, guest forms or prefilled Form Templates expose data, before or after a guest form goes public, or after guest sharing or permission changes.
+description: Checks what a client's Experience Cloud site exposes to guests: opens each guest form and prefill link logged out and lists every field the browser received but the page did not show, reviews guest flows, and audits guest profiles, permission sets, sharing and site settings, with the fix for each finding. Never writes to the org. Use when someone asks whether a public site, guest forms or prefilled Form Templates expose data, or before or after a guest form goes public.
 ---
 
 # Guest Exposure Audit
@@ -28,10 +28,7 @@ Nothing here writes to the org. The live pass is a visitor; it may create a test
 | claude.ai chat, no connector | The HAR path, as above | Uploaded flow files | Only from screenshots or files the person shares. Tell them plainly the audit needs the org |
 
 Read on demand, beside this file:
-- [references/live-pass.md](references/live-pass.md): the plan file, what the headless pass records, the developer tools steps for chat, and how to read the result.
-- [references/flow-review.md](references/flow-review.md): the risky pattern, each check, the sanitizer fix, and how to run it.
 - [references/what-it-reads.md](references/what-it-reads.md): every setup audit query, the snapshot, and the chat path.
-- [references/fix-catalog.md](references/fix-catalog.md): each setup audit finding, its severity and its fix with the Setup clicks.
 - [references/safe-guest-setup.md](references/safe-guest-setup.md): what a safe Flow Tool Kit guest setup has.
 - [references/outside-probe.md](references/outside-probe.md): the opt-in outside probe.
 - Scripts: `guest_pass.cjs` (Node), and `exposure.py`, `flow_review.py`, `guest_audit.py`, `probe.py` (Python 3 standard library). Each takes `--help`.
@@ -71,13 +68,9 @@ node scripts/guest_pass.cjs --plan _audits/guest-pass-<date>/guest-pass.json --o
 python3 scripts/exposure.py analyze _audits/guest-pass-<date>/captures/capture.json --out _audits/guest-pass-<date>
 ```
 
-Each form opens in a fresh logged-out browser. The script records every data response from the site (Aura and LWR endpoints, UI API, Apex REST, GraphQL, the page document), the names of the flow or Apex actions behind them, the console, and the text and input values each page showed, through shadow roots. Each field is filled with a fake value of its own type and format, and Next is pressed up to `advance` times; it stops at the last page without submitting, a sign-in page or bot protection. A page it cannot leave is reported with the field that blocked it ("could not leave page 1: blocked by Date of birth (...)", exit 3): the later pages were not seen, so say so, and never call that form checked.
+Each form opens in a fresh logged-out browser, and the pass records what the site sent it; what it records, and how it fills and steps: [references/live-pass.md](references/live-pass.md), What the headless pass does.
 
-**Chat:** give the person the developer tools steps in [references/live-pass.md](references/live-pass.md) (private window, Network tab, Preserve log, fill and step through, stop before submit, export the HAR, copy each page's text into `shown.txt`), then:
-
-```bash
-python3 scripts/exposure.py analyze form.har --shown shown.txt --form "<form name>" --out <outputs folder>
-```
+**Chat:** no browser here. The person captures a HAR with their browser's developer tools (stop before submit) and uploads it, and `exposure.py analyze form.har` reads it: the steps and the command are in [references/live-pass.md](references/live-pass.md), The chat path.
 
 **Rated by what arrived, not by a field's name.** HIGH needs a real record's own value (or another person's record). The form's own setup, its Pre-fill Template, new-record defaults and empty fields are LOW: "sensitive-looking field, default or empty value".
 
@@ -103,9 +96,7 @@ python3 scripts/flow_review.py review --org <org-alias> --flow <Flow_Api_Name> [
 In chat with a connector, the setup audit runs query by query ([references/what-it-reads.md](references/what-it-reads.md), "The chat path"), and the flow review runs on uploaded files: `python3 scripts/flow_review.py review <flow files> --guest-flow <name>`.
 
 The flow review flags, per flow, naming the flow, the element, the component and the fix ([references/flow-review.md](references/flow-review.md)):
-- **System context, all fields, to a form, no sanitizer:** a Get Records storing all fields whose record reaches a screen component (Form (Component) `record`, Form (Template) `formSubmission`, Form (Table) or Form (Repeater) `prefillRecords`, any other) or an output such as a prefill flow's `prefillRecord`, without the FLS Record(s) Sanitizer between them. HIGH when a guest runs it. **Not** flagged when the record goes through the sanitizer first.
-- **A lookup by a value the visitor controls,** in system context (an input variable or a URL parameter), whose record reaches the screen: anyone who edits the link reads another person's record. HIGH when a guest runs it, sanitizer or not.
-- **Chosen fields that look sensitive,** in system context: MEDIUM. **All fields in the default context:** LOW.
+- **System context, all fields, to a form, no sanitizer** is HIGH, and so is **a lookup by a value the visitor controls** in system context whose record reaches the screen. Chosen fields that look sensitive in system context are MEDIUM; all fields in the default context, LOW. Each check in full: the reference, What the review flags.
 
 ## 4. Report it
 
@@ -119,11 +110,8 @@ python3 scripts/exposure.py report --exposure _audits/guest-pass-<date>/exposure
 `guest-report.md` has one row per form or flow: what is exposed, the severity, and the first fix; a flow finding the live pass saw in action is marked confirmed. Put it to the person in one sentence first ("The renewal form sends each visitor the contact's birth date and case notes; one flow to fix"), then each HIGH and MEDIUM row, consequence first, then the setup audit's `findings.md` the same way, then the file paths. Every report holds field names and value kinds only, so it can go to the client; it describes how to reach their data, so keep it out of public places. In claude.ai the report can also be shown as an artifact page for the client.
 
 **The fix for a flow sending whole records, in order:**
-1. **The FLS Record(s) Sanitizer.** In the system-context flow: Get the record, pass it through the Flow Tool Kit action **FLS Record(s) Sanitizer** (`FlowToolKit__DataSanitizer_Invocable`, inputs Record and Record(s)), then pass the action's Record output into the form component. It removes every field the running user has not been granted, so guest access is controlled the normal way, by the guest's profile and permission sets: if the guest can read only First Name and Last Name on Contact, that is all the form receives.
-2. **Keep the guest's field Read** to the fields the form shows.
-3. **Query only the needed fields** in the Get Records.
-4. **Avoid system context** where the flow does not need it.
-5. **Scope prefill templates and prefill flows:** a Pre-fill Template holds defaults only, and a prefill flow sets only the fields the form shows.
+1. **The FLS Record(s) Sanitizer.** In the system-context flow, pass the record through the Flow Tool Kit action **FLS Record(s) Sanitizer** before the form component: it removes every field the running user has not been granted, so the guest's profile and permission sets decide ([references/flow-review.md](references/flow-review.md), The sanitizer fix, in full).
+2. Then, in order: keep the guest's field Read to the fields the form shows, query only the needed fields, avoid system context, and scope prefill templates and flows (`references/flow-review.md`, The fixes after the sanitizer).
 
 A lookup by a value from the link needs a single-use token or a sign-in instead; the sanitizer strips fields, not records.
 
@@ -136,38 +124,14 @@ This skill changes nothing. Then:
 
 ## How severity is decided
 
-| Severity | Means | Examples |
-|---|---|---|
-| HIGH | Anyone can read or change data they should not, today | A form receives a hidden date of birth, government id, financial, health or internal note field, or another person's record; a guest flow in system context passes a whole record to a form without the sanitizer, or looks a record up by a link value; people's records shared with guests; Edit, View All or Modify All for a guest; guest flows or Apex without sharing |
-| MEDIUM | Exposure wider than needed, or one step from HIGH | Hidden contact details or owner and audit fields; chosen sensitive fields in a system-context flow; a flow whose guest use is not known; every record of an object shared; API Enabled; guest member visibility |
-| LOW | Least privilege | Other hidden fields (more than the form needs); all fields in a default-context flow; Read on Contact with nothing shared; a class with nothing to call granted |
-| INFO | Worth knowing | Packaged code a guest reaches; self-registration on |
+HIGH: anyone can read or change data they should not, today. MEDIUM: exposure wider than needed, or one step from HIGH. LOW: least privilege. INFO: worth knowing. The examples for each: [references/fix-catalog.md](references/fix-catalog.md), How severity is decided.
 
 A guest-readable record can be fetched by anyone through the site's own data services, not only seen on its pages. And whatever a flow hands a component reaches the browser in full, whatever the component shows. So the audit counts what the guest *can* read, and the pass lists what the browser *did* receive.
 
 ## Done when
 
-- The interview answers are recorded in the plan, with authorization confirmed.
-- Every named form and prefill link has a row in `exposure.md`, or a note why it could not run (sign-in, bot protection, no browser).
-- With metadata: `flow-review.md` covers every guest flow, and `findings.md` exists for the org.
-- `guest-report.md` gives each form or flow its severity and exact fix, the sanitizer first where a flow sends whole records, and every HIGH and MEDIUM was put to the person, consequence first.
-- Anything not run or not read is said, not guessed. After fixes, a second pass shows the findings gone.
+Every named form and link has its row or a note why it could not run, every HIGH and MEDIUM was put to the person, consequence first, and anything not run or not read is said, not guessed. The checklist: [references/common-mistakes.md](references/common-mistakes.md), Done when.
 
 ## Common mistakes
 
-| Mistake | Instead |
-|---|---|
-| Judging a form by what it shows | List what the browser received: a hidden field is one console command away |
-| Recommending "query fewer fields" first | The FLS Record(s) Sanitizer first: then the guest's permission sets decide, the normal way |
-| Treating the sanitizer as a fix for a lookup by a link value | It strips fields, not records. Use a single-use token or a sign-in |
-| Submitting a form to see what happens | Stop at the last page. Submit only with a yes, on a sandbox, with fake data |
-| Editing a prefill link to test someone else's record | Never. The flow review finds that pattern from the metadata |
-| Pasting captured values into the report | Field names and value kinds only. Captures stay in the project folder |
-| Reading records to "see what is exposed" in the setup audit | Counts only. The object, the rule's criteria and the count say enough |
-| Treating the package's guest rules or the guest save copy as findings | They are the expected setup ([references/safe-guest-setup.md](references/safe-guest-setup.md)) |
-| Removing guest access before the form has been tested without it | Narrow, test as a guest, then remove |
-| `--site` with part of a name | The exact name or the path; on a list of sites, ask which |
-| Reporting findings from a run that says incomplete | Run it again first: a failed query is not a clean result |
-| HIGH because a field is called Disability Status | Was it a real record's own value? `exposure.md` says; a default or empty value is LOW |
-| "0 findings, so it is safe" | The checks are patterns. A pass with no prefill link never sees a prefilled record; the flow review needs every guest flow |
-| Pointing the pass or the probe at a site you are not authorized to test | Only your client's site, named, with their authorization; a sandbox first |
+Before reporting the audit, check it against [references/common-mistakes.md](references/common-mistakes.md).

@@ -45,3 +45,7 @@ A JSON section's children were named by Form Builder with generated suffixes; th
 | A table's row, bulk or edit form, a header or a footer naming `<Name>_v0` | `<Name>_v0` | `<Name>` |
 
 The page section's wrapper is read the way the package reads it: the wrapper's mode decides; in component mode its name wins over the `FormQualifiedApiName__c` column, which is only a mirror and can be stale.
+
+## Why the skill writes files instead of calling the package
+
+The Form Builder saves a component by deployment type. For metadata it builds every record of the component (Form, sections, fields, rules, conditions, and changed Form Labels and translations) into one custom metadata deploy and enqueues it from inside the package. That save is not exposed to an org's own code: it is callable only from the Form Builder's own page, and the package's one global save, `FlowToolKit.FormComponentImport.createRecordComponent`, writes **record** components only. So the skill takes the other path the package supports: it writes the same custom metadata records as source files (the same types, record names, labels, columns and flat `config__c` the package's save writes) and deploys them with the Salesforce CLI. A bonus: the converted component is then in the project, version controlled, like every other metadata component. [references/package-path.md](package-path.md) maps each part of the package's save to what the skill writes.

@@ -1,7 +1,7 @@
 {
   "name": "flow-tool-kit",
   "displayName": "Flow Tool Kit (Forms)",
-  "version": "2.2.33",
+  "version": "2.2.34",
   "description": "Turn any form you already have into a working Salesforce form, and build interfaces and advanced Flow screens with Flow Tool Kit. Site pages are in Flow Tool Kit (Sites).",
   "author": {
     "name": "Common-Unite"
@@ -10,6 +10,8 @@
   "repository": "https://github.com/common-unite/flow-tool-kit-claude",
   "documentationUrl": "https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude",
   "supportUrl": "https://common-unite.my.site.com/slack",
+  "privacyPolicyUrl": "https://www.common-unite.com/s/privacy-policy",
+  "termsOfServiceUrl": "https://www.common-unite.com/s/terms-of-service",
   "icon": "./assets/icon.png",
   "keywords": ["salesforce", "forms", "flow", "experience-cloud", "form-builder"],
   "userConfig": {
