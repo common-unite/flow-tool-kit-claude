@@ -114,6 +114,21 @@ def option_labels(field: dict) -> list[str]:
     return out
 
 
+def plan_options(field: dict) -> list:
+    """A question's choices as the plan holds them: the stored value, and beside it the words the source prints for the
+    choice when they say more ({"label", "value"}: a fillable PDF's "No, I am 16 or 17 (a parent or guardian co-signs
+    below)" on the box whose value is "No"). A choice's wording is kept as written, in either look (#419)."""
+    out = []
+    for option in field.get("options") or []:
+        value = option.get("label") or option.get("value") if isinstance(option, dict) else option
+        if value in (None, ""):
+            continue
+        value = str(value).strip()
+        printed = str(option.get("label_as_printed") or "").strip() if isinstance(option, dict) else ""
+        out.append({"label": printed, "value": value} if printed and printed != value else value)
+    return out
+
+
 def control_for(field: dict, mapped_name: str | None = None) -> tuple[str, str]:
     kind = (field.get("input_type") or field.get("tag") or "text").lower()
     options = option_labels(field)
@@ -316,7 +331,7 @@ def fit_values(entry: dict, adds: list) -> None:
     from formdesign import fieldfit  # noqa: E402  the package's own field list
     known = fieldfit.packaged().get(fieldfit.bare(entry.get("field")).lower()) if not entry.get("new_field") else None
     values = {str(v).casefold() for v in (known or {}).get("values") or []}
-    missing = [o for o in entry["options"] if o.casefold() not in values]
+    missing = [o for o in ladder.options(entry) if o.casefold() not in values]
     if not values or not missing:
         return
     if len(missing) == len(entry["options"]) or fieldfit.SCALE.match(fieldfit.bare(entry["field"])):
@@ -554,7 +569,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                          placement="submission: proposed new field until the field ladder or the catalog places it", status="verify")
         entry.update(control=control, variant=variant, widths=list(WIDTHS.get(control, [12, 12, 12])), required=bool(field.get("required")))
         if options and control in ("Picklist", "MultiPicklist"):
-            entry["options"] = options
+            entry["options"] = plan_options(field)  # each choice in the source's own words
             fit_values(entry, adds)
         if field.get("help_text"):
             entry["help"] = str(field["help_text"])
@@ -582,8 +597,9 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             if not section["_key"][1]:
                 put_words(section, words.pop(section["_key"][0], []), original)
     # Each address is the Address component in its own section before the sections are numbered: a second address on the
-    # other packaged address fields, a question that leads into it titled for it (consistency.py, which every draw runs)
-    consistency.address_blocks({"pages": pages, "components": []}, split=True)
+    # other packaged address fields, a question that leads into it titled for it (consistency.py, which every draw runs).
+    # With the original look it has no title of its own under a section the source names, so the source's numbers stay
+    consistency.address_blocks({"pages": pages, "components": []}, split=True, original=original)
     for page in pages:
         # A section the source does not name (a fillable PDF's "Page 2") is grouped by what its questions ask
         if not named_sections:
@@ -606,7 +622,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             for section in page["sections"]:
                 fit_rows(section)
     # Page names, numbered sections with icons, short choices side by side, consents, the address section
-    starterlook.finish(pages, [page_titles.get(page["_key"]) for page in pages], form_name, kind)
+    starterlook.finish(pages, [page_titles.get(page["_key"]) for page in pages], form_name, kind, original)
     head, banner = starterlook.header_words(ir, form_name)
     if not pages:
         raise ValueError("the source has no question a respondent answers, so there is nothing to draw")
@@ -656,9 +672,13 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                                  "Contact, Case, your own object).",
                           "why": "The source names no Salesforce object; the fields read and the components offered for reuse follow the answer",
                           "suggested": guess or ["Form_Submission"]})
+    # A source that lets people save and come back keeps it (#419): Save Progress on, kept over the form-type row's default
+    saves = bool((ir.get("form") or {}).get("save_and_resume"))
+    if saves:
+        decisions.append({"what": "Save Progress is on (Allow_Save_Progress__c, kept)", "why": "The source offers save and resume"})
     intake = {"audience": "public guests", "edition": edition or "free", "catalog": "", "objects": ["Form_Submission", *known],
               "build": "Form Template", "starter": True,
-              "gap": {"asked": [], "defaults_taken": ["confirmation", "emails", "save_progress", "header"]}}
+              "gap": {"asked": [], "defaults_taken": ["confirmation", "emails", *([] if saves else ["save_progress"]), "header"]}}
     if org_id:
         intake["org_id"] = org_id
     if not brief:
@@ -671,7 +691,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                    "form_name": form_name, "url": source.get("source_url") or "", **({"header": head} if head else {})},
         "intake": intake,
         "template": {"Name": form_name, "Submit_Button_Label__c": "Submit", "Confirmation_Page_Message__c": confirmation(form_name.lower(), original),
-                     **({"banner": banner} if banner else {})},
+                     **({"Allow_Save_Progress__c": True} if saves else {}), **({"banner": banner} if banner else {})},
         "components": components,
         "pages": pages,
         "emails": emails(form_name, pages),
@@ -684,7 +704,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                       {"what": "New sections are built just for this form (shape json); they can be shared later",
                        "why": "The default on a single first form (the component shapes standard)"},
                       *decisions],
-        "keep": [],
+        "keep": ["Allow_Save_Progress__c"] if saves else [],
     }
     # The house defaults every draw applies (consistency.py): the address, the signature blocks, the guardian's section and
     # rule. Then separate boxes of one question become one multi-select, so the first draw shows the question as built

@@ -24,6 +24,8 @@
     // Only the ids: Chrome withholds script code as cookie or query string data (issue 359), so the code is never returned.
     if (/tfa_/.test(script.textContent)) lines.push('S ' + Array.from(new Set(script.textContent.match(/tfa_[1-9]\d*/g) || [])).join(' '));
   }
+  // The form's own save and resume ("Save my progress and resume later"): one P line, so the rebuilt form keeps Save Progress.
+  if (document.querySelector('.saveAndResume, [id^="tfa_saveForLater"], a[href*="/forms/resume/"]')) lines.push('P save_and_resume');
   window.__ftkRules = lines.join('\n');
   return window.__ftkRules.length;
 })();

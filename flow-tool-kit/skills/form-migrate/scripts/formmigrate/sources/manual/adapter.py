@@ -411,6 +411,8 @@ def build(capture: dict) -> dict:
         {"section": (page.get("name") or "").strip(), "title": "", "text": page["intro"]}
         for page in pages if page.get("intro")
     ]
+    if capture.get("save_and_resume"):  # the source lets people save and come back: the rebuilt form keeps Save Progress
+        document["form"]["save_and_resume"] = True
     document["images"] = list(capture.get("images") or [])
     document["findings"] = findings
 

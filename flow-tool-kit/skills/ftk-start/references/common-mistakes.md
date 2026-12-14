@@ -4,8 +4,8 @@ Each row restates a rule in ftk-start's SKILL.md. Read it when a run went wrong 
 
 | Mistake | Instead |
 |---|---|
-| Designing before org-catalog ran | The catalog once the use case is known, even with an older catalog file present |
-| Running the catalog before an open request's one question, or for an advice question | One question and end the turn, or the answer itself; the catalog comes after, once per conversation |
+| Running org-catalog, or reading the org, before a form's first canvas | The draft comes first and needs no org. The library check and the catalog come after the first canvas (step 3), and the org is read only on a yes |
+| Running the catalog before an open request's one question, or for an advice question | One question and end the turn, or the answer itself; the catalog comes after a form's first canvas, once per conversation |
 | A round of setup questions (edition, audience, brand kit) | The defaults, named in one plan line; asked only when a step needs the answer |
 | Asking questions before giving advice | Recommend first, with the assumption in one line, then offer the next step |
 | A skill name in an answer, a plan or a file the person reads | Say what happens, in plain words |

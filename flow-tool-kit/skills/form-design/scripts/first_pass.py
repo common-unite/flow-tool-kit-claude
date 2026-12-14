@@ -8,7 +8,8 @@
    printed (the READ line; TITLES, REPEATS, DATES and MULTI lines the plan follows; the count); a fillable PDF's read stops there (exit 3)
    until --read-confirmed carries the person's answer to its READ line. A brief's ir.json is used as it is.
 
-It never writes plan.json: the chat writes the whole plan from the read and the rule pages, then draws it
+It never writes plan.json, and nobody writes it by hand in chat: the chat reads one page, references/spec.md, prints the
+source (source_brief.py) and writes the short spec that spec_plan.py expands into plan.json and draws
 (references/chat.md, Few steps). Exit codes: 3 the read waits for the person, 2 the source could not be read, else
 plan_form.py's. Python 3 standard library only (the pdf reader uses pypdf for a fillable PDF).
 """
@@ -24,6 +25,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 MIGRATE = HERE.parent.parent / "form-migrate" / "scripts"  # form-migrate, beside this skill
 
 SHARED = ("--edition", "--org-id")  # the options passed on to plan_form.py
+# The read's last line: the spec path and nothing wider. It names the one page a chat reads before the first canvas and
+# the two commands that follow; the rule pages are for a refused draw only (tests/skills/form-design/test_reading_diet.py)
+NEXT = ("Next, in chat: read one page, references/spec.md (no rule page: those are for a refused draw), print the source with "
+        "python3 {here}/source_brief.py {folder}/ir.json, then draw the shell with python3 {here}/spec_plan.py {folder} --spec - --shell. "
+        "Never write plan.json by hand: the spec is expanded into it.")
 
 
 def take(argv: list, name: str) -> tuple[str | None, list]:
@@ -68,7 +74,7 @@ def main(argv=None) -> int:
     folder = path.parent if path.name == "plan.json" else path
     pdf, argv = take(argv, "--pdf")
     confirmed, argv = take(argv, "--read-confirmed")
-    _, argv = take(argv, "--look")  # the look goes in the plan the chat writes (intake.source_fidelity)
+    _, argv = take(argv, "--look")  # the look goes in the spec's look line (intake.source_fidelity)
     shared = [x for name in SHARED if name in argv for x in (name, take(argv, name)[0] or "")]
     if pdf and not (folder / "ir.json").exists():
         folder.mkdir(parents=True, exist_ok=True)
@@ -84,8 +90,7 @@ def main(argv=None) -> int:
         code = mappings(folder, confirmed, shared)
         if code:
             return code
-    print(f"Read done: {source}" + ("" if brief else f" and {folder / 'mappings.json'}") + ". Next: read the rule pages, one per "
-          "command, and the source (source_brief.py), then write the whole plan.json and draw it (references/chat.md, Few steps).")
+    print(f"Read done: {source}" + ("" if brief else f" and {folder / 'mappings.json'}") + ". " + NEXT.format(here=HERE, folder=folder))
     return 0
 
 

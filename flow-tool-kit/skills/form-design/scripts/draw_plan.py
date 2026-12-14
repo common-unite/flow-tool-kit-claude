@@ -53,6 +53,7 @@ sys.path.insert(0, str(HERE))
 
 from formdesign import boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
+from formdesign import sourcecheck  # noqa: E402  the plan against the source the person gave
 
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import brandlook  # noqa: E402  whose look a form has
@@ -311,10 +312,14 @@ def main(argv=None) -> int:
               + (f"(the source's total; counted {planrules.minutes_range(planrules.form_seconds(plan))})" if stated
                  else f"(counted {planrules.minutes_range(planrules.form_seconds(plan))})"))
         print(f"    the facts for the reply, as they are (state no other count or setting): {planrules.facts(plan, planrules.load_ir(plan, base))}")
-        waiting = suggestions.proposed(plan)
+        sys.stdout.write("".join(line + "\n" for line in sourcecheck.said(plan, planrules.load_ir(plan, base), "    ")))
+        waiting = [k for k in suggestions.proposed(plan) if k not in suggestions.unshown(plan)]
         if waiting:
             print(f"    suggestions drawn, not part of the form: {', '.join(suggestions.name(k) for k in waiting)}. Ask the person to approve "
                   "or decline each one (references/drawing.md, Suggestions)")
+        if suggestions.said(plan):  # the original look: nothing the source lacks is drawn, and nothing is asked about it now
+            print("    not drawn, because the form keeps its original's look. Say this line under the assumptions, as it is, and ask "
+                  f"nothing about it: {suggestions.said(plan)}")
     for slug, plan, _ in real if talk else []:  # whose look each form has is said with the draft, and asked when a kit was found
         print(f"  {slug}: the look's line for the assumptions, as it is: {brandlook.said(plan)}")
         ask = brandlook.question(plan)

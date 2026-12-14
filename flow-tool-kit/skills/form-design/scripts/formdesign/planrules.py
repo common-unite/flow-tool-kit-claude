@@ -389,6 +389,19 @@ def sends_confirmation(plan: dict) -> bool:
     return bool((plan.get("emails") or {}).get("confirmation"))
 
 
+def plain_banner(plan: dict) -> bool:
+    """A form kept in its source's own look gets no stock photo (#419): with the original look and no banner picture of
+    the plan's own (the source's, a brand kit's or one the person named), the banner fills with the brand color
+    (`banner.image` false, which the build writes as an empty Form Banner Image) in place of the package's photo. Never
+    over what the plan already says of it, a kept setting, or a form that is built."""
+    template = plan.get("template") or {}
+    banner = template.get("banner") or {}
+    own = ((plan.get("images") or {}).get("banner") or (plan.get("assets") or {}).get("banner") or banner.get("imageAsset")
+           or template.get("Form_Banner_Image__c") or template.get("FlowToolKit__Form_Banner_Image__c"))
+    return bool(is_original(plan) and has_source_form(plan) and "image" not in banner and not own
+                and not kept(plan, "banner.image") and not plan.get("build"))
+
+
 def template_settings(plan: dict) -> dict:
     """What the form-type row sets on the Form Template. Values listed in plan["keep"] are left alone by normalize."""
     template = plan.get("template") or {}
@@ -803,6 +816,8 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
         ch.set(banner, "height", "small", "template.banner.height")
     if not banner.get("title") and template.get("Name"):
         ch.set(banner, "title", template["Name"], "template.banner.title")
+    if plain_banner(plan):
+        ch.set(banner, "image", False, "template.banner.image")
     for key in ("subtitle", "tags") if not is_original(plan) else ():  # the original look keeps the source's time word for word
         if banner.get(key) and with_time(banner[key], plan) != banner[key]:
             ch.set(banner, key, with_time(banner[key], plan), f"template.banner.{key}")
@@ -1043,8 +1058,10 @@ def suggestion_warnings(plan: dict, ir: dict | None) -> list[str]:
     """A suggestion nobody answered never stops the draft: it is shown as proposed. Only build-template stops on it."""
     status = {s.get("kind"): s.get("status") for s in plan.get("suggestions") or [] if isinstance(s, dict)}
     kinds = [*status, *(f.get("kind") for f in (ir or {}).get("findings") or [] if f.get("source") == "suggestion")]
-    return [f"suggestions: {k} is proposed and nobody has answered it. Show it with the draft as a suggestion to approve or decline; "
-            "build-template builds nothing until one is recorded"
+    how = ("The form keeps its original's look, so it is not drawn: say in one line of the assumptions that the original has none and "
+           "it can be added, and ask nothing about it with the first canvas" if is_original(plan) else
+           "Show it with the draft as a suggestion to approve or decline")
+    return [f"suggestions: {k} is proposed and nobody has answered it. {how}; build-template builds nothing until one is recorded"
             for k in dict.fromkeys(kinds) if k and status.get(k) not in ("approved", "declined")]
 
 
@@ -1114,7 +1131,7 @@ def _norm(text) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", str(text or ""))).split()).rstrip(":").strip().casefold()
 
 
-def row_problems(plan: dict) -> tuple[list[str], list[str]]:
+def row_problems(plan: dict, ir: dict | None = None) -> tuple[list[str], list[str]]:
     """With the original look, the fields the source prints on one line stay on one grid row (field `source_row`, the
     line's number on the page). A row whose large widths pass 12 splits the source's line; a row short of 12 lets the next
     line's first field climb onto it. Known-length answers (a date, a phone, a ZIP) stay narrow so free text gets the room."""
@@ -1146,8 +1163,16 @@ def row_problems(plan: dict) -> tuple[list[str], list[str]]:
                 errors.append(f"{where}: the source line {row} ({labels}) fills {total} of 12 columns, so the first field of line {nxt} "
                               "joins it; widen the line's free-text field until it fills the row")
     if not recorded and any(section.get("fields") for _, _, _, section, _ in _sections(plan)):
-        warnings.append("no field records its source_row: with the original look, give each field the number of the line the source prints "
-                        "it on, so the drawing keeps the source's rows (fields side by side stay side by side)")
+        read = [f for f in (ir or {}).get("fields") or [] if f.get("source_row", f.get("row")) not in (None, "")]
+        if ir is not None and not read:
+            # The read holds no line for any question (a web form's read has none). Nothing here asks for another look
+            # at the source: a second read of a form link after the canvas is up costs the person a minute (#419)
+            warnings.append("the source's read records no line for any question, so the questions keep the house widths. Never open or read "
+                            "the source again for its rows: if the person says two questions sit side by side, give both that source_row")
+        else:
+            warnings.append("no field records its source_row: with the original look, copy each question's source_row from the read "
+                            "(ir.json), so the drawing keeps the source's rows (fields side by side stay side by side). Never open or read "
+                            "the source again for them")
     return errors, warnings
 
 

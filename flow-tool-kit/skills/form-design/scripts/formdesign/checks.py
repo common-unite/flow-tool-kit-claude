@@ -182,7 +182,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     found = planrules.placement_problems(plan)  # both editions: Contact, Account and Form Submission are all on the free one
     errors += found[0]  # every draw, intake.starter or not (#382: 2.2.16 to 2.2.23 plans carry starter)
     warnings += found[1]
-    found = planrules.row_problems(plan)
+    found = planrules.row_problems(plan, planrules.load_ir(plan, base))
     errors += found[0]
     warnings += found[1]
     original = planrules.is_original(plan)

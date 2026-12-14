@@ -8,6 +8,9 @@ An unanswered suggestion stops the build (build-template's suggestion_gate), nev
 - proposed: a marked card on the page where it would go, saying what approving and declining do. It is never in `pages`, so
   it is not built, not counted, not on the review screen and not in the field audit. One whose section a plan put in `pages` before the
   answer is drawn there inside the same marked box, left off the review screen and the audit, and warned about.
+  **With the original look no card is drawn** (#419): a form kept as its source shows no section or statement the source
+  lacks, marked or not. The suggestion stays in the plan as proposed, the canvas notes and one line of the reply name it,
+  and it is added only when the person asks for it.
 - approved: its section is in `pages` and draws as part of the form. declined: not drawn, and not in `pages`.
 
 `problems` holds the two together, and parity.py reads every board without these cards. Python 3 standard library only.
@@ -94,7 +97,10 @@ def _where(plan: dict, test) -> list[tuple[int, dict]]:
 
 def places(plan: dict) -> dict:
     """{kind: (page index, the section its card is drawn under, what approving does)} for each proposed kind the form does
-    not already ask (`early`). County goes under the address, the statement under the signature the form has; the rest close the form."""
+    not already ask (`early`). County goes under the address, the statement under the signature the form has; the rest close the form.
+    None with the original look: the form is drawn as its source, with nothing the source lacks (`unshown`)."""
+    if planrules.is_original(plan):
+        return {}
     out, last = {}, (_where(plan, lambda s: True) or [None])[-1]
     for kind in proposed(plan):
         if _there(plan, kind):
@@ -203,8 +209,25 @@ def _attested(plan: dict) -> bool:
     return bool(_where(plan, lambda s: any(f.get("variant") == "attestation" for f in s.get("fields") or [])))
 
 
+def unshown(plan: dict) -> list[str]:
+    """The proposed kinds the canvas does not draw, because the form keeps its original's look and the source has none."""
+    return [k for k in proposed(plan) if not _there(plan, k)] if planrules.is_original(plan) else []
+
+
+def said(plan: dict) -> str:
+    """The one line of the reply's assumptions for the suggestions an original-look draft leaves out, "" with none. It is
+    an assumption the person can change in a line, never a question of the first canvas's reply."""
+    kinds = unshown(plan)
+    if not kinds:
+        return ""
+    names = " or ".join(name(k).lower().replace("i certify", '"I certify"') for k in kinds)
+    return f"Your original has no {names}, so I added none. Tell me if you want {'it' if len(kinds) == 1 else 'either'}."
+
+
 def notes(plan: dict) -> list[str]:
-    spots = places(plan)
+    spots, left = places(plan), unshown(plan)
     return [f"- Suggestion, not part of the form: {name(k)}. Approve: {spots[k][2]}. Decline: it is not added." if k in spots else
+            f"- Suggestion, not drawn: {name(k)}. The form keeps its original's look, and the original has none. It is added only if you ask for it."
+            if k in left else
             f"- Suggestion, not approved yet: {name(k)}. Approve: it stays in your form. Decline: it is taken out."
-            for k in proposed(plan) if k in spots or _there(plan, k)]
+            for k in proposed(plan) if k in spots or k in left or _there(plan, k)]

@@ -7,7 +7,7 @@ Use it when the request describes a form that does not exist yet ("a three-page 
 First write down what the brief already says: purpose, pages, blocks, who signs. Then take the default for each of these that is missing, and list the defaults in one line with the drafted pages (step 5). The answer to ftk-start's one question on an open request starts the draft, never another round. None of them is a question ([_shared/standards/asking.md](../_shared/standards/asking.md), Draft first), and a brief has no source form, so the look is never asked. The default is what was found, else the first option:
 
 1. **Who fills it in**: A. The public, on a site B. Signed-in site users C. Your staff (skip if the project config has the audiences and the brief fits them).
-2. **Platform**, only for a grant or application: Outbound Funds, Nonprofit Cloud, or neither. Check the org first (org-catalog's `platforms`) and confirm what was found instead of asking.
+2. **Platform**, only for a grant or application: Outbound Funds, Nonprofit Cloud, or neither. Take "neither" for the draft and say so in the defaults line; the org is not read for it before the first canvas. A catalog already in this conversation (its `platforms`) answers it instead.
 3. **One sitting or several**: A. One sitting B. Several, with Save Progress (decides Save Progress and stages for long forms).
 4. **Who signs**: A. The respondent B. The respondent, and a parent or guardian when under 18 C. An authorized officer. Skip it when the brief says. B plans the guardian on the same page as Contact 2, with their own signature and consent fields, shown by Age (Calculated) less than 18 ([guardian-release.md](../_shared/examples/brief-patterns/guardian-release.md)); never an emailed link or a second form unless the person asks for one.
 5. **Which records it creates**: Contact, Account, Funding Request, Individual Application, your own object. Default from the platform and the blocks.
@@ -38,4 +38,4 @@ A form a parent or guardian also signs copies [guardian-release.md](../_shared/e
 
 ## 5. Show the draft, then hand to form-design
 
-Show the pages, blocks, form type and targets in a few lines, with the defaults taken, for correction. Ask nothing here: go on to the drawing in the same reply, and ask only what blocks the build, after the draft (ftk-start's step 8). Then run form-design with the `ir.json`, the catalog and the project config (load `flow-tool-kit:form-design` with the Skill tool; in chat, read its SKILL.md).
+Show the pages, blocks, form type and targets in a few lines, with the defaults taken, for correction. Ask nothing here: go on to the drawing in the same reply, and ask only what blocks the build, after the draft (ftk-start's step 8). Then run form-design with the `ir.json` and the project config (the catalog too when one already ran; none is run for the draft) (load `flow-tool-kit:form-design` with the Skill tool; in chat, read its SKILL.md).

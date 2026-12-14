@@ -234,7 +234,8 @@ def choices(field: dict) -> None:
     """Short choice sets side by side; an agreement's single box as the consent checkbox."""
     options = field.get("options") or []
     if (field.get("control"), field.get("variant")) in (("Picklist", "radio"), ("MultiPicklist", "multiselectcheckbox")) \
-            and 1 < len(options) <= planrules.SHORT_SET and all(len(str(o)) <= planrules.SHORT_LABEL for o in options):
+            and 1 < len(options) <= planrules.SHORT_SET \
+            and all(len(str(o.get("label", o.get("value")) if isinstance(o, dict) else o)) <= planrules.SHORT_LABEL for o in options):
         field["columns"] = "auto"
     if field.get("control") == "Checkbox" and CONSENT.search(str(field.get("label") or "")):
         field["variant"] = "attestation"
@@ -264,11 +265,13 @@ def header_words(ir: dict, form_name: str) -> tuple[dict, dict]:
     return head, banner
 
 
-def finish(pages: list, page_labels: list, form_name: str, kind: str) -> None:
-    """Page names, numbered sections with icons, choice layout and the address section, in place."""
+def finish(pages: list, page_labels: list, form_name: str, kind: str, original: bool = False) -> None:
+    """Page names, numbered sections with icons, choice layout and the address section, in place. With the original look
+    no section the source lacks is made: its sections and their numbers stay as printed (#419)."""
     word = kind_word(kind, form_name)
     for page in pages:
-        split_address(page)
+        if not original:
+            split_address(page)
     # A source that numbers its own sections keeps its numbers, and the starter adds none of its own beside them
     numbered = any(NUMBERED.match(str(s.get("Header_Title__c") or "")) for page in pages for s in page["sections"])
     used, number, last_icon = set(), 0, None
