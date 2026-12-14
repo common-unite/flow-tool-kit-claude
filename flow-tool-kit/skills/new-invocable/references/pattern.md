@@ -153,3 +153,7 @@ An action that calls an outside service sets `callout=true` on `@InvocableMethod
 - `String.isNotBlank()` for Strings, `isEmpty()` for collections, `!= null` for everything else.
 - Comments only for a reason the code cannot show. No comment that restates the next line.
 - Build only what a flow needs today: no "in case" inputs, outputs or options.
+
+## The scaffold's arguments
+
+SKILL.md, step 4: `python3 <this skill>/scripts/new_invocable.py scaffold ...`. Each `--input` and `--output` is `name|Type|Label|Description`, from the contract confirmed in step 2; an input may end in `|required`. `--object` is the object whose records the action reads, keyed by the first input of type `Id`; it adds the data-access seam and its mock. `--saves` adds a save to both. Leave both out for an action that reads and saves nothing, such as formatting text. Give at least one of each: Apex refuses to save an action whose request or result class has no `@InvocableVariable`. Types are what Flow can pass: `Id`, `String`, `Integer`, `Decimal`, `Boolean`, `Date`, `Datetime`, an object such as `Account`, or a `List<...>` of one.

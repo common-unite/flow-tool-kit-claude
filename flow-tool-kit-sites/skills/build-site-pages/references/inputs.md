@@ -58,10 +58,10 @@ design-to-blocks' `start_site.py` writes the first version from `flow-tool-kit.j
 | `page` | Settings every page shares: `header`, `footerContent`, `navItems`, `theme`, `siteName`. A page's own value wins |
 | `branding` | Branding set values written as given (`ButtonBorderRadius`, `TextColor` and the rest) |
 | `headTokens` | More `--ftk-site-*` tokens for the head, such as `--ftk-site-radius-card` |
-| `authenticationType` | `AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED` opens the site to guests; `AUTHENTICATED` keeps it to signed-in members |
+| `authenticationType` | Optional. `AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED` opens the site to guests; `AUTHENTICATED` keeps it to signed-in members. Without the key, the pages' audience decides: a page for guests asks for a public site. Either way the site is opened only by the `--entire-site` run with `--public-yes`, after the person's yes (SKILL.md, Step 4); on an Aura site the same answer is written as `isAvailableToGuests` in the site's config file |
 | `pages[]` | Per page, matched by `urlName` to `--page`: `title` (when the page has none), `recordObject` (builds the object's record page, as `--record-object` would; the command line wins), `audience` (`guest`, `portal`, `internal`: who sees it). `route` and `currentUrl` are for the canvas |
 | `edition` | `paid` or `free`, from `flow-tool-kit.json`. On `free`, a record page or repeater on any object other than Account, Contact, Case, Lead or Form Template is named as a deviation: it shows a notice instead of its content |
-| `audiences` | The default audience for pages without their own. A page a guest sees gets the reminder to set up guest access (SKILL.md, Step 5); a members-only page should land on the login page in the logged-out render check |
+| `audiences` | The default audience for pages without their own. A page a guest sees gets the reminder to set up guest access (SKILL.md, Step 5) and decides the site's access (the Site access line); a members-only page should land on the login page in the logged-out render check |
 | `assets` | Ignored by the build. Its `file` entries are the review canvas's copies (for the brand kit's images, the cropped copies in `_brand/<slug>/canvas/`) and `blob` the canvas uploads. The site uses the images already in the org, by Asset File name |
 
 ## brand-kit.json
@@ -81,7 +81,9 @@ The kit's primary and heading colors already pass 4.5:1 against white, so text i
 
 ## Images
 
-Blocks name images by Asset File name (`backgroundImageAsset`, `imageAsset`, `iconImage`, `logo`), never by file. The generator lists every name a page uses: packaged ones (`FlowToolKit__Background_Farmland_Aerial`) are in every org with Flow Tool Kit; the organization's own must already be public Asset Files in the org, under the name this org serves them by. brand-kit loads the originals there when the person says so; the files in `_brand/<slug>/canvas/` are only cropped review copies for the canvas, so never upload those. New photos go through `scripts/asset_files.py` (SKILL.md, Step 3).
+Blocks name images by Asset File name (`backgroundImageAsset`, `imageAsset`, `iconImage`, `logo`), never by file. The generator lists every name a page uses: packaged ones (`FlowToolKit__Background_Farmland_Aerial`) are in every org with Flow Tool Kit; the organization's own must already be public Asset Files in the org, under the name this org serves them by. The originals get there in one of two ways: in Claude Code, `flow-tool-kit:brand-kit` loads them on the person's yes; in chat nothing uploads a picture, so the person uploads them to the Asset Library themselves, under the names that skill gives. A site uses them by name only (the Form Images tab is for a Form Template, not a site photo). The files in `_brand/<slug>/canvas/` are only cropped review copies for the canvas, so they are never the ones to upload. New photos go through `scripts/asset_files.py` (SKILL.md, Step 3).
+
+Before the deploy (SKILL.md, Step 4, step 1). Read which of the organization's own pictures the pages name are in this org: `sf data query --query "SELECT DeveloperName, IsVisibleByExternalUsers FROM ContentAsset WHERE DeveloperName IN ('<name>', ...)" --target-org <org-alias>`. A name that is missing or not visible to external users shows guests a broken picture: say which, and what puts it there (Step 3).
 
 ## A folder of block files
 
@@ -101,3 +103,11 @@ This is the format design-to-blocks writes (its `references/page-json.md`). `tes
 - **A design drawn for Aura builds on LWR.** The sample's record page is drawn as `site: aura`; on an LWR site its sections and standard components are converted and the generator says so. Its `layout: customerService` and `footer` are Aura-only and named as deviations on LWR.
 
 A key the build does not know is ignored, so check a new key reaches the site before relying on it.
+
+## The photo manifest
+
+SKILL.md, Step 3. The manifest is `{"folder": "<Asset Library folder>", "photos": [{"name", "label", "description", "source", "width"}]}`. Each photo becomes a progressive JPEG under 700 KB at its width, with metadata that makes it public once it is in the org. After the deploy (SKILL.md, Step 4, step 0), `asset_files.py ... finish` sets titles and descriptions and files them in the Asset Library folder, where the Flow Tool Kit image picker lists them.
+
+## A simple form or a record display
+
+SKILL.md, Before you start. **A simple form or a record display.** A Contact Us form creating a Case, a mailing-list signup creating a Lead, or Account or Campaign details on a page need no Form Template: follow `flow-tool-kit:new-record-page-form`'s pattern and place the package's Form (Dynamic Component) as a `component` item (`FlowToolKit:lightningRecordFormDynamicDisplay`, its settings under `properties`).

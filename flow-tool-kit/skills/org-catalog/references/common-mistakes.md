@@ -18,3 +18,14 @@ Each row restates a rule in org-catalog's SKILL.md. Read it when a run went wron
 | Counting a "No such column" error as a failure | An older Flow Tool Kit version; drop the column and rerun |
 | Reading submissions to see how a form is used | Configuration only; never respondent data |
 | Calling "used in" complete when flows, pages or sites were not read | Check `placements.complete`; name the kinds not read, and the run-time forms, in the update question |
+
+## Done when
+
+SKILL.md, Done when
+
+- `catalog.json` and `catalog.md` are saved in the project with the time they were taken, or an empty catalog marked `no org` or `no package`; a fresh one was reused after its change probe instead.
+- The first read was an inventory with no field read and no form JSON, paged under the connector's result size; fields were read at the step that maps them, for that form's objects, and JSON only for what was chosen.
+- The person has heard the counts, the reusable components, and the problems worth acting on, in a few lines.
+- `flow-tool-kit.json` points to the catalog and holds the org's platforms.
+- A question about reusing, extending or building a form piece went on to build-form-component (through ftk-start), and the person saw reuse, extend and new as three choices with one recommended.
+- When a design was matched: every matching section has its question asked, every extended or new section has its shape recommended with the reason and asked, and no decision was made for the person.

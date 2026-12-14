@@ -37,7 +37,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import consistency, ladder, planrules, starterlook  # noqa: E402
+from formdesign import consistency, ladder, original as originalrule, planrules, starterlook  # noqa: E402
 import canvas_state  # noqa: E402  this org's entry in the project config
 import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
@@ -385,7 +385,8 @@ def signature(section: dict, marks: dict) -> None:
     signature_problems): the signing question becomes the pad, a printed name and a date beside it take theirs, and a part
     the source does not ask is added, so the first draw passes. A parent or guardian who signs beside the respondent signs
     on fields of their own, new ones named for the role (planrules.GUARDIAN_FIELDS), never the respondent's: two questions
-    on one field and the second signer replaces the first one's answer."""
+    on one field and the second signer replaces the first one's answer. A trained common-form pattern of the design
+    system, in either look (issue 452)."""
     fields = section["fields"]
     for who, parts in signers_of(section, marks).items():
         sign = parts.get("pad")
@@ -485,15 +486,20 @@ def confirmation(name: str, original: bool = False) -> str:
 
 
 def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, kind: str, edition: str | None,
-          org_id: str | None, named_sections: bool = False) -> dict:
+          org_id: str | None, named_sections: bool = False, additions: list | None = None) -> dict:
     """The plan from ir.json. `named_sections`: every section is already titled by the person's spec (spec_plan.py), so
     the grouping of a section the source does not name is not run."""
     source = ir.get("source") or {}
     form_name = name or source.get("form_name") or (ir.get("form") or {}).get("name") or "Form"
     brief = (source.get("platform") or "") == "brief"
-    original = look == "original" and not brief  # the source's words only: no line of the run's own
+    may_add = originalrule.adds(look, source.get("platform"), additions)  # the one switch (formdesign/original.py)
+    original = originalrule.adds_nothing({"source": {"platform": source.get("platform") or "source"},
+                                          "intake": {"source_fidelity": look}})  # the source's words only: no line of the run's own
     mapped = targets(folder)
     structure = ir.get("structure") or []
+    # A source that prints section headings keeps them with the original look, and adds none (issue 452, defect e)
+    headings = original and (ir["source_headings"] if "source_headings" in ir else
+                             any(n.get("tag") == "section" and title_of(n) for n in structure))
     nodes = {n.get("id"): n for n in structure if n.get("id") is not None}
     pages_by_id = page_of(structure)
     page_titles = {n.get("id"): title_of(n) for n in structure if n.get("tag") == "page"}
@@ -538,8 +544,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             # The section's own heading, never an id, and never the page's: the page's title already shows right above it
             # (the page header or the banner), so a section named for its page would say it twice
             by_run = bool((nodes.get(section_key) or {}).get("grouped_by_run"))  # a spec section the person left untitled
-            title = ("Your details" if by_run else title_of(nodes.get(section_key))
-                     or ("Your details" if not page["sections"] else "More details"))
+            title = ("" if headings and by_run else "Your details" if by_run else title_of(nodes.get(section_key))
+                     or ("" if headings else "Your details" if not page["sections"] else "More details"))
             page["sections"].append({"_key": (section_key, repeat_key), "Header_Title__c": str(title)[:80], "fields": []})
             if by_run or (not named_sections and not title_of(nodes.get(section_key)) and not page_titles.get(page_key)):
                 page["sections"][-1]["grouped_by_run"] = True  # no section of the source's own: the org's rows per section may regroup it
@@ -601,8 +607,12 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     # With the original look it has no title of its own under a section the source names, so the source's numbers stay
     consistency.address_blocks({"pages": pages, "components": []}, split=True, original=original)
     for page in pages:
-        # A section the source does not name (a fillable PDF's "Page 2") is grouped by what its questions ask
-        if not named_sections:
+        # A section the source does not name (a fillable PDF's "Page 2") is grouped by what its questions ask, in either
+        # look: the signature, the guardian's, the consents and the other common-form sections are a trained pattern
+        # (issue 452); a source that prints its headings keeps them, with no number added (starterlook.finish)
+        if headings:
+            pass  # the original look of a source that prints its headings: a question asked straight on a page stays untitled
+        elif not named_sections:
             starterlook.regroup(page, page_titles.get(page["_key"]), marks)
         else:  # a spec: only the sections it left to the run are grouped by what their questions ask
             grouped, made = [], []
@@ -622,7 +632,21 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             for section in page["sections"]:
                 fit_rows(section)
     # Page names, numbered sections with icons, short choices side by side, consents, the address section
-    starterlook.finish(pages, [page_titles.get(page["_key"]) for page in pages], form_name, kind, original)
+    # With the original look a page is named by the source's own words only: a page the read gives no label has none
+    printed = {n.get("id"): n.get("label") for n in structure if n.get("tag") == "page"} if original else page_titles
+    starterlook.finish(pages, [printed.get(page["_key"]) for page in pages], form_name, kind, original, may_add)
+    # A row of boxes the source names only by its section's heading: the heading is printed once, so the question under it
+    # shows no label that says it again (the PDF reader's label_source; issue 452)
+    by_heading = {f.get("id") for f in ir.get("fields") or [] if f.get("label_source") == "section_heading"}
+    for page in pages:
+        for section in page["sections"]:
+            def bare(text):
+                return re.sub(r"^\d+[.)]?\s+", "", str(text or "").strip()).strip().lower()
+
+            title = bare(section.get("Header_Title__c"))
+            for entry in section["fields"]:
+                if entry.get("source_id") in by_heading and title and bare(entry.get("label")) == title:
+                    entry["label_hidden"] = True
     head, banner = starterlook.header_words(ir, form_name)
     if not pages:
         raise ValueError("the source has no question a respondent answers, so there is nothing to draw")
@@ -705,6 +729,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                        "why": "The default on a single first form (the component shapes standard)"},
                       *decisions],
         "keep": ["Allow_Save_Progress__c"] if saves else [],
+        **({"additions": [a for a in additions if a in originalrule.ADDITIONS]} if additions else {}),
     }
     # The house defaults every draw applies (consistency.py): the address, the signature blocks, the guardian's section and
     # rule. Then separate boxes of one question become one multi-select, so the first draw shows the question as built
@@ -744,6 +769,8 @@ def main(argv=None) -> int:
     ap.add_argument("--edition", choices=("paid", "free"), help="the org's edition (default: the one flow-tool-kit.json holds for this org, else free, the rules every org has)")
     ap.add_argument("--org-id", help="the org's Id (default: the one org flow-tool-kit.json holds)")
     ap.add_argument("--force", action="store_true", help="overwrite an existing plan.json (it holds decisions: only on the person's word)")
+    ap.add_argument("--add", default="", help="with the original look, what the person asked to add by name, comma-separated: "
+                    + ", ".join(originalrule.ADDITIONS))
     args = ap.parse_args(argv)
     path = pathlib.Path(args.form)
     ir_path = path / "ir.json" if path.is_dir() else path
@@ -760,7 +787,8 @@ def main(argv=None) -> int:
     brief = ((ir.get("source") or {}).get("platform") or "") == "brief"
     if fillable_unconfirmed(ir, folder):
         print("Stopped: a fillable PDF's read is confirmed by the person before any plan or canvas. Run form-migrate's plan_form.py, "
-              "show its READ line and ask \"Is that right?\"; their answer goes in with --read-confirmed. Nothing was written.")
+              "show its READ line (with the look still to ask, as a statement the look's answer confirms; else \"Is that right?\"); "
+              "their answer goes in with --read-confirmed. Nothing was written.")
         return 1
     if not brief and not args.look:
         print("Stopped: a source form's look is the person's answer, asked before drawing: \"Do you want the form to look like your "
@@ -769,7 +797,13 @@ def main(argv=None) -> int:
     config, _ = draw_plan.find_config(folder, None)
     org_id, entry = canvas_state.org_entry(config, {"intake": {"org_id": args.org_id}})
     try:
-        plan = build(ir, folder, args.look, args.name, args.kind, args.edition or entry.get("edition"), args.org_id or org_id)
+        additions = [w.strip() for w in args.add.split(",") if w.strip()]
+        unknown = [w for w in additions if w not in originalrule.ADDITIONS]
+        if unknown:
+            print(f"error: --add {', '.join(unknown)}: not something the original look can add ({', '.join(originalrule.ADDITIONS)})", file=sys.stderr)
+            return 2
+        plan = build(ir, folder, args.look, args.name, args.kind, args.edition or entry.get("edition"), args.org_id or org_id,
+                     additions=additions or None)
     except ValueError as exc:
         print(f"Stopped: {exc}. Nothing was written.")
         return 1

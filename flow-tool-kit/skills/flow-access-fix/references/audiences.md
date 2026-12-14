@@ -40,3 +40,21 @@ You cannot add your own flows, classes or objects to these sets. Put them in a s
 ## When the save flow is overridden
 
 An active override of `(Form) Upsert | Overridable` replaces the packaged save flow for **every** form and **every** user. Guests always save through it; signed-in users do too when the form is embedded in another website, when a page has repeater or table rows waiting to be saved, and when a Flow Section's Save Progress runs. So grant the override in each audience's set, not only the guest's, or those saves fail with "You do not have permission to run this form's save process". Seen in a scratch org: with the override active, a user without its grant was refused the save flow, and the same call ran once a set granted it.
+
+## Portal and internal users, in short
+
+SKILL.md, section 8, in full.
+
+- **Saving.** Form (Flow User) grants Create and Read on Form Submission and Form Submission Stage, never Edit, so it stays assignable to guests. A portal or staff user who has only that set cannot save progress or submit: give portal users an org set with Edit on both objects, and staff Form Builder Internal User. Never give the Edit set to the guest user.
+- **Restricted flows.** Once a flow is restricted, staff need the grant too: Run Flows no longer covers it.
+- **Portal record access.** Form Submission is private to external users: a member updates submissions they own. Another member resuming it needs a sharing rule or sharing set.
+
+## Wiring a new flow
+
+SKILL.md, section 9, in full.
+
+When another skill hands over a new flow (a Flow Section, a screen flow on a site page, a subflow), do in the same change, for each audience it names: restrict it, grant it in that audience's set, its subflows and Apex classes likewise, object and field read on what it reads, and for guests the sharing proposal. Then the walk in a new session. A renamed flow needs its grant again: the grant names the flow.
+
+## Who calls this skill
+
+SKILL.md, the opening. **Called by** build-flow-section and build-custom-lwc (once per audience, with the flow or component they built), build-template (its `setup` list for guests), Flow Tool Kit (Sites)' build-site-pages, new-mapping-flow, ftk-start ("access errors on a form or flow"), and directly: "the public form says I do not have access", "guests cannot save progress", "the event picker is empty on the site". 

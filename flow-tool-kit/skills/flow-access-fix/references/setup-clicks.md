@@ -62,3 +62,7 @@ Only when a guest form uses Save Progress, Stages or Autosave; otherwise leave t
 ## Test in a new session
 
 A private window where nobody is signed in, or sign the guest out at `https://<site domain>/<site path>/secur/logout.jsp` first. A session opened before a change keeps failing.
+
+## Chat with no connector
+
+SKILL.md, Where it runs. Diagnose from what the person shares: the message, the flow file or a screenshot of its settings. Run `scripts/flowaccess.py` in the code sandbox on uploaded files (`inspect`, `restrict`, `grant`, `sharing-proposal`, `sharing-rule`) to produce corrected files, and give the Setup steps in [references/setup-clicks.md](setup-clicks.md).

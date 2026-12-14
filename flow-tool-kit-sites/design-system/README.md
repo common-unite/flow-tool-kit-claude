@@ -4,12 +4,6 @@ The visual reference for designing whole Experience Cloud sites built with FlowT
 
 It extends the **FlowToolKit Forms** design system (__FTK_FORMS_DESIGN_SYSTEM_URL__). A page's forms and FlowToolKit components are designed there; here a `FormSlot` draws the real form where it sits in a column, with the Forms system's own bundle, built in from the same repository.
 
-## What you are looking at
-
-Unlike the Forms design system, which redraws each field, the blocks here are not redrawn. The bundle compiles the package's `siteDesignBlock` component from the package's own source with the LWC compiler, with small stand-ins for the Salesforce base components (`lightning-layout`, `lightning-formatted-rich-text`, `lightning-icon`, `lightning-button`) and nothing reaching an org. A block's markup, CSS and every option are therefore the site's own. The side-by-side check holds this to account: every design on the Testing Aura design library page is drawn here and on the live site, and compared pixel by pixel.
-
-Aura is the base and LWR the second site type. Each has its own pinned stylesheet: `bundle.css` is what an Aura site loads (SLDS, the theme tokens and the Flexible Layout section rules from Testing Aura, the Customer Service theme and standard components from Testing CS); `bundle-lwr.css` is what a Build Your Own (LWR) site loads (SLDS, the `--dxp` styling hooks and the platform's own styles, from Testing LWR). The theme layouts, the standard components and the column layouts are checked side by side against the three sites the same way, at desktop and phone width.
-
 ## Aura and LWR
 
 Design every page once. The cards draw it as an Aura page and have no site-type switch; `/design-to-blocks` draws its review as the site's own type, with that type's stylesheet. The conversion scripts (`/design-to-blocks`, `/build-site-pages`, `tools/design_to_site.py`) place the same design on an Aura or an LWR site. `Page`'s `site` prop can still draw a page as LWR when a design must show LWR-only markup. Blocks are the same component with the same JSON on both. What differs is the page around them: LWR sections and columns instead of Flexible Layout, the Build Your Own (LWR) theme layout, the LWR names of the standard components, and theme hooks from the branding set. Each card's README ends with an **On LWR** section saying where that component differs.
@@ -63,21 +57,21 @@ A page made only of default variants is not finished. Every page should use the 
 | Blocks | Every design in each block's card, with column widths and phone width: `Hero`, `StatsBar`, `Facts`, `Timeline`, `Quote`, `ActionCard`, `Carousel`, `Image`, `Gallery`, `Cards`, `Steps`, `Pricing`, `Callout`, `Table`, `Pills`, `RecordCard`, and `Block` for any type plus the shared settings |
 | Shared parts | `SectionHeader`, `Buttons`, `Badges`, `Footnote`, `Icon` |
 
-## From design to site
+## Files
 
-A page designed here is built by the Flow Tool Kit plugin, nothing translated: the design-to-blocks skill reads the design back into `page.json` (sections, columns, every block's JSON, standard components, tabs, Form Slots, the Page's theme and navigation), and the build-site-pages skill writes the page's view and route for an Aura or an LWR site plus one block file per block, deploys the page on its own or with the whole site (theme layout, branding, navigation menu), publishes the site and checks the live page against the design. A Form Slot becomes the real Form Template once that form is built from the Forms design system. A Repeater must carry its `object` and `card` (with `filter`, `sortField` and `emptyMessage` as the page needs): The build refuses a page whose Repeater has only sample records, naming the section.
+Everything else is found from here. Paths are from this folder.
 
-The generator's other inputs, for an LWR site:
-
-| Option | What it does |
-|---|---|
-| `--record-object <Object>` | Builds the page as that object's record page: the detail route and view, plus the list and related-list routes Experience Builder deploys with it (a missing one gets a one-block stub page; an existing one is kept). Every record-bound component reads `{!Route.recordId}`. Route types follow Builder: a standard object's key prefix (`detail-001` for Account), a custom object's API name (`detail-FlowToolKit__Form_Template__c`). The key comes from the object's route in the bundle, then the standard objects (Account, Asset, Contact, Opportunity, Case), then `--record-prefix`, then a custom object's API name. A page title another page already uses is refused. |
-| `--blocks <dir>` | Also writes the page as a block folder: `NN-type.json` per item, numbered by section (`04a` and `04b` share section 4), and `_sections.json` with each section's widths and settings. The folder is an output; given back as the design (`design_to_site.py <dir> ...`) it rebuilds the same view. |
-| `--entire-site --site-config site.json` | Writes the design's Page theme as `--ftk-site-*` head tokens (`brand`, `accent`, `font`, `headingFont`; `text` goes to the branding set), plus the site config's `title`, `branding` values, extra `headTokens` and `authenticationType`. Works on any theme layout; on one that is not Build Your Own's, the header and footer are left as they are and listed as a deviation. |
-| `--palette palette.json` | Named colours: any `"$name"` value in the design or the site config becomes the colour. |
-
-build-site-pages also takes `--brand-kit brand-kit.json` (colors, fonts and button corners from a saved brand kit) and `--footer-support c:<component>`, and prints the `sf project deploy start` command for the page's folders and the `site_publish.py` command (one of the plugin's shared `sf` helpers) that publishes the site.
-
-## Built from
-
-The Flow Tool Kit package's own site components and block option lists, and the Aura and LWR stylesheets of a working test site.
+| Path | What it holds |
+| --- | --- |
+| `Choosing-blocks.md` | The design decision guide: the page pattern, the block for each section's job, the design that fits the content, and the checklist a page passes before handoff. Read it before designing a page. |
+| `Reference.md` | What this page leaves out: how the blocks are compiled from the package, and how a design becomes a site page, with the generator's options. Read it before a build. |
+| `tokens.json` | The site's colors, text styles, spacing and radius by name, each with when to use it and what sets it. |
+| `tokens.css` | The same values as a stylesheet. It also loads the DM Sans font from the fonts folder. |
+| `components/<Component>/README.md` | One card per block or component in the table above: its props, its numbered designs, column limits and phone behavior. `preview.html` beside it draws them. The Hero and Cards cards keep each design in its own `design-NN.md`. |
+| `components/index.d.ts` | Every block's props as types. |
+| `components/bundle.js` | The blocks themselves. |
+| `components/bundle.css`, `components/bundle-lwr.css` | The stylesheet an Aura site loads, and the one a Build Your Own (LWR) site loads. |
+| `components/lib/` | The libraries the bundle needs: React, ReactDOM, the SLDS icons and the illustrations. |
+| `assets/Backgrounds/`, `assets/People/`, `assets/Bears/`, `assets/Logos/` | The photos, mascots and FlowToolKit logos the package ships, each file named by its Content Asset name. Each folder's `README.md` lists them. |
+| `assets/resources/` | The volunteer art the demo pages use. |
+| `design-system.json` | The index of this design system: its title, namespace and libraries. |

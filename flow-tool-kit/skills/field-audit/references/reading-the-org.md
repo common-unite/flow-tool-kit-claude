@@ -60,3 +60,15 @@ Only Flow Tool Kit flows are listed. A flow is one when:
 | `fields:`, `particles:` | Preferred | The same query works |
 | `flow:<ApiName>` | Required | Not available: flows show as not scanned |
 | Everything else | No | Plain SOQL |
+
+## The places it reads
+
+| Place | What it reads there |
+|---|---|
+| Form Template | URL parameter mapping (`URL_Parameter_Mapping__c`), prefill values, nullable fields, header and footer forms, payment rules, merge tokens in its text (confirmation message, offline message, header, footer, subtitle, tags, review page label and subtitle, confirmation email body), Form Template Sources and their prefill mappings |
+| Email templates | The stored email templates a template names (`Email_Template_Name_Confirmation__c`, `_Saved__c`, `_Start_Form__c`, `_Resume_Form__c`): their merge fields in Subject, HtmlValue, Body and Markup, in Lightning, Classic and Visualforce syntax |
+| Prefill templates | The prefill template records a template or section names (`Prefill_Template__c`), read by Id: which Form Submission fields they set, and the merge tokens in their values |
+| Form Template page and page section | The form each section shows, page rules and section rules (`Conditional_Logic__c`), a table's New, Edit and bulk edit forms, merge tokens in page text (label, title, details, description, footer, header) and section text (header, divider, section text) |
+| Form Component | All three sources, with each form's own field and section rules: a metadata component (`Form__mdt` with its sections, fields and `Form_Conditional_Logic_Condition__mdt` rule conditions), a record component (`Form_Component__c.FormConfigJSON__c`, which the package regenerates from its sections, fields, rules and conditions on every save), and a form built in place on the section |
+| Mappings | Form Template Mapping (`Submission_Field_Map__c`): a form on Account, Contact or another object mapped to its Form Submission landing fields, read from both sides |
+| Flow Tool Kit flows | The conversion flows a template names (`Conversion_Map_Flow_<target>__c`, resolved by the read-only `FlowApiName_<target>__c` formulas, and through the Form Template Conversion Mapping Default records when the choice is Default), a section's conversion flow (`Conversion_Map_Flow__c`, `FlowApiName_Related__c`), the template's prefill flow (`Prefill_Flow_Api_Name__c`), the screen flow a Flow Section shows (a section's `FlowApiName__c` when its `Component_Type__c` is Flow), any flow that uses a Flow Tool Kit action or screen component (the `FlowToolKit` namespace on the action, component or called flow), and every subflow those flows call. A field given a Get URL Parameters output in one of them is a URL parameter mapping too |

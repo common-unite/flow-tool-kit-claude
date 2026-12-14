@@ -1,6 +1,6 @@
 ---
 name: form-migrate
-description: Reads an existing form into a reviewable field plan for a Flow Tool Kit (FTK) Form Template: FormAssembly, a PDF or Word form, a screenshot or photo of a paper form, a web form, Google Forms, Microsoft Forms, Jotform, Typeform, a spreadsheet of questions or an existing Form Template. The step after ftk-start for "convert this form", "let's add this form to Salesforce" or "build a form template out of this PDF"; run ftk-start first when it has not run in this conversation.
+description: Reads an existing form into a reviewable field plan for a Flow Tool Kit (FTK) Form Template: FormAssembly, a PDF or Word form, a screenshot or photo of a paper form, a web form, Google Forms, Microsoft Forms, Jotform, Typeform, a spreadsheet of questions or an existing Form Template. The step after ftk-start for "convert this form"; run ftk-start first when it has not run in this conversation.
 ---
 
 # Form Migrate
@@ -58,7 +58,7 @@ The checks skip whatever was not captured and say so, and an absent mapping coun
 
 Before any plan, show the person what was read, in a few lines, for correction. Do not ask them for what the source already says. **A fillable PDF's read is the one that is asked and waited for;** every other source's read is shown and the work goes on, with whatever is missing taken as its recommendation and listed under the draft as an assumption ([_shared/standards/asking.md](_shared/standards/asking.md), Draft first).
 
-**For a fillable PDF this is a stop on every surface, claude.ai chat too.** The reply that follows the read shows the counts and asks "Is that right?", before any catalog, plan, field list or canvas. When the look is not said, the look question goes under it in the same message, and nothing else does; both answers come from the one reply, and neither is asked again. "Go with your recommendations" answers the questions it was sent for: it never confirms a read the person has not been shown. `plan_form.py` prints the counts as its READ line and, for a fillable PDF, stops (exit 3) until it is given the person's answer (`--read-confirmed "<their words>"`). Never pass your own words there.
+**For a fillable PDF this is a stop on every surface, claude.ai chat too.** The reply that follows the read shows the counts, before any catalog, plan, field list or canvas. When the look is not said, the counts are a statement, the look question is the message's one question, and its answer confirms the read ("If a count is off, say which with your answer."); the look already said, the counts are asked: "Is that right?". One reply answers it, and nothing is asked again. "Go with your recommendations" answers the questions it was sent for: it never confirms a read the person has not been shown. `plan_form.py` prints the counts as its READ line and, for a fillable PDF, stops (exit 3) until it is given the person's answer (`--read-confirmed "<their words>"`). Never pass your own words there.
 
 **A PDF is checked for fillable boxes first**, before any other read, with `python3 scripts/pdf_text.py --check form.pdf` as its own command ([references/sources/pdf.md](references/sources/pdf.md)). Say its line: a flat PDF "has no fillable boxes"; a fillable one's confirmation leads with its field count and split (text, choices, signatures, required). A fillable PDF without pypdf stops there: offer `pip install pypdf`, beside the look question when the look is not said, and end the turn, and design nothing from the printed text unless the person declines.
 
@@ -68,18 +68,15 @@ Another source, shown for correction:
 
 A fillable PDF, the look not said, one message:
 
-> Your PDF has 2 pages and 43 fillable fields (26 text, 15 choices, 2 signatures; 7 required). Is that right?
->
-> A. Yes, go on (recommended)
-> B. Some of it is wrong
-> Other: ...
-> Additional information (optional): ...
+> Your PDF has 2 pages and 43 fillable fields (26 text, 15 choices, 2 signatures; 7 required).
 >
 > Do you want the form to look like your original (the PDF), or optimised for Flow Tool Kit?
 >
 > A. Look like your original (recommended)
 > B. Optimised for Flow Tool Kit
 > Additional information (optional): ...
+>
+> If a count is off, say which with your answer.
 
 Questions follow [_shared/standards/asking.md](_shared/standards/asking.md): multiple choice, and only what blocks the build. questions.md's items are never a round: each is taken as its recommendation and listed under the draft. Every count in that message comes from the source, taken independently of the parser (each reference lists its counting commands), and every gap is named with its coverage state.
 
@@ -98,7 +95,8 @@ A source question with no field, or a choice the field lacks, is planned as an e
 | Mistake | Instead |
 |---|---|
 | Asking how many pages or rules the form has | Read them and show them for correction |
-| Drawing the canvas with the read never shown | Show the counts first; a fillable PDF's are asked ("Is that right?") and waited for, in chat too |
+| Drawing the canvas with the read never shown | Show the counts first; a fillable PDF's are confirmed (by the look's answer, else "Is that right?") and waited for, in chat too |
+| Asking the read and the look as two questions | The counts as a statement, the look the one question; its answer confirms the read |
 | A "signed paper form received" box because staff key the form in | The source signs, so plan the built-in signature ([_shared/standards/form-type-rules.md](_shared/standards/form-type-rules.md), Always rules) |
 | A guardian writing the applicant's signature or consent fields | The guardian is Contact 2, with signature and consent fields of their own |
 | An under-18 rule on a birthdate and a fixed date, or a new "Are you under 18?" question | Age (Calculated) less than 18 |

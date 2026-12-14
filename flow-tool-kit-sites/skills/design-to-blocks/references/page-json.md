@@ -64,3 +64,15 @@ Copy the organization has not yet confirmed is written in place as `[CONFIRM: ..
 | `assets` | Every image the canvas draws that is not in the design system or must be uploaded: the organization's own images with their local `file`, and, once uploaded, each image's `blob`. Packaged FlowToolKit images are found in the kit by name and keep only their `blob` |
 
 Image names: a packaged photo is named as the org knows it, `FlowToolKit__Background_Farmland_Aerial`; the organization's own image by its Asset File name, `Riverside_Logo`; a design system resource as `resource:<path>`.
+
+## Forms and Sites side by side
+
+SKILL.md, the opening. Design to Blocks designs pages the way `flow-tool-kit:form-design` designs forms.
+
+| Forms (`flow-tool-kit:form-design`) | Sites (this skill) |
+|---|---|
+| `flow-tool-kit:form-migrate`'s `ir.json`, `flow-tool-kit:brand-kit`, `flow-tool-kit:org-catalog` | Intake: `intake.md` from the brand kit, the project config and the org catalog |
+| `plan.json`, the design as data | `site.json` plus one `page.json` per page (this page) |
+| `draw_plan.py` draws the canvas | `scripts/build_site_review.py` draws it |
+| Design canvas with FlowToolKit Forms | Design canvas with FlowToolKit Site Blocks |
+| `flow-tool-kit:build-template` builds from `plan.json` | build-site-pages builds from `page.json` |

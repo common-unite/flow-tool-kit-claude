@@ -38,12 +38,13 @@ import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
 from formdesign import ladder, planrules  # noqa: E402
+from formdesign import original as originalrule  # noqa: E402
 
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import orgprinciples  # noqa: E402
 
 SPEC_FILE = "spec.txt"
-HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization")
+HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization", "add")
 # What the one look at this Claude account's artifacts found, for the brand kit question or offer the draw prints
 NO_KIT = ("none", "none found", "no kit")
 NOT_LISTED = ("unlisted", "not listed", "not possible", "cannot list")
@@ -271,6 +272,11 @@ def ancestors(node_id, nodes: dict) -> list:
     return out
 
 
+def _unnumbered(title: str) -> str:
+    """A section title without the number printed before it ("2 Address", "2. Address")."""
+    return re.sub(r"^\d+[.)]?\s+", "", str(title or "").strip())
+
+
 def source_sections(ir: dict, asked: list) -> dict:
     """{title, as compared: [source ids]}: each titled source section's questions, for a shell section listed by title only."""
     nodes = {n.get("id"): n for n in ir.get("structure") or [] if n.get("id") is not None}
@@ -308,7 +314,13 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     # A bare "section:" (no title) leaves the grouping to the run, only where the person named no sections: a brief, or a
     # source with no titled sections of its own. The run groups its questions (starterlook.regroup) and the org's rows per
     # section guides the groups (consistency.follow_rows); a section the person or the source named never splits
-    run_groups = brief or not source_sections(ir, asked_fields(ir, starter_plan.date_groups(ir)))
+    # With the original look a bare "section:" is the source's own: questions it asks outside any titled section stay there,
+    # untitled (the source check says so when a question was moved out of a section the source titles)
+    run_groups = brief or look == "original" or not source_sections(ir, asked_fields(ir, starter_plan.date_groups(ir)))
+    additions = [w.strip().lower().replace(" ", "_") for w in re.split(r"[,;]", head.get("add", "")) if w.strip()]
+    for name in additions:
+        if name not in originalrule.ADDITIONS:
+            errors.append(f"add: {name!r} is not something the original look can add: one of {', '.join(originalrule.ADDITIONS)}")
     for i, page in enumerate(spec.pages, 1):
         if not page["title"]:
             errors.append(f"page {i} (line {page['line']}) has no title: write it after \"page:\"")
@@ -459,12 +471,20 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     # The source, reshaped by the spec: its pages and sections, its order, its words; then the starter's derivation
     work = copy.deepcopy(ir)
     structure, owner = [], {}
+    # With the original look a section's title is the source's own, as printed: a number the source prints comes with it,
+    # and none is added (a spec that writes "About You" for the source's "1 About You" gets the source's)
+    printed = {}
+    for n in (ir.get("structure") or []) if look == "original" else []:
+        title = starter_plan.title_of(n)
+        if title and n.get("tag") != "page":
+            printed.setdefault(_plain(_unnumbered(title)), title)
     for p, page in enumerate(spec.pages):
         structure.append({"id": f"spec-p{p + 1}", "tag": "page", "label": page["title"]})
         for section in page["sections"]:
             sid = f"spec-s{len(owner) + 1}"
             owner[id(section)] = sid
-            node = {"id": sid, "tag": "section", "parent_id": f"spec-p{p + 1}", "label": section["title"]}
+            title = printed.get(_plain(_unnumbered(section["title"])), section["title"]) if section["title"] else ""
+            node = {"id": sid, "tag": "section", "parent_id": f"spec-p{p + 1}", "label": title}
             if not section["title"]:
                 node["grouped_by_run"] = True  # the person named no section here: the run groups its questions
             settings = section["settings"]
@@ -490,6 +510,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         if block.get("section") in nodes:
             block["section"] = mapped(block["section"])
     work["structure"] = structure
+    work["source_headings"] = bool(printed)  # whether the source prints section headings: the spec's own titles are not the source's
     # The spec's order; a shell keeps the source's order inside each section
     order = sorted(placed, key=lambda i: (list(owner).index(id(placed[i][0])), 0 if shell else placed[i][1]["line"], asked_ids.index(i)))
     fields = []
@@ -504,7 +525,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         fields += [dict(by_id[j], section_id=where[i], section_path=where[i]) for j in folded if folded[j].anchor == i]
     rest = [f for f in ir.get("fields") or [] if f.get("id") not in placed and f.get("id") not in dropped and f.get("id") not in folded]
     work["fields"] = [*fields, *(dict(f, section_id=None, section_path=None) for f in rest)]
-    plan = starter_plan.build(work, folder, look or None, head.get("form") or None, kind, edition, org_id, named_sections=True)
+    plan = starter_plan.build(work, folder, look or None, head.get("form") or None, kind, edition, org_id, named_sections=True,
+                              additions=additions or None)
     if brand:
         plan["intake"]["brand"] = brand  # what was really looked at: the draw prints the kit's question, or the offer to make one
     return finish(plan, spec, placed, dropped, repeat_of, owner, by_id, head, library, shell)

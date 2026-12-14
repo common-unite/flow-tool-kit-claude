@@ -265,9 +265,20 @@ def header_words(ir: dict, form_name: str) -> tuple[dict, dict]:
     return head, banner
 
 
-def finish(pages: list, page_labels: list, form_name: str, kind: str, original: bool = False) -> None:
+def source_page_name(index: int, source_label, form_name: str) -> str:
+    """A page's name with the original look: the source's own when it names its pages, else the page's number ("Page 1"),
+    said once in the reply (original.WEB, pages)."""
+    label = str(source_label or "").strip()
+    return label[:80] if label and not planrules.looks_like_id(label) else f"Page {index + 1}"
+
+
+def finish(pages: list, page_labels: list, form_name: str, kind: str, original: bool = False, may_add=None) -> None:
     """Page names, numbered sections with icons, choice layout and the address section, in place. With the original look
-    no section the source lacks is made: its sections and their numbers stay as printed (#419)."""
+    no section the source lacks is made and no words are put beside a title: no number the source does not print and no
+    page name of the run's own (#419, issue 452). The icon stays: it is the design system's section header
+    (Section, House default for form conversions), a look and not a word of the form. `may_add` is the one switch
+    (original.py): it says which additions the person asked for anyway."""
+    may_add = may_add or (lambda name: not original)
     word = kind_word(kind, form_name)
     for page in pages:
         if not original:
@@ -276,7 +287,7 @@ def finish(pages: list, page_labels: list, form_name: str, kind: str, original: 
     numbered = any(NUMBERED.match(str(s.get("Header_Title__c") or "")) for page in pages for s in page["sections"])
     used, number, last_icon = set(), 0, None
     for p, page in enumerate(pages):
-        name = page_name(page, p, page_labels[p], form_name, word)
+        name = source_page_name(p, page_labels[p], form_name) if original else page_name(page, p, page_labels[p], form_name, word)
         if _norm(name) in used:
             name = f"{name}, part {p + 1}"
         used.add(_norm(name))
@@ -284,10 +295,11 @@ def finish(pages: list, page_labels: list, form_name: str, kind: str, original: 
         for section in page["sections"]:
             title = str(section.get("Header_Title__c") or "")
             number += 1 if title else 0  # a section with no title of its own (a question that leads into an address) takes no number
-            if title and not numbered and not NUMBERED.match(title):
+            if title and not numbered and not NUMBERED.match(title) and may_add("section_numbers"):
                 section["Header_Title__c"] = f"{number} {title}"[:80]
-            icons = kind_of(section)[1]
-            icon = icons[1] if icons[0] == last_icon else icons[0]
-            section["Header_Icon_Name__c"] = last_icon = icon
+            if title or not original:  # an untitled section draws no header, so no icon
+                icons = kind_of(section)[1]
+                icon = icons[1] if icons[0] == last_icon else icons[0]
+                section["Header_Icon_Name__c"] = last_icon = icon
             for field in section["fields"]:
                 choices(field)

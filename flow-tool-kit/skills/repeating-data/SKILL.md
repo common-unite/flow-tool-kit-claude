@@ -1,9 +1,11 @@
 ---
 name: repeating-data
-description: Not a front door: when ftk-start has not run in this conversation, load `flow-tool-kit:ftk-start` with the Skill tool first. Decides how a Flow Tool Kit form collects several of the same thing (household members, contacts, line items): a Repeater or a Table.
+description: Decides how a Flow Tool Kit form collects several of the same thing (household members, contacts, line items): a Repeater or a Table.
 ---
 
 # Repeating Data
+
+**Not a front door.** When ftk-start has not run in this conversation, load `flow-tool-kit:ftk-start` with the Skill tool first.
 
 When a form needs several of the same thing, there are two ways to show it, and each is its own build skill:
 
@@ -125,20 +127,4 @@ A form-design `plan.json` field with control `Repeater` (`repeater.columns`, `ne
 
 ## Common mistakes
 
-| Mistake | Instead |
-|---|---|
-| Asking "Repeater or Table?" with no recommendation | Recommend one with the reason, then ask |
-| Asking which application, how many rows or which org before giving advice | Answer first with the assumption in one line; ask when they want it built |
-| A Repeater for 20 people | A Table with key columns; each row opens a window |
-| A Repeater for a table the original prints, in the original look | A Table, people included; a Repeater only when the look is optimised |
-| `source_table` left out or false so a Repeater passes | True whenever the source prints the rows as a table |
-| Asking Repeater or Table before the look is answered | The look question settles a printed table |
-| A Table for a household, on a guess of eight or more questions each | A Repeater: people typed in full, and it keeps the stated limits |
-| "Does the applicant count?" turning 1 to 8 into 0 to 7 | Build 1 to 8; ask, with 1 to 8 recommended, only when it is truly unclear |
-| `prefill: {"planned": false}` | `true`, or `"none"` with the reason, and the Section Tag named either way |
-| Every question as a Table column | Three or four key columns; the rest in the row form |
-| A Table's row form as JSON | A record component, loaded by name |
-| Treating a Repeater as a component | The component is the row; the Repeater is the section or screen that repeats it |
-| One section reading another section's rows | Each section has its own rows and its own prefill |
-| Leaving removed rows out of the collection | Flag them `IsDeleted` so the save deletes them |
-| A shared record component on a guess | JSON on the section unless reuse is known now |
+Before handing off, check the recommendation and the spec against [references/common-mistakes.md](references/common-mistakes.md).

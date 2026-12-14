@@ -36,7 +36,7 @@ import pathlib
 import re
 import sys
 
-from . import fieldfit, ladder, planrules, starterlook
+from . import fieldfit, ladder, original as originalrule, planrules, starterlook
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
 import addressparts  # noqa: E402
@@ -107,8 +107,10 @@ def _used_sets(plan: dict) -> set:
     return {i for i, fields in enumerate(ADDRESS_SETS) if {planrules._bare(n) for n in fields.values()} & names}
 
 
-def _block(block: list, fields: dict, new: bool) -> list[dict]:
-    """One address: its row (the street's words and id, on Id) and all five parts, each on its field."""
+def _block(block: list, fields: dict, new: bool, original: bool = False) -> list[dict]:
+    """One address: its row (the street's words and id, on Id) and all five parts, each on its field. With the original
+    look the Street line keeps the street question's own words and the address draws no heading of its own: the heading
+    would be the row's label, words the source prints as a label and never as a heading."""
     by_part = {}
     for f, part in block:
         by_part.setdefault(part, f)
@@ -116,11 +118,13 @@ def _block(block: list, fields: dict, new: bool) -> list[dict]:
     required = any(f.get("required") for f, _ in block)
     out = [{"source_id": street.get("source_id"), "label": street["label"], "object": "Form_Submission__c", "field": "Id",
             "control": "Address", "variant": "Address", "widths": [12, 12, 12], "required": required,
-            "placement": "submission: the Address component, its five parts on the address fields", "status": "supported"}]
+            "placement": "submission: the Address component, its five parts on the address fields", "status": "supported",
+            **({"address_heading": False} if original else {})}]
     for part, name in fields.items():
         asked = by_part.get(part) if by_part.get(part) is not street else None
+        words = street["label"] if original and part == "Street" and by_part.get("Street") is street else addressparts.LABELS[part]
         out.append({**({"source_id": asked["source_id"]} if asked and asked.get("source_id") else {}),
-                    "label": asked["label"] if asked else addressparts.LABELS[part], "object": "Form_Submission__c", "field": name,
+                    "label": asked["label"] if asked else words, "object": "Form_Submission__c", "field": name,
                     "control": "Address", "variant": part, "widths": [12, 12, 12], "required": required,
                     **({"new_field": True, "status": "verify", "placement": "submission: a new address field, the packaged ones hold "
                         "another address"} if new else
@@ -170,29 +174,45 @@ def address_blocks(plan: dict, split: bool = False, original: bool = False) -> l
             built = []
             for block in blocks:
                 fields, new = sets[id(block)]
-                piece = _block(block, fields, new)
+                piece = _block(block, fields, new, original)
                 rule = next((f.get("condition") for f, _ in block if f.get("condition")), None)
                 built.append((block, piece, rule))
             taken = {id(f) for block in blocks for f, _ in block}
             others = [f for f in section["fields"] if id(f) not in taken]
             frame = {k: v for k, v in section.items() if k not in OWN_WORDS}
             ours = split and (section.get("grouped_by_run") or starterlook.generic(section.get("Header_Title__c"), None))
-            if len(blocks) == 1 and ours:  # a section the run names: the address stays where it was asked (#408)
+            if original and not ours:
+                # The original look: each address stays where the source asks it, inside the source's own section (a section
+                # the source does not name is grouped by what it asks first, as in either look, so its address is its own), with the
+                # questions before and after it (issue 452: a question after the address was left outside its
+                # section's box). The build writes it as an inner address section of the same section (build-template
+                # fieldmap.section_parts), and the canvas draws it in place, so the section stays one box.
+                # An address shown by a rule is the one that leaves: the package shows and hides a section, never a part of
+                # one (an address draws only when all five parts are there), so it is its own section right under the
+                # source's, untitled and unframed, carrying the rule.
+                firsts = {id(block[0][0]): (piece, rule if (others or len(built) > 1) else None) for block, piece, rule in built}
+                alone_rule = built[0][2] if len(built) == 1 and not others else None
+                pieces, run = [], []
+                for f in section["fields"]:
+                    if id(f) in firsts and firsts[id(f)][1]:
+                        if run:
+                            pieces.append({**(frame if pieces else section), "fields": run})
+                        pieces.append({**(frame if pieces else section), "fields": firsts[id(f)][0], "condition": firsts[id(f)][1],
+                                       **({"Show_Header__c": False} if pieces else {})})
+                        run = []
+                    elif id(f) in firsts:
+                        run += firsts[id(f)][0]
+                    elif id(f) not in taken:
+                        run.append(f)
+                if run or not pieces:
+                    pieces.append({**(frame if pieces else section), "fields": run, **({"condition": alone_rule} if alone_rule else {})})
+            elif len(blocks) == 1 and ours:  # a section the run names: the address stays where it was asked (#408)
                 block, piece, rule = built[0]
                 first = section["fields"].index(block[0][0])
                 before = [f for f in section["fields"][:first] if id(f) not in taken]
                 after = [f for f in section["fields"][first:] if id(f) not in taken]
                 address = {**(frame if before else section), "fields": piece, "Header_Title__c": "Address",
                            **({"condition": rule} if rule else {})}
-                pieces = ([{**section, "fields": before}] if before else []) + [address] + ([{**frame, "fields": after}] if after else [])
-            elif len(blocks) == 1 and original and others:
-                # The original look: the address stays where the source asks it, inside the source's own section. The
-                # component is its own section when built, so it is drawn untitled between the questions before and after it
-                block, piece, rule = built[0]
-                first = section["fields"].index(block[0][0])
-                before = [f for f in section["fields"][:first] if id(f) not in taken]
-                after = [f for f in section["fields"][first:] if id(f) not in taken]
-                address = {**(frame if before else section), "fields": piece, **({"condition": rule} if rule else {})}
                 pieces = ([{**section, "fields": before}] if before else []) + [address] + ([{**frame, "fields": after}] if after else [])
             elif len(blocks) == 1:  # one address: the questions beside it keep the section, the address right after it
                 block, piece, rule = built[0]
@@ -253,16 +273,30 @@ def guardian_rule(plan: dict, ir: dict | None) -> list[str]:
     value = no if adult else yes
     if value is None:
         return []
+    def rule():
+        return {"label": "Applicant is under 18", "show_when": f"{field.get('source_id')} = {value}",
+                "object": "Form_Submission__c", "mode": "showWhen", "type": "AND", "source_stated": said.group(0),
+                "conditions": [{"field": field["field"], "operator": "==", "value": value, "source_id": field.get("source_id")}]}
+
+    guardians = set(planrules.GUARDIAN_FIELDS.values())
     lines = []
     for p, page in enumerate(pages):
         for s, section in enumerate(page.get("sections") or []):
-            if any(planrules._bare(f.get("field")) == planrules.GUARDIAN_FIELDS["pad"] for f in section.get("fields") or []) and not section.get("condition"):
+            fields = section.get("fields") or []
+            if section.get("condition") or not any(planrules._bare(f.get("field")) == planrules.GUARDIAN_FIELDS["pad"] for f in fields):
+                continue
+            if all(planrules._bare(f.get("field")) in guardians for f in fields):  # the guardian's own section (guardian_sections)
                 lines.append(f"pages[{p}].sections[{s}].condition: the guardian's section shows when {field.get('label')!r} is {value!r} "
                              f"(the source says {said.group(0)!r})")
-                section["condition"] = {"label": "Applicant is under 18", "show_when": f"{field.get('source_id')} = {value}",
-                                        "object": "Form_Submission__c", "mode": "showWhen", "type": "AND", "source_stated": said.group(0),
-                                        "conditions": [{"field": field["field"], "operator": "==", "value": value,
-                                                        "source_id": field.get("source_id")}]}
+                section["condition"] = rule()
+                continue
+            # The guardian signs in a section the respondent's own questions share (the original look keeps the source's
+            # section, issue 452): the rule goes on the guardian's parts only, never on the questions beside them
+            for i, f in enumerate(fields):
+                if planrules._bare(f.get("field")) in guardians and not f.get("condition"):
+                    lines.append(f"pages[{p}].sections[{s}].fields[{i}].condition: the guardian's {f.get('label')!r} shows when "
+                                 f"{field.get('label')!r} is {value!r} (the source says {said.group(0)!r})")
+                    f["condition"] = rule()
     return lines
 
 
@@ -403,7 +437,7 @@ class _Follow:
         org = plan["principles"]
         self.applied = org.setdefault("applied", [])
         self.done = {(a.get("id"), a.get("key")) for a in self.applied if isinstance(a, dict)}
-        self.original = planrules.is_original(plan)
+        self.original = originalrule.adds_nothing(plan)
         self.lines = []
 
     def clear(self, key: str):
@@ -811,7 +845,9 @@ def apply(plan: dict, ir: dict | None = None, fields: bool = True, split: bool =
     before = json.dumps(plan, sort_keys=True)
     lines = typed_controls(plan) + consents(plan)
     if not planrules.kept(plan, "custom_address"):
-        lines += address_blocks(plan, split, planrules.is_original(plan))
+        lines += address_blocks(plan, split, originalrule.adds_nothing(plan))
+    # The signature block and the guardian's own section are trained common-form patterns of the design system: drawn in
+    # either look (issue 452)
     lines += guardian_sections(plan, split) + signature_layout(plan) + guardian_rule(plan, ir) + follow_principles(plan)
     lines += address_headings(plan)
     return lines if json.dumps(plan, sort_keys=True) != before else []
@@ -827,7 +863,7 @@ def address_headings(plan: dict) -> list[str]:
     hidden (the org's principles, Show_Header__c false) it would be the only heading the form shows, so the row says
     `address_heading: false` there: no heading, the label kept for screen readers and messages. Never with the original
     look (the source's own heading is kept), and never over an address_heading the plan set itself (#409)."""
-    if planrules.is_original(plan):
+    if originalrule.adds_nothing(plan):
         return []
     lines = []
     for _, _, _, section, where in planrules._sections(plan):

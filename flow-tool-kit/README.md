@@ -28,6 +28,57 @@ Install both: Flow Tool Kit for forms, Flow Tool Kit (Sites) for Experience Clou
 
 **Turn on auto-update.** It is off by default for a third-party marketplace like this one. Run `/plugin`, open **Marketplaces**, select `common-unite`, then **Enable auto-update**. An administrator can turn it on for everyone with `"autoUpdate": true` on the `common-unite` entry under `extraKnownMarketplaces` in managed settings. Without it, run `claude plugin update flow-tool-kit@common-unite` and `claude plugin update flow-tool-kit-sites@common-unite` in your shell. The new version loads in your next session, or after `/reload-plugins`. `claude plugin marketplace update` alone refreshes the listing but does not update the plugin.
 
+## Fewer permission prompts in Claude Code
+
+Many skills run small helper scripts that ship inside the plugin. In manual permission mode, Claude Code asks you before it runs each one. In auto mode it does not ask. If you stay in manual mode and the questions slow you down, you can paste the allow rules below into your Claude Code settings. It is your choice: the plugin works the same without them.
+
+**What the rules allow.** Only the plugin's own scripts that work on files on your computer: the checks, and the scripts that write a plan or a draft into your project folder. Each rule names one script, in the folder where Claude Code keeps the installed plugin.
+
+**What they do not allow.** Anything that reads or changes a Salesforce org, sends anything, removes anything in an org, or reaches the internet keeps its question. So does every Salesforce CLI command, and every script not listed here. Loading a skill never needs a rule.
+
+**Where they go.** Open your Claude Code user settings: the file `settings.json` in the `.claude` folder of your home folder (create it if it is not there). If the file already has a `permissions` section with an `allow` list, add the lines to that list; otherwise paste the whole block. To use them in one project only, put them in `.claude/settings.json` inside that project instead. Remove the lines at any time to get the questions back.
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/brand-kit/scripts/brandkit.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/brand-kit/scripts/make_site_copy.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/build-custom-lwc/scripts/check_lwc.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/build-flow-section/scripts/flowsection.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/build-form-component/scripts/component.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/build-form-component/scripts/composition.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/build-repeater/scripts/repeater.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/build-table/scripts/table.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/build-template/scripts/formlabels.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/build-template/scripts/formnames.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/form-design/scripts/source_brief.py *)",
+      "Bash(node /*/plugins/cache/common-unite/flow-tool-kit/*/skills/form-design/scripts/check_render.cjs *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/form-migrate/scripts/docx_text.py *)",
+      "Bash(python3 -I /*/plugins/cache/common-unite/flow-tool-kit/*/skills/formassembly-capture/scripts/account_map.py *)",
+      "Bash(python3 -I /*/plugins/cache/common-unite/flow-tool-kit/*/skills/formassembly-capture/scripts/unpack.py *)",
+      "Bash(python3 -I /*/plugins/cache/common-unite/flow-tool-kit/*/skills/formassembly-capture/scripts/verify.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/new-invocable/scripts/new_invocable.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/new-mapping-flow/scripts/mapping_coverage.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/new-mapping-flow/scripts/wiring_check.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/new-record-page-form/scripts/record_page_form.py *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/org-catalog/scripts/catalog.py add *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/org-catalog/scripts/catalog.py build *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/org-catalog/scripts/catalog.py check *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/org-catalog/scripts/catalog.py empty *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/org-catalog/scripts/catalog.py find *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/org-catalog/scripts/catalog.py match *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/org-catalog/scripts/catalog.py meaning-check *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/org-catalog/scripts/catalog.py name-check *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/org-catalog/scripts/catalog.py next-queries *)",
+      "Bash(python3 /*/plugins/cache/common-unite/flow-tool-kit/*/skills/sf-guest-audit/scripts/exposure.py *)"
+    ]
+  }
+}
+```
+
+The `*` after `flow-tool-kit/` stands for the version, so the rules keep working after an update. The `/*/` at the start stands for the folder Claude Code keeps its files in, your home folder included; for the tightest rule, write that folder's full path there in place of `/*`. On Windows the path starts with a drive letter, so write it out there. The rules fit a plugin installed with `claude plugin install`; a plugin that reached Claude Code from your claude.ai account sits in another folder and is not covered.
+
 ## Install in claude.ai
 
 A plugin added to your claude.ai account works in chat, in Cowork, and in Claude Code signed in to the same account. Install it from its marketplace:

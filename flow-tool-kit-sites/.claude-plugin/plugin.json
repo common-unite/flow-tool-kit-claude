@@ -1,7 +1,7 @@
 {
   "name": "flow-tool-kit-sites",
   "displayName": "Flow Tool Kit (Sites)",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Design Experience Cloud site pages with the FlowToolKit Site Blocks design system and build them in Salesforce. Install it with Flow Tool Kit.",
   "author": {
     "name": "Common-Unite"
@@ -10,6 +10,8 @@
   "repository": "https://github.com/common-unite/flow-tool-kit-claude",
   "documentationUrl": "https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude",
   "supportUrl": "https://common-unite.my.site.com/slack",
+  "privacyPolicyUrl": "https://www.common-unite.com/s/privacy-policy",
+  "termsOfServiceUrl": "https://www.common-unite.com/s/terms-of-service",
   "icon": "./assets/icon.png",
   "keywords": ["salesforce", "experience-cloud", "site-pages", "flow-tool-kit", "design-system"]
 }

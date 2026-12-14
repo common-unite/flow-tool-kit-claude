@@ -1143,38 +1143,64 @@ HEADING_PATTERNS = {"stages": "a Stacked page header on each step, filled by the
                     "page": "a Stacked page header on each page: its title, what to know to fill it in"}
 
 
-def heading_notes(ctx: Ctx) -> list[str]:
-    """How each page says what it is, why the design chose it, and how a reviewer flips it; and the build's fallback."""
-    chosen = ctx.plan.get("page_headings") or {}
-    if chosen.get("pattern") not in HEADING_PATTERNS:
-        return []
-    numbered = " Page n of m above the title." if len(ctx.pages) >= built.writtenform.NUMBERED_FROM and chosen["pattern"] != "banner" else ""
-    flip = {"banner": "page", "page": "banner"}.get(chosen["pattern"])
-    out = [f"- Page headings: {HEADING_PATTERNS[chosen['pattern']]}.{numbered} Why: {chosen.get('why') or 'the form-type rules'}."
-           + (f" To flip it, set page_headings.pattern to {flip} and add page_headings to keep." if flip else "")]
-    if built.writtenform.fallback(ctx.plan):
-        out.append("- Build: " + built.writtenform.FALLBACK_NOTE)
-    return out
+WORKINGS = re.compile(r"\b[A-Za-z]+_[A-Za-z_]+\b|__c\b|\b\w+\.(?:json|py|md|csv)\b|--[a-z]|\b[a-z]+\[\d*\]")
+NOTE_LINE = 200  # a line on the board is short enough to read beside the pages
+NOTES_WIDTH, NOTES_TEXT, NOTES_TITLE = 900, 28, 44  # the board's type, in px: the pages' own headings are 28
+
+
+def plain_note(line: str) -> str | None:
+    """A note as the board shows it: one short line in plain words, or None when it talks about the run's own workings
+    (a line that tells the person to set a plan key is for whoever edits the plan, never for the canvas)."""
+    words = " ".join(str(line or "").split()).removeprefix("- ").strip()
+    if not words or WORKINGS.search(words):
+        return None
+    return words if len(words) <= NOTE_LINE else words[:NOTE_LINE - 3].rstrip(" ,;:") + "..."
+
+
+def decide_lines(ctx: Ctx) -> list[str]:
+    """What the person has to act on, and nothing else (issue 452): each difference from their original that is
+    still there, each suggestion waiting for a yes or a no, each question and each gap. What the run decided by itself (a
+    page heading's pattern, a rule's wording, who needs which permission) is in the reply and the field audit, not here."""
+    from . import sourcecheck  # here: sourcecheck reads planrules, as this module does
+
+    lines = [f"Changed from your original: {c.get('change')} ({c.get('why')})" for c in ctx.plan.get("changes_from_source") or []
+             if isinstance(c, dict)]
+    ir = getattr(ctx, "ir", None)
+    if ir and planrules.has_source_form(ctx.plan):
+        try:
+            findings, _ = sourcecheck.compare(ctx.plan, ir)
+        except Exception:  # a read the check cannot follow: the run says so in its own line
+            findings = []
+        lines += [f"Differs from your original: {f.text}" for f in findings if f.severity == sourcecheck.ERROR]
+    # A suggestion that is drawn waits for a yes or a no; one the original look leaves out is said in the reply, once
+    lines += [n for n in suggestions.notes(ctx.plan) if not n.startswith("- Suggestion, not drawn")]
+    lines += [f"Question: {q.get('ask')}" for q in ctx.plan.get("questions") or [] if isinstance(q, dict) and q.get("ask")]
+    lines += [f"Still needed: {g.get('feature')}: {g.get('needed')}" for g in ctx.plan.get("gaps") or [] if isinstance(g, dict)]
+    lines += [str(n) for n in ctx.plan.get("notes") or []]
+    return [line for line in map(plain_note, lines) if line]
+
+
+NOTES_TITLE_TEXT = "For you to decide"
 
 
 def design_notes(ctx: Ctx) -> str | None:
-    lines = [f"- Changed from your original: {c.get('change')} ({c.get('why')})"
-             for c in ctx.plan.get("changes_from_source") or [] if isinstance(c, dict)]
-    lines += suggestions.notes(ctx.plan)
-    lines += [f"- Sensitive: {label} ({why}), asked as you have it" for label, why in sensitive.listed(planrules.pages(ctx.plan))]
-    lines += [f"- {n}" for n in ctx.plan.get("notes") or []]
-    lines += heading_notes(ctx)
-    lines += [f"- {n}" for n in consistency.principle_notes(ctx.plan)]  # which org design principle shaped which section
-    for where, rule in conditions.iter_rules(ctx.plan):
-        lines.append(f"- {where}: {conditions.describe(rule, ctx.index, conditions.rule_level(where))}")
-    payment = ctx.plan.get("payment")
-    if isinstance(payment, dict) and payment.get("required") is not False:
-        rule = payment.get("condition")
-        lines.append("- Payment: " + (conditions.describe(rule, ctx.index).replace("Shows when", "required when") if rule else "required on every submission")
-                     + "; guests need Read on Payment Conditions and every field the rule reads")
-    for p in ctx.plan.get("url_parameters") or []:
-        target = ctx.index.get(p.get("field")) or {}
-        lines.append(f"- URL parameter {p.get('param')} fills {target.get('label') or p.get('field')} ({p.get('field')}); guests need Edit on it")
-    lines += [f"- Ask: {q.get('ask')}" for q in ctx.plan.get("questions") or []]
-    lines += [f"- Gap: {g.get('feature')}: {g.get('needed')}" for g in ctx.plan.get("gaps") or []]
-    return "\n".join(["Design notes"] + lines) if lines else None
+    """The notes as text: the board's title and its lines, None when there is nothing to decide."""
+    lines = decide_lines(ctx)
+    return "\n".join([NOTES_TITLE_TEXT] + [f"- {line}" for line in lines]) if lines else None
+
+
+def notes_board(ctx: Ctx) -> dict | None:
+    """The notes beside a form's pages, as a board in type large enough to read at the size the pages are read at: the
+    sticky note it replaces drew a long block of small text. None when there is nothing for the person to decide."""
+    lines = decide_lines(ctx)
+    if not lines:
+        return None
+    per_line = int((NOTES_WIDTH - 96 - 40) / (NOTES_TEXT * 0.52))
+    h = 96 + NOTES_TITLE + 40 + sum(math.ceil(len(line) / per_line) * int(NOTES_TEXT * 1.4) + 24 for line in lines)
+    h = min(max(int(math.ceil(h / 20) * 20), 320), CAP)
+    items = "".join(f'<li style="margin: 0 0 24px">{esc(line)}</li>' for line in lines)
+    tree = el("div", {"style": f"width: {NOTES_WIDTH}px; min-height: {h}px; box-sizing: border-box; padding: 48px; background: #FFF6E0; "
+                               f"color: #2E2E2E; font-family: {ctx.style['font_css']}"},
+              raw(f'<h2 style="margin: 0 0 40px; font-size: {NOTES_TITLE}px; line-height: 1.1; font-weight: 600">{esc(NOTES_TITLE_TEXT)}</h2>'),
+              raw(f'<ul style="margin: 0; padding: 0 0 0 40px; font-size: {NOTES_TEXT}px; line-height: 1.4">{items}</ul>'))
+    return {"name": f"{ctx.slug}-notes.dc.html", "title": NOTES_TITLE_TEXT, "w": NOTES_WIDTH, "h": h, "tree": tree}

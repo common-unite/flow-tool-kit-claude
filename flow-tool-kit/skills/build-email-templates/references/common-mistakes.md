@@ -1,0 +1,27 @@
+# Build Email Templates: common mistakes
+
+Read this before reporting an email build done. Each row is a mistake seen on a real build and what to do instead.
+
+| Mistake | Instead |
+|---|---|
+| `{{Form_Template__r.Name}}` or any relationship merge | Direct Form Submission fields; write the form's name into the words |
+| A resume link built with `pv9` or `recordId` | Merge `{{FlowToolKit__Internal_Resume_Link__c}}` |
+| A Save Progress email on a stages-mode form | Stages sends the Resume Form email; Save Progress never sends there |
+| A template in a new custom folder | `unfiled$public` (Public Email Templates); a new folder can deploy Hidden and break the deploy |
+| Images from the site, Lightning or a static resource | Public Asset Files at their `file-asset-public` address, built per org |
+| Deploying a sandbox build to another org | Build again with that org's context: the image addresses carry the org |
+| Expecting the branded Save Progress email for a guest with no Contact 1 | That guest gets the built-in email by design. Tell the person |
+| Testing the confirmation on a form that creates no Contact or Lead | The confirmation needs Contact 1 or Lead 1 after conversion |
+| One yes taken for the deploy, the fields and the test together | One question per change, each in its own turn (`emailbuild.py ask`) |
+| The template made with anonymous Apex, or as a record, in Claude Code | The source deploy, or the follow-up that names it |
+| A second template by a developer name the org has, from chat | It could be sent in the first one's place: `chatemail.py` stops, and the new one gets another name |
+| A classic template, or one with no object, from chat | Only the record `emailbuild.py` built: a Lightning template on Form Submission. The form looks for that object, and a classic template prints the merges as braces |
+| Turning on Send Confirmation Email, Recipients or Attach PDF from chat | Never: naming the template is all chat writes there. Give the person the one line |
+| One yes in chat for the template and the form's fields | Two questions: `chatemail.py template`, then `settings` |
+| A test email from chat, because they asked for one | Never. Say what was not checked; they submit the form themselves, or test in Claude Code |
+| A test refused because staff would be emailed, so the notification's addresses are changed | Never: who gets the live email does not change. The test is a follow-up the person does by submitting the form |
+| "I'll create a test submission, then..." and creating it | Saying is not asking: `ask --step test`, and end the turn |
+| A test submission created, then the send refused for an unverified Default Workflow User | The sender check first (step 6) |
+| Calling it done after the deploy | A test email read back is the proof |
+| Using the person's, the admin's or any real address as the test recipient | `ftk.test.recipient@example.org`, from `emailbuild.py test-submission`. The person sees it in an inbox by submitting the form themselves |
+| Attach PDF on, no running user | Deploy the subscriber config, then Suspend and Resume the trigger |

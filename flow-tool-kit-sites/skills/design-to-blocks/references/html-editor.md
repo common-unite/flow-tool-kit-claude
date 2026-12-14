@@ -33,7 +33,7 @@ Do not use it for:
 | Anything a block or one of its numbered designs does | That block. Start from the design card |
 | Record data: names, amounts, dates, photos | A block's merge fields, a record card or a Repeater, which respect the org's sharing |
 | A form, a sign-up, a search box | A Form Slot (a Flow Tool Kit form), the Search component |
-| Behaviour: a calculator, a filter, a map, a video player, analytics | A custom LWC (build-custom-lwc), or, for a tag used on every page, the site's head markup, which its admin owns and reviews |
+| Behaviour: a calculator, a filter, a map, a video player, analytics | A custom LWC (`flow-tool-kit:build-custom-lwc`), or, for a tag used on every page, the site's head markup, which its admin owns and reviews |
 | The header, the navigation, the footer | The site's theme layout and the shared header and footer Sections in `site.json` |
 | Formatted page copy (an intro, a policy) | The Rich Content Editor (`richText`) or a block's description |
 
@@ -70,8 +70,8 @@ A page carries at most two HTML Editors. The generator fails the handoff checkli
 **Everything in the markup is public to anyone who can open the page.** On a guest page that is the whole internet; on a portal page every portal user. So:
 
 - no personal data, internal notes, record Ids, Setup links, staff email addresses the organization has not published, or draft copy;
-- record data never goes in markup by hand: blocks and Repeaters read records through the org's sharing, so a guest sees only what guest sharing allows (flow-access-fix sets it; sf-guest-audit checks it);
-- images must be reachable by guests: the organization's public Asset Files (in chat the person uploads them to the Asset Library and allows guest access; brand-kit gives the steps) or the site's CMS images. A private file shows as broken to guests and works for the admin, so check it as a guest;
+- record data never goes in markup by hand: blocks and Repeaters read records through the org's sharing, so a guest sees only what guest sharing allows (`flow-tool-kit:flow-access-fix` sets it; `flow-tool-kit:sf-guest-audit` checks it);
+- images must be reachable by guests: the organization's public Asset Files (in chat the person uploads them to the Asset Library and allows guest access; `flow-tool-kit:brand-kit` gives the steps) or the site's CMS images. A private file shows as broken to guests and works for the admin, so check it as a guest;
 - links to other sites open the way the person expects: `target="_blank"` only with `rel="noopener"`.
 
 **Expressions the HTML Editor resolves on an LWR site** (Salesforce's LWR Sites developer guide): `{!Route.param}` and `{!param}` (from the address, escaped for `<`, `>` and `&`), `{!Site.basePath}` (safe in a link: `href="{!Site.basePath}/apply"`), `{!User.userId}`, `{!User.isGuest}` and `{!User.Record.Field}` (the signed-in user; the guest user on a guest page), `{!Item.field}` only when the editor sits inside a data-bound component or on a CMS content page or record detail page, and `{!cmsMedia.contentKey}` on enhanced LWR sites. `{!CurrentUser...}` is not supported on LWR.
@@ -84,7 +84,7 @@ A page carries at most two HTML Editors. The generator fails the handoff checkli
 
 **After any change** on an LWR site, the change reaches visitors only when the site is published again; build-site-pages publishes and checks the live page.
 
-**Security, in one line:** markup only, no code, no frames, no outside hosts, nothing private. If the design needs any of those, it is not an HTML Editor; it is a custom LWC (build-custom-lwc) or a site-level setting the site admin owns.
+**Security, in one line:** markup only, no code, no frames, no outside hosts, nothing private. If the design needs any of those, it is not an HTML Editor; it is a custom LWC (`flow-tool-kit:build-custom-lwc`) or a site-level setting the site admin owns.
 
 ## Worked example: a stacked bar of a whole budget
 
@@ -112,3 +112,7 @@ Why it passes:
 - `_design.reason` says why no block does it; `designCard` is `HTML Editor`, which the "designs vary" check allows more than once.
 
 On the canvas it draws with the real `SB.HtmlEditor` at 1280 and 390, tagged HTML. build-site-pages writes it into the LWR view as `community_builder:htmlEditor` with the same `richTextValue`.
+
+## In short
+
+SKILL.md, The HTML Editor. The standard **HTML Editor** component (LWR `community_builder:htmlEditor`, Aura `forceCommunity:htmlBlock`, one `richTextValue`) is the escape hatch for content no block covers: a stacked bar, an accessible schedule grid, a custom callout shape, a static embed-free graphic. Blocks come first: a page holds at most two, each names in `_design.reason` why no block does the job, and the markup is static HTML and inline styles only.

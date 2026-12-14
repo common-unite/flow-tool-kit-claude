@@ -1,6 +1,6 @@
 ---
 name: new-invocable
-description: Builds an Invocable Action, the Apex class a flow calls as an Action, with its test class, for a step Flow cannot do well: totals from an aggregate query, text parsing, sorting or matching across many records, or a call to an outside service. Use when someone asks for "an invocable", "an Apex action for my flow" or "make an action that formats this address".
+description: Builds an Invocable Action, the Apex class a flow calls as an Action, with its test class, for a step Flow cannot do well: totals from an aggregate query, text parsing, sorting or matching across many records, or a call to an outside service. Use for "an invocable" or "an Apex action for my flow".
 ---
 
 # New Invocable Action
@@ -89,7 +89,7 @@ python3 <this skill>/scripts/new_invocable.py scaffold --name "Account Giving Su
   --object Account [--saves] [--category "<the project's category>"]
 ```
 
-Each `--input` and `--output` is `name|Type|Label|Description`, from the contract confirmed in step 2; an input may end in `|required`. `--object` is the object whose records the action reads, keyed by the first input of type `Id`; it adds the data-access seam and its mock. `--saves` adds a save to both. Leave both out for an action that reads and saves nothing, such as formatting text. Give at least one of each: Apex refuses to save an action whose request or result class has no `@InvocableVariable`. Types are what Flow can pass: `Id`, `String`, `Integer`, `Decimal`, `Boolean`, `Date`, `Datetime`, an object such as `Account`, or a `List<...>` of one.
+Each `--input` and `--output` is `name|Type|Label|Description`, from the contract confirmed in step 2; give at least one of each. What `--object`, `--saves` and each type mean: [references/pattern.md](references/pattern.md), The scaffold's arguments.
 
 It writes the class, its test class and both `-meta.xml` files into the default package's `main/default/classes` folder, at the project's `sourceApiVersion`, always all four together: an action never ships without its tests. The TODOs mark what to fill in; step 6 compiles them and runs the tests. It refuses to overwrite any of the four files: when the class exists, retrieve the org's copy and edit that.
 
@@ -109,7 +109,7 @@ The test class is never optional, and it touches no data: it builds records in m
 
 Fill it in from [references/testing.md](references/testing.md): the main case, each default, nothing found, the flow built wrong, a thin record when a record is an input, and the 200-request bulk test, which checks each of the 200 results, that the seam was called once for all of them, and that no query or DML reached the org.
 
-**Coverage, said plainly.** Mock-only tests never run the lines inside the seam that do the real query or save. Keep each seam method to that one statement and the rest of the class is fully covered, well above the 75 percent of the org's Apex code that Salesforce requires covered for a production deploy (an org-wide total, not a per-class minimum). Expected for the example: about 90 percent (the 4 lines of its aggregate query are the only ones not run); for a fresh scaffold with `--object`, about 93 percent, and about 89 percent with `--saves`. These are estimates by line count: tell the person the expected figure, then the real one from step 6.
+**Coverage, said plainly.** Mock-only tests never run the lines inside the seam that do the real query or save. Keep each seam method to that one statement and the rest of the class is fully covered, well above the 75 percent of the org's Apex code that Salesforce requires covered for a production deploy (an org-wide total, not a per-class minimum). The expected figures for the example and for a fresh scaffold are in [references/testing.md](references/testing.md), Expected coverage: tell the person the expected figure, then the real one from step 6.
 
 **A database test only on request.** If the person wants the seam's own lines run, offer one test that inserts its few records and runs the real query: an Apex test's DML is rolled back when the test ends and is never visible in the org. It has to survive the org's validation rules and required fields, so it is not added by default ([references/testing.md](references/testing.md), "If the person asks for a database test").
 
@@ -117,7 +117,7 @@ Fill it in from [references/testing.md](references/testing.md): the main case, e
 python3 <this skill>/scripts/new_invocable.py check force-app/main/default/classes/Account_Giving_Summary_Invocable.cls
 ```
 
-Fix every ERROR. Read every WARN; a TODO left behind is a WARN. It checks: public and `with sharing`; one `@InvocableMethod` with a label and a description; a label and description on every variable, with no em-dash or issue number; the two inner classes, each with at least one variable; user mode on every query and save; every query and save inside the data-access seam; no query, save, callout or describe inside a loop or inside `process`; the API version; and a test class beside it, with no DML, no SOQL, no `SeeAllData`, no `Test.loadData`, a mock that swaps the seam, and a 200-request bulk test. It is a pattern check, not a compiler, and cannot follow a call into another class: read the code too.
+Fix every ERROR. Read every WARN; a TODO left behind is a WARN. What it checks: [references/testing.md](references/testing.md), What the check reads. It is a pattern check, not a compiler, and cannot follow a call into another class: read the code too.
 
 ## 6. Deploy and run the tests (Claude Code)
 
@@ -158,20 +158,4 @@ Then the access work:
 
 ## Common mistakes
 
-| Mistake | Instead |
-|---|---|
-| An action for something a Get Records, formula or Transform does | Flow first, and state why Flow is not enough |
-| A query or save inside the loop over requests, or inside `process` | Gather keys, query once into a Map, save once after the loop |
-| Results in a different order from the requests, or fewer of them | One result per request, in request order |
-| `global` | `public`; `global` is for managed packages |
-| `without sharing`, or no `WITH USER_MODE` | `with sharing` and user mode; system mode only when the person agreed, on one query |
-| Reading a field of a record the flow passed in without `isSet()` | Guard it, or take an Id and query the fields |
-| Catching an exception and returning an empty result | Throw the custom exception for a flow built wrong; return a real result for unusual data |
-| A description that names the class, a field API name or the history | Summary first, written for the admin |
-| Writing the class without its test class, or the test later | Both, every time; the scaffold writes them together |
-| A test that inserts records, queries org data or uses `SeeAllData` | Records in memory with fake Ids, and a mock of the seam |
-| A query or save outside the seam, or logic inside it | One statement per seam method; everything else outside, where the tests run it |
-| Calling the mock-only coverage 100 percent | Say plainly that the seam's lines are not run, and give the expected figure |
-| A bulk test that only checks the result count | Check each of the 200 results, one seam call, and no query or DML in the org |
-| Testing the flow only as an administrator | Give the flow's users Apex Class Access to the class, then run it as one of them |
-| Renaming the class, method or a variable after flows use it | Choose names before the first flow; change labels and descriptions freely |
+Before reporting the action done, check it against [references/common-mistakes.md](references/common-mistakes.md).

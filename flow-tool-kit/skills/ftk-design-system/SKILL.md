@@ -1,6 +1,6 @@
 ---
 name: ftk-design-system
-description: The FlowToolKit Forms design system the other skills draw with, and an org's component library. Load it only when someone asks what the design systems contain, which version this plugin ships, to install or reuse one, whether a copy is current ("check my Flow Tool Kit design systems"), how a token, block card or image is defined, or to "refresh my component library".
+description: The FlowToolKit Forms design system the other skills draw with, and an org's component library. Load it only when someone asks what the design systems contain, which version this plugin ships, to install or reuse one, whether a copy is current, how a token, block card or image is defined, or to "refresh my component library".
 ---
 
 # Flow Tool Kit design systems

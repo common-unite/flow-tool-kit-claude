@@ -65,3 +65,19 @@ Then open every screenshot and look. **In chat**, open the published canvas and 
 ## No Design type
 
 Some organizations turn the Design and Design System types off. The run still writes `design/review.html`: the brand board, every page at the chosen width (a Desktop 1280 and Phone 390 switch at the top), the states, the Section jobs checklist and Content to collect, with React, the bundle, the styles, only the icons used and the images drawn inlined. Publish it as an ordinary artifact or hand it over as a file; the review then happens in comments on that artifact or in the conversation, and every change still goes into `page.json` first.
+
+## What the generator draws
+
+SKILL.md, step 2, item 3: `python3 -I scripts/build_site_review.py --site _site/<slug> [--mode chat]`. It draws a Brand artboard, each page at 1280 and beside it at 390, each `_design.states` entry, a Section jobs artboard with the handoff checklist, and a Content to collect artboard; it writes `design/publish-batches.json`, `design/uploads.json` and `design/review.html`.
+
+## Where it runs
+
+SKILL.md, Where it runs.
+
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](../_shared/standards/asking.md), Which surface this is).
+
+| Runtime | What works |
+|---|---|
+| Claude Code, local or on the web | Everything: the generator, the headless measure of every artboard, the render checks, server-side copying of the design system into the canvas (`--mode code` with a Site Blocks link; with none, its files are written from the plugin's kit as in chat) |
+| claude.ai chat (code execution on) | The generator with `--mode chat` (the design system's files are written from the kit the plugin ships in its `design-system/` folder and published 16 to a call), the uploads and the publish. No headless browser: look at the canvas yourself before saying it is done |
+| No Design type (some organizations turn it off) | `design/review.html`, one self-contained page with the same components at both widths (about 6 MB with the photos). Publish it as an ordinary artifact or hand it over as a file. It passes a headless render in Claude Code; it has not yet been tried as a published artifact from chat, so say so |

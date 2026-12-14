@@ -51,8 +51,14 @@ def main(argv=None) -> int:
         return 2
     if args.json:
         findings, known = sourcecheck.compare(plan, ir)
-        print(json.dumps({"findings": [{"severity": f.severity, "code": f.code, "about": f.about, "text": f.text, "fix": f.fix}
-                                       for f in findings], "known": known}, indent=1, ensure_ascii=False))
+        from formdesign import correcting
+
+        loop = correcting.load(path.parent)
+        print(json.dumps({"findings": [{"severity": f.severity, "code": f.code, "about": f.about, "text": f.text, "fix": f.fix,
+                                        "edits": list(f.edits)} for f in findings], "known": known,
+                          "corrected": list(plan.get("corrected") or []),
+                          "loop": {k: loop.get(k) for k in ("verdict", "rounds", "why", "first_canvas_at", "finished_at") if k in loop}},
+                         indent=1, ensure_ascii=False))
     else:
         findings = None
         lines = sourcecheck.said(plan, ir)
