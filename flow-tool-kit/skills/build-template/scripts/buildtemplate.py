@@ -1588,6 +1588,11 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
                 report["warnings"].append(f"component {c['key']}: {c['name']} has no Form Template Mapping, so nothing it collects reaches the submission. "
                                           "Map it in Form Builder (Form Template Mapping tab), or answer extend.")
     specs = owned_specs() + extend_specs()
+    row_forms = [name for name in table_row_forms(plan) if name not in run.kinds]
+    if row_forms:
+        step("reading the row forms the Tables name")
+        run.kinds.update(recordcomponents.component_kinds(org, row_forms))
+    row_form_gate(plan, run.kinds, [s["name"] for s in specs])
     head_name = None
     # Flow Tool Kit 5.3 has no Logo fields on Form Template (5.4): the logo goes on the banner's own logo image setting,
     # in a header named after the logo. The packaged Overlay header cannot carry it, so an Overlay form gets its own too.
@@ -1803,7 +1808,7 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
     have = {obj: reader.fields(obj) for obj in sorted(wanted)}
     named = {c["name"] for c in components.values() if c.get("decision") in ("reuse", "update", "extend", "shared-new", "shared-record") and c.get("name")}
     named |= {owned_name(c, run.family, run.form_ids) for c in components.values() if c.get("decision") in OWNED and shape_of(c) != "json"}
-    named = sorted({n.removesuffix("_v0") for n in named if n})
+    named = sorted({n.removesuffix("_v0") for n in named if n} | set(table_row_forms(plan)))  # a Table's row form is read too
     if named:
         for row in reader.query(f"SELECT Id, {N}QualifiedApiName__c, RecordType.DeveloperName FROM {N}Form_Component__c "
                                 f"WHERE {N}QualifiedApiName__c IN ({quoted(named)})"):
@@ -1873,6 +1878,7 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
     if missing:
         raise BuildError("Components the plan reuses are not in this org's Form Components: " + ", ".join(missing) + ". Check the name (org-catalog), or "
                          "answer form-only; nothing was written.")
+    row_form_gate(plan, run.kinds, chat=True)
     return facts
 
 
@@ -2178,6 +2184,42 @@ def specialist_problems(plan: dict, mode: str = "metadata") -> list[str]:
                             "question, then run: python3 build-form-component/scripts/component.py check-plan <plan.json> "
                             f"--component {c.get('key')} --catalog <catalog.json>")
     return problems
+
+
+# A Table's New and Edit window loads its row form by name (Edit_FormQualifiedApiName__c; the Page Section Preview reads
+# Alternate, bulk edit reads Bulk). A name the org lacks opens an empty window, so the build reads each one first.
+ROW_FORM_KEYS = ("Edit_FormQualifiedApiName__c", "Alternate_FormQualifiedApiName__c", "Bulk_FormQualifiedApiName__c")
+
+
+def table_row_forms(plan: dict) -> dict:
+    """{component name, without _v0: where} for every form a Table section's window loads by name."""
+    named: dict = {}
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            if (section.get("Component_Type__c") or section.get("component_type")) != "Table":
+                continue
+            for key in ROW_FORM_KEYS:
+                name = section.get(key) or section.get(N + key)
+                if name:
+                    named.setdefault(str(name).removesuffix("_v0"), section_where(section))
+    return named
+
+
+def row_form_gate(plan: dict, in_org, made=(), chat: bool = False) -> None:
+    """Refuse the build, before anything is written, while a Table names a row form that is neither in the org's Form
+    Components (in_org: the names found there) nor created by this same build (made)."""
+    here = {str(n).removesuffix("_v0") for n in [*in_org, *made]}
+    missing = sorted(f"{name} ({where})" for name, where in table_row_forms(plan).items() if name not in here)
+    if not missing:
+        return
+    said = ("A Table's New and Edit window loads its row form by name, and this org's Form Components have none by these names: " +
+            ", ".join(missing) + ". The window would open empty, so nothing was written. ")
+    if chat:
+        raise BuildError(said + "Chat creates no new form component, so a Table from chat needs a row form the org already has. Ask the person "
+                         "which they want: import the checked row form first (Form Components, Import Form Component) and build again, or "
+                         "build these rows as a Repeater now, whose questions go on the section itself.")
+    raise BuildError(said + "Build the row form first (build-form-component, as a record or metadata component), or correct table.row_form "
+                     "in the Table spec and run table.py section again.")
 
 
 def specialist_gate(plan: dict, mode: str = "metadata") -> None:

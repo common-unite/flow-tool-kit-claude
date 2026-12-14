@@ -1,8 +1,8 @@
 {
   "name": "flow-tool-kit",
-  "displayName": "Flow Tool Kit",
-  "version": "2.2.31",
-  "description": "Turn any form you already have into a working Salesforce form, and build interfaces and advanced Flow screens with Flow Tool Kit. Site pages are in Flow Tool Kit - Sites.",
+  "displayName": "Flow Tool Kit (Forms)",
+  "version": "2.2.32",
+  "description": "Turn any form you already have into a working Salesforce form, and build interfaces and advanced Flow screens with Flow Tool Kit. Site pages are in Flow Tool Kit (Sites).",
   "author": {
     "name": "Common-Unite"
   },

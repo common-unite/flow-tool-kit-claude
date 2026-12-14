@@ -14,7 +14,7 @@ The files the other skills draw with. FlowToolKit Forms, this plugin's one desig
 | `images.json`, `images.html` | The packaged images by Content Asset name and preview size, and a contact sheet of the photos to show the person |
 | `THIRD_PARTY_NOTICES.md` | The licences of the bundled code and art |
 
-**FlowToolKit Site Blocks**, the site design system, ships in the **Flow Tool Kit - Sites** plugin, in that plugin's own `design-system/` folder, with its `kits.json` in its sites-start skill. For a site page, install Flow Tool Kit - Sites from the same marketplace. The steps below work for it too, with `--kit site-blocks --kits-dir <the sites-start folder>`.
+**FlowToolKit Site Blocks**, the site design system, ships in the **Flow Tool Kit (Sites)** plugin, in that plugin's own `design-system/` folder, with its `kits.json` in its sites-start skill. For a site page, install Flow Tool Kit (Sites) from the same marketplace. The steps below work for it too, with `--kit site-blocks --kits-dir <the sites-start folder>`.
 
 ## Which surface
 
@@ -34,7 +34,7 @@ The scripts that read the kit (ftk-start's `ds_install.py`, form-design's `draw_
 
 ## Install or reuse: the link comes before any install
 
-A canvas never needs one: form-design (and Flow Tool Kit - Sites' design-to-blocks) write the kit's files into the canvas themselves. A design system is installed only when the person wants to use it themselves, and each account holds one copy of each kit: one that exists is updated in place, same link, never a second copy. ftk-start's `scripts/ds_install.py decide` makes the call from the steps below (ftk-start's `references/design-systems.md`). Follow these in order and stop at the first that answers it:
+A canvas never needs one: form-design (and Flow Tool Kit (Sites)' design-to-blocks) write the kit's files into the canvas themselves. A design system is installed only when the person wants to use it themselves, and each account holds one copy of each kit: one that exists is updated in place, same link, never a second copy. ftk-start's `scripts/ds_install.py decide` makes the call from the steps below (ftk-start's `references/design-systems.md`). Follow these in order and stop at the first that answers it:
 
 1. **A link in `flow-tool-kit.json`** (`design_systems.forms.url`, `design_systems.site_blocks.url`): reuse that copy.
 2. **The account can be listed** (this session has the Artifact tool and the listing works): list the person's artifacts made from the Design System type and look for the title **FlowToolKit Forms** (or **FlowToolKit Site Blocks**); save the listing for `decide --listing`. Found: that copy, checked below, then reused or updated in place, and its link saved. Several: the newest, the others named by link and kept. An install is offered only when none is found.
@@ -53,7 +53,7 @@ A canvas never needs one: form-design (and Flow Tool Kit - Sites' design-to-bloc
 
 ## Are the plugin's own kits intact
 
-One command, no other step: `python3 -I <ftk-start>/scripts/ds_install.py status` checks every bundled kit file against `kits.json` and prints one line per kit, such as `ftk-forms: plugin ships 2.2.4; bundled kit ok` (add `--kits-dir <the sites-start folder>` for Site Blocks, in Flow Tool Kit - Sites). Report each line as printed. It reads no account and no org.
+One command, no other step: `python3 -I <ftk-start>/scripts/ds_install.py status` checks every bundled kit file against `kits.json` and prints one line per kit, such as `ftk-forms: plugin ships 2.2.4; bundled kit ok` (add `--kits-dir <the sites-start folder>` for Site Blocks, in Flow Tool Kit (Sites)). Report each line as printed. It reads no account and no org.
 
 ## Is an installed copy current
 

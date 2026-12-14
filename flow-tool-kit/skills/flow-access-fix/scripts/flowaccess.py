@@ -714,6 +714,11 @@ SAVE_SETTINGS = (("Allow_Save_Progress__c", "Save Progress"), ("Stages_Mode__c",
 SYSTEM_MODE_NOTICE = (
     "Once the save override is active, every save in the org runs through it in system mode: guests, "
     "portal users and staff, on every form, not only this one. Ask for the yes after saying this.")
+# The page's own rule: every deploy, grant, assignment and activation is asked in its own message. One yes never covers two.
+GUEST_COPY_QUESTIONS = (
+    "This file is not in the org. Four changes, four questions, each in its own message and in this order: the deploy "
+    "of this copy, inactive; the grant in each audience's permission set; the assignment to the site's guest user; "
+    "the activation, last. A yes to one is not a yes to the next.")
 
 
 def template_value(row, field):
@@ -775,6 +780,7 @@ def cmd_guest_copy(args):
         print("  needed by %s: %s" % (name, ", ".join(reasons)))
     if spec["override"]:
         print("  " + SYSTEM_MODE_NOTICE)
+    print("  " + GUEST_COPY_QUESTIONS)
     show_or_write(path, old, text, args.write)
     return 0
 

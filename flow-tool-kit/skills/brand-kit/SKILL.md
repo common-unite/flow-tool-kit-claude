@@ -152,7 +152,7 @@ Then record them, `ftk_config.py set-brand-kit <org Id> --images _brand/<slug>/o
 - **form-design**: `python3 scripts/brandkit.py plan-style _brand/<slug>/brand-kit.json --plan-dir _forms/<form-slug> --org <org Id>` prints the `style`, `assets`, `images` and `brand_board` keys for `plan.json`, in its key names. The picture names in `assets` are this org's; one it does not have yet is drawn, and loaded (step 6) before the build. Copy every key as printed: `style.brand_kit`, `heading_color`, `button_radius` and `heading_weight` are how the heading color and the button corners reach the built form. The program voice (`programs/<program-slug>.md`) sets the form's words when there is one: page descriptions, section subtitles, question labels, help text and the confirmation message; otherwise the kit's voice and `site-copy.md` do.
 - **build-template** puts the brand on this form's Form Template: the styles on Style Overrides and the logo on Logo Override. Org-wide is asked again for each build. With no kit in its plan a form has the plugin's own look, or its original's, whatever the org's default is, but the org's default logo shows on it when it has none.
 - **build-email-templates** reads the design system's `brand-kit.json` (colors, fonts, brand name) for the letterhead, and the logo and banner under this org's names.
-- Flow Tool Kit - Sites' **design-to-blocks** and **build-site-pages** use the same colors, fonts and pictures on a site.
+- Flow Tool Kit (Sites)' **design-to-blocks** and **build-site-pages** use the same colors, fonts and pictures on a site.
 
 ## Program voice, per form
 

@@ -146,7 +146,7 @@ def find_kit(arg=None):
     missing = [p for p in ["tokens.json", LWR_CSS] + DS_FILES + REACT_FILES if not kit.file(p)]
     if missing:
         raise KitMissing(f"Site Blocks kit not found or incomplete at {root} (missing {', '.join(missing)}). The kit ships in "
-                        "the plugin's design-system folder: install the whole Flow Tool Kit - Sites plugin, or pass --kit "
+                        "the plugin's design-system folder: install the whole Flow Tool Kit (Sites) plugin, or pass --kit "
                         "to use another copy.")
     tools = root / "tools" if given else default_tools()
     schema_file = tools / "schema.json" if tools else None

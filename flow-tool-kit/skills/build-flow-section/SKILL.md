@@ -25,7 +25,7 @@ Pick the lowest rung that does the job, and say why the rung below is not enough
 
 | Runtime | What works |
 |---|---|
-| claude.ai chat, with or without a Salesforce connector | Design the section, write its spec, and run `scripts/flowsection.py scaffold` and `check` in the code sandbox to produce a checked flow file. With a connector: read the org (the template, its sections, the records the flow will read). **Not from chat yet: saving the flow** (Chat's routes): say so, and give the person the Flow Builder steps below. When that route is on, save that flow **as a draft** after its own yes that names the org and the flow, asked and answered first, alone in its message (the connector's "approve" is only the mechanical step after it), always in user mode, and read it back by Id against the checked file ([_shared/standards/org-connector.md](_shared/standards/org-connector.md), Chat's routes). Not from chat yet: turning it on. The person activates it in Flow Builder; then chat points the page section at it, after its own yes (a record update, step 6). Until then, with no connector, or when the save is refused: give the person the Flow Builder steps in [references/flow-builder-steps.md](references/flow-builder-steps.md) to build it by hand from the gallery template, or the files for Claude Code. |
+| claude.ai chat, with or without a Salesforce connector | Design the section, write its spec, and run `scripts/flowsection.py scaffold` and `check` in the code sandbox to produce a checked flow file. With a connector: read the org (the template, its sections, the records the flow will read). **Not from chat yet: saving the flow** (Chat's routes): say so, and give the person the Flow Builder steps below. When that route is on, save that flow **as a draft** after its own yes that names the org and the flow, asked and answered first, alone in its message (the connector's "approve" is only the mechanical step after it), always in user mode, and read it back by Id against the checked file ([_shared/standards/org-connector.md](_shared/standards/org-connector.md), Chat's routes). Not from chat yet: turning it on. The person activates it in Flow Builder; then the page section is pointed at it through the plan and build-template's chat build, or by the person (step 6). Until then, with no connector, or when the save is refused: give the person the Flow Builder steps in [references/flow-builder-steps.md](references/flow-builder-steps.md) to build it by hand from the gallery template, or the files for Claude Code. |
 | Claude Code, local or on the web, with the Salesforce CLI | Everything: scaffold, edit, check, deploy, activate, wire the section, hand over to flow-access-fix (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md), and check it in the form. |
 
 Read on demand, beside this file:
@@ -86,7 +86,7 @@ Then add what the spec cannot say (a Get Records the screen needs, a formula, a 
 - bind Back, Save Progress and the last screen's Finish to their `buttonLabel_` variables, never typed text; a middle screen's Next may carry its own words, since the form never sees it;
 - the first screen's native inputs stay **not required** in Flow, by default: Back there is a Next under the hood, and the Flow runtime holds a Next on an empty required input whatever the buttons component's skip validation says. The scaffold asks for those answers on the forward path instead (`Switch_<Screen>_Answers`, after the Back outcome, skipped for Save Progress), sending a blank answer back to the screen with a message under the question. Required fields inside a Flow Tool Kit form component stay as they are: the form skips its own checks for Back;
 - a saved row the section removes goes back in `relatedRecords` with `IsDeleted` true, by default, never just left out: the save and the conversion delete only flagged rows, and a dropped row stays. The repeater's output already does this; in your own logic, flag the row before you leave it out (buttons-and-saving.md, "Removing rows");
-- a record read in System Mode for a guest or portal user goes through the **FLS Record(s) Sanitizer** before any screen or form component, by default (contract.md, "Guest prefill");
+- the flow runs as the user. A System Mode read for a guest or portal user is built only after the person agreed to system mode for this flow, asked alone with what it exposes; it then goes through the **FLS Record(s) Sanitizer** before any screen or form component (contract.md, "Guest prefill");
 - keep the Section Review screen in step with the editable screens;
 - every element you add gets its description in the same edit.
 
@@ -103,7 +103,7 @@ Errors stop the work; fix every one. It checks the contract (names, types, input
 ## 6. Deploy, activate and point the section at it
 
 1. **Retrieve before you deploy** when the flow already exists in the org, and merge: never overwrite changes someone made in Flow Builder.
-2. **Deploy**: `sf project deploy start --source-dir force-app/main/default/flows/<api_name>.flow-meta.xml -o <org-alias>`. The scaffold writes the flow as Active; an org that deploys flows as Draft needs it activated in Setup. The form reads the **active** version's variables, and the section picklist lists only active flows.
+2. **Deploy, then activate, each on its own yes**: `sf project deploy start --source-dir force-app/main/default/flows/<api_name>.flow-meta.xml -o <org-alias>`. The scaffold writes the flow as **Draft**, so the deploy adds a version and turns nothing on; a version already running keeps running. The form reads the **active** version's variables, and the section picklist lists only active flows, so the section works only once the flow is on. Turning it on is its own question: name the org and the flow, and say that it goes live for everyone the section reaches and replaces the version running now, when there is one. On the yes, the person activates it in Flow Builder, or set `<status>Active</status>` in the file (`scaffold --active` writes it) and deploy again. An Active file can turn the flow on at the deploy (it depends on the org's Process Automation Settings), so write one only after a question that says the deploy turns the flow on, never by default.
 3. **Open it once in Flow Builder** in Auto-Layout and save; retrieve again and diff. Flow Builder can rewrite parts of a file.
 4. **Point the section at it.** When the template came from `plan.json`, the plan is the source of truth: the section's `Component_Type__c` is `Flow` and its `FlowApiName__c` is this flow's API name, and build-template writes both. Rebuild rather than editing by hand; a hand edit is erased by the next rebuild. With no plan, set them in the org, in the section's **Customize** (Component Type **Flow**, then pick the flow), or as a record update:
 
@@ -111,14 +111,14 @@ Errors stop the work; fix every one. It checks the contract (names, types, input
    sf data update record -s FlowToolKit__Form_Template_Page_Section__c -i <section Id> -v "FlowToolKit__Component_Type__c=Flow FlowToolKit__FlowApiName__c=<api_name>" -o <org-alias>
    ```
 
-   In chat, the connector makes the same update once the flow is active, after a yes that names the org, the section and the flow, and the section is read back and compared.
+   In chat, a section is pointed at a flow only through the plan: put the two keys on the section in `plan.json` and rebuild with build-template, whose `chatbuild.py` carries the question, the yes and the read back. With no plan, this update is not available from chat yet (no script carries it, and the connector standard turns a route on only when one does): the person sets it in the section's **Customize**, or Claude Code runs the update above.
 5. **Reset Form Cache** (Form Builder footer) whenever the flow's input variables changed since the form last ran it: the form caches which inputs a flow declares, per flow name.
 
 ## 7. Access, for every audience
 
 Run **flow-access-fix** for each audience in the project config other than internal users with Run Flows. In short ([references/access.md](references/access.md)):
 - A guest or portal user runs the flow only when the flow **requires permission to run** (the scaffold sets it for those audiences) **and** a permission set of theirs grants it. The packaged permission sets cannot grant your flow; use the org's own set for that audience.
-- The flow runs as the person filling the form. A guest reads nothing without a guest sharing rule; a portal user reads what their sharing gives them. Read the minimum; prefer a sharing rule for records meant to be public. A read in System Mode is the last resort: filter it to exactly the records this person may see, and pass the result through the FLS Record(s) Sanitizer before any screen or form component, so field access still follows the user's profile and permission sets (contract.md, "Guest prefill").
+- The flow runs as the person filling the form. A guest reads nothing without a guest sharing rule; a portal user reads what their sharing gives them. Read the minimum; prefer a sharing rule for records meant to be public. A read in System Mode is the last resort and the org's own choice: offer it, and build it only on the person's yes to system mode for this flow. Then filter it to exactly the records this person may see, and pass the result through the FLS Record(s) Sanitizer before any screen or form component, so field access still follows the user's profile and permission sets (contract.md, "Guest prefill").
 
 ## 8. Check it in the form
 
@@ -140,7 +140,7 @@ In Claude Code with a headless browser, walk it there; otherwise give the person
 - The ladder was stated: why native was not enough, and why this is not an LWC.
 - The flow keeps the full contract, returns only what it sets on a fresh record, gives the page one bar, routes Back and Save Progress by label, and has a read-only review screen.
 - `flowsection.py check` reports no errors, and every element carries a description to the standard.
-- The flow is active, the section points at it, the form cache was reset after input changes, and flow-access-fix ran for every guest and portal audience.
+- The flow is active (turned on by its own yes), the section points at it, the form cache was reset after input changes, and flow-access-fix ran for every guest and portal audience.
 - The walk in step 8 passed for each audience.
 
 ## Common mistakes
@@ -152,6 +152,7 @@ In Claude Code with a headless browser, walk it there; otherwise give the person
 | A typed Back, Save Progress or Finish label | Bind it to its `buttonLabel_` variable; the form routes the finish by label, and an unknown label always moves forward |
 | A finish path that never sets `buttonClickedLabel` | Set it from the buttons component on every path; without it the page ignores the finish and shows a spinner |
 | A guest shown a System Mode read as it came back | Pass it through the FLS Record(s) Sanitizer first |
+| A System Mode read built because a guest could not see a record | Ask first, alone: the flow, the records and fields it reaches. Build it only on that yes |
 | Renaming or deleting a contract variable, or leaving out `isValid` | Keep every one; without the three outputs the flow is not even listed |
 | A required native input on the first screen | Not required in Flow; ask for it on the forward path after the Back outcome, as the scaffold does |
 | Leaving a removed saved row out of `relatedRecords` | Keep it with `IsDeleted` true; only flagged rows are deleted |

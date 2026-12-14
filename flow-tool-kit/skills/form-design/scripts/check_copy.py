@@ -3,7 +3,7 @@
 
     python3 check_copy.py --kit ftk-forms                                        the files to read from each copy
     python3 check_copy.py --kit ftk-forms --copy <folder> [--copy <folder> ...]  compare what was read
-    python3 check_copy.py --kit site-blocks --kits-dir <sites-start> [...]       the same for Flow Tool Kit - Sites
+    python3 check_copy.py --kit site-blocks --kits-dir <sites-start> [...]       the same for Flow Tool Kit (Sites)
 
 A copy's title, date, README and tokens prove nothing: an older copy can share them all and still draw with an older
 component bundle. Read the listed files of each copy (one Artifact read with all the paths, saved below a folder of its
@@ -41,7 +41,7 @@ class CheckError(ValueError):
 
 
 def find_kits(given: str | None) -> pathlib.Path:
-    """The folder holding kits.json: --kits-dir (Flow Tool Kit - Sites' sites-start skill for Site Blocks), else the
+    """The folder holding kits.json: --kits-dir (Flow Tool Kit (Sites)' sites-start skill for Site Blocks), else the
     ftk-design-system skill beside this one in any install layout. The kit is the design-system/ folder of the plugin
     whose kits.json that is, found from it (siblings.forms_dir)."""
     if given:
@@ -75,7 +75,7 @@ def kit_meta(kits: pathlib.Path, kit: str) -> dict:
         raise CheckError(f"the kits' kits.json could not be read in {kits}: {exc}")
     if kit not in entries:
         raise CheckError(f"{kits / 'kits.json'} names no {kit}: each plugin ships one design system (Site Blocks in Flow "
-                         "Tool Kit - Sites); pass the folder of the skill that holds its kits.json as --kits-dir")
+                         "Tool Kit (Sites)); pass the folder of the skill that holds its kits.json as --kits-dir")
     entry = entries[kit]
     files = kit_tree(kits, kit)
     if not files:
@@ -139,7 +139,7 @@ def main(argv=None) -> int:
     ap.add_argument("--kit", required=True, choices=sorted(CONFIG_KEY))
     ap.add_argument("--copy", action="append", default=[], help="a folder holding one copy's files at their published paths; repeat for more copies")
     ap.add_argument("--kits-dir", help="the skill folder holding kits.json (default: the plugin's ftk-design-system skill; "
-                                       "Flow Tool Kit - Sites' sites-start for Site Blocks)")
+                                       "Flow Tool Kit (Sites)' sites-start for Site Blocks)")
     args = ap.parse_args(argv)
     try:
         kits = find_kits(args.kits_dir)

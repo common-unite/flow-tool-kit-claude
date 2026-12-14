@@ -47,14 +47,17 @@ SELECT ApiName, IsActive, OverriddenFlowId FROM FlowDefinitionView WHERE ApiName
 SELECT Id, Name FROM PermissionSet WHERE Name = 'Form_Flow_Guest_User'
 ```
 
-Found and inactive, and a guest form needs it: review it with the person, say what activating it means (below), activate it on their yes, grant and assign. Not needed: leave it inactive. An org installed before 4.46 may keep an older override of its own under another name: `OverriddenById` on the packaged flow names it.
+Found and inactive, and a guest form needs it: review it with the person, then grant, assign and activate it, each on its own yes, in the order below. Not needed: leave it inactive. An org installed before 4.46 may keep an older override of its own under another name: `OverriddenById` on the packaged flow names it.
 
 **Building it (Claude Code):**
 1. Retrieve the packaged flow from the same org into a folder outside the deploy folder, since it is only the source: `sf project retrieve start -m "Flow:FlowToolKit__Form_Submission_Upsert" --output-dir packaged-source -o <org-alias>` (the folder must sit inside the project; the file lands in `packaged-source/flows/`). The copy then matches the installed version and keeps the `FlowToolKit__` prefix on every object and field. The upsert's external-id field must keep its prefix, or the save fails with "does not match an External ID". The script refuses a source without prefixes.
 2. `python3 scripts/flowaccess.py guest-copy upsert packaged-source/flows/FlowToolKit__Form_Submission_Upsert.flow-meta.xml --templates guest-templates.json --out <project-dir>/force-app/main/default --write`. It builds nothing unless a guest template uses Save Progress, Stages or Autosave, and names those templates. It changes only: label and interview label, the description, run mode to System Context Without Sharing, status Draft, removes the overridable flag, adds `<overriddenFlow>FlowToolKit__Form_Submission_Upsert</overriddenFlow>`, and keeps "requires permission to run".
-3. Deploy it with the permission set (`grant ... --flow Form_Submission_Upsert_Guest`, `--create --label "Form Flow (Guest User)"` when the org has none). A deployed flow may arrive inactive; that is intended here.
-4. Say plainly, before asking: "Once this override is active, every save in the org runs through it in system mode: guests, portal users and staff, on every form, not only this one." Then what it exposes (below), and activate it on their yes: Flow Builder, or redeploy with `guest-copy ... --status Active`.
-5. Grant it to every audience that saves; assign Form Flow (Guest User) to each site's guest user.
+3. **Ask, then deploy the copy, inactive.** The first question, alone in its message: it names the org and the flow, says the copy runs in system context and what it exposes (below), and that nothing runs through it while it is inactive. A deployed Draft stays inactive; that is intended here.
+4. **Ask, then grant it** in the set of every audience that saves (`grant ... --flow Form_Submission_Upsert_Guest`, `--create --label "Form Flow (Guest User)"` when the org has none), and deploy the sets. The question names the flow, each set and who has it.
+5. **Ask, then assign** Form Flow (Guest User) to each site's guest user. The question names the site and says the set reaches anyone who is not signed in.
+6. **Ask, then activate, last**, so no save meets the override without its grant. Say plainly, before asking: "Once this override is active, every save in the org runs through it in system mode: guests, portal users and staff, on every form, not only this one." On the yes: Flow Builder, or redeploy with `guest-copy ... --status Active`.
+
+Each of the four is its own question and its own yes; none is bundled into another's, and a no stops there.
 
 **Building it in Setup:** [setup-clicks.md](setup-clicks.md).
 
@@ -71,8 +74,9 @@ Found and inactive, and a guest form needs it: review it with the person, say wh
 1. Retrieve `Flow:FlowToolKit__Form_Submission_Prefill` from the org the same way, into `packaged-source`.
 2. `python3 scripts/flowaccess.py guest-copy prefill packaged-source/flows/FlowToolKit__Form_Submission_Prefill.flow-meta.xml --templates guest-templates.json --out <project-dir>/force-app/main/default --write`: new label and description, System Context Without Sharing, status Draft, the template flag removed, "requires permission to run" kept.
 3. Add the picklist value: retrieve `CustomField:FlowToolKit__Form_Template__c.FlowToolKit__Prefill_Flow_Api_Name__c`, add a value whose API name is exactly `Form_Submission_Prefill_Guest` and label `(Form) Prefill | Guest Resume`, keep every existing value, and deploy the field with the flow. (Proven in a scratch org: an installed org can add a value to this packaged picklist by deploy.) Or add it in Setup.
-4. Grant it to the guest (`grant ... --flow Form_Submission_Prefill_Guest`) and deploy.
-5. Activate on the person's yes, then set **Prefill Flow** on each template whose guests resume (a record update, its own yes; in chat the person sets it on the Form Template, since nothing that runs in system mode is turned on from there).
+4. Ask, then deploy the copy and the picklist value, inactive: the question says the copy runs in system context and what it exposes (below).
+5. Ask, then grant it to the guest (`grant ... --flow Form_Submission_Prefill_Guest`) and deploy the set; assigning that set to a site's guest user, when it is not assigned yet, is its own question too.
+6. Activate on the person's own yes for it, then set **Prefill Flow** on each template whose guests resume (a record update, its own yes; in chat the person sets it on the Form Template, since nothing that runs in system mode is turned on from there).
 
 **A template that already names its own prefill flow:** that flow runs instead of the packaged one, so it needs the same treatment: the org's own copy of *that* flow in system context, restricted and granted. It must still match the token **and** the Form Template, and clear the token once used; never weaken that match.
 
@@ -93,4 +97,6 @@ The copies keep the logic of the version they were made from. After an upgrade, 
 
 ## The check
 
-In a new private window: open the form as a guest, fill in a page, Save Progress (or move between stages), change an answer, save again, and submit. For resume: save, open the link from the email in another new private window, see the saved answers, change one and submit. In Claude Code, walk it with a headless browser; otherwise give the person these steps. A refusal after everything is in place: the session started before the change.
+In a new private window: open the form as a guest, fill in a page, Save Progress (or move between stages), change an answer, save again, and submit. For resume: save, open the link from the email in another new private window, see the saved answers, change one and submit.
+
+This walk writes to the org: each save is a real Form Submission, Save Progress sends an email, and the submit runs the form's conversion and its emails, staff notices included. So it is the person's own walk by default: give them these steps, and they do the resume part in any case, because the link goes to the address typed. In Claude Code, walk the save part with a headless browser only after the person's yes for that form, with obviously fake answers (text starts `BT_` wherever it can, and the one email address is `ftk.test.recipient@example.org`, where no one receives mail), and stop before Submit: two saves prove the override. Submitting is its own yes. Name every submission the walk made, and delete one only on the person's yes. A refusal after everything is in place: the session started before the change.

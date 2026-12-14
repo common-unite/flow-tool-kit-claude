@@ -14,7 +14,7 @@ One message, "You do not have the level of access necessary to perform the opera
 
 This skill fixes both for each audience in the project (guest, portal, internal), then the access around the flow: the records it reads, and for guest forms, the save and resume flows.
 
-**Called by** build-flow-section and build-custom-lwc (once per audience, with the flow or component they built), build-template (its `setup` list for guests), Flow Tool Kit - Sites' build-site-pages, new-mapping-flow, ftk-start ("access errors on a form or flow"), and directly: "the public form says I do not have access", "guests cannot save progress", "the event picker is empty on the site". **Hands over** to build-email-templates for the Save Progress email a guest receives, and to sf-guest-audit to check the other direction, what guests can see that they should not (load each with the Skill tool, `flow-tool-kit:build-email-templates`, `flow-tool-kit:sf-guest-audit`; in chat, read its SKILL.md).
+**Called by** build-flow-section and build-custom-lwc (once per audience, with the flow or component they built), build-template (its `setup` list for guests), Flow Tool Kit (Sites)' build-site-pages, new-mapping-flow, ftk-start ("access errors on a form or flow"), and directly: "the public form says I do not have access", "guests cannot save progress", "the event picker is empty on the site". **Hands over** to build-email-templates for the Save Progress email a guest receives, and to sf-guest-audit to check the other direction, what guests can see that they should not (load each with the Skill tool, `flow-tool-kit:build-email-templates`, `flow-tool-kit:sf-guest-audit`; in chat, read its SKILL.md).
 
 ## Where it runs
 
@@ -157,9 +157,12 @@ A guest can create a Form Submission but never update one, and cannot read it on
 
 1. **Decide from the templates.** Query the guest templates' Save Progress, Stages and Autosave settings (the query is in the reference) and save the rows as JSON. `flowaccess.py guest-copy upsert|prefill <retrieved file> --templates <rows.json> --out <dir> --write` builds a copy only when a template needs it, names the templates and settings that need it, and otherwise prints "not needed, so not built" and writes nothing. A guest save refused because a URL parameter or prefill passes a record the guest cannot read is not a reason for the override: stop passing that record.
 2. **Check the org first:** the installer may have deployed the save override already, inactive.
-3. **Build and deploy inactive** from the packaged flow retrieved from the same org.
-4. **Before asking for the yes**, say plainly: "Once this override is active, every save in the org runs through it in system mode: guests, portal users and staff, on every form, not only this one." Then say what each copy exposes (the reference has the words) and ask. Running these copies in system context is the org's own security decision.
-5. **On the yes**, activate it and grant it (step two) to **every** audience that saves, since the override serves their saves too.
+3. **Build the copy** from the packaged flow retrieved from the same org. `guest-copy` writes a file; nothing is in the org yet.
+4. **Then four changes, four questions**, each alone in its message with the turn ended there. A yes to one is never a yes to the next, and a no stops there with the org left as it is:
+   - **The deploy of the inactive copy** (for resume, with its picklist value). Running these copies in system context is the org's own security decision, so say what each copy exposes (the reference has the words) and that, inactive, nothing runs through it yet.
+   - **The grant** (step two) in the set of **every** audience that saves, since the override serves their saves too, creating Form Flow (Guest User) when the org has none: name the flow, each set and who has it.
+   - **The assignment** of Form Flow (Guest User) to each site's guest user: name the site, and say it reaches anyone who is not signed in.
+   - **The activation**, last, so no save meets the override without its grant. Before asking, say plainly: "Once this override is active, every save in the org runs through it in system mode: guests, portal users and staff, on every form, not only this one."
 
 ## 8. Portal and internal users
 
@@ -176,7 +179,7 @@ When another skill hands over a new flow (a Flow Section, a screen flow on a sit
 - The message is gone for every audience, tested in a new session as that audience.
 - Every flow a guest or portal user runs, and every subflow, requires permission to run and is granted in the org's own set for that audience.
 - Every record a guest flow or form reads is shared by a read-only guest rule the person agreed to, with criteria, and nothing more.
-- A guest form with Save Progress, Stages, Autosave or resume has its active system-mode copies, granted to every audience that saves, and a resume walk passed in a new private window. An org whose guest forms each submit once keeps the packaged flows, and the person was told why.
+- A guest form with Save Progress, Stages, Autosave or resume has its active system-mode copies, each deployed, granted, assigned and activated on its own yes, and a resume walk passed in a new private window (the person's own, or Claude Code's save walk on their yes). An org whose guest forms each submit once keeps the packaged flows, and the person was told why.
 - Everything created carries a description in the shape `_shared/standards/documentation.md` sets: what it is for and, for system mode, why.
 - The person has a short list of what changed and why, and of what is not from chat yet with who does it.
 
@@ -199,5 +202,6 @@ When another skill hands over a new flow (a Flow Section, a screen flow on a sit
 | "The guest user" in a question a partner answers | "Anyone who is not signed in" |
 | From chat, a record for a set chat did not make, a guest user or a system-mode flow | `chataccess.py` stops there: say what it said, with the Setup steps |
 | Activating a system-mode copy without the person's yes | Deploy it inactive, say that every audience's saves will run through it in system mode, activate on their yes |
+| One yes taken for the copy's deploy, grant, assignment and activation | Four questions, in that order, each in its own message |
 | Building the save override for a guest form that submits once | Only Save Progress, Stages or Autosave need it; otherwise the packaged flow stays |
 | An Edit permission set for the guest user | Guests save through the save override; Salesforce blocks Edit for guests |

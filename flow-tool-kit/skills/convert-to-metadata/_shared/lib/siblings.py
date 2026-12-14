@@ -76,7 +76,7 @@ def find(skill_dir: str, name: str, subdir: str = "", markers: list[str] | tuple
 
 # ---- the plugin's design system: its own design-system/ folder, beside its skills/ ----
 # Each plugin keeps exactly one design system there (the layout Claude Desktop reads as a plugin design system):
-# FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit - Sites. Found from any skill folder:
+# FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit (Sites). Found from any skill folder:
 # $FTK_DESIGN_SYSTEM_DIR, else <skill>/../../design-system, else, where skills sit side by side as <plugin>:<skill>
 # folders, a sibling <plugin>:design-system or design-system folder. An account's copy publishes each file under
 # project/, and kits.json checksums it as project/<its path here> (kit_files).
@@ -84,7 +84,7 @@ FORMS_ENV = "FTK_DESIGN_SYSTEM_DIR"
 FORMS_FOLDER = "design-system"
 FORMS_MARKERS = ("README.md", "design-system.json")
 KITS_MARKER = "kits.json"  # beside the kits: each kit's version and checksum, in the skill that holds the files about them
-KITS_HOMES = ("ftk-design-system", "sites-start")  # that skill in Flow Tool Kit, and in Flow Tool Kit - Sites
+KITS_HOMES = ("ftk-design-system", "sites-start")  # that skill in Flow Tool Kit, and in Flow Tool Kit (Sites)
 _SKIP = {"__pycache__", ".DS_Store"}
 
 
@@ -103,7 +103,7 @@ def forms_places(skill_dir: str | None) -> list[str]:
 
 
 def forms_dir(skill_dir: str | None) -> str | None:
-    """The plugin's design-system/ folder (FlowToolKit Forms in Flow Tool Kit, Site Blocks in Flow Tool Kit - Sites), or
+    """The plugin's design-system/ folder (FlowToolKit Forms in Flow Tool Kit, Site Blocks in Flow Tool Kit (Sites)), or
     None when it is not there."""
     for place in forms_places(skill_dir):
         if os.path.isdir(place) and all(os.path.exists(os.path.join(place, m)) for m in FORMS_MARKERS):

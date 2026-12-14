@@ -1,5 +1,5 @@
 {
- "about": "Written by tools/build_kits.py. The images packaged with Flow Tool Kit as Content Assets. Each kit_path is the preview copy, by its path below the plugin's folder (its design system, design-system/: Flow Tool Kit and Flow Tool Kit - Sites both ship them). In an org with the package, set an image field to the content_asset name (namespaced FlowToolKit__<name> where the package's own asset is read); the full-size original is that Content Asset. images.html beside this file shows the photos as thumbnails.",
+ "about": "Written by tools/build_kits.py. The images packaged with Flow Tool Kit as Content Assets. Each kit_path is the preview copy, by its path below the plugin's folder (its design system, design-system/: Flow Tool Kit and Flow Tool Kit (Sites) both ship them). In an org with the package, set an image field to the content_asset name (namespaced FlowToolKit__<name> where the package's own asset is read); the full-size original is that Content Asset. images.html beside this file shows the photos as thumbnails.",
  "groups": [
   {
    "group": "Backgrounds",

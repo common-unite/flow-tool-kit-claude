@@ -3,7 +3,7 @@
 
     asset_files.py --manifest photos.json --assets-dir force-app/main/default/contentassets convert <source folder>
     asset_files.py --manifest photos.json --assets-dir <same> finish --target-org <org-alias>   after deploying the converted files
-    asset_files.py --manifest photos.json --assets-dir <same> upload --target-org <org-alias>   the same files through the data API, then finish
+    asset_files.py --manifest photos.json --assets-dir <same> upload --target-org <org-alias> --public-yes   the same files through the data API, then finish
 
 The manifest is JSON: {"folder": "<Asset Library folder>", "photos": [{"name": "<api name>", "label": "...",
 "description": "...", "source": "<file inside the source folder>", "width": <pixels>}]}. Nothing is guessed: both paths
@@ -14,6 +14,11 @@ Asset Library), ready to deploy. It needs Pillow and nothing else, so it runs in
 finish sets each file's title and description (Asset File metadata carries neither) and moves it into the folder.
 upload is for an org you do not deploy source to: a file inserted with IsAssetEnabled becomes an Asset File, the same as
 one uploaded by hand in the Asset Library. finish and upload change the org and need the Salesforce CLI.
+
+A photo in the org is public: anyone who has its address can load it without signing in. So convert, which writes
+files only, says that nothing is in the org yet and prints the question to ask, and upload refuses without
+--public-yes, which is passed only after the person said yes to that question, for the org it names. finish makes
+nothing public: it follows a deploy of the converted files, which is asked the same way first.
 """
 import argparse
 import base64
@@ -69,7 +74,20 @@ def encode(source, width, quality):
         return out.getvalue()
 
 
-def convert(assets, photos, source_folder):
+def public_question(manifest, photos, org='<the org, by the name the person knows it>'):
+    """The question that comes before any photo reaches an org: it names the org, every photo and the folder, and says they become public."""
+    names = ', '.join(f'{photo["label"]} ({photo["name"]})' for photo in photos)
+    return (f'Shall I put these {len(photos)} photo(s) in {org}, in the Asset Library folder "{manifest["folder"]}"? {names}. '
+            'They become public there: anyone who has a photo\'s address can load it without signing in.')
+
+
+def not_in_the_org_yet(manifest, photos, assets):
+    return (f'Nothing is in the org yet: {len(photos)} file(s) written to {assets}. Before that folder is deployed, or upload is run, '
+            f'ask the person, in its own message, and end the turn there:\n  {public_question(manifest, photos)}')
+
+
+def convert(assets, photos, source_folder, manifest=None):
+    manifest = manifest or {'folder': ''}
     try:
         import PIL  # noqa: F401
     except ImportError:
@@ -86,6 +104,7 @@ def convert(assets, photos, source_folder):
         with open(os.path.join(assets, f'{photo["name"]}.asset-meta.xml'), 'w', encoding='utf-8') as file:
             file.write(META.format(name=photo['name'], label=xml_text(photo['label'])))
         print(f'{photo["name"]:36} {os.path.getsize(source) / 1048576:5.1f} MB -> {len(image) / 1024:4.0f} KB  width {photo["width"]}  quality {quality}')
+    print(not_in_the_org_yet(manifest, photos, assets))
 
 
 def sf(*command):
@@ -169,15 +188,19 @@ def main(argv=None):
     parser.add_argument('command', choices=['convert', 'finish', 'upload'])
     parser.add_argument('source', nargs='?', help='convert: the folder holding the source photos')
     parser.add_argument('--target-org', help='finish and upload: the org alias')
+    parser.add_argument('--public-yes', action='store_true', help='upload: the person said yes, for this org, to the question that says the photos become public')
     args = parser.parse_args(argv)
     with open(args.manifest, encoding='utf-8') as file: manifest = json.load(file)
     photos = manifest['photos']
     assets = os.path.abspath(args.assets_dir)
     if args.command == 'convert':
         if not args.source: parser.error('convert needs the source photo folder')
-        convert(assets, photos, args.source)
+        convert(assets, photos, args.source, manifest)
     else:
         if not args.target_org: parser.error(f'{args.command} needs --target-org')
+        if args.command == 'upload' and not args.public_yes:
+            sys.exit('asset_files.py: nothing was uploaded. upload makes each photo public in the org, so it runs only after the person said yes to '
+                     f'this question, in its own message, and then with --public-yes:\n  {public_question(manifest, photos, args.target_org)}')
         if args.command == 'finish': finish(args.target_org, manifest, photos)
         else: upload(args.target_org, assets, manifest, photos)
 

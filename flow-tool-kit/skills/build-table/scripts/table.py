@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write and check a Flow Tool Kit Table: a page section's settings, or a Form (Table) flow screen component.
 
-    python3 table.py check <spec.json> [--org-tags Default,Contacts,...]
+    python3 table.py check <spec.json> [--org-tags Default,Contacts,...] [--org-components Shift_Signup,...]
     python3 table.py section <spec.json> [--format plan|record] [--namespace FlowToolKit] [--out <file>]
     python3 table.py flow-screen <spec.json> [--namespace FlowToolKit] [--out <file>]
 
@@ -396,8 +396,31 @@ def flow_screen(spec, namespace=rp.DEFAULT_NAMESPACE):
                              rp.namespaced_object(flow.get("object"), namespace), params)
 
 
+def check_row_forms(spec, org_components=None, direct=False):
+    """A Table never names a row form the org lacks: the New and Edit window loads it by name, and opens empty without it.
+    org_components is the org's Form Component API names (--org-components), or None when they were not read. A plan
+    section is checked by build-template against the org; a record update (direct) has no build, so it needs the names."""
+    table = spec.get("table") or {}
+    named = [(key, table[key]) for key in ("row_form", "bulk_form") if isinstance(table.get(key), str) and table[key]]
+    if not named:
+        return []
+    if org_components is None:
+        if not direct:
+            return []
+        return [rp.error("row_form", "this output is written straight onto a section in the org, so the row form's name is "
+                         "checked first: read the org's Form Component records whose Qualified API Name is that name "
+                         "(without _v0; the object and the field carry the package's prefix in an org that installed it), "
+                         "and pass the names that came back as --org-components (an empty value when none did)")]
+    have = {name[:-3] if name.endswith("_v0") else name for name in org_components}
+    return [rp.error(key, "table.%s names %s, and the org has no form component by that name: New and Edit would open an empty "
+                     "window. Build it first (build-form-component) or have the person import it (Form Components, Import "
+                     "Form Component); in chat, where no component is created, ask whether to wait for the import or build "
+                     "these rows as a Repeater now" % (key, value))
+            for key, value in named if (value[:-3] if value.endswith("_v0") else value) not in have]
+
+
 def main(argv=None):
-    return rp.run_cli(argv, "table", check, section, flow_screen, __doc__)
+    return rp.run_cli(argv, "table", check, section, flow_screen, __doc__, org_check=check_row_forms)
 
 
 if __name__ == "__main__":
