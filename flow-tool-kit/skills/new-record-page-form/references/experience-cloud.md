@@ -1,6 +1,6 @@
 # Experience Cloud pages
 
-Both package components work on Aura and LWR sites: **Form (Dynamic Component)** for most site forms, **Form (Component)** where Prefill Values are needed. Every setting is in [package-contract.md](package-contract.md). To place them as metadata rather than by hand, use build-site-pages: a `page.json` item of kind `component` (the shape is in SKILL.md, Step 4), which it turns into the page's view, deploys, publishes and checks logged out.
+Both package components work on Aura and LWR sites: **Form (Dynamic Component)** for most site forms, **Form (Component)** where Prefill Values are needed. Every setting is in [package-contract.md](package-contract.md). To place them as metadata rather than by hand, use Flow Tool Kit - Sites' build-site-pages: a `page.json` item of kind `component` (the shape is in SKILL.md, Step 4), which it turns into the page's view, deploys, publishes and checks logged out.
 
 ## A form that creates a record (Contact Us, a signup)
 
@@ -46,7 +46,7 @@ A guest sharing rule makes the records it covers readable by anyone on the inter
 
 ## Check it on the site
 
-Never check a site as an admin in Builder. In a headless browser in Claude Code (build-site-pages' render check loads the published page logged out), or by the person:
+Never check a site as an admin in Builder. In a headless browser in Claude Code (Flow Tool Kit - Sites' build-site-pages render check loads the published page logged out), or by the person:
 
 1. A create form, as a guest in a new private window: fill it in, Save, see the confirmation (or the page it goes to), then find the record (`sf data query -q "SELECT Id, CreatedDate FROM <Object> ORDER BY CreatedDate DESC LIMIT 1"`).
 2. A record page, as a portal member: change a field, Save, reload: saved. As a member who may only read the record: read only.

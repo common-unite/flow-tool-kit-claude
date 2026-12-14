@@ -6,7 +6,7 @@ prepare a kit for publishing to their Design System artifact.
     python3 ds_install.py decide --kit ftk-forms [--listing <file> | --no-listing] [--config flow-tool-kit.json] [--wanted]
                                  [--verdict current|older|not-checked]
     python3 ds_install.py prepare --kit ftk-forms --out <dir> [--surface code|chat] [--update <link> [--existing <file>]]
-    python3 ds_install.py prepare --kit site-blocks --out <dir> --forms-url <FlowToolKit Forms link>
+    python3 ds_install.py prepare --kit site-blocks --kits-dir <sites-start> --out <dir> --forms-url <FlowToolKit Forms link>
 
 decide settles one kit: a canvas never needs a design system, so nothing is installed unless the
 person wants to use the design system themselves (--wanted), and a copy that exists is updated in place, never a second
@@ -19,17 +19,18 @@ when the entry carries one. Several: the newest is used and the rest are named, 
 prepare --update <link> plans the same files for publishing into that existing artifact, same link; --existing (the
 copy's own file list, one path per line) adds the files the kit no longer has, to remove in the first call.
 
-The kits ship inside the plugin: FlowToolKit Forms only in the plugin's own design-system/ folder (the plugin design
-system Claude Desktop reads), Site Blocks in the ftk-design-system skill beside this one, whose kits.json names each
-kit's version and content checksum. Nothing is downloaded or attached. Both are found with _shared/lib/siblings.py: the
-skill as `ftk-design-system/` or `<plugin>:ftk-design-system/` (--kits-dir or $FTK_DESIGN_SYSTEMS_DIR points at another
-copy), the Forms folder with forms_dir ($FTK_DESIGN_SYSTEM_DIR points at another one).
+Each plugin ships its one design system in its own design-system/ folder (the plugin design system Claude Desktop
+reads): FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit - Sites. Beside it, one skill holds
+kits.json, the kit's version and content checksum: ftk-design-system here, sites-start in Flow Tool Kit - Sites. Nothing
+is downloaded or attached. Both are found with _shared/lib/siblings.py: the kits.json skill as `ftk-design-system/` or
+`<plugin>:ftk-design-system/` (--kits-dir or $FTK_DESIGN_SYSTEMS_DIR points at another one, such as the sites-start
+skill for Site Blocks), the design-system folder from it with forms_dir ($FTK_DESIGN_SYSTEM_DIR points at another one).
 
 status prints, per kit, the version this plugin ships, whether its files match kits.json, and the kit_version saved in
 flow-tool-kit.json for the person's installed design system, with what to do when that one is older.
 
-prepare copies the kit's files into <dir>/project/ (Site Blocks also takes the libraries and package photos it shares
-with Forms from the Forms kit beside it), fills in the link to the person's FlowToolKit Forms system where Site Blocks
+prepare copies the kit's files into <dir>/project/ (each plugin's design-system/ folder holds every file its kit
+publishes, the libraries and package photos included), fills in the link to the person's FlowToolKit Forms system where Site Blocks
 needs it, stamps the index (project/design-system.json) with the time of this install, and writes
 <dir>/install-plan.json: the files to send, in batches the Artifact tool accepts (255 paths a call from Claude Code, 16
 from chat), each batch under 15 MiB, with the index alone in the last call, and the kit_version to save in
@@ -59,7 +60,8 @@ LIBRARY = "ftk-design-system"
 KITS_ENV = "FTK_DESIGN_SYSTEMS_DIR"
 CONFIG_KEYS = {"ftk-forms": "forms", "site-blocks": "site_blocks"}
 KITS = {"ftk-forms": "FlowToolKit Forms", "site-blocks": "FlowToolKit Site Blocks"}
-SHARED_FROM_FORMS = ("components/lib", "assets")  # Site Blocks reads these from the Forms kit beside it
+PLUGINS = {"ftk-forms": "Flow Tool Kit", "site-blocks": "Flow Tool Kit - Sites"}  # the plugin that ships each kit
+HOMES = {"ftk-forms": "ftk-design-system", "site-blocks": "sites-start"}  # the skill that holds its kits.json
 FORMS_URL_PLACEHOLDER = "__FTK_FORMS_DESIGN_SYSTEM_URL__"
 INDEX = "project/design-system.json"
 TEXT_EXT = {".md", ".html", ".js", ".css", ".json", ".ts", ".txt"}
@@ -77,12 +79,12 @@ def now() -> str:
 
 
 def kits_root(given: str | None = None, skill_dir: str = SKILL_DIR) -> str:
-    """The folder holding kits.json and site-blocks/: --kits-dir, else $FTK_DESIGN_SYSTEMS_DIR, else the
-    ftk-design-system skill beside this one, in any install layout. The Forms folder is found from it (forms_dir)."""
+    """The folder holding kits.json: --kits-dir, else $FTK_DESIGN_SYSTEMS_DIR, else the ftk-design-system skill beside
+    this one, in any install layout. The kit's design-system/ folder is found from it (forms_dir)."""
     if given:
         return os.path.abspath(given)
     try:
-        return siblings.find(skill_dir, LIBRARY, markers=["kits.json"], env=KITS_ENV)
+        return siblings.kits_home(skill_dir, env=KITS_ENV)
     except siblings.NotFound as missing:
         raise InstallError(str(missing))
 
@@ -137,11 +139,8 @@ def load_meta(kits_dir: str) -> dict:
 
 
 def kit_dir(kits_dir: str, kit: str) -> str | None:
-    """The folder holding the kit's files: Forms is the plugin's design-system/ folder, Site Blocks site-blocks/."""
-    if kit == "ftk-forms":
-        return siblings.forms_dir(kits_dir)
-    found = os.path.join(kits_dir, kit)
-    return found if os.path.isdir(found) else None
+    """The folder holding the kit's files: the design-system/ folder of the plugin whose kits.json is in kits_dir."""
+    return siblings.forms_dir(kits_dir)
 
 
 def _kit_hashes(kits_dir: str, kit: str) -> dict:
@@ -177,7 +176,7 @@ def status(kits_dir: str | None = None, config: str | None = None, meta: dict | 
                "installed": installed.get("kit_version") if installed.get("url") else None,
                "installed_url": installed.get("url")}
         row["bundled"] = ("ok" if kit_intact(kits_dir, kit, entry) else
-                          "damaged: its files differ from kits.json; reinstall or update the Flow Tool Kit plugin")
+                          f"damaged: its files differ from kits.json; reinstall or update the {PLUGINS.get(kit, 'Flow Tool Kit')} plugin")
         row["design_system"] = ("not installed" if not row["installed_url"] else
                                 "ok" if row["installed"] == row["ships"] else
                                 f"installed {row['installed'] or 'unknown version'}, plugin ships {row['ships']}: "
@@ -269,27 +268,21 @@ def prepare(kit: str, out: str, kits_dir: str | None = None, surface: str = "cod
     if surface not in BATCH:
         raise InstallError("surface must be code or chat")
     kits_dir = kits_root(kits_dir)
-    try:
-        forms_dir = siblings.find_forms(kits_dir)
-    except siblings.NotFound as missing:
-        raise InstallError(str(missing))
-    blocks = kit_dir(kits_dir, kit) if kit != "ftk-forms" else None
-    own = forms_dir if kit == "ftk-forms" else blocks and os.path.join(blocks, "project")
-    if not own or not os.path.isdir(own):
-        raise InstallError(f"Kit files not found for {kit}: install the whole Flow Tool Kit plugin, which ships Site "
-                           f"Blocks in its {LIBRARY} skill, or pass --kits-dir")
     if meta is None and os.path.isfile(os.path.join(kits_dir, "kits.json")):
         meta = load_meta(kits_dir)
+    if meta is not None and kit not in (meta.get("kits") or {}):
+        raise InstallError(f"{KITS[kit]} is not the design system this plugin ships: {KITS[kit]} ships in "
+                           f"{PLUGINS[kit]}; pass that plugin's {HOMES[kit]} skill folder as --kits-dir")
+    own = kit_dir(kits_dir, kit)
+    if not own or not os.path.isdir(own):
+        raise InstallError(f"Kit files not found for {kit}: install the whole {PLUGINS[kit]} plugin, which ships it in "
+                           f"its design-system folder, or pass --kits-dir")
     kit_version = ((meta or {}).get("kits") or {}).get(kit, {}).get("version")
     project = os.path.join(out, "project")
     if os.path.exists(project):
         raise InstallError(f"{project} already exists; use an empty folder")
 
-    if kit != "ftk-forms":
-        for shared in SHARED_FROM_FORMS:
-            if os.path.isdir(os.path.join(forms_dir, shared)):
-                _copy_tree(os.path.join(forms_dir, shared), os.path.join(project, shared))
-    _copy_tree(own, project)  # a kit's own file wins over a shared one
+    _copy_tree(own, project)
 
     placeholders = []
     for path in _files(out):
@@ -359,7 +352,8 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("status")
     s.add_argument("--config", default="flow-tool-kit.json")
-    s.add_argument("--kits-dir", help="the folder holding kits.json and site-blocks/ (default: the ftk-design-system skill)")
+    s.add_argument("--kits-dir", help="the skill folder holding kits.json (default: the ftk-design-system skill; "
+                                      "Flow Tool Kit - Sites' sites-start for Site Blocks)")
     d = sub.add_parser("decide")
     d.add_argument("--kit", required=True, choices=sorted(KITS))
     d.add_argument("--listing", help="the person's artifacts, saved as a JSON list of {url, title, type, updated_at}")
@@ -373,7 +367,8 @@ def main(argv=None) -> int:
     p.add_argument("--surface", default="code", choices=sorted(BATCH))
     p.add_argument("--forms-url", help="the person's FlowToolKit Forms link (Site Blocks needs it)")
     p.add_argument("--title")
-    p.add_argument("--kits-dir", help="the folder holding kits.json and site-blocks/ (default: the ftk-design-system skill)")
+    p.add_argument("--kits-dir", help="the skill folder holding kits.json (default: the ftk-design-system skill; "
+                                      "Flow Tool Kit - Sites' sites-start for Site Blocks)")
     p.add_argument("--update", metavar="LINK", help="the existing copy to update in place (same link), from decide")
     p.add_argument("--existing", help="the existing copy's file list, one path per line, to remove what the kit no longer has")
     a = ap.parse_args(argv)

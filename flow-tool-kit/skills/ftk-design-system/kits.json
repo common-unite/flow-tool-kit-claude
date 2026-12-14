@@ -1,6 +1,6 @@
 {
- "about": "Written by tools/build_kits.py; never edit by hand. The design-system kits this plugin ships, in this skill's folder: each kit's version (the plugin version in which its files last changed) and content checksum (sha256 over its sorted 'path<TAB>sha256' lines, each path as an account's copy publishes it, so a Forms file is project/<its path in design-system/>). dir: where the kit's files are, from this folder: FlowToolKit Forms only in the plugin's design-system/ folder. ftk-start's ds_install.py reads it to report the bundled version and to offer an update of an older installed design system. from_forms: the folders Site Blocks reads from the FlowToolKit Forms design-system folder, named as an account's copy publishes them (project/components/lib/ is design-system/components/lib/).",
- "plugin_version": "2.2.29",
+ "about": "Written by tools/build_kits.py; never edit by hand. The design system this plugin ships, in its own design-system/ folder (dir, from this folder): its version (the version of this plugin in which its files last changed) and content checksum (sha256 over its sorted 'path<TAB>sha256' lines, each path as an account's copy publishes it: project/<its path in design-system/>). Each Flow Tool Kit plugin ships one: FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit - Sites. Flow Tool Kit's ds_install.py reads it to report the bundled version and to offer an update of an older installed design system.",
+ "plugin_version": "2.2.30",
  "notices": "THIRD_PARTY_NOTICES.md",
  "kits": {
   "ftk-forms": {
@@ -10,18 +10,6 @@
    "bytes": 5854777,
    "content_sha256": "faebaaff4642d9a31039ed35874f4f530dd6e31db7d7d8d3224510f4d57cf1b6",
    "dir": "../../design-system"
-  },
-  "site-blocks": {
-   "title": "FlowToolKit Site Blocks",
-   "version": "2.2.2",
-   "files": 192,
-   "bytes": 4392993,
-   "content_sha256": "56ad7ae505102f3d0a87effce70c679a8fd927ff49785a972358cc3dbd64de92",
-   "dir": "site-blocks",
-   "from_forms": [
-    "project/components/lib/",
-    "project/assets/"
-   ]
   }
  }
 }

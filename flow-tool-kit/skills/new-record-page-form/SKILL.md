@@ -9,7 +9,7 @@ Flow Tool Kit's form component goes straight onto a Lightning record page or an 
 
 This skill is the pattern guide for that: when to reach for it, which of the two package components fits, how to place and set it up (by hand, or as metadata in Claude Code), the access each audience needs, and the check. Writing a component of your own is the fallback, for the two things the page settings cannot do.
 
-**Called by** design-to-blocks and build-site-pages, when a site section needs a simple form or a record display; build-form-component, when a component it built should show on a page; ftk-start, for "put this form on the page". Also directly. **Reads** the project's `flow-tool-kit.json` and the Form Component (or its JSON). **Hands off** guest access to flow-access-fix and sf-guest-audit, building the form itself to build-form-component, site pages to build-site-pages, and custom section components to build-custom-lwc (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:sf-guest-audit`, `flow-tool-kit:build-form-component`, `flow-tool-kit:build-site-pages`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
+**Called by** Flow Tool Kit - Sites' design-to-blocks and build-site-pages, when a site section needs a simple form or a record display; build-form-component, when a component it built should show on a page; ftk-start, for "put this form on the page". Also directly. **Reads** the project's `flow-tool-kit.json` and the Form Component (or its JSON). **Hands off** guest access to flow-access-fix and sf-guest-audit, building the form itself to build-form-component, site pages to Flow Tool Kit - Sites' build-site-pages, and custom section components to build-custom-lwc (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:sf-guest-audit`, `flow-tool-kit:build-form-component`, `flow-tool-kit-sites:build-site-pages`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
 
 **Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
 
@@ -29,7 +29,7 @@ Not this: a multi-page process with stages, a submission record or a confirmatio
 
 | Runtime | What works |
 |---|---|
-| Claude Code, local or on the web, with the Salesforce CLI | Everything: write the FlexiPage or site page that places the component, deploy it, set up access and check it as each audience. Site pages go through build-site-pages |
+| Claude Code, local or on the web, with the Salesforce CLI | Everything: write the FlexiPage or site page that places the component, deploy it, set up access and check it as each audience. Site pages go through Flow Tool Kit - Sites' build-site-pages |
 | claude.ai chat, with or without a Salesforce connector | The plan and the click-by-click setup in Lightning App Builder or Experience Builder, the settings to tick, the access list. A connector that runs queries can find the Form Component's name. Placing it as metadata and deploying needs Claude Code, which the person hears in one line |
 
 ## Step 1: Pick the component
@@ -67,7 +67,7 @@ The Save button shows unless Hide Save Button is on (Enable Save Actions off on 
 **As metadata (Claude Code).** The placement then lives in the project's source and deploys to every org:
 
 - **Lightning record page:** retrieve the object's FlexiPage, add a `componentInstance` with `<componentName>FlowToolKit:lightningRecordForm</componentName>` and one `componentInstanceProperties` per setting, deploy. The snippet is in [references/deploy-and-check.md](references/deploy-and-check.md). Activation stays in App Builder unless the app's metadata already assigns the page.
-- **Site page:** an item in build-site-pages' `page.json`, which writes the view, deploys, publishes and checks it logged out:
+- **Site page:** an item in Flow Tool Kit - Sites' build-site-pages `page.json`, which writes the view, deploys, publishes and checks it logged out:
 
   ```json
   {"kind": "component", "definition": "FlowToolKit:lightningRecordFormDynamicDisplay",

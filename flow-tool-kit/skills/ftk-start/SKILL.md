@@ -92,7 +92,7 @@ Save the answers to the project config right away. What they drive:
 
 ### 5. Design systems: none for a canvas
 
-form-design and design-to-blocks draw with the **FlowToolKit Forms** and **FlowToolKit Site Blocks** kits, which ship inside the plugin in its **ftk-design-system** skill. A canvas writes the kit's own files into itself, so drawing never installs, updates or looks for a design system. Only when the person wants to use a design system themselves, load `flow-tool-kit:ftk-design-system` with the Skill tool (in chat, read its SKILL.md) and follow [references/design-systems.md](references/design-systems.md): `scripts/ds_install.py decide` finds their copy by link or by title and type, and a copy that exists is updated in place, same link, never a second one. Install Forms before Site Blocks, which links to it. Never point at a design system on someone else's account.
+form-design draws with **FlowToolKit Forms**, this plugin's one design system. A canvas writes the kit's own files into itself, so drawing never installs, updates or looks for a design system. Only when the person wants to use a design system themselves, load `flow-tool-kit:ftk-design-system` with the Skill tool (in chat, read its SKILL.md) and follow [references/design-systems.md](references/design-systems.md): `scripts/ds_install.py decide` finds their copy by link or by title and type, and a copy that exists is updated in place, same link, never a second one. Never point at a design system on someone else's account. Site Blocks is Flow Tool Kit - Sites' own.
 
 ### 6. Show the plan
 
@@ -123,7 +123,7 @@ Then show the draft and list every one of those as an assumption the person can 
 | Build, rebuild or check a Form Template from an approved design | org-catalog, build-template, then the steps after it above |
 | One section of an existing form needs org data or a custom control ("applicants pick their school from our Accounts", "a running total as people pick tickets") | org-catalog, then build-flow-section (records, branching, several steps) or build-custom-lwc (a live total, a widget) straight away; no redesign unless the form does not exist yet |
 | Save answers to records ("it should create or update the Contact", "the submissions just sit there"), even when the form already has a conversion rule, or fix a conversion | new-mapping-flow first: it counts how many fields reach the record and names the packaged route; org-catalog when its catalog is missing or old |
-| Build a site page with this form | org-catalog, the form route above if the form is not built yet, design-to-blocks, build-site-pages, flow-access-fix and sf-guest-audit for guest |
+| Build a site page with this form | the form route above if the form is not built, then Sites (below) |
 | A form on a record page | org-catalog, new-record-page-form |
 | "Access" errors on a form or flow | flow-access-fix |
 | Document what a template uses | field-audit |
@@ -132,7 +132,9 @@ Then show the draft and list every one of those as an assumption the person can 
 | Only a brand kit (collect, update or keep the organization's look) | brand-kit; org-catalog only when its pictures go into an org |
 | Only emails for a form that is already built (confirmation, Save Progress, resume link, staff notice) | org-catalog, build-email-templates |
 | Check a client's guest exposure (what the public can reach through their sites) | sf-guest-audit |
-| A site page with no form (a landing page, program page or listing) | org-catalog, design-to-blocks, brand-kit if chosen (after the first canvas), build-site-pages, sf-guest-audit when guests see records |
+| A site page with no form (a landing page, program page or listing) | Sites (below) |
+
+**Sites:** site pages are the **Flow Tool Kit - Sites** plugin's: load `flow-tool-kit-sites:sites-start` with the Skill tool. Not installed: say one line, "Install Flow Tool Kit - Sites from the same marketplace for site pages.", and go on with any form part.
 
 A request that matches two rows runs both, sharing their common steps once. When it is unclear whether the request is about a form or about a site, that is step 2's one question, for example "What should I build? A. A form or flow in Salesforce (recommended) B. Website pages, UX and UI design", and pick the route from the answer.
 

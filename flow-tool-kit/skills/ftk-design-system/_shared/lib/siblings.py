@@ -74,14 +74,17 @@ def find(skill_dir: str, name: str, subdir: str = "", markers: list[str] | tuple
                    "plugin, which ships %s with this skill%s." % (name, looked, name, hint))
 
 
-# ---- the FlowToolKit Forms design system: the plugin's own design-system/ folder, beside its skills/ ----
-# The one folder Forms lives in (the layout Claude Desktop reads as a plugin design system). Found from any skill folder:
+# ---- the plugin's design system: its own design-system/ folder, beside its skills/ ----
+# Each plugin keeps exactly one design system there (the layout Claude Desktop reads as a plugin design system):
+# FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit - Sites. Found from any skill folder:
 # $FTK_DESIGN_SYSTEM_DIR, else <skill>/../../design-system, else, where skills sit side by side as <plugin>:<skill>
 # folders, a sibling <plugin>:design-system or design-system folder. An account's copy publishes each file under
 # project/, and kits.json checksums it as project/<its path here> (kit_files).
 FORMS_ENV = "FTK_DESIGN_SYSTEM_DIR"
 FORMS_FOLDER = "design-system"
 FORMS_MARKERS = ("README.md", "design-system.json")
+KITS_MARKER = "kits.json"  # beside the kits: each kit's version and checksum, in the skill that holds the files about them
+KITS_HOMES = ("ftk-design-system", "sites-start")  # that skill in Flow Tool Kit, and in Flow Tool Kit - Sites
 _SKIP = {"__pycache__", ".DS_Store"}
 
 
@@ -100,7 +103,8 @@ def forms_places(skill_dir: str | None) -> list[str]:
 
 
 def forms_dir(skill_dir: str | None) -> str | None:
-    """The plugin's design-system/ folder (FlowToolKit Forms), or None when it is not there."""
+    """The plugin's design-system/ folder (FlowToolKit Forms in Flow Tool Kit, Site Blocks in Flow Tool Kit - Sites), or
+    None when it is not there."""
     for place in forms_places(skill_dir):
         if os.path.isdir(place) and all(os.path.exists(os.path.join(place, m)) for m in FORMS_MARKERS):
             return os.path.normpath(os.path.abspath(place))
@@ -112,7 +116,7 @@ def find_forms(skill_dir: str | None) -> str:
     found = forms_dir(skill_dir)
     if found:
         return found
-    raise NotFound("The FlowToolKit Forms design system folder, design-system/ beside the plugin's skills/, was not found "
+    raise NotFound("The plugin's design system folder, design-system/ beside the plugin's skills/, was not found "
                    "(looked at: %s). Install the whole Flow Tool Kit plugin, or set %s to that folder."
                    % (", ".join(forms_places(skill_dir)) or "nothing", FORMS_ENV))
 
@@ -129,22 +133,42 @@ def _walk(root: str, prefix: str) -> dict:
     return found
 
 
-def kit_files(kits_dir: str | None, kit: str) -> dict:
-    """{path as an account's copy publishes it: file} for one kit, the paths kits.json checksums: ftk-forms from the
-    design-system folder (found from kits_dir, the ftk-design-system skill), site-blocks from kits_dir/site-blocks/.
-    {} when the kit is not there."""
-    if kit == "ftk-forms":
-        root = forms_dir(kits_dir)
-        return _walk(root, "project/") if root else {}
-    root = os.path.join(str(kits_dir), kit) if kits_dir else None
-    return _walk(root, "") if root and os.path.isdir(root) else {}
+def kits_home(skill_dir: str, env: str | None = None) -> str:
+    """The skill folder holding kits.json for this plugin's design system: skill_dir itself when it holds one, else a
+    sibling ftk-design-system or sites-start, this skill's own plugin first (where claude.ai mounts every plugin's skills
+    side by side, the other plugin's is never taken while this one's is there). ``env`` names that folder directly."""
+    if env and os.environ.get(env):
+        return os.path.abspath(os.environ[env])
+    skill = os.path.abspath(skill_dir)
+    if os.path.isfile(os.path.join(skill, KITS_MARKER)):
+        return skill
+    own = _prefix(os.path.basename(skill))
+    found = [c for name in KITS_HOMES for c in candidates(skill, name) if os.path.isfile(os.path.join(c, KITS_MARKER))]
+
+    def rank(folder: str) -> int:
+        prefix = _prefix(os.path.basename(folder))
+        return 0 if own is not None and prefix == own else 1 if prefix is None else 2
+
+    if found:
+        return sorted(found, key=rank)[0]
+    raise NotFound("The skill that holds this plugin's kits.json (%s) was not found beside this one (looked in %s). "
+                   "Install the whole Flow Tool Kit plugin%s." % (" or ".join(KITS_HOMES), os.path.dirname(skill),
+                                                                  " or set %s to that folder" % env if env else ""))
+
+
+def kit_files(kits_dir: str | None, kit: str = "") -> dict:
+    """{path as an account's copy publishes it: file} for the design system of the plugin whose kits.json is in kits_dir,
+    the paths kits.json checksums: every file of the plugin's design-system/ folder, as project/<its path>. A plugin
+    ships one kit, so ``kit`` names it only for the caller. {} when the folder is not there."""
+    root = forms_dir(kits_dir)
+    return _walk(root, "project/") if root else {}
 
 
 def main(argv=None) -> int:
     """Print the sibling's folder; the skill is the one whose _shared/lib/ holds this file, unless --skill says."""
     ap = argparse.ArgumentParser(description="Print the folder of another skill of the same plugin.")
     ap.add_argument("name", help="the sibling skill, such as build-form-component, or design-system for the plugin's "
-                                 "FlowToolKit Forms folder")
+                                 "design system folder")
     ap.add_argument("--subdir", default="", help="a folder inside it, such as scripts")
     ap.add_argument("--marker", action="append", default=[], help="a file or folder that must be there (repeatable)")
     ap.add_argument("--skill", help="this skill's folder (default: the skill that carries this file)")

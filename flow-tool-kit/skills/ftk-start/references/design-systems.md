@@ -1,6 +1,6 @@
 # Design systems: none for a canvas, one copy per account, updated in place
 
-form-design draws with **FlowToolKit Forms**; design-to-blocks with **FlowToolKit Site Blocks**. Both kits ship inside the plugin, in the **ftk-design-system** skill, at the version that matches the plugin: the bundles, stylesheets, tokens, block cards and packaged photos. There is nothing to download or attach. `ds_install.py` finds that skill beside this one in every install layout (`ftk-design-system/`, or `<plugin>:ftk-design-system/` where claude.ai mounts each skill on its own). The skill's folder may be read-only: `prepare` copies the files out before it changes anything.
+form-design draws with **FlowToolKit Forms**, this plugin's one design system; Flow Tool Kit - Sites' design-to-blocks with **FlowToolKit Site Blocks**, that plugin's one. Each ships inside its plugin, in the plugin's own `design-system/` folder, at the version that matches the plugin: the bundles, stylesheets, tokens, cards and packaged photos. Beside it, one skill holds `kits.json`: **ftk-design-system** here, **sites-start** in Flow Tool Kit - Sites. There is nothing to download or attach. `ds_install.py` finds ftk-design-system beside this one in every install layout (`ftk-design-system/`, or `<plugin>:ftk-design-system/` where claude.ai mounts each skill on its own); for Site Blocks, pass `--kits-dir <the sites-start folder>` on every command below. The folders may be read-only: `prepare` copies the files out before it changes anything.
 
 **A canvas never needs an installed design system.** The canvas run writes the design system files from the plugin's own kit into the canvas, once: a form canvas in chat and in Claude Code when the project config has no link, a site canvas in chat. So drawing never installs, updates or looks for a copy.
 
@@ -31,7 +31,7 @@ It prints the action and the line to tell the person:
 2. **Prepare the folder.**
    - Claude Code: `python3 <this skill>/scripts/ds_install.py prepare --kit ftk-forms --out <scratch folder> --surface code`.
    - Chat: the same with `--surface chat` and `--out` set to the system's own folder that the type's instructions name (an empty folder for that artifact).
-   - Site Blocks: `--kit site-blocks --forms-url <the person's FlowToolKit Forms link>`.
+   - Site Blocks: `--kit site-blocks --kits-dir <the sites-start folder> --forms-url <the person's FlowToolKit Forms link>`. Install Forms first: Site Blocks links to it.
    - **Update:** add `--update <the copy's link>`, and `--existing <file>` with the copy's own file list (one path per line) when it can be read, so the files the kit no longer has are removed.
 
    It copies the kit's files into `<out>/project/`, fills in the Forms link, stamps the index with this time, and writes `<out>/install-plan.json` with the `kit_version` to save (and, for an update, `artifact` and `remove`).
@@ -41,6 +41,6 @@ It prints the action and the line to tell the person:
 
 `ds_install.py status --config flow-tool-kit.json` prints, per kit, the version this plugin ships, whether the bundled files match their checksum, and the `kit_version` saved for the person's copy. A bundled kit reported damaged means the plugin install is incomplete: ask the person to update or reinstall the plugin.
 
-Sizes: Forms is 139 files and about 6 MB (9 calls from chat, one from Claude Code); Site Blocks 226 files and about 10 MB, its own files plus the Forms libraries and photos it takes with it (15 calls from chat, one from Claude Code). An update sends the same.
+Sizes: Forms is 140 files and about 6 MB (9 calls from chat, one from Claude Code); Site Blocks 227 files and about 9 MB, the Forms libraries and photos included (15 calls from chat, one from Claude Code). An update sends the same.
 
 If the account has no Design System or Design type (some organizations turn them off), say so and continue: form-design can still write `plan.json` and `review.html`, and the canvas waits until the type is available.

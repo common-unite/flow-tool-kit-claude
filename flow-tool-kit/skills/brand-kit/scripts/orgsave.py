@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Put a confirmed brand kit's pictures in the org, asked first: public Asset Files in the Asset Library. With --org-wide, only
+"""Put a confirmed brand kit's pictures in the org from Claude Code, asked first: public Asset Files in the Asset Library. In chat,
+nothing uploads a picture: the person is told to upload them as Asset Files and assign them on the Form Template's Form Images
+tab, and the names they will use are recorded (issue 410). With --org-wide, only
 on the person's org-wide answer for this save, also the brand's style values into the org's Form Style defaults (add-only),
 which changes every form. The kit itself is the "<Organization> brand" design system in the person's Claude organization (brand_system.py): no kit file is
 ever written, updated or deleted in an org.
@@ -10,12 +12,12 @@ Claude Code (the Salesforce CLI):
     python3 orgsave.py apply _brand/<slug> --org <org-alias> [--state ...]                # do it; writes org-save.json
     (add --org-wide to plan and apply when the person said org-wide)
 
-claude.ai chat (a Salesforce connector, no CLI):
+claude.ai chat (a Salesforce connector, no CLI). Chat never uploads pictures:
     python3 orgsave.py queries                       # the reads to run through the connector, and the state file shape
-    python3 orgsave.py plan _brand/<slug> --state org-state.json --inline   # every write as a REST call, file data inline
-    python3 orgsave.py fallback _brand/<slug> --state org-state.json [--chrome] [--why "..."]
-        # a picture's write failed: what to say, the ways to load them in order (Claude in Chrome when this chat has it,
-        # Claude Code, by hand) and the steps with the names the build expects
+    python3 orgsave.py chat _brand/<slug> --state org-state.json [--org-wide]
+        # the words to say: upload each picture as an Asset File by hand, with its exact name, and assign it on the Form
+        # Template's Form Images tab; the files to attach; org-save.json with the names they will use; and, org-wide, the one
+        # style write as a REST call. No picture is written from chat.
 
 The rules:
 - An image already in the org (same MD5 as an Asset File's checksum) is reused, never loaded twice. A reused file that
@@ -51,7 +53,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import brandkit  # noqa: E402  (puts _shared/lib on the path)
-import brandimages  # noqa: E402  the ways to load pictures chat could not: one copy, build-template says them too
+import brandimages  # noqa: E402  the words to upload and assign pictures chat never uploads: one copy, build-template says them too
 import picturecheck  # noqa: E402
 
 API = "v62.0"
@@ -433,19 +435,31 @@ def picture_problems(folder, manifest):
 PICTURE_OPS = ("upload_asset", "make_public", "file_in_library")
 
 
-def fallback(kit, ops, names, chrome=False, why=None):
-    """The words for a chat that could not load the pictures: what happened, then the ways to load them in this order:
-    Claude in Chrome (only when this chat has it), Claude Code (the same step with the Salesforce CLI), by hand. Then the
-    steps for Chrome or a person, with each picture's file and the exact name the build expects. None when no picture is
-    left to load. The words are brandimages.load_offer's, which build-template's picture check says too."""
+def chat_save(kit, manifest, state, org_wide=False):
+    """(report, the writes chat sends, the words to say, names). Chat never uploads, makes public or files a picture (issue 410):
+    each picture's step goes into the words, brandimages.upload_and_assign's, the same as build-template's chat build, and the
+    names the person will use are the ones the build looks for. Org-wide, the style values are the one write; the Default Logo
+    is left out while the logo is not a public Asset File yet, and the words say to set it once it is."""
+    ops, names, report = plan(kit, manifest, state, org_wide)
+    if report["problems"]:
+        return report, [], None, names
     do = {"upload_asset": "upload", "make_public": "public", "file_in_library": "library"}
     pictures = [{"role": op["role"], "do": do[op["op"]], "name": op["asset"], "served": names.get(op["role"]) or op["asset"],
                  "file": op["file"].split("/")[-1] if op["op"] == "upload_asset" else None, "label": op.get("label")}
                 for op in ops if op["op"] in PICTURE_OPS]
-    return brandimages.load_offer(
-        f"I could not load the {kit['brandName']} brand pictures into the org from this chat" + (f" ({why})" if why else "") + ". Nothing else was changed.",
-        pictures, f"the {kit['brandName']} brand kit's pictures", chrome,
-        "Then tell me, and I read the org again: each picture is found by its file, nothing is loaded twice, and its name is saved for the build.")
+    waiting = any(p["role"] == "logo" and p["do"] != "library" for p in pictures)
+    writes = [op for op in ops if op["op"] not in PICTURE_OPS + ("brand_folder",)]
+    then = []
+    if waiting and org_wide:
+        writes = [op for op in writes if op["op"] != "style_defaults" and op["op"] != "global_styles_import"]
+        style_ops, report["styles"] = style_plan(kit, state, None, org_wide)
+        writes += style_ops
+        then.append(f"Then, so every form with no logo of its own shows it, open Form Builder's Global Styles tab and set the Default Logo to "
+                    f"`{names['logo']}` (Logo, Select Image).")
+    then.append("A form built after that finds each picture by this name and shows it.")
+    report["uploaded"], report["chat"] = [], {"toUpload": [p for p in pictures if p["do"] == "upload"], "toFinish": [p for p in pictures if p["do"] != "upload"]}
+    words = brandimages.upload_and_assign(f"The {kit['brandName']} brand pictures are not in the org yet.", pictures, None, "\n".join(then))
+    return report, writes, words, names
 
 
 def apply(folder, org, state, org_wide=False):
@@ -512,12 +526,10 @@ def command(argv=None):
     p.add_argument("folder")
     p.add_argument("--state", required=True)
     p.add_argument("--org-wide", action="store_true", help=ORG_WIDE_HELP)
-    p.add_argument("--inline", action="store_true", help="put each file's base64 data in the calls (for a connector)")
-    p = sub.add_parser("fallback", help="chat: the pictures could not be loaded; the ways to load them, in order, and the steps")
+    p = sub.add_parser("chat", help="chat: the words to upload and assign the pictures by hand, the names, and org-wide the style write")
     p.add_argument("folder")
     p.add_argument("--state", required=True)
-    p.add_argument("--chrome", action="store_true", help="this chat has Claude in Chrome: it is offered first")
-    p.add_argument("--why", help="what the org or the connector said, in a few words, as it came")
+    p.add_argument("--org-wide", action="store_true", help=ORG_WIDE_HELP)
     p = sub.add_parser("apply")
     p.add_argument("folder")
     p.add_argument("--org", required=True)
@@ -558,26 +570,26 @@ def command(argv=None):
         ops, _, report = plan(kit, {} if wrong else manifest, state, a.org_wide)
         report["problems"] += wrong
         ops = [] if wrong else ops
-        out = {"report": report, "ops": [{**op, "calls": rest_calls(op, folder, a.inline)} for op in ops]}
+        out = {"report": report, "ops": [{**op, "calls": rest_calls(op, folder)} for op in ops]}
         print(json.dumps(out, indent=1, ensure_ascii=False))
         return 1 if report["problems"] else 0
-    if a.command == "fallback":
+    if a.command == "chat":
         kit = json.loads((folder / "brand-kit.json").read_text(encoding="utf-8"))
         manifest_path = folder / "assets" / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
         state = json.loads(pathlib.Path(a.state).read_text(encoding="utf-8"))
         wrong = picture_problems(folder, manifest)
-        ops, names, report = plan(kit, {} if wrong else manifest, state)
-        if wrong or report["problems"]:
-            print("\n".join(wrong + report["problems"]), file=sys.stderr)
+        report, writes, words, names = chat_save(kit, {} if wrong else manifest, state, a.org_wide)
+        report["problems"] += wrong
+        if report["problems"]:
+            print(json.dumps({"report": report, "ops": []}, indent=1, ensure_ascii=False))
             return 1
-        words = fallback(kit, ops, names, a.chrome, a.why)
-        if not words:
-            print("Every picture is in the org already, public and in the Asset Library: nothing to load.")
-            return 0
-        files = [f"{folder / op['file']}" for op in ops if op["op"] == "upload_asset"]
-        print("Say this to the person as it is" + (", and attach these files for them to download: " + ", ".join(files) if files else "") + ".\n")
-        print(words)
+        files = [str(folder / "assets" / p["file"]) for p in report["chat"]["toUpload"] if p.get("file")]
+        (folder / "org-save.json").write_text(json.dumps({**report, "images": names}, indent=1) + "\n", encoding="utf-8")
+        print(json.dumps({"report": report, "images": names, "ops": [{**op, "calls": rest_calls(op, folder)} for op in writes],
+                          "say": words or "Every picture is in the org already, public and in the Asset Library: nothing to upload.",
+                          "attach": files, "next": "say `say` as it is, attach the files in `attach` for them to download, send `ops` in order "
+                          "after the yes, then record `images` with ftk_config.py set-brand-kit --images org-save.json"}, indent=1, ensure_ascii=False))
         return 0
     try:
         state = json.loads(pathlib.Path(a.state).read_text(encoding="utf-8")) if a.state else collect(a.org)

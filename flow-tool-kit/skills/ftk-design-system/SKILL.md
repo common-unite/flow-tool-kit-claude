@@ -1,20 +1,20 @@
 ---
 name: ftk-design-system
-description: The FlowToolKit Forms and Site Blocks kits the other skills draw with, and an org's component library. Load it only when someone asks what the design systems contain, which version this plugin ships, to install or reuse one, whether a copy is current ("check my Flow Tool Kit design systems"), how a token, block card or image is defined, or to "refresh my component library".
+description: The FlowToolKit Forms design system the other skills draw with, and an org's component library. Load it only when someone asks what the design systems contain, which version this plugin ships, to install or reuse one, whether a copy is current ("check my Flow Tool Kit design systems"), how a token, block card or image is defined, or to "refresh my component library".
 ---
 
 # Flow Tool Kit design systems
 
-The files the other skills draw with. FlowToolKit Forms lives only in the plugin's own `design-system/` folder, beside its `skills/` (the layout Claude Desktop reads as a plugin design system); any other skill prints its path with its shared sibling finder and the argument `design-system`. Nothing to download or attach: the kits ship inside the plugin, at the version that matches it.
+The files the other skills draw with. FlowToolKit Forms, this plugin's one design system, lives only in the plugin's own `design-system/` folder, beside its `skills/` (the layout Claude Desktop reads as a plugin design system); any other skill prints its path with its shared sibling finder and the argument `design-system`. Nothing to download or attach: the kits ship inside the plugin, at the version that matches it.
 
 | Folder or file | What it holds |
 |---|---|
 | the plugin's `design-system/` folder | **FlowToolKit Forms**: `README.md` (every component and variant, how a Form Theme and Form Style change the look), `tokens.json`, `design-system.json` (the index), `components/` (the bundle, its stylesheet, `index.d.ts` and one card per component), `components/lib/` (React, the SLDS icons and illustrations), `assets/` (the packaged photos, mascots and FlowToolKit logos) |
-| `site-blocks/project/` | **FlowToolKit Site Blocks**: `README.md`, `Choosing-blocks.md` (how to pick blocks for a page), `tokens.json`, the index, `components/` (the bundle, the Aura and LWR stylesheets, `index.d.ts`, one card per block), `assets/resources/` (the volunteer art). Its libraries and photos are the Forms kit's, read from the plugin's `design-system/` folder |
-| `site-blocks/tools/` | `schema.json` (every block type, field and collection) and `column_limits.json` (the narrowest column each design holds up in) |
-| `kits.json` | Each kit's version and content checksum, and the plugin version they ship with |
+| `kits.json` | The kit's version and content checksum, and the plugin version it ships with |
 | `images.json`, `images.html` | The packaged images by Content Asset name and preview size, and a contact sheet of the photos to show the person |
 | `THIRD_PARTY_NOTICES.md` | The licences of the bundled code and art |
+
+**FlowToolKit Site Blocks**, the site design system, ships in the **Flow Tool Kit - Sites** plugin, in that plugin's own `design-system/` folder, with its `kits.json` in its sites-start skill. For a site page, install Flow Tool Kit - Sites from the same marketplace. The steps below work for it too, with `--kit site-blocks --kits-dir <the sites-start folder>`.
 
 ## Which surface
 
@@ -24,18 +24,17 @@ The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace
 
 The plugin's skills sit side by side, but the folder names differ by surface: `ftk-design-system/` in Claude Code and in claude.ai with the whole plugin, `<plugin name>:ftk-design-system/` where claude.ai mounts each skill on its own (Team and Enterprise chat). Each skill that reads the kits carries the shared sibling finder, `siblings.py`, in its shared library folder, and prints this folder's path in every layout by running it from its own folder with the argument `ftk-design-system`.
 
-The scripts that read the kits (ftk-start's `ds_install.py`, form-design's `draw_plan.py`, design-to-blocks' `build_site_review.py` and `site_review.cjs`) find it the same way, and take `--kit` or `FTK_DESIGN_SYSTEMS_DIR` to point at another copy.
+The scripts that read the kit (ftk-start's `ds_install.py`, form-design's `draw_plan.py` and `check_copy.py`) find it the same way, and take `--kits-dir` or `FTK_DESIGN_SYSTEMS_DIR` to point at another copy.
 
 ## Reading the kits
 
-- Start a form design from the plugin's `design-system/README.md`, a site page from `site-blocks/project/README.md` and `Choosing-blocks.md`. A component, block, design or prop they do not name cannot be built.
-- A block card holds the props, the rules and a table of numbered designs. The larger cards (Hero, Cards) keep each design's settings and JSON in `design-NN.md` beside the card: read the table, pick a design, then read only that file.
+- Start a form design from the plugin's `design-system/README.md`. A component, variant or prop it does not name cannot be built.
 - Each token in `tokens.json` has a `layer` and `set_by`: `theme-field` and `site-token` values change through the Form Theme, Form Style or site field that `set_by` names; `block-setting` through one block's setting; `derived` follows the value it names; `slds-fixed`, `package-fixed` and `platform-fixed` never change in a design.
 - Name an image by its Content Asset name from `images.json` (`FlowToolKit__Background_Forest_Sunbeams` and so on). Show `images.html` when the person wants to see the photos.
 
 ## Install or reuse: the link comes before any install
 
-A canvas never needs one: form-design and design-to-blocks write these files into the canvas themselves. A design system is installed only when the person wants to use it themselves, and each account holds one copy of each kit: one that exists is updated in place, same link, never a second copy. ftk-start's `scripts/ds_install.py decide` makes the call from the steps below (ftk-start's `references/design-systems.md`). Follow these in order and stop at the first that answers it:
+A canvas never needs one: form-design (and Flow Tool Kit - Sites' design-to-blocks) write the kit's files into the canvas themselves. A design system is installed only when the person wants to use it themselves, and each account holds one copy of each kit: one that exists is updated in place, same link, never a second copy. ftk-start's `scripts/ds_install.py decide` makes the call from the steps below (ftk-start's `references/design-systems.md`). Follow these in order and stop at the first that answers it:
 
 1. **A link in `flow-tool-kit.json`** (`design_systems.forms.url`, `design_systems.site_blocks.url`): reuse that copy.
 2. **The account can be listed** (this session has the Artifact tool and the listing works): list the person's artifacts made from the Design System type and look for the title **FlowToolKit Forms** (or **FlowToolKit Site Blocks**); save the listing for `decide --listing`. Found: that copy, checked below, then reused or updated in place, and its link saved. Several: the newest, the others named by link and kept. An install is offered only when none is found.
@@ -54,14 +53,14 @@ A canvas never needs one: form-design and design-to-blocks write these files int
 
 ## Are the plugin's own kits intact
 
-One command, no other step: `python3 -I <ftk-start>/scripts/ds_install.py status` checks every bundled kit file against `kits.json` and prints one line per kit, such as `ftk-forms: plugin ships 2.2.4; bundled kit ok`. Report each line as printed. It reads no account and no org.
+One command, no other step: `python3 -I <ftk-start>/scripts/ds_install.py status` checks every bundled kit file against `kits.json` and prints one line per kit, such as `ftk-forms: plugin ships 2.2.4; bundled kit ok` (add `--kits-dir <the sites-start folder>` for Site Blocks, in Flow Tool Kit - Sites). Report each line as printed. It reads no account and no org.
 
 ## Is an installed copy current
 
 A copy is current only when its files are the shipped ones. Its title, its date, its README and its tokens prove nothing: an older copy can hold the same README and tokens and still draw with an older component bundle.
 
 1. Find the copies: the link in `flow-tool-kit.json`, then the person's artifacts made from the Design System type with the title FlowToolKit Forms (or FlowToolKit Site Blocks). Several can share one name and one file count.
-2. The check is **form-design**'s `scripts/check_copy.py` (this folder holds only the kits): `python3 <form-design>/scripts/check_copy.py --kit ftk-forms` (or `site-blocks`) lists the files to read. Read them from each copy in one call (the Artifact read takes all the paths), saved into a folder of that copy's own, at their published paths.
+2. The check is **form-design**'s `scripts/check_copy.py` (this folder holds only the kits): `python3 <form-design>/scripts/check_copy.py --kit ftk-forms` (or `--kit site-blocks --kits-dir <the sites-start folder>`) lists the files to read. Read them from each copy in one call (the Artifact read takes all the paths), saved into a folder of that copy's own, at their published paths.
 3. `python3 <form-design>/scripts/check_copy.py --kit ftk-forms --copy <folder> [--copy <folder> ...]` compares every file by its checksum and gives one verdict per copy: **current**, **older** (the files that differ are named) or **not checked** (a listed file was not read).
 4. Tell the person what it printed, with the number of files compared. Never call a copy current, or exactly a version, on anything else. When the files cannot be read in this session, say the copy was not checked.
 5. Save `kit_version` in `flow-tool-kit.json` only when the script printed "kit_version to save", on the copy whose link is saved, in every chat and session alike. Otherwise save the link without a version, and remove a version that a check did not give.

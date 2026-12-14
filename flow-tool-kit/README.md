@@ -2,7 +2,7 @@
 
 # Flow Tool Kit
 
-Turn any form you already have into a working Salesforce form. Bring Flow Tool Kit a FormAssembly link, a PDF, a Word document, a Google Form or just a description, and Claude reads it, asks only what is missing, draws the design for your review, and builds the Form Template, the emails and the flows that save every answer to the right records. The same skills build record-page interfaces, Experience Cloud pages and sites, and advanced Flow screen solutions on Flow Tool Kit, in any Salesforce org. These are the skills the makers of Flow Tool Kit use in their own client work. They work with the free and paid editions.
+Turn any form you already have into a working Salesforce form. Bring Flow Tool Kit a FormAssembly link, a PDF, a Word document, a Google Form or just a description, and Claude reads it, asks only what is missing, draws the design for your review, and builds the Form Template, the emails and the flows that save every answer to the right records. The same skills build record-page interfaces and advanced Flow screen solutions on Flow Tool Kit, in any Salesforce org. Experience Cloud site pages are in the companion plugin, **Flow Tool Kit - Sites**, from the same marketplace. These are the skills the makers of Flow Tool Kit use in their own client work. They work with the free and paid editions.
 
 By Common-Unite. **Support:** ask in our Slack community first, [https://common-unite.my.site.com/slack](https://common-unite.my.site.com/slack), or email support@common-unite.com.
 
@@ -21,11 +21,12 @@ By Common-Unite. **Support:** ask in our Slack community first, [https://common-
 ```bash
 claude plugin marketplace add common-unite/flow-tool-kit-claude
 claude plugin install flow-tool-kit@common-unite
+claude plugin install flow-tool-kit-sites@common-unite
 ```
 
-Each skill then runs as `/flow-tool-kit:<skill-name>`, or Claude picks it up when your request matches.
+Install both: Flow Tool Kit for forms, Flow Tool Kit - Sites for Experience Cloud site pages (it uses this plugin's setup, brand kit, forms and guest access skills). Each skill then runs as `/flow-tool-kit:<skill-name>` or `/flow-tool-kit-sites:<skill-name>`, or Claude picks it up when your request matches.
 
-**Turn on auto-update.** It is off by default for a third-party marketplace like this one. Run `/plugin`, open **Marketplaces**, select `common-unite`, then **Enable auto-update**. An administrator can turn it on for everyone with `"autoUpdate": true` on the `common-unite` entry under `extraKnownMarketplaces` in managed settings. Without it, run `claude plugin update flow-tool-kit@common-unite` in your shell. The new version loads in your next session, or after `/reload-plugins`. `claude plugin marketplace update` alone refreshes the listing but does not update the plugin.
+**Turn on auto-update.** It is off by default for a third-party marketplace like this one. Run `/plugin`, open **Marketplaces**, select `common-unite`, then **Enable auto-update**. An administrator can turn it on for everyone with `"autoUpdate": true` on the `common-unite` entry under `extraKnownMarketplaces` in managed settings. Without it, run `claude plugin update flow-tool-kit@common-unite` and `claude plugin update flow-tool-kit-sites@common-unite` in your shell. The new version loads in your next session, or after `/reload-plugins`. `claude plugin marketplace update` alone refreshes the listing but does not update the plugin.
 
 ## Install in claude.ai
 
@@ -33,7 +34,8 @@ A plugin added to your claude.ai account works in chat, in Cowork, and in Claude
 
 1. Open **Customize > Plugins** and select **Add marketplace** (in the **Add** menu).
 2. Paste `https://github.com/common-unite/flow-tool-kit-claude` and add it.
-3. Select the **flow-tool-kit** plugin and select **Install**. Open it to check that its 26 skills are listed (25 that do the work, and ftk-design-system, the design-system library they read).
+3. Select the **flow-tool-kit** plugin and select **Install**. Open it to check that its 24 skills are listed (23 that do the work, and ftk-design-system, the design-system library they read).
+4. For site pages, select **flow-tool-kit-sites** and select **Install** too: its 3 skills are sites-start, design-to-blocks and build-site-pages.
 
 Updates arrive on their own, Team included: the marketplace's **Sync automatically** switch is on, so each release reaches you with nothing to click. To see it, select **Add > Manage marketplaces** and open the **...** menu on `flow-tool-kit-claude`; **Check for updates** there pulls a release at once. An Owner can also give the plugin to a whole Team or Enterprise organization: [Update](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#update).
 
@@ -45,7 +47,7 @@ Updates arrive on their own, Team included: the marketplace's **Sync automatical
 
 ## The design systems
 
-The review canvases draw with two design systems, FlowToolKit Forms (form components) and FlowToolKit Site Blocks (site design blocks). Both ship inside this plugin, in its **ftk-design-system** skill, at the version that matches the plugin: there is nothing to download, attach or unpack, in Claude Code or in claude.ai chat (Team and Enterprise included), and each plugin update brings the matching kits. A canvas carries the files it draws with, so drawing never installs a design system; your own copy in your claude.ai account is installed only when you ask for one, and a copy you have is updated in place, same link, never copied again. Ask Claude to "check my Flow Tool Kit design systems" to see the version this plugin ships and the one you have installed. Details: [The design systems](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#the-design-systems).
+The form review canvases draw with the FlowToolKit Forms design system (form components). It ships inside this plugin, in its own `design-system/` folder, at the version that matches the plugin; FlowToolKit Site Blocks (site design blocks) ships the same way in Flow Tool Kit - Sites: there is nothing to download, attach or unpack, in Claude Code or in claude.ai chat (Team and Enterprise included), and each plugin update brings the matching kit. A canvas carries the files it draws with, so drawing never installs a design system; your own copy in your claude.ai account is installed only when you ask for one, and a copy you have is updated in place, same link, never copied again. Ask Claude to "check my Flow Tool Kit design systems" to see the version this plugin ships and the one you have installed. Details: [The design systems](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#the-design-systems).
 
 ## Try it
 
@@ -75,7 +77,7 @@ Short Flow Tool Kit walkthroughs on Vimeo, showing what the skills build. Select
 
 ## What it runs, sends and fetches
 
-**No run-time download.** The design-system kits (FlowToolKit Forms and FlowToolKit Site Blocks: component bundles, libraries and the package photos) ship inside the plugin, in the ftk-design-system skill, so nothing is downloaded to draw a design. They are built for previews (minified, only the files the canvases, review pages, render checks and your own Design System use); their third-party licences are in that skill's `THIRD_PARTY_NOTICES.md`.
+**No run-time download.** The FlowToolKit Forms design-system kit (component bundles, libraries and the package photos) ships inside the plugin, in its `design-system/` folder, so nothing is downloaded to draw a design. They are built for previews (minified, only the files the canvases, review pages, render checks and your own Design System use); their third-party licences are in the ftk-design-system skill's `THIRD_PARTY_NOTICES.md`.
 
 Everything runs in your own Claude session, against your own Salesforce org, your own accounts and the websites you name. The plugin has no server of its own. Nothing is sent anywhere other than the places listed here, and Common-Unite collects no data: no telemetry, no analytics, no usage reports.
 
@@ -91,15 +93,14 @@ Everything runs in your own Claude session, against your own Salesforce org, you
 
 | Skill | What it runs, sends or fetches |
 | :- | :- |
-| brand-kit | Reads the public website you name (its pages, stylesheets, images and linked fonts), in claude.ai chat through Claude in Chrome in one tab it closes afterward, optionally renders those pages in headless Playwright to read colors and fonts, and publishes the kit you confirm as an artifact in your own claude.ai account. Into your org go only the pictures you say yes to, as Asset Files, and, only when you say org-wide, Form Style values, through the Salesforce API. It never writes a kit file there. |
+| brand-kit | Reads the public website you name (its pages, stylesheets, images and linked fonts), in claude.ai chat through Claude in Chrome in one tab it closes afterward, optionally renders those pages in headless Playwright to read colors and fonts, and publishes the kit you confirm as an artifact in your own claude.ai account. Into your org go only the pictures you say yes to, as Asset Files, and, only when you say org-wide, Form Style values, through the Salesforce API. Chat never uploads pictures: it tells you to upload them as Asset Files and assign them on the Images tab (the Form Template's Form Images tab). It never writes a kit file there. |
 | form-migrate | Reads the source you give it: a public FormAssembly form page (`www.tfaforms.com` or your instance), the FormAssembly API with your own access token, a public Google Form (`docs.google.com`), or a web page you name. Reads your org's object and field definitions with `sf`. PDFs are read locally. |
 | formassembly-capture | Calls the FormAssembly API with your own access token: the form list, each form's definition and connector list, and only with `--response-check` one response per form to read its submission date (the answers are dropped at once). An optional browser step saves the Salesforce connector pages from a FormAssembly window you signed in to yourself. |
 | ftk-start, org-catalog, field-audit, repeating-data | Read your org's Flow Tool Kit records, metadata and object definitions with `sf`. ftk-start installs a design system into your claude.ai account from the kits inside the plugin only when you ask, and updates one you have in place (nothing is downloaded). repeating-data only reads what the earlier skills wrote. |
-| form-design, design-to-blocks | Draw the review canvas in your claude.ai account and, in Claude Code, check it with headless Playwright on your own computer. design-to-blocks may read pages of your organization's website that you name, with Claude's web fetch tool or a headless browser. |
+| form-design | Draws the review canvas in your claude.ai account and, in Claude Code, checks it with headless Playwright on your own computer. |
 | build-template, build-form-component, build-flow-section, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, new-mapping-flow, new-invocable | Read and write Flow Tool Kit records and metadata in your org with `sf` (queries, record updates, anonymous Apex, retrieves and deploys). In Claude Code, build-template ends by opening the form it built on its public page in headless Playwright, signed out: it types made-up answers, never submits and stops every request that would save. |
 | build-custom-lwc, new-record-page-form | Deploy and retrieve the component with `sf`, and run its Jest tests in your project with `npx sfdx-lwc-jest`. |
 | build-email-templates | Deploys the templates and their flows with `sf` (in chat, creates each template through your connector after a yes), and its image check requests each image address in the templates to confirm it loads. |
-| build-site-pages | Retrieves, deploys and publishes your Experience Cloud site with `sf`, uploads its images as Files, and checks the live preview at desktop and phone width with headless Playwright. |
 | flow-access-fix | Reads your org's flows, permissions and site settings with `sf`, deploys the fix you approve (in chat, adds access through your connector after a yes), and in Claude Code loads your form as a guest in a headless browser to prove it saves. |
 | sf-guest-audit | Reads your org's sharing and site setup with `sf`. Its optional outside probe sends unauthenticated requests to the public address of a site you name, the way a visitor's browser would, and keeps only counts and names, never record values. An optional headless Playwright pass loads the same site as a guest. Run it only on a site you own or are engaged to test. |
 
