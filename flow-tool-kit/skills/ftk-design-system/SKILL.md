@@ -70,12 +70,13 @@ A canvas published from claude.ai chat draws with this plugin's own files whatev
 
 ## The org's component library
 
-An org's own Form Components, metadata and record, as a design system of their own ("<Org> component library"), one per org in the person's account, drawn with FlowToolKit Forms, whose bundle it copies so its previews render. Follow [references/org-components.md](references/org-components.md) exactly; in short:
+An org's own Form Components, metadata and record, as a design system of their own ("<Org> component library"), one per customer in the person's account (its production and every sandbox, keyed on the My Domain name they share), drawn with FlowToolKit Forms, whose bundle it copies so its previews render. Follow [references/org-components.md](references/org-components.md) exactly; in short:
 
 - **Offered, never automatic.** In a form-building chat, only when the org has no library yet: "This org has no component library yet. Want me to generate one from your org, so these forms reuse your existing form components and fields?" The org is read only after a yes (`scripts/org_components.py`, paged reads through the org's connector, [_shared/standards/org-connector.md](_shared/standards/org-connector.md)), and published as a new artifact.
-- **Refreshed only on request** ("refresh my component library"): the same reads, only the changed files published to the same artifact, cards of deleted components removed. A probe that sees a change asks "Do you want to refresh your component library?" and nothing more.
+- **Refreshed only on request** ("refresh my component library"): the same reads of the connected environment only, only the changed files published to the same artifact; it adds and merges and never removes a component. A sandbox of the same customer says so in one line and uses the same library; another customer stops. A probe that sees a change asks "Do you want to refresh your component library?" and nothing more.
 - **Every form chat that uses it says how long since the last refresh**, whatever the number, and offers one.
 - **What a build creates goes in at once** (`add-built`), with no read of the org.
+- **The org's design principles come with it** (`DESIGN-PRINCIPLES.md`, `design-principles.json`, `scripts/org_principles.py`): how the org shows, lays out, heads, labels and helps its fields, each with its evidence (n of N and examples); under 60% or fewer than 5 cases, the house default stays. form-design follows the clear ones.
 - **Chat reads `fields.json` instead of the field read**; the build still confirms each real field before it writes. Every question follows [_shared/standards/asking.md](_shared/standards/asking.md).
 
 ## Rules

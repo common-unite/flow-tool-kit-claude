@@ -10,7 +10,6 @@ The method is all or nothing, and calling it again with the same API name replac
 """
 from __future__ import annotations
 
-import copy
 import json
 
 from sforg import quoted
@@ -19,8 +18,6 @@ N = "FlowToolKit__"
 STAR = "*__"
 RECORD = "Record_Component"
 APEX_CHUNK = 2000  # characters per Apex string literal piece; the pieces are joined in Apex
-# Keys a copied component must not carry: record Ids and the version the save assigns.
-COPY_DROPPED = {"Id", "_Id", "attributes", "VersionId__c", "Version__c", "SystemModstamp__c"}
 
 
 def versioned_name(name: str, kind: str) -> str:
@@ -113,81 +110,6 @@ def logic_count(config_json: str | None) -> int:
     except ValueError:
         return 0
     return sum(len(v or []) for k, v in root.items() if k.endswith("conditionalLogic__r") and isinstance(v, list))
-
-
-def _bare(key: str) -> str:
-    return key.replace(STAR, "").replace(N, "")
-
-
-def copy_design(design: dict, new_name: str) -> dict:
-    """A copy of a stored component under a new name: Ids and version keys dropped, every child renamed.
-
-    Child names (sections, fields, rules, conditions) are unique across the org, so each one gets the new component's
-    name in front of its old suffix, and every value that referred to an old child name (a field's rule, a condition's
-    parent) is rewritten to the new one."""
-    root = copy.deepcopy(design)
-    old_root = root.get("QualifiedApiName") or ""
-    renames: dict = {}
-
-    def collect(node, in_list=False):
-        # Children are the dicts inside lists (sections, fields, rules, conditions); a dict outside a list, such as
-        # the theme or object reference, names something else and keeps its name.
-        if isinstance(node, dict):
-            name = node.get("QualifiedApiName")
-            if in_list and isinstance(name, str) and name not in renames:
-                suffix = name[len(old_root):] if old_root and name.startswith(old_root) else "_" + name
-                candidate = new_name + suffix
-                renames[name] = candidate if len(candidate) <= 40 else f"{new_name[:30]}_C{len(renames) + 1:03d}"
-            for value in node.values():
-                collect(value)
-        elif isinstance(node, list):
-            for item in node:
-                collect(item, True)
-    collect(root)
-
-    def rewrite(node):
-        if isinstance(node, dict):
-            return {k: rewrite(v) for k, v in node.items() if _bare(k) not in COPY_DROPPED}
-        if isinstance(node, list):
-            return [rewrite(item) for item in node]
-        if isinstance(node, str) and node in renames:
-            return renames[node]
-        return node
-    out = rewrite(root)
-    out["QualifiedApiName"] = new_name
-    return out
-
-
-def extend_design(design: dict, new_name: str, added: list[dict], label: str, description: str) -> dict:
-    """The new version an `extend` answer asks for: the named component copied as it is, plus the added fields at the end
-    of its last input section. `added` holds field JSON already built by buildtemplate.field_json."""
-    root = copy_design(design, new_name)
-    for key in [k for k in root if _bare(k) == "Active__c"]:
-        root.pop(key)
-    root[STAR + "Active__c"] = True  # the new version is this form's, whatever the original is
-    root["Label"] = label[:80]
-    root[STAR + "Description__c"] = description[:255]
-    sections = next((v for k, v in root.items() if _bare(k) == "sections__r"), None)
-    if sections is None:
-        sections = root.setdefault(STAR + "sections__r", [])
-    inputs = [s for s in sections if (next((v for k, v in s.items() if _bare(k) == "sectionType__c"), "inputSection")) in ("inputSection", None, "")]
-    if not inputs:
-        raise ValueError(f"{new_name}: the component has no input section to add fields to")
-    target = inputs[-1]
-    fields = next((v for k, v in target.items() if _bare(k) == "fields__r"), None)
-    if fields is None:
-        fields = target.setdefault(STAR + "fields__r", [])
-    start = max([int(next((v for k, v in f.items() if _bare(k) == "position__c"), 0) or 0) for f in fields] or [0])
-    existing = {str(next((v for k, v in f.items() if _bare(k) == "fieldName__c"), "")).replace(N, STAR) for f in fields}
-    for offset, field in enumerate(added, 1):
-        name = str(field.get(STAR + "fieldName__c") or "")
-        if name.replace(N, STAR) in existing:
-            continue
-        field = dict(field)
-        field[STAR + "position__c"] = start + offset
-        field["QualifiedApiName"] = f"{new_name[:30]}_FX{start + offset}"
-        fields.append(field)
-    return root
 
 
 def create_components(org, specs: list[dict], namespace_prefix: str = "FlowToolKit.") -> dict:

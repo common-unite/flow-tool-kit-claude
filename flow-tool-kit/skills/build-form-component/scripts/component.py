@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Check, map and write Flow Tool Kit Form Components. Python 3 standard library only; never touches an org.
 
+Build a component from its choices: the Python Form Builder writes every key, name and default (never write the JSON
+by hand); the result is checked as it is written:
+    python3 component.py build <choices.json> --out <component.json> [--fields <field rows.json>] [--user-id <Id>]
+                               [--catalog catalog.json] [--plan plan.json] [--edition paid|free]
+
 Check a component before it is written (component JSON, or a folder of custom metadata record files):
     python3 component.py check <component.json | customMetadata folder> [--catalog catalog.json] [--plan plan.json]
                                [--edition paid|free] [--json]
@@ -13,7 +18,7 @@ component, and record the check on its entry (components[].checked), which build
     python3 component.py check-plan <plan.json> [--component <key> ...] [--catalog catalog.json]
 
 Extend a component: a new version under its own name with the added fields; the original is never changed:
-    python3 component.py extend <original.json> --name <New_Name> --add <added-fields.json> --out <new.json>
+    python3 component.py extend <original.json> --name <New_Name> --add <added field choices.json> --out <new.json>
 
 Write custom metadata record files for an org with Flow Tool Kit installed (Claude Code; deploy them with the CLI):
     python3 component.py cmt <component.json> --out <force-app/main/default/customMetadata>
@@ -36,6 +41,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared
 import addressparts  # noqa: E402  the address rule, one copy for every skill
 import checked  # noqa: E402  the record of a passing check, which build-template reads
 import fieldmeaning  # noqa: E402  the meaning check: a field that already means the same is used before a new one
+import formchoices  # noqa: E402  component JSON is made only by the Python Form Builder, from the model's choices
+from formbuilder import FormBuilder  # noqa: E402  the form tag every child name starts with
 
 NS = "FlowToolKit__"
 STAR = "*__"
@@ -367,10 +374,12 @@ class Checker:
         self.edition_checks(root)
         self.mapping(root)
 
-        names = {"rule": {}, "section": {}, "field": {}}
+        names = {"rule": {}, "section": {}, "field": {}, "condition": {}}
+        tag = FormBuilder.form_id_tag(name) if name != "?" else ""
 
         def claim(kind, qname, where):
-            """Names are unique within one kind of record (rules, sections, fields), not across kinds."""
+            """Names are unique within one kind of record (rules, sections, fields), not across kinds. Every child starts
+            with the component's form tag, as the Form Builder names it (getFormIdTag, setId)."""
             if not qname:
                 return
             seen = names[kind]
@@ -378,9 +387,13 @@ class Checker:
                 self.add("error", "duplicate-name", where, f"{qname} is also used by another {kind} at {seen[bare(qname)]}; "
                          f"{kind} names are unique across the org")
             seen[bare(qname)] = where
-            if self.path == "record" and name != "?" and not qname.startswith(name) and qname != name:
-                self.add("warning", "child-name", where, f"{qname} does not start with the component's name {name}; child names "
-                         "are unique across the org, and a clash stops the import")
+            if tag and not bare(qname).startswith(tag + "_"):
+                # a metadata record keeps the name it was deployed under, so there it is a warning; a record component
+                # this plugin builds is named by the Python Form Builder, so there it is an error
+                self.add("warning" if self.path == "metadata" else "error", "child-name", where,
+                         f"{qname} does not start with the component's form tag {tag}_; the Form Builder names every section, "
+                         "field, rule and condition from it. Build the component with component.py build (the Python Form "
+                         "Builder) instead of writing names")
 
         rules = {}
         for i, rule in enumerate(get(root, "conditionalLogic__r") or []):
@@ -388,6 +401,8 @@ class Checker:
             qname = rule.get("QualifiedApiName")
             claim("rule", qname, where)
             rules[bare(qname)] = {"rule": rule, "used": False, "where": where, "name": qname}
+            for c, cond in enumerate(get(rule, "conditions__r") or []):
+                claim("condition", cond.get("QualifiedApiName"), f"{where}.conditions[{c}]")
         sections = get(root, "sections__r")
         if not isinstance(sections, list):
             self.add("error", "bad-shape", "root", "sections__r must be a plain array of sections")
@@ -505,12 +520,12 @@ class Checker:
         component_fields = set()
         for section in get(root, "sections__r") or []:
             for field in get(section, "fields__r") or []:
-                if get(field, "fieldName__c"):
-                    component_fields.add(full(get(field, "fieldName__c")))
+                if formchoices.field_name(field):
+                    component_fields.add(full(formchoices.field_name(field)))
         for rule in get(root, "conditionalLogic__r") or []:
             for cond in get(rule, "conditions__r") or []:
-                if get(cond, "fieldName__c"):
-                    component_fields.add(full(get(cond, "fieldName__c")))
+                if formchoices.field_name(cond):
+                    component_fields.add(full(formchoices.field_name(cond)))
         for target, source in data["fields"].items():
             where = f"root mapping {target}"
             target_bare = bare(target)
@@ -529,10 +544,15 @@ class Checker:
 
     def field(self, field, where):
         obj = canonical_object(get(field, "Object__c") or self.object)
-        name = get(field, "fieldName__c")
+        name = formchoices.field_name(field)
         info = self.field_ref(obj, name, where)
         self.values(field, "field", where)
         family = type_family((info or {}).get("type"))
+        data_type = "boolean" if family == "boolean" else (get(field, "fieldName__r") or {}).get("DataType")  # catalog text, else the describe
+        if get(field, "required__c") is True and formchoices.plain_checkbox(data_type, {"booleanType__c": get(field, "booleanType__c")}):
+            self.add("error", "required-checkbox", where, f"{bare(name)} is a checkbox marked required: Salesforce never requires a "
+                     "boolean, so required is only a display choice. Leave it off, or show the field as a picklist, radio or "
+                     "attestation (booleanType__c) to ask for an answer")
         if SCALE_FIELD.match(bare(name or "")) and (get(field, "picklistOptionOverrides__c") or get(field, "picklistOptionLabels__c")):
             self.add("warning", "scale-field", where, f"{bare(name)} draws its fixed packaged scale and ignores option overrides "
                      "and labels; a question with its own options needs its own picklist field")
@@ -569,12 +589,12 @@ class Checker:
             if not isinstance(scale, list) or not scale or not all(isinstance(s, dict) and "label" in s and "value" in s for s in scale):
                 self.add("error", "likert", where, 'Number mode needs Likert_Scale__c: [{"label": "Never", "value": 0}, ...]')
         for f in fields:
-            info = self.catalog.field(canonical_object(get(f, "Object__c") or self.object), get(f, "fieldName__c")) or {}
+            info = self.catalog.field(canonical_object(get(f, "Object__c") or self.object), formchoices.field_name(f)) or {}
             family = type_family(info.get("type"))
             if mode == "Number" and family not in (None, "number"):
-                self.add("error", "likert", where, f"{get(f, 'fieldName__c')}: Number mode rows must be number fields")
+                self.add("error", "likert", where, f"{formchoices.field_name(f)}: Number mode rows must be number fields")
             if mode == "Picklist" and family not in (None, "picklist"):
-                self.add("error", "likert", where, f"{get(f, 'fieldName__c')}: Picklist mode rows must be picklists on one scale")
+                self.add("error", "likert", where, f"{formchoices.field_name(f)}: Picklist mode rows must be picklists on one scale")
         total = get(section, "Alternative_Field__c")
         if total:
             info = self.field_ref(self.object, total, where, "total field")
@@ -624,7 +644,7 @@ class Checker:
             elif op not in NO_VALUE_OPS and get(cond, "value__c") in (None, ""):
                 self.add("error", "missing-key", cwhere, f"{op} needs a value__c")
             if not validation:
-                self.field_ref(canonical_object(get(cond, "Object__c") or self.object), get(cond, "fieldName__c"), cwhere, "condition")
+                self.field_ref(canonical_object(get(cond, "Object__c") or self.object), formchoices.field_name(cond), cwhere, "condition")
 
 
 # ---- custom metadata files -------------------------------------------------------------------------------------------
@@ -724,7 +744,7 @@ def emit_cmt(component, form_object=None, new_form_object=False):
             files[f"{NS}Form_Conditional_Logic_Condition.{cname}.md-meta.xml"] = record_xml(
                 f"Condition {c}: {rule.get('Label') or rname}"[:40],
                 [("Delete__c", False), ("Form__c", form), ("Object__c", cobj), ("conditionalLogic__c", rname),
-                 ("config__c", json.dumps(config, indent=2, ensure_ascii=False)), ("fieldName__c", full(get(cond, "fieldName__c"))),
+                 ("config__c", json.dumps(config, indent=2, ensure_ascii=False)), ("fieldName__c", full(formchoices.field_name(cond))),
                  ("position__c", get(cond, "position__c") or c), ("value__c", None if value in (None, "") else str(value))]
                 + ([("UserValidation__c", get(cond, "UserValidation__c"))] if get(cond, "UserValidation__c") else []))
 
@@ -760,12 +780,12 @@ def emit_cmt(component, form_object=None, new_form_object=False):
             config.setdefault(NS + "displayType__c", "SHOW")
             for width in ("widthSmall__c", "widthMedium__c", "widthLarge__c"):
                 config.setdefault(NS + width, "12")
-            label = plain_text(get(field, "customLabel__c") or "") or re.sub(r"__c$", "", bare(get(field, "fieldName__c") or fname)).replace("_", " ")
+            label = plain_text(get(field, "customLabel__c") or "") or re.sub(r"__c$", "", bare(formchoices.field_name(field) or fname)).replace("_", " ")
             columns = [("Delete__c", False), ("Form__c", form), ("Form_Section__c", sname), ("Object__c", fobj),
                        ("addressFieldType__c", get(field, "addressFieldType__c")),
                        ("conditionalLogic__c", rule_names.get(bare(flogic), bare(flogic)) if flogic else None),
                        ("config__c", json.dumps(config, indent=2, ensure_ascii=False)),
-                       ("fieldName__c", full(get(field, "fieldName__c"))), ("position__c", get(field, "position__c") or f),
+                       ("fieldName__c", full(formchoices.field_name(field))), ("position__c", get(field, "position__c") or f),
                        ("readOnly__c", bool(get(field, "readOnly__c", False))), ("required__c", bool(get(field, "required__c", False))),
                        ("referenceFormComponent__c", get(field, "referenceFormComponent__c"))]
             files[f"{NS}Form_Field.{fname}.md-meta.xml"] = record_xml(label, [c for c in columns if c[1] is not None])
@@ -851,76 +871,20 @@ def _object_from_form_object(value):
 # ---- plan helpers ----------------------------------------------------------------------------------------------------
 
 def _children_renamed(root, old, new):
-    """Every child name (sections, fields, rules, conditions) given the new component's name in front of its old suffix,
-    and every value that named an old child rewritten, so the copy shares no name with the original."""
-    renames = {}
-
-    def collect(node, in_list=False):
-        if isinstance(node, dict):
-            name = node.get("QualifiedApiName")
-            if in_list and isinstance(name, str) and name not in renames:
-                suffix = name[len(old):] if old and name.startswith(old) else "_" + name
-                candidate = new + suffix
-                renames[name] = candidate if len(candidate) <= 40 else f"{new[:30]}_C{len(renames) + 1:03d}"
-            for value in node.values():
-                collect(value)
-        elif isinstance(node, list):
-            for item in node:
-                collect(item, True)
-
-    def rewrite(node):
-        if isinstance(node, dict):
-            return {k: rewrite(v) for k, v in node.items() if k not in ("Id", "attributes") and local(k) not in ("Version__c", "VersionId__c", "Form_Managers__c")}
-        if isinstance(node, list):
-            return [rewrite(item) for item in node]
-        if isinstance(node, str) and (node in renames or bare(node) in renames):
-            return renames.get(node) or renames[bare(node)]
-        return node
-    collect(root)
-    return rewrite(root)
+    """The component copied under the new name by the Python Form Builder's Clone Form: every child (sections, fields,
+    rules, conditions) named again from the new form's tag, so the copy shares no name with the original. consolidate-
+    sections calls it by this name."""
+    return formchoices.copy_component(root, new)
 
 
 def extend_component(original, new_name, added, label=None, description=None):
-    """The new version an extend answer asks for: the original copied as it is under new_name, every child renamed,
-    plus the added fields at the end of its last input section. The original is never changed."""
-    old = original.get("QualifiedApiName") or ""
-    if not new_name or not API_NAME.match(new_name) or "__" in new_name:
-        raise ValueError("--name must be a new API name: letters, digits and single underscores")
-    if bare(new_name) == bare(old):
-        raise ValueError(f"extend builds a new version under its own name; {new_name} is the original. Changing the original "
-                         "is 'update the shared component', its own question")
-    if not added:
-        raise ValueError("extend adds at least one field")
-    root = _children_renamed(json.loads(json.dumps(original)), old, new_name)
-    root["QualifiedApiName"] = new_name
-    names = ", ".join(plain_text(get(f, "customLabel__c") or "") or bare(get(f, "fieldName__c") or "") for f in added)
-    root["Label"] = (label or f"{original.get('Label') or old} with {names}")[:80]
-    root[STAR + "Description__c"] = (description or f"A version of {original.get('Label') or old} with {names} added. The original "
-                                     "component is unchanged, so the templates that use it keep it.")[:255]
-    for key in [k for k in root if local(k) == "Description__c" and k != STAR + "Description__c"]:
-        del root[key]
-    sections = get(root, "sections__r") or []
-    inputs = [x for x in sections if (get(x, "sectionType__c") or "inputSection") == "inputSection"]
-    if not inputs:
-        raise ValueError(f"{old} has no input section to add fields to")
-    target = inputs[-1]
-    fields = get(target, "fields__r")
-    if fields is None:
-        fields = target.setdefault(STAR + "fields__r", [])
-    have = {full(get(f, "fieldName__c") or "") for f in fields}
-    start = max([int(get(f, "position__c") or 0) for f in fields] or [0])
-    n = 0
-    for field in added:
-        if full(get(field, "fieldName__c") or "") in have:
-            continue
-        n += 1
-        field = dict(field)
-        field[STAR + "position__c"] = start + n
-        field["QualifiedApiName"] = f"{new_name[:30]}_FX{start + n}"
-        fields.append(field)
-    if not n:
-        raise ValueError("every added field is already on the component; reuse it instead")
-    return root
+    """The new version an extend answer asks for: the original cloned under new_name, plus the added fields (field
+    choices, or another component's field JSON) at the end of its last input section, all by the Python Form Builder.
+    The original is never changed."""
+    try:
+        return formchoices.extend_component(original, new_name, added, label, description)
+    except formchoices.ChoiceError as error:
+        raise ValueError(str(error)) from error
 
 
 def plan_findings(plan, component):
@@ -1128,6 +1092,27 @@ def command_check_plan(args):
     return 0
 
 
+def command_build(args):
+    choices = load_json(args.choices)
+    rows = load_json(args.fields) if args.fields else None
+    notes = []
+    try:
+        component = formchoices.build_component(choices, field_options=rows, user_id=args.user_id or "", notes=notes)
+    except formchoices.ChoiceError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    pathlib.Path(args.out).write_text(json.dumps(component, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    for note in notes:
+        print(f"note: {note}")
+    catalog = Catalog(load_json(args.catalog)) if args.catalog else Catalog()
+    plan = load_json(args.plan) if args.plan else {}
+    edition = args.edition or ((plan.get("intake") or {}).get("edition")) or catalog.edition
+    findings = Checker(catalog, planned_fields(plan), edition, path="record").run(component) + plan_findings(plan, component)
+    print(f"wrote {args.out}: {component['QualifiedApiName']}, made by the Python Form Builder")
+    print_findings(findings, component["QualifiedApiName"])
+    return 1 if any(f["severity"] == "error" for f in findings) else 0
+
+
 def command_extend(args):
     added = load_json(args.add)
     if isinstance(added, dict):
@@ -1196,6 +1181,15 @@ def main(argv=None):
     check.add_argument("--edition", choices=["paid", "free"])
     check.add_argument("--json", action="store_true")
     check.set_defaults(func=command_check)
+    bd = sub.add_parser("build", help="build component JSON from its choices with the Python Form Builder, then check it")
+    bd.add_argument("choices", help="the choices: name, label, object, description, category, sections, rules")
+    bd.add_argument("--out", required=True)
+    bd.add_argument("--fields", help="the object's field rows (Utilities.getFormFieldOptions), when the org was read")
+    bd.add_argument("--user-id", help="the running user's Id, whose tail completes each name")
+    bd.add_argument("--catalog", help="org-catalog's catalog.json")
+    bd.add_argument("--plan", help="form-design's plan.json (planned new fields, edition)")
+    bd.add_argument("--edition", choices=["paid", "free"])
+    bd.set_defaults(func=command_build)
     cp = sub.add_parser("check-plan", help="check a shared-new or extend component in plan.json and record the check there")
     cp.add_argument("plan")
     cp.add_argument("--component", action="append", help="the component's key in plan.json (repeat it; default: every "
@@ -1205,7 +1199,8 @@ def main(argv=None):
     ex = sub.add_parser("extend", help="a new version of a component with added fields; the original is never changed")
     ex.add_argument("component", help="the original component's JSON (its Export token)")
     ex.add_argument("--name", required=True, help="the new version's API name")
-    ex.add_argument("--add", required=True, help="JSON array of the component fields to add")
+    ex.add_argument("--add", required=True, help="JSON array of the fields to add, as field choices (field, type, label, "
+                                                 "required, read_only, widths, settings), the same as build")
     ex.add_argument("--out", required=True)
     ex.add_argument("--label")
     ex.add_argument("--description")

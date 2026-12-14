@@ -197,7 +197,8 @@ def main(argv=None) -> int:
         trial = copy.deepcopy(plan)
         # The house defaults first, the same on every draw (consistency.py), then the field ladder and the form-type rules
         changes = (brandlook.keep_before(trial) + consistency.apply(trial, planrules.load_ir(trial, base), fields=not args.keep_fields)
-                   + ([] if args.keep_fields else ladder.place(trial)) + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base))
+                   + ([] if args.keep_fields else ladder.place(trial) + consistency.follow_principles(trial))  # again: on the fields the ladder placed
+                   + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base))
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
             failed = True

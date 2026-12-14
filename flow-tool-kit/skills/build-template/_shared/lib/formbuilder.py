@@ -44,6 +44,12 @@ class _Undefined:
     def __bool__(self):
         return False
 
+    def __copy__(self):
+        return self  # one undefined: a copied form keeps it, so the JSON still leaves the key out
+
+    def __deepcopy__(self, memo):
+        return self
+
 
 UNDEFINED = _Undefined()
 
@@ -95,6 +101,9 @@ SWAP_REFERENCE_SETTINGS = {"FlowToolKit__minDateFieldName__c", "FlowToolKit__max
 LIKERT_SHARED_FIELDS = {"FlowToolKit__picklistOptionOverrides__c", "FlowToolKit__picklistOptionLabels__c",
                         "FlowToolKit__picklistOptionScores__c", "FlowToolKit__picklistOptionSettings__c"}
 
+USER_VALIDATIONS = {"User.IsGuest": "IsGuest", "User.LanguageLocaleKey": "LanguageLocaleKey", "User.Profile": "Profile",
+                    "User.Role": "Role", "Record.IsNew": "IsNew", "Device.DeviceSize": "DeviceSize",
+                    "User.CustomPermission": "CustomPermission"}
 NUMBER_DATA_TYPES = {"currency", "double", "int", "integer", "long", "percent"}
 
 
@@ -758,6 +767,75 @@ class FormBuilder:
         self._reset_widths()
         return self.form
 
+    def clone_form(self, name: str | None = None) -> dict:
+        """formBuilder.js#handleCloneForm, formBuilderHelper.js#cloneForm: the open form copied under a new name, every
+        rule, condition, section and field named again from the new form tag. `name` is the plugin's purpose name for
+        the copy (name_form); left out, the Form Builder's own setFormId names it."""
+        form = _clone(self.form)
+        if name:
+            for key in ("DeveloperName", "QualifiedApiName", "value"):
+                form[key] = name
+            form.pop("Id", None)
+        else:
+            developer = _or(_path(form, "FlowToolKit__Form_Object__r", "FlowToolKit__Object__r", "DeveloperName"),
+                            form.get("DeveloperName", UNDEFINED), form.get("QualifiedApiName", UNDEFINED), "Form")
+            self._set_form_id(form, _substring(developer, 0, 4) + "_")
+        tag = self.form_id_tag(_or(form.get("DeveloperName", UNDEFINED), form.get("QualifiedApiName", UNDEFINED)))
+        form.pop("FlowToolKit__DemoRecord__c", None)
+        logic_map = {}
+        form_id = _or(form.get("Id", UNDEFINED), form.get("_Id", UNDEFINED))
+        owner = {"Label": form.get("Label", UNDEFINED), "QualifiedApiName": form.get("QualifiedApiName", UNDEFINED)}
+        for index, logic in enumerate(form.get("FlowToolKit__conditionalLogic__r") or []):
+            old = logic.get("QualifiedApiName", UNDEFINED)
+            self._set_id(logic, f"{tag}_FL{index}")
+            logic_map[old] = logic["QualifiedApiName"]
+            _set(logic, "FlowToolKit__Form__c", form_id)
+            logic["FlowToolKit__Form__r"] = dict(owner)
+            for number, condition in enumerate(logic.get("FlowToolKit__conditions__r") or []):
+                self._set_id(condition, f"{tag}_FC{_js_str(_or(condition.get('FlowToolKit__position__c', UNDEFINED), 0))}{number}")
+                _set(condition, "FlowToolKit__Form__c", form_id)
+                condition["FlowToolKit__Form__r"] = dict(owner)
+                _set(condition, "FlowToolKit__conditionalLogic__c", logic.get("_Id", UNDEFINED))
+                condition["FlowToolKit__conditionalLogic__r"] = {"Id": logic.get("_Id", UNDEFINED), "Label": logic.get("Label", UNDEFINED),
+                                                                 "QualifiedApiName": logic["QualifiedApiName"]}
+
+        def relink(piece):
+            ref = _get(piece.get("FlowToolKit__conditionalLogic__r", UNDEFINED), "QualifiedApiName")
+            if _truthy(ref) and ref in logic_map:
+                piece["FlowToolKit__conditionalLogic__r"] = {"QualifiedApiName": logic_map[ref]}
+            else:
+                piece.pop("FlowToolKit__conditionalLogic__r", None)
+        for index, section in enumerate(form.get("FlowToolKit__sections__r") or []):
+            self._set_id(section, f"{tag}_FS{_js_str(_or(section.get('FlowToolKit__position__c', UNDEFINED), 0))}{index}")
+            section["hide"] = False
+            _set(section, "FlowToolKit__Form__c", form_id)
+            section["FlowToolKit__Form__r"] = dict(owner)
+            relink(section)
+            for number, field in enumerate(section.get("FlowToolKit__fields__r") or []):
+                self._set_id(field, f"{tag}_FF{_js_str(_or(field.get('FlowToolKit__position__c', UNDEFINED), 0))}{number}")
+                field["hide"] = False
+                _set(field, "FlowToolKit__Form__c", form_id)
+                field["FlowToolKit__Form__r"] = dict(owner)
+                field["FlowToolKit__Form_Section__c"] = section["QualifiedApiName"]
+                field["FlowToolKit__Form_Section__r"] = {"QualifiedApiName": section["QualifiedApiName"]}
+                relink(field)
+        form["Label"] = _substring("(Clone) " + _js_str(form.get("Label", UNDEFINED)), 0, 40)
+        form["FlowToolKit__Description__c"] = ""
+        self.form = form
+        return form
+
+    def name_form(self, name: str) -> None:
+        """Not a Form Builder action: the plugin names a new component for its purpose (the Form Builder makes a name
+        from the object). The form takes the name as setIdFields writes it, and the new form's default section is named
+        again with the new form tag, as setId names every later piece, so every child starts with the form's tag."""
+        form = self.form
+        for key in ("DeveloperName", "QualifiedApiName", "value"):
+            form[key] = name
+        tag = self.form_id_tag(name)
+        for section in form.get("FlowToolKit__sections__r") or []:
+            self._set_id(section, tag + "_FS")
+            _set(section, "FlowToolKit__Form__r", {"Label": form.get("Label", UNDEFINED), "QualifiedApiName": name})
+
     def add_section(self, section_type: str, after: str | None = None) -> dict | None:
         """formBuilder.js#handleNewSection: Insert New Section of a type, placed at the position of `after`
 
@@ -1170,6 +1248,66 @@ class FormBuilder:
             return
         self.set_rule_parameter(name, FORMVALIDITY, f"Custom Logic Error: ({label}) {error}")
 
+    def set_condition_field(self, rule_name: str, condition_name: str, field_value: str) -> None:
+        """formBuilderConditionalLogicCondition.js#handleFieldNameChange, then formBuilder.js#handleConditionFieldNameChange:
+        the condition's field (a field option's value, or a User.* / Record.IsNew / Device.DeviceSize choice); its value is
+        cleared and its operator reset"""
+        condition = self._condition(rule_name, condition_name)
+        if condition is None:
+            return
+        validation = USER_VALIDATIONS.get(field_value)
+        if validation is not None:
+            reference = {"QualifiedApiName": "Id", "DataType": "Id", "Label": "Id"}
+            operation = "TRUE" if field_value in ("User.IsGuest", "User.CustomPermission", "Record.IsNew") else "=="
+            condition["FlowToolKit__UserValidation__c"] = validation
+            stored_name = "Id"
+        else:
+            option = next(o for o in self._field_options if o.get("value", UNDEFINED) == field_value)
+            reference = {"QualifiedApiName": option["value"], "DataType": option["type"].lower(), "Label": option["value"]}
+            operation = operator_options(reference["DataType"])[0]["value"]
+            condition.pop("FlowToolKit__UserValidation__c", None)
+            stored_name = option["value"]
+        condition["FlowToolKit__fieldName__r"] = reference
+        condition["FlowToolKit__fieldName__c"] = stored_name
+        condition["FlowToolKit__value__c"] = None
+        condition["FlowToolKit__operation__c"] = operation or None
+
+    def set_condition_operator(self, rule_name: str, condition_name: str, value) -> None:
+        """formBuilder.js#handleConditionOperatorChange"""
+        condition = self._condition(rule_name, condition_name)
+        if condition is not None:
+            condition["FlowToolKit__operation__c"] = value
+
+    def set_condition_value(self, rule_name: str, condition_name: str, value) -> None:
+        """formBuilder.js#handleConditionValueChange"""
+        condition = self._condition(rule_name, condition_name)
+        if condition is not None:
+            condition["FlowToolKit__value__c"] = value
+
+    def _condition(self, rule_name: str, condition_name: str) -> dict | None:
+        """formBuilder.js#retrieveConditionFromLogic"""
+        rule = self.rule(rule_name) or {}
+        return next((c for c in rule.get("FlowToolKit__conditions__r") or [] if c.get("QualifiedApiName", UNDEFINED) == condition_name), None)
+
+    # ---- the form's own settings (formBuilder.js) ----
+
+    def set_form_label(self, value) -> None:
+        """formBuilder.js#applyPendingFormLabel: the Form Component Name"""
+        self.form["Label"] = _substring(_js_str(_or(value, "Unnamed Form")), 0, 40)
+
+    def set_form_description(self, value) -> None:
+        """formBuilder.js#applyPendingFormDescription"""
+        self.form["FlowToolKit__Description__c"] = _substring(_js_str(_or(value, "")), 0, 255)
+
+    def set_filing(self, folder, tags) -> None:
+        """formBuilder.js#handleFilingChange: the component's folder and tags"""
+        self.form["FlowToolKit__Folder__c"] = folder
+        self.form["FlowToolKit__Tags__c"] = tags
+
+    def set_category_tag(self, value) -> None:
+        """formBuilder.js#handleCategoryTagChange"""
+        self.form["FlowToolKit__CategoryTag__c"] = value
+
     # ---- the field editor's display types (formBuilderSectionField.js) ----
 
     def field_display_options(self, section_name: str, field_name: str, object_info: dict) -> dict:
@@ -1344,7 +1482,7 @@ def field_display_options(field: dict, object_info: dict) -> dict:
     is_record_type = api_name == "RecordTypeId"
     length = info.get("length", UNDEFINED)
     show = {
-        "picklist": (data_type in ("picklist", "multipicklist") or is_record_type) and not _truthy(info.get("controllerName", UNDEFINED)),
+        "picklist": data_type in ("picklist", "multipicklist") or is_record_type,
         "boolean": data_type == "boolean" and not calculated,
         "string": data_type == "string" and "formqualifiedapiname" not in name and not calculated,
         "number": data_type in NUMBER_DATA_TYPES and not calculated,
@@ -1356,6 +1494,9 @@ def field_display_options(field: dict, object_info: dict) -> dict:
     if data_type == "picklist" or is_record_type:
         picklist = [
             {"label": "Default", "value": "standard", "description": "Display as a standard dropdown picklist"},
+        ] + ([{"label": "Advanced Picklist", "value": "searchablecombobox",
+               "description": "A searchable list with optional icons and groups: the person types to filter it. Best for long lists such as countries."}]
+             if data_type == "picklist" else []) + [
             {"label": "Radio Picklist", "value": "radio", "description": "Display as radio options"},
             {"label": "Radio Buttons", "value": "radiobuttons", "description": "Display as grouped button options"},
             {"label": "Radio Buttons (Separated)", "value": "separatedbuttons", "description": "Display as individual buttons with a gap between each, wrapping onto further rows"},
@@ -1363,7 +1504,8 @@ def field_display_options(field: dict, object_info: dict) -> dict:
             {"label": "Path", "value": "pathbuttons", "description": "Display as a linear path"},
             {"label": "Survey Buttons", "value": "surveybuttons", "description": "Display as vertical full-width option cards"},
             {"label": "Visual Picker", "value": "visualpicker", "description": "Display as selectable cards showing an icon or image per option"},
-        ] + ([{"label": selector["label"], "value": selector["value"], "description": selector["description"]}] if selector else [])
+        ] + (
+            [{"label": selector["label"], "value": selector["value"], "description": selector["description"]}] if selector else [])
     elif data_type == "multipicklist":
         picklist = [
             {"label": "Default", "value": "standard"},

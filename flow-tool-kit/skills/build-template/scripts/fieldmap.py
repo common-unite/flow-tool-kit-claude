@@ -53,6 +53,26 @@ def opens_with(statement: str, label: str) -> bool:
     return bool(label_words) and _plain(statement).startswith(label_words)
 
 
+# A plan control's Salesforce data type, for the Form Builder's field option when the org's describe was not read
+# (formchoices): it picks the field's first operator in a rule and the type the field's describe copy carries.
+CONTROL_TYPES = {"Checkbox": "boolean", "Picklist": "picklist", "MultiPicklist": "multipicklist", "NumberInput": "double",
+                 "DateInput": "date", "TextArea": "textarea", "Lookup": "reference", "TextInput": "string",
+                 "FileUpload": "textarea", "ImageUpload": "textarea", "SignaturePad": "textarea", "Address": "string"}
+FORMATTED_TYPES = {"email": "email", "phone": "phone", "url": "url", "datetime": "datetime", "time": "time"}
+
+
+def data_type(field: dict) -> str:
+    """The field's data type: the plan's own `type`, else its control's (a FormattedInput by its variant)."""
+    if field.get("type"):
+        return str(field["type"]).lower()
+    variant = str(field.get("variant") or "").lower()
+    if field.get("control") == "Address" and variant == "address":
+        return "address"
+    if field.get("control") in ("FormattedInput", "DateInput") and variant in FORMATTED_TYPES:
+        return FORMATTED_TYPES[variant]
+    return CONTROL_TYPES.get(field.get("control") or "", "string")
+
+
 def columns_size(columns) -> str:
     """A plan's `columns` as picklistColumnsSize__c stores it: auto (or none) is none, which wraps the options at content
     width; grow fills one row; a number is that many columns (form-design's planrules.columns_size, the same table)."""
@@ -224,7 +244,7 @@ def section_parts(section: dict) -> list[dict]:
             title = section.get("inner_title") if first else None
             if not title and address_title(section, row):
                 title = row["label"]
-            parts.append({"title": title, "label": label, "fields": run,
+            parts.append({"title": title, "label": label, "fields": run, "frame": section.get("inner_frame"),  # sectionTheme__c (headers.theme)
                           "type": addressparts.SECTION_TYPE if kind == "address" else section.get("inner_type"),
                           "likert_mode": section.get("likert_mode") or section.get("Likert_Mode__c"), "likert_scale": section.get("likert_scale")})
     return parts
@@ -233,7 +253,10 @@ def section_parts(section: dict) -> list[dict]:
 def address_title(section: dict, row: dict) -> bool:
     """Whether an address's own section shows its row's label as a header. The package draws an editable address with
     its label hidden and names it by its section header, as Form Builder's New Address section does, so the label goes
-    there; not when the section's own header already says the same words."""
+    there; not when the section's own header already says the same words, nor when the row says `address_heading: false`
+    (form-design consistency.address_headings: the section is titled for the address, or its header is hidden; #409)."""
+    if row.get("address_heading") is False:
+        return False
     label = str(row.get("label") or "").strip()
     header = str(section.get("Header_Title__c") or "").strip() if section.get("Show_Header__c") is not False else ""
     return bool(label) and label.casefold() != header.casefold()

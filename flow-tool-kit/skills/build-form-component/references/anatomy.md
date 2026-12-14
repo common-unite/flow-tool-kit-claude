@@ -1,8 +1,10 @@
 # Form Component JSON: anatomy
 
+> **Read this page to choose settings and to read the JSON the Python Form Builder wrote; never to write JSON.** Every component is built from choices with `scripts/component.py build` ([boundary-shape-and-json.md](boundary-shape-and-json.md), Build the JSON). The short examples below show the keys a choice's `settings` carry.
+>
 > **This page describes the component JSON only: the shape of a Form Component record, of an Export token and of inline JSON on a page section. Do not apply it to custom metadata `config__c`.**
 >
-> Several rules below (`QualifiedApiName` required, `fields__r` present even when empty, the `is*Section` flags) are right for the JSON and wrong for metadata. In a metadata record's `config__c`, `sections__r` and `fields__r` are **fatal**: `config__c` is a flat copy of one record, so an empty children array tells the package the form has no children and overrides the child records it would otherwise read. The form resolves to nothing and the template that uses it fails. For metadata, author this JSON and let `scripts/component.py cmt` write the records; [metadata-path.md](metadata-path.md) has the details.
+> Several rules below (`QualifiedApiName` required, `fields__r` present even when empty, the `is*Section` flags) are right for the JSON and wrong for metadata. In a metadata record's `config__c`, `sections__r` and `fields__r` are **fatal**: `config__c` is a flat copy of one record, so an empty children array tells the package the form has no children and overrides the child records it would otherwise read. The form resolves to nothing and the template that uses it fails. For metadata, build the component JSON from choices and let `scripts/component.py cmt` write the records; [metadata-path.md](metadata-path.md) has the details.
 
 ## Where the JSON lives and how it renders
 
@@ -110,10 +112,11 @@ The browser and the server read the same permission, so both agree on what the v
 
 How rules act: the element's own `displayType__c` is the action. `SHOW` means visible only while the rule matches (a reveal); `HIDE` means hidden while it matches; `REQUIRED` and `READONLY` apply while it matches and the element stays visible. Hidden fields have their values cleared. A rule that governs a whole section goes on the section, not on each of its fields.
 
-## Emission style
+## What the builder writes
 
-- Absent keys instead of `null`, empty strings or `false`; booleans only when `true`.
-- Widths are strings (`"6"`, `"shrink"`), `"12"` may be left out. Positions are numbers. `min__c`, `max__c`, `step__c` are text. `imageOverlayOpacity__c` and `columnInitialWidth__c` are numbers.
-- Leave out what the package fills in when the form loads: children's `VersionId__c`, parent stubs, the field details join, `*__Object__c` when it equals the component's object.
+- Every key the Form Builder writes, its default included: `false`, `""`, `null`, `"SHOW"`, widths `"12"`, and the display keys (`sectionClass`, `fieldClass`, `large`, `validForReview`). Older plugin builds left defaults out; the package reads both.
+- Widths are strings (`"6"`, `"shrink"`). Positions are numbers. `min__c`, `max__c`, `step__c` are text. `imageOverlayOpacity__c` and `columnInitialWidth__c` are numbers.
+- A field's `fieldName__c` is `Object.Field` (`Contact.Email`), with the field's describe in `fieldName__r`; a condition's `fieldName__c` is the plain field name. The package binds both by `fieldName__r.QualifiedApiName`.
+- Children are named from the form tag (`<tag>_FS`, `_FF<position>`, `_FL`, `_FC<count>`, then the clock and counter); `config__c` is never written.
 - Strip every `Id` before reusing JSON from another org.
 - Merge tokens name only fields that exist.

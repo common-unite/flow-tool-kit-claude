@@ -1,6 +1,6 @@
 # The boundary, the edition, the shape and the JSON
 
-Moved from this skill's SKILL.md, read on demand: Decide the boundary, Where the answers land: the edition decides, Pick the shape: metadata, record or JSON, Author the JSON, Sections that need a flow or custom code.
+Moved from this skill's SKILL.md, read on demand: Decide the boundary, Where the answers land: the edition decides, Pick the shape: metadata, record or JSON, Build the JSON, Sections that need a flow or custom code.
 
 ## Decide the boundary
 
@@ -33,9 +33,9 @@ Every component is built in one of three shapes ([_shared/standards/component-sh
 
 | Shape | Use it when | Trade-off | How it is built |
 |---|---|---|---|
-| **JSON** (questions attached directly to one page section, a form component inside a flow, or a dynamic form component on an Experience Cloud page) | **The default for every new section** unless reuse is known at design time: the easiest to build and change, and it cannot conflict with a shared component. Also when the questions must stay fixed to that form, section or page | Every edit is made in each place that carries it; reuse found later is consolidated into one shared component then | Author the same JSON and check it; build-template writes it into the section (plan decision `form-only`, shape `json`), or paste it into the flow's or page's form component |
-| **Record component** (`Form_Component__c`, record type Record Component) | **Reuse is known at design time**: the same block is placed in more than one section, Repeater, Table or form, and the plan says so. One form can be enough (a section and a Repeater that repeat the same block). Built right away, and every place references it. Shared across flows, Form Templates and record page forms | Not version controlled; moves between orgs by Export and Import; guests need a sharing rule | Author the JSON, check it, create it through the package's import (chat or Claude Code). Bound as `<Name>_v0`. [references/record-path.md](record-path.md) |
-| **Metadata component** (`Form__mdt` and its sections, fields and rules) | A shared component is **final** and should live in version control, so one deployed update reaches every Form Template, flow and Lightning record page form that uses it. Reached through convert-to-metadata once the work is final, or built as metadata from the start only when the person asks | A change is a deploy (Claude Code), then **Reset Form Cache** | Author the component JSON, then `scripts/component.py cmt` writes the namespaced record files; `sf project deploy start` with the person's go-ahead. Bound by its plain name. [references/metadata-path.md](metadata-path.md) |
+| **JSON** (questions attached directly to one page section, a form component inside a flow, or a dynamic form component on an Experience Cloud page) | **The default for every new section** unless reuse is known at design time: the easiest to build and change, and it cannot conflict with a shared component. Also when the questions must stay fixed to that form, section or page | Every edit is made in each place that carries it; reuse found later is consolidated into one shared component then | Build the JSON from choices (`component.py build`); build-template writes it into the section (plan decision `form-only`, shape `json`), or paste it into the flow's or page's form component |
+| **Record component** (`Form_Component__c`, record type Record Component) | **Reuse is known at design time**: the same block is placed in more than one section, Repeater, Table or form, and the plan says so. One form can be enough (a section and a Repeater that repeat the same block). Built right away, and every place references it. Shared across flows, Form Templates and record page forms | Not version controlled; moves between orgs by Export and Import; guests need a sharing rule | Build the JSON from choices (`component.py build`), create it through the package's import (chat or Claude Code). Bound as `<Name>_v0`. [references/record-path.md](record-path.md) |
+| **Metadata component** (`Form__mdt` and its sections, fields and rules) | A shared component is **final** and should live in version control, so one deployed update reaches every Form Template, flow and Lightning record page form that uses it. Reached through convert-to-metadata once the work is final, or built as metadata from the start only when the person asks | A change is a deploy (Claude Code), then **Reset Form Cache** | Build the component JSON from choices, then `scripts/component.py cmt` writes the namespaced record files; `sf project deploy start` with the person's go-ahead. Bound by its plain name. [references/metadata-path.md](metadata-path.md) |
 
 **The choice rule.** Work through these in order:
 
@@ -52,16 +52,44 @@ Metadata is not recommended for new work. **Recommend one, give the reason and n
 
 On a single first form the recommended shape is taken as the default and stated in one plan line, not asked; ask about sharing only when several related forms are coming ([_shared/standards/component-shapes.md](../_shared/standards/component-shapes.md)). Record the answer or the default taken (`shape`, `shape_asked` in `plan.json` or the composition plan). Changing an existing component's shape later is its own question.
 
-## Author the JSON
+## Build the JSON: choices, then the Python Form Builder
 
-The component JSON is one root with sections, fields, rules and conditions, exactly the shape Form Builder saves. Full key lists: [references/anatomy.md](anatomy.md) and [references/key-reference.md](key-reference.md); ready-to-adapt fragments for plain-English needs: [references/authoring-cookbook.md](authoring-cookbook.md).
+**Never write component JSON by hand, and never paste a fragment as JSON.** You make the choices; the Python Form Builder ([_shared/lib/formbuilder.py](../_shared/lib/formbuilder.py), through [_shared/lib/formchoices.py](../_shared/lib/formchoices.py)) makes every key, name and default exactly as the Flow Tool Kit Form Builder does, action by action, and the result is checked as it is written:
 
-- **Root:** `QualifiedApiName` (the purpose name, no `_v0`), `Label`, `*__ObjectApiName__c`, `*__type__c` (`form` or `table`), `*__Active__c: true`, `*__CategoryTag__c: "Component(s)"`, `*__Description__c`, `*__sections__r`, `*__conditionalLogic__r`.
-- **Namespace:** every Flow Tool Kit key is written `*__name__c`, and the package rewrites `*__` to `FlowToolKit__` everywhere in the text, values included, so a packaged field is `"*__fieldName__c": "*__Contact1_Email__c"`. The org's own fields and standard fields stay plain (`Grade__c`, `Email`). `QualifiedApiName`, `Label` and `Id` are never prefixed.
-- **Every section** has `QualifiedApiName` (start it with the component's name: child names are unique across the org), `*__position__c`, `*__sectionType__c` with its matching flag (`isInputSection`, `isAddressSection`, `isLikertSection` and so on), `*__title__c`, and `*__fields__r` even when it is `[]`.
-- **Every field** has `QualifiedApiName`, `*__position__c` and `*__fieldName__c` (the plain API name). `*__displayType__c` is the action a rule applies (`SHOW`, `HIDE`, `REQUIRED`, `READONLY`), not the input type; the input comes from the field's data type and the override keys (`picklistType__c`, `booleanType__c`, `numberType__c`, `stringType__c`, `richTextType__c`, `longTextType__c`, `referenceFieldOverrideType__c`).
-- **Emit like the package:** plain arrays, absent keys instead of nulls or `false`, widths as strings (`"6"`, `"shrink"`), numbers as numbers except `min__c`, `max__c` and `step__c`, which are text.
-- **Translate plan fields the one way.** A plan field becomes package keys by one table only, which build-template shares: a hidden label is `labelVariant__c` `label-hidden`, as the house rules say, so screen readers keep the label (`none` is an option only when you also want it gone for screen readers); a consent's wording is `Label_Rich_Text__c` inside the attestation card, never 255-character help text; a section's own text is its own `richTextSection` ahead of the fields; a multi-select's columns are `picklistColumnsSize__c`. The full table is in [references/authoring-cookbook.md](authoring-cookbook.md), Part 4.
+```bash
+python3 scripts/component.py build choices.json --out component.json [--catalog catalog.json] [--plan plan.json]
+```
+
+The choices file holds only decisions (placeholder values shown):
+
+```json
+{"name": "Emergency_Contact", "label": "Emergency Contact", "object": "Contact", "category": "Component(s)",
+ "description": "Collects a second person to call in an emergency: name, phone and relationship.",
+ "sections": [{"type": "input", "title": "Emergency contact", "settings": {"showHeader__c": false},
+               "fields": [{"field": "FirstName", "type": "string", "label": "First name", "required": true, "widths": ["6", "12", "12"]},
+                          {"field": "Phone", "type": "phone", "label": "Phone", "rule": "named",
+                           "settings": {"helpText__c": "A number we can reach them on"}}]}],
+ "rules": [{"key": "named", "label": "Show phone", "type": "AND",
+            "conditions": [{"field": "FirstName", "type": "string", "operator": "NOTBLANK"}]}]}
+```
+
+- **Component:** `name` (the purpose name, no `_v0`), `label`, `object`, `description`, `category` (`Component(s)` for a reusable block), `type` (`form` or `table`), `folder`, `tags`, and `form` for any other root setting by its API name (`Submission_Field_Map__c` from `component.py map`).
+- **Sections:** `type` (`input`, `address`, `likert`, `richText`, `banner`, `recordCard`, `image`, `divider`, `accordion`, `carousel`, `flowScreen`, `lwcSection`, `formComponent`, or the `sectionType__c` value), `title`, `settings` (section keys by API name: `subtitle__c`, `richText__c`, `sectionTheme__c` is the frame, and so on), `fields`, `rule`.
+- **Fields:** `field` (the field's API name), `type` (its data type when the org was not read; `--fields` takes the org's field rows instead), `label` (the question as asked, `customLabel__c`), `required`, `read_only`, `widths` (large, medium, small), `settings` (every display key by API name: `picklistType__c`, `numberType__c`, `helpText__c`...), `rule` (a rule's `key`).
+- **Rules:** `key`, `label` (a few plain words, at most 40 characters), `type` (`AND`, `OR`, `CUSTOM`), `custom` (`(1 OR 2) AND 3`), `display`, `conditions` (`field`, `type`, `operator`, `value`).
+
+What the builder writes, so you never do:
+
+- **Names from the form tag.** Every section, field, rule and condition is named as the Form Builder names it: the component's form tag (its name up to the first underscore at or after the fifth character), then `_FS`, `_FF<position>`, `_FL` or `_FC<count>`, then the base-25 clock and counter. `component.py check` refuses a child name that does not start with the tag.
+- **Explicit defaults.** Every key the Form Builder writes is written, its default included (`false`, `""`, `null`, `"SHOW"`, widths `"12"`), with its display keys (`sectionClass`, `fieldClass`, `large`). A field's `fieldName__c` is `Object.Field`, with its describe in `fieldName__r`.
+- **Every key by its original API name** (`FlowToolKit__...`), retired ones included (`FlowToolKit__showHeader__c`); no key is dropped because a metadata type lacks it, and `config__c` is never written (the save writes it).
+- **A plain checkbox is never required.** Salesforce never requires a boolean, so `required` is only a display choice: kept only when `booleanType__c` shows the field as a picklist, radio, radio buttons or an attestation. The build drops the flag and says so; `check` reports `required-checkbox`.
+
+**Namespace:** a Flow Tool Kit key in `settings` may be written bare (`helpText__c`), with `*__` or with `FlowToolKit__`; the builder writes `FlowToolKit__`. A packaged field named in `field` is written `FlowToolKit__Contact1_Email__c` (or `*__`); the org's own and standard fields stay plain (`Grade__c`, `Email`).
+
+**Translate plan fields the one way.** A plan field becomes package keys by one table only, which build-template shares: a hidden label is `labelVariant__c` `label-hidden`, as the house rules say, so screen readers keep the label (`none` is an option only when you also want it gone for screen readers); a consent's wording is `Label_Rich_Text__c` inside the attestation card, never 255-character help text; a section's own text is its own `richTextSection` ahead of the fields; a multi-select's columns are `picklistColumnsSize__c`. The full table is in [references/authoring-cookbook.md](authoring-cookbook.md), Part 4; each key there goes in a choice's `settings`.
+
+Full key lists, to choose settings and to read what the builder wrote: [references/anatomy.md](anatomy.md) and [references/key-reference.md](key-reference.md); plain-English needs and the settings that answer them: [references/authoring-cookbook.md](authoring-cookbook.md).
 
 ### Controls that render well
 

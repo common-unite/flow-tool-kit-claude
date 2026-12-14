@@ -1,4 +1,4 @@
-<!-- @dsCard group="Template" height=2410 width=1100 subtitle="formTemplate · more Stages Mode pages · Grant Application | Demo template" -->
+<!-- @dsCard group="Template" height=2810 width=1100 subtitle="formTemplate · more Stages Mode pages · Grant Application | Demo template" -->
 <!doctype html>
 <html>
 <head><meta charset="utf-8"><title>FormTemplatePages preview</title><style>body{margin:0;background:var(--ftk-color-background,var(--surface))}.pv{padding:24px 28px 32px;font-family:var(--font-sans);box-sizing:border-box;width:100%;max-width:1100px}.pv-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.pv-item{position:relative;min-width:0;padding:12px;margin:0 -12px;border-radius:var(--radius-medium);outline:none;transition:background-color .12s ease}.pv-item:focus-visible{box-shadow:var(--focus-ring)}.pv-name{position:absolute;right:8px;top:-10px;z-index:40;max-width:min(520px,80%);padding:4px 8px;border-radius:var(--radius-medium);background:var(--tooltip);color:var(--on-brand);font:12px/1.4 var(--font-sans);opacity:0;transform:translateY(2px);transition:opacity .12s ease,transform .12s ease;pointer-events:none}.pv-item:hover>.pv-name,.pv-item:focus-visible>.pv-name{opacity:1;transform:none}.pv-cap{font:700 11px/1.4 var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--label);margin:0 0 10px}.pv-page{background:#f3f3f3;border-radius:12px;padding:16px}.pv-states{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.pv-state-cap{font:600 12px/1.4 var(--font-sans);color:var(--label);margin:0 0 6px}
@@ -11,7 +11,7 @@
   function Demo(name, cap, child) { return h('div', { className: 'pv-item', tabIndex: 0 }, h('span', { className: 'pv-name', role: 'tooltip' }, name), h('div', { className: 'pv-cap' }, cap), child); }
   /* The Grant Application | Demo template's Form Style: Brand #52b552, labels and text #032d60, Borders #042d60 at 50%, Corner radius 20px, Input size 130%, Text size 110%, Field spacing 200%, Label weight 600, Horizontal padding 10px */
   var style = { brand: '#52b552', fieldLabels: '#032d60', inputText: '#032d60', borders: '#042d60', bordersOpacity: 50, inputBackground: '#f7f7f7', cornerRadius: 20, inputSize: 130, textSize: 110, fieldSpacing: 200, labelWeight: 600, paddingInline: 10 };
-  /* Header form (FormQualifiedApiName_Header__c): a Banner section, the house default for a Stages Mode or multi-page template: Overlay, Small, placement header, the scrim in the brand, one tag. The photo stands in for the Banner's Background Image */
+  /* Header form (FormQualifiedApiName_Header__c): a Banner section, the house default for a Stages Mode template: Overlay, Small, placement header (a form without the vertical indicator takes Compact), the scrim in the brand, one tag. The photo stands in for the Banner's Background Image */
   var banner = '../../assets/Backgrounds/Background_Volunteer_Team_Tables.jpg';
   function Header() {
     return h(F.Banner, { layout: 'overlay', height: 'small', placement: 'header', image: banner, imageAlt: 'Volunteers working together', logo: '../../assets/Logos/FlowToolKit_Gray.png', logoAlt: 'Flow Tool Kit', scrimColor: '#2f6f2f', scrimOpacity: 85, title: '<p>Grant Application | Demo</p>', subtitle: '<p>Funding programs that strengthen our communities. Applications are open for the FY26 cycle.</p>', tags: 'FY26 cycle; About 30 minutes' });
@@ -26,6 +26,8 @@
     { title: 'Certification', description: 'Final read-through, certification, and electronic signature. You will receive a confirmation email and a copy of your submission.', status: 'todo', time: 2 }
   ];
   var pages = stageRows.map(function (s) { return s.title; });
+  /* Each step opens with the Stacked page header (Header_Style__c hero), stored as merge fields and shown filled in: title {{$Page.FlowToolKit__Page_Label__c}}, kicker Page {{$Page.Number}} of {{$Page.Count}}, body {{$Page.FlowToolKit__Description__c}}, badge {{$Page.FlowToolKit__Estimated_Time__c}} min */
+  function Stacked(n) { var row = stageRows[n]; return { headerStyle: 'hero', kicker: 'Page ' + (n + 1) + ' of ' + stageRows.length, title: row.title, lead: row.description, tags: row.time ? row.time + ' min' : null }; }
   function DividerSection(title, subtitle, icon, children) { return h(F.Section, { title: title, subtitle: subtitle, icon: icon, headerDisplay: 'Divider', dividerStyle: 'compact' }, children); }
   function Col(l, m, s, child) { return h(F.Column, { large: l, medium: m, small: s }, child); }
   function OrgInfo() {
@@ -101,9 +103,9 @@
     last ? { label: 'Submit Application', variant: 'brand', iconName: 'utility:save', iconPosition: 'right' } : { label: 'Mark Complete', variant: 'brand', iconName: 'utility:check', iconPosition: 'right' }] }; };
   ReactDOM.createRoot(document.getElementById('root')).render(h('div', { className: 'pv pv-stack' },
     Demo('Another step: Project Details, with Grant Information and Organization Info complete (completeStages). Field-set sections with compact divider headers; Return, Save Progress, Mark Complete', 'Stages Mode · Project Details', Wrap(
-      h(F.FormTemplate, { stagesMode: true, view: 'step', header: Header(), stages: pages, currentStage: 'Project Details', completeStages: doneBefore(2), stageIndicator: { type: 'vertical' }, buttonsPosition: 'Docked', buttonAlignment: 'center', navigation: stepBar(false) }, ProjectDetails()))),
+      h(F.FormTemplate, { stagesMode: true, view: 'step', header: Header(), stages: pages, currentStage: 'Project Details', pageHeader: Stacked(2), completeStages: doneBefore(2), stageIndicator: { type: 'vertical' }, buttonsPosition: 'Docked', buttonAlignment: 'center', navigation: stepBar(false) }, ProjectDetails()))),
     Demo('An optional step: Supporting Documents (Is_Optional__c), one file already uploaded. Each FileUpload is formFieldFileUpload with its accepted formats', 'Stages Mode · Supporting Documents (optional)', Wrap(
-      h(F.FormTemplate, { stagesMode: true, view: 'step', header: Header(), stages: pages, currentStage: 'Supporting Documents', completeStages: doneBefore(5), stageIndicator: { type: 'vertical' }, buttonsPosition: 'Docked', buttonAlignment: 'center', navigation: stepBar(false) }, SupportingDocs())))
+      h(F.FormTemplate, { stagesMode: true, view: 'step', header: Header(), stages: pages, currentStage: 'Supporting Documents', pageHeader: Stacked(5), completeStages: doneBefore(5), stageIndicator: { type: 'vertical' }, buttonsPosition: 'Docked', buttonAlignment: 'center', navigation: stepBar(false) }, SupportingDocs())))
   ));
 </script>
 </body>

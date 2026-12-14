@@ -8,7 +8,9 @@ Three reads, at three times:
   section counts, and the org's look (Form Style defaults and Form Themes). No form JSON and no config__c body: in a
   well-used org they weigh tens of megabytes, and a connector tool result in chat holds about 150,000 characters. Every
   query that can return thousands of rows is paged (ORDER BY its key, LIMIT, then key > the last one) so each page stays
-  well under that; counts come from aggregate queries.
+  well under that; counts come from aggregate queries. Custom metadata (the __mdt reads) is paged by OFFSET instead, its
+  rows counted once by Id: an Id compare returns nothing there and a name compare loses rows (#396). OFFSET stops at
+  2,000, so a read past it goes on by parent form, PARTITION_FORMS forms at a time.
 - The detail read (next_queries(raw, detail=[...], templates=[...])): the full JSON, only for the components named (the
   ones chosen for reuse, style examples) and, at the field read, the components on the form's target objects that are
   used most; where each of those is used; and the pages and sections (with their JSON) of the templates named. One round,
@@ -53,6 +55,12 @@ THEME_FIELDS = ("headingBackgroundColor__c", "headingBackgroundGradient__c", "he
 FIRST = [
     {"key": "org", "soql": "SELECT Id, Name, IsSandbox, OrganizationType, InstanceName, NamespacePrefix FROM Organization",
      "why": "which org this catalog describes"},
+    # A standard User field whose address carries the org's My Domain (https://<my-domain>[--<sandbox>][.sandbox|.scratch]
+    # .file.force.com/...): production and every sandbox of one customer share that name (org-catalog's occustomer.py).
+    # No user Id is known at the first read, so any active internal user's link serves; nothing else of the user is read
+    {"key": "my_domain", "optional": True,
+     "soql": "SELECT FullPhotoUrl FROM User WHERE IsActive = true AND UserType = 'Standard' LIMIT 1",
+     "why": "the org's My Domain name, so production and its sandboxes share one catalog and one component library"},
     {"key": "platform_objects",
      "soql": "SELECT QualifiedApiName, NamespacePrefix FROM EntityDefinition WHERE QualifiedApiName IN ("
              + soql_list(PLATFORM_OBJECTS) + ")",
@@ -79,17 +87,17 @@ FTK = [
      "why": "which Form Component rows are record components and which only track a metadata component"},
     {"key": "forms_mdt", "select": f"Id, QualifiedApiName, NamespacePrefix, MasterLabel, {NS}Active__c, {NS}type__c, {NS}Description__c, "
                                    f"{NS}Form_Object__r.{NS}Object__r.QualifiedApiName",
-     "from": f"{NS}Form__mdt", "order": "Id", "cursor": "Id", "row_chars": 1200,
+     "from": f"{NS}Form__mdt", "order": "Id", "cursor": "Id", "offset": True, "row_chars": 1200,
      "why": "metadata Form Components (their config is read in the detail read)"},
     {"key": "sections_mdt", "select": f"Id, QualifiedApiName, MasterLabel, {NS}Form__r.QualifiedApiName, {NS}formComponent__r.QualifiedApiName, "
                                       f"{NS}Default_Table_Form__r.QualifiedApiName, {NS}Default_Table_Form_bulk__r.QualifiedApiName, "
                                       f"{NS}position__c, {NS}Delete__c",
-     "from": f"{NS}Form_Section__mdt", "order": "Id", "cursor": "Id", "row_chars": 1100,
+     "from": f"{NS}Form_Section__mdt", "order": "Id", "cursor": "Id", "offset": True, "parent": f"{NS}Form__r.QualifiedApiName", "row_chars": 1100,
      "why": "sections of metadata components, and the components placed inside them (table forms, bulk edit forms too)"},
     {"key": "fields_mdt", "select": f"Id, QualifiedApiName, MasterLabel, {NS}Form__r.QualifiedApiName, {NS}Form_Section__r.QualifiedApiName, "
                                     f"{NS}Object__r.QualifiedApiName, {NS}fieldName__c, {NS}fieldName__r.QualifiedApiName, "
                                     f"{NS}referenceFormComponent__r.QualifiedApiName, {NS}position__c, {NS}Delete__c",
-     "from": f"{NS}Form_Field__mdt", "order": "Id", "cursor": "Id", "row_chars": 1600,
+     "from": f"{NS}Form_Field__mdt", "order": "Id", "cursor": "Id", "offset": True, "parent": f"{NS}Form__r.QualifiedApiName", "row_chars": 1600,
      "why": "fields of metadata components, names and labels (fieldName holds a field's durable Id; its relationship names the field)"},
     {"key": "components", "select": f"Id, RecordTypeId, {NS}QualifiedApiName__c, {NS}VersionId__c, {NS}Version__c, {NS}Label__c, "
                                     f"{NS}ObjectApiName__c, {NS}type__c, {NS}Active__c, {NS}Description__c, {NS}Folder__c, {NS}Tags__c, "
@@ -141,12 +149,27 @@ def page_limit(query, errors=0, page_chars=PAGE_CHARS):
     return max(1, min(cap, page_chars // query["row_chars"]) // (2 ** errors))
 
 
-def page_soql(query, cursor=None, limit=None):
-    """One page of a paged query: rows after cursor (by the query's order), at most limit of them."""
-    where = [w for w in (query.get("where"), f"{query['order']} > {quote(cursor)}" if cursor else None) if w]
+OFFSET_MAX = 2000      # SOQL's largest OFFSET
+PARTITION_FORMS = 25   # parent forms per query once a custom metadata read passes OFFSET_MAX
+
+
+def page_soql(query, cursor=None, limit=None, offset=None, within=None):
+    """One page of a paged query: rows after cursor (by the query's order), at most limit of them. An OFFSET query (custom
+    metadata) skips offset rows instead, and within names the parent forms of one partition."""
+    after = f"{query['order']} > {quote(cursor)}" if cursor and not query.get("offset") else None
+    parents = f"{query['parent']} IN ({soql_list(within)})" if within else None
+    where = [w for w in (query.get("where"), after, parents) if w]
     return (f"SELECT {query['select']} FROM {query['from']}" + (" WHERE " + " AND ".join(where) if where else "")
             + (f" GROUP BY {query['group']}" if query.get("group") else "")
-            + f" ORDER BY {query['order']} LIMIT {limit or page_limit(query)}")
+            + f" ORDER BY {query['order']} LIMIT {limit or page_limit(query)}" + (f" OFFSET {offset}" if offset else ""))
+
+
+def form_chunks(raw):
+    """The parent forms in chunks of PARTITION_FORMS, once the forms read is complete; None while it is not."""
+    if pending(raw, "forms_mdt"):
+        return None
+    names = sorted({str(val(r, "QualifiedApiName")) for r in records(raw, "forms_mdt") if val(r, "QualifiedApiName")})
+    return [names[i:i + PARTITION_FORMS] for i in range(0, len(names), PARTITION_FORMS)]
 
 
 for _query in FTK:
@@ -276,11 +299,36 @@ def pending(raw, key):
 
 
 def page_of(query, raw, page_chars=PAGE_CHARS):
-    """The next page of a paged query, as a query to send: {key, soql, optional, why, page, limit}."""
+    """The next page of a paged query, as a query to send: {key, soql, optional, why, page, limit}. None while a custom
+    metadata read waits for the forms read to name its partitions."""
     entry = (raw.get("queries") or {}).get(query["key"]) or {}
     limit = page_limit(query, entry.get("page_errors", 0), page_chars)
     out = {k: v for k, v in query.items() if k in ("key", "optional", "tooling", "why")}
-    return dict(out, soql=page_soql(query, entry.get("cursor"), limit), page=entry.get("pages", 0) + 1, limit=limit)
+    within = None
+    if query.get("offset") and entry.get("part") is not None:
+        chunks = form_chunks(raw)
+        if chunks is None:
+            return None
+        within = chunks[entry["part"]] if entry["part"] < len(chunks) else []
+    return dict(out, soql=page_soql(query, entry.get("cursor"), limit, entry.get("offset"), within), page=entry.get("pages", 0) + 1, limit=limit)
+
+
+def _next_offset(raw, query, old, got, limit):
+    """Where an OFFSET read goes after a page of got rows: {offset, part, more, truncated}. A full page moves the offset on;
+    past OFFSET_MAX the read goes on by parent form (from the first partition), or stops (truncated) when it has none.
+    A partition that is done moves to the next one."""
+    part, offset = old.get("part"), int(old.get("offset") or 0)
+    state = {k: old[k] for k in ("part", "offset", "truncated") if k in old}
+    if got >= limit:
+        if offset + got <= OFFSET_MAX:
+            return dict(state, offset=offset + got, more=True)
+        if part is None and query.get("parent"):
+            return dict(state, part=0, offset=0, more=True)
+        state["truncated"] = True
+    if part is None:
+        return dict(state, more=False)
+    chunks = form_chunks(raw) or []
+    return dict(state, part=part + 1, offset=0, more=part + 1 < len(chunks))
 
 
 def store(raw, key, entry, page_chars=PAGE_CHARS):
@@ -309,6 +357,8 @@ def store(raw, key, entry, page_chars=PAGE_CHARS):
         new = [r for r in entry.get("records") or [] if str(val(r, query["cursor"])) not in seen]
         rows += new
         out = dict(old, records=rows, pages=old.get("pages", 0) + 1, more=len(entry.get("records") or []) >= limit)
+        if query.get("offset"):
+            out.update(_next_offset(raw, query, old, len(entry.get("records") or []), limit))
         out.pop("page_errors", None)
         if new:
             out["cursor"] = val(new[-1], query["cursor"])
@@ -547,6 +597,7 @@ def next_queries(raw, fields=None, detail=None, templates=None, page_chars=PAGE_
     for query in (FIRST if no_package else FIRST_READ):
         if pending(raw, query["key"]):
             first.append(page_of(query, raw, page_chars) if query["key"] in PAGED else dict(query))
+    first = [q for q in first if q is not None]  # a custom metadata read waiting for the forms read's partitions
     later = field_queries(raw, fields) if fields is not None else []
     if not first and ftk_present(raw) and (fields is not None or detail or templates):
         later += detail_queries(raw, chosen(raw, fields, detail), resolve_templates(raw, templates), budget, page_chars)

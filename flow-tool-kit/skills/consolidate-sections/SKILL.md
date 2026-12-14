@@ -35,7 +35,7 @@ On Claude Code on the web the CLI is signed in from a secret the person stored i
 ## 1. Read the member sections
 
 ```bash
-python3 scripts/consolidate.py snapshot --catalog ftk-catalog/<org Id>/catalog.json --target-org <org-alias> \
+python3 scripts/consolidate.py snapshot --catalog ftk-catalog/<customer>/catalog.json --target-org <org-alias> \
   --out _forms/consolidate-<date>/snapshot.json
 ```
 
@@ -44,7 +44,7 @@ It reads, for every group the catalog finds, each member section's stored JSON a
 ## 2. The dry run
 
 ```bash
-python3 scripts/consolidate.py plan --catalog ftk-catalog/<org Id>/catalog.json --snapshot _forms/consolidate-<date>/snapshot.json \
+python3 scripts/consolidate.py plan --catalog ftk-catalog/<customer>/catalog.json --snapshot _forms/consolidate-<date>/snapshot.json \
   --out _forms/consolidate-<date>/consolidation.json
 ```
 

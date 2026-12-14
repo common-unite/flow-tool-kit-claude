@@ -11,7 +11,7 @@ The header above a form template page's sections. It is drawn by the same `c-hea
 
 A page header offers only classic, classicSpread and hero. Card and Outlined are section-only styles.
 
-Use one only on a page that needs its own title (an information page, a review lead-in). Never a "Page N of M" header: the indicator or the stage list already shows position, and one- and two-page forms need none (C4, 2026-11-17, the form-type rules in the form-design skill's house preferences).
+Use one on each step in stages mode and on each page of a multi-page form whose pages need explaining, as the Stacked header filled by the page's merge fields (the form-type rules in the form-design skill's house preferences, Page headings); a very simple multi-page form names the page in the Compact banner's subtitle instead. On a form of three or more pages, a Stacked page header may carry Page n of m as its kicker, never as the title. One- and two-page forms need none. Never the same title twice: the first section under it is not titled like it.
 
 ## Icon size
 `c-header` sets the size, so a design should not change it: **large (48px)** when the header has a subtitle, **small (24px)** with a title only, and **x-small (16px)** in the hero eyebrow. Use `utility:` icons: they draw in the brand color (or `headingIconColor__c`) as the package does. `standard:` icons carry their own colored tile. The name must be a real SLDS 2.30.7 icon; an unknown name draws nothing.

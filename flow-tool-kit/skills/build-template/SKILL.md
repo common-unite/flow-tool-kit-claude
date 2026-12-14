@@ -104,6 +104,7 @@ A template is not done until the rendered check and all three of these pass.
 | Mistake | Instead |
 |---|---|
 | Editing the draft in Form Builder during a review | Change `plan.json` and rebuild, or the next rebuild erases the edit (the round trip finds it) |
+| Typing a page title or "Page 2 of 4" into a page for a request like "switch out the header" or "add a page title and numbering here" | It is the Stacked page header with merge fields: form-design's `planrules.header_edits` changes the plan, the canvas is drawn again, then rebuild |
 | Building before the plan's new fields exist, or leaving their questions out of a draft | Ask once with `newfields.py --list`; on the yes `newfields.py`, deploy, then build. A draft without them only by the person's choice in Claude Code, named as not complete; in chat, every field has a home before the template is created |
 | Patching a half-built template by hand | Fix the plan and rerun; in Claude Code a failed new template is deleted for you. In chat nothing is deleted: say what exists and what is missing, and go on only after a new yes |
 | In chat, a request of your own, another order, a whole form in one call, or a second try after a refusal | `chatbuild.py next`, as printed, one request at a time (new fields: all together, in one message; a level's records: one collection call); a refusal is a stop |

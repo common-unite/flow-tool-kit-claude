@@ -74,7 +74,7 @@ FIELD_TYPES = {"Email": ("FormattedInput", "email"), "Phone": ("FormattedInput",
 WEEKDAY = re.compile(r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b\W*$", re.I)
 # Placeholder copy the check accepts, replaced from the source or the person's words on a later publish
 PAGE_LINE = "Please answer the questions below. Required questions are marked, and the rest can be left blank."
-SECTION_LINE = "Answer each question in this part of the form."
+SECTION_LINE = consistency.SECTION_LINE  # the run's own one-line subtitle (help.density follows it)
 
 
 def fillable_unconfirmed(ir: dict, folder: pathlib.Path) -> bool:
@@ -520,10 +520,14 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                           "sections": []})
         page = pages[-1]
         if not page["sections"] or page["sections"][-1]["_key"] != (section_key, repeat_key):
-            # The section's own heading, else the page's (a Google Forms section), never an id
-            title = (title_of(nodes.get(section_key)) or page_titles.get(page_key)
+            # The section's own heading, never an id, and never the page's: the page's title already shows right above it
+            # (the page header or the banner), so a section named for its page would say it twice
+            by_run = bool((nodes.get(section_key) or {}).get("grouped_by_run"))  # a spec section the person left untitled
+            title = ("Your details" if by_run else title_of(nodes.get(section_key))
                      or ("Your details" if not page["sections"] else "More details"))
             page["sections"].append({"_key": (section_key, repeat_key), "Header_Title__c": str(title)[:80], "fields": []})
+            if by_run or (not named_sections and not title_of(nodes.get(section_key)) and not page_titles.get(page_key)):
+                page["sections"][-1]["grouped_by_run"] = True  # no section of the source's own: the org's rows per section may regroup it
             if not original:
                 page["sections"][-1]["Header_Subtitle__c"] = SECTION_LINE
             if repeat_key:
@@ -584,6 +588,16 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         # A section the source does not name (a fillable PDF's "Page 2") is grouped by what its questions ask
         if not named_sections:
             starterlook.regroup(page, page_titles.get(page["_key"]), marks)
+        else:  # a spec: only the sections it left to the run are grouped by what their questions ask
+            grouped, made = [], []
+            for section in page["sections"]:
+                one = {"sections": [section]}
+                if section.get("grouped_by_run"):
+                    starterlook.regroup(one, None, marks)
+                    made += one["sections"]
+                grouped += one["sections"]
+            page["sections"] = grouped
+            starterlook.distinct(grouped, made)
         for section in page["sections"]:
             signature(section, marks)
         for section in page["sections"]:

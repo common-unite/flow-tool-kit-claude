@@ -4,6 +4,7 @@
   "intake": {"audience": ["guest"], "edition": "paid", "objects": ["Contact", "Account"], "build": "Form Template", "workstream": "Community programs",
              "brand": {"looked": "account", "organization": "Riverside Community Garden", "found": [], "answer": ""}},
   "form_type": "short",
+  "page_headings": {"pattern": "page", "why": "pages that need explaining (Your Details; Release and Signature), so each page gets a Stacked page header with its title and what to know"},
   "template": {
     "Name": "Community Program Registration",
     "Stages_Mode__c": false,
@@ -22,7 +23,7 @@
     "Email_Template_Name_Confirmation__c": "Community_Program_Registration_Confirmation",
     "Send_Confirmation__c": true,
     "Recipients_Confirmation_Email__c": "Email",
-    "banner": {"layout": "overlay", "placement": "singleCardHeader", "height": "small", "title": "Community Program Registration"}
+    "banner": {"layout": "compact", "placement": "singleCardHeader", "height": "small", "title": "Community Program Registration"}
   },
   "banner": {"shape": "overlay", "subtitle": "Free growing workshops for neighbors", "tags": ["About 5 to 7 minutes"]},
   "style": {"from": "Flow Tool Kit default style (no brand kit chosen)"},
@@ -70,7 +71,7 @@
   "pages": [
     {
       "Page_Label__c": "About the Program",
-      "header": {"title": "About the Program", "subtitle": "Read what the growing workshops offer and who they are for before you register.", "style": "classic"},
+      "header": {"style": "hero", "title": "{{$Page.FlowToolKit__Page_Label__c}}", "kicker": "Page {{$Page.Number}} of {{$Page.Count}}", "lead": "{{$Page.FlowToolKit__Description__c}}"},
       "Description__c": "Read what the growing workshops offer and who they are for before you register. The registration that follows takes about six minutes.",
       "Estimated_Time__c": 1,
       "Button_Label__c": "Get Started",
@@ -93,7 +94,7 @@
     },
     {
       "Page_Label__c": "Your Details",
-      "header": {"title": "Your Details", "subtitle": "Tell us how to reach you, a little about yourself, and the organization you are with, if any.", "style": "classic"},
+      "header": {"style": "hero", "title": "{{$Page.FlowToolKit__Page_Label__c}}", "kicker": "Page {{$Page.Number}} of {{$Page.Count}}", "lead": "{{$Page.FlowToolKit__Description__c}}"},
       "Description__c": "Tell us how to reach you, a little about yourself, and the organization you are with, if any. We use your contact details only for this program, and every demographic question can be skipped.",
       "Estimated_Time__c": 2,
       "Button_Label__c": "Continue",
@@ -234,7 +235,7 @@
     },
     {
       "Page_Label__c": "Release and Signature",
-      "header": {"title": "Release and Signature", "subtitle": "Read the program release, then agree to it and sign.", "style": "classic"},
+      "header": {"style": "hero", "title": "{{$Page.FlowToolKit__Page_Label__c}}", "kicker": "Page {{$Page.Number}} of {{$Page.Count}}", "lead": "{{$Page.FlowToolKit__Description__c}}"},
       "Description__c": "Read the program release, then agree to it and sign. Your signature, printed name and date are saved with your registration.",
       "Estimated_Time__c": 1,
       "Button_Label__c": "Continue",

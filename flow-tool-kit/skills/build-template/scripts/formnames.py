@@ -1,30 +1,30 @@
-"""Name generated form parts the way the Flow Tool Kit Form Builder names them.
+"""Name a generated form, and check a name family, the way the Flow Tool Kit Form Builder reads them.
 
 Every part of one form shares the form's tag, so a search of metadata, a deploy tool or the org's Form Components for
 the tag finds the form and everything that belongs to it:
 
     form       <ORG>_<FAMILY><id>_<key>      RCG_VA7k2m_contact        tag = RCG_VA7k2m (one form)
-    section    <TAG>_FS<position><index><id> RCG_VA7k2m_FS10bi6g72egm3h0
-    field      <TAG>_FF<position><index><id>
-    logic      <TAG>_FL<index><id>
-    condition  <TAG>_FC<position><index><id>
 
-The tag is the form's API name up to the first underscore at or after the fifth character, as the Form Builder reads
-it. Three search levels: RCG_ (the organization), RCG_VA (the family, one template), RCG_VA7k2m (one form). Names are
-cut to 40 characters. The Builder's id is time-based; here it is a base-25 hash of the form and the part's place, so a
-rebuild keeps the same names while staying unique across forms. A field without its own name breaks the Form
-Builder's per-field toolbar, which is keyed by it.
+The tag is the form's API name up to the first underscore at or after the fifth character (the Form Builder's
+getFormIdTag). Three search levels: RCG_ (the organization), RCG_VA (the family, one template), RCG_VA7k2m (one
+form). Names are cut to 40 characters. The form's id here is a base-25 hash of the family and the form's key, kept in
+plan.json so a rebuild keeps the same name. Sections, fields, rules and conditions are named by the Python Form
+Builder (shared lib formchoices.py and formbuilder.py), from the tag, exactly as the Form Builder names them.
 """
 import hashlib
+import pathlib
 import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+from formbuilder import FormBuilder  # noqa: E402  the Form Builder's own tag rule
 
 MAX_LENGTH = 40
 FORM_ID_LENGTH = 4  # base 25: 390,625 forms per family
 
 
 def form_tag(form_name: str) -> str:
-    cut = form_name.find("_", 5)
-    return form_name[:cut] if cut > 0 else form_name[:10]
+    return FormBuilder.form_id_tag(form_name)
 
 
 def check_family(family: str) -> None:
@@ -100,13 +100,6 @@ def _base25(number: int) -> str:
         number, rest = divmod(number, 25)
         out = digits[rest] + out
     return out or "0"
-
-
-def part_name(form: str, kind: str, position: int = 0, index: int = 0) -> str:
-    """kind is FS (section), FF (field), FL (logic) or FC (condition)."""
-    stem = f"{form_tag(form)}_{kind}{position}{index}" if kind != "FL" else f"{form_tag(form)}_FL{index}"
-    digest = int(hashlib.sha1(f"{form}:{kind}:{position}:{index}".encode()).hexdigest(), 16)
-    return (stem + _base25(digest))[:MAX_LENGTH]
 
 
 def main(argv=None) -> int:

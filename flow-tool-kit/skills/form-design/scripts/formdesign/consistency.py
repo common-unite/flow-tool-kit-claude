@@ -14,6 +14,14 @@ on who wrote the plan (a script or chat by hand) or how many times it was drawn.
   a two-choice question, the guardian's section shows when the answer says under 18. The rule records the source's words
   in `source_stated`, and the rule count takes it as the source's (planrules.stated_rules).
 
+- **The org's design principles** (`plan.principles`, from the component library's design-principles.json when the spec
+  links the library): every clear principle replaces the house default it stands in for, one applier each (APPLIERS:
+  field display, widths, rows per section where the run chose the sections, frame, header style and display, inner theme, grouping kind, label source,
+  placement and wording, help placement, prompts, placeholders and helper text). A value the plan set that is not the
+  house default is never changed, nor one already followed once (`applied`), nor a name in `keep`; the original look
+  keeps the source's words and sections. Each one followed is a line of the canvas notes. No principles, or no clear
+  one: the house defaults, as before.
+
 **Sections are the plan's** (#382): the pass never creates, splits or retitles a section of a plan chat wrote. It
 normalises an address only when its parts are a section of their own, and leaves the guardian's questions where the
 plan put them. Only starter_plan.py, the script's own plan, asks it to split (split=True).
@@ -28,10 +36,11 @@ import pathlib
 import re
 import sys
 
-from . import ladder, planrules, starterlook
+from . import fieldfit, ladder, planrules, starterlook
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
 import addressparts  # noqa: E402
+import orgprinciples  # noqa: E402
 
 # A text box typed by its words, as a fillable PDF gives every box as text: an email, a phone, a date
 TYPED = ((re.compile(r"\be-?mail\b", re.I), ("FormattedInput", "email")),
@@ -123,7 +132,9 @@ def address_blocks(plan: dict, split: bool = False) -> list[str]:
     """Street, City, State and ZIP asked as questions are Flow Tool Kit's Address component, each address in its own section:
     one row and all five parts (an address with a part left out draws one blank box). The row carries the street question's
     words, id and show rule; each part its own question's. Questions beside one address stay in their section, the address
-    right after it; with two addresses in one section each takes the place of its first part. Without split (every draw)
+    right after it; with two addresses in one section each takes the place of its first part. In a section the run names
+    (the starter's own title, or `grouped_by_run`), one address also stays where it was asked: the questions before it,
+    the address, then the questions after it, untitled for the starter to group (#408). Without split (every draw)
     only a section that is one address and nothing else is normalised, in place, its title kept."""
     found = [(p, s, block) for p, page in enumerate(planrules.pages(plan)) for s, section in enumerate(page.get("sections") or [])
              for block in _blocks(section)]
@@ -163,7 +174,16 @@ def address_blocks(plan: dict, split: bool = False) -> list[str]:
             taken = {id(f) for block in blocks for f, _ in block}
             others = [f for f in section["fields"] if id(f) not in taken]
             frame = {k: v for k, v in section.items() if k not in OWN_WORDS}
-            if len(blocks) == 1:  # one address: the questions beside it keep the section, the address right after it
+            ours = split and (section.get("grouped_by_run") or starterlook.generic(section.get("Header_Title__c"), None))
+            if len(blocks) == 1 and ours:  # a section the run names: the address stays where it was asked (#408)
+                block, piece, rule = built[0]
+                first = section["fields"].index(block[0][0])
+                before = [f for f in section["fields"][:first] if id(f) not in taken]
+                after = [f for f in section["fields"][first:] if id(f) not in taken]
+                address = {**(frame if before else section), "fields": piece, "Header_Title__c": "Address",
+                           **({"condition": rule} if rule else {})}
+                pieces = ([{**section, "fields": before}] if before else []) + [address] + ([{**frame, "fields": after}] if after else [])
+            elif len(blocks) == 1:  # one address: the questions beside it keep the section, the address right after it
                 block, piece, rule = built[0]
                 address = {**(frame if others else section), "fields": piece, **({"Header_Title__c": "Address"} if others else {}),
                            **({"condition": rule} if rule else {})}
@@ -242,6 +262,8 @@ def typed(field: dict) -> tuple[str, str] | None:
 
 def typed_controls(plan: dict) -> list[str]:
     lines = []
+    if _clear(plan, "display.typed") == "text":  # the org asks these as plain text boxes: followed in follow_principles
+        return lines
     for _, _, _, section, where in planrules._sections(plan):
         for i, f in enumerate(section.get("fields") or []):
             found = typed(f) if f.get("control") == "TextInput" and f.get("variant") in (None, "standard") else None
@@ -279,6 +301,419 @@ def _components(plan: dict, page: dict, before: int) -> None:
             known[new["key"]] = new
             section["component"] = new["key"]
         seen.add(section.get("component"))
+
+
+# ---- the org's design principles ------------------------------------------------------------------------------------------
+
+# The plan's control and variant for each kind a width principle names
+WIDTH_KIND = {("TextInput", None): "text", ("FormattedInput", "email"): "email", ("FormattedInput", "phone"): "phone",
+              ("FormattedInput", None): "text", ("DateInput", None): "date", ("NumberInput", None): "number", ("Picklist", None): "picklist",
+              ("MultiPicklist", None): "multipicklist", ("Checkbox", None): "checkbox", ("TextArea", None): "textarea"}
+ACROSS_KINDS = ("text", "email", "phone", "date", "number")  # "fields across a section" sets the widths of these
+HOUSE_WIDTHS = {"DateInput": [4, 6, 12], "NumberInput": [4, 6, 12], "FormattedInput": [6, 6, 12], "TextInput": [6, 6, 12]}
+# A principle's value as the plan writes it (the design system's variants); a value missing here is not drawn, so not followed
+PICKLIST = {"standard": "standard", "combobox": "standard", "radio": "radio", "radiobuttons": "radiobuttons", "separatedbuttons": "separatedbuttons",
+            "surveybuttons": "surveybuttons", "pathbuttons": "pathbuttons", "iconbuttons": "iconbuttons", "visualpicker": "visualpicker"}
+MULTI = {"standard": "standard", "multiselectcheckbox": "multiselectcheckbox", "multiselectbadge": "multiselectbadge",
+         "selectallmultiselectcheckbox": "selectallmultiselectcheckbox", "combobox": "combobox", "separatedbuttons": "separatedbuttons"}
+CHECKBOX = {"default": "standard", "checkbox": "checkbox", "picklist": "picklist", "radio": "radio", "radiobuttons": "radiobuttons"}
+FRAMES = ("box", "shadow", "clean")
+HEADER_STYLES = ("classic", "classicSpread", "card", "outlined", "hero")
+HELP = ("Hover Bubble", "Below Label", "Below Field")
+# The kind a wording principle needs, by the plan's control: only the field that is that thing takes the org's words
+WORDING_KIND = {("FormattedInput", "email"): "email", ("FormattedInput", "phone"): "phone", "TextInput": "text", "TextArea": "textarea",
+                "DateInput": "date", **{("Address", part): "text" for part in ("Street", "City", "State", "PostalCode")}}  # an address block's lines
+
+
+def _clear(plan: dict, key: str):
+    """The org's choice for a principle when it is clear, else None."""
+    entry = ((plan.get("principles") or {}).get("clear") or {}).get(key)
+    return entry.get("choice") if isinstance(entry, dict) else None
+
+
+def house_picklist(field: dict) -> str:
+    return "radio" if len(ladder.options(field)) <= 5 else "standard"
+
+
+def _width_kind(field: dict) -> str | None:
+    return WIDTH_KIND.get((field.get("control"), field.get("variant"))) or WIDTH_KIND.get((field.get("control"), None))
+
+
+def _widths(plan: dict, field: dict) -> list | None:
+    """A field's widths by the principles: its kind's own width, else the fields across a section; None when neither is clear."""
+    kind = _width_kind(field)
+    if not kind:
+        return None
+    large = _clear(plan, f"layout.width.{kind}")
+    if large is None and kind in ACROSS_KINDS and _clear(plan, "layout.across"):
+        large = 12 // int(_clear(plan, "layout.across"))
+    if large is None or str(large) == "shrink":
+        return None
+    large = max(1, min(12, int(float(large))))
+    return [large, large if large >= 6 else 6, 12]
+
+
+# The run's own one-line subtitle under a titled section (starter_plan.py writes it): help.density follows it
+SECTION_LINE = "Answer each question in this part of the form."
+# A format hint as a placeholder (help.placeholder), by the plan's control and variant; other inputs have no honest hint
+PLACEHOLDERS = {("FormattedInput", "email"): "name@example.com", ("FormattedInput", "url"): "https://"}
+THEMES = ("box", "shadow", "visualPicker")  # headers.theme: an inner section theme other than the house's clean
+# A packaged generic question field (Boolean Question 1): its own label is never the question's words
+GENERIC = re.compile(r"Question_?\(?\d+\)?(__c)?$|^Rating_\d+__c$|Question \(?\d+\)?$", re.I)
+
+
+class _Follow:
+    """One pass of the principles over a plan: the org's choice written where it is clear, each one recorded in `applied`."""
+
+    def __init__(self, plan: dict):
+        self.plan = plan
+        org = plan["principles"]
+        self.applied = org.setdefault("applied", [])
+        self.done = {(a.get("id"), a.get("key")) for a in self.applied if isinstance(a, dict)}
+        self.original = planrules.is_original(plan)
+        self.lines = []
+
+    def clear(self, key: str):
+        return _clear(self.plan, key)
+
+    def __call__(self, target: dict, ident: str, key: str, value, principle: str, section: str, where: str) -> bool:
+        if (ident, key) in self.done or planrules.kept(self.plan, key):
+            return False
+        if value is None:
+            target.pop(key, None)
+        else:
+            target[key] = value
+        self.record(ident, key, principle, section, f"{where}: {key} is {value!r}, the org's design principle ({orgprinciples.info(principle)[1]})")
+        return True
+
+    def record(self, ident: str, key: str, principle: str, section: str, line: str) -> None:
+        self.done.add((ident, key))
+        self.applied.append({"id": ident, "key": key, "principle": principle, "section": section})
+        self.lines.append(line)
+
+
+# ---- section appliers: (follow, section, sid, title, where); a titled section shows its header ----------------------------
+
+def _titled(section: dict) -> bool:
+    return bool(section.get("Header_Title__c")) and section.get("Show_Header__c") is not False
+
+
+def follow_frame(do: _Follow, section, sid, title, where) -> None:
+    frame = do.clear("headers.frame")
+    if _titled(section) and section.get("fields") and frame in FRAMES and not section.get("Section_Frame__c"):
+        do(section, sid, "Section_Frame__c", frame, "headers.frame", title, where)
+
+
+def follow_style(do: _Follow, section, sid, title, where) -> None:
+    style = do.clear("headers.style")
+    if _titled(section) and not section.get("Header_Style__c"):
+        if style in HEADER_STYLES:
+            do(section, sid, "Header_Style__c", style, "headers.style", title, where)
+        elif style == "divider" and not section.get("Header_Display__c"):
+            do(section, sid, "Header_Display__c", "Divider", "headers.style", title, where)
+
+
+def follow_theme(do: _Follow, section, sid, title, where) -> None:
+    """The theme of the component's own inner sections (sectionTheme__c), where the org's is not the house's clean."""
+    theme = do.clear("headers.theme")
+    if theme in THEMES and section.get("fields") and not section.get("inner_frame"):
+        do(section, sid, "inner_frame", theme, "headers.theme", title, where)
+
+
+def follow_density(do: _Follow, section, sid, title, where) -> None:
+    """Clean: no subtitle of the run's own under a titled section (the source's own subtitle stays). Rich: the run's
+    one-line subtitle under a titled section that has none, with the optimised look (the original adds no words)."""
+    density = do.clear("help.density")
+    if density == "clean" and section.get("Header_Subtitle__c") == SECTION_LINE and not section.get("subtitle_source"):
+        do(section, sid, "Header_Subtitle__c", None, "help.density", title, where)
+    elif density == "rich" and _titled(section) and section.get("fields") and not section.get("Header_Subtitle__c") and not do.original:
+        do(section, sid, "Header_Subtitle__c", SECTION_LINE, "help.density", title, where)
+
+
+def follow_long_text(do: _Follow, section, sid, title, where) -> None:
+    """headers.grouping accordion: a long section text (planrules.TEXT_WORDS words, an agreement) closes under a title, the
+    one place form-design picks an accordion; the house leaves it open unless the plan closes it."""
+    if do.clear("headers.grouping") == "accordion" and not section.get("rich_text_collapsed") \
+            and len(planrules._norm(section.get("rich_text")).split()) >= planrules.TEXT_WORDS:
+        do(section, sid, "rich_text_collapsed", section.get("Header_Title__c") or "Read the full text", "headers.grouping", title, where)
+
+
+def follow_show(do: _Follow, section, sid, title, where) -> None:
+    """Hidden: a titled section's header is not shown (Show_Header__c false). The title stays in the plan, as the
+    section's name in the canvas notes and the admin title."""
+    if do.clear("headers.show") == "hidden" and _titled(section) and section.get("fields") and "Show_Header__c" not in section:
+        do(section, sid, "Show_Header__c", False, "headers.show", title, where)
+
+
+# ---- field appliers: (follow, section, field, fid, title, where) ----------------------------------------------------------
+
+def follow_display(do: _Follow, section, f, fid, title, here) -> None:
+    control, variant = f.get("control"), f.get("variant") or "standard"
+    if control == "Picklist" and variant == house_picklist(f) and PICKLIST.get(do.clear("display.picklist")) not in (None, variant):
+        do(f, fid, "variant", PICKLIST[do.clear("display.picklist")], "display.picklist", title, here)
+    elif control == "MultiPicklist" and variant == "multiselectcheckbox" and MULTI.get(do.clear("display.multipicklist")) not in (None, variant):
+        do(f, fid, "variant", MULTI[do.clear("display.multipicklist")], "display.multipicklist", title, here)
+    elif control == "Checkbox" and variant == "standard" and CHECKBOX.get(do.clear("display.checkbox")) not in (None, variant):
+        do(f, fid, "variant", CHECKBOX[do.clear("display.checkbox")], "display.checkbox", title, here)
+    elif (control, variant) in (("TextInput", "standard"), ("FormattedInput", "email"), ("FormattedInput", "phone"), ("DateInput", "standard")) \
+            and do.clear("display.typed") == "text" and typed(f) and not f.get("field_type") and (fid, "control") not in do.done:
+        if do(f, fid, "control", "TextInput", "display.typed", title, here):  # typed_controls left it a text box
+            f["variant"] = "standard"
+
+
+def follow_widths(do: _Follow, section, f, fid, title, here) -> None:
+    house = HOUSE_WIDTHS.get(f.get("control"), [12, 12, 12])
+    wanted = _widths(do.plan, f)
+    if wanted and f.get("widths") == house and wanted != house and "source_row" not in f and not planrules.kept(do.plan, "widths"):
+        kind = _width_kind(f)
+        principle = f"layout.width.{kind}" if do.clear(f"layout.width.{kind}") is not None else "layout.across"
+        do(f, fid, "widths", wanted, principle, title, here)
+
+
+def follow_prompt(do: _Follow, section, f, fid, title, here) -> None:
+    """Prompt: the help text is a prompt above the input (fieldPrompt__c) in place of help text."""
+    config = f.get("config") or {}
+    if do.clear("help.prompt") == "prompt" and f.get("help") and f.get("variant") != "attestation" and not config.get("fieldPrompt__c"):
+        text = f["help"]
+        if do(f.setdefault("config", {}), fid, "fieldPrompt__c", text, "help.prompt", title, here):
+            f.pop("help", None)
+            f.pop("helpTextDisplay", None)
+
+
+def follow_help(do: _Follow, section, f, fid, title, here) -> None:
+    help_at = do.clear("help.display")
+    if f.get("help") and not f.get("helpTextDisplay") and help_at in HELP and help_at != "Below Field":
+        do(f, fid, "helpTextDisplay", help_at, "help.display", title, here)
+
+
+def follow_placeholder(do: _Follow, section, f, fid, title, here) -> None:
+    hint = PLACEHOLDERS.get((f.get("control"), f.get("variant")))
+    if do.clear("help.placeholder") == "placeholder" and hint and not f.get("placeholder"):
+        do(f, fid, "placeholder", hint, "help.placeholder", title, here)
+
+
+def follow_variant(do: _Follow, section, f, fid, title, here) -> None:
+    placement = do.clear("labels.variant")
+    if placement in ("label-inline", "label-stacked") and not (f.get("config") or {}).get("labelVariant__c") and f.get("variant") != "attestation" \
+            and (fid, "labelVariant__c") not in do.done:
+        do(f.setdefault("config", {}), fid, "labelVariant__c", placement, "labels.variant", title, here)
+
+
+def follow_wording(do: _Follow, section, f, fid, title, here) -> None:
+    control, variant = f.get("control"), f.get("variant") or "standard"
+    word = orgprinciples.term(f.get("field"), f.get("label"), WORDING_KIND.get((control, variant), WORDING_KIND.get(control)),
+                              f.get("object") or section.get("object") or "Form_Submission__c")
+    said = do.clear(f"labels.wording.{word}") if word else None
+    if said and not do.original and f.get("label") and str(f["label"]).strip(" :*").lower() != str(said).lower():
+        do(f, fid, "label", said, f"labels.wording.{word}", title, here)
+
+
+def dictionary_label(f: dict) -> str | None:
+    """The field's own label: the plan's reading of the org, else the package's list for a packaged Form Submission field.
+    None for a generic question field (Boolean Question 1), whose own label is never the question."""
+    name = fieldfit.bare(f.get("field"))
+    if not name or GENERIC.search(name):
+        return None
+    label = f.get("field_label")
+    if not label and str(f.get("object") or "Form_Submission__c").removeprefix("FlowToolKit__") == "Form_Submission__c":
+        label = next((r.get("label") for r in fieldfit.packaged_rows() if fieldfit.bare(r["name"]).lower() == name.lower()), None)
+    return None if not label or GENERIC.search(str(label)) else str(label)
+
+
+def follow_label_source(do: _Follow, section, f, fid, title, here) -> None:
+    """The field's own label in place of the source's words, with the optimised look (the original keeps its words). An
+    org wording principle for the same field goes first."""
+    own = dictionary_label(f) if do.clear("labels.source") == "field" else None
+    if own and not do.original and f.get("label") and f.get("variant") != "attestation" and str(f["label"]).strip(" :*") != own:
+        do(f, fid, "label", own, "labels.source", title, here)
+
+
+# ---- page appliers: (follow, page, p) --------------------------------------------------------------------------------------
+
+def _person(f: dict) -> bool:
+    """A person's name or contact question (first or last name, email, phone, birth date, or a packaged ContactN field)."""
+    control, variant = f.get("control"), f.get("variant") or "standard"
+    kind = WORDING_KIND.get((control, variant), WORDING_KIND.get(control))
+    word = orgprinciples.term(f.get("field"), f.get("label"), kind, f.get("object") or "Form_Submission__c")
+    return word in orgprinciples.TERMS or bool(re.match(r"Contact\d+_", planrules._bare(f.get("field"))))
+
+
+def _units(fields: list) -> list:
+    """The section's fields as related runs that stay together: an address block, a signature block, a run of name and
+    contact questions, else one field each."""
+    keep = {planrules._bare(n) for names in (planrules.SIGNATURE_FIELDS, planrules.GUARDIAN_FIELDS) for n in names.values()}
+    units = []
+    for f in fields:
+        last = units[-1][-1] if units else None
+        joined = last is not None and ((f.get("control") == "Address" and last.get("control") == "Address" and f.get("variant") != "Address")
+                                       or (planrules._bare(f.get("field")) in keep and planrules._bare(last.get("field")) in keep)
+                                       or (_person(f) and _person(last)))
+        units[-1].append(f) if joined else units.append([f])
+    return units
+
+
+def _large(fields: list) -> list:
+    return [(f.get("widths") or [12, 12, 12])[0] for f in fields]
+
+
+def follow_rows(do: _Follow, page: dict, p: int) -> None:
+    """Rows per section (layout.rows), a soft guide, only where the run chose the sections itself: a brief or a flat
+    source with no sections of its own (`grouped_by_run`, starter_plan.py). The org's usual row count is a target, never
+    a cutoff: the fields are grouped in order, a new section starts before a related run (a name and contact run, an
+    address or a signature block) that would pass the target, and a run is never split, so a section may go over it.
+    Each later section is "More details", as the run names its own; and neighbouring sections the run chose that are
+    under the target are joined while they stay within it. A section the plan or the source named is never split or
+    joined (#382); nor a repeater or table, the original look, or with `keep` sections. Once only (`applied`)."""
+    most = orgprinciples.ROWS_MAX.get(str(do.clear("layout.rows") or ""))
+    if not most or do.original or planrules.kept(do.plan, "sections"):
+        return
+    out, changed = [], False
+    for section in page.get("sections") or []:
+        title = section.get("Header_Title__c") or section.get("Title__c") or "untitled"
+        sid = f"section:{title}"
+        fields = section.get("fields") or []
+        repeats = section.get("component_type") == "Table" or any(f.get("control") == "Repeater" for f in fields)
+        if not section.get("grouped_by_run") or (sid, "sections") in do.done or repeats or not fields:
+            out.append(section)
+            continue
+        chunks = [[]]
+        for unit in _units(fields):
+            if chunks[-1] and orgprinciples.rows(_large(chunks[-1] + unit)) > most:
+                chunks.append([])
+            chunks[-1] += unit
+        if len(chunks) == 1:
+            out.append(section)
+            continue
+        rest = {k: v for k, v in section.items() if k not in OWN_WORDS}
+        more = {"Header_Title__c": "More details", **({"Header_Subtitle__c": SECTION_LINE} if section.get("Header_Subtitle__c") == SECTION_LINE else {})}
+        out.append({**section, "fields": chunks[0]})
+        out += [{**rest, **more, "fields": chunk} for chunk in chunks[1:]]
+        do.record(sid, "sections", "layout.rows", title, f"pages[{p}] ({title}): grouped into {len(chunks)} sections of at most {most} rows, "
+                                                         "the org's design principle (Rows per section)")
+        changed = True
+    out = _merge_small(do, out, most, p)
+    if changed or out != page.get("sections"):
+        page["sections"] = out
+        _components(do.plan, page, 0)
+        used = {s.get("component") for pg in planrules.pages(do.plan) for s in pg.get("sections") or []}
+        do.plan["components"] = [c for c in do.plan.get("components") or [] if c.get("key") in used or not c.get("key")]
+        _renumber(do.plan)
+
+
+def _renumber(plan: dict) -> None:
+    """The starter numbers the sections it names ("1 About You"); once rows per section has split or joined them, the
+    numbers run again in order, "More details" taking its own. Only when every titled section is the run's: a source's
+    or a person's numbers are never touched."""
+    sections = [s for page in planrules.pages(plan) for s in page.get("sections") or [] if s.get("Header_Title__c")]
+    if not sections or not all(s.get("grouped_by_run") for s in sections) \
+            or not any(re.match(r"\d+ \S", str(s["Header_Title__c"])) for s in sections):
+        return
+    for number, section in enumerate(sections, 1):
+        words = re.sub(r"^\d+ (?=\S)", "", str(section["Header_Title__c"]))
+        section["Header_Title__c"] = f"{number} {words}"[:80]
+
+
+def _mergeable(section: dict) -> bool:
+    """A section the run chose that may take its neighbour's questions: no address (an address section holds only its
+    address), agreement, signature block, repeater, table or show rule of its own."""
+    keep = {planrules._bare(n) for names in (planrules.SIGNATURE_FIELDS, planrules.GUARDIAN_FIELDS) for n in names.values()}
+    fields = section.get("fields") or []
+    return bool(section.get("grouped_by_run") and fields and not section.get("condition") and section.get("component_type") != "Table"
+                and starterlook.kind_of(section)[0] != "agreement"  # an agreement or a signature stays a part of its own
+                and not any(f.get("control") in ("Address", "Repeater") or planrules._bare(f.get("field")) in keep for f in fields))
+
+
+def _merge_small(do: _Follow, sections: list, most: int, p: int) -> list:
+    """Neighbouring sections the run chose, each under the org's usual row count, are joined while together they stay
+    within it (the count is a target both ways); the first one's title stays."""
+    out = []
+    for section in sections:
+        prev = out[-1] if out else None
+        if prev is not None and _mergeable(prev) and _mergeable(section) \
+                and orgprinciples.rows(_large(prev["fields"] + section["fields"])) <= most:
+            title = prev.get("Header_Title__c") or prev.get("Title__c") or "untitled"
+            prev["fields"] = prev["fields"] + section["fields"]
+            do.record(f"section:{title}:{len(prev['fields'])}", "sections", "layout.rows", title,
+                      f"pages[{p}] ({title}): took the next section's questions, within the org's {most} rows (Rows per section)")
+            continue
+        out.append(section)
+    return out
+
+
+def follow_grouping(do: _Follow, page: dict, p: int) -> None:
+    """headers.grouping divider: a headerless follow-up section (after another on its page) gets the simple divider above
+    its fields (divider_above), the one place form-design separates groups of one block. Accordion closes a long text
+    (follow_long_text). A tab set or carousel has no plan section, so it is named in the canvas notes and nothing moves."""
+    if do.clear("headers.grouping") != "divider":
+        return
+    for s, section in enumerate(page.get("sections") or []):
+        if s and section.get("fields") and not _titled(section) and not section.get("divider_above"):
+            title = section.get("Header_Title__c") or section.get("Title__c") or f"pages[{p}].sections[{s}]"
+            do(section, f"section:{title}:{s}", "divider_above", "line", "headers.grouping", title, f"pages[{p}].sections[{s}]")
+
+
+SECTION_APPLIERS = (follow_frame, follow_style, follow_theme, follow_density, follow_long_text, follow_show)
+FIELD_APPLIERS = (follow_display, follow_widths, follow_prompt, follow_help, follow_placeholder, follow_variant, follow_wording, follow_label_source)
+PAGE_APPLIERS = (follow_rows, follow_grouping)
+# Every principle the library measures, and the applier that follows it (a test checks no key is missing)
+APPLIERS = {"display.picklist": follow_display, "display.multipicklist": follow_display, "display.checkbox": follow_display,
+            "display.typed": follow_display, "layout.across": follow_widths, "layout.width.*": follow_widths, "layout.rows": follow_rows,
+            "headers.frame": follow_frame, "headers.style": follow_style, "headers.show": follow_show, "headers.theme": follow_theme,
+            "headers.grouping": follow_grouping, "labels.source": follow_label_source, "labels.variant": follow_variant,
+            "labels.wording.*": follow_wording, "help.display": follow_help, "help.placeholder": follow_placeholder,
+            "help.prompt": follow_prompt, "help.density": follow_density}
+
+
+def follow_principles(plan: dict) -> list[str]:
+    """The org's choice where a principle is clear, in place of the house default: never over a value the plan chose
+    itself, one already followed (`applied`, so a later edit stays), or a name in keep; the org's wording and the field's
+    own label never with the original look (the source's words are kept). Every clear principle is followed (APPLIERS)."""
+    org = plan.get("principles")
+    if not isinstance(org, dict) or not org.get("clear"):
+        return []
+    do = _Follow(plan)
+    for _, _, _, section, where in planrules._sections(plan):
+        title = section.get("Header_Title__c") or section.get("Title__c") or "untitled"
+        sid = f"section:{title}"
+        for apply_section in SECTION_APPLIERS[:-1]:
+            apply_section(do, section, sid, title, where)
+        for i, f in enumerate(section.get("fields") or []):
+            fid = f"field:{f.get('source_id') or f.get('field') or f.get('label')}"
+            for apply_field in FIELD_APPLIERS:
+                apply_field(do, section, f, fid, title, f"{where}.fields[{i}]")
+        SECTION_APPLIERS[-1](do, section, sid, title, where)  # the header hidden last: the frame and style follow a titled section
+    for p, page in enumerate(planrules.pages(plan)):
+        for apply_page in PAGE_APPLIERS:
+            apply_page(do, page, p)
+    return do.lines
+
+
+def principle_notes(plan: dict) -> list[str]:
+    """The canvas notes' lines: which principle shaped which section, one line each, the clear ones this form gave nothing
+    to change, and the areas the house kept."""
+    org = plan.get("principles")
+    if not isinstance(org, dict):
+        return []
+    clear, lines, seen = org.get("clear") or {}, [], set()
+    for a in org.get("applied") or []:
+        pair = (a.get("section"), a.get("principle"))
+        if pair in seen or a.get("principle") not in clear:
+            continue
+        seen.add(pair)
+        lines.append(f"Org design principle, {a.get('section')}: {orgprinciples.short(a['principle'], clear[a['principle']])}")
+    used = {a.get("principle") for a in org.get("applied") or []}
+    grouping = (clear.get("headers.grouping") or {}).get("choice")
+    if grouping in ("tab set", "carousel"):
+        lines.append(f"Org design principle, {orgprinciples.short('headers.grouping', clear['headers.grouping'])}: the plan has no {grouping} "
+                     "section, so the form groups its questions in titled sections")
+        used.add("headers.grouping")
+    idle = [orgprinciples.short(k, v) for k, v in clear.items() if k not in used]
+    if idle:
+        lines.append(f"Org design principles followed with nothing to change on this form (the house already does it, or no question "
+                     f"of that kind): {'; '.join(idle)}")
+    if org.get("unclear"):
+        lines.append(f"No clear org preference, so the house default stays: {', '.join(org['unclear'])}")
+    return lines
 
 
 GUARDIAN_TITLE = "Parent or Guardian Signature"
@@ -344,5 +779,32 @@ def apply(plan: dict, ir: dict | None = None, fields: bool = True, split: bool =
     lines = typed_controls(plan) + consents(plan)
     if not planrules.kept(plan, "custom_address"):
         lines += address_blocks(plan, split)
-    lines += guardian_sections(plan, split) + signature_layout(plan) + guardian_rule(plan, ir)
+    lines += guardian_sections(plan, split) + signature_layout(plan) + guardian_rule(plan, ir) + follow_principles(plan)
+    lines += address_headings(plan)
     return lines if json.dumps(plan, sort_keys=True) != before else []
+
+
+ADDRESS_TITLE = re.compile(r"\baddress(es)?\b", re.I)
+
+
+def address_headings(plan: dict) -> list[str]:
+    """An address in its own part is named by a heading the package draws from the row's label, the street question's
+    words ("Street address"; build-template fieldmap.address_title, which the board reads too). Under a section already
+    titled for an address ("2 Address", "Mailing Address") that heading says it twice, and where the section header is
+    hidden (the org's principles, Show_Header__c false) it would be the only heading the form shows, so the row says
+    `address_heading: false` there: no heading, the label kept for screen readers and messages. Never with the original
+    look (the source's own heading is kept), and never over an address_heading the plan set itself (#409)."""
+    if planrules.is_original(plan):
+        return []
+    lines = []
+    for _, _, _, section, where in planrules._sections(plan):
+        hidden = section.get("Show_Header__c") is False
+        titled = ADDRESS_TITLE.search(str(section.get("Header_Title__c") or section.get("Title__c") or ""))
+        if not (hidden or titled):
+            continue
+        for i, f in enumerate(section.get("fields") or []):
+            if f.get("control") == "Address" and f.get("variant") == "Address" and "address_heading" not in f:
+                f["address_heading"] = False
+                why = "its section's header is hidden" if hidden else "its section's title already names it"
+                lines.append(f"{where}.fields[{i}]: the address draws no heading of its own ({f.get('label')!r}): {why} (#409)")
+    return lines

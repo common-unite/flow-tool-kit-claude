@@ -7,8 +7,8 @@ How `catalog.py match` decides that a section of a new design looks like somethi
 form-design runs this for every section of its plan, before drawing components into the design.
 
 ```bash
-python3 scripts/catalog.py check ftk-catalog/<org Id>/catalog.json --org-id <org Id>   # exit 0 fresh, 2 stale, 3 another org
-python3 scripts/catalog.py match ftk-catalog/<org Id>/catalog.json plan.json --out match.json
+python3 scripts/catalog.py check ftk-catalog/<customer>/catalog.json --org-id <org Id> [--my-domain <address>]   # exit 0 fresh, 2 stale, 3 another customer or org
+python3 scripts/catalog.py match ftk-catalog/<customer>/catalog.json plan.json --out match.json
 ```
 
 `match` refuses a catalog older than 24 hours (exit 2): take the catalog again. A section matches an existing component when they share at least 80% of the larger set of fields, counted twice: with labels and with labels ignored. It compares each component on its own fields together with the components placed inside it, and, for a component with a Form Template Mapping, on the Form Submission fields its map writes, so a free-edition design on Form Submission fields still finds a Contact form mapped to them. The measure and its edge cases: [The measure](#the-measure), below.

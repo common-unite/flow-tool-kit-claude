@@ -50,6 +50,7 @@ import brandstyles  # noqa: E402
 import chatbuild  # noqa: E402  the requests claude.ai chat sends, one at a time
 import checked  # noqa: E402  the record a specialist skill's check leaves in plan.json
 import fieldmap  # noqa: E402
+import formchoices  # noqa: E402  every form, section and header JSON, made by the Python Form Builder from choices
 import formlabels  # noqa: E402
 import formnames  # noqa: E402
 import canvasdrift  # noqa: E402  what the plan changes from the approved canvas, named in the build question
@@ -517,26 +518,48 @@ class Build:
         self.resuming = False        # chat: a build another chat started, gone on with from the plan and the org
         self.chat = False            # claude.ai chat: a component this plan builds goes into its section as JSON
         self.in_section: list[dict] = []  # chat: the components built into their section, offered later as reusable ones
+        self.builder_notes: list[str] = []  # choices the Python Form Builder did not take (a required plain checkbox)
 
-    # ---- fields and rules
-    def logic_json(self, condition: dict, qualified_name: str, obj: str) -> dict:
-        """A field rule inside a component's JSON: the field points at it with conditionalLogic__c and displayType SHOW."""
-        return writtenform.field_rule(condition, qualified_name, lambda name: star(self.names.field(obj, name)))
-
-    def field_json(self, field: dict, position: int, obj: str, part: str, where: str = "") -> dict:
-        # A unique QualifiedApiName per field: Form Builder keys each field's hover toolbar and editor by it.
-        entry = {"QualifiedApiName": part, f"{STAR}fieldName__c": star(self.names.field(obj, field["field"])), f"{STAR}position__c": position,
-                 f"{STAR}required__c": bool(field.get("required")), f"{STAR}readOnly__c": bool(field.get("read_only"))}
-        for key, value in zip(("widthLarge__c", "widthMedium__c", "widthSmall__c"), field.get("widths") or [12, 12, 12]):
-            entry[STAR + key] = str(value)
+    # ---- fields and rules: choices for the Python Form Builder (formchoices), which writes every key, name and default
+    def field_choice(self, field: dict, obj: str, where: str = "", rules: list | None = None) -> dict:
+        """One question as the Form Builder's choices: the field, its type, required, read only, widths, the display keys
+        of the one design-to-package table (fieldmap.package_keys) and its rule. Never component JSON."""
         cut: list = []
-        for key, value in fieldmap.package_keys(field, self.long_text, cut).items():  # the one design-to-package table
-            entry[STAR + key] = value
+        choice = {"field": self.names.field(obj, field["field"]), "type": fieldmap.data_type(field),
+                  "required": bool(field.get("required")), "read_only": bool(field.get("read_only")),
+                  "widths": [str(v) for v in field.get("widths") or [12, 12, 12]],
+                  "settings": fieldmap.package_keys(field, self.long_text, cut)}
         self.cut_text += [f"{field.get('label') or field.get('field')} ({key.removesuffix('__c')})" for key in cut]
-        if field.get("condition") and self.keeps_rule(field["condition"], "field", field_where(where, field)):
-            entry[f"{STAR}conditionalLogic__c"] = part + "_L"
-            entry[f"{STAR}displayType__c"] = "SHOW"
-        return entry
+        if rules is not None and field.get("condition") and self.keeps_rule(field["condition"], "field", field_where(where, field)):
+            key = f"rule{len(rules) + 1}"
+            rules.append(self.rule_choice(field["condition"], key, obj))
+            choice["rule"] = key
+        return choice
+
+    def rule_choice(self, condition: dict, key: str, obj: str) -> dict:
+        """A field rule as the Form Builder's choices: its label, AND / OR / custom logic and conditions. A field rule only
+        ever shows its field (the plan's hideWhen rows come inverted from writtenform.rows)."""
+        types = self.field_types()
+        conditions = []
+        for row in writtenform.rows(condition, lambda name: self.names.field(obj, name)):
+            entry = {"field": row["field"], "type": types.get(bare_field(row["field"]), "string"), "operator": row["operator"]}
+            if row["operator"] not in writtenform.NO_VALUE:
+                entry["value"] = str(row["value"])
+            conditions.append(entry)
+        return {"key": key, "label": condition["label"], "type": writtenform.rule_type(condition),
+                **({"custom": condition["custom"]} if condition.get("custom") else {}), "conditions": conditions}
+
+    def field_types(self) -> dict:
+        """Every planned field's data type, by its bare name: a rule may read a field on another page."""
+        return {bare_field(f.get("field")): fieldmap.data_type(f) for p in self.plan.get("pages") or [] for s in p.get("sections") or []
+                for inner in fieldmap.section_parts(s) for f in inner.get("fields") or [] if f.get("field")}
+
+    def built(self, choices: dict) -> dict:
+        """The component the choices describe, made by the Python Form Builder; a choice it did not take is reported."""
+        notes: list = []
+        root = formchoices.build_component(choices, notes=notes)
+        self.builder_notes += [n for n in notes if n not in self.builder_notes]
+        return root
 
     def kept(self, field: dict) -> bool:
         """False for a proposed new field that records mode leaves out until it is deployed."""
@@ -581,51 +604,37 @@ class Build:
             out.append(f)
         return out
 
-    def inner_section_json(self, name: str, position: int, inner: dict, obj: str, where: str) -> dict:
+    def section_choice(self, inner: dict, obj: str, where: str, rules: list) -> dict:
+        """One inner section as the Form Builder's choices: its type, title, settings and questions."""
         section_type = inner.get("type") or "inputSection"
-        flags = {"inputSection": "isInputSection", "richTextSection": "isRichTextSection", "recordCardSection": "isRecordCardSection",
-                 "bannerSection": "isBannerSection", "likertSection": "isLikertSection", "addressSection": "isAddressSection"}
         label = section_label(inner)
         fields = self.buildable(inner.get("fields"), where)
-        # Section Title (title__c) is required in Form Builder and names the part in a few plain words; a visible inner
-        # header only when the plan gives an explicit title.
-        entry = {"QualifiedApiName": formnames.part_name(name, "FS", position, 0), "Label": label, f"{STAR}title__c": inner.get("title") or label or "",
-                 f"{STAR}sectionType__c": section_type, f"{STAR}position__c": position, flags.get(section_type, "isInputSection"): True,
-                 f"{STAR}fields__r": [self.field_json(f, i + 1, obj, formnames.part_name(name, "FF", i + 1, position), where)
-                                      for i, f in enumerate(fields)]}
+        settings: dict = {}
         for key, target in {"subtitle": "subtitle__c", "icon": "iconName__c", "frame": "sectionTheme__c", "header_style": "Header_Style__c",
                             "rich_text": "richText__c", "variant": "Message_Variant__c", "banner": "Banner__c", "record_card": "Record_Card__c",
                             "likert_mode": "Likert_Mode__c", "likert_scale": "Likert_Scale__c"}.items():
             value = inner.get(key)
             if value is not None:
-                entry[STAR + target] = json.dumps(value) if isinstance(value, (dict, list)) else value
-        entry[f"{STAR}showHeader__c"] = bool(inner.get("title"))
+                settings[target] = json.dumps(value) if isinstance(value, (dict, list)) else value
+        # Section Title (title__c) is required in Form Builder and names the part in a few plain words; a visible inner
+        # header only when the plan gives an explicit title.
+        settings["showHeader__c"] = bool(inner.get("title"))
         if inner.get("accordion"):
-            entry[f"{STAR}enableAccordion__c"] = True  # formSectionTheme: closed under its title until opened (accordionOpen__c off)
-        # The server computes these when a saved form loads; a JSON form must carry them, or a text block loses its
-        # gutter padding and sits 8px left of the fields under it.
-        entry["richTextClass"] = "slds-container_fluid slds-p-horizontal_x-small"
-        entry["sectionMarginClass"] = "slds-is-relative slds-m-top_none slds-m-bottom_none "
-        entry["sectionVerticalPadding"] = "slds-container_fluid slds-p-horizontal_none slds-p-top_none slds-p-bottom_none"
-        if inner.get("rich_text"):
-            entry["showRichText"] = True
-        return entry
+            settings["enableAccordion__c"] = True  # formSectionTheme: closed under its title until opened (accordionOpen__c off)
+        return {"type": section_type, "title": inner.get("title") or label or "", "settings": settings,
+                "fields": [self.field_choice(f, obj, where, rules) for f in fields]}
 
     def component_json(self, section: dict, component: dict | None, name: str, kind: str = "Template section") -> tuple[str, dict]:
-        """A section's form as component JSON: a page section's own JSON, or (kind "Shared component") the body of a
-        record component. Field rules travel inside it either way; a paid org's map travels on its root."""
+        """A section's form, built by the Python Form Builder from the plan's choices: a page section's own JSON, or (kind
+        "Shared component") the body of a record component. Field rules travel inside it either way; a paid org's map
+        travels on its root."""
         component = component or {}
         obj = ns_object(component.get("object") or section.get("object") or "Form_Submission__c")
         where = section.get("Header_Title__c") or section.get("Title__c") or name
-        parts = fieldmap.section_parts(section)
-        inner_list = [self.inner_section_json(name, n + 1, inner, obj, where) for n, inner in enumerate(parts)]
-        logic = []
-        for n, inner in enumerate(parts):
-            for i, f in enumerate(f for f in inner.get("fields") or [] if f.get("control") not in NOT_BUILT_CONTROLS and self.kept(f)):
-                if f.get("condition") and self.keeps_rule(f["condition"], "field", field_where(where, f)):
-                    logic.append(self.logic_json(f["condition"], formnames.part_name(name, "FF", i + 1, n + 1) + "_L", obj))
+        rules: list = []
+        sections = [self.section_choice(inner, obj, where, rules) for inner in fieldmap.section_parts(section)]
         title = plain(section.get("Header_Title__c") or section.get("Title__c")) or "Section"
-        fields = [f for inner in parts for f in (inner.get("fields") or [])]
+        fields = [f for inner in fieldmap.section_parts(section) for f in (inner.get("fields") or [])]
         subtitle = plain(section.get("Header_Subtitle__c"))
         shared = kind == "Shared component"
         if shared:
@@ -638,23 +647,23 @@ class Build:
             description = f"The {title} section of the {self.form} form" + (f": {subtitle}" if subtitle else ".")
             label = f"{self.form}: {title}"
             filed = fieldmap.filing(self.folder, kind, fields, bool(section.get("condition")), bool(section.get("rich_text")), self.workstream)
-        root = {f"{STAR}ObjectApiName__c": star(obj), f"{STAR}type__c": "form", "QualifiedApiName": name, "Label": label[:80],
-                f"{STAR}Active__c": True,  # an inactive component does not draw, and a guest cannot read it
-                f"{STAR}CategoryTag__c": "Component(s)" if shared else "Template(s)", f"{STAR}Description__c": description[:255],
-                **{f"{STAR}{k}": v for k, v in filed.items()},
-                f"{STAR}conditionalLogic__r": logic, f"{STAR}sections__r": inner_list}
+        settings: dict = {}
         if obj != N + "Form_Submission__c":
             mapped = fieldmap.submission_map(component.get("form_template_mapping")) or component.get("submission_field_map")
             mapped, gone = fieldmap.asked_only(mapped if mapped is None or isinstance(mapped, str) else json.dumps(mapped), [f.get("field") for f in fields])
             self.map_left_out += [f"{where}: {x}" for x in gone]
             if mapped:
-                root[f"{STAR}Submission_Field_Map__c"] = mapped if isinstance(mapped, str) else json.dumps(mapped)
-                root[f"{STAR}Has_Submission_Map__c"] = True
+                settings["Submission_Field_Map__c"] = mapped if isinstance(mapped, str) else json.dumps(mapped)
+                settings["Has_Submission_Map__c"] = True
+        root = self.built({"name": name, "label": label, "object": obj, "description": description,
+                           "category": "Component(s)" if shared else "Template(s)", "folder": filed["Folder__c"], "tags": filed["Tags__c"],
+                           "form": settings, "sections": sections, "rules": rules})
         return obj, root
 
     def extend_json(self, component: dict, section: dict) -> dict:
-        """The new version an extend answer builds: the named component as it is, plus add_fields from the section's design,
-        under its own name. The original is never changed, so every template already using it keeps it."""
+        """The new version an extend answer builds: the named component cloned as it is under its own name, plus add_fields
+        from the section's design, both by the Python Form Builder. The original is never changed, so every template
+        already using it keeps it."""
         original = component["name"]
         new_name = component.get("new_name") or formnames.form_name(self.family, component.get("key") or original, self.form_ids)
         component["built_name"] = new_name
@@ -665,19 +674,24 @@ class Build:
         obj = ns_object(component.get("object") or section.get("object") or "Form_Submission__c")
         by_name = {self.names.field(obj, f["field"]): f for f in section.get("fields") or []}
         added, labels = [], []
-        for n, wanted in enumerate(component.get("add_fields") or [], 1):
+        for wanted in component.get("add_fields") or []:
             field = by_name.get(self.names.field(obj, wanted))
             if field is None:
                 raise BuildError(f"component {component.get('key')}: add_fields names {wanted}, which is not one of its section's fields")
             if not self.kept(field):
                 self.leave_out(f"component {component.get('key')}", field)
                 continue
-            added.append(self.field_json(field, n, obj, f"x{n}"))
+            added.append(self.field_choice(field, obj, f"component {component.get('key')}"))
             labels.append(field.get("label") or wanted)
         label = f"{design.get('Label') or original} with {', '.join(labels)}"
         description = (f"A version of {design.get('Label') or original} with {', '.join(labels)} added for the {self.form} form. "
                        "The original component is unchanged, so the templates that use it keep it.")
-        root = recordcomponents.extend_design(design, new_name, added, label, description)
+        notes: list = []
+        try:
+            root = formchoices.extend_component(design, new_name, added, label, description, notes=notes)
+        except formchoices.ChoiceError as error:
+            raise BuildError(f"component {component.get('key')}: {error}") from error
+        self.builder_notes += notes
         mapping = component.get("form_template_mapping")
         if mapping:
             stored = next((v for k, v in root.items() if k.endswith("Submission_Field_Map__c")), None)
@@ -688,8 +702,8 @@ class Build:
                 merged["lookupField"] = extra["lookupField"]
             for k in [k for k in root if k.endswith("Submission_Field_Map__c") or k.endswith("Has_Submission_Map__c")]:
                 root.pop(k)
-            root[f"{STAR}Submission_Field_Map__c"] = json.dumps(merged)
-            root[f"{STAR}Has_Submission_Map__c"] = True
+            root[N + "Submission_Field_Map__c"] = json.dumps(merged)
+            root[N + "Has_Submission_Map__c"] = True
         return {"name": new_name, "json": root, "kind": "extend", "original": original}
 
     def own_json(self, section: dict, component: dict, page_key: str, index: int) -> dict:
@@ -1116,6 +1130,8 @@ def template_words(plan: dict, names: Names) -> tuple[dict, list]:
     """(what the build writes on the form from the plan's own keys, the form-type rules' switches and the texts a person reads, the notes)."""
     out = record_fields(plan.get("template") or {}, N + "Form_Template__c", names)
     switches, notes = template_settings(plan)
+    if writtenform.fallback(plan):
+        notes = [*notes, writtenform.FALLBACK_NOTE]
     for key, value in switches.items():
         resolved = names.record_key(N + "Form_Template__c", key, optional=not value or key in respondenttexts.KEYS)
         if resolved and (key == "Send_Save_Progress_Email__c" or resolved not in out):
@@ -1135,9 +1151,10 @@ def banner_words(plan: dict, assets: dict | None, names: Names, template_fields:
             template_fields.setdefault(resolved, value)
 
 
-def page_words(page: dict, index: int, key: str, names: Names) -> dict:
-    """A page as the build writes it, but for its rule."""
-    record = record_fields({**page, **check_page_header(page)}, N + "Form_Template_Page__c", names)
+def page_words(page: dict, index: int, key: str, names: Names, plan: dict | None = None) -> dict:
+    """A page as the build writes it, but for its rule. With the plan, a page whose title the design puts in the banner gets the
+    Stacked page header while the template header cannot read the page (writtenform.fallback)."""
+    record = record_fields({**page, **check_page_header(page, plan)}, N + "Form_Template_Page__c", names)
     called = record.pop("Name", None)  # a page's Name is an auto number nobody can set; its name is the Page Label
     if called:
         record.setdefault(N + "Page_Label__c", called)
@@ -1196,14 +1213,19 @@ def header_choice(plan: dict) -> dict:
     banner = {**(template.get("banner") or {}), **(plan.get("banner") or {})}
     if plan.get("header") == "metadata" or template.get("FormQualifiedApiName_Header__c"):
         return {"mode": "named", "name": template.get("FormQualifiedApiName_Header__c"), "banner": banner}
-    shape = header.shape_of(banner, len(plan.get("pages") or []))
+    stages = template.get("Stages_Mode__c")
+    if stages is None and plan.get("form_type"):
+        stages = plan["form_type"] == "long"
+    shape = header.shape_of(banner, len(plan.get("pages") or []), stages)
     return {"mode": "packaged" if shape == "overlay" else "created", "shape": shape, "banner": banner}
 
 
 def map_left_out(run) -> list[str]:
-    """The warning for the Submission Field Map entries a build left out because their question is gone (issue 294), or none."""
-    return ["The submission map leaves out these fields, because their section no longer asks them: " + "; ".join(dict.fromkeys(run.map_left_out))
+    """The warnings for the Submission Field Map entries a build left out because their question is gone (issue 294), and for
+    each choice the Python Form Builder did not take (a required plain checkbox)."""
+    gone = ["The submission map leaves out these fields, because their section no longer asks them: " + "; ".join(dict.fromkeys(run.map_left_out))
             + ". Take them out of form_template_mapping in plan.json too."] if run.map_left_out else []
+    return gone + list(dict.fromkeys(run.builder_notes))
 
 
 def build_record(plan: dict) -> None:
@@ -1363,7 +1385,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     def records() -> tuple[list, list]:
         pages, sections = [], []
         for page_index, page in enumerate(plan.get("pages") or []):
-            record = page_words(page, page_index, key, names)
+            record = page_words(page, page_index, key, names, plan)
             page_key = record[N + "ExternalId__c"]
             if page.get("condition") and run.keeps_rule(page["condition"], "page", f"page {page.get('Page_Label__c')}"):
                 record[N + "Conditional_Logic__c"] = run.rule_json(page["condition"])
@@ -1545,9 +1567,8 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         if c.get("decision") == "update":
             stored = recordcomponents.component_design(org, c["name"])
             if stored is not None:
-                have = {str(v).replace(STAR, N).removeprefix(N) for sec in next((v for k, v in stored.items() if k.endswith("sections__r")), []) or []
-                        for f in next((v for k, v in sec.items() if k.endswith("fields__r")), []) or []
-                        for k, v in f.items() if k.endswith("fieldName__c")}
+                have = {formchoices.field_name(f).replace(STAR, N).removeprefix(N) for sec in next((v for k, v in stored.items() if k.endswith("sections__r")), []) or []
+                        for f in next((v for k, v in sec.items() if k.endswith("fields__r")), []) or []}
                 section = next((x for p in plan.get("pages") or [] for x in p.get("sections") or [] if x.get("component") == c["key"]), {})
                 waiting = [f["field"] for f in section.get("fields") or [] if f.get("field") and f["field"].replace(STAR, N).removeprefix(N) not in have]
                 if waiting:
@@ -1896,7 +1917,7 @@ def rebuild_texts(plan: dict, org, settings: dict) -> dict:
     banner_words(plan, None, names, template_fields)
     logo = brandstyles.form_logo(org, {"logoAlt": (plan.get("assets") or {}).get("logo_alt")}, settings.get("brand_org_wide"), N + "Logo__c" in org.fields(chatbuild.TEMPLATE))
     template_fields.update({N + k: v for k, v in logo.items()}, Name=form_name(plan))
-    pages = [page_words(page, n, plan_key(plan), names) for n, page in enumerate(plan.get("pages") or [])]
+    pages = [page_words(page, n, plan_key(plan), names, plan) for n, page in enumerate(plan.get("pages") or [])]
     return texts_now(build_info["template_id"], template_fields, pages, build_info.get("wrote"), org)[0]
 
 
@@ -2249,7 +2270,7 @@ def count_rules(org, template_id: str, created: dict, kinds: dict) -> dict:
         built["section"] += 1 if row.get(N + "Conditional_Logic__c") else 0
         config = json.loads(row.get(N + "FormConfigJSON__c") or "{}")
         inner = json.loads(config.get("formJsonConfig") or "{}")
-        built["field"] += len(inner.get(f"{STAR}conditionalLogic__r") or [])
+        built["field"] += len(next((v for k, v in inner.items() if k.endswith("__conditionalLogic__r")), None) or [])
         if config.get("formSelectionMode") == "component":
             name = (config.get("formQualifiedApiName") or "").removesuffix("_v0")
             # A shared component the plan owns carries the plan's field rules; an extend copy's rules are the original's own

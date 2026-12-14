@@ -13,7 +13,7 @@ claude.ai chat with a Salesforce connector (no CLI): run the queries through the
     python3 catalog.py next-queries raw.json --fields _forms/<slug>/plan.json   # the field read, at the mapping step
     python3 catalog.py add raw.json --key <key> --records-file rows.json   # or --error "<message>"
     python3 catalog.py add-placements raw.json --dir <folder of retrieved metadata>             # optional
-    python3 catalog.py build raw.json [--out <dir>] [--config flow-tool-kit.json]
+    python3 catalog.py build raw.json [--out <dir>] [--config flow-tool-kit.json] [--my-domain <address>] [--customer <name>]
 
 No org connected:
     python3 catalog.py empty [--out <dir>]
@@ -22,7 +22,8 @@ Reading a catalog (never write a script for it):
     python3 catalog.py find <catalog.json>                                 # what the org has, in a few lines
     python3 catalog.py find <catalog.json> "address"                       # everything that asks for it, copies grouped
         [--object Contact] [--shape metadata|record|json] [--limit 12] [--json]
-    python3 catalog.py check <catalog.json> [--org-id <Id>] [--max-age-hours 24]   # exit 0 fresh, 2 stale, 3 other org
+    python3 catalog.py check <catalog.json> [--org-id <Id>] [--my-domain <address>] [--max-age-hours 24]
+        # exit 0 fresh, 2 stale (or taken from another environment of the same customer), 3 another customer or org
     python3 catalog.py check <catalog.json> --org-id <Id> --probe components=c.json --probe templates=t.json   # 2 when changed
     python3 catalog.py look <catalog.json> [--plan plan.json] [--edits]    # the org's look as plan.json edits
     python3 catalog.py match <catalog.json> <plan.json> [--out match.json] [--threshold 0.8]
@@ -30,8 +31,9 @@ Reading a catalog (never write a script for it):
     python3 catalog.py meaning-check <catalog.json> --plan plan.json       # every new field a plan proposes
     python3 catalog.py name-check <catalog.json> --object Form_Submission__c --field Submitted_By__c
 
-Writes catalog.json and catalog.md into --out (default ftk-catalog/<org Id>, or ftk-catalog/no-org). Python 3 standard
-library only; reads configuration, never a respondent's answers.
+Writes catalog.json and catalog.md into --out (default ftk-catalog/<customer>: the My Domain name production and every
+sandbox share, occustomer.py; the org Id when no My Domain was read; ftk-catalog/no-org). Python 3 standard library only;
+reads configuration, never a respondent's answers.
 """
 from __future__ import annotations
 
@@ -48,6 +50,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "_shared" / "lib"))
 
 import fieldmeaning  # noqa: E402
+import occustomer  # noqa: E402
 from ocbuild import DEFAULT_THEME, HEADING_BACKGROUND, build, empty, markdown, now  # noqa: E402
 from ocfind import find, find_text, summary_text  # noqa: E402
 from ocmatch import THRESHOLD, match_design, match_markdown  # noqa: E402
@@ -79,9 +82,18 @@ def edition_from(config_path, org_id):
     return (((config or {}).get("orgs") or {}).get(org_id) or {}).get("edition")
 
 
+def with_customer(catalog, raw, my_domain=None, customer=None):
+    """The catalog's org with which customer it belongs to (its My Domain name, else None) and which environment it is."""
+    if catalog.get("org"):
+        row = ((raw.get("queries", {}).get("org") or {}).get("records") or [{}])[0]
+        env = occustomer.environment(row, my_domain, customer, (raw.get("queries", {}).get("my_domain") or {}).get("records"))
+        catalog["org"].update(customer=env["customer"], my_domain=env["my_domain"], environment=env["name"])
+    return catalog
+
+
 def write_catalog(catalog, out):
-    org_id = (catalog.get("org") or {}).get("id")
-    folder = pathlib.Path(out or f"ftk-catalog/{org_id or 'no-org'}")
+    org = catalog.get("org") or {}
+    folder = pathlib.Path(out or f"ftk-catalog/{org.get('customer') or org.get('id') or 'no-org'}")
     save(folder / "catalog.json", catalog)
     (folder / "catalog.md").write_text(markdown(catalog), encoding="utf-8")
     return folder
@@ -200,10 +212,10 @@ def run_all(queries, org):
         return list(pool.map(one, queries))
 
 
-def reusable_raw(folder, org_id, org, refresh):
+def reusable_raw(folder, org_id, org, refresh, my_domain=None):
     """The raw.json of a fresh catalog of this org whose change probe finds nothing changed, else None."""
     old, old_raw = load(folder / "catalog.json"), load(folder / "raw.json")
-    if refresh or not old or not old_raw or not old.get("probe") or freshness(old, org_id)[0]:
+    if refresh or not old or not old_raw or not old.get("probe") or freshness(old, org_id, my_domain=my_domain)[0]:
         return None
     results = {key: entry.get("records") for key, entry in run_all(old["probe"].get("queries") or [], org)}
     changed, _ = probe_changed(old, results)
@@ -219,10 +231,11 @@ def collect(args):
         return 0
     org = args.target_org or (info or {}).get("alias") or (info or {}).get("username")
     org_id = (info or {}).get("id")
-    folder = pathlib.Path(args.out or f"ftk-catalog/{org_id or 'no-org'}")
+    my_domain = (info or {}).get("instanceUrl")  # the My Domain address; never print the rest of org display
+    folder = pathlib.Path(args.out or f"ftk-catalog/{occustomer.folder_key(occustomer.environment({'Id': org_id}, my_domain)) or 'no-org'}")
     fields = parse_fields(args.fields)
     detail = parse_names(args.detail) + plan_components(args.fields)
-    raw = reusable_raw(folder, org_id, org, args.refresh) if org_id else None
+    raw = reusable_raw(folder, org_id, org, args.refresh, my_domain) if org_id else None
     reused = raw is not None
     raw = raw or {"source": "sf-cli", "taken_at": now(), "queries": {}}
     while True:
@@ -234,7 +247,7 @@ def collect(args):
     if ftk_present(raw) and not args.skip_placements and "placements" not in raw:
         read_placements(raw, org)
     org_row = ((raw["queries"].get("org") or {}).get("records") or [{}])[0]
-    catalog = build(raw, edition_from(args.config, org_row.get("Id")))
+    catalog = with_customer(build(raw, edition_from(args.config, org_row.get("Id"))), raw, my_domain)
     folder = write_catalog(catalog, args.out)
     save(folder / "raw.json", raw)
     print(("Reused the catalog taken " + catalog["taken_at"] + ": nothing changed since. " if reused else "") + one_line(catalog, folder))
@@ -375,7 +388,7 @@ def cmd_build(args):
         print("not finished: still to run " + ", ".join(left), file=sys.stderr)
         return 1
     org_row = ((raw.get("queries", {}).get("org") or {}).get("records") or [{}])[0]
-    catalog = build(raw, edition_from(args.config, org_row.get("Id")))
+    catalog = with_customer(build(raw, edition_from(args.config, org_row.get("Id"))), raw, args.my_domain, args.customer)
     folder = write_catalog(catalog, args.out)
     if pathlib.Path(args.raw).resolve() != (folder / "raw.json").resolve():
         save(folder / "raw.json", raw)  # beside the catalog, for the field read at the mapping step
@@ -393,14 +406,21 @@ def cmd_empty(args):
 
 # ---- reading a catalog -----------------------------------------------------------------------------------------------
 
-def freshness(catalog, org_id=None, max_age_hours=MAX_AGE_HOURS):
-    """(exit code, sentence). 0 fresh, 2 stale, 3 taken from another org (or no org while one is connected)."""
+def freshness(catalog, org_id=None, max_age_hours=MAX_AGE_HOURS, my_domain=None):
+    """(exit code, sentence). 0 fresh, 2 stale or taken from another environment of the same customer (its record Ids
+    differ: take it again here, in the same folder), 3 taken from another customer or org (or no org while one is connected)."""
     taken = datetime.fromisoformat(catalog["taken_at"].replace("Z", "+00:00"))
     age = (datetime.now(timezone.utc) - taken).total_seconds() / 3600
-    caught = (catalog.get("org") or {}).get("id")
+    org = catalog.get("org") or {}
+    caught, mine, theirs = org.get("id"), org.get("customer"), (occustomer.parse(my_domain) or {}).get("customer")
     if org_id and catalog.get("status") == "no org":
         return 3, "The catalog was taken with no org connected; an org is connected now, so run org-catalog again."
     if org_id and caught and caught[:15] != org_id[:15]:
+        if mine and theirs == mine:
+            return 2, (f"The catalog was taken from {mine}'s {org.get('environment') or 'other'} environment, and this is another of "
+                       f"{mine}'s environments; run org-catalog against this one.")
+        if mine and theirs:
+            return 3, f"The catalog is of another customer (My Domain {mine}, and this org is on {theirs}); run org-catalog against this one."
         return 3, f"The catalog is of another org ({caught}); run org-catalog against this one."
     if age > max_age_hours:
         return 2, f"The catalog is {age:.0f} hours old (limit {max_age_hours}); run org-catalog again before designing."
@@ -461,7 +481,7 @@ def cmd_check(args):
     if catalog is None:
         print("No catalog file: run org-catalog first.")
         return 2
-    code, sentence = freshness(catalog, args.org_id, args.max_age_hours)
+    code, sentence = freshness(catalog, args.org_id, args.max_age_hours, args.my_domain)
     probe = catalog.get("probe")
     if code == 0 and probe and args.probe:
         changed, said = probe_changed(catalog, probe_results(args.probe))
@@ -634,6 +654,8 @@ def main(argv=None):
     p.add_argument("raw")
     p.add_argument("--out")
     p.add_argument("--config")
+    p.add_argument("--my-domain", help="the connected org's address (the connector's instance URL, or a page the person pasted): names its customer")
+    p.add_argument("--customer", help="the customer's My Domain name the person confirmed, when no address can be read")
     p.set_defaults(fn=cmd_build)
     p = sub.add_parser("empty", help="write an empty catalog marked no org")
     p.add_argument("--out")
@@ -641,6 +663,7 @@ def main(argv=None):
     p = sub.add_parser("check", help="is the catalog fresh, and of this org?")
     p.add_argument("catalog")
     p.add_argument("--org-id")
+    p.add_argument("--my-domain", help="the connected org's address: another environment of the catalog's customer is stale, not another org")
     p.add_argument("--max-age-hours", type=float, default=MAX_AGE_HOURS)
     p.add_argument("--probe", action="append", help="key=file: the rows each change probe query returned (components=, templates=)")
     p.set_defaults(fn=cmd_check)

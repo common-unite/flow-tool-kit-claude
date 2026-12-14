@@ -194,6 +194,8 @@ def _heading_problem(where: str, look: dict, nodes: list, plan: dict) -> list[st
                                                                  if look["style"] == "divider" else "")),
             ("divider shape", color(p.get("brandColor")), color(look.get("brand"))),
             ("line under the title", plain(p.get("subtitle")), plain(look["subtitle"])),
+            ("pretitle", plain(p.get("kicker")), plain(look.get("kicker"))), ("body", plain(p.get("lead")), plain(look.get("lead"))),
+            ("badges", "; ".join(p.get("tags") or []), "; ".join(look.get("tags") or [])),
             ("line color", color(p.get("subtitleColor")), color(look["subtitle_color"])),
             ("icon", p.get("icon") or "", look["icon"] or ""),
             ("icon color", color(p.get("iconColor")) if p.get("icon") else "", color(look["icon_color"]) if look["icon"] else "")) if shown != written]
@@ -209,7 +211,7 @@ def _headings_problems(plan: dict, page: dict, where: str, trees: list) -> list[
     tokens, found, theme = built.saved_styles(plan), {}, planrules.headings.theme(plan)
     for node in nodes_of(trees):
         found.setdefault(node.get("heading"), []).append(node)
-    look, out = planrules.headings.page(built.page_header(page), tokens), []
+    look, out = boards.page_look(plan, page, tokens), []  # merge fields filled in, as the canvas shows them
     if look:
         out += _heading_problem(where, look, found.get("page") or [], plan)
     for s, section in enumerate(page.get("sections") or [], 1):

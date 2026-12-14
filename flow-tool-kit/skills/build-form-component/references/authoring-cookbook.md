@@ -1,6 +1,6 @@
 # Authoring cookbook: form needs to component JSON
 
-Plain-English needs translated to component JSON fragments you adapt. Part 1 indexes them. Part 2 holds structure that has worked across many forms. Part 3 holds the newer controls; prefer them where they fit. Part 4 is the one translation from a plan.json field to package keys. Every fragment is component JSON ([anatomy.md](anatomy.md)): sections also need their `is*Section` flag, and every section and field its `QualifiedApiName` and `*__position__c` (left out below for brevity). All names and values are invented.
+Plain-English needs translated to the settings that answer them. **Never paste a fragment as JSON:** each fragment names the keys and values that go in a field's or section's `settings` (and a rule's choices) in the choices file for `scripts/component.py build`, which writes the JSON ([boundary-shape-and-json.md](boundary-shape-and-json.md), Build the JSON). Fragments are shown in the JSON's own keys so you can read them in a built component too. Part 1 indexes them. Part 2 holds structure that has worked across many forms. Part 3 holds the newer controls; prefer them where they fit. Part 4 is the one translation from a plan.json field to package keys. Every fragment is component JSON ([anatomy.md](anatomy.md)): sections also need their `is*Section` flag, and every section and field its `QualifiedApiName` and `*__position__c` (left out below for brevity). All names and values are invented.
 
 ## Part 1: Need index
 

@@ -11,12 +11,12 @@ Pick the layout from the form's shape:
 | Form shape | Layout | Height | Why |
 | --- | --- | --- | --- |
 | Single page (no vertical page indicator) | **Compact** | Small | It blends into the card as the form's title |
-| Multi-page without the vertical indicator (two pages with none, or three or more not-long pages with the `base` indicator above the page, C3) | **Overlay** | Small | Still `singleCardHeader`: square bottom corners, flush on the card. The page count never rounds the corners; only the vertical indicator does |
+| Multi-page without the vertical indicator (no stages mode) | **Compact** | Small | Still `singleCardHeader`: square bottom corners, flush on the card. On a very simple form its subtitle is the current page's title (`{{$Page.FlowToolKit__Page_Label__c}}`); otherwise each page opens with a Stacked page header |
 | Multi-page with the vertical page indicator, or stages mode | **Overlay** | Small | Short, so the first step sits right under it. Scrim in the main brand color, one or two tags at most |
 | A very simple title | Split | Small | Offered, never the default |
 | A form that features its photo | Overlay or Split | Medium or Large | Medium is 240px, Large 340px. Overlay and Split are the same height at every size |
 
-Every converted form gets one banner, in the template header. Never repeat the form's title in a page header under it, and never add a "Page N of M" page header. The form-type rules table in the form-design skill's house preferences picks the row; see the design system README, Form-type rules.
+Every converted form gets one banner, in the template header. Never repeat the form's title in a page header or a section under it. On a form of three or more pages, a Stacked page header may carry Page n of m as its kicker, never as the title. The form-type rules table in the form-design skill's house preferences picks the row; see the design system README, Form-type rules.
 
 ## Where it goes
 

@@ -29,6 +29,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" /
 import addressparts  # noqa: E402  the address rule, one copy for every skill
 import sectiontitles  # noqa: E402  a section's number written once, one copy for the read and the design
 import headings  # noqa: E402  how the package draws a heading, one copy for the drawing and the build
+import writtenform  # noqa: E402  a page header as the build writes it, one copy for the drawing and the build
 from originallook import fidelity, has_source_form, is_original  # noqa: E402,F401  the original-look test, shared with build-template
 import brandlook  # noqa: E402  whose look a form has, one copy for the drawing and the build
 
@@ -467,7 +468,104 @@ def fit_heading(section: dict, plan: dict, ch, where: str) -> None:
 
 
 def banner_layout(plan: dict) -> str:
-    return "compact" if len(pages(plan)) == 1 else "overlay"
+    """Compact on every form without the vertical indicator (outside stages mode); Overlay beside it."""
+    return "overlay" if is_long(plan) else "compact"
+
+
+# ---------------------------------------------------------------- page headings (form-type rules, Page headings)
+SIMPLE_SECTIONS, SIMPLE_MINUTES = 2, 2  # a page this short says enough with its label alone
+
+
+def page_headings(plan: dict) -> dict | None:
+    """Where each page of a multi-page form says what it is, and why: {"pattern", "why"}; None on a one-page form.
+
+    stages   stages mode: a Stacked page header on each step (title, Page n of m on three or more pages, the page's
+             description as its body, its minutes as a badge), all merge fields
+    banner   a very simple form outside stages mode: the template has no subtitle of its own and every page is short, so
+             the Compact banner's subtitle is the page's title and no page has a header of its own
+    page     any other multi-page form: a Stacked page header on each page (its label, what to know to fill it in, Page n
+             of m on three or more pages)
+
+    The model's choice, written with its reason so a reviewer can flip it: plan["page_headings"] with "page_headings" in
+    keep is never changed."""
+    n = len(pages(plan))
+    if n < 2:
+        return None
+    if is_long(plan):
+        return {"pattern": "stages", "why": "stages mode: each step opens with a Stacked page header that fills itself from the page"}
+    banner = (plan.get("template") or {}).get("banner") or {}
+    if str(banner.get("subtitle") or "").strip():
+        return {"pattern": "page", "why": "the template has its own subtitle, so each page gets a Stacked page header with its title and what to know"}
+    long_pages = [str(p.get("Page_Label__c") or f"page {i}") for i, p in enumerate(pages(plan), 1)
+                  if len(p.get("sections") or []) > SIMPLE_SECTIONS or float(p.get("Estimated_Time__c") or 0) > SIMPLE_MINUTES or p.get("Details__c")]
+    if long_pages:
+        return {"pattern": "page", "why": f"pages that need explaining ({'; '.join(long_pages)}), so each page gets a Stacked page header with its title and what to know"}
+    return {"pattern": "banner", "why": "a very simple form: no template subtitle and short pages, so each page's title is the Compact banner's subtitle"}
+
+
+def header_edits(plan: dict, request: str, page: int | None = None) -> list[dict]:
+    """The draw_plan.py --edits for a plain review request about a page's heading ("can we switch out the header", "add a page
+    title and numbering here"): the Stacked page header filled by merge fields, on the one page named (`page`, counted from
+    0) or on every page (page_headings pattern "page", kept so the run does not change it back). [] for any other request."""
+    if not writtenform.header_request(request) or len(pages(plan)) < 1:
+        return []
+    count = len(pages(plan))
+    if page is not None:
+        return [{"at": f"pages[{page}].header", "set": writtenform.stacked(pages(plan)[page], max(count, 1), is_long(plan))}]
+    edits = [{"at": "page_headings", "set": {"pattern": "stages" if is_long(plan) else "page", "why": f"asked in review: {request.strip()[:120]}"}}]
+    if "page_headings" not in (plan.get("keep") or []):
+        edits.append({"at": "keep", "append": "page_headings"})
+    return edits + [{"at": f"pages[{n}].header", "set": writtenform.stacked(pg, count, is_long(plan))}
+                    for n, pg in enumerate(pages(plan)) if _run_written(pg.get("header") or {}, pg)]
+
+
+def _old_page_header(page: dict) -> dict:
+    """The classic header earlier runs wrote on every page of a multi-page form outside stages mode, so a plan drawn before the
+    Stacked header gets it in its place."""
+    first = re.split(r"(?<=[.!?])\s", (page.get("Description__c") or "").strip(), maxsplit=1)[0]
+    return {k: v for k, v in {"title": page.get("Page_Label__c"), "subtitle": first or None, "style": "classic"}.items() if v}
+
+
+def _run_written(own: dict, page: dict) -> bool:
+    """A page header the run wrote (none, the old classic one, or the Stacked one with the run's own parts), which the run may
+    write again; a header with anything of a person's own stays as it is."""
+    if not own or own == _old_page_header(page):
+        return True
+    return (own.get("style") == writtenform.STACKED and own.get("title") == writtenform.PAGE_LABEL
+            and set(own) <= {"style", "title", "kicker", "lead", "tags"} and own.get("kicker", writtenform.PAGE_OF) == writtenform.PAGE_OF
+            and own.get("lead", writtenform.PAGE_DESCRIPTION) == writtenform.PAGE_DESCRIPTION and own.get("tags", writtenform.PAGE_TIME) == writtenform.PAGE_TIME)
+
+
+def _plain(text) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", html.unescape(re.sub(r"<[^>]+>", " ", str(text or ""))).lower()).strip()
+
+
+def titles_above(plan: dict, p: int) -> list[str]:
+    """The titles shown right above page p's first section, merge fields filled in: the banner's title, its subtitle when it
+    carries the page's title, and the page header's title."""
+    page, template = pages(plan)[p], plan.get("template") or {}
+    banner = template.get("banner") or {}
+    fill = functools.partial(_context_sample, page=page, template=template, number=p + 1, count=len(pages(plan)))
+    out = [banner.get("title") or template.get("Name")]
+    if writtenform.pattern(plan) == "banner":
+        out.append(page.get("Page_Label__c"))
+    head = writtenform.page_header(page)
+    if head.get("Header_Title__c"):
+        out.append(fill(head["Header_Title__c"]))
+    return [t for t in (_plain(x) for x in out) if t]
+
+
+def repeated_title(plan: dict, p: int) -> str | None:
+    """The first section's own title when a title shown right above it says the same words (titles_above), else None."""
+    sections = pages(plan)[p].get("sections") or []
+    first = sections[0] if sections else {}
+    title = first.get("Header_Title__c") if first.get("Show_Header__c") is not False else None
+    return title if title and _plain(title) in titles_above(plan, p) else None
+
+
+def _context_sample(text, **kw):
+    from .letterhead import context_sample  # the canvas's own filling-in, so the rule and the drawing read one title
+    return context_sample(text, **kw)
 
 
 def banner_placement(plan: dict) -> str:
@@ -575,19 +673,45 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
     existing = {c.get("key") for c in plan.get("components") or [] if c.get("decision") in ("reuse", "update")}
 
     times = page_times(plan)
+    chosen = plan.get("page_headings") if kept(plan, "page_headings") and plan.get("page_headings") else None
+    if not chosen:
+        for p, page in enumerate(pages(plan)):  # the minutes first: a page's length picks the pattern
+            if not kept(plan, "Estimated_Time__c"):
+                ch.set(page, "Estimated_Time__c", times[p], f"pages[{p}].Estimated_Time__c")
+        chosen = page_headings(plan)
+        if chosen:
+            ch.set(plan, "page_headings", chosen, "page_headings")
+        elif plan.get("page_headings"):
+            ch.drop(plan, "page_headings", "page_headings")
     for p, page in enumerate(pages(plan)):
         where = f"pages[{p}]"
         if not kept(plan, "Estimated_Time__c"):
             ch.set(page, "Estimated_Time__c", times[p], f"{where}.Estimated_Time__c")
-        if multipage and not long_form and not page.get("header") and not kept(plan, "page_header") and page.get("Page_Label__c"):
-            # No indicator outside stages mode, so each page says where the respondent is with its own header
-            first = re.split(r"(?<=[.!?])\s", (page.get("Description__c") or "").strip(), maxsplit=1)[0]
-            ch.set(page, "header", {k: v for k, v in {"title": page["Page_Label__c"], "subtitle": first or None, "style": "classic"}.items() if v},
-                   f"{where}.header")
+        if chosen and not kept(plan, "page_header") and page.get("Page_Label__c"):
+            # Each page says what it is: a Stacked header filled by merge fields, or the banner's subtitle (page_headings)
+            own = page.get("header") or {}
+            ran = _run_written(own, page)
+            if ran and chosen["pattern"] == "banner":
+                if own:
+                    ch.drop(page, "header", f"{where}.header")
+            elif ran:
+                ch.set(page, "header", writtenform.stacked(page, len(pages(plan)), chosen["pattern"] == "stages"), f"{where}.header")
         look = headings.page({"Header_Title__c": (page.get("header") or {}).get("title"), "Header_Style__c": (page.get("header") or {}).get("style"),
                               "Header_Icon_Name__c": (page.get("header") or {}).get("icon")}, saved_tokens(plan))
         if look and look["icon"] and headings.hides_icon(look) and not kept(plan, "Header_Icon_Name__c"):
             ch.drop(page["header"], "icon", f"{where}.header.icon")
+        repeated = repeated_title(plan, p)
+        if repeated:
+            # Never the same title twice, one right under the other: the first section takes no header and a clean frame,
+            # and keeps the title as its name in Form Builder
+            first = page["sections"][0]
+            if not first.get("Title__c"):
+                ch.set(first, "Title__c", repeated[:80], f"{where}.sections[0].Title__c")
+            for key in ("Header_Title__c", "Header_Subtitle__c", "Header_Icon_Name__c", "Header_Style__c"):
+                if key in first:
+                    ch.drop(first, key, f"{where}.sections[0].{key}")
+            ch.set(first, "Show_Header__c", False, f"{where}.sections[0].Show_Header__c")
+            ch.set(first, "Section_Frame__c", "clean", f"{where}.sections[0].Section_Frame__c")
         if multipage and not long_form and p < len(pages(plan)) - 1 and not kept(plan, "Button_Label__c"):
             if page.get("Button_Label__c") in (None, "", "Next"):
                 ch.set(page, "Button_Label__c", "Continue", f"{where}.Button_Label__c")

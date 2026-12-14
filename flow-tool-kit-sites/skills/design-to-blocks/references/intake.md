@@ -9,7 +9,7 @@ Write it all into `_site/<slug>/intake.md`. It is the record the design is check
 | Source | What it gives the design | Written by |
 |---|---|---|
 | `flow-tool-kit.json` | The Site Blocks design system link; per org the edition (paid or free), the audiences (guest, portal, internal), the platforms and the catalog's path | Flow Tool Kit's ftk-start, through sites-start (format: [_shared/standards/project-config.md](../_shared/standards/project-config.md)) |
-| `ftk-catalog/<org Id>/catalog.json` | Platforms (Outbound Funds, Nonprofit Cloud, NPSP, person accounts), the Form Templates a Form Slot can name | org-catalog |
+| `ftk-catalog/<customer>/catalog.json` | Platforms (Outbound Funds, Nonprofit Cloud, NPSP, person accounts), the Form Templates a Form Slot can name | org-catalog |
 | `_brand/<slug>/brand-kit.json` and its `canvas/` images | Colours with their roles (already at 4.5:1 on white), fonts and their stacks, button corners, logo and photos by what they are for (named as this org names them, from `flow-tool-kit.json`), voice and sample headings | brand-kit, or read from the kit's artifact (format: [_shared/standards/brand-kit.md](../_shared/standards/brand-kit.md)) |
 | `_brand/<slug>/site-copy.md` | The organization's own words, page by page | brand-kit |
 

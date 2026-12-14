@@ -37,6 +37,37 @@ def merge_sample(text: str, sample: dict) -> str:
     return MERGE.sub(value, text)
 
 
+# A page, section or template merge field as a page header, a page section or the template header writes it
+# ({{$Page.FlowToolKit__Page_Label__c}}, {{$Page.Number}}, {{$Template.Name}}; flowFormHelper.buildMergeContext), and the
+# template header's own unprefixed template fields ({{Name}})
+CONTEXT_MERGE = re.compile(r"\{\{\s*\$(Page|Section|Template)\.(\w+)\s*\}\}")
+TEMPLATE_MERGE = re.compile(r"\{\{\s*(Name|\w+__c)\s*\}\}")
+
+
+def context_sample(text: str, page: dict | None = None, template: dict | None = None, number: int | None = None,
+                   count: int | None = None, section: dict | None = None, template_header: bool = False) -> str:
+    """The merge_sample pattern for $Page, $Section and $Template merge fields: each shows the plan's own value for this page,
+    section or template (a packaged field by its name without the namespace), Number and Count the page's place, and an
+    unknown field [Field label]. template_header: the template header's own unprefixed template fields ({{Name}}) too. For the
+    canvas only: the build writes the merge fields as they are."""
+    records = {"Page": page or {}, "Section": section or {}, "Template": template or {}}
+
+    def value(m):
+        scope, name = m.group(1), m.group(2)
+        if scope == "Page" and name in ("Number", "Count"):
+            got = number if name == "Number" else count
+            return str(got) if got else ""  # blank where the package leaves it blank (review, payment, the overview)
+        record, bare = records[scope], re.sub(r"^FlowToolKit__", "", name)
+        found = record.get(name, record.get(bare))
+        if found not in (None, "") and not isinstance(found, (dict, list)):
+            return _html.unescape(re.sub(r"<[^>]+>", " ", str(found))).strip()
+        return f"[{re.sub(r'__c$', '', bare).replace('_', ' ')}]"
+    out = CONTEXT_MERGE.sub(value, str(text or ""))
+    if not template_header:
+        return out
+    return TEMPLATE_MERGE.sub(lambda m: str((template or {}).get(m.group(1)) or f"[{m.group(1).removesuffix('__c').replace('_', ' ')}]"), out)
+
+
 def body_html(paragraphs: list) -> str:
     out = []
     for p in paragraphs:

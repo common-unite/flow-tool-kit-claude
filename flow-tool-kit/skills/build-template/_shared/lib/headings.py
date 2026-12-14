@@ -320,12 +320,19 @@ def section(record: dict, tokens: dict, theme: dict | None = None, inside: bool 
 
 
 def page(record: dict, tokens: dict) -> dict | None:
-    """A page's own heading, from its fields as the build writes them (writtenform.page_header)."""
+    """A page's own heading, from its fields as the build writes them (writtenform.page_header). A Stacked header (hero) carries
+    its other parts too, as stored (merge fields unresolved): kicker (pretitle), lead (body), tags (badges, "; " between them),
+    tags_position and footer."""
     if not record.get("Header_Title__c"):
         return None
     style = record.get("Header_Style__c") if record.get("Header_Style__c") in ("classicSpread", "hero") else "classic"
-    return _look(tokens, style, record["Header_Title__c"], record.get("Header_Subtitle__c"), record.get("Header_Icon_Name__c"),
+    look = _look(tokens, style, record["Header_Title__c"], record.get("Header_Subtitle__c"), record.get("Header_Icon_Name__c"),
                  size=HERO if style == "hero" else CLASSIC)
+    stacked = style == "hero"
+    look.update(kicker=(record.get("Header_Kicker__c") or "") if stacked else "", lead=(record.get("Header_Lead__c") or "") if stacked else "",
+                tags=[t.strip() for t in str(record.get("Header_Tags__c") or "").split(";") if t.strip()],
+                tags_position=record.get("Header_Tags_Position__c") or "belowLead", footer=record.get("Header_Footer__c") or "")
+    return look
 
 
 def inner(part: dict, tokens: dict, theme: dict | None = None) -> dict:
@@ -363,8 +370,8 @@ def every(plan: dict, tokens: dict, parts=None) -> list[tuple[str, dict, bool]]:
     for n, entry in enumerate(plan.get("pages") or [], 1):
         where = f"page {n} ({entry.get('Page_Label__c') or 'untitled'})"
         head = page({**entry, **writtenform.page_header(entry)}, tokens)
-        if head:
-            out.append((f"{where}, the page heading {head['title']!r}", head, False))
+        if head:  # named by the page's own label where the title is its merge field
+            out.append((f"{where}, the page heading {head['title'].replace(writtenform.PAGE_LABEL, entry.get('Page_Label__c') or '')!r}", head, False))
         for s in entry.get("sections") or []:
             look = section(s, tokens, worn)
             if look:

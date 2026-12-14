@@ -37,11 +37,10 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
 import brandimages  # noqa: E402  the words to upload and assign pictures chat never uploads, one copy with brand-kit's save
-import formnames  # noqa: E402
+import formchoices  # noqa: E402  the header component is made by the Python Form Builder from its choices
 from sforg import BuildError, quoted  # noqa: E402
 
 N = "FlowToolKit__"
-STAR = "*__"
 SHAPES = ("overlay", "split", "compact")
 ALIASES = {"hero": "overlay", "band": "compact"}
 PACKAGED = "Form_Header_Banner"  # the package's Header (Banner): Overlay
@@ -51,14 +50,17 @@ BRAND_COLOR_FIELD = "Brand_Color__c"  # the org's own Form Template field, never
 PACKAGED_PHOTO = "Background_Forest_Sunbeams"  # the package's banner photo, a public Asset File
 
 
-def shape_of(banner: dict, pages: int) -> str:
-    """The plan's banner.layout (form-design writes it from the form-type rules), else compact for one page, overlay otherwise."""
+def shape_of(banner: dict, pages: int, stages: bool | None = None) -> str:
+    """The plan's banner.layout (form-design writes it from the form-type rules), else Overlay beside the vertical indicator
+    (stages mode) and Compact without it; with nothing said of stages, Compact for one page and Overlay otherwise."""
     named = str(banner.get("shape") or banner.get("layout") or "").lower()
     named = ALIASES.get(named, named)
     if named:
         if named not in SHAPES:
             raise ValueError(f"banner layout {named!r} is not one of {', '.join(SHAPES)}")
         return named
+    if stages is not None:
+        return "overlay" if stages else "compact"
     return "overlay" if pages >= 2 else "compact"
 
 
@@ -361,18 +363,16 @@ def component_json(shape: str, has_logo_fields: bool = True, brand_color_field: 
     the Logo fields: the logo then sits on this header, named after it."""
     banner_logo = None if has_logo_fields or not (logo or {}).get("asset") else logo
     name = component_name(shape, banner_logo["asset"] if banner_logo else None)
-    section = {"QualifiedApiName": formnames.part_name(name, "FS", 1, 0), "Label": f"{shape.capitalize()} banner",
-               STAR + "title__c": f"{shape.capitalize()} banner", STAR + "sectionType__c": "bannerSection", "isBannerSection": True,
-               STAR + "position__c": 1, STAR + "showHeader__c": False, STAR + "Banner__c": json.dumps(settings(shape, has_logo_fields, brand_color_field, banner_logo)),
-               STAR + "widthLarge__c": "12", STAR + "widthMedium__c": "12", STAR + "widthSmall__c": "12", STAR + "fields__r": []}
-    root = {"QualifiedApiName": name, "Label": f"Header ({shape.capitalize()} Banner)", STAR + "type__c": "form", STAR + "Active__c": True,
-            STAR + "ObjectApiName__c": STAR + "Form_Template__c", STAR + "CategoryTag__c": "Template(s)",
-            STAR + "Description__c": (f"Banner header in the {shape.capitalize()} layout, shared by every Form Template that uses it. It shows the "
-                                      "template's name, subtitle, Header Tags, banner image and logo ("
-                                      + (f"{banner_logo['asset']}, set on this header" if banner_logo else "the template's Logo Override, else the org default logo")
-                                      + "), filled with the brand color. Change a form's words on its Form Template, not here.")[:255],
-            STAR + "Folder__c": FOLDER, STAR + "Tags__c": "Header, Banner, Shared component",
-            STAR + "conditionalLogic__r": [], STAR + "sections__r": [section]}
+    root = formchoices.build_component({
+        "name": name, "label": f"Header ({shape.capitalize()} Banner)", "object": N + "Form_Template__c", "category": "Template(s)",
+        "description": (f"Banner header in the {shape.capitalize()} layout, shared by every Form Template that uses it. It shows the "
+                        "template's name, subtitle, Header Tags, banner image and logo ("
+                        + (f"{banner_logo['asset']}, set on this header" if banner_logo else "the template's Logo Override, else the org default logo")
+                        + "), filled with the brand color. Change a form's words on its Form Template, not here."),
+        "folder": FOLDER, "tags": "Header, Banner, Shared component",
+        "sections": [{"type": "banner", "title": f"{shape.capitalize()} banner",
+                      "settings": {"showHeader__c": False,
+                                   "Banner__c": json.dumps(settings(shape, has_logo_fields, brand_color_field, banner_logo))}}]})
     return name, root
 
 

@@ -50,7 +50,7 @@ Read the catalog's `conversion` first. Regular Salesforce: Account conversion an
 
 - **Optimised**: every page a `Description__c` of two sentences or more; every titled section a one-line `Header_Subtitle__c`; the confirmation two or three paragraphs (thanks, why it matters, what happens next and when, a contact).
 - **Original**: every text is the source's, word for word. With no confirmation in the source, write one, and a confirmation email when the form collects an email, from what you were given, with no promise none of it confirms.
-- Buttons: only the lists in [chat.md](chat.md), step 4. Never Next, never Welcome, never "Page N of M". Unknown facts as `[placeholders]` in `questions`; merge fields `{{Field__c}}`; no em-dashes; no field names in respondent copy; rich text at 16px or larger, no `line-height`.
+- Buttons: only the lists in [chat.md](chat.md), step 4. Never Next, never Welcome; Page n of m only as a Stacked page header's kicker on three or more pages. Unknown facts as `[placeholders]` in `questions`; merge fields `{{Field__c}}`; no em-dashes; no field names in respondent copy; rich text at 16px or larger, no `line-height`.
 - Icons are `utility:` only, not the same on neighbouring sections.
 
 ## Emails

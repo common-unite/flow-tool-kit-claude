@@ -1,14 +1,24 @@
 #!/usr/bin/env python3
-"""The org's component library: a design system of the org's own Form Components, one per org, drawn with FlowToolKit Forms.
+"""The customer's component library: a design system of the org's own Form Components, one per customer across its
+production and every sandbox, drawn with FlowToolKit Forms.
 
 Never automatic: a first pull and a refresh run only when the person asks (references/org-components.md).
+
+One library per customer (issue 403): keyed on the My Domain name production and every sandbox share (org-catalog's
+occustomer.py), plus the Organization Id of production once production is read. A refresh reads only the connected
+environment and adds and merges: it never removes a component, and each one notes the environment it was last read in.
+    python3 org_components.py customer raw.json [--library <folder>] [--my-domain <address>] [--customer <name>]
+        # after the org row is read: "This is Example Garden Club's uat sandbox (My
+        # Domain example-garden); using Example Garden Club's component library." Exit 3 another
+        # customer, 4 ask the person (no My Domain read): run again with --my-domain or --customer
 
 Reading the org (a Salesforce connector in chat, read only). The component and metadata lists are paged; each object's
 fields are one EntityParticle query (it ignores LIMIT and takes only = comparisons); each object's picklist choices are one
 PicklistValueInfo query, split in halves only when the connector refuses or cuts it (or its URL would pass 16,384 bytes):
     python3 org_components.py next-queries raw.json [--library <folder>]   # the queries still needed, as JSON; [] when done
     python3 org_components.py add raw.json --key <key> --records-file rows.json   # or --error "<message>"
-    python3 org_components.py build raw.json --out <folder> [--library <folder>] [--kit-version V] [--forms-files copy|none]
+    python3 org_components.py build raw.json --out <folder> [--library <folder>] [--my-domain <address>] [--customer <name>]
+        [--kit-version V] [--forms-files copy|none]
 --library is the library as it is now (its project/org-components.json and project/fields.json, read from the artifact):
 with it the build is a refresh, reads only the record components changed since, and writes only the files that changed.
 
@@ -24,7 +34,8 @@ Using the library:
     python3 org_components.py link-canvas <canvas.json> --library <folder> [--url <library link>]
 
 Every build writes <out>/publish.json: the files to publish (`write`, paths as the artifact holds them) and to delete
-(`remove`, only components this step added). Python 3 standard library only; reads configuration, never a respondent's answers.
+(`remove`: only a card this step moved to a new folder; a component is never removed). Python 3 standard library only; reads
+configuration, never a respondent's answers.
 """
 from __future__ import annotations
 
@@ -42,10 +53,13 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import orgdraw  # noqa: E402
+import org_principles  # noqa: E402
+import orgprinciples  # noqa: E402
 import siblings  # noqa: E402
 
 sys.path.insert(0, siblings.find(str(HERE.parent), "org-catalog", subdir="scripts", markers=["ocbuild.py"], env="ORG_CATALOG_SCRIPTS"))
 import ocbuild  # noqa: E402
+import occustomer  # noqa: E402
 import ocqueries  # noqa: E402
 from ocutil import NS, SUBMISSION, canonical_object, ns, parse_json, plain, records, soql_list, val  # noqa: E402
 
@@ -66,16 +80,20 @@ GENERATED = re.compile(r"(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1
 PLACE_CODES = re.compile(r"(State|Country)Code$")
 _FTK = {q["key"]: q for q in ocqueries.FTK}
 ORG = dict(ocqueries.FIRST[0])
+MY_DOMAIN = next(dict(q) for q in ocqueries.FIRST if q["key"] == "my_domain")  # which customer: a user's photo link
 RECORD_TYPES = dict(_FTK["record_types"])
 PAGED = [
     {"key": "components", "order": "Id", "size": 200, "why": "every Form Component record, without its JSON (read in chunks after)",
      "soql": f"SELECT Id, Name, RecordTypeId, {NS}QualifiedApiName__c, {NS}VersionId__c, {NS}Version__c, {NS}Label__c, "
              f"{NS}ObjectApiName__c, {NS}type__c, {NS}Active__c, {NS}Description__c, {NS}Folder__c, {NS}Tags__c, LastModifiedDate "
              f"FROM {NS}Form_Component__c"},
-    {**_FTK["forms_mdt"], "order": "QualifiedApiName", "size": 200},
-    {**_FTK["sections_mdt"], "order": "QualifiedApiName", "size": 200},
-    {**_FTK["fields_mdt"], "order": "QualifiedApiName", "size": 100},
 ]
+# The metadata reads take org-catalog's columns, never its first page's SOQL: that already ends in ORDER BY ... LIMIT, and a
+# second ORDER BY is refused, which once left every library with the first page only (#396). Custom metadata pages by
+# OFFSET ("offset"), never a cursor: an Id compare returns nothing there and a name compare loses rows (#396)
+PAGED += [{**_FTK[key], "soql": f"SELECT {_FTK[key]['select']} FROM {_FTK[key]['from']}", "order": _FTK[key]["order"], "size": size}
+          for key, size in (("forms_mdt", 200), ("sections_mdt", 200), ("fields_mdt", 100))]
+OFFSET_MAX, PARTITION_FORMS = ocqueries.OFFSET_MAX, ocqueries.PARTITION_FORMS
 PAGING_ERROR = re.compile(r"ORDER BY|LIMIT|OFFSET|unexpected token|not supported|MALFORMED_QUERY", re.I)
 
 
@@ -103,17 +121,13 @@ def clean(row: dict) -> dict:
 
 # ---- reading: paged queries ------------------------------------------------------------------------------------------
 
-def merged(raw: dict, base: str) -> list:
-    """Every row of one paged read: the unpaged key or its pages base@1, base@2 ..."""
-    queries = raw.get("queries") or {}
-    keys = [base] + sorted((k for k in queries if k.startswith(base + "@")), key=lambda k: int(k.split("@")[1]))
-    return [r for k in keys for r in records(raw, k)]
+merged = org_principles.rows  # every row of one paged read: the unpaged key or its pages base@1, base@2 ...
 
 
 def drop_key(key: str) -> str:
     """The read a dropped column belongs to: a paged read by its key, every JSON chunk and every choices read together."""
     head = key.split(":")[0]
-    return head if head in ("json", "values") else key.split("@")[0]
+    return head if head in ("json", "values") else key.split("@")[0].split("~")[0]
 
 
 def with_drops(raw: dict, q: dict) -> str:
@@ -147,8 +161,49 @@ def page_query(raw: dict, q: dict) -> dict | None:
             "optional": q.get("optional", False)}
 
 
+def _offset_pages(raw: dict, q: dict, key: str, soql: str) -> tuple[dict | None, bool]:
+    """The next OFFSET page of one custom metadata read (key: the read, or one partition of it), and whether it passed
+    OFFSET_MAX. ORDER BY Id LIMIT n OFFSET k is exact on custom metadata, where a cursor is not (#396)."""
+    queries, n, offset = raw.get("queries") or {}, 1, 0
+    while f"{key}@{n}" in queries:
+        entry = queries[f"{key}@{n}"]
+        got = len(entry.get("records") or [])
+        if "error" in entry or got < q["size"]:
+            return None, False
+        offset, n = offset + got, n + 1
+        if offset > OFFSET_MAX:
+            return None, True
+    return {"key": f"{key}@{n}", "soql": f"{soql} ORDER BY Id LIMIT {q['size']}" + (f" OFFSET {offset}" if offset else ""),
+            "why": q.get("why", ""), "optional": q.get("optional", False)}, False
+
+
+def pages(raw: dict, q: dict) -> list:
+    """Every page of a paged read that can run now; [] when it is complete (or failed for good). A custom metadata read past
+    OFFSET_MAX goes on by parent form, PARTITION_FORMS forms a query (keys <read>~<n>@<page>), once the forms read is done."""
+    if not q.get("offset"):
+        return [p for p in [page_query(raw, q)] if p]
+    queries, base, soql = raw.get("queries") or {}, q["key"], with_drops(raw, q)
+    if base in queries:
+        return []
+    first = queries.get(f"{base}@1") or {}
+    if "error" in first and PAGING_ERROR.search(str(first["error"])):  # this object takes no paging: read it whole, once
+        return [{"key": base, "soql": soql, "why": q.get("why", ""), "optional": q.get("optional", False)}]
+    page, passed = _offset_pages(raw, q, base, soql)
+    if not passed or not q.get("parent"):
+        return [page] if page else []
+    if pages(raw, PAGED[1]):
+        return []  # the forms read names the partitions: it finishes first
+    names = sorted({str(val(r, "QualifiedApiName")) for r in merged(raw, "forms_mdt") if val(r, "QualifiedApiName")})
+    out = []
+    for i in range(0, len(names), PARTITION_FORMS):
+        where = f"{q['parent']} IN ({soql_list(names[i:i + PARTITION_FORMS])})"
+        part, _ = _offset_pages(raw, q, f"{base}~{i // PARTITION_FORMS}", soql + (" AND " if " WHERE " in soql else " WHERE ") + where)
+        out += [part] if part else []
+    return out
+
+
 def done(raw: dict, q: dict) -> bool:
-    return page_query(raw, q) is None
+    return not pages(raw, q)
 
 
 def chosen_rows(rows: list) -> dict:
@@ -293,9 +348,10 @@ def object_queries(raw: dict, objects) -> list:
 def next_queries(raw: dict, index: dict | None = None) -> list:
     """Every query that can run now, sent together as one round. [] means the read is complete."""
     queries = raw.get("queries") or {}
-    todo = [q for q in (ORG, RECORD_TYPES) if q["key"] not in queries]
-    pending = [p for p in (page_query(raw, q) for q in PAGED) if p]
-    todo += pending
+    todo = [q for q in (ORG, MY_DOMAIN, RECORD_TYPES) if q["key"] not in queries]
+    pending = [p for q in PAGED for p in pages(raw, q)]
+    # The design principles' reads (metadata settings, the active templates' own sections) run beside the rest
+    todo += pending + [p for q in org_principles.READS for p in pages(raw, q)]
     if not done(raw, PAGED[0]) or not done(raw, PAGED[1]) or "record_types" not in queries:
         return todo
     read, failed = json_read(raw)
@@ -396,6 +452,38 @@ def parsed(raw: dict, index: dict | None, fields_doc: dict) -> tuple[list, dict]
         c["last_change"] = c.get("modified")
         c["checksum"] = digest(sources.get(c["name"]) or [])
     return meta + recs, problems
+
+
+def record_sources(raw: dict) -> list:
+    """The active record components whose JSON this read holds, as the design principles measure them."""
+    rows = {r.get("Id"): r for r in as_catalog_raw(raw)["queries"]["components"]["records"]}
+    types, metas = kinds(raw)
+    out = []
+    for name, row in sorted(chosen_rows(merged(raw, "components")).items(), key=lambda i: str(i[0])):
+        full = rows.get(row.get("Id")) or {}
+        root = parse_json(ns(val(full, f"{NS}FormConfigJSON__c") or ""))
+        if is_tracking(row, types, metas) or not root or not val(row, f"{NS}Active__c"):
+            continue
+        obj = canonical_object(val(row, f"{NS}ObjectApiName__c") or SUBMISSION)
+        label = display_label({"name": name, "label": val(row, f"{NS}Label__c") or val(root, "Label__c"), "sections": [], "object": obj})
+        out.append({"id": f"record:{name}", "label": label, "kind": "record", "object": obj, "root": root})
+    return out
+
+
+def design_principles(raw: dict, lib: dict, fdoc: dict, org: dict, out: pathlib.Path) -> list:
+    """project/design-principles.json and DESIGN-PRINCIPLES.md (org_principles.py): measured over the record components read
+    now, every metadata component and the active templates' own sections; a refresh keeps the record components the org did
+    not change as the library has them. Returns the files written, none when nothing they say changed."""
+    fields_doc = {"objects": {**((lib.get("fields") or {}).get("objects") or {}), **fdoc}}
+    sources = org_principles.measure(record_sources(raw), org_principles.metadata_roots(raw), org_principles.template_groups(raw), fields_doc)
+    keep = {f"record:{n}" for n in lib.get("unchanged") or []}
+    old = lib.get("principles")
+    doc = org_principles.principles(org_principles.merge(old, sources, keep), org, f"{org.get('name') or 'Your org'} design principles",
+                                    org_principles.not_read(raw))
+    same = lambda d: {k: v for k, v in (d or {}).items() if k != "generated_at"}
+    if old and same(old) == same(doc):
+        return []
+    return org_principles.write(doc, out)
 
 
 def real_label(text, name) -> bool:
@@ -500,16 +588,36 @@ def library_name(org_name: str) -> str:
 def read_library(folder) -> dict:
     """The library as it is now: {index, fields, ds}, from a folder holding project/ or being it."""
     if not folder:
-        return {"index": None, "fields": {}, "ds": {}}
+        return {"index": None, "fields": {}, "ds": {}, "principles": None}
     base = pathlib.Path(folder)
     base = base.parent if base.name == "project" else base
-    return {"index": load(base / INDEX), "fields": load(base / FIELDS, {}) or {}, "ds": load(base / DS, {}) or {}}
+    return {"index": load(base / INDEX), "fields": load(base / FIELDS, {}) or {}, "ds": load(base / DS, {}) or {},
+            "principles": orgprinciples.load(base)}
+
+
+def environments_after(old_index: dict, env: dict | None, stamp: str) -> list:
+    """The environments read, with env (this read) added or brought up to date. A library from before environments
+    gains its own org as the first one."""
+    envs = [dict(e) for e in old_index.get("environments") or []]
+    old_org = old_index.get("org") or {}
+    if not envs and old_org.get("id"):
+        envs = [{"name": "Earlier org", "org_id": old_org["id"], "my_domain": None, "is_sandbox": None,
+                 "last_refresh": old_index.get("last_refresh")}]
+    if env:
+        here = {"name": env["name"], "org_id": env["org_id"], "my_domain": env.get("my_domain"), "is_sandbox": env.get("is_sandbox"),
+                "last_refresh": stamp}
+        same = [i for i, e in enumerate(envs) if str(e.get("org_id") or "")[:15] == str(env["org_id"] or "")[:15]]
+        if same:
+            envs[same[0]] = {**envs[same[0]], **{k: v for k, v in here.items() if v is not None}}
+        else:
+            envs.append(here)
+    return envs
 
 
 def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: pathlib.Path, refresh: bool,
-             complete: bool, kit_version: str | None, problems: list, forms_files: str = "copy") -> dict:
-    """Write every changed file into out/ and out/publish.json. refresh: a read of the org (removals and last_refresh);
-    otherwise components and fields a build just created, added to the library as it is."""
+             env: dict | None, kit_version: str | None, problems: list, forms_files: str = "copy") -> dict:
+    """Write every changed file into out/ and out/publish.json. refresh: a read of the connected environment `env`
+    (its last_refresh; nothing is removed); otherwise components and fields a build just created, added to the library as it is."""
     kit = orgdraw.renderer()
     stamp = now()
     old_index = lib["index"] or {}
@@ -558,12 +666,16 @@ def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: p
             e["repeats"] = True
         else:
             e.pop("repeats", None)
-    if refresh and complete:
+    environments = environments_after(old_index, env if refresh else None, stamp)
+    if refresh and env:  # never removed: a component this environment lacks keeps its card and the environment it was last read in
+        first = environments[0]["name"] if not old_index.get("environments") and environments else None
         seen = {c["name"] for c in components} | set(lib.get("unchanged") or [])
-        for name, old in old_entries.items():
-            if name not in seen and old.get("added_by") == ADDED_BY:
-                remove += [f"{old['path']}/README.md", f"{old['path']}/preview.html"]
-                entries.pop(name)
+        for name, e in entries.items():
+            if name in seen:
+                e["last_read_in"] = env["name"]
+            elif first and "last_read_in" not in e and name in old_entries:
+                e["last_read_in"] = first
+    customer = occustomer.stamp(old_index.get("customer"), env) if refresh and env else old_index.get("customer")
     name = org.get("name") or (old_index.get("org") or {}).get("name") or ""
     title = library_name(name)
     created = old_index.get("created_at") or stamp
@@ -575,7 +687,8 @@ def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: p
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((forms_root() / rel).read_bytes())
             write.append(f"project/{rel}")
-    index = {"v": 1, "title": title, "namespace": old_index.get("namespace") or namespace(name), "org": org, "builds_on": orgdraw.FORMS_TITLE,
+    index = {"v": 1, "title": title, "namespace": old_index.get("namespace") or namespace(name), "org": org, "customer": customer,
+             "environments": environments, "builds_on": orgdraw.FORMS_TITLE,
              "forms_files": forms, "created_at": created, "last_refresh": last_refresh, "last_change": stamp, "added_by": ADDED_BY,
              "objects": sorted(fobjects), "probe": lib.get("probe") or old_index.get("probe") or {},
              "components": sorted(entries.values(), key=lambda c: (c["folder"], c["label"].lower())), "problems": problems}
@@ -591,8 +704,8 @@ def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: p
     if long:
         raise SystemExit(f"Stopped: {len(long)} path(s) over {PATH_MAX} characters, which the publish tool refuses: {long[0]}")
     text = project_readme(index)
-    # Rewritten only when what it says changed: the library's name or org, or which components are mapped
-    if not old_index or (old_index.get("title"), old_index.get("org")) != (index["title"], index["org"]) or mapped_lines(old_index) != mapped_lines(index):
+    # Rewritten only when what it says changed: the library's name, customer or environments, or which components are mapped
+    if not old_index or readme_says(old_index) != readme_says(index) or mapped_lines(old_index) != mapped_lines(index):
         (out / README).parent.mkdir(parents=True, exist_ok=True)
         (out / README).write_text(text, encoding="utf-8")
         write.append(README)
@@ -656,11 +769,19 @@ def mapped_lines(index: dict) -> list:
             + "; ".join(f"{c['label']} (`{c['name']}`, {len(c.get('submission_map') or {})} fields)" for c in rows) + "."]
 
 
+def readme_says(index: dict) -> tuple:
+    return (index.get("title"), (index.get("customer") or {}).get("my_domain_name"),
+            [(e.get("name"), e.get("org_id")) for e in index.get("environments") or []])
+
+
 def project_readme(index: dict) -> str:
     org = index.get("org") or {}
+    domain = (index.get("customer") or {}).get("my_domain_name")
+    envs = ", ".join(f"{e.get('name')} (Id {e.get('org_id')})" for e in index.get("environments") or []) or f"Id {org.get('id') or ''}"
     return "\n".join([
         f"# {index['title']}", "",
-        f"The Form Components of the Salesforce org {org.get('name') or ''} (Id {org.get('id') or ''}), each drawn with {orgdraw.FORMS_TITLE}. "
+        f"The Form Components of {org.get('name') or 'the customer'}'s Salesforce orgs" + (f" (My Domain {domain})" if domain else "")
+        + f", one library for production and every sandbox; read so far from {envs}. Each is drawn with {orgdraw.FORMS_TITLE}. "
         + (f"Its previews run on a copy of {orgdraw.FORMS_TITLE}' bundle, tokens and libraries (`components/bundle.js`, `components/lib/`)."
            if (index.get("forms_files") or {}).get("mode") == "copy" else
            f"It builds on {orgdraw.FORMS_TITLE} (linked beside it, never copied here) and holds no kit files of its own."), "",
@@ -673,13 +794,31 @@ def project_readme(index: dict) -> str:
         "- `components/<Component>/` holds its README (fields, sections, the components placed inside) and its preview; the folder "
         "is named from its label, and the preview's `@dsCard` group is its purpose folder.",
         "- `fields.json` is the field dictionary: Form Submission and every object the components use (API name, label, help "
-        "text, data type, choices). Read it instead of reading the org's fields; the build still confirms a field in the org before it writes.", "",
+        "text, data type, choices). Read it instead of reading the org's fields; the build still confirms a field in the org before it writes.",
+        "- `DESIGN-PRINCIPLES.md` says how this org designs its forms (field display, layout, headers and sections, labels, help "
+        "text), each with its evidence; `design-principles.json` is the same for form-design, which follows the clear ones.", "",
         "## Keeping it current", "",
-        "`last_refresh` in the index is when it was last read from the org. A refresh runs only when the person asks (\"refresh my "
-        "component library\"). Components and fields a build creates are added at once, without a refresh.", ""])
+        "`last_refresh` in the index is when it was last read from an org; `environments` lists each one read (name, Organization "
+        "Id, My Domain, sandbox or not, its last refresh) and each component's `last_read_in` the one it was last read in. A refresh "
+        "runs only when the person asks (\"refresh my component library\"), reads only the connected environment, and adds and "
+        "merges: nothing is removed. Components and fields a build creates are added at once, without a refresh.", ""])
 
 
 # ---- commands --------------------------------------------------------------------------------------------------------
+
+def which_customer(raw: dict, index: dict | None, my_domain=None, customer=None) -> tuple[int, str, dict]:
+    """(exit code, the one line, the connected environment): 0 this customer's library (or a first pull with the customer
+    known), 3 another customer's library, 4 ask the person which customer this is. The My Domain comes from the read's
+    `my_domain` rows first, then --my-domain, then --customer (occustomer.py)."""
+    row = (records(raw, "org") or [{}])[0]
+    env = occustomer.environment(row, my_domain, customer, records(raw, "my_domain"))
+    index = index or {}
+    environments = environments_after(index, None, "")
+    env = occustomer.recall(env, index.get("customer"), environments)
+    confirmed = bool(customer) and occustomer.customer_name(customer) == env["customer"]
+    verdict, line = occustomer.match(index.get("customer"), environments, env, val(row, "Name") or "", confirmed)
+    return {"same": 0, "new environment": 0, "other": 3, "ask": 4}[verdict], line, env
+
 
 def cmd_build(args) -> int:
     raw = load(args.raw, {})
@@ -690,15 +829,17 @@ def cmd_build(args) -> int:
         return 1
     org_row = (records(raw, "org") or [{}])[0]
     org = {"id": org_row.get("Id") or (lib["index"] or {}).get("org", {}).get("id"), "name": val(org_row, "Name") or ""}
-    old_org = ((lib["index"] or {}).get("org") or {}).get("id")
-    if old_org and org["id"] and old_org[:15] != org["id"][:15]:
-        print(f"Stopped: this library is for org {old_org}, and the read is of {org['id']}. Each org has its own library.")
-        return 3
+    code, line, env = which_customer(raw, lib["index"], args.my_domain, args.customer)
+    print(line)
+    if code:
+        return code
     components, problems = parsed(raw, lib["index"], lib["fields"])
     bases = {"org"} | {q["key"] for q in PAGED}  # record_types is optional: a row's form name stands in for it
-    failed = sorted(k for k, e in (raw.get("queries") or {}).items() if k.split("@")[0] in bases and "error" in e
+    failed = sorted(k for k, e in (raw.get("queries") or {}).items() if k.split("@")[0].split("~")[0] in bases and "error" in e
                     and not (k.endswith("@1") and k.split("@")[0] in (raw.get("queries") or {})))  # a page that fell back to one whole read
-    problems += [f"the read {k} failed, so nothing was removed from the library" for k in failed]
+    problems += [f"the read {k} failed, so what it would have read keeps its last card" for k in failed]
+    if len(merged(raw, "forms_mdt")) > OFFSET_MAX:
+        problems.append(f"more than {OFFSET_MAX:,} metadata components: SOQL's OFFSET stops there, so some may be missing")
     if lib["index"] is not None:  # a refresh: keep a record component the org did not change; a metadata one by its checksum
         unchanged = set()
         current = chosen_rows(merged(raw, "components"))
@@ -713,9 +854,14 @@ def cmd_build(args) -> int:
     rows = merged(raw, "components")
     lib["probe"] = {"components": {"n": len(rows), "last": max((val(r, "LastModifiedDate") or "" for r in rows), default="")},
                     "fields": {o: digest(sorted(n.lower() for n in fdoc[o]["fields"])) for o in fdoc}}
-    result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), True, not failed, args.kit_version, problems, args.forms_files)
+    result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), True, env, args.kit_version, problems, args.forms_files)
+    principles = design_principles(raw, lib, fdoc, org, pathlib.Path(args.out))
+    if principles:
+        result["write"] = sorted(set(result["write"]) | set(principles))
+        dump(pathlib.Path(args.out) / "publish.json", result)
     print(json.dumps({k: result[k] for k in ("library", "last_refresh", "components", "problems")}, indent=1))
-    print(f"Publish {len(result['write'])} file(s) and remove {len(result['remove'])}: {pathlib.Path(args.out) / 'publish.json'}")
+    moved = f" and remove {len(result['remove'])} moved card file(s)" if result["remove"] else ""
+    print(f"Publish {len(result['write'])} file(s){moved}: {pathlib.Path(args.out) / 'publish.json'}")
     return 0
 
 
@@ -748,7 +894,7 @@ def cmd_add_built(args) -> int:
     new_objects = sorted(objects_in(components) | {canonical_object(o) for o in built.get("fields") or {}})
     fdoc = field_doc(raw, lib["fields"], [o for o in new_objects if o in {canonical_object(x) for x in built.get("fields") or {}}])
     org = (lib["index"] or {}).get("org") or {}
-    result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), False, False, args.kit_version, problems, args.forms_files)
+    result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), False, None, args.kit_version, problems, args.forms_files)
     print(f"Added {len(components)} component(s) and the fields of {len(fdoc)} object(s). Publish {len(result['write'])} file(s): "
           f"{pathlib.Path(args.out) / 'publish.json'}")
     return 0
@@ -807,6 +953,12 @@ def main(argv=None) -> int:
     p.add_argument("--key", required=True)
     p.add_argument("--records-file")
     p.add_argument("--error")
+    customer_help = {"my_domain": "the connected org's address (sf org display's Instance Url, or a Salesforce page's address "
+                                  "the person pasted): its My Domain name says which customer it is",
+                     "customer": "the customer's My Domain name the person confirmed, when no address can be read"}
+    p = sub.add_parser("customer")
+    p.add_argument("raw")
+    p.add_argument("--library")
     for name in ("build", "add-built"):
         p = sub.add_parser(name)
         p.add_argument("built" if name == "add-built" else "raw")
@@ -815,6 +967,9 @@ def main(argv=None) -> int:
         p.add_argument("--kit-version")
         p.add_argument("--forms-files", choices=("copy", "none"), default="copy",
                        help="copy: FlowToolKit Forms' bundle, tokens and libraries go into the library, so its previews run (default)")
+    for p in (sub.choices["customer"], sub.choices["build"]):
+        p.add_argument("--my-domain", help=customer_help["my_domain"])
+        p.add_argument("--customer", help=customer_help["customer"])
     for name in ("age", "probe-queries", "probe", "find", "as-catalog-raw", "link-canvas"):
         p = sub.add_parser(name)
         if name == "link-canvas":
@@ -838,6 +993,10 @@ def main(argv=None) -> int:
         print(add(raw, args.key, rows_of(args.records_file) if args.records_file else [], args.error))
         dump(pathlib.Path(args.raw), raw)
         return 0
+    if args.cmd == "customer":
+        code, line, _ = which_customer(load(args.raw, {}), read_library(args.library)["index"], args.my_domain, args.customer)
+        print(line)
+        return code
     if args.cmd == "build":
         return cmd_build(args)
     if args.cmd == "add-built":

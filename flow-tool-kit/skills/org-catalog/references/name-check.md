@@ -5,9 +5,9 @@
 Does a field that means the same already exist? Run it for each question before any field is planned or created, on any object:
 
 ```bash
-python3 scripts/catalog.py meaning-check ftk-catalog/<org Id>/catalog.json --object Form_Submission__c \
+python3 scripts/catalog.py meaning-check ftk-catalog/<customer>/catalog.json --object Form_Submission__c \
   --label "Preferred language" --intent "the applicant's language" --type picklist
-python3 scripts/catalog.py meaning-check ftk-catalog/<org Id>/catalog.json --plan plan.json
+python3 scripts/catalog.py meaning-check ftk-catalog/<customer>/catalog.json --plan plan.json
 ```
 
 | Answer | Exit | Do |
@@ -30,7 +30,7 @@ python3 scripts/catalog.py meaning-check ftk-catalog/<org Id>/catalog.json --pla
 Then, before any skill creates a field on Form Submission (or any object the catalog read), check the name:
 
 ```bash
-python3 scripts/catalog.py name-check ftk-catalog/<org Id>/catalog.json --object Form_Submission__c --field Shirt_Size__c
+python3 scripts/catalog.py name-check ftk-catalog/<customer>/catalog.json --object Form_Submission__c --field Shirt_Size__c
 ```
 
 It answers `free`, `exists` (reuse it), or `twin`: a name that matches a packaged Form Submission field without its prefix, such as your Submitted_By__c beside FlowToolKit__Submitted_By__c. The Conversion Setup action leaves such a field out of the record it hands a flow, because inside the package the bare name means the packaged field; never create one, and read an existing one with your own Get Records.

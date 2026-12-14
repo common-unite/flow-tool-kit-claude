@@ -13,7 +13,8 @@ Unknown keys are ignored, so a reader adds rather than renames. All object and f
   "status": "ok",
   "status_note": null,
   "source": "sf-cli",
-  "org": {"id": "00D000000000001AAA", "name": "Riverside Community Garden", "is_sandbox": true, "type": "Enterprise Edition", "instance": "XX1"},
+  "org": {"id": "00D000000000001AAA", "name": "Riverside Community Garden", "is_sandbox": true, "type": "Enterprise Edition", "instance": "XX1",
+          "customer": "riverside-example", "my_domain": "riverside-example--uat.sandbox.my.salesforce.com", "environment": "uat"},
   "package": {"namespace": "FlowToolKit", "name": "Flow Tool Kit", "version": "5.3.0.2"},
   "edition": "paid",
   "platforms": {"outbound_funds": false, "nonprofit_cloud": true, "npsp": false, "person_accounts": false,
@@ -96,6 +97,7 @@ Unknown keys are ignored, so a reader adds rather than renames. All object and f
 | `taken_at` | UTC time the reads started. Readers refuse a catalog older than 24 hours (org-catalog's `catalog.py check`) |
 | `status` | `ok`; `partial` when an essential read was refused (components, templates, pages, sections or Form Submission fields; `status_note` names it); `no org`; `no package` (Flow Tool Kit is not installed) |
 | `source` | `sf-cli` or `connector` |
+| `org` | The environment read: its Organization Id, name, sandbox or not; `customer`, the My Domain name production and every sandbox of the customer share (`null` when no My Domain was read), `my_domain` and `environment` (`Production` or the sandbox name). The catalog's folder is named for `customer`, else the Id. A catalog of another environment of the same customer is stale for this one (its record Ids differ); another customer's is refused (`catalog.py check`, exit 3) |
 | `edition` | Copied from `flow-tool-kit.json` when `--config` is given. The edition cannot be read from an org (sandboxes run without limits); ftk-start asks it |
 | `reads` | Which reads are in: the first read (`first`, always), the objects whose fields the field read read (`fields`), and whether the conversion reads ran (`conversion`). Until the field read, `later` says how to run it. The first read reads no field: a skill that checks fields (a map, a new field, a merge field, a name) has org-catalog's field read run for its objects first, and an object missing from `fields_index` is not read yet, never "has no fields". `inventory` (true after the slim first read) with `detail`: the components (`components`, by Id or name) and templates read in detail, and `later`, how to read more |
 | `probe` | The change probe, two queries sent in one round: per query (`components`, `templates`) how many records and their last change, as the catalog was built from them. `catalog.py check --probe` compares both before a fresh catalog is reused |
