@@ -2,6 +2,7 @@
   "platform": "brief",
   "form_name": "Community Program Registration",
   "captured_by": "brief",
+  "description": "A three-page form: page 1 an information screen; page 2 contact, demographic and organization information; page 3 a release with electronic signature.",
   "coverage": {"conditions": "none_exist"},
   "pages": [
     {

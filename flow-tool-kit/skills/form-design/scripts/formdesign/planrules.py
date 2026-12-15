@@ -378,7 +378,7 @@ def facts(plan: dict, ir: dict | None) -> str:
         own = sum(len(columns[id(f)]) or 1 for f in placed) - len(extra)
         kinds = [kind for kind in dict.fromkeys(added_kind(f) for f in extra)]
         parts.append(f"the form asks {own + len(extra)} question(s): {own} of your original's {len(asked)}"
-                     + (f" ({len(dropped)} left out or asked inside another question)" if dropped else "")
+                     + (f" ({len(dropped)} left out or asked inside another question: {dropped_names(plan, asked, dropped)})" if dropped else "")
                      + (f", {left} not placed yet" if left else "")
                      + (f", and {len(extra)} the form adds ({', '.join(kinds)})" if extra else ""))
     else:
@@ -410,6 +410,18 @@ def facts(plan: dict, ir: dict | None) -> str:
     if assumed:
         parts.append(f"list with the assumptions: {assumed}")
     return "; ".join(parts)
+
+
+def dropped_names(plan: dict, asked: list, dropped: set) -> str:
+    """Each question the form does not ask on its own, by its words, with the plan's reason, one group per reason in the
+    plan's order (issue 469: "4 questions were dropped" named none): "Reference 2 Name, Reference 2 Phone, asked as
+    another row of the References Repeater"."""
+    labels = {f.get("id"): str(f.get("label") or f.get("id")) for f in asked}  # the read's label: "Reference 2 Name", never "Full Name" twice
+    groups: dict = {}
+    for d in plan.get("dropped") or []:
+        if d.get("source_id") in dropped and labels.get(d.get("source_id")) not in groups.get(d.get("reason"), []):
+            groups.setdefault(d.get("reason"), []).append(labels[d["source_id"]])
+    return "; ".join(", ".join(names) + (f", {str(why)[:1].lower() + str(why)[1:]}" if why else "") for why, names in groups.items())
 
 
 def source_rule_count(ir: dict | None) -> int | None:

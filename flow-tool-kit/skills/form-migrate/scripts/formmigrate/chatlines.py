@@ -22,6 +22,48 @@ NOT_SECTIONS = ("page", "content", "form")
 MULTI_KINDS = ("multiselect", "checkbox-group")
 
 
+# The reply's facts come from printed lines, said as printed (issue 469: the first reply said "10 show/hide rules" from a
+# capture's raw condition count, the READ line said 6). Every reader that ends the first reply's read prints this one line.
+FIRST = ("Say it as printed, first in the reply: these counts and no other (no count of your own, no line about the plugin or "
+         "what runs), then the one question")
+
+
+def is_fillable_pdf(document: dict) -> bool:
+    """A PDF whose own boxes were read, by the adapter or from pdf-fields.json through a capture."""
+    return any(f.get("pdf_field_name") or f.get("pdf_field_names") for f in document.get("fields") or [])
+
+
+def read_summary(document: dict) -> str:
+    """What was read, in one line the person can check: pages, questions by kind, required, rules. The one place a reply's
+    counts of the source come from (the READ line of plan_form.py and of every capture)."""
+    from . import ir  # here: ir is the larger module, and only this line needs it
+
+    fields = document.get("fields") or []
+    # A select-all list is one question drawn as several boxes; the person counts the boxes.
+    boxes = sum(len(f.get("pdf_field_names") or [1]) for f in fields)
+    signs = sum(1 for f in fields if f.get("source_kind") == "signature")
+    choices = sum(len(f.get("pdf_field_names") or [1]) for f in fields
+                  if f.get("options") or (f.get("input_type") or "") == "checkbox")
+    pages = len([s for s in document.get("structure") or [] if s.get("tag") == "page"])
+    parts = (f"{pages} page{'' if pages == 1 else 's'}" if pages else
+             f"{len({f.get('section_path') for f in fields if f.get('section_path')}) or 1} sections")  # a question outside them is in none
+    required = sum(1 for f in fields if f.get("required"))
+    what = "fillable fields" if is_fillable_pdf(document) else "questions"
+    text = (f"{parts}, {boxes} {what} ({boxes - choices - signs} text, {choices} choices, "
+            f"{signs} signature{'' if signs == 1 else 's'}), {required} required, "
+            f"{len(ir.show_rules(document))} show-and-hide rules (the one rule count for every reply)")
+    return text + (f", {len(fields)} questions once each select-all list is one" if boxes != len(fields) else "")
+
+
+def read_line(document: dict) -> str:
+    return f"READ: {read_summary(document)}."
+
+
+def captured(document: dict, note: str) -> list[str]:
+    """A capture's printed lines: the READ line, how to say it, then what was written, with no count of its own."""
+    return [read_line(document), FIRST + ".", note]
+
+
 def looks_like_id(text) -> bool:
     return bool(SOURCE_ID.search(str(text or "").strip()))
 

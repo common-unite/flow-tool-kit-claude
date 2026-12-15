@@ -25,7 +25,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from formmigrate import ir  # noqa: E402
+from formmigrate import chatlines, ir  # noqa: E402
 from formmigrate.sources.html import adapter, parser  # noqa: E402
 
 TIMEOUT_SECONDS = 20
@@ -144,12 +144,12 @@ def main(argv=None):
         print("No ir.json written. Use the screenshot or hand-written route: write capture.json and run the "
               "manual adapter (references/sources/hand-written.md).", file=sys.stderr)
         return code
-    fields = document["fields"]
     coverage = document["source"]["coverage"]
-    print(f"{len(fields)} questions in {len(document['form']['section_paths'])} sections, "
-          f"{len(document['custom_scripts'])} inline scripts; conditions {coverage['conditions']}, "
-          f"connector {coverage['connector']}. Wrote {os.path.join(out_dir, 'ir.json')}. "
-          "Read the findings before confirming the list with the person.")
+    # The READ line, the one count of the source (issue 469)
+    for line in chatlines.captured(document, f"{'Inline scripts found; ' if document['custom_scripts'] else ''}conditions "
+                                   f"{coverage['conditions']}, connector {coverage['connector']}. Wrote {os.path.join(out_dir, 'ir.json')}. "
+                                   "Read the findings before confirming the list with the person."):
+        print(line)
     return code
 
 

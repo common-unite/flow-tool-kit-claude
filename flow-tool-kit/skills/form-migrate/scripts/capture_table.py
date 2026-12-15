@@ -16,7 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from formmigrate import ir  # noqa: E402
+from formmigrate import chatlines, ir  # noqa: E402
 from formmigrate.sources.manual import adapter as manual  # noqa: E402
 from formmigrate.sources.table import adapter as table  # noqa: E402
 
@@ -47,8 +47,8 @@ def main(argv=None):
         handle.write(ir.to_json(document))
     for note in notes:
         print(f"NOTE: {note}", file=sys.stderr)
-    print(f"{len(document['fields'])} questions on {len(document['structure'])} pages; "
-          f"wrote capture.json and ir.json in {out_dir}.")
+    for line in chatlines.captured(document, f"Wrote capture.json and ir.json in {out_dir}."):  # the READ line (issue 469)
+        print(line)
     return 0
 
 

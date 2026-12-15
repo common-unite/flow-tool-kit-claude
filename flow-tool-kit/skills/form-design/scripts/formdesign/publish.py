@@ -104,6 +104,18 @@ def pixel_size(path: pathlib.Path) -> tuple:
 
 
 # ---------------------------------------------------------------- images
+def banner_said(plan: dict) -> str:
+    """The look line's banner sentence when the canvas draws Flow Tool Kit's own photo, as the form shows it with no banner
+    picture of its own (build-template header.py, pictures: "none"). The reply said "the standard blue look" over a forest
+    photo (issue 469): the line says what is drawn."""
+    state = "shown" if built.missing() else built.pictures(plan)["banner"]
+    if state == "none":
+        return " Its banner shows Flow Tool Kit's own photo (sunlight through a forest), as the form does with no banner picture of its own."
+    if state == "not built":
+        return " Its banner shows Flow Tool Kit's own photo (sunlight through a forest) until this form's banner picture is loaded into your org."
+    return ""
+
+
 def local_images(plans: list, kit: pathlib.Path | None) -> dict:
     """Every image the canvas draws, as local files: the plan's logo and banner (images.*, relative to the plan), each form's
     source screenshot (source.screenshot) keyed source-<slug>, and the package banner photo when no plan has a banner."""

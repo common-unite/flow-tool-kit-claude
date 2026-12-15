@@ -279,25 +279,52 @@ def guardian_rule(plan: dict, ir: dict | None) -> list[str]:
                 "conditions": [{"field": field["field"], "operator": "==", "value": value, "source_id": field.get("source_id")}]}
 
     guardians = set(planrules.GUARDIAN_FIELDS.values())
+    test = _test(rule())
     lines = []
     for p, page in enumerate(pages):
         for s, section in enumerate(page.get("sections") or []):
             fields = section.get("fields") or []
-            if section.get("condition") or not any(planrules._bare(f.get("field")) == planrules.GUARDIAN_FIELDS["pad"] for f in fields):
+            if not any(planrules._bare(f.get("field")) == planrules.GUARDIAN_FIELDS["pad"] for f in fields):
                 continue
+            where = f"pages[{p}].sections[{s}]"
             if all(planrules._bare(f.get("field")) in guardians for f in fields):  # the guardian's own section (guardian_sections)
-                lines.append(f"pages[{p}].sections[{s}].condition: the guardian's section shows when {field.get('label')!r} is {value!r} "
-                             f"(the source says {said.group(0)!r})")
-                section["condition"] = rule()
+                if not section.get("condition"):
+                    lines.append(f"{where}.condition: the guardian's section shows when {field.get('label')!r} is {value!r} "
+                                 f"(the source says {said.group(0)!r})")
+                    section["condition"] = rule()
+                lines += _stated(section["condition"], test, said.group(0), where)
+                # The chat's spec wrote "show when" on each guardian question as well (issue 469: "3 show/hide rules in the
+                # plan, 1 in the source"): one the section already holds is the same rule, never a second
+                for i, f in enumerate(fields):
+                    if f.get("condition") and _test(f["condition"]) == _test(section["condition"]):
+                        lines.append(f"{where}.fields[{i}].condition: removed, the section's own rule already shows it")
+                        f.pop("condition")
                 continue
             # The guardian signs in a section the respondent's own questions share (the original look keeps the source's
             # section, issue 452): the rule goes on the guardian's parts only, never on the questions beside them
             for i, f in enumerate(fields):
                 if planrules._bare(f.get("field")) in guardians and not f.get("condition"):
-                    lines.append(f"pages[{p}].sections[{s}].fields[{i}].condition: the guardian's {f.get('label')!r} shows when "
+                    lines.append(f"{where}.fields[{i}].condition: the guardian's {f.get('label')!r} shows when "
                                  f"{field.get('label')!r} is {value!r} (the source says {said.group(0)!r})")
                     f["condition"] = rule()
+                elif planrules._bare(f.get("field")) in guardians:
+                    lines += _stated(f["condition"], test, said.group(0), f"{where}.fields[{i}]")
     return lines
+
+
+def _test(condition: dict) -> list:
+    """What a rule tests, its label and wording aside: (field, operator, value) of each of its conditions."""
+    return sorted((planrules._bare(c.get("field")), str(c.get("operator")), str(c.get("value")))
+                  for c in (condition or {}).get("conditions") or [])
+
+
+def _stated(condition: dict, test: list, words: str, where: str) -> list[str]:
+    """A guardian rule the chat wrote that is the source's own age rule records the source's words, as one this pass
+    writes does: the rule count takes it as the source's, never as one added."""
+    if _test(condition) != test or str(condition.get("source_stated") or "").strip():
+        return []
+    condition["source_stated"] = words
+    return [f"{where}.condition: the source says {words!r}, so this is its own rule"]
 
 
 def typed(field: dict) -> tuple[str, str] | None:

@@ -331,12 +331,14 @@ def main(argv=None) -> int:
                   "or decline each one (references/drawing.md, Suggestions)")
             asks.append(("The suggestions drawn beside the form (references/drawing.md, Suggestions), each approved or declined:",
                          f"Do you want {names} added to the form?",
-                         f"\"The canvas also shows suggestions beside the form ({names}): tell me which to add.\""))
+                         f"\"The canvas also shows suggestions beside the form ({names}); none is on the form unless you add it.\""))
+        # A brief's offer and a placeholder on the canvas are the run's closing lines too, never the chat's own (issue 469)
+        asks += [a for a in (closing.brief_offer(plan, ir), closing.placeholder_ask(plan)) if a]
         if suggestions.said(plan):  # the original look: nothing the source lacks is drawn, and nothing is asked about it now
             print("    not drawn, because the form keeps its original's look. Say this line under the assumptions, as it is, and ask "
                   f"nothing about it: {suggestions.said(plan)}")
     for slug, plan, _ in real if talk else []:  # whose look each form has is said with the draft, and asked when a kit was found
-        print(f"  {slug}: the look's line for the assumptions, as it is: {brandlook.said(plan)}")
+        print(f"  {slug}: the look's line for the assumptions, as it is: {brandlook.said(plan)}{publish.banner_said(plan)}")
         ask = brandlook.question(plan)
         asks = asked.setdefault(slug, [])
         if ask:  # a kit that was found is asked about before anything else: the form's look waits on it
@@ -346,7 +348,8 @@ def main(argv=None) -> int:
             asks.append(("Offer this once, under the canvas, as it is, and never again after an answer. It blocks nothing, and brand-kit "
                          "runs only on a yes, as its own step after the canvas, never inside the drawing (brand kit standard, Its own step). "
                          "A website in the request or its source is named as the kit's starting point.", brandlook.offer(plan),
-                         "\"This form can take your brand: say so and I'll make your brand kit from your website, as its own step.\""))
+                         "\"Your brand kit can be made from your website as its own step, once for your organization, and this canvas "
+                         "restyled with it.\""))
         sys.stdout.write("".join(line + "\n" for line in closing.lines(asks)))
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
