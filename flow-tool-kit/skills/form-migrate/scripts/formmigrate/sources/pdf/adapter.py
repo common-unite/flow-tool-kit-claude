@@ -284,6 +284,8 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             form_model.footer = placed["footer"]
         if placed.get("foot_contacts"):
             document["form"]["contacts"] = placed["foot_contacts"]  # read by form-design for the confirmation's contact
+        if placed.get("office_use"):
+            document["form"]["office_use"] = placed["office_use"]  # named as left out by form-design, never silent (issue 474)
     else:
         pages = sorted({field["section_path"] for field in fields}, key=lambda path: int(path.split()[-1]))
         document["form"]["section_paths"] = pages

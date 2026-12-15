@@ -885,6 +885,8 @@ class Check:
     # -- what the source lets people do
     def features(self) -> None:
         source, form = self.source, self.form
+        if (source.ir.get("form") or {}).get("office_use"):
+            self.recognise("office")  # the office-use strip has no question: said as left out, never silent (issue 474)
         template = form.plan.get("template") or {}
         if source.saves and not template.get("Allow_Save_Progress__c"):
             self.add(ERROR, "feature.save", "The original lets people save their answers and come back later; Save Progress is off on the form.",

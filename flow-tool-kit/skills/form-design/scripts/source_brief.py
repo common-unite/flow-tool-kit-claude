@@ -83,11 +83,19 @@ def rule(item: dict) -> str:
             + (f"; refers to {', '.join(unresolved)}, which the source does not hold" if unresolved else ""))
 
 
+def rule_count(ir: dict) -> int:
+    """The READ line's one rule count (formmigrate.ir.show_rules, through planrules), a rule the source states only in
+    words included (issue 474: this line said 0 beside a canvas that showed the guardian only for under-18s)."""
+    from formdesign import planrules  # here: this script stays light until it prints
+
+    return planrules.source_rule_count(ir) or len(ir.get("conditions") or [])
+
+
 def brief(ir: dict, fields_for: dict) -> str:
     source, form = ir.get("source") or {}, ir.get("form") or {}
     fields, rules = ir.get("fields") or [], ir.get("conditions") or []
     out = [f"{source.get('form_name') or 'Form'} ({source.get('platform')}) {source.get('source_url') or ''}".rstrip(),
-           f"{len(fields)} questions, {len(rules)} show/hide rules"]
+           f"{len(fields)} questions, {rule_count(ir)} show/hide rules"]
     unread = [f"{part} {state}" for part, state in (source.get("coverage") or {}).items() if state != "parsed"]
     if unread:
         out.append("Not read from the source (unknown, never absent): " + ", ".join(unread))

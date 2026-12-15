@@ -80,6 +80,9 @@ WEB = (
     ("boxes", "Check boxes that are the choices of one question are one question that still shows a box for each choice, "
               "because the form saves one answer for the question."),
     ("pages", "A page your original does not name is called by its number, because each step of an online form needs a name."),
+    # plan-format.md, changes_from_source: "the office-use strip is removed"; named, never silent (issue 474)
+    ("office", "The office-use box your original prints is left out, because your staff fill it in after the form comes in, "
+               "never the person filling in the form."),
 )
 SAID = {**{code: entry[4] for code, entry in COMPONENTS.items()}, **{code: entry[3] for code, entry in PATTERNS.items()},
         **dict(WEB)}

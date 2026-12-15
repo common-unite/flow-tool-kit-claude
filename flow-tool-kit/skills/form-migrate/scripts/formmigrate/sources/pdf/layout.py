@@ -30,6 +30,8 @@ from . import widgets as widgets_module
 _BOLD_RE = re.compile(r"bold|demi|black|heavy|semibold", re.I)
 _NUMBERED_RE = re.compile(r"^(?:section\s+)?\d{1,2}[.):]?\s+(?=[A-Za-z])", re.I)
 _BLANKS_RE = re.compile(r"_{3,}")
+# A strip staff fill in after the form comes in: "For office use", "Office use only", "Staff use only"
+_OFFICE_RE = re.compile(r"^\s*(?:for\s+)?(?:office|staff|internal|administrative)\s+use(?:\s+only)?\b[\s:.-]*", re.I)
 _SHOW_OPS = (b"Tj", b"TJ", b"'", b'"')
 _SEPARATOR_RE = re.compile(r"\s+[·|•]\s+")
 _PAGE_OF_RE = re.compile(r"\s*\bpage\s+\d+(?:\s+of\s+\d+)?\s*$", re.I)
@@ -465,7 +467,7 @@ def place(fields: list[dict], widget_list: list[dict], text: dict | None) -> dic
 
     return {"structure": structure, "section_paths": paths, "header": _header(pages, headings, level, body, all_boxes),
             "blocks": blocks, "footer": _footer(pages, heights), "foot_contacts": _foot_contacts(pages, heights),
-            "row_questions": row_questions,
+            "office_use": _office_use(pages, heights), "row_questions": row_questions,
             "proper": proper, "boxes": boxes}
 
 
@@ -497,6 +499,20 @@ def _header(pages, headings, level, body, all_boxes) -> dict:
 
 
 CONTACT_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}\b")
+
+
+def _office_use(pages, heights) -> dict | None:
+    """The office-use strip the page prints ("For office use Received ____ Background check ____"): its words and the
+    parts staff fill in, or None. It has no fillable box, so no question reads it; the plan names it as left out
+    (plan-format, changes_from_source: "the office-use strip is removed"), never silently (issue 474)."""
+    for _, lines in sorted(pages.items()):
+        for line in lines:
+            found = _OFFICE_RE.match(line.text)
+            if found and not _in_foot(line, heights):
+                rest = line.text[found.end():]
+                parts = [p.strip(" :.-") for p in _BLANKS_RE.split(rest) if p.strip(" :.-")]
+                return {"text": line.text.strip(), "parts": parts}
+    return None
 
 
 def _foot_contacts(pages, heights) -> list[str]:
