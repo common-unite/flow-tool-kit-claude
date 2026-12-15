@@ -311,6 +311,14 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         errors.append(f"kind {kind!r}: one of {', '.join(starter_plan.KINDS)}")
     if not spec.pages:
         errors.append("no page line: write \"page: <title>\", then its \"section: <title>\" lines")
+    elif look == "original" and not brief and not shell:  # a shell may draw its first pages before the rest exist
+        # The original look keeps the source's pages (issue 461: a two-page FormAssembly form was written as one page, and the
+        # reply then called the original "one scrolling page"; the text the second page held moved with it)
+        source_pages = [n for n in ir.get("structure") or [] if n.get("tag") == "page"]
+        if len(source_pages) > 1 and len(spec.pages) != len(source_pages):
+            names = ", ".join(repr(starter_plan.title_of(n) or f"Page {i}") for i, n in enumerate(source_pages, 1))
+            errors.append(f"the source has {len(source_pages)} pages ({names}) and the spec {len(spec.pages)}: the original look keeps "
+                          "the source's pages, so write one \"page:\" line for each, in its order, each with its own sections")
     # A bare "section:" (no title) leaves the grouping to the run, only where the person named no sections: a brief, or a
     # source with no titled sections of its own. The run groups its questions (starterlook.regroup) and the org's rows per
     # section guides the groups (consistency.follow_rows); a section the person or the source named never splits

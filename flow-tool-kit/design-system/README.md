@@ -124,4 +124,5 @@ Everything else is found from here. Paths are from this folder.
 | `components/lib/` | The libraries the bundle needs: React, ReactDOM, the SLDS icons and the illustrations. |
 | `assets/Backgrounds/`, `assets/People/`, `assets/Bears/`, `assets/Logos/` | The photos, mascots and FlowToolKit logos the package ships, each file named by its Content Asset name. Each folder's `README.md` lists them. |
 | `assets/Icons/README.md` | How to name an SLDS icon, and the icons' license. |
+| `patterns/README.md`, `patterns/common-sections.json`, `patterns/common-forms.json` | Common sections and common forms, from the forms we build: the parts of a signature, address, parent or guardian, consents and the rest, and the common forms that suggest sections. A reference, never a form to paste in: the pattern defines a section, a component card defines a control. |
 | `design-system.json` | The index of this design system: its title, namespace and libraries. |

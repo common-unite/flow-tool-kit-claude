@@ -18,9 +18,19 @@ Python 3 standard library only.
 """
 from __future__ import annotations
 
+import pathlib
 import re
+import sys
 
 from . import planrules
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+import patterns  # noqa: E402  the design system's common sections (design-system/patterns/)
+
+# The common section a sure match names, as this page's kind; a pattern with no kind here falls back to the words below
+PATTERN_KINDS = {"signature": "agreement", "consents": "agreement", "emergency_contact": "emergency",
+                 "references": "references", "address": "address", "availability": "availability",
+                 "organization": "organization", "contact": "person", "optional_identity": "person"}
 
 # (kind, words in the title or the questions, icons: the first, then one for a neighbor that has it). First match wins,
 # so an emergency contact or a reference is not taken for the respondent's own details.
@@ -58,7 +68,11 @@ def _words(section: dict) -> str:
 
 
 def kind_of(section: dict) -> tuple[str, tuple]:
-    """A section's kind by its title, else by its questions (the kind most of them name)."""
+    """A section's kind: the common section it surely is (patterns.best_section), else by its title, else by its
+    questions (the kind most of them name)."""
+    kind = PATTERN_KINDS.get(patterns.best_section(section) or "")
+    if kind:
+        return kind, next(icons for k, _, icons in SECTION_KINDS if k == kind)
     title = str(section.get("Header_Title__c") or "")
     if _norm(title) not in FALLBACK_TITLES:
         for kind, words, icons in SECTION_KINDS:
@@ -120,6 +134,7 @@ TITLES = {"person": "About You", "address": "Address", "availability": "Availabi
 FAMILIES = ({"availability", "help"},)
 SHORT = 2
 OTHER_PEOPLE = ("emergency", "references", "guardian")
+PEOPLE_PATTERNS = {"emergency": "emergency_contact", "references": "references"}  # the common section each kind is
 SIGNS = re.compile(r"\b(signature|signed|sign here|e-?signature)\b", re.I)
 
 
@@ -161,6 +176,8 @@ def regroup(page: dict, page_label, signers: dict) -> None:
             kind = field_kind(field, signers.get(field.get("source_id")))
             if kind is None and runs and runs[-1][0] in ("agreement", "signature", "guardian") and _open(field):
                 kind = "closing"  # "Anything else we should know?" after an agreement or a signature: never inside it
+            elif kind is None and runs and _their_part(field, runs[-1][0]):
+                kind = runs[-1][0]  # "Relationship" after an emergency contact's name is theirs (a part of the common section)
             elif kind is None:  # words that say nothing join the question before, never someone else's details
                 kind = runs[-1][0] if runs and runs[-1][0] not in OTHER_PEOPLE else ("more" if runs else "person")
             if runs and runs[-1][0] == kind:
@@ -174,6 +191,13 @@ def regroup(page: dict, page_label, signers: dict) -> None:
         made += pieces
     page["sections"] = out
     distinct(out, made)
+
+
+def _their_part(field: dict, kind: str) -> bool:
+    """True when a question whose words name no kind ("Relationship", "How do they know you?") is one of the parts of the
+    other person's common section asked just before it (issue 456: the emergency contact on Contact 2, references)."""
+    pattern = PEOPLE_PATTERNS.get(kind)
+    return bool(pattern and patterns.part_of(field.get("label")) != "name" and patterns.assign_parts(pattern, [field.get("label")])[0])
 
 
 def _open(field: dict) -> bool:

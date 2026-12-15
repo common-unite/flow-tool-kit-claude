@@ -50,6 +50,7 @@ DISPOSITION_LABEL = {
     "ask_client": "Needs your decision",
     "not_mapped": "Not saved to Salesforce today",
     "folded": "Folded into one date question",
+    "repeater_row": "Another row of a Repeater",
 }
 
 _PLACEMENT_LABEL = {

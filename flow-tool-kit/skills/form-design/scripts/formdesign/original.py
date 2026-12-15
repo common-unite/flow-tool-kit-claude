@@ -9,7 +9,8 @@ Two sources of truth, each for its own thing:
   which control asks a question and how a section, a page and the banner are drawn. Where it defines the component, it
   wins over copying the source's drawing. COMPONENTS is that list, each entry citing the page that defines it; what a
   component carries by its own definition (the Address component's five parts) is how Flow Tool Kit asks that item, said
-  once, and never a difference.
+  once, and never a difference. PATTERNS is the same for the design system's common sections that shape another
+  person's details (an emergency contact on Contact 2, references as one Repeater; issue 456).
 
 **The switch.** Every piece of code that could add or reshape content asks `may_add(plan, name)` before it does, and
 nothing else: never a test of its own on the look. With the optimised look, or a brief, it answers yes. With the original
@@ -62,6 +63,17 @@ COMPONENTS = {
                   "guardian who co-signs signs in a section of their own."),
 }
 
+# What the design system's common sections (design-system/patterns/) shape about another person, so it is used with
+# either look (issue 456, Q52). code: (the common sections, the page under design-system/patterns/ that says so, its own
+# words there, what the reply says once). Which questions are a part of each is read from the patterns file itself
+# (_shared/lib/patterns.py), never listed here.
+PATTERNS = {
+    "people": (("emergency_contact", "references"), "README.md",
+               "A part of a common section is never a content difference",
+               "An emergency contact is asked on Flow Tool Kit's Contact 2 fields, a name on one line as First and Last name, "
+               "and numbered references are one Repeater, a row each."),
+}
+
 # (code, what the reply says): what an online form cannot do the source's way, whatever the component
 WEB = (
     ("date", "A date asked as separate Month, Day and Year lists is one date question, because the form saves one date."),
@@ -69,7 +81,8 @@ WEB = (
               "because the form saves one answer for the question."),
     ("pages", "A page your original does not name is called by its number, because each step of an online form needs a name."),
 )
-SAID = {**{code: entry[4] for code, entry in COMPONENTS.items()}, **dict(WEB)}
+SAID = {**{code: entry[4] for code, entry in COMPONENTS.items()}, **{code: entry[3] for code, entry in PATTERNS.items()},
+        **dict(WEB)}
 
 ROUNDS = 6  # the correcting loop's safety ceiling (issue 423, Q30): tuned from real runs
 
@@ -89,7 +102,16 @@ def may_add(plan: dict, name: str) -> bool:
     addition the person asked for by name."""
     if name not in ADDITIONS:
         raise KeyError(f"{name!r} is not an addition the original look knows: one of {', '.join(ADDITIONS)}")
+    if name == "section_numbers" and _is_brief(plan):
+        # A plain description asks for no numbers: "1 About You ... 7 Signature" was printed on a brief's headings that
+        # nobody asked for (issue 461). Numbers on a brief only when the person names them
+        return name in additions(plan)
     return not adds_nothing(plan) or name in additions(plan)
+
+
+def _is_brief(plan: dict) -> bool:
+    """A form drawn from a plain description, not from a source form."""
+    return str((plan.get("source") or {}).get("platform") or "").lower() == "brief"
 
 
 def adds(look: str | None, platform: str | None, asked: list | None = None):

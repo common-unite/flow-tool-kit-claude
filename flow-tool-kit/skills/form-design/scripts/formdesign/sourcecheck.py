@@ -17,13 +17,18 @@ The look decides how structure counts. "original" keeps the source's pages and s
 DIFFERENCE; "optimised" regroups on purpose, so the same finding is a NOTE. Content (a question missing or invented, a
 choice list, a required mark, a shared field, a rule, a feature) is a DIFFERENCE with either look.
 
-Nothing is exempt by name (issue 452). What the plan may do differently comes from two short lists in
+Nothing is exempt by name (issue 452). What the plan may do differently comes from three short lists in
 original.py, and from nowhere else: COMPONENTS, what the design system defines (an address is the Address component with
 its five parts, an agreement line the consent card, a signature line the signature pad: the component and the look are
-the design system's, the content the source's), and WEB, what an online form cannot do the source's way (one date for
-Month, Day and Year; the boxes of one question as one question; a number for a page the source does not name). Each is
-recognised, counted and said once as how Flow Tool Kit asks that item. They never cover content: a question, a label, a
-choice, a required mark, a title or a question's section that differs is a difference whatever control asks it.
+the design system's, the content the source's), PATTERNS, the design system's common sections that give another person's
+details their shape (an emergency contact on Contact 2, references as one Repeater; issue 456), and WEB, what an online
+form cannot do the source's way (one date for Month, Day and Year; the boxes of one question as one question; a number for
+a page the source does not name). Each is recognised, counted and said once as how Flow Tool Kit asks that item. What
+counts as a part of a common section (the signature's Printed Name, Date and pad, the guardian's own three, the emergency
+contact's Contact 2 parts, a section that repeats) is read from the design system's common sections
+(design-system/patterns/, through _shared/lib/patterns.py), never from a list of its own (issue 456). They never cover
+content: a question, a label, a choice, a required mark, a title or a question's section that differs is a difference
+whatever control asks it.
 
 A finding a script can decide carries its fix as `edits` (the --edits shape): original.enforce applies those on every
 draw, before the canvas, and the rest are corrected by the same turn (references/correcting.md).
@@ -40,16 +45,22 @@ from __future__ import annotations
 
 import difflib
 import html
+import pathlib
 import re
+import sys
 from dataclasses import dataclass
 
 from . import original, planrules, requiredness, suggestions
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+import patterns  # noqa: E402  the design system's common sections (design-system/patterns/)
+
 # "DIFFERENCE", never "ERROR": a draw's ERROR lines stop it, and these never do
 ERROR, NOTE = "DIFFERENCE", "NOTE"
 
-# What the plan may do differently, and how the reply says it once: the design system's components and what an online
-# form forces (original.COMPONENTS and original.WEB). There is no other list, and no skip by name in the comparison.
+# What the plan may do differently, and how the reply says it once: the design system's components and common sections,
+# and what an online form forces (original.COMPONENTS, original.PATTERNS and original.WEB). There is no other list, and
+# no skip by name in the comparison.
 KNOWN = tuple(original.SAID.items())
 KNOWN_WORDS = original.SAID
 ADDRESS_PARTS = original.COMPONENTS["address"][3]  # the parts the Address component carries by its own definition
@@ -66,8 +77,20 @@ FAMILY = {"TextInput": "text", "FormattedInput": "text", "NumberInput": "text", 
 TWO_CHOICES = ("picklist", "radio", "radiobuttons")  # a Checkbox drawn as two labelled choices asks one choice
 # The headings a person reads. Title__c is the section record's own name, written on every section and shown nowhere.
 TITLE_KEYS = ("Header_Title__c", "inner_title", "Divider_Title__c")
-SIGNATURE_FIELDS = set(planrules.SIGNATURE_FIELDS.values()) | set(planrules.GUARDIAN_FIELDS.values())
-GUARDIAN_FIELDS = set(planrules.GUARDIAN_FIELDS.values())
+
+
+def parts_of(pattern: str, variant: str | None = None) -> set:
+    """The field names of a common section's parts (or of one of its variants), from the design system's patterns."""
+    return {str(f.get("field")) for f in patterns.parts(pattern, variant) if f.get("field")}
+
+
+# A signature is Printed Name, Date and the pad; a guardian signs on their own three. planrules' names only when the
+# design system's patterns are not beside the skill.
+GUARDIAN_FIELDS = parts_of("signature", "guardian") or set(planrules.GUARDIAN_FIELDS.values())
+SIGNATURE_FIELDS = (parts_of("signature") or set(planrules.SIGNATURE_FIELDS.values())) | GUARDIAN_FIELDS
+# The known change a common section's own parts are counted as (original.PATTERNS, and the components it is)
+PATTERN_KNOWN = {**{p: code for code, entry in original.PATTERNS.items() for p in entry[0]},
+                 "signature": "signature", "address": "address"}
 UNREAD = ("not_captured", "unknown")
 # A section's printed number: "2 Address", "2. Address", "Section 2: Address"
 DASHES = chr(0x2013) + chr(0x2014) + "-"  # written by number, as sectiontitles.py does
@@ -358,6 +381,10 @@ class Check:
         addresses = 0
         for section, field in form.fields:
             sid, label, control = str(field.get("source_id") or ""), clip(field.get("label") or field.get("field")), field.get("control")
+            known = self.own_part(section, field)
+            if known:
+                self.recognise(known)  # a single Name line asked as First and Last on Contact 2 (original.PATTERNS, commonshape.py)
+                continue
             if sid and (sid in source.every or any(sid.startswith(known + "_") for known in source.every)):
                 addresses += 1 if control == "Address" and not planrules.is_address_part(field) else 0
                 continue
@@ -390,6 +417,10 @@ class Check:
         source, form = self.source, self.form
         if source.dates.get(sid) in form.placed:
             return "date"
+        if "Repeater" in str((form.dropped.get(sid) or {}).get("reason") or ""):
+            for _, section, _ in form.sections:  # a later numbered copy, asked as another row of a common section that repeats
+                if (patterns.section(section.get("common_section")) or {}).get("repeat") and form.repeats(section):
+                    return PATTERN_KNOWN.get(section["common_section"], "people")
         field = source.every.get(sid) or {}
         label = same(field.get("label_as_printed") or field.get("label"))
         if source.kind(sid) == "checkbox":
@@ -398,6 +429,22 @@ class Check:
                         and any(same(option) and same(option) in label for option in choices(other.get("options"))):
                     return "boxes"
         return None
+
+    def own_part(self, section: dict, field: dict) -> str | None:
+        """The known change for a question the common shape split off a source question ("<id>#last"): the source question
+        is placed, and the field is one of the parts of the common section the plan section is. Else None."""
+        sid, pattern = str(field.get("source_id") or ""), section.get("common_section")
+        base = sid.split("#", 1)[0]
+        if "#" not in sid or base not in self.form.placed or bare(field.get("field")) not in parts_of(str(pattern or "")):
+            return None
+        return PATTERN_KNOWN.get(pattern)
+
+    @staticmethod
+    def common_part(section: dict, field: dict) -> bool:
+        """True for a question on one of the parts of the design system's common section its plan section is, one of
+        original.PATTERNS (an emergency contact, references): the pattern gives that part its field and control."""
+        pattern = str(section.get("common_section") or "")
+        return any(pattern in entry[0] for entry in original.PATTERNS.values()) and bare(field.get("field")) in parts_of(pattern)
 
     def signs(self, section: dict) -> bool:
         """True when this section holds a signature the source asks for."""
@@ -476,10 +523,12 @@ class Check:
         for sid in source.ids:
             if sid not in form.placed:
                 continue
-            _, field = form.placed[sid]
+            section, field = form.placed[sid]
             asked, control = source.by_id[sid], field.get("control")
             if "control" not in field or (field.get("repeater") and control == "Repeater"):
                 continue  # a repeater's column, or a question with no control yet: the draw's own checks say so
+            if self.common_part(section, field):
+                continue  # the control a common section gives its part (original.PATTERNS: Contact 2's Relationship picklist)
             signs = (asked.get("signature") or {}).get("part") == "pad" if isinstance(asked.get("signature"), dict) else False
             wanted = "a signature" if signs else self.family(*starter_plan.control_for(asked))
             got = self.family(control, field.get("variant"))

@@ -1,6 +1,6 @@
 # Brief patterns
 
-The pattern library brief mode builds from when a form is described rather than supplied. One entry per form type, per block and per platform. Nothing here names a particular org: every target is a packaged Flow Tool Kit field or is read from the connected org at run time.
+The pattern library brief mode builds from when a form is described rather than supplied, for what the design system's common sections (`patterns/`, matched by `_shared/lib/patterns.py --brief`) do not cover; where both name a block, the common section's parts win. One entry per form type, per block and per platform. Nothing here names a particular org: every target is a packaged Flow Tool Kit field or is read from the connected org at run time.
 
 ## Form types
 
@@ -26,7 +26,9 @@ The form-type rules set the header, buttons, indicator and first page; these ent
 | Organization | Name, Phone, Website | `Company__c`, `Company_Phone__c`, `Company_Email__c`, `Website__c` |
 | Demographics | Age range (separated buttons), gender, race and ethnicity (multi-select), each with a "prefer not to" value, all optional | `Age_Range__c`, `Contact1_Gender__c`, `Contact1_Race_Ethnicity_Multiselect__c`, `Household_Size__c`, `Household_Income__c` |
 | Consent | Every consent as an attestation in one section, the full text above it, closed under its title when long, or a link (form-type rules, Structure) | `Agree_Consent__c`, `Liability_Waiver_Agreement__c`, `Photo_Video_Consent__c`, `Agreement_Question_1__c` and on |
-| Signature | Signature pad, printed name, date; last on the form | `Electronic_Signature__c`, `Electronic_Signature_Print__c`, `Electronic_Signature_Date__c` |
+| Signature | Printed name, date, signature pad, in that order, all required; last on the form | `Electronic_Signature_Print__c`, `Electronic_Signature_Date__c`, `Electronic_Signature__c` |
+| Emergency contact | First and Last Name (a single Name line is split), Relationship, Phone | Contact 2 block: `Contact2_First_Name__c`, `Contact2_Last_Name__c`, `Contact2_Relationship_to_Contact1__c`, `Contact2_Phone__c` |
+| References | One Repeater, a row each: Name, How they know you, Phone, Email | `Referral_Name__c`, `Text_Question_3__c`, `Contact2_Phone__c`, `Contact2_Email__c`; Contact records only when the build says (`contact_records`) |
 | Funding request | Amount requested (currency), project title, description (long text) | The platform's own fields (below) |
 | Uploads | File upload with accepted formats and a limit | Files on the submission |
 

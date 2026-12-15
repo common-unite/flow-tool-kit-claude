@@ -233,7 +233,14 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
 
     # The printed page over the boxes: headings, printed labels, choice words and rows. None without a text layer.
     placed = layout_module.place(fields, widgets["fields"], widgets.get("text"))
-    groups = (_group_printed_rows(fields, placed, used) if placed else []) + _group_checkboxes(fields, builder.blocks, used)
+    # A question the page prints with the required asterisk is required as the person sees it, even when its box's own
+    # flag is off (issue 461: "Are you 18 or older? *" lost its mark); the READ count stays the boxes' flags, and each one
+    # is a finding to confirm with the read
+    starred = [f for f in fields if f.pop("printed_required", False) and not f["required"]]
+    for f in starred:
+        f["required"] = True
+        f["required_source"] = "printed asterisk"
+    groups =(_group_printed_rows(fields, placed, used) if placed else []) + _group_checkboxes(fields, builder.blocks, used)
     rules = printed_rules(builder.blocks)
     conditions = []
     for rule in rules:
@@ -299,6 +306,10 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
            + "; their question text is each box's tooltip; the form's own section headings are in the printed "
            "text, so regroup the pages into sections in form-design.")
     )
+    if starred:
+        findings.append("Required because the page prints the required asterisk beside it, though the box's own flag is off: "
+                        + "; ".join(f"{f['id']} \"{f.get('label_as_printed') or f['label']}\"" for f in starred)
+                        + f". Say it with the read: {len(starred)} more required than the boxes' own flags count.")
     if builder.fields:
         findings.append(
             f"The printed text alone reads as {len(builder.fields)} questions. Compare the two lists: a printed "

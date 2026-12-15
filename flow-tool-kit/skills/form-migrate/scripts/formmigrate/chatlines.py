@@ -54,10 +54,17 @@ def repeats(document: dict) -> list[str]:
             continue
         asked = _in(node, fields)
         name = title(node, fields) or str(node.get("repeat_label") or "").strip() or "a repeating block"
-        lines.append(f"REPEATS: {name}, {len(asked)} questions a row. A block the "
-                     "source prints as a table is a Table in the original look, people included (source_table true); undecided until "
-                     "the look is answered. Optimised, or not printed as a table: a person typed in full is a Repeater, a record in "
-                     "short cells a Table. Load flow-tool-kit:repeating-data to decide, and say which and why.")
+        # The line settles the spec's setting itself: a skill loaded to decide it cost the first canvas time (issue 461,
+        # defect 11: four of these lines sent a FormAssembly chat to load repeating-data before its first draw)
+        if node.get("repeats_field") or len(asked) < 2:
+            lines.append(f"REPEATS: {name}, one question the source lets people give more than once. It stays one question in "
+                         "its section (no section setting); the draw lists it as a difference. Decide nothing else here, and load no "
+                         "skill for it before the first canvas.")
+            continue
+        lines.append(f"REPEATS: {name}, {len(asked)} questions a row. Its section line takes \"| repeater\": a block the source "
+                     "prints as a table takes \"| table\" in the original look, people included (source_table true); optimised, a "
+                     "record in short cells is \"| table\" and a person typed in full \"| repeater\". Decide from this line and "
+                     "say which and why with the draft; load no skill for it before the first canvas.")
     return lines
 
 
