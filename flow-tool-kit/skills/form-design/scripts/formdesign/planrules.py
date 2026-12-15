@@ -1186,9 +1186,8 @@ def suggestion_warnings(plan: dict, ir: dict | None) -> list[str]:
     """A suggestion nobody answered never stops the draft: it is shown as proposed. Only build-template stops on it."""
     status = {s.get("kind"): s.get("status") for s in plan.get("suggestions") or [] if isinstance(s, dict)}
     kinds = [*status, *(f.get("kind") for f in (ir or {}).get("findings") or [] if f.get("source") == "suggestion")]
-    how = ("The form keeps its original's look, so it is not drawn: say in one line of the assumptions that the original has none and "
-           "it can be added, and ask nothing about it with the first canvas" if is_original(plan) else
-           "Show it with the draft as a suggestion to approve or decline")
+    how = ("It is not drawn on any page, in either look: the For you to decide board and the run's closing lines ask it once, in "
+           "plain words, and it goes in only on a yes (Q59, issue 487)")
     return [f"suggestions: {k} is proposed and nobody has answered it. {how}; build-template builds nothing until one is recorded"
             for k in dict.fromkeys(kinds) if k and status.get(k) not in ("approved", "declined")]
 
@@ -1745,18 +1744,10 @@ def approved_additions(plan: dict) -> set:
     return {str(c.get("source_id")) for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("approved") and c.get("source_id")}
 
 
-def run_subtitle(section: dict) -> bool:
-    """The section's subtitle is the run's own line of context (consistency.subtitle_for, recorded in subtitle_by_run): the
-    common section's subtitle or what the section asks, written in both looks (Q56; issue 481: with the original look the
-    PDF and FormAssembly sections had none)."""
-    line = section.get("Header_Subtitle__c")
-    return bool(line) and _norm(line) == _norm(section.get("subtitle_by_run"))
-
-
 def invented_problems(plan: dict, ir: dict | None = None) -> tuple[list[str], list[str]]:
     """With the original look nothing is added that the source does not show: no question (a value the system needs, such as
-    a household's name, is derived in the conversion instead), no section subtitle but the run's own line of context
-    (run_subtitle, Q56), and no page description or help text of our own. A question the partner agreed to add is listed in changes_from_source with its source_id and approved true;
+    a household's name, is derived in the conversion instead), no section subtitle (the run's line of context is for the
+    optimised look and a brief only: Q58, issue 486), and no page description or help text of our own. A question the partner agreed to add is listed in changes_from_source with its source_id and approved true;
     a subtitle, description or help text the source does print is copied into subtitle_source, description_source or
     help_source."""
     errors, warnings = [], []
@@ -1765,8 +1756,7 @@ def invented_problems(plan: dict, ir: dict | None = None) -> tuple[list[str], li
     approved = approved_additions(plan)
     source_ids = {str(f.get("id")) for f in (ir or {}).get("fields") or [] if f.get("id")} if ir else None
     for p, _, page, section, where in _sections(plan):
-        if section.get("Header_Subtitle__c") and _norm(section.get("subtitle_source")) != _norm(section["Header_Subtitle__c"]) \
-                and not run_subtitle(section):
+        if section.get("Header_Subtitle__c") and _norm(section.get("subtitle_source")) != _norm(section["Header_Subtitle__c"]):
             errors.append(f"{where}: subtitle {section['Header_Subtitle__c']!r} is not on the source. With the original look a heading carries "
                           "only the source's words: remove Header_Subtitle__c, or copy the source's own line into subtitle_source")
         for field in section.get("fields") or []:

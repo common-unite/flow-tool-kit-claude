@@ -267,10 +267,10 @@ def offer(plan: dict) -> str:
     if case(plan) == "kit" or found(plan) or answer(plan) or record(plan).get("looked") not in ("account", "not possible"):
         return ""
     name = f"your {shown(whose(plan), '')} brand kit" if whose(plan) else "your brand kit"
-    return (f"Want this form, and your next forms and sites, in your brand? Making {name} is its own step, once for your "
-            "organization: I read your website, you pick the logo, colors and fonts, and it is kept in this Claude account, "
-            "and this canvas is restyled when it is done. Make it next? A. Yes (recommended): tell me your website's address "
-            "B. Not now: keep this look")
+    # One question mark: "Want this ... in your brand?" and "Make it next?" were two closing asks in one reply (issue 488)
+    return (f"Making {name} is its own step, once for your organization: I read your website, you pick the logo, colors and "
+            "fonts, it is kept in this Claude account, and this canvas is restyled when it is done. Want this form, and your next "
+            "forms and sites, in your brand? A. Yes (recommended): tell me your website's address B. Not now: keep this look")
 
 
 def next_form(organization: str) -> str:

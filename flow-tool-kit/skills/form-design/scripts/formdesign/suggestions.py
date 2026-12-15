@@ -1,20 +1,21 @@
-"""What an application lacks, drawn for the partner to approve or decline and never as part of their form.
+"""What an application that signs nowhere is asked, never drawn as part of the form (Q59, issue 487).
 
-plan `suggestions` holds each as {"kind": signature, certify or county, "status": proposed, approved or declined}
-(plan-format.md). A status that is neither approved nor declined is still proposed: nothing is approved by leaving it out.
+A certification statement or a signature goes on a form only when the source has it or the person asked for it. An
+application with neither gets one plain question, on the For you to decide board and in the closing lines: "Do you want
+to add a certification statement and signature?" (`question`). Nothing is added by default, in either look, and nothing
+is ever a card on a page board (issue 481).
 
-An unanswered suggestion stops the build (build-template's suggestion_gate), never the draft:
+plan `suggestions` holds each kind the question covers as {"kind": signature, certify or county, "status": proposed,
+approved or declined} (plan-format.md). A status that is neither approved nor declined is still proposed: nothing is
+approved by leaving it out. An unanswered one stops the build (build-template's suggestion_gate), never the draft:
 
-- proposed: a line on the For you to decide board saying where it would go and what approving and declining do, never a card
-  on a page board (issue 481). It is never in `pages`, so it is not built, not counted, not on the review screen and not in
-  the field audit. One whose section a plan put in `pages` before the
-  answer is drawn there inside the same marked box, left off the review screen and the audit, and warned about.
-  **With the original look no card is drawn** (#419): a form kept as its source shows no section or statement the source
-  lacks, marked or not. The suggestion stays in the plan as proposed, the canvas notes and one line of the reply name it,
-  and it is added only when the person asks for it.
+- proposed: the question on the For you to decide board, never in `pages`, so it is not built, not counted, not on the
+  review screen and not in the field audit. One whose section a plan put in `pages` before the answer is drawn there inside
+  a marked box, left off the review screen and the audit, and warned about.
 - approved: its section is in `pages` and draws as part of the form. declined: not drawn, and not in `pages`.
 
-`problems` holds the two together, and parity.py reads every board without these cards. Python 3 standard library only.
+`problems` holds the answers and the form together and refuses a signature or certification section nobody asked for.
+parity.py reads every board without the marked boxes. Python 3 standard library only.
 """
 from __future__ import annotations
 
@@ -31,7 +32,11 @@ TRUE = r"\btrue (and|&) (complete|correct|accurate)\b"  # "... is true and compl
 ASKED = re.compile(r"\bcertif|\battest|" + TRUE, re.I)
 # plan.dropped's reason, which the draw's facts line says: an "I certify" statement the description does not ask is
 # suggested, never added silently (ftk-start brief-mode, form-design drawing.md, Suggestions)
-UNASKED = "offered beside the form as a suggestion, added only if you say yes"
+UNASKED = "not asked for: a certification statement goes on only when the source has one or you ask for it"
+# Q59: the one plain question an application that signs nowhere gets, on the decide board and in the closing lines
+QUESTION = "Do you want to add a certification statement and signature?"
+# A description that asks for the signature itself ("they sign at the end")
+SIGN_ASKED = re.compile(r"\bsign(s|ed|ing|ature)?\b", re.I)
 COUNTY = re.compile(r"\bcounty\b", re.I)
 WORDING = "I certify that the information in this form is true and complete."  # an example, said to be one
 KINDS = {"signature": "Signature", "certify": "I certify statement", "county": "County"}
@@ -212,8 +217,8 @@ def problems(plan: dict) -> list[str]:
                 for f in section.get("fields") or []:
                     if certifies(f):
                         out.append(f"suggestions: {f.get('label')!r} is an \"I certify\" statement the description does not ask for, so it "
-                                   "is offered, never drawn as part of the form: take it out of the pages and keep suggestion certify "
-                                   "proposed (the closing lines offer it); it goes in only on the person's yes")
+                                   "is never part of the form unless the person asks for it (Q59): take it out of the pages")
+    out += injected(plan)
     for kind, status in held(plan).items():
         there = _there(plan, kind)
         if status == "declined" and there:
@@ -222,6 +227,33 @@ def problems(plan: dict) -> list[str]:
         elif status == "approved" and not there and not (kind == "certify" and _attested(plan)):
             out.append(f"suggestions: {kind} is approved and no page asks it, so the form would be built without it. Add its section "
                        "to the pages")
+    return out
+
+
+def injected(plan: dict) -> list[str]:
+    """A signature or certification statement nobody asked for and the source does not have (Q59, issue 487): in a brief,
+    one its description does not ask for (a plan with no description is not judged); in a source plan, a statement no
+    question of the source is behind (a source's signature comes from its own signature mark, so it is never judged
+    here). A yes to the question (status approved) is the ask."""
+    source, status, out = plan.get("source") or {}, held(plan), []
+    brief, words = source.get("platform") == "brief", str(source.get("description") or "")
+    for kind in ("signature", "certify"):
+        if status.get(kind) == "approved" or (brief and not words) or (not brief and kind == "signature"):
+            continue
+        for page in planrules.pages(plan):
+            for section in page.get("sections") or []:
+                fields = _asking(section, kind) if kind == "signature" else [f for f in section.get("fields") or [] if certifies(f)]
+                if not fields:
+                    continue
+                if brief:
+                    unasked_here = not (SIGN_ASKED if kind == "signature" else ASKED).search(words)
+                else:
+                    unasked_here = not any(f.get("source_id") for f in fields)
+                if unasked_here:
+                    out.append(f"suggestions: {section.get('Header_Title__c') or 'a section'!r} adds {name(kind).lower()} that the "
+                               + ("description does not ask for" if brief else "source does not have")
+                               + f" (Q59): take it out of the pages; the run asks once instead, \"{QUESTION}\", and it goes in only on a yes")
+                    break
     return out
 
 
@@ -243,20 +275,33 @@ def unshown(plan: dict) -> list[str]:
     return [k for k in proposed(plan) if not _there(plan, k)] if planrules.is_original(plan) else []
 
 
+def questions(plan: dict) -> list[tuple[str, str]]:
+    """(question, what a yes adds) for the proposed kinds no page asks yet (Q59): the signature and certification statement in
+    one plain question, County in its own. In both looks, on the For you to decide board, never drawn on a page."""
+    kinds, out = [k for k in proposed(plan) if not _there(plan, k)], []
+    if "signature" in kinds:
+        out.append((QUESTION if "certify" in kinds else "Do you want to add a signature?",
+                    "the built-in signature (Printed Name, Date and the pad) is added as the last section of your form"
+                    + (", with a statement in your own words" if "certify" in kinds else "")))
+    elif "certify" in kinds:
+        out.append(("Do you want to add a certification statement?", "a statement in your own words is added to the signature section"))
+    if "county" in kinds:
+        out.append(("Do you want County added in its own section beside the address?", "County is added in its own section beside the address"))
+    return out
+
+
+def question(plan: dict) -> str:
+    """The first of `questions`, the one a closing ask can be ("" with none)."""
+    return next((q for q, _ in questions(plan)), "")
+
+
 def said(plan: dict) -> str:
-    """The one line of the reply's assumptions for the suggestions an original-look draft leaves out, "" with none. It is
-    an assumption the person can change in a line, never a question of the first canvas's reply."""
-    kinds = unshown(plan)
-    if not kinds:
-        return ""
-    names = " or ".join(name(k).lower().replace("i certify", '"I certify"') for k in kinds)
-    return f"Your original has no {names}, so I added none. Tell me if you want {'it' if len(kinds) == 1 else 'either'}."
+    """Nothing: the original look asks the same one question as the optimised look (Q59), never an assumption line."""
+    return ""
 
 
 def notes(plan: dict) -> list[str]:
-    spots, left = places(plan), unshown(plan)
-    return [f"- Suggestion, not part of the form: {name(k)}. Approve: {spots[k][2]}. Decline: it is not added." if k in spots else
-            f"- Suggestion, not drawn: {name(k)}. The form keeps its original's look, and the original has none. It is added only if you ask for it."
-            if k in left else
-            f"- Suggestion, not approved yet: {name(k)}. Approve: it stays in your form. Decline: it is taken out."
-            for k in proposed(plan) if k in spots or k in left or _there(plan, k)]
+    """The For you to decide board's lines: the one question for what no page asks (Q59), and a marked one already in the pages."""
+    out = [f"- Question: {q} Yes: {effect}. No: nothing is added." for q, effect in questions(plan)]
+    return out + [f"- Suggestion, not approved yet: {name(k)}. Approve: it stays in your form. Decline: it is taken out."
+                  for k in proposed(plan) if _there(plan, k)]

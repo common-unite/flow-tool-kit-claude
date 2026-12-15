@@ -11,9 +11,9 @@ It is safe to run twice. ``place(proposals, document)`` then plans them:
   package has no Contact 2 signature or consent field, so these are new fields named for the role (``GUARDIAN_FIELDS``).
   When the parent is the only person who signs, theirs is the built-in signature.
 
-``suggestions(document)`` names what the house rules want on an application and the source does not ask: the built-in
-signature and one "I certify" statement. County is never suggested; it appears only when the source has it or the person asks. They are shown for the person to approve, never
-added silently.
+``suggestions(document)`` names the one question an application that signs nowhere gets: "Do you want to add a
+certification statement and signature?" (Q59). Nothing is added by default: a source that signs gets no certification
+statement it lacks, and County appears only when the source has it or the person asks.
 """
 
 from __future__ import annotations
@@ -222,25 +222,25 @@ def is_application(document: dict) -> bool:
 
 
 def suggestions(document: dict) -> list[dict]:
-    """What an application should carry that the source does not ask: ``[{"kind", "message"}]``, never added silently."""
+    """What to ask about an application that signs nowhere: ``[{"kind", "message"}]``, never added (Q59, issue 487). A
+    certification statement or a signature goes on a form only when the source has it or the person asked for it. An
+    application with neither gets one plain question, "Do you want to add a certification statement and signature?"
+    (kinds signature and certify, asked together); one that signs, or certifies already, gets nothing: a certification
+    statement is never added to a source's signature by default."""
     if not is_application(document):
         return []
-    from . import fieldplan
-
-    fields, out = document.get("fields") or [], []
-    if not any(f.get("signature") for f in fields):
-        out.append({"kind": "signature", "message":
-                    "Suggested, not in the source: an application closes with the built-in signature (Printed Name, "
-                    "Date and the signature pad, its own last section). Show it on the design for the person to approve "
-                    "or decline."})
-    signed = {f.get("section_path") for f in fields if f.get("signature")}
-    attested = any((f.get("input_type") == "checkbox" or len(f.get("options") or []) == 1)
-                   and (f.get("section_path") in signed or _TRUE.search(f.get("label") or ""))
-                   and not _RELEASE.search(f.get("label") or "") for f in fields)
-    if not attested and not any(_CERTIFY.search(text) for text in _texts(document)):
-        out.append({"kind": "certify", "message":
-                    "Suggested, not in the source: one \"I certify\" statement with the signature. Show it on the design "
-                    "for the person to approve or decline; its wording is theirs."})
+    fields = document.get("fields") or []
+    if any(f.get("signature") for f in fields):
+        return []
+    attested = any((f.get("input_type") == "checkbox" or len(f.get("options") or []) == 1) and _TRUE.search(f.get("label") or "")
+                   and not _RELEASE.search(f.get("label") or "") for f in fields) \
+        or any(_CERTIFY.search(text) for text in _texts(document))
+    ask = ("Not in the source: ask once, plainly, with the draft (For you to decide board and the closing lines), "
+           "\"Do you want to add a certification statement and signature?\" Never drawn on a page; added only on a yes, "
+           "then as the built-in signature (Printed Name, Date and the signature pad)")
+    out = [{"kind": "signature", "message": ask + "."}]
+    if not attested:
+        out.append({"kind": "certify", "message": ask + ", with one statement in the person's own words."})
     return out
 
 

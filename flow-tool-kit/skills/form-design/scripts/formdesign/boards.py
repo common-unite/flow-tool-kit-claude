@@ -1233,8 +1233,8 @@ def decide_lines(ctx: Ctx) -> list[str]:
         except Exception:  # a read the check cannot follow: the run says so in its own line
             findings = []
         lines += [f"Differs from your original: {f.text}" for f in findings if f.severity == sourcecheck.ERROR]
-    # A suggestion that is drawn waits for a yes or a no; one the original look leaves out is said in the reply, once
-    lines += [n for n in suggestions.notes(ctx.plan) if not n.startswith("- Suggestion, not drawn")]
+    # Q59: the plain question for what no page asks, in both looks, and a marked one already in the pages
+    lines += suggestions.notes(ctx.plan)
     lines += [f"Question: {q.get('ask')}" for q in ctx.plan.get("questions") or [] if isinstance(q, dict) and q.get("ask")]
     lines += [f"Still needed: {g.get('feature')}: {g.get('needed')}" for g in ctx.plan.get("gaps") or [] if isinstance(g, dict)]
     # The required signature is an assumption the person may undo (form-type-rules, Always rules; issue 465)

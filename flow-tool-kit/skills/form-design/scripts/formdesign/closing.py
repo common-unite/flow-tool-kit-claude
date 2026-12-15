@@ -47,16 +47,23 @@ def placeholders(plan: dict) -> list[str]:
     return found
 
 
+def plain(placeholder: str) -> str:
+    """A placeholder as the person reads it: its words, never the brackets ("[program contact]" is "program contact")."""
+    return placeholder.strip("[] ")
+
+
 def placeholder_ask(plan: dict) -> tuple | None:
-    """A placeholder on the canvas is named in the closing lines: asked when it is the reply's one ask, else stated."""
+    """A placeholder on the canvas is named in the closing lines: asked when it is the reply's one ask, else stated. The
+    words the person reads never carry the bracketed placeholder itself (issue 488 item 4)."""
     found = placeholders(plan)
     if not found:
         return None
-    names = ", ".join(found)
-    asked = next((str(q.get("ask")) for q in plan.get("questions") or [] if any(p in str(q.get("ask") or "") for p in found)), None)
-    return (f"The Confirmation board shows {names}, a placeholder the source did not fill:",
-            asked or f"What should {names} say on the confirmation?",
-            f"The confirmation shows {names} as a placeholder until it is filled in.")
+    names = ", ".join(plain(p) for p in found)
+    asked = next((str(q.get("ask")) for q in plan.get("questions") or []
+                  if q.get("placeholder") in found or any(p in str(q.get("ask") or "") for p in found)), None)
+    return (f"The Confirmation board has a blank for the {names}, which the source did not fill:",
+            asked if asked and not PLACEHOLDER.search(asked) else f"What should the confirmation give for the {names}?",
+            f"The confirmation leaves the {names} blank for now, and the For you to decide board names it.")
 
 
 def brief_offer(plan: dict, ir: dict | None) -> tuple | None:
@@ -73,6 +80,9 @@ def brief_offer(plan: dict, ir: dict | None) -> tuple | None:
         return None
     drawn = {str(s.get("Header_Title__c") or s.get("Title__c") or "").strip().lower()
              for page in plan.get("pages") or [] for s in page.get("sections") or []}
+    from . import suggestions  # Q59: the one plain question covers the signature, so it is not offered twice
+    if suggestions.question(plan):
+        drawn |= {"signature", "certify", "certification"}
     offered = [str(s.get("title")) for s in start.get("suggested") or [] if s.get("title") and str(s["title"]).strip().lower() not in drawn]
     offered += [f"{part} (in {a.get('title')})" for a in start.get("asked") or [] for part in a.get("more_parts") or []]
     if not offered:

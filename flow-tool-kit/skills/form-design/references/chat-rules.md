@@ -12,7 +12,7 @@ The first `plan.json` is always expanded from the compact spec, written from its
 ## Asking: draft first
 
 - What nothing settles is taken as its default, drawn, and listed under the draft as an assumption the person corrects in a line. Ask only what blocks the build, after the draft, each with its recommendation drawn: a catalog match, the org type or a missing extension on a form that saves people, a shared component changed in place. Record `intake.gap` (`asked`, `defaults_taken`) and each choice in `decisions`.
-- The look (`intake.source_fidelity`) is asked before drawing and never listed as a default. A `required` you want to change, an added question and a suggestion (signature, "I certify") are the person's answers: `required_change`, `changes_from_source` with `approved` true, `suggestions` `approved` or `declined`.
+- The look (`intake.source_fidelity`) is asked before drawing and never listed as a default. A `required` you want to change, an added question and the answer to "Do you want to add a certification statement and signature?" are the person's answers: `required_change`, `changes_from_source` with `approved` true, `suggestions` `approved` or `declined`.
 - The client's facts (dates, amounts, times, names) stay as written; a suspected mistake is an assumption, never asked. Offer only what these pages say Flow Tool Kit does.
 
 ## The look
@@ -41,7 +41,7 @@ Read the catalog's `conversion` first. Regular Salesforce: Account conversion an
 
 ## Always rules, either look
 
-- A source signature is never dropped: the built-in signature section (Printed Name, Date, the pad), required. A form of consents ends with it; an application without a signature or "I certify" gets each as a suggestion.
+- A source signature is never dropped: the built-in signature section (Printed Name, Date, the pad), required. A signature or certification statement the source lacks and the person did not ask for is never added: an application that signs nowhere is asked once, "Do you want to add a certification statement and signature?" (Q59).
 - A parent, guardian or co-signer is the packaged Contact 2 block, with signature and consent fields of their own (`Guardian_Signature__c` and the rest, new fields), never the respondent's.
 - An age rule reads `FlowToolKit__Contact1_Age_Calculated__c`: `NOTBLANK` AND `<` `18`.
 - A follow-up sits under the field it qualifies, in its section, with its own `condition`. Every source text block stays on the form.

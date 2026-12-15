@@ -28,17 +28,17 @@ What `draw_plan.py` draws and why, the checks it runs before drawing, and how th
 - **The banner's tags, scrim and logo card are the package's own,** unless the plan names its own header component.
 - **Values the run writes into the plan for the same reason**, so the canvas and the draft change together: on a form with section bands Title on Border becomes Classic, because it paints no band; a heading icon on a band in the brand is left off; a checkbox drawn as two choices with no labels of its own gets Yes/No (the package would show True and False), and a framed Classic header with a subtitle becomes Title on Border, because Classic draws the subtitle above its title (`keep` `Header_Style__c` leaves it). A page header is always Classic: its subtitle is above its title.
 - **A page's own words and the footer** ([pagewords.py](../_shared/lib/pagewords.py)), as and where the form shows them. Words no page shows (`Description__c` outside stages mode, footer text with no footer) are above the card, marked not shown.
-- **A suggestion is never drawn on a page board.** Each `suggestions` entry still `proposed` is a line on the For you to decide board: what it is, where it would go, and what approving and declining do (Suggestions, below).
+- **A suggestion is never drawn on a page board.** One still `proposed` is a plain question on the For you to decide board (Suggestions, below).
 - **A sensitive question is marked.** A field with `sensitive` carries an amber mark above its label in plain words ("Sensitive: income or financial circumstances"), never a field name. In a Repeater or a grid, which draw many questions as one, the mark names its question. The mark is for the review: the form is built as asked and never shows it.
 - **The state the live form opens in**: empty inputs, a blank signature pad, an empty image upload, unchosen pickers.
 
 ### Suggestions
 
-What an application lacks (`suggestions` in plan.json: `signature`, `certify`; an older `county` is drawn, never created) is drawn from its status. An entry that says neither approved nor declined is proposed, and the run writes one for each suggestion of `source.ir`, or of an `ir.json` beside the plan, that the plan lacks. **One nobody answered stops the build (build-template refuses it), never the draft.**
+A certification statement or a signature goes on only when the source has it or the person asked (Q59); an application that signs nowhere is asked once, in both looks: "Do you want to add a certification statement and signature?" (`suggestions`: `signature` and `certify` together; an older `county` is drawn, never created). An entry neither approved nor declined is proposed; the run writes one for each suggestion of `source.ir`, or of an `ir.json` beside the plan, that the plan lacks. **One nobody answered stops the build (build-template refuses it), never the draft.**
 
 | Status | On the canvas | In `pages` |
 |---|---|---|
-| `proposed` | A line on the For you to decide board, never on a page: what it is, where it would go (County beside the address; the statement in the form's signature section; the rest at the form's end), and what approving and declining do. The statement's wording is an example, said to be one | Never. It is not built, not counted, and not on the review screen or in the field audit |
+| `proposed` | The one question on the For you to decide board, never on a page or a card: what a yes adds and that a no adds nothing; also a closing ask the run prints | Never. It is not built, not counted, and not on the review screen or in the field audit |
 | `approved` | Part of the form, drawn like any section | Its section, added in the same run as the status |
 | `declined` | Nothing | Never |
 
@@ -126,7 +126,7 @@ Every error is listed in the same run, so fix them all in one: `--edits` takes a
 
 - No source link; no inactive message; an API name in respondent copy.
 - A source question form-migrate marked `sensitive` whose plan field carries no mark.
-- A suggestion (the signature, I certify) nobody has approved or declined: the run writes it into the plan as `proposed` and the draft goes on. Only build-template stops on it. It is drawn as a suggestion, its section included when `pages` already holds it.
+- A suggestion (the signature, I certify) nobody has approved or declined: one plain question (Q59); the run writes it into the plan as `proposed` and the draft goes on. Only build-template stops on it.
 - With the original look: a confirmation or closed message that states a next step or promise (a review, a call, a time). Keep it only when the source or the org confirms it.
 - A headerless section with a frame, or a titled section with fields and no frame.
 - A one-page survey with no Survey Section.

@@ -1060,7 +1060,9 @@ def guardian_sections(plan: dict, split: bool = False) -> list[str]:
             frame = {k: v for k, v in section.items() if k not in ("fields", "Header_Title__c", "Header_Subtitle__c", "Title__c", "condition",
                                                                  "subtitle_source", "rich_text", "rich_text_collapsed")}
             theirs_section = {**frame, "Header_Title__c": GUARDIAN_TITLE, "fields": theirs}
-            line = subtitle_for(theirs_section)  # every titled section has its line of context, in both looks (Q56; issue 481)
+            # Its line of context when the build is optimised for Flow Tool Kit (Q56); the original look adds no words of the
+            # run's own, only the source's (Q58, issue 486)
+            line = "" if planrules.is_original(plan) else subtitle_for(theirs_section)
             out += [{**section, "fields": rest}, {**theirs_section, **({"Header_Subtitle__c": line, "subtitle_by_run": line} if line else {})}]
             lines.append(f"pages[{p}].sections[{s}]: the parent or guardian's questions are a section of their own")
         if len(out) != len(page.get("sections") or []):

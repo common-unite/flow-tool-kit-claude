@@ -544,7 +544,7 @@ def fill_contact(plan: dict, contact: str, old: str = CONTACT_PLACEHOLDER) -> No
     template["Confirmation_Page_Message__c"] = template["Confirmation_Page_Message__c"].replace(old, contact)
     for email in (plan.get("emails") or {}).values():
         email["body"] = [line.replace(old, contact) for line in email.get("body") or []]
-    plan["questions"] = [q for q in plan["questions"] if CONTACT_PLACEHOLDER not in q.get("ask", "")]
+    plan["questions"] = [q for q in plan["questions"] if q.get("placeholder") != old and CONTACT_PLACEHOLDER not in q.get("ask", "")]
 
 
 def source_text(ir: dict) -> str:
@@ -716,16 +716,15 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         if original:
             for section in page["sections"]:
                 fit_rows(section)
-    # A brief draws only what its description asks: an "I certify" statement it does not ask for is offered, never drawn
-    # (brief.md, drawing.md; issue 477: a capture's statement was drawn as a required consent card)
-    certify_offered = False
+    # A brief draws only what its description asks: an "I certify" statement it does not ask for is never drawn (issue 477:
+    # a capture's statement was drawn as a required consent card) nor offered on its own (Q59, issue 487: a signature the
+    # description asks covers it; one that signs nowhere gets form-migrate's one question, suggestions.QUESTION)
     if brief and not suggestions.ASKED.search(str(source.get("description") or "")):
         for page in pages:
             for section in page["sections"]:
                 for entry in [f for f in section["fields"] if suggestions.certifies(f)]:
                     section["fields"].remove(entry)
                     dropped.append({"source_id": entry.get("source_id"), "reason": suggestions.UNASKED})
-                    certify_offered = True
             page["sections"] = [s for s in page["sections"] if s["fields"]]
         pages[:] = [page for page in pages if page["sections"]]
     # A second address used only when it is different: its own section after the first, the one plain question between
@@ -763,10 +762,11 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         page["Button_Label__c"] = "Continue"
         for s, section in enumerate(page["sections"]):
             section.pop("_key", None)
-            if section.get("Header_Title__c") and not section.get("Header_Subtitle__c"):
+            if not original and section.get("Header_Title__c") and not section.get("Header_Subtitle__c"):
                 # A subtitle that gives the section its context, never the filler (issue 476, Q56): the common section's,
                 # else a line from its questions; the source's own words under a heading were put there first (put_words).
-                # In both looks: the original look's sections had none on the PDF and FormAssembly routes (issue 481)
+                # Whenever the build is optimised for Flow Tool Kit (a brief, or a source with the optimised look); the
+                # original look ("keep it like the source") shows only the source's own subtitles (Q58, issue 486)
                 line = consistency.subtitle_for(section)
                 if line:
                     section.update(Header_Subtitle__c=line, subtitle_by_run=line)
@@ -775,8 +775,9 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             # The shape is the default taken on a single first form, never a question (the component shapes standard)
             components.append({"key": key, "decision": "form-only", "object": "Form_Submission__c", "reason": NO_CATALOG, "shape": "json",
                                "shape_asked": {"question": "", "recommended": "json", "answer": "json"}})
-    questions = [{"ask": f"Who answers questions about this form? The confirmation says {CONTACT_PLACEHOLDER} until you tell me.",
-                  "why": "The source names no contact"}]
+    # Never the bracketed placeholder in words the person reads (issue 488 item 4): the question names what is missing
+    questions = [{"ask": "Who answers questions about this form? The confirmation names no contact until you tell me.",
+                  "why": "The source names no contact", "placeholder": CONTACT_PLACEHOLDER}]
     if no_choices:
         questions.append({"ask": f"The source gives no choices for {', '.join(map(str, no_choices))}, so each is a text box for now; what are the choices?",
                           "why": "A choice question needs its choices"})
@@ -836,7 +837,6 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                       *decisions],
         "keep": ["Allow_Save_Progress__c"] if saves else [],
         **({"additions": [a for a in additions if a in originalrule.ADDITIONS]} if additions else {}),
-        **({"suggestions": [{"kind": "certify", "status": "proposed"}]} if certify_offered else {}),
     }
     printed = source_contact(ir)
     if printed:  # the source's own contact fills the placeholder: only a source that prints none is asked

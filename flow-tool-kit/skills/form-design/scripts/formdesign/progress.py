@@ -105,8 +105,10 @@ def done(step: dict) -> bool:
 LINK = "The reply's last line, as it is, after everything else it says"
 
 
-def say(step: dict, plan_path: pathlib.Path, canvas_url: str | None = None) -> list[str]:
-    """The run's last lines: the errors of a section kept as a shell, then what to do next, in one of two exact phrases."""
+def say(step: dict, plan_path: pathlib.Path, canvas_url: str | None = None, closing: list | None = None) -> list[str]:
+    """The run's last lines: the errors of a section kept as a shell, then what to do next, in one of two exact phrases. With
+    every section drawn, the reply's closing lines (closing.lines: its one ask, the rest as statements) come right before the
+    canvas link line, so the printed order is the reply's (issue 488)."""
     lines = []
     if step["held"] and not step["shell"]:
         lines.append("Fix, then run --next again:")
@@ -118,6 +120,7 @@ def say(step: dict, plan_path: pathlib.Path, canvas_url: str | None = None) -> l
         lines.append(f"All sections drawn ({step['total']} of {step['total']}). Publish these calls; then the design notes and assumptions, "
                      "then the component library check, never an org query first. The reply's text ends with the canvas link, its "
                      "URL written out, in every reply that ends a draw or a redraw.")
+        lines += list(closing or [])
         lines.append(f"{LINK}: Your canvas: {canvas_url or '<the canvas URL, written out>'}")
         return lines
     names = ", ".join(f"pages[{p}].sections[{s}]" for p, s in step["held"])
