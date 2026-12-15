@@ -207,13 +207,25 @@ def asked_parts(pattern_id: str, description: str) -> tuple[list[str], list[str]
     """(the parts the description asks, the parts it leaves to a suggestion) of one asked common section. The request decides
     content (issue 465: "which days they can come" drew "Times of day" too): when the description names some of a
     section's parts by their own words, only those are asked and the others are offered. A section about a person (one
-    with a name part) and one whose parts are not named keep every part: "an emergency contact" asks the whole contact."""
+    with a name part) and one whose parts are not named keep every part: "an emergency contact" asks the whole contact.
+    A person's part the common section marks optional is not that whole: it is offered unless the description names it
+    (issue 474: "an emergency contact" drew an Email nobody asked for). A repeated person keeps the whole row (brief-mode
+    step 4: references are their four parts)."""
     shape = parts(pattern_id)
     labels = [str(f.get("label") or "") for f in shape]
-    if any(part_of(label) in ("first", "last", "name") for label in labels) or any(f.get("control") == "Address" for f in shape):
-        return labels, []  # a person, or an address block: one whole, its parts never asked one by one
     said = set(WORD.findall(str(description or "").lower()))
-    named = [label for label in labels if {w for w in _words(label) if len(w) > 2 and w not in GENERIC} & said]
+
+    def names(label: str) -> bool:
+        return bool({w for w in _words(label) if len(w) > 2 and w not in GENERIC} & said)
+
+    if any(f.get("control") == "Address" for f in shape):
+        return labels, []  # an address block: one whole, its parts never asked one by one
+    if any(part_of(label) in ("first", "last", "name") for label in labels):  # a person: the whole of them
+        if (section(pattern_id) or {}).get("repeat"):
+            return labels, []
+        kept = [str(f.get("label") or "") for f in shape if f.get("required") or names(str(f.get("label") or ""))]
+        return kept, [label for label in labels if label not in kept]
+    named = [label for label in labels if names(label)]
     if not named:
         return labels, []
     return named, [label for label in labels if label not in named]

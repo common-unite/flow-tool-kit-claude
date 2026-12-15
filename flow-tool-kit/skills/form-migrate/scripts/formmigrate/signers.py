@@ -198,6 +198,23 @@ def _texts(document: dict) -> list[str]:
     return out + [r.partition("::")[2] for c in document.get("conditions") or [] for r in c.get("references") or []]
 
 
+def stated_rules(document: dict) -> list[dict]:
+    """The show-and-hide rule a source states in words rather than as a rule: a parent or guardian signs only for a
+    respondent under the age the source states ("Parent or guardian signature (if under 18)"), asked as a two-way choice
+    ("Are you 18 or older?"). form-design draws it on the guardian's own parts (consistency.guardian_rule), so the READ
+    line counts it as the source's (issue 474: READ said 0 rules, the canvas showed the guardian only for under-18s).
+    Each item is one rule: the guardian's questions it shows, the age question and the source's words."""
+    fields = [f for f in document.get("fields") or [] if f.get("id")]
+    guardian = [str(f["id"]) for f in fields if (f.get("signature") or {}).get("who") == "guardian"]
+    asked = next((f for f in fields if len(f.get("options") or []) == 2
+                  and any(_UNDER_AGE.search(str(f.get(k) or "")) for k in ("label", "label_as_printed"))), None)
+    said = next((found.group(0) for text in _texts(document) for found in [_UNDER_AGE.search(text)] if found), None)
+    if not guardian or asked is None or not said:
+        return []
+    return [{"element_id": guardian[0], "covers": guardian, "question": str(asked["id"]), "source_stated": said,
+             "reads_as": f"the guardian's signature shows when {asked.get('label')!r} says under the age ({said})"}]
+
+
 def is_application(document: dict) -> bool:
     name = (document.get("source") or {}).get("form_name") or ""
     return bool(_APPLICATION.search(name)) and any(

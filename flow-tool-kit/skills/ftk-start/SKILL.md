@@ -1,6 +1,6 @@
 ---
 name: ftk-start
-description: The front door for Flow Tool Kit (FTK) forms in Salesforce: load it first whenever someone wants a form built, converted, designed or changed, even when they never say Flow Tool Kit or Form Template, and whenever a request names Flow Tool Kit forms. Use for "let's add this form to Salesforce", "can we convert this form?", a PDF, Word document, screenshot or photo of a form, a FormAssembly, Jotform, Google Forms or other web form link, a new form template, flow form or form component, an intake, application, registration or sign-up form, a Repeater or Table, a mockup before building, or "can you see my Salesforce org from here?". Experience Cloud site pages go to sites-start.
+description: The front door for Flow Tool Kit (FTK) forms in Salesforce: load it first, before any text, whenever someone wants a form built, converted, designed or changed, even when they never say Flow Tool Kit or Form Template, or names Flow Tool Kit forms. Use for "let's add this form to Salesforce", "can we convert this form?", a PDF, Word file, screenshot or photo of a form, a FormAssembly, Jotform, Google Forms or other web form link, a new form template, flow form or form component, an intake, application, registration or sign-up form, a Repeater or Table, a mockup before building, or "can you see my Salesforce org from here?". Experience Cloud site pages go to sites-start.
 ---
 
 # FTK Start

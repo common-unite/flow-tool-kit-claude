@@ -1,6 +1,6 @@
 ---
 name: form-design
-description: Designs a Flow Tool Kit (FTK) form before it is built: plan.json and a review canvas in the FlowToolKit Forms design system. Use for "mock up the registration form before we build anything", "what would this application look like", a design review, or a review that changes a design to redraw. For a new form, run ftk-start first when it has not run in this conversation.
+description: Designs a Flow Tool Kit (FTK) form before it is built: plan.json and a review canvas in the FlowToolKit Forms design system. Use for "mock up the registration form before we build anything", "what would this application look like", a design review, or a review that changes a design to redraw. For a new form, run ftk-start first if it has not run yet. Load it before any text.
 ---
 
 # Form Design

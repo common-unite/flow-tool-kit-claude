@@ -84,6 +84,18 @@ ROW_PLACEMENT = ("submission: each row's own Form Submission, a child of the mai
                  "field; never the main submission's emergency contact")
 
 
+def row_limits(count: int, required: bool, max_set=None) -> dict:
+    """The References Repeater's Min__c and Max__c, the one place both routes take them from: `count` is how many
+    references the source asks, the description's number ("two references", ftk-start brief-mode step 4) or the blocks
+    the source prints (Reference 1 and Reference 2: 2). Rows start at the minimum and a minimum of 0 creates no row
+    (repeating-rows.md, Minimum and maximum rows): the canvas drew References empty, no fields and no Add button (issue
+    472 on a brief, issue 474 on a PDF whose two printed blocks mark nothing required). So the count asked is the
+    minimum; one block is 1 when it asks a required question, else the common section's minimum (optional rows)."""
+    shape = (patterns.section("references") or {}).get("repeat") or {}
+    low = count if count > 1 else 1 if required else int(shape.get("min") or 0)
+    return {"Min__c": low, "Max__c": max(low, count, int(max_set or shape.get("max") or count))}
+
+
 def references(section: dict, later: list | tuple = (), words: str = "") -> tuple[list[dict], list[dict]]:
     """References as one Repeater: the first copy's questions are a row, the later copies fold into its rows, the copies
     numbered in this section and each later references section asked right after it ("Reference 1", "Reference 2": one
@@ -106,18 +118,11 @@ def references(section: dict, later: list | tuple = (), words: str = "") -> tupl
     folded = [{"source_id": fields[i].get("source_id"),
                "reason": f"Asked as another row of the {section.get('Header_Title__c') or 'References'} Repeater"}
               for group in groups[1:] for i in group]
-    shape = (patterns.section("references") or {}).get("repeat") or {}
     asked = len(groups)
-    required = any(f.get("required") for f in row)
     stated = patterns.asked_count("references", words)
-    if stated:  # the person's own count: a brief has no limits of its own, and a spec's min and max still win after this
-        section.update(Min__c=stated, Max__c=max(stated, asked, int(section.get("Max__c") or shape.get("max") or stated)))
-    elif section.get("component_type") != "Repeater":  # a source that repeats it already keeps its own limits
-        # Issue 472: a row with a required question starts with a row. A minimum of 0 creates no row (repeating-rows.md,
-        # Minimum and maximum rows), so the canvas drew the References box empty, with no fields and no Add button (the
-        # design system's Repeater puts New on its rows when it has no header)
-        section.update(Min__c=asked if asked > 1 and required else 1 if required else int(shape.get("min") or 0),
-                       Max__c=max(asked, int(shape.get("max") or asked)))
+    if stated or section.get("component_type") != "Repeater":  # a source that repeats it keeps its own limits
+        limits = row_limits(stated or asked, any(f.get("required") for f in row), section.get("Max__c"))
+        section.update(limits, Max__c=max(limits["Max__c"], asked))  # room for every block the source prints
     section.update(fields=out, component_type="Repeater", Enable_New_Action__c=True, common_section="references")
     section.setdefault("New_Action_Button_Label__c", "Add a reference")
     changes = []

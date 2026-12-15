@@ -427,7 +427,7 @@ def dropped_names(plan: dict, asked: list, dropped: set) -> str:
 def source_rule_count(ir: dict | None) -> int | None:
     """The source's show-and-hide rules counted as form-migrate's READ line counts them (formmigrate.ir.show_rules: one
     per distinct "when" that shows or hides a question), or None when the read has none or form-migrate is not beside."""
-    if not (ir or {}).get("conditions"):
+    if not ir:
         return None
     import starter_plan  # here: it puts form-migrate's scripts on the path, as it does for the date reader
 
@@ -435,7 +435,7 @@ def source_rule_count(ir: dict | None) -> int | None:
         return None
     from formmigrate import ir as read  # noqa: E402
 
-    return len(read.show_rules(ir))
+    return len(read.show_rules(ir)) or None  # a rule stated only in words counts too (issue 474)
 
 
 def canvas_rule_places(plan: dict) -> int:

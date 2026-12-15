@@ -348,7 +348,8 @@ def show_rules(document: dict) -> list[list[dict]]:
     """The source's show-and-hide rules as a person counts them: one per distinct "when" that shows or hides questions.
     A rule on something no one answers (a Save and Resume block) is not one, and one "when" written on several questions
     or blocks (a mailing address's street and the rest of it) is one rule. Each item lists the conditions it merges.
-    The one count the READ line and every reply give (issue 467: 10, then "8 where your original had 9")."""
+    The one count the READ line and every reply give (issue 467: 10, then "8 where your original had 9"). A rule the source
+    states only in words (signers.stated_rules) is one too, as the canvas draws it (issue 474)."""
     nodes = {str(n.get("id")): n for n in document.get("structure") or [] if n.get("id")}
     fields = [f for f in document.get("fields") or [] if f.get("id")]
 
@@ -375,6 +376,13 @@ def show_rules(document: dict) -> list[list[dict]]:
             same["conditions"].append(condition)
         else:
             rules.append({"when": when, "covers": covers, "conditions": [condition]})
+    # A rule the source states in words (the guardian signs only under 18) is drawn as a rule, so it is counted as one,
+    # unless a rule the source writes already shows those questions (issue 474)
+    from . import signers  # here: signers is a reader of this document, never needed to build one
+
+    for stated in signers.stated_rules(document):
+        if not any(set(stated["covers"]) & r["covers"] for r in rules):
+            rules.append({"when": stated["reads_as"], "covers": set(stated["covers"]), "conditions": [stated]})
     return [r["conditions"] for r in rules]
 
 

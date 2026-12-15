@@ -836,6 +836,12 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             plan.setdefault("changes_from_source", []).append(
                 {"change": "Each signature line is the built-in signature: a signature pad, a printed name and a date",
                  "why": "an online form signs on a signature pad", "kind": "web"})
+        office = (ir.get("form") or {}).get("office_use")
+        if office:  # plan-format.md, changes_from_source: "the office-use strip is removed", named (issue 474)
+            parts = ", ".join(office.get("parts") or [])
+            plan.setdefault("changes_from_source", []).append(
+                {"change": "The office-use box is left out" + (f" ({parts})" if parts else ""),
+                 "why": "staff fill it in after the form comes in, never the person filling in the form", "kind": "web"})
     if not plan["emails"]:
         plan["no_email_reason"] = "The form collects no email address"
     return plan
