@@ -17,9 +17,10 @@ Steps, in order:
    every control, banner key and drawn component against the kit's types (index.d.ts). Then the parity check: every board
    against the values build-template will write (formdesign/parity.py). Any error stops here with every message listed.
 3. draw: <out>/project/*.dc.html and canvas.json, <out>/publish-batches.json for the mode, <out>/review.html (the
-   self-contained fallback page) and field-audit.csv beside each plan. Images: in code mode <out>/uploads.json lists the ones
-   still to upload to the canvas; in chat mode the run writes every image into <out>/project/ itself and lists it in the
-   batches, so nothing is uploaded or copied by hand and no second run is needed. A chat run also prints each publish
+   self-contained fallback page) and field-audit.csv beside each plan. Images, in both modes (issue 492): each is made 1 MB
+   or smaller under <out>/uploads/, <out>/uploads.json lists the ones still to upload (a brand kit's, to copy from the kit),
+   and the run prints the PICTURES calls (one upload call, one copy call) and the --record-blobs command that records their
+   urls and draws them; until then a board draws each picture's place. A chat run also prints each publish
    call's files and how to open the reply, and counts the values it wrote instead of listing them (--verbose lists them).
    The canvas keeps the plan and a copy of the org's settings (canvas_state.py): project/plan.json and
    project/ftk-settings.json go in the last batch beside canvas.json, so a later chat starts from the canvas link alone.
@@ -137,8 +138,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("plans", nargs="+", help="plan.json files; one canvas holds them all")
     ap.add_argument("--mode", choices=("code", "chat"), default="code",
-                    help="code: Claude Code copies the design system server side and uploads the images; chat: files from the "
-                         "bundled kit and every image as a canvas file, 16 a call, nothing uploaded")
+                    help="code: Claude Code copies the design system server side; chat: files from the bundled kit, 16 a call. "
+                         "Both upload the pictures (one call) and copy a brand kit's (one call)")
+    ap.add_argument("--record-blobs", metavar="JSON", help="the /_blob/ urls the PICTURES calls returned, by name: recorded in "
+                                                           "blobs.json first, so this draw shows them")
     ap.add_argument("--out", help="the canvas folder (default: design/ beside the first plan)")
     ap.add_argument("--config", help=f"the project config (default: {CONFIG_NAME} next to the first plan or above it)")
     ap.add_argument("--kit", help="the FlowToolKit Forms design system folder (default: the plugin's design-system/ folder)")
@@ -166,6 +169,13 @@ def main(argv=None) -> int:
     plans = [(p, json.loads(p.read_text())) for p in paths]
     out = pathlib.Path(args.out).resolve() if args.out else paths[0].parent / "design"
     canvas_url = plans[0][1].get("canvas_url")
+    if args.record_blobs:
+        try:
+            names = publish.canvasimages.record(out / "blobs.json", out / "uploads.json", json.loads(args.record_blobs))
+        except (ValueError, publish.canvasimages.Refused) as exc:
+            print(f"Stopped: {exc}. Nothing was changed.")
+            return 1
+        print(f"recorded {len(names)} picture url(s) in blobs.json: " + ", ".join(names))
     if args.published:
         try:
             print(sentstate.confirm(out, args.published, canvas_url))
@@ -255,11 +265,10 @@ def main(argv=None) -> int:
     else:
         progress.clear(out)
     talk = not step or progress.done(step)  # the facts, the look and the warnings: once, with the whole form
-    files = publish.local_images(triples, kit)
-    if args.mode == "chat":  # every image rides in the batches: no upload, no blobs.json, no second run
-        (urls, placed, too_big), pending = publish.canvas_files(files, kit), []
-    else:
-        (urls, pending), placed, too_big = publish.canvas_urls(out, files), {}, {}
+    copies = publish.kit_copies(triples)  # a brand kit's pictures: copied from the kit, never uploaded again
+    files = publish.local_images(triples, kit, copies)
+    pics = publish.pictures(out, files, copies, publish.remote_images(triples))  # the shared image step (issue 492)
+    urls = pics["urls"]
     measured_path = out / "measured-heights.json"
     measured = json.loads(measured_path.read_text()) if measured_path.exists() else {}
 
@@ -268,7 +277,8 @@ def main(argv=None) -> int:
         ctxs = []
         for slug, plan, base in triples:
             shot = files.get(f"source-{slug}")
-            ctx = boards.Ctx(plan, images, slug, planrules.load_ir(plan, base), image_tags=args.mode == "chat")
+            # Every picture as a plain <img src>, in both modes: a component would draw it as an inline style url() (issue 492)
+            ctx = boards.Ctx(plan, images, slug, planrules.load_ir(plan, base), image_tags=True)
             ctxs.append(ctx)
             form_boards = boards.form_boards(ctx, images.get(f"source-{slug}"), publish.pixel_size(shot) if shot else (0, 0))
             groups.append({"kind": "multi" if ctx.multipage else "single", "slug": slug, "title": ctx.title, "boards": form_boards,
@@ -294,10 +304,11 @@ def main(argv=None) -> int:
             writer.writerow(boards.AUDIT_COLUMNS)
             writer.writerows(form_rows)
     result = publish.write_canvas(out, everything, groups, style, fonts, ds, measured, title, publish.drawn_version(args.mode, ds, kits))
-    if args.mode == "code":
-        publish.write_uploads(out, pending, plans[0][1].get("canvas_url"))
-    else:
-        (out / "uploads.json").unlink(missing_ok=True)  # an earlier code-mode run's list: chat uploads nothing
+    publish.write_uploads(out, pics, canvas_url)
+    drawn = canvasimages_check(out, result["written"])
+    if drawn:
+        print("Stopped: a board names a picture that would not load, so nothing is published:\n  " + "\n  ".join(drawn))
+        return 1
     if kit:
         _, standalone, _ = draw(publish.image_refs(files))
         for b in standalone:
@@ -350,12 +361,10 @@ def main(argv=None) -> int:
         closing_out += closing.lines(asks)
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
-    for key, size in too_big.items():
-        print(f"warning: the {key} image ({files[key].name}) is {size / 1048576:.1f} MB and the canvas shows pictures up to 2 MB, so it is "
-              "left out of the canvas. Ask the person for a smaller copy; do not upload it.")
-    if pending:
-        print(f"{len(pending)} image(s) to upload to the canvas (uploads.json): " + ", ".join(p["name"] for p in pending)
-              + ". Upload them as canvas assets, record each url and sha1 in blobs.json, and run again; until then they draw as placeholders.")
+    for line in pics["notes"]:
+        print(f"  picture: {line}")
+    for line in pics["refused"]:
+        print(f"warning: picture left out: {line}")
     shipped = publish.shipped_version(kits)
     if publish.server_side(args.mode, ds) and shipped and ds.get("kit_version") != shipped:
         print(f"warning: the installed FlowToolKit Forms copy is recorded as {ds.get('kit_version') or 'no version'} and this plugin ships "
@@ -372,20 +381,26 @@ def main(argv=None) -> int:
     if args.mode == "chat":
         for _, _, base in real:
             correcting.mark_first_canvas(base)  # the run report's first time: the shell, or the first sections
-    batches = publish.publish_batches(out, result["written"], result["stale"], args.mode, ds, kit, placed, state,
+    batches = publish.publish_batches(out, result["written"], result["stale"], args.mode, ds, kit, state,
                                       sentstate.sent(out, canvas_url, args.full), canvas_url)
     print(f"{(out / 'publish-batches.json').resolve()}: {len(batches['batches'])} call(s) of at most {batches['per_call']} files, in order, "
           f"to the canvas; {len(batches['unchanged'])} file(s) unchanged on it are not sent again. The calls are printed below: "
           "never open or look for this file")
-    if placed:
-        print(f"{len(placed)} image(s) written into the canvas folder and listed in the batches: " + ", ".join(sorted(urls))
-              + ". Nothing to upload.")
+    # The pictures come after the publish calls, onto the canvas they made: one upload call, one copy call, then their urls
+    # recorded (a progressive first canvas brings them with its last batch)
+    picture_calls = publish.canvasimages.calls(pics, canvas_url, args.mode, record_command(paths, args.mode)) if talk else []
+    if picture_calls:
+        picture_calls.insert(0, f"{len(pics['upload']) + len(pics['copy'])} picture(s) to bring onto the canvas after the publish calls "
+                                "(until then each board draws its place):")
+    if args.mode != "chat":
+        sys.stdout.write("".join(line + "\n" for line in picture_calls))
     if args.mode == "chat":
         if first and batches["batches"] and not step:  # a whole first draw: its questions sit above the calls, for a later redraw
             sys.stdout.write("".join(line + "\n" for line in closing_out))
             closing_out = []
         for line in publish.call_lines(batches, canvas_url):
             print(line)
+        sys.stdout.write("".join(line + "\n" for line in picture_calls))
         if batches["batches"] and not talk:  # a shell or a batch: the reply comes after the last one
             print("Make these calls one after another with no text to the person before, between or after them, not one working note.")
         elif batches["batches"]:
@@ -403,6 +418,19 @@ def main(argv=None) -> int:
             closing_out.append(f"{progress.LINK}: Your canvas: {canvas_url or '<the canvas URL, written out>'}")
     sys.stdout.write("".join(line + "\n" for line in closing_out))
     return 0
+
+
+def record_command(paths: list, mode: str) -> str:
+    """The draw that records the pictures' urls and shows them: only the boards with a picture change."""
+    return (f"python3 scripts/draw_plan.py {' '.join(str(p) for p in paths)} --mode {mode} --published all --record-blobs")
+
+
+def canvasimages_check(out: pathlib.Path, written: list) -> list[str]:
+    """The read-back check on the boards this run wrote, before anything is published: every picture a /_blob/ url of this
+    canvas in an <img src> or a <helmet><style> url(), 1 MB or smaller."""
+    blobs = out / "blobs.json"
+    files = {f"project/{name}": (out / "project" / name).read_text() for name in written}
+    return publish.canvasimages.check(files, json.loads(blobs.read_text()) if blobs.exists() else {})
 
 
 def opening(triples: list) -> str:

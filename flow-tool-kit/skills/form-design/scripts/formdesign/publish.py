@@ -9,13 +9,13 @@ The Design canvas loads the FlowToolKit Forms design system from `project/ds/ftk
   call. Chat can copy from another artifact, but each copy asks the person for permission, so its batches and its printed
   calls never name one (CHAT_FILES).
 
-Images: Claude Code uploads each one to the canvas (uploads.json, then blobs.json). Chat uploads nothing: the run writes every
-image into the canvas folder itself and lists it in the batches as a local file, a package photo at the path the design
-system keeps it (project/ds/ftk/assets/...), as the Design type installs a design system's images, and the organization's own
-images and source screenshots under project/images/. An upload is a separate claude.ai permission prompt in chat, and the
-package photo exists only in the plugin's synced folder, which the person must never be asked to change. A canvas file is
-swapped in only where an artboard names it as an <img src>, and only up to CANVAS_FILE_MAX, so chat draws every picture as
-a plain <img> (bannerhtml) and leaves a larger one out.
+Images (issue 492), the documented way in both modes, through the shared step (_shared/lib/canvasimages.py): the Design type's
+SKILL.md, Creating step 3, "Every asset FILE (png/jpg/gif/webp/svg ...): upload it, then the reply's url (/_blob/<id>) goes
+VERBATIM where the file is named: <img src>, url(...) in a <helmet><style> rule (never inline style=...) ... Never a data: URI
+or filename in the html." Each picture is made 1 MB or smaller, uploaded in one call (a brand kit's pictures copied from the
+kit in one copy_asset call), its url recorded in blobs.json (--record-blobs), and drawn only as an <img src> (bannerhtml), so
+no component draws it as an inline style url(). Until then a board draws the picture's place. The package photo is uploaded
+like any other picture, from a copy made under design/uploads/: the plugin's own folder is only read.
 
 When the account has no Design type, review.html is one self-contained page with the same components, built from the
 kit (React, bundle.js, bundle.css and only the icons the boards use).
@@ -32,7 +32,12 @@ import re
 import shutil
 from datetime import datetime, timezone
 
+import sys
+
 from . import boards, built, nodes, sentstate
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+import canvasimages  # noqa: E402  pictures the documented way, 1 MB or smaller (issue 492)
 
 DS_NAMESPACE = "ftk"
 # Canvas path -> path inside the person's design system (project/..., as ftk-start installs it); the same file in the
@@ -50,10 +55,8 @@ PACKAGE_BANNER = {"asset": "FlowToolKit__Background_Forest_Sunbeams", "path": "a
 PUBLISHED = "project/"  # an installed design system keeps each kit file under project/; the plugin's design-system/ has none
 BATCH = {"code": 255, "chat": 16}
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
-# Chat: where the run writes the images, below the canvas folder (design/)
-OWN_IMAGES = "project/images"
-KIT_IMAGES = f"project/ds/{DS_NAMESPACE}/assets"
-CANVAS_FILE_MAX = 2 * 1024 * 1024  # a Design canvas skips a picture file over this, so it would draw broken
+# Where a run before issue 492 wrote chat pictures as canvas files: removed from the canvas on the next publish
+OLD_IMAGE_FOLDERS = ("project/images", f"project/ds/{DS_NAMESPACE}/assets")
 CHAT_FILES = ("Every file in these calls is a local file the run wrote: publish each one as it is. Copy none from another artifact, the "
               "person's installed design system included, even when the bytes are identical: a copy asks the person for permission and "
               "the reply stops there. These files are the design system's install, so skip that step of the Design type's instructions.")
@@ -116,7 +119,7 @@ def banner_said(plan: dict) -> str:
     return ""
 
 
-def local_images(plans: list, kit: pathlib.Path | None) -> dict:
+def local_images(plans: list, kit: pathlib.Path | None, copied=()) -> dict:
     """Every image the canvas draws, as local files: the plan's logo and banner (images.*, relative to the plan), each form's
     source screenshot (source.screenshot) keyed source-<slug>, and the package banner photo when no plan has a banner."""
     files = {}
@@ -131,7 +134,7 @@ def local_images(plans: list, kit: pathlib.Path | None) -> dict:
         shot = (plan.get("source") or {}).get("screenshot")
         if shot and (base / shot).exists():
             files[f"source-{slug}"] = base / shot
-    own = "banner" in files
+    own = "banner" in files or "banner" in copied  # a brand kit's banner, copied from the kit, is the form's own
     states = [state(plan) for _, plan, _ in plans]
     off = bool(states) and all(s == "off" for s in states)  # no form shows a banner picture (the original look, #419): none is sent
     if (not own and not off or any(s in ("none", "not built") for s in states)) and kit and (kit / PACKAGE_BANNER["path"]).exists():
@@ -139,44 +142,36 @@ def local_images(plans: list, kit: pathlib.Path | None) -> dict:
     return files
 
 
-def canvas_urls(design: pathlib.Path, files: dict) -> tuple[dict, list]:
-    """(urls, pending): each image's canvas upload url from design/blobs.json, and the images still to upload (new, or
-    changed since their upload). A pending image is drawn as a labelled placeholder or left off, never with an empty src."""
-    path = design / "blobs.json"
-    recorded = json.loads(path.read_text()) if path.exists() else {}
-    urls, pending = {}, []
-    for key, file in files.items():
-        entry = recorded.get(key) or {}
-        url, digest = (entry.get("url"), entry.get("sha1")) if isinstance(entry, dict) else (entry, None)
-        if url and (digest is None or digest == sha1(file)):
-            urls[key] = url
-        else:
-            pending.append({"name": key, "file": str(file.resolve()), "sha1": sha1(file)})
-    return urls, pending
+def remote_images(plans: list) -> dict:
+    """{name: address} for a plan picture given as a web address: never drawn, refused by the shared step with its own line."""
+    return {key: rel for _, plan, _ in plans for key, rel in (plan.get("images") or {}).items() if canvasimages.remote(rel)}
 
 
-def canvas_files(files: dict, kit: pathlib.Path | None) -> tuple[dict, dict, dict]:
-    """Chat: every image as a file of the canvas, so nothing is uploaded and nothing waits for a second run.
+def kit_copies(plans: list) -> dict:
+    """{name: {"from", "id", "size"}}: the brand kit's pictures a plan names as assets of the kit (images_from_kit, written by
+    brand-kit's plan-style), copied into the canvas with copy_asset (Design SKILL.md, step 4) instead of uploaded again."""
+    out = {}
+    for _, plan, _ in plans:
+        states = {} if built.missing() else built.pictures(plan)
+        for key, entry in (plan.get("images_from_kit") or {}).items():
+            if states.get(key, "shown") != "shown":
+                continue  # the form does not show it, so nothing draws it
+            if isinstance(entry, dict) and entry.get("from") and entry.get("id"):
+                out.setdefault(key, entry)
+    return out
 
-    Returns (urls, placed, too_big): each image's url relative to an artboard (artboards sit in project/), and {canvas path: local
-    file} for publish_batches to copy into the canvas folder and list. A file of the kit (the package photo) lands where the
-    design system keeps it, project/ds/ftk/<its path below project/>, as the Design type installs a design system's images;
-    the organization's own images and source screenshots land in project/images/<key><ext>. {key: bytes} of too_big are the
-    images over CANVAS_FILE_MAX: left out, so each board draws what it draws without one, never a broken picture."""
-    urls, placed, too_big = {}, {}, {}
-    own = kit.resolve() if kit else None
-    for key, file in files.items():
-        source = file.resolve()
-        if source.stat().st_size > CANVAS_FILE_MAX:
-            too_big[key] = source.stat().st_size
-            continue
-        if own and source.is_relative_to(own) and source.relative_to(own).parts[0] == "assets":
-            path = f"project/ds/{DS_NAMESPACE}/{source.relative_to(own).as_posix()}"
-        else:
-            path = f"{OWN_IMAGES}/{re.sub(r'[^A-Za-z0-9_-]+', '-', key).strip('-') or 'image'}{file.suffix.lower()}"
-        placed[path] = source
-        urls[key] = path[len("project/"):]
-    return urls, placed, too_big
+
+def pictures(design: pathlib.Path, files: dict, copies: dict | None = None, remote: dict | None = None) -> dict:
+    """The shared image step for this canvas: canvasimages.prepare over the pictures it draws, each made 1 MB or smaller under
+    design/uploads/ (kept out of version control), against design/blobs.json. Returns its result: urls ready to draw, the
+    uploads and copies still to make, the refused lines and the notes."""
+    blobs = design / "blobs.json"
+    recorded = json.loads(blobs.read_text()) if blobs.exists() else {}
+    folder = design / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ".gitignore").write_text("*\n")
+    copies = copies or {}
+    return canvasimages.prepare({**(remote or {}), **{k: v for k, v in files.items() if k not in copies}}, folder, recorded, copies)
 
 
 IMAGE_REF = "fdimg:"
@@ -463,13 +458,13 @@ def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: di
 
 
 def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str, ds: dict, kit: pathlib.Path | None,
-                    images: dict | None = None, state: dict | None = None, confirmed: dict | None = None,
+                    state: dict | None = None, confirmed: dict | None = None,
                     canvas_url: str | None = None) -> dict:
     """design/publish-batches.json: the publish as `files` maps (root design/), in order, each within the mode's per-call limit.
 
     code with a design system link: its files copied server side from the person's own artifact. chat, and code with no
-    link: its files written from the kit, copied first into design/project/ds/ftk/. Chat also copies every image of `images`
-    (canvas_files) into the canvas folder and lists it the same way; an image an earlier run placed and this one does not is removed. Only the run reads the plugin's
+    link: its files written from the kit, copied first into design/project/ds/ftk/. Pictures are never canvas files: they are
+    uploads (pictures); one an earlier run wrote as a file is removed. Only the run reads the plugin's
     files: everything it writes is under design/. canvas.json goes in the last batch, so the canvas opens on a complete set,
     and `state` (canvas_state.write: the plan files and ftk-settings.json) goes in that batch with it, so a later chat never
     reads a canvas without them.
@@ -489,19 +484,11 @@ def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str,
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(kit / src[len(PUBLISHED):], target)
             entries.append((path, path))
-    if mode == "chat":
-        images = images or {}
-        for path, source in sorted(images.items()):
-            target = design / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
-            entries.append((path, path))
-        for folder in (OWN_IMAGES, KIT_IMAGES):
-            for old in sorted((design / folder).rglob("*")) if (design / folder).is_dir() else []:
-                path = old.relative_to(design).as_posix()
-                if old.is_file() and path not in images:
-                    old.unlink()
-                    entries.append((path, None))
+    for folder in OLD_IMAGE_FOLDERS:  # a picture an earlier run published as a canvas file: removed (issue 492)
+        for old in sorted((design / folder).rglob("*")) if (design / folder).is_dir() else []:
+            if old.is_file() and old.suffix.lower() in IMAGE_EXT:
+                old.unlink()
+                entries.append((old.relative_to(design).as_posix(), None))
     entries += [(f"project/{name}", None) for name in stale]
     size = BATCH[mode]
     last = {**(state or {}), sentstate.CANVAS: sentstate.CANVAS}
@@ -524,12 +511,9 @@ def call_lines(out: dict, canvas_url: str | None) -> list[str]:
     return sentstate.call_lines(out["batches"], out.get("unchanged") or [], canvas_url, out["root"], CHAT_FILES)
 
 
-def write_uploads(design: pathlib.Path, pending: list, canvas_url: str | None) -> list:
-    """Claude Code: design/uploads.json, the images still to upload as canvas assets."""
-    paths = [p["file"] for p in pending]
-    (design / "uploads.json").write_text(json.dumps({"canvas": canvas_url, "files": pending,
-                                                     "file_paths": [paths[i:i + 25] for i in range(0, len(paths), 25)]}, indent=1) + "\n")
-    return pending
+def write_uploads(design: pathlib.Path, result: dict, canvas_url: str | None) -> dict:
+    """design/uploads.json: the pictures still to upload and to copy (canvasimages.write_pending)."""
+    return canvasimages.write_pending(design / "uploads.json", result, canvas_url)
 
 
 # ---------------------------------------------------------------- the fallback page

@@ -55,6 +55,7 @@ import htmlcheck  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import siblings  # noqa: E402
 import sentstate  # noqa: E402
+import canvasimages  # noqa: E402  every canvas picture an upload of 1 MB or less (issue 492)
 
 NS = "sb"  # the folder the design system is installed in on the canvas: project/ds/sb/
 DESKTOP, PHONE = 1280, 390
@@ -939,20 +940,25 @@ def used_images(site, trees, ds_path, kit, site_dir):
     return [{"name": k, "source": f} for k, f in sorted(uploads.items())], missing
 
 
-def stage_uploads(design, uploads):
-    """Copy each image to upload into design/uploads/ (kept out of version control), so one Artifact call sends them all: the
-    tool takes a file_paths batch only from the session's working folder, and the kit may sit elsewhere"""
+def stage_uploads(design, uploads, refused=None):
+    """Each image to upload, made 1 MB or smaller by the shared step (canvasimages.fit, issue 492) into design/uploads/ (kept
+    out of version control), so one Artifact call sends them all: the tool takes a file_paths batch only from the session's
+    working folder, and the kit may sit elsewhere. One that cannot be (a web address, an SVG over 1 MB) is left out, its line
+    added to `refused`."""
     folder = design / "uploads"
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
     (folder / ".gitignore").write_text("*\n")
+    staged = []
     for u in uploads:
-        ext = pathlib.Path(u["source"]).suffix
-        name = re.sub(r"[^A-Za-z0-9_.-]+", "-", u["name"])
-        staged = folder / (name if name.lower().endswith(ext.lower()) else name + ext)
-        shutil.copyfile(u["source"], staged)
-        u["file"] = str(staged.resolve())
+        try:
+            got = canvasimages.fit(u["source"], folder, u["name"])
+        except canvasimages.Refused as no:
+            (refused if refused is not None else []).append(str(no))
+            continue
+        staged.append(dict(u, file=got["file"], size=got["size"], sha1=got["sha1"]))
+    uploads[:] = staged
     return uploads
 
 
@@ -1297,7 +1303,9 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
     files = [f"project/{p.name}" for p in sorted(project.iterdir()) if p.is_file() and p.name != "canvas.json"]
     publish = publish_batches(design, files, stale, mode, ds.get("url"), kit, lwr,
                               sentstate.sent(design, site.get("canvasUrl"), full), site.get("canvasUrl"))
-    paths = [u["file"] for u in stage_uploads(design, uploads)]
+    refused = []
+    paths = [u["file"] for u in stage_uploads(design, uploads, refused)]
+    warnings += [f"Picture left out: {line}" for line in refused]
     (design / "uploads.json").write_text(json.dumps({"canvas": site.get("canvasUrl"), "files": uploads,
                                                      "file_paths": [paths[i:i + 25] for i in range(0, len(paths), 25)]}, indent=1) + "\n")
     if uploads:

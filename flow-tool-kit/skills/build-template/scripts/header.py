@@ -140,7 +140,7 @@ def pictures(plan: dict) -> dict:
     for role, (field, key, asset) in SETTING.items():
         value = named.get(role) or template.get(field) or template.get(N + field) or (own and (banner.get(asset) or (
             banner.get(key) if isinstance(banner.get(key), str) else None)))
-        copied = bool((plan.get("images") or {}).get(role))
+        copied = bool((plan.get("images") or {}).get(role) or (plan.get("images_from_kit") or {}).get(role))  # a kit's, copied (issue 492)
         if is_link(value) and len(str(value)) > FIELD_LIMIT:
             value = None  # left off by the build: its field cannot hold it
         out[role] = ("shown" if copied else "no copy") if value else "not built" if copied else "none"

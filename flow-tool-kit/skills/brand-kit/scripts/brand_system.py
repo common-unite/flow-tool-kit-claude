@@ -11,6 +11,7 @@ by every refresh (references/brand-design-system.md). No other artifact is made 
     python3 brand_system.py finish <dir> --blobs blobs.json [--system <dir>]
     python3 brand_system.py link-canvas <canvas.json> --system <dir> [--url <link>]
     python3 brand_system.py plan-style --system <dir> [--plan-dir _forms/<slug>] [--config flow-tool-kit.json] [--org <org Id>]
+                                       [--url <the system's link>]
 
 --system is the system as it is now, read from its artifact (project/design-system.json, tokens.json, README.md, brand.json
 and brand-kit.json): with it, build is a refresh that writes only what changed and keeps the person's edits. Without a brand
@@ -20,7 +21,13 @@ kit is built only when the confirm step wrote it on the person's yes (or kit_art
 Slots: logo, logo-alternate, favicon, header, banner/<purpose> (form, program, thank-you, email-header, or any other) and
 photo/<name>. build writes <dir>/publish.json: `upload` (pictures, each published as an asset of the system), `write`
 (files), then `last`: finish fills in each upload's blob and writes brand.json and the index, the last call.
-Python 3 standard library only.
+
+Every picture is 1 MB or smaller before it is uploaded (issue 492, Q63: "we don't ever show an image that's more than one
+megabyte"): build shrinks a larger PNG or JPEG through the shared step (_shared/lib/canvasimages.py, with Pillow) and refuses
+an SVG over 1 MB. A canvas that shows the kit's pictures copies them from the system with copy_asset, all in one call: the
+Design type's SKILL.md, step 4, "copy_from, or asset: true with from_url and asset_ids"; never the kit's own blob url or the
+website's address, which a canvas does not load. plan-style --url writes them into the plan as images_from_kit.
+Python 3 standard library, and Pillow when a picture is over 1 MB.
 """
 from __future__ import annotations
 
@@ -32,6 +39,7 @@ import pathlib
 import re
 import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -39,6 +47,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
+import canvasimages  # noqa: E402  every picture 1 MB or smaller (issue 492)
 import brandkit  # noqa: E402
 import picturecheck  # noqa: E402
 import siblings  # noqa: E402
@@ -393,6 +402,13 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
         if why:  # what a reader would refuse is never published
             problems.append(f"{slot}: {why}; pass another file: brand_assets.py --file <role>=<path>, or --image {slot}=<path>.")
             continue
+        if len(data) > canvasimages.MAX_BYTES:  # resized or compressed before it is uploaded; a PNG stays a PNG, a JPEG a JPEG
+            with tempfile.TemporaryDirectory() as tmp:
+                try:
+                    data = pathlib.Path(canvasimages.fit(path, tmp, slot.replace("/", "-"))["file"]).read_bytes()
+                except canvasimages.Refused as refused:
+                    problems.append(f"{refused}; pass another file: brand_assets.py --file <role>=<path>, or --image {slot}=<path>.")
+                    continue
         group, name = slot_place(slot, ext)
         rel = f"assets/{group}/{name}"
         old_path, old = by_slot.get(slot, (None, None))
@@ -594,8 +610,9 @@ def plan_kit(system: dict) -> dict:
     return kit
 
 
-def plan_style(system: dict, plan_dir, config, org_id) -> dict:
-    """form-design's plan keys from the brand system: its default header as the banner and its default logo."""
+def plan_style(system: dict, plan_dir, config, org_id, url: str | None = None) -> dict:
+    """form-design's plan keys from the brand system: its default header as the banner and its default logo. With the system's
+    link (url), images_from_kit names each as an asset of the system, which the canvas copies in one copy_asset call."""
     kit = plan_kit(system)
     base = pathlib.Path(plan_dir).resolve() if plan_dir else pathlib.Path.cwd()
     images = {}
@@ -605,7 +622,15 @@ def plan_style(system: dict, plan_dir, config, org_id) -> dict:
         if role and not a.get("gone") and local.is_file():
             images[role] = os.path.relpath(local.resolve(), base).replace(os.sep, "/")
     names = brandimages.names_in_org(brandimages.load_config(config), kit["slug"], org_id)
-    return brandkit.plan_style(kit, images or None, names)
+    out = brandkit.plan_style(kit, images or None, names)
+    copies = {}
+    for path, a in ((system["brand"] or {}).get("assets") or {}).items():
+        role = {"logo": "logo", "header": "banner"}.get(a.get("slot"))
+        if url and role and a.get("blob") and not a.get("gone"):
+            copies[role] = {"from": url, "id": a["blob"], "size": a.get("size")}
+    if copies:
+        out["images_from_kit"] = copies
+    return out
 
 
 def main(argv=None) -> int:
@@ -637,6 +662,7 @@ def main(argv=None) -> int:
     s.add_argument("--plan-dir")
     s.add_argument("--config", default="flow-tool-kit.json")
     s.add_argument("--org")
+    s.add_argument("--url", help="the brand system's link: its pictures go into the plan as images_from_kit, copied to the canvas")
     a = p.parse_args(argv)
     try:
         if a.cmd == "title":
@@ -652,7 +678,7 @@ def main(argv=None) -> int:
         elif a.cmd == "link-canvas":
             return link_canvas(pathlib.Path(a.canvas), read_system(a.system), a.url)
         elif a.cmd == "plan-style":
-            print(json.dumps(plan_style(read_system(a.system), a.plan_dir, a.config, a.org), indent=1, ensure_ascii=False))
+            print(json.dumps(plan_style(read_system(a.system), a.plan_dir, a.config, a.org, a.url), indent=1, ensure_ascii=False))
     except Stop as stop:
         print(stop, file=sys.stderr)
         return stop.code

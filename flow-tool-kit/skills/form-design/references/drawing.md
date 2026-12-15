@@ -62,8 +62,11 @@ The Design canvas takes artboards up to 8000px tall. A taller page is split at s
 
 The canvas draws the logo and banner the form has (`assets` names their Asset File or link), and each source screenshot. A picture the form will not have is not drawn: the logo's place is marked, the package's photo is the banner, and a note says so. An image is never a `data:` url or an empty source.
 
-- **claude.ai chat (`--mode chat`):** the run writes every image into the canvas folder itself and lists it in the publish batches as a local file, the way it writes the design system files: the package photo at `design/project/ds/ftk/assets/...`, the organization's own images and source screenshots at `design/project/images/`. Nothing is uploaded, nothing is copied by hand, there is no `blobs.json` and no second run: publish the batches as written. A canvas shows one of its own picture files only where an artboard names it as an `<img src>`, so every picture is drawn that way, the banner's photo and logo included. It skips a picture over 2 MB, so the run leaves that one out and says so: ask for a smaller copy. Never copy or write anything in the plugin's own folder; the run only reads it. An image the plan no longer draws is removed from the folder and published as a removal.
-- **Claude Code (`--mode code`):** the run lists every image that has no upload yet in `design/uploads.json`. Upload them to the canvas as assets, write each returned url with its listed sha1 into `design/blobs.json` (`{"banner": {"url": "<returned url>", "sha1": "<listed sha1>"}}`) and run again. Until then the banner draws in the brand color and the brand board shows a labelled placeholder. A changed file (new sha1) is listed again.
+Both modes bring pictures the Design type's documented way (issue 492), through [_shared/lib/canvasimages.py](../_shared/lib/canvasimages.py): uploaded, then named only by the reply's `/_blob/<id>` url in an `<img src>` (the banner as the kit's markup), never a file name, a web address, a `data:` URI, an inline style `url()` or a component's property.
+
+- **1 MB or smaller**: each picture is resized and recompressed under `design/uploads/` (aspect kept, never upscaled). An SVG over 1 MB or a web address is left out with a `warning: picture left out:` line.
+- **One upload call, one copy call**: the `PICTURES:` lines after the publish calls; a brand kit's pictures (`images_from_kit`) are copied from the kit. The command the last line gives records the urls in `design/blobs.json` and redraws. Until then a board draws the picture's place.
+- **Read-back check**: after the last publish, read `project/canvas.json` and the `.dc.html` files into `design/readback/project/` and run `python3 _shared/lib/canvasimages.py check design/readback --blobs design/blobs.json`: PASS, or one `REFUSED:` line each.
 
 ### What a person drew
 
@@ -150,8 +153,9 @@ Every error is listed in the same run, so fix them all in one: `--edits` takes a
 | `_forms/<slug>/field-audit.csv` | One row per field, for the admin |
 | `design/project/*.dc.html`, `design/project/canvas.json` | The artboards and the canvas layout |
 | `design/publish-batches.json` | The publish, in order (root `design/`): only files changed since the last confirmed one (`publish-state.json`) |
-| `design/uploads.json` | Images still to upload to the canvas (Claude Code only) |
-| `design/project/ds/ftk/`, `design/project/images/` | The design system files and every image, as canvas files (chat only) |
+| `design/uploads.json`, `design/uploads/` | Pictures still to upload or copy to the canvas, each 1 MB or smaller (both modes) |
+| `design/blobs.json` | Each picture's `/_blob/` url, sha1 and size |
+| `design/project/ds/ftk/` | The design system files, as canvas files (chat, and Claude Code with no link) |
 | `design/review.html` | The self-contained fallback page |
 | `design/render/*.png`, `design/render-check.json` | From the render check (Claude Code) |
 
