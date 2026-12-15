@@ -65,6 +65,7 @@
      "required": true
     }
    ],
+   "subtitle": "Sign to confirm that your answers are true and complete.",
    "rule": "Printed Name, Date and the pad, in that order, all required, in one section; never a typed name alone.",
    "variants": [
     {
@@ -231,6 +232,7 @@
      "required": true
     }
    ],
+   "subtitle": "Who you are and how we can reach you.",
    "used_by": [
     "EV01",
     "EV02",
@@ -355,6 +357,7 @@
      "required": false
     }
    ],
+   "subtitle": "Someone we can call if something happens while you are with us.",
    "used_by": [
     "EV02",
     "HR02",
@@ -452,6 +455,7 @@
      "required": false
     }
    ],
+   "subtitle": "The parent or guardian we contact about this form.",
    "variants": [
     {
      "id": "guardian",
@@ -575,6 +579,7 @@
      "required": false
     }
    ],
+   "subtitle": "Start typing to find the address, or fill in each part.",
    "variants": [
     {
      "id": "second_address",
@@ -601,7 +606,35 @@
        "field": "Mailing_Country__c",
        "label": "Country"
       }
-     ]
+     ],
+     "subtitle": "Only when it is not the same as the address above.",
+     "if_different": {
+      "rule": "Two regular Address blocks, each in its own section. Between them one plain question in an untitled section of its own (the source's words with the original look). The second address's section hides when the question says they are the same; the package shows and hides whole sections only. The question is UX only: saved to no record, never a new field, skipped by the build's mapping and the mapping flows.",
+      "question": {
+       "label": "<Second> is the same as <first>",
+       "field": "Mailing_Same_As_Physical__c",
+       "control": "Checkbox",
+       "variant": "checkbox",
+       "required": false,
+       "ux_only": true
+      },
+      "section_rule": {
+       "mode": "hideWhen",
+       "conditions": [
+        {
+         "field": "Mailing_Same_As_Physical__c",
+         "operator": "TRUE"
+        }
+       ]
+      },
+      "words": [
+       "(if different)",
+       "if different",
+       "if not the same",
+       "is your mailing address different",
+       "same as"
+      ]
+     }
     }
    ],
    "used_by": [
@@ -699,6 +732,7 @@
      "required": false
     }
    ],
+   "subtitle": "Read each statement and tick the box to agree.",
    "shape": "One consent checkbox (attestation) per consent, its words above it or as its statement; a Yes/No question where the answer can be No.",
    "used_by": [
     "EV01",
@@ -798,6 +832,7 @@
     "min": 0,
     "max": 3
    },
+   "subtitle": "People who know you and can speak to your experience.",
    "used_by": [
     "HR01",
     "NP01"
@@ -920,6 +955,7 @@
     "min": 0,
     "max": 20
    },
+   "subtitle": "Everyone who lives in your home, one row each.",
    "used_by": [
     "EV02",
     "NP05",
@@ -1002,6 +1038,7 @@
      "required": false
     }
    ],
+   "subtitle": "Leave your name out to stay anonymous; add it if you want a reply.",
    "used_by": [
     "NP02",
     "SU02",
@@ -1083,6 +1120,7 @@
      "required": true
     }
    ],
+   "subtitle": "Anything we should know so that everyone is welcome.",
    "used_by": [
     "EV01",
     "EV02",
@@ -1153,6 +1191,7 @@
      "required": true
     }
    ],
+   "subtitle": "The days and times that suit you best.",
    "used_by": [
     "NP01",
     "NP03",
@@ -1254,6 +1293,7 @@
      "required": true
     }
    ],
+   "subtitle": "The organization you are applying for.",
    "used_by": [
     "NP06",
     "OP01",
@@ -1325,6 +1365,7 @@
      "required": false
     }
    ],
+   "subtitle": "The documents to send with your form.",
    "used_by": [
     "HR01",
     "HR03",
@@ -1421,6 +1462,7 @@
      "required": true
     }
    ],
+   "subtitle": "Choose the answer closest to your experience.",
    "used_by": [
     "NP02",
     "NP07",

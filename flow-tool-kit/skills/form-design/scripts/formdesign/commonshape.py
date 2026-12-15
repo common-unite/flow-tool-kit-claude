@@ -120,10 +120,17 @@ def references(section: dict, later: list | tuple = (), words: str = "") -> tupl
               for group in groups[1:] for i in group]
     asked = len(groups)
     stated = patterns.asked_count("references", words)
-    if stated or section.get("component_type") != "Repeater":  # a source that repeats it keeps its own limits
-        limits = row_limits(stated or asked, any(f.get("required") for f in row), section.get("Max__c"))
+    # Only a source that repeats the block keeps its own limits. A spec's "| repeater" or "| table" on printed blocks is
+    # the chat's word, never the source's: it gave Min 1, Max 99 and "Add another" (spec_plan, starter_plan.repeater),
+    # and "| table" drew a Table (issue 477). The common section's control and rows are final (Q52)
+    by_spec = section.pop("repeat_by_spec", None)
+    if by_spec is not None and not by_spec.get("add"):
+        section.pop("New_Action_Button_Label__c", None)
+    if stated or by_spec is not None or section.get("component_type") != "Repeater":
+        limits = row_limits(stated or asked, any(f.get("required") for f in row), None if by_spec is not None else section.get("Max__c"))
         section.update(limits, Max__c=max(limits["Max__c"], asked))  # room for every block the source prints
-    section.update(fields=out, component_type="Repeater", Enable_New_Action__c=True, common_section="references")
+    section.update(fields=out, component_type="Repeater", Enable_New_Action__c=True, common_section="references",
+                   common_rows={"Min__c": section["Min__c"], "Max__c": section["Max__c"]})
     section.setdefault("New_Action_Button_Label__c", "Add a reference")
     changes = []
     if asked > 1:
@@ -139,6 +146,9 @@ def apply(pages: list, words: str = "") -> tuple[list[str], list[dict], list[dic
     found, folded, changes = [], [], []
     for page in pages:
         marked = [(section, *_pattern(section, page.get("Page_Label__c"))) for section in page["sections"]]
+        for section, pattern, _ in marked:
+            if pattern != "references":
+                section.pop("repeat_by_spec", None)  # only the References common section reads it
         kept, skip = [], set()
         for at, (section, pattern, by_page) in enumerate(marked):
             if id(section) in skip:

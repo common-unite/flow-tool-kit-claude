@@ -177,8 +177,8 @@ def new_fields(plan: dict) -> list[tuple[str, dict]]:
         for section in page.get("sections") or []:
             component = components.get(section.get("component")) or {}
             for field in section.get("fields") or []:
-                if not field.get("new_field"):
-                    continue
+                if not field.get("new_field") or field.get("ux_only"):
+                    continue  # a UX-only question (issue 476) is never a new field: it sits on the package's own switch
                 obj = object_name(field.get("object") or component.get("object") or section.get("object") or "Form_Submission__c")
                 key = (obj, field["field"])
                 if key not in seen:

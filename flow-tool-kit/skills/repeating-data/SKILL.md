@@ -55,7 +55,7 @@ The rule, from the shared standard ("Repeater or Table: the printed table first,
 
 **With no source, no printed table, or the optimised look, what one row is decides:**
 
-- **People typed in full are a Repeater**, up to about 10 of them, however many questions each has: household members, children, references, emergency and additional contacts. Every question stays on the page, there is room for more, and the minimum and maximum hold. Never guess a higher question count to reach a Table.
+- **People typed in full are a Repeater**, up to about 10 of them, however many questions each has: household members, children, references, emergency and additional contacts. References and an emergency contact are common sections: their control and rows are set by the design system, never decided here. Every question stays on the page, there is room for more, and the minimum and maximum hold. Never guess a higher question count to reach a Table.
 - **Short records are a Table** when there are many rows (about 5 or more) or many questions per row (about 8 or more): shifts, activities, costs. The table shows just the key columns, and each row's Edit opens a window with all the questions. Below that, a Repeater.
 - **More than about 10 people is a Table** too, and so is a section that must stay compact when the page is already long.
 
@@ -79,7 +79,7 @@ Say the recommendation and the reason in one line, then, for a Repeater or Table
 > The event needs up to 20 volunteers, each with first name, last name, email, role, title, T-shirt size, availability and two demographic questions. I recommend a **Table**: it shows First name, Last name and Email for all 20 on one screen, and each row's Edit opens a window with the other questions. A Repeater would be a scroll of 20 full forms.
 > A. Table (recommended) B. Repeater. Other: ... Additional information (optional): ...
 
-> Only two references, but each has eight questions and the page already has three sections. I recommend a **Table** to keep the page compact: Name and Relationship as columns, the rest in the window. A Repeater shows everything at once if you prefer.
+> Only two past jobs, but each has eight questions and the page already has three sections. I recommend a **Table** to keep the page compact: Employer and Title as columns, the rest in the window. A Repeater shows everything at once if you prefer.
 > A. Table (recommended) B. Repeater. Other: ... Additional information (optional): ...
 
 The build scripts apply the same rule as a second opinion: a spec whose kind goes against it gets a warning, kept only when the person chose it.

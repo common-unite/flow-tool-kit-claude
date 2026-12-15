@@ -62,7 +62,6 @@ ERROR, NOTE = "DIFFERENCE", "NOTE"
 # and what an online form forces (original.COMPONENTS, original.PATTERNS and original.WEB). There is no other list, and
 # no skip by name in the comparison.
 KNOWN = tuple(original.SAID.items())
-KNOWN_WORDS = original.SAID
 ADDRESS_PARTS = original.COMPONENTS["address"][3]  # the parts the Address component carries by its own definition
 
 NOT_ASKED = ("hidden", "submit", "button", "reset", "image", "password")  # as starter_plan.NOT_ASKED: never a question
@@ -546,6 +545,8 @@ class Check:
                 continue  # the boxes of one question, or one date for three lists: recognised where they fold
             if wanted == FAMILY["Picklist"] and got == FAMILY["Checkbox"] and len(choices(asked.get("options"))) <= 2:
                 continue  # one box for a yes: the same answer
+            if field.get("ux_only"):
+                continue  # the second address's switch (WEB, second_address)
             self.add(ERROR, "control", f"{source.label(sid)!r} takes {wanted} on the original; the form asks it as {got} ({control}).", sid,
                      "ask it with a control of the original's kind, or record the person's reason in changes_from_source")
 
@@ -700,6 +701,9 @@ class Check:
             if same(there["words"] if there else "") != same(here):
                 moved.setdefault((there["title"] if there else "", title_of(section)), []).append(sid)
         for (there, here), ids in moved.items():
+            if all(form.placed[i][1].get("ux_only") for i in ids):
+                self.recognise("second_address")  # the switch between the two addresses, in its own untitled section (WEB)
+                continue
             if (not there and not source.sections) or there in gone:
                 continue  # the source prints no section at all (said once, as the form's own titles), or the form lacks this one
             if all((source.every.get(i, {}).get("signature") or {}).get("who") == "guardian" for i in ids):
@@ -732,8 +736,8 @@ class Check:
                 continue
             _, field = form.placed[sid]
             control, label = field.get("control"), source.label(sid)
-            if control in NO_CHOICES_OF_ITS_OWN:
-                continue
+            if control in NO_CHOICES_OF_ITS_OWN or field.get("ux_only"):
+                continue  # the second address's switch is one tick box (WEB, second_address)
             got = choices(field.get("options"))
             if not got and control in CHOICE_CONTROLS:
                 self.add(NOTE, "choices.unlisted", f"{label!r}: the plan lists no choices of its own (the field's values are used); "
@@ -789,6 +793,8 @@ class Check:
                 continue  # the source does not say
             if self.boxes(sid, field):
                 continue  # one box of several: the question they became has no mark of its own to compare
+            if field.get("ux_only"):
+                continue  # the second address's switch (issue 476): a checkbox only shows or hides, never required to tick
             if field.get("control") == "Address":
                 # The Address component takes one required mark, its row's (the design system's Address: `required` for
                 # every part; the package reads the row). It is the source's when any of the address's questions is required
@@ -929,8 +935,8 @@ def compare(plan: dict, ir: dict) -> tuple[list[Finding], dict]:
     return sorted(findings, key=lambda f: f.severity != ERROR), check.known
 
 
-def recognised(known: dict) -> str:
-    return "; ".join(f"{KNOWN_WORDS[code]} ({known[code]})" for code, _ in KNOWN if known.get(code))
+def recognised(known: dict, ir: dict | None = None) -> str:
+    return "; ".join(f"{original.said(code, ir)} ({known[code]})" for code, _ in KNOWN if known.get(code))
 
 
 def round_of(plan: dict, ir: dict | None, base) -> dict | None:
@@ -961,7 +967,7 @@ def said(plan: dict, ir: dict | None, indent: str = "") -> list[str]:
         return [f"{indent}differences from your original: not compared, because the check could not follow the source's read "
                 f"({type(exc).__name__}: {exc}). Say that the form was not compared with the original, never that it matches."]
     errors = sum(1 for f in findings if f.severity == ERROR)
-    kept = f" Known changes recognised, said with the assumptions as always: {recognised(known)}." if known else ""
+    kept = f" Known changes recognised, said with the assumptions as always: {recognised(known, ir)}." if known else ""
     if not findings:
         return [f"{indent}differences from your original: none found against the source's read.{kept}"]
     look = "the original look keeps the source's pages and sections" if planrules.fidelity(plan) != "optimised" else \

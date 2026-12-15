@@ -150,11 +150,13 @@ def bare(name: str | None) -> str:
 
 
 def plan_fields(plan: dict):
-    """Every field in page order, with its section and the component key it belongs to."""
+    """Every field in page order, with its section and the component key it belongs to. A UX-only question (`ux_only`, the
+    second address's "same as" switch, issue 476) is saved to no record, so it is never mapped and never counted."""
     for page in plan.get("pages") or []:
         for section in page.get("sections") or []:
             for field in section.get("fields") or []:
-                yield section, field
+                if not field.get("ux_only"):
+                    yield section, field
 
 
 def section_title(section: dict) -> str:

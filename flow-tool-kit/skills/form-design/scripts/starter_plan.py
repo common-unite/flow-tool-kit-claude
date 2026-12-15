@@ -37,7 +37,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import commonshape, consistency, ladder, original as originalrule, planrules, starterlook  # noqa: E402
+from formdesign import commonshape, consistency, ladder, original as originalrule, planrules, starterlook, suggestions  # noqa: E402
 import canvas_state  # noqa: E402  this org's entry in the project config
 import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
@@ -75,7 +75,6 @@ FIELD_TYPES = {"Email": ("FormattedInput", "email"), "Phone": ("FormattedInput",
 WEEKDAY = re.compile(r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b\W*$", re.I)
 # Placeholder copy the check accepts, replaced from the source or the person's words on a later publish
 PAGE_LINE = "Please answer the questions below. Required questions are marked, and the rest can be left blank."
-SECTION_LINE = consistency.SECTION_LINE  # the run's own one-line subtitle (help.density follows it)
 
 
 def fillable_unconfirmed(ir: dict, folder: pathlib.Path) -> bool:
@@ -367,6 +366,8 @@ def repeater(section: dict, node: dict) -> None:
     section.update(component_type="Repeater", Min__c=1, Max__c=REPEAT_MAX, Enable_New_Action__c=True)
     if node.get("repeat_label"):
         section["New_Action_Button_Label__c"] = str(node["repeat_label"])[:80]
+    if node.get("repeat_by_spec"):  # a spec's "| repeater" on a block the source asks once: commonshape.apply reads it
+        section["repeat_by_spec"] = node["repeat_by_spec"]
 
 
 PART_CONTROLS = {"pad": "SignaturePad", "print": "TextInput", "date": "DateInput"}
@@ -614,8 +615,6 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             page["sections"].append({"_key": (section_key, repeat_key), "Header_Title__c": str(title)[:80], "fields": []})
             if by_run or (not named_sections and not title_of(nodes.get(section_key)) and not page_titles.get(page_key)):
                 page["sections"][-1]["grouped_by_run"] = True  # no section of the source's own: the org's rows per section may regroup it
-            if not original:
-                page["sections"][-1]["Header_Subtitle__c"] = SECTION_LINE
             if repeat_key:
                 repeater(page["sections"][-1], nodes[repeat_key])
                 repeats.append((page["sections"][-1]["Header_Title__c"], nodes[repeat_key]))
@@ -703,6 +702,21 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         if original:
             for section in page["sections"]:
                 fit_rows(section)
+    # A brief draws only what its description asks: an "I certify" statement it does not ask for is offered, never drawn
+    # (brief.md, drawing.md; issue 477: a capture's statement was drawn as a required consent card)
+    certify_offered = False
+    if brief and not suggestions.ASKED.search(str(source.get("description") or "")):
+        for page in pages:
+            for section in page["sections"]:
+                for entry in [f for f in section["fields"] if suggestions.certifies(f)]:
+                    section["fields"].remove(entry)
+                    dropped.append({"source_id": entry.get("source_id"), "reason": suggestions.UNASKED})
+                    certify_offered = True
+            page["sections"] = [s for s in page["sections"] if s["fields"]]
+        pages[:] = [page for page in pages if page["sections"]]
+    # A second address used only when it is different: its own section after the first, the one plain question between
+    # them, the section rule on the second (issue 476, Q54; the design system's address variant second_address)
+    consistency.second_address({"pages": pages, "components": []}, original)
     # Page names, numbered sections with icons, short choices side by side, consents, the address section
     # With the original look a page is named by the source's own words only: a page the read gives no label has none
     printed = {n.get("id"): n.get("label") for n in structure if n.get("tag") == "page"} if original else page_titles
@@ -736,7 +750,11 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         for s, section in enumerate(page["sections"]):
             section.pop("_key", None)
             if not original and section.get("Header_Title__c") and not section.get("Header_Subtitle__c"):
-                section["Header_Subtitle__c"] = SECTION_LINE
+                # A subtitle that gives the section its context, never the filler (issue 476, Q56): the common section's,
+                # else a line from its questions; the source's own words under a heading were put there first (put_words)
+                line = consistency.subtitle_for(section)
+                if line:
+                    section.update(Header_Subtitle__c=line, subtitle_by_run=line)
             key = f"p{p + 1}s{s + 1}"
             section["component"] = key
             # The shape is the default taken on a single first form, never a question (the component shapes standard)
@@ -784,7 +802,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         "slug": slugify(form_name) if not folder.name else folder.name,
         "form_kind": kind,
         "source": {"ir": "ir.json", "platform": source.get("platform"), "form_id": source.get("form_id") or "",
-                   "form_name": form_name, "url": source.get("source_url") or "", **({"header": head} if head else {})},
+                   "form_name": form_name, "url": source.get("source_url") or "", **({"header": head} if head else {}),
+                   **({"description": str(source["description"])} if brief and source.get("description") else {})},
         "intake": intake,
         "template": {"Name": form_name, "Submit_Button_Label__c": "Submit", "Confirmation_Page_Message__c": confirmation(form_name.lower(), original),
                      **({"Allow_Save_Progress__c": True} if saves else {}), **({"banner": banner} if banner else {})},
@@ -802,6 +821,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                       *decisions],
         "keep": ["Allow_Save_Progress__c"] if saves else [],
         **({"additions": [a for a in additions if a in originalrule.ADDITIONS]} if additions else {}),
+        **({"suggestions": [{"kind": "certify", "status": "proposed"}]} if certify_offered else {}),
     }
     printed = source_contact(ir)
     if printed:  # the source's own contact fills the placeholder: only a source that prints none is asked

@@ -499,6 +499,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
             if settings.get("repeat") in ("repeater", "table"):
                 group = repeat_of.get(id(section)) or {}
                 node.update(repeat=True, repeat_label=settings.get("add") or group.get("repeat_label") or "Add another")
+                if not group:  # the spec's word, not a block the source repeats: a common section keeps its own rows (issue 477)
+                    node["repeat_by_spec"] = {"add": settings.get("add")}
             structure.append(node)
     page_of = {}
     for p, page in enumerate(spec.pages):
@@ -780,12 +782,20 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             rule = condition(settings["when"], entries, section["line"], errors)
             if rule:
                 built["condition"] = rule
+        if built.get("common_section") == "references" and settings.get("repeat") in ("table", "once"):
+            # The common section's control is final in both looks (Q52): a Table drew "0 of 0" in its place (issue 477)
+            errors.append(f"line {section['line']}: {section['title'] or 'References'!r} is the References common section, one Repeater "
+                          f"with a row per reference ({built.get('Min__c')} to {built.get('Max__c')} rows), never a Table or asked once: "
+                          f"write the line with no \"| {settings['repeat']}\" (the run sets its rows)")
+            continue
         if settings.get("repeat") == "table":
             built["component_type"] = "Table"
         if settings.get("repeat") in ("repeater", "table"):
             for key, plan_key in (("min", "Min__c"), ("max", "Max__c")):
                 if key in settings:
                     built[plan_key] = settings[key]
+                    if built.get("common_rows"):
+                        built["common_rows"][plan_key] = settings[key]  # the person's own numbers for the rows
             if (repeat_of.get(id(section)) or {}).get("source_table"):
                 built["source_table"] = True
         if settings.get("reuse"):

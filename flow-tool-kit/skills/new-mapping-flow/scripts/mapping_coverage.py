@@ -79,7 +79,7 @@ def packaged_targets(obj: str, rules: list[str]) -> dict:
 def questions(fields) -> list[dict]:
     """One entry per question: display elements left out, a signature block once, an address by its parts or, with no
     parts, as itself."""
-    fields = [f for f in fields or [] if f.get("field") and f.get("control") not in NOT_QUESTIONS]
+    fields = [f for f in fields or [] if f.get("field") and f.get("control") not in NOT_QUESTIONS and not f.get("ux_only")]
     names = {(bare(f.get("object")), bare(f["field"])) for f in fields}
     out, seen = [], set()
     for f in fields:

@@ -414,10 +414,8 @@ def parse(html_text: str) -> FormModel:
         )
 
     if model.custom_scripts:
-        model.findings.append(
-            f"{len(model.custom_scripts)} custom script block(s) found - these "
-            "cannot be migrated declaratively and need a rebuild decision."
-        )
+        from ... import ladder  # the one sentence about scripts (issue 477: "each needs a rebuild decision", then "none does")
+        model.findings.append(ladder.scripts_said(model.custom_scripts))
     return model
 
 

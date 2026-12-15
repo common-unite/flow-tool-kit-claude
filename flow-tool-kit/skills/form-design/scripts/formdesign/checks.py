@@ -9,7 +9,7 @@ import html
 import json
 import re
 
-from . import built, conditions, fieldfit, planrules, requiredness, sensitive
+from . import built, conditions, consistency, fieldfit, planrules, requiredness, sensitive
 
 CONTROLS = {"TextInput", "FormattedInput", "Picklist", "MultiPicklist", "Checkbox", "NumberInput", "TextArea", "Repeater",
             "Address", "DateInput", "SignaturePad", "ImageUpload", "FileUpload", "Lookup", "RichTextInput"}
@@ -250,6 +250,11 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
             clean = consistency_density(plan) == "clean" or section.get("Show_Header__c") is False
             if titled and not section.get("Header_Subtitle__c") and not original and not clean:
                 errors.append(f"{sw}: every titled section has a one-line description (Header_Subtitle__c)")
+            subtitle = section.get("Header_Subtitle__c")
+            if titled and subtitle and not section.get("subtitle_source") and consistency.restates_title(subtitle, section.get("Header_Title__c")):
+                # issue 476, Q56: a subtitle gives the section's context, never filler and never its title again
+                errors.append(f"{sw}: subtitle {subtitle!r} says nothing the title does not: write a short line of context for this "
+                              "section (the source's own words under its heading, else what the section asks), never the generic filler")
             if not titled and fields and section.get("Section_Frame__c") not in (None, "clean"):
                 warnings.append(f"{sw}: a section without a header is a follow-up or a note on a highlight bar; give it the clean frame or a title")
             # A clean frame the org's design principles chose is the org's own look (consistency.follow_principles)

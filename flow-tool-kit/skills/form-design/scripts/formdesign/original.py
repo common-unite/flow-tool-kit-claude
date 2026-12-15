@@ -83,9 +83,23 @@ WEB = (
     # plan-format.md, changes_from_source: "the office-use strip is removed"; named, never silent (issue 474)
     ("office", "The office-use box your original prints is left out, because your staff fill it in after the form comes in, "
                "never the person filling in the form."),
+    # form-type-rules, A second address used only when it is different (issue 476, Q54)
+    ("second_address", "The second address has a section of its own, shown by one tick box between the two addresses that is "
+                       "saved nowhere, because the form shows and hides whole sections."),
 )
 SAID = {**{code: entry[4] for code, entry in COMPONENTS.items()}, **{code: entry[3] for code, entry in PATTERNS.items()},
         **dict(WEB)}
+
+
+def said(code: str, ir: dict | None = None) -> str:
+    """What the reply says once for a known change, as printed. The office-use box names its parts, as the board does:
+    the reply said the box without them (issue 477)."""
+    text = SAID[code]
+    parts = ((ir or {}).get("form") or {}).get("office_use") or {}
+    parts = ", ".join(str(p) for p in parts.get("parts") or []) if isinstance(parts, dict) else ""
+    if code == "office" and parts:
+        text = text.replace("your original prints is left out", f"your original prints ({parts}) is left out")
+    return text
 
 ROUNDS = 6  # the correcting loop's safety ceiling (issue 423, Q30): tuned from real runs
 

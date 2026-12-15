@@ -25,6 +25,12 @@ from . import planrules
 from .nodes import BRAND, el, esc, raw
 
 CERTIFY = re.compile(r"\bI (hereby )?(certify|attest|affirm|declare)\b", re.I)
+# A brief's description that asks for the statement itself ("they certify their answers are true"): only then is it drawn
+TRUE = r"\btrue (and|&) (complete|correct|accurate)\b"  # "... is true and complete", with or without "I certify"
+ASKED = re.compile(r"\bcertif|\battest|" + TRUE, re.I)
+# plan.dropped's reason, which the draw's facts line says: an "I certify" statement the description does not ask is
+# suggested, never added silently (ftk-start brief-mode, form-design drawing.md, Suggestions)
+UNASKED = "offered beside the form as a suggestion, added only if you say yes"
 COUNTY = re.compile(r"\bcounty\b", re.I)
 WORDING = "I certify that the information in this form is true and complete."  # an example, said to be one
 KINDS = {"signature": "Signature", "certify": "I certify statement", "county": "County"}
@@ -69,6 +75,19 @@ def _asking(section: dict, kind: str) -> list[dict]:
     above = CERTIFY.search(str(section.get("rich_text") or ""))
     return [f for f in fields if f.get("control") == "Checkbox"
             and (above or CERTIFY.search(" ".join(str(f.get(k) or "") for k in ("label", "help", "attestation_text"))))]
+
+
+def certifies(entry: dict) -> bool:
+    """A question that is an "I certify" statement: its label, help or statement says it."""
+    words = " ".join(str(entry.get(k) or "") for k in ("label", "help", "attestation_text"))
+    return bool(CERTIFY.search(words) or re.search(TRUE, words, re.I))
+
+
+def unasked(plan: dict) -> bool:
+    """A brief whose description does not ask for an "I certify" statement: one is a suggestion, never part of the form
+    (issue 477: drawn as a required consent card and counted as a question)."""
+    source = plan.get("source") or {}
+    return source.get("platform") == "brief" and not ASKED.search(str(source.get("description") or ""))
 
 
 def early(plan: dict, section: dict) -> list[str]:
@@ -185,6 +204,14 @@ def _there(plan: dict, kind: str) -> list[str]:
 def problems(plan: dict) -> list[str]:
     """An answer and the form agree: a declined one is not in the pages, and an approved one is. No answer is never an error."""
     out = []
+    if unasked(plan) and held(plan).get("certify") != "approved":
+        for page in planrules.pages(plan):
+            for section in page.get("sections") or []:
+                for f in section.get("fields") or []:
+                    if certifies(f):
+                        out.append(f"suggestions: {f.get('label')!r} is an \"I certify\" statement the description does not ask for, so it "
+                                   "is offered, never drawn as part of the form: take it out of the pages and keep suggestion certify "
+                                   "proposed (the closing lines offer it); it goes in only on the person's yes")
     for kind, status in held(plan).items():
         there = _there(plan, kind)
         if status == "declined" and there:

@@ -66,6 +66,22 @@ _INTERACTIVE = re.compile(r"\b(canvas|drag|drop|signature|getContext|requestAnim
 _DECLARATIVE = re.compile(r"\b(show|hide|display|toggle|disabled|required|value\s*=)\b", re.I)
 
 
+# FormAssembly's own page code, on every public form whatever its questions: never the form's logic, so nothing in it is
+# rebuilt. Issue 477: the first reply said a form's 4 scripts each needed a rebuild decision, its last that none did;
+# the four were these. (pattern, what the reply calls it)
+PLATFORM_SCRIPTS = (
+    (re.compile(r"\bwFORMSReady\b|\bgCaptchaReadyCallback\b"), "its reCAPTCHA and page loader"),
+    (re.compile(r"javascript-warning"), "its JavaScript warning"),
+    (re.compile(r"\btfa_dbElapsedJsTime\b|\bFORM_TIME_START\b"), "its time-on-form timer"),
+    (re.compile(r"googletagmanager\.com/gtm\.js|'gtm\.start'"), "Google Tag Manager"),
+)
+
+
+def platform_script(body: str) -> str | None:
+    """What a script of FormAssembly's own page code is, in the reply's words; None for the form's own script."""
+    return next((said for pattern, said in PLATFORM_SCRIPTS if pattern.search(body or "")), None)
+
+
 def _item(element: str, kind: str, rung: str, reason: str, evidence: str = "") -> dict:
     spec = RUNGS[rung]
     return {
@@ -114,8 +130,29 @@ def classify_script(script: dict) -> dict:
 def plan(document: dict) -> list[dict]:
     """Every calculation and custom script in the IR, each placed on a rung."""
     items = [classify_calculation(f) for f in document.get("fields", []) if f.get("calculation")]
-    items += [classify_script(s) for s in document.get("custom_scripts", [])]
+    items += [classify_script(s) for s in document.get("custom_scripts", []) if not platform_script(s.get("body"))]
     return items
+
+
+def scripts_said(scripts: list) -> str:
+    """The one sentence every reply says about a source's scripts, printed by the first reply's read and by the source
+    print alike, so the first statement is the last ("" when there are none)."""
+    bodies = [s.get("body") if isinstance(s, dict) else str(s) for s in scripts or []]
+    if not bodies:
+        return ""
+    page = list(dict.fromkeys(w for w in map(platform_script, bodies) if w))
+    own = [(n, classify_script({"index": n, "body": b})) for n, b in enumerate(bodies, 1) if not platform_script(b)]
+    head = f"The page carries {len(bodies)} script{'' if len(bodies) == 1 else 's'}"
+    if not own:
+        return f"{head}, all FormAssembly's own page code ({_listed(page)}): none is form logic, so nothing needs rebuilding."
+    said = "; ".join(f"script {n}, {item['reason']} ({item['rung_label']})" for n, item in own)
+    platform = len(bodies) - len(own)
+    return (f"{head}: " + (f"{platform} FormAssembly's own page code ({_listed(page)}), nothing to rebuild, and " if platform else "")
+            + f"{len(own)} the form's own logic, each rebuilt as the draft says: {said}.")
+
+
+def _listed(words: list) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
 def to_markdown(items: list[dict]) -> str:
