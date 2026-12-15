@@ -460,8 +460,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         for who in sorted(set(signs) - said):
             errors.append(f"signers: the source has the {who}'s signature ({signs[who]}); add {who} to the signers line, or drop {signs[who]}")
         for who in sorted(said - set(signs)):
-            errors.append(f"signers: the source has no {who}'s signature, so the spec adds none: a signature the source lacks is offered "
-                          "as a suggestion with the draft (references/drawing.md, Suggestions)")
+            errors.append(f"signers: the source has no {who}'s signature, so the spec adds none: a signature the source lacks is asked "
+                          "once, never added (Q59): write signers: none and the run asks \"Do you want to add a certification statement and signature?\"")
 
     library = None
     if head.get("library") or any(s["settings"].get("reuse") for s in spec.sections()):

@@ -623,7 +623,7 @@ class Check:
             elif title and not planrules.looks_like_id(title):
                 (unmatched if source.sections else own).append((section, title))
             shown = text_of(section.get("Header_Subtitle__c")) if title else ""
-            if shown and same(shown) != same(section.get("subtitle_source")) and not planrules.run_subtitle(section):  # Q56, issue 481
+            if shown and same(shown) != same(section.get("subtitle_source")):  # the original look adds none (Q58, issue 486)
                 self.structure("section.subtitle", f"Under {title!r} the form prints {clip(shown)!r}, words the original does not have.", title,
                                "take the subtitle out", [{"at": f"{form.at[id(section)]}.Header_Subtitle__c", "remove": True}])
         if own and source.frames_unread:
