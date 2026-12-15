@@ -1104,7 +1104,8 @@ def audit_rows(ctx: Ctx) -> list:
                 block_row = is_address_row(f)
                 base =[ctx.title, f.get("source_id") or "", f.get("label") or "", f"{f.get('control')} · {f.get('variant') or 'standard'}",
                         f.get("object") or "Form_Submission__c", ADDRESS_ROW_FIELD if block_row else f.get("field") or "", comp_text,
-                        ADDRESS_ROW_PLACEMENT if block_row else f.get("placement") or "", f.get("status") or "",
+                        ADDRESS_ROW_PLACEMENT if block_row else consistency.UX_ONLY if f.get("ux_only") else f.get("placement") or "",
+                        f.get("status") or "",
                         page.get("Page_Label__c") or "", s.get("Header_Title__c") or "(follows the section above)", sensitive.mark(f) or ""]
                 cols = (f.get("repeater") or {}).get("columns")
                 if cols:

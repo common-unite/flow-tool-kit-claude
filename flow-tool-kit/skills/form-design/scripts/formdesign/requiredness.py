@@ -66,6 +66,8 @@ def problems(plan: dict, ir: dict | None) -> tuple[list[str], list[str]]:
             continue  # the source does not say, or the source-field check reports a question neither placed nor dropped
         if bool(field.get("required")) == wanted or str(field.get("required_change") or "").strip():
             continue
+        if field.get("ux_only") or (field.get("control") == "Address" and field.get("variant") != "Address"):
+            continue  # an address part takes its row's one required mark (the package reads the row; sourcecheck says so too)  # the second address's switch (issue 476): a checkbox that only shows or hides, never required to tick
         if field.get("control") == "SignaturePad" and field.get("required") and not says_optional(source):
             continue  # required as an assumption (assume_signatures): the source only leaves the mark off
         where = (f"source field {source['id']} ({sensitive.shown(source)!r}) is {word(wanted)} in the source and "

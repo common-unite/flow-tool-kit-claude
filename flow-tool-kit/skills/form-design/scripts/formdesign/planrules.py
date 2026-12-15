@@ -1847,6 +1847,17 @@ def table_problems(plan: dict) -> list[str]:
         kind = section.get("component_type")
         if kind in REPEATING and not repeat_columns(section):
             problems.append(f"{where}: a {kind} section needs its row's questions (fields, or repeater_design.repeater.columns), or nothing draws")
+        if section.get("common_section") == "references":
+            # The common section's control and rows are final in both looks (Q52; issue 477: a Table drew "0 of 0")
+            rows = section.get("common_rows") or {}
+            if kind != "Repeater":
+                problems.append(f"{where}: References is the common section's Repeater, a row per reference, never a {kind or 'plain section'}: "
+                                "set component_type Repeater, or write the spec's section line with no \"| table\"")
+            elif rows and any(section.get(k) != v for k, v in rows.items()):
+                problems.append(f"{where}: References has the common section's rows, Min__c {rows.get('Min__c')} and Max__c {rows.get('Max__c')}, "
+                                f"not {section.get('Min__c')} and {section.get('Max__c')}: set them back (the person's own numbers go in the "
+                                "spec's \"| repeater min N max N\")")
+            continue
         if section.get("source_table") and is_original(plan) and kind != "Table":
             problems.append(f"{where}: the source prints this block as a table, so with the original look it is a Table section "
                             "(component_type Table: column headers, rows added with the New action); a Repeater's cards are a design change")

@@ -1,6 +1,6 @@
 # When the request is open
 
-ftk-start's step 2 reads this for a request with **no source form** whose use is not said. A vague request that comes with a source form is not read here: its one question is the look (asking standard, With a source form), and what the form is for is read from the form. Ask **one** question, the first below that is still open, and end the turn. Nothing runs before it: no org-catalog, no setup question, no second question beside it. "An existing form or a new one?" is never the question: the Additional information line is there for a person who has a form to attach.
+ftk-start's step 2 reads this for a request with **no source form** whose use is not said: for a description, only when `patterns.py --brief` prints `first_reply` Open (its Clear draws now, with no question). A vague request that comes with a source form is not read here: its one question is the look (asking standard, With a source form), and what the form is for is read from the form. Ask **one** question, the first below that is still open, and end the turn. Nothing runs before it: no org-catalog, no setup question, no second question beside it. "An existing form or a new one?" is never the question: the Additional information line is there for a person who has a form to attach.
 
 **1. What the form is for is not said** ("can we build a new form template?", "let's make a new form"):
 

@@ -99,6 +99,14 @@ def parts(pattern_id: str, variant: str | None = None) -> list[dict]:
     return list(shape.get("fields") or [])
 
 
+def subtitle(pattern_id: str, variant: str | None = None) -> str:
+    """A common section's short subtitle, or its variant's (issue 476, Q56); "" when the design system is not there."""
+    shape = section(pattern_id) or {}
+    if variant:
+        shape = next((v for v in shape.get("variants") or [] if v.get("id") == variant), {})
+    return str(shape.get("subtitle") or "")
+
+
 def field_names(pattern_id: str, variant: str | None = None) -> dict:
     """{part: field} for a signature's parts ("print", "date", "pad"), in the pattern's order; {} when not there."""
     names = {}
@@ -231,8 +239,60 @@ def asked_parts(pattern_id: str, description: str) -> tuple[list[str], list[str]
     return named, [label for label in labels if label not in named]
 
 
+# What the form is for, said in a description: a kind of form a person fills in on their own (ftk-start open-approach.md,
+# 1: "An application, registration or sign-up they fill in on their own")
+USE_WORDS = re.compile(r"\b(applications?|apply|registrations?|register|sign[- ]?ups?|enrol(l)?(ment)?s?|intakes?|surveys?|"
+                       r"questionnaires?|feedback|requests?|nominations?|referrals?|waivers?|consents?|donations?|rsvps?|"
+                       r"evaluations?|check[- ]?ins?|bookings?|orders?|reports?)\b", re.I)
+# How it is used, still open: a flow named as the vehicle ("a screen flow for sign-ups", open-approach.md, 2)
+FLOW_WORDS = re.compile(r"\b(screen )?flow\b(?!\s*tool\s*kit)", re.I)
+CLEAR = ("Clear request: draw now. The description says what the form is for and what it asks, so this reply asks nothing "
+         "before the canvas: never where or how it is filled in (online or printable, Salesforce or paper), never who fills it "
+         "in. Every gap is a default listed with the draft (ftk-start step 2, Clear; asking.md, Draft first).")
+OPEN = ("Open request: what the form is for, or how people use it, is not said. Ask the one question of ftk-start's "
+        "references/open-approach.md, nothing beside it, and end the turn.")
+
+
+def first_reply(description: str) -> str:
+    """The first reply's decision for a plain description, printed so the chat follows it rather than re-deciding it: the
+    same description asked "online in Salesforce or printable?" in one run and drew in the next (issue 477)."""
+    text = str(description or "")
+    if FLOW_WORDS.search(text):
+        return OPEN
+    return CLEAR if USE_WORDS.search(text) else OPEN  # a purpose alone ("for our food pantry") leaves the use open
+
+
+# Q55 (issue 476): a description that asks for contact details asks for the address too (the common Contact section)
+CONTACT_DETAILS = re.compile(r"\bcontact\s+(details|information|info)\b", re.I)
+# Q54: "a home address and a mailing address if different": two addresses, the second used only when it is different
+SECOND_ADDRESS = re.compile(r"\b(?:(\w+)\s+)?address\b[^.;:]*?\b(?:and|plus|with)\s+(?:an?\s+|their\s+|a\s+separate\s+)?(\w+)\s+"
+                            r"address\b[^.;:,]*?\(?\s*\bif\s+(?:it\s+is\s+|it's\s+)?(?:different|not\s+the\s+same)\b", re.I)
+NOT_A_NAME = {"an", "a", "the", "their", "your", "and", "with", "plus", "details", "contact"}
+
+
+def address_entries(description: str) -> list[dict]:
+    """The address sections a description asks (brief mode), in order: none, one, or two when it asks a second address
+    only when different ("home address and a mailing address if different"). The second's first part is the one plain
+    question between them, "<Mailing address> is the same as <home address>": form-design's second-address pattern turns
+    it into the package's switch, hides the second address's section when it is ticked, and saves it to no record."""
+    shape = section("address") or {}
+    # The parts asked, the street first: the row ("Address", on Id) is the component itself, never a question of its own
+    parts_ = [str(f.get("label") or "") for f in shape.get("fields") or [] if f.get("field") != "Id"]
+    found = SECOND_ADDRESS.search(str(description or ""))
+    if not found:
+        return [{"pattern": "address", "title": shape.get("title") or "Address", "parts": parts_}]
+    first = (found.group(1) or "").lower()
+    first = f"{first.capitalize()} address" if first and first not in NOT_A_NAME else "Address"
+    second = f"{found.group(2).capitalize()} address"
+    question = f"{second} is the same as {first[:1].lower() + first[1:]}"
+    return [{"pattern": "address", "title": first, "parts": parts_},
+            {"pattern": "address", "variant": "second_address", "title": f"{second} (if different)", "parts": [question, *parts_],
+             "switch": question}]
+
+
 def brief_start(description: str, person_words: str = "") -> dict:
-    """Where a chat starts for a plain description (ftk-start brief mode): {"asked": the common sections the description
+    """Where a chat starts for a plain description (ftk-start brief mode): {"first_reply": draw now, or the one open
+    question (first_reply); "asked": the common sections the description
     names, in its order, each with the parts it asks ("more_parts": the section's other parts, only suggested);
     "suggested": the nearest common form's other sections, offered in the one closing ask and added only on a yes;
     "nearest": that form's title; "ask": the closing ask's line, or ""; "contact_records": the other-people decision
@@ -240,13 +300,20 @@ def brief_start(description: str, person_words: str = "") -> dict:
     near = nearest_forms(description, 1)
     asked = asked_sections(description)
     suggested = [p for p in (near[0]["suggested"] if near else []) if p not in asked]
+    if CONTACT_DETAILS.search(str(description or "")) and "address" not in asked:
+        at = asked.index("contact") + 1 if "contact" in asked else 0
+        asked.insert(at, "address")  # contact details include the address (Q55), right after the person's own
+    suggested = [p for p in suggested if p not in asked]
     entries, more = [], []
     for p in asked:
+        if p == "address":  # one Address block, or two with the second used only when different (Q54)
+            entries += address_entries(description)
+            continue
         kept, left = asked_parts(p, description)
         entries.append({"pattern": p, "title": (section(p) or {}).get("title"), "parts": kept, **({"more_parts": left} if left else {})})
         more += [f"{label} (in {(section(p) or {}).get('title') or p})" for label in left]
     offered = [str((section(p) or {}).get("title") or p) for p in suggested] + more
-    out = {"asked": entries,
+    out = {"first_reply": first_reply(description), "asked": entries,
            "suggested": [{"pattern": p, "title": (section(p) or {}).get("title")} for p in suggested],
            "nearest": near[0]["title"] if near else None,
            "ask": ("Forms like this often also have: " + ", ".join(offered)

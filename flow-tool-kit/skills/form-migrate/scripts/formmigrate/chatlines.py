@@ -24,8 +24,11 @@ MULTI_KINDS = ("multiselect", "checkbox-group")
 
 # The reply's facts come from printed lines, said as printed (issue 469: the first reply said "10 show/hide rules" from a
 # capture's raw condition count, the READ line said 6). Every reader that ends the first reply's read prints this one line.
-FIRST = ("Say it as printed, first in the reply: these counts and no other (no count of your own, no line about the plugin or "
-         "what runs), then the one question")
+# The read line is plain words with no label: a printed "READ:" label was said to the person (issue 477). The pages still
+# call it the READ line.
+FIRST = ("Say the line above as printed, first in the reply, and the scripts sentence when one is printed below: these counts "
+         "and no other (its rule count is the one rule count for every reply; no label, no count of your own, no line about "
+         "the plugin or what runs), then the one question")
 
 
 def is_fillable_pdf(document: dict) -> bool:
@@ -51,17 +54,30 @@ def read_summary(document: dict) -> str:
     what = "fillable fields" if is_fillable_pdf(document) else "questions"
     text = (f"{parts}, {boxes} {what} ({boxes - choices - signs} text, {choices} choices, "
             f"{signs} signature{'' if signs == 1 else 's'}), {required} required, "
-            f"{len(ir.show_rules(document))} show-and-hide rules (the one rule count for every reply)")
+            f"{len(ir.show_rules(document))} show-and-hide rules")
     return text + (f", {len(fields)} questions once each select-all list is one" if boxes != len(fields) else "")
 
 
 def read_line(document: dict) -> str:
-    return f"READ: {read_summary(document)}."
+    """The READ line: the words the reply says first, as printed, so it carries no label of its own."""
+    return f"I read {read_summary(document)}."
+
+
+def scripts_line(document: dict) -> str:
+    """The one statement every reply makes about a FormAssembly page's scripts (ladder.scripts_said), printed by its read
+    and by form-design's source print alike: "" for no scripts, or a source whose page code ladder does not know."""
+    from . import ladder  # here: only a source with scripts needs it
+
+    if (document.get("source") or {}).get("platform") != "formassembly":
+        return ""
+    return ladder.scripts_said(document.get("custom_scripts") or [])
 
 
 def captured(document: dict, note: str) -> list[str]:
-    """A capture's printed lines: the READ line, how to say it, then what was written, with no count of its own."""
-    return [read_line(document), FIRST + ".", note]
+    """A capture's printed lines: the READ line, how to say it, the scripts sentence when there is one, then what was
+    written, with no count of its own."""
+    scripts = scripts_line(document)
+    return [read_line(document), FIRST + ".", *([scripts] if scripts else []), note]
 
 
 def looks_like_id(text) -> bool:
@@ -102,6 +118,11 @@ def repeats(document: dict) -> list[str]:
             lines.append(f"REPEATS: {name}, one question the source lets people give more than once. It stays one question in "
                          "its section (no section setting); the draw lists it as a difference. Decide nothing else here, and load no "
                          "skill for it before the first canvas.")
+            continue
+        if any(f.get("common_section") == "references" for f in asked):  # issue 477: a Table drew "0 of 0" for References
+            lines.append(f"REPEATS: {name}, {len(asked)} questions a row: the References common section, one Repeater a row per "
+                         "reference in both looks, never a Table. Its section line takes \"| repeater\" and nothing else; the run "
+                         "sets its rows. Load no skill for it before the first canvas.")
             continue
         lines.append(f"REPEATS: {name}, {len(asked)} questions a row. Its section line takes \"| repeater\": a block the source "
                      "prints as a table takes \"| table\" in the original look, people included (source_table true); optimised, a "

@@ -30,7 +30,7 @@ One command prints at most 30,000 characters. A longer output is cut and kept in
 ## The reply says the run's lines
 
 - **The reply's first line is the printed one,** as printed: before the look question, the READ line the read prints (every reader prints it; the fillable check gives no count of its own); after a draw, the opening the run prints. Nothing comes before it: not a skill's name ("ftk-start is the front door"), not what runs next, not a note. A reply nothing printed for (an open request's one question) opens with its question.
-- **Every count and every ask is a printed line, said as printed.** The source's counts are the READ line's; the form's are the draw's facts line. The closing ask is the one line the draw prints as "The reply's one ask", and each line it prints as a statement is said as that statement. Nothing else in a reply states a count or asks a question: no count worked out from the source, no second "Want any of them?" or "Tell me which to add".
+- **Every count and every ask is a printed line, said as printed.** A printed line has no label to say (the READ line starts "I read"), and a FormAssembly page's scripts are its one printed sentence, the same in every reply. The source's counts are the READ line's; the form's are the draw's facts line. The closing ask is the one line the draw prints as "The reply's one ask", and each line it prints as a statement is said as that statement. Nothing else in a reply states a count or asks a question: no count worked out from the source, no second "Want any of them?" or "Tell me which to add".
 
 ## The plugin itself
 

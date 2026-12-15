@@ -41,6 +41,7 @@ from . import fieldfit, ladder, original as originalrule, planrules, starterlook
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
 import addressparts  # noqa: E402
 import orgprinciples  # noqa: E402
+import patterns  # noqa: E402  the design system's common sections: each one's own subtitle
 
 # A text box typed by its words, as a fillable PDF gives every box as text: an email, a phone, a date
 TYPED = ((re.compile(r"\be-?mail\b", re.I), ("FormattedInput", "email")),
@@ -245,6 +246,123 @@ def address_blocks(plan: dict, split: bool = False, original: bool = False) -> l
         page["sections"] = out
         if len(out) != before:
             _components(plan, page, before)
+    return lines
+
+
+# --- A second address used only when it is different (issue 476, Q54) ----------------------------------------------------
+# Two regular Address blocks, each in its own section; between them one plain question ("Mailing address is the same as
+# home address", or the source's own words); the second address's section hides when the question says they are the same.
+# The question is UX only (`ux_only`): it maps to no record, nothing is created for it, and the build and the mapping
+# skip it. Written once, here, for every route (FormAssembly, PDF, web, a plain description): the design system's
+# common section, address variant second_address (patterns/common-sections.json).
+IF_DIFFERENT = re.compile(r"\(?\s*\b(if\s+(it\s+is\s+|it's\s+|this\s+is\s+)?(different|not\s+the\s+same)(\s+from[^)]*)?|"
+                          r"when\s+(it\s+is\s+)?different)\b\s*\)?", re.I)
+SWITCH = re.compile(r"\b(different|differs|same\s+as|same\s+address)\b", re.I)
+SAME_FIELD = "FlowToolKit__Mailing_Same_As_Physical__c"  # the package's own switch field: never a new field for a UX-only question
+UX_ONLY = "not saved, only shows or hides the next section"  # the field audit's words for it
+UX_ONLY_PLACEMENT = f"submission: {UX_ONLY}"
+
+
+def _address_row(section: dict) -> dict | None:
+    return next((f for f in section.get("fields") or [] if f.get("control") == "Address" and f.get("variant") == "Address"), None)
+
+
+def _switch(f: dict) -> bool:
+    """A question that only asks whether the second address is the same as (or different from) the first one."""
+    return f.get("control") != "Address" and bool(SWITCH.search(str(f.get("label") or ""))) and bool(
+        re.search(r"\baddress", str(f.get("label") or ""), re.I) or f.get("ux_only"))
+
+
+def address_name(section: dict, row: dict | None = None) -> str:
+    """An address's own name ("Mailing address"), from its section title or its row's words, number and "(if different)"
+    left out; "" when neither says more than the part."""
+    label = (row or {}).get("label")
+    own = qualifier(IF_DIFFERENT.sub("", str(label or "")))
+    if own and len(own.split()) <= 2:  # "Physical Street" says more than "2 Address": Physical address
+        return f"{own.capitalize()} address"
+    for text in (section.get("Header_Title__c"), section.get("Title__c"), label):
+        words = IF_DIFFERENT.sub("", re.sub(r"^\d+[.)]?\s+", "", str(text or ""))).strip(" :-")
+        if words and re.search(r"\baddress", words, re.I) and qualifier(words):  # "Home address", never a bare "Address"
+            return words[:1].upper() + words[1:].lower() if words.isupper() or words.istitle() else words[:1].upper() + words[1:]
+    return ""
+
+
+def second_address(plan: dict, original: bool = False) -> list[str]:
+    """The second-address pattern on the starter's plan (after address_blocks): a second address the source or the request
+    uses only when it differs ("Mailing address (if different)", a question "Is your mailing address different?", or a
+    rule on such a question) is its own section right after the first address's, with the one plain question at the end of
+    the first address's section and the section rule on the second. With the original look no title is added."""
+    lines = []
+    for p, page in enumerate(planrules.pages(plan)):
+        sections = page.get("sections") or []
+        j = 1
+        while j < len(sections):
+            second = sections[j]
+            row2 = _address_row(second)
+            k, between = j - 1, None
+            if row2 and k > 0 and sections[k].get("fields") and all(_switch(f) for f in sections[k]["fields"]) and len(sections[k]["fields"]) == 1:
+                between, k = k, k - 1
+            first = sections[k] if row2 else None
+            if not first or not _address_row(first) or first is second:
+                j += 1
+                continue
+            asked = sections[between]["fields"][0] if between is not None else next(
+                (f for f in reversed(first.get("fields") or []) if _switch(f)), None)
+            if asked is None:  # a switch asked inside the second address's own section, before it
+                asked = next((f for f in second.get("fields") or [] if _switch(f)), None)
+            words = IF_DIFFERENT.search(" ".join(str(t or "") for t in (second.get("Header_Title__c"), second.get("Title__c"), row2.get("label"),
+                                                                      sections[between].get("Header_Title__c") if between is not None else "")))
+            if asked is None and not words:
+                j += 1
+                continue
+            name1 = address_name(first, _address_row(first)) or "the address above"
+            name2 = address_name(second, row2) or (address_name(sections[between]) if between is not None else "") or "Mailing address"
+            for holder in (first, second):
+                if asked in (holder.get("fields") or []):
+                    holder["fields"].remove(asked)
+            # One field for the question on every route: the package's own switch (a checkbox), never a new field. Its words
+            # are the source's with the original look, else the plain statement; a question that says "different" shows
+            # the second address when ticked, one that says "same" hides it
+            said = str((asked or {}).get("label") or "").strip()
+            # The rule is the source's own, stated in words: "(if different)", else its question (the rule count takes it so)
+            stated = words.group(0).strip(" ()") if words else said if asked and asked.get("source_id") else ""
+            label = said if original and said else f"{name2} is the same as {name1[:1].lower() + name1[1:]}"
+            shows = bool(re.search(r"\bdiffer", label, re.I))
+            asked = {**({"source_id": asked["source_id"]} if asked and asked.get("source_id") else {}), "label": label,
+                     "object": "Form_Submission__c", "field": SAME_FIELD, "control": "Checkbox", "variant": "checkbox",
+                     "widths": [12, 12, 12], "required": False, "ux_only": True, "placement": UX_ONLY_PLACEMENT, "status": "supported"}
+            rule = {"label": f"{name2} is {'different' if shows else 'the same'}", "object": "Form_Submission__c",
+                    "mode": "showWhen" if shows else "hideWhen", "type": "AND", "conditions": [{"field": SAME_FIELD, "operator": "TRUE"}],
+                    **({"source_stated": stated} if stated else {})}
+            for f in second.get("fields") or []:
+                f.pop("condition", None)
+            second["condition"] = rule
+            if not original:  # titled by its own words, "(if different)" left out: the rule says it
+                second.pop("Show_Header__c", None)
+                titles = [IF_DIFFERENT.sub("", str(s.get("Header_Title__c") or "")).strip(" :-")
+                          for s in (second, sections[between] if between is not None else {})]
+                second["Header_Title__c"] = next((w for w in titles if w and qualifier(w) and not starterlook.generic(w, None)), name2)
+                row2["label"] = IF_DIFFERENT.sub("", str(row2.get("label") or "")).strip(" :-") or name2
+            # The question stands between the two addresses. With the optimised look it is an untitled section of its own (an
+            # address's section holds only its address); with the original look it stays at the end of the source's own
+            # section, after the first address (#452: the source's section stays one box). Either way the package hides
+            # exactly the second address's section, never a part of one
+            if original:
+                first["fields"].append(asked)
+                if between is not None:
+                    sections.pop(between)
+                    j -= 1
+            else:
+                if between is None:
+                    sections.insert(j, {**({"_key": first["_key"]} if "_key" in first else {}), "fields": []})
+                    between, j = j, j + 1
+                holder = sections[between]
+                for key in ("Header_Title__c", "Header_Subtitle__c", "Show_Header__c"):
+                    holder.pop(key, None)
+                holder.update(fields=[asked], Section_Frame__c="clean")
+            lines.append(f"pages[{p}]: {name2} shows only when it is not the same as {name1} (the second-address pattern; "
+                         f"{asked['label']!r} is not saved, it only shows or hides the next section)")
+            j += 1
     return lines
 
 
@@ -464,8 +582,76 @@ def _widths(plan: dict, field: dict) -> list | None:
     return [large, large if large >= 6 else 6, 12]
 
 
-# The run's own one-line subtitle under a titled section (starter_plan.py writes it): help.density follows it
-SECTION_LINE = "Answer each question in this part of the form."
+# The generic filler the run once wrote under every titled section: never written again, and refused by the check (issue
+# 476, Q56). Each section gets a subtitle that gives its context instead (subtitle_for)
+FILLER = "Answer each question in this part of the form."
+# Words a question's label opens with that say nothing of what it asks, and words kept in capitals in a subtitle
+LEAD = re.compile(r"^(please\s+)?(enter|provide|list|give|tell us|select|choose|upload|attach)\s+(your\s+|the\s+)?|^your\s+", re.I)
+DANGLING = {"a", "an", "the", "of", "to", "for", "in", "on", "at", "by", "with", "and", "or", "is", "are", "am"}
+PROPER = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march", "april",
+          "may", "june", "july", "august", "september", "october", "november", "december", "english", "spanish", "french", "i"}
+
+
+def _plain_words(text) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]+", re.sub(r"^\d+[.)]?\s+", "", str(text or "")).lower()) if w not in ("the", "a", "an", "your", "and", "of")]
+
+
+def restates_title(subtitle, title) -> bool:
+    """A subtitle that is only its section's title again ("Availability" under "3 Availability"), or the filler."""
+    said = _plain_words(subtitle)
+    return not said or " ".join(said) == " ".join(_plain_words(FILLER)) or (bool(title) and set(said) <= set(_plain_words(title)))
+
+
+def _phrase(label) -> str:
+    """A question's label as a few words of a subtitle ("Country of Origin" is "country of origin"); "" for a question
+    asked as a sentence or a long label."""
+    text = str(label or "")
+    if "?" in text:
+        return ""
+    text = LEAD.sub("", re.sub(r"\([^)]*\)", "", text).strip().rstrip(":.").strip()).strip()
+    words = text.split()
+    if not words or len(words) > 6 or words[0].lower() in ("i", "we", "my") or words[-1].lower() in DANGLING:
+        return ""  # a statement the person completes ("I am a:"), never a name for what is asked
+    return " ".join(w if (w.isupper() and len(w) > 1) or (n and w.lower() in PROPER) else w.lower() for n, w in enumerate(words))
+
+
+def questions_line(fields: list) -> str:
+    """A short line from what a section asks: "Citizenship status, country of origin and visa type." Asked only as
+    sentences, the first question says it: "3 questions, starting with: Why do you want to study with us?"."""
+    asked = [f for f in fields if not f.get("ux_only") and not (f.get("control") == "Address" and f.get("variant") != "Address")]
+    columns = [c for f in asked for c in (f.get("repeater") or {}).get("columns") or []]
+    labels = [str(c.get("label") or "") for c in columns] or [str(f.get("label") or "") for f in asked]
+    names = list(dict.fromkeys(p for p in map(_phrase, labels) if p))
+    if names:
+        shown = names[:3]
+        line = (", ".join(shown[:-1]) + " and " + shown[-1]) if len(shown) > 1 else shown[0]
+        line += " and more" if len(names) > 3 else ""
+        line = line.replace(" and ", ", ", line.count(" and ") - 1) if line.count(" and ") > 1 else line
+        return line[:1].upper() + line[1:] + "."
+    first = next((label.strip() for label in labels if label.strip()), "")
+    if not first:
+        return ""
+    first = first if len(first) <= 60 else first[:57].rsplit(" ", 1)[0].rstrip(" ,;:.") + "..."
+    return f"One question: {first}" if len(labels) == 1 else f"{len(labels)} questions, starting with: {first}"
+
+
+def subtitle_for(section: dict) -> str:
+    """A short subtitle that gives a titled section its context (issue 476, Q56): the common section's own
+    (design-system patterns), the second address's when its rule shows it only when different, else a line made from the
+    section's questions; never the filler and never the title restated. "" when nothing says more than the title."""
+    title = section.get("Header_Title__c") or section.get("Title__c") or ""
+    fields = section.get("fields") or []
+    if _address_row(section) is not None:
+        found = [patterns.subtitle("address", "second_address" if section.get("condition") else None)]
+    else:
+        asked = [f for f in fields if not f.get("ux_only")]
+        labels = [{"label": c.get("label")} for f in asked for c in (f.get("repeater") or {}).get("columns") or []] or asked
+        best = patterns.best_section({"Header_Title__c": title, "fields": labels})
+        found = [patterns.subtitle(best)] if best else []
+    for line in [*found, questions_line(fields)]:
+        if line and not restates_title(line, title):
+            return line
+    return ""
 # A format hint as a placeholder (help.placeholder), by the plan's control and variant; other inputs have no honest hint
 PLACEHOLDERS = {("FormattedInput", "email"): "name@example.com", ("FormattedInput", "url"): "https://"}
 THEMES = ("box", "shadow", "visualPicker")  # headers.theme: an inner section theme other than the house's clean
@@ -535,10 +721,14 @@ def follow_density(do: _Follow, section, sid, title, where) -> None:
     """Clean: no subtitle of the run's own under a titled section (the source's own subtitle stays). Rich: the run's
     one-line subtitle under a titled section that has none, with the optimised look (the original adds no words)."""
     density = do.clear("help.density")
-    if density == "clean" and section.get("Header_Subtitle__c") == SECTION_LINE and not section.get("subtitle_source"):
+    # The run records the line it wrote (subtitle_by_run): a subtitle changed since is the plan's own and stays
+    if density == "clean" and section.get("Header_Subtitle__c") and section.get("Header_Subtitle__c") == section.get("subtitle_by_run") \
+            and not section.get("subtitle_source"):
         do(section, sid, "Header_Subtitle__c", None, "help.density", title, where)
     elif density == "rich" and _titled(section) and section.get("fields") and not section.get("Header_Subtitle__c") and not do.original:
-        do(section, sid, "Header_Subtitle__c", SECTION_LINE, "help.density", title, where)
+        line = subtitle_for(section)
+        if line and do(section, sid, "Header_Subtitle__c", line, "help.density", title, where):
+            section["subtitle_by_run"] = line
 
 
 def follow_long_text(do: _Follow, section, sid, title, where) -> None:
@@ -696,9 +886,11 @@ def follow_rows(do: _Follow, page: dict, p: int) -> None:
             out.append(section)
             continue
         rest = {k: v for k, v in section.items() if k not in OWN_WORDS}
-        more = {"Header_Title__c": "More details", **({"Header_Subtitle__c": SECTION_LINE} if section.get("Header_Subtitle__c") == SECTION_LINE else {})}
         out.append({**section, "fields": chunks[0]})
-        out += [{**rest, **more, "fields": chunk} for chunk in chunks[1:]]
+        for chunk in chunks[1:]:
+            more = {**rest, "Header_Title__c": "More details", "fields": chunk}
+            line = subtitle_for(more) if section.get("subtitle_by_run") else ""
+            out.append({**more, **({"Header_Subtitle__c": line, "subtitle_by_run": line} if line else {})})
         do.record(sid, "sections", "layout.rows", title, f"pages[{p}] ({title}): grouped into {len(chunks)} sections of at most {most} rows, "
                                                          "the org's design principle (Rows per section)")
         changed = True

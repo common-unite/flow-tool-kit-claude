@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field as dataclass_field
 
-from . import signers
+from . import ladder, signers
 
 
 @dataclass
@@ -151,7 +151,9 @@ def build(document: dict, proposals, validation: list[dict],
 
     # 7. Custom code and calculations - the rebuild-direction decision (the ladder).
     items = list(ladder_items or [])
-    if items or document["custom_scripts"]:
+    # FormAssembly's own page code is never a rebuild question (issue 477)
+    own_scripts = [s for s in document["custom_scripts"] if not ladder.platform_script(s.get("body") if isinstance(s, dict) else s)]
+    if items or own_scripts:
         stepped = [i for i in items if i.get("rung") != "native"]
         add(
             "Calculations and custom code",
@@ -171,7 +173,7 @@ def build(document: dict, proposals, validation: list[dict],
                 "Custom component: a Lightning Web Component, built and changed by a developer",
             ],
             evidence=[f"{i['element']}: {i['rung_label']} ({i['reason']})" for i in items[:8]]
-            or [f"{len(document['custom_scripts'])} custom scripts found on the form."],
+            or [f"{len(own_scripts)} custom scripts found on the form."],
         )
 
     # 7b. Two questions that matched one field: never merged, always asked.
