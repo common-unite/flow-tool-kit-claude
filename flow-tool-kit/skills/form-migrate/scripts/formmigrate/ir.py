@@ -344,6 +344,40 @@ def derive_field_id(label: str, used: set[str]) -> str:
     return candidate
 
 
+def show_rules(document: dict) -> list[list[dict]]:
+    """The source's show-and-hide rules as a person counts them: one per distinct "when" that shows or hides questions.
+    A rule on something no one answers (a Save and Resume block) is not one, and one "when" written on several questions
+    or blocks (a mailing address's street and the rest of it) is one rule. Each item lists the conditions it merges.
+    The one count the READ line and every reply give (issue 467: 10, then "8 where your original had 9")."""
+    nodes = {str(n.get("id")): n for n in document.get("structure") or [] if n.get("id")}
+    fields = [f for f in document.get("fields") or [] if f.get("id")]
+
+    def above(field: dict) -> set:
+        node_id, seen = str(field.get("section_id") or field.get("section_path") or ""), set()
+        while node_id in nodes and node_id not in seen:
+            seen.add(node_id)
+            node_id = str(nodes[node_id].get("parent_id") or "")
+        return seen
+
+    def governed(element_id) -> frozenset:
+        element_id = str(element_id)
+        return frozenset(str(f["id"]) for f in fields if str(f["id"]) == element_id or element_id in above(f))
+
+    rules = []
+    for condition in document.get("conditions") or []:
+        covers = governed(condition.get("element_id"))
+        if not covers:
+            continue  # it shows or hides nothing a person answers
+        when = condition.get("expression") or condition.get("reads_as")
+        same = next((r for r in rules if r["when"] == when), None)
+        if same:
+            same["covers"] |= covers
+            same["conditions"].append(condition)
+        else:
+            rules.append({"when": when, "covers": covers, "conditions": [condition]})
+    return [r["conditions"] for r in rules]
+
+
 def to_json(document: dict) -> str:
     """Serialize the IR with stable ordering and readable indentation."""
     return json.dumps(document, indent=2, ensure_ascii=False)

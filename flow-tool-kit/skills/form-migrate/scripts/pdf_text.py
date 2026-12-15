@@ -14,7 +14,7 @@ With pypdf installed the count comes from pypdf's full read. It prints one line 
 
 The read writes <out_dir>/pdf-text.txt (the page text, page by page) and, when the PDF has fillable fields
 and pypdf is installed, <out_dir>/pdf-fields.json (each field's name, question text, kind, required flag,
-choices and page). A fillable PDF without pypdf stops (exit 3) and writes nothing, unless the person chose
+choices and page). A fillable PDF without pypdf stops (a STOP line; main() returns 3, the command exits 0) and writes nothing, unless the person chose
 to go on from the printed text: then pass --printed-text-only.
 
 A heading that prints its number twice, in a badge and in the words beside it ("1 SECTION 1: ..."), is written once,
@@ -126,4 +126,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # At the command line a STOP exits 0 too: the line is the answer (a non-zero exit showed as "Failed" in chat, issue 467)
+    code = main()
+    sys.exit(GO_ON if code == STOP else code)

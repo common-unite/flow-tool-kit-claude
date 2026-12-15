@@ -839,20 +839,17 @@ class Check:
         if source.unread("conditions"):
             self.add(NOTE, "rules.unread", "The original's show and hide rules could not be read, so they are not compared.")
             return
-        compared = 0
         for rule in source.ir.get("conditions") or []:
             placed = [i for i in source.governed(rule.get("element_id")) if i in form.placed]
             if not placed:
                 continue  # it governs nothing the form asks
-            compared += 1
             if any(form.placed[i][1].get("condition") or form.placed[i][0].get("condition") or self.row_rule(i) for i in placed):
                 continue
             when = clip(rule.get("reads_as") or rule.get("expression") or "a rule the read kept only as a tree", 110)
             self.add(ERROR, "rule.missing", f"The original shows {listed([source.label(i) for i in placed], 3)} only when {when}; the form always shows it.",
                      str(rule.get("element_id")), "write the question's show rule, or record why it is always shown")
-        mine = sum(1 for _, f in form.fields if f.get("condition")) + sum(1 for _, s, _ in form.sections if s.get("condition"))
-        if mine < compared:
-            self.add(NOTE, "rules.count", f"The original has {compared} show and hide rule(s) on these questions; the form has {mine}.")
+        # No count beside the rules: each one was compared above and a missing one is named. A count of the form's ruled
+        # questions against the original's rules read "8 where your original had 9" with every rule drawn (issue 467)
         self.rules_added({i for rule in source.ir.get("conditions") or [] for i in source.governed(rule.get("element_id"))})
 
     def rules_added(self, ruled: set) -> None:

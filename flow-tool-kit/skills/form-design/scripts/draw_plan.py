@@ -278,7 +278,7 @@ def main(argv=None) -> int:
         if brand:
             groups.insert(0, {"kind": "brand", "boards": [brand]})
         tail = [boards.confirmations_board(ctxs)] + boards.email_boards(ctxs, images)
-        tail += boards.audit_boards([r for _, rs in rows for r in rs], ctxs[0].style, len(ctxs))
+        tail += boards.audit_boards([r for _, rs in rows for r in rs], ctxs[0].style, len(ctxs), [x for c in ctxs for x in boards.row_lines(c)])
         groups.append({"kind": "tail", "boards": tail})
         for g in groups:
             everything += g["boards"] + ([g["notes_board"]] if g.get("notes_board") else [])
