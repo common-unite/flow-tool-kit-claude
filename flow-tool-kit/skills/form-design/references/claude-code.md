@@ -5,10 +5,11 @@ The Claude Code part of [drawing.md](drawing.md). A chat follows [chat.md](chat.
 ## Claude Code (`--mode code`, the default)
 
 1. Create the canvas from the **Design** artifact type, naming the person's **FlowToolKit Forms** design system when `flow-tool-kit.json` links one, so the type does not fall back to another system. With no link, install none: the run writes the design system files into the canvas itself. Follow the type's instructions that come back with the create result. Record the canvas link in the plan as `canvas_url` (later runs and the review use it) and give it to the person.
-2. Upload the images in `uploads.json` (`file_paths`, 25 a call), record each url in `design/blobs.json`, run `draw_plan.py` again.
+2. After the canvas exists, make the `PICTURES:` calls the run printed, in order: `upload_asset` with every picture in `uploads.json` (each already 1 MB or smaller, 25 a call), then `copy_asset` for the brand kit's pictures (10 ids a call). Both take the artifact's slug (its UUID), never a claude.ai link: when the run had only a link, a `first get_artifact` line comes first, and its slug replaces the placeholder. Then run the command the last `PICTURES:` line gives, with the returned urls by name: it records them in `design/blobs.json` and redraws ([drawing.md](drawing.md), Images).
 3. Run the render check and look at every screenshot (below).
 4. Publish each batch of `publish-batches.json` in order, with `root` set to the `design/` folder. The five design system files are copied server side from the person's own design system when there is a link (`{"artifact": <link>, "path": ...}`), and are local files written from the plugin's kit when there is none; `canvas.json` goes in the last batch so the canvas opens on a complete set.
 5. Before every later publish, read the canvas first: a comment pinned on it makes a new version, and a publish must build on that version.
+6. After the last publish, the read-back check: `list_files` on the canvas, `read_file` with `paths` for `project/canvas.json` and every `.dc.html` it shows, saved under `design/readback/` at their canvas paths, then `python3 _shared/lib/canvasimages.py check design/readback --blobs design/blobs.json`. Anything but PASS is fixed and published again before the canvas is handed over.
 
 ## The render check (Claude Code)
 

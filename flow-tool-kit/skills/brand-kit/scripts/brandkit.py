@@ -8,6 +8,7 @@
     python3 brandkit.py tokens <brand-kit.json>
     python3 brandkit.py global-styles <brand-kit.json> --org-wide [--export <exported.json>] --out <global-styles-import.json>
     python3 brandkit.py plan-style <brand-kit.json> [--plan-dir _forms/<slug>] [--config flow-tool-kit.json] [--org <org Id>]
+                                   [--from-kit <the kit's link> --index <its project/design-system.json>]
 
 contrast       each color's contrast with white, and the darkened shade that reaches 4.5:1 when it falls short.
 picks          picks.json from candidates.json's numbered `chatPicks`, numbers kept internal (the person picks in the picker,
@@ -393,6 +394,20 @@ def global_styles_import(kit, exported=None):
     return dict(sorted(merged.items())), added, kept
 
 
+def kit_copies(kit, index, link):
+    """images_from_kit: the kit's logo and banner as assets of the kit's own artifact, by the ids its design-system.json holds,
+    so a canvas copies them in one copy_asset call (the Design type's SKILL.md, step 4) and never names the kit's blob url or a
+    website's address, which a canvas does not load (issue 492)."""
+    files = {f"assets/{g}/{f.get('name')}": f for g, body in ((index or {}).get("assetGroups") or {}).items()
+             for f in (body.get("files") or {}).values()}
+    out = {}
+    for role in ("logo", "banner"):
+        found = files.get(((kit.get("images") or {}).get(role) or {}).get("file"))
+        if link and found and found.get("blob"):
+            out[role] = {"from": link, "id": str(found["blob"]).removeprefix("/_blob/"), "size": found.get("size")}
+    return out
+
+
 def plan_style(kit, images=None, names=None):
     """The keys form-design's plan.json takes from the kit (_shared/standards/plan-format.md). `names` are this org's Asset File
     names by role; a picture without one is drawn, and loaded before the build."""
@@ -488,6 +503,8 @@ def command(argv=None):
     p.add_argument("--plan-dir", help="the form's folder; image paths are written relative to it")
     p.add_argument("--config", default="flow-tool-kit.json", help="the project config, for this org's picture names")
     p.add_argument("--org", help="the org's Id in it (default: the only org there)")
+    p.add_argument("--from-kit", help="the brand kit's link: with --index, its pictures are copied to the canvas (images_from_kit)")
+    p.add_argument("--index", help="the kit's project/design-system.json, which holds each picture's asset id")
     a = parser.parse_args(argv)
 
     if a.command == "contrast":
@@ -574,7 +591,11 @@ def command(argv=None):
                 if path:
                     images[role] = os.path.relpath((manifest.parent / path).resolve(), base).replace(os.sep, "/")
         names = brandimages.names_in_org(brandimages.load_config(a.config), kit.get("slug") or slugify(kit["brandName"]), a.org)
-        print(json.dumps(plan_style(kit, images, names), indent=1, ensure_ascii=False))
+        out = plan_style(kit, images, names)
+        copies = kit_copies(kit, load(a.index) if a.index else None, a.from_kit)
+        if copies:
+            out["images_from_kit"] = copies
+        print(json.dumps(out, indent=1, ensure_ascii=False))
         unnamed = [r for r in ("logo", "banner", "tile") if r in (kit.get("images") or {}) and r not in names]
         if unnamed:
             print(f"note: not known in this org yet: {', '.join(unnamed)}. Draw with the pictures; before the build, load them into the org "
