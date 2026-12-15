@@ -1,11 +1,11 @@
 ---
 name: ftk-start
-description: The front door for Flow Tool Kit (FTK) forms in Salesforce: load it first, before any text, whenever someone wants a form built, converted, designed or changed, even when they never say Flow Tool Kit or Form Template, or names Flow Tool Kit forms. Use for "let's add this form to Salesforce", "can we convert this form?", a PDF, Word file, screenshot or photo of a form, a FormAssembly, Jotform, Google Forms or other web form link, a new form template, flow form or form component, an intake, application, registration or sign-up form, a Repeater or Table, a mockup before building, or "can you see my Salesforce org from here?". Experience Cloud site pages go to sites-start.
+description: Flow Tool Kit (FTK) forms in Salesforce. Load it first, silently (no line before it or "I'll load"), whenever someone wants a form built, converted, designed or changed, even when they never say Flow Tool Kit or Form Template, or names Flow Tool Kit forms. Use for "let's add this form to Salesforce", "can we convert this form?", a PDF, Word file, screenshot or photo of a form, a FormAssembly, Jotform, Google Forms or other form link, a new form template, flow form or form component, an intake, application, registration or sign-up form, a Repeater or Table, a mockup before building, or "can you see my Salesforce org from here?". Experience Cloud site pages go to sites-start.
 ---
 
 # FTK Start
 
-The entry point for building on Flow Tool Kit, and the first skill to load for any form request, whether or not the person says Flow Tool Kit. A person asks in their own words; this skill settles the few things only they can answer, states a short plan, and then runs the specialist skills in the right order itself.
+The entry point for building on Flow Tool Kit, and the first skill to load for any form request, whether or not the person says Flow Tool Kit. A person asks in their own words; this skill settles what only they can answer, states a short plan, then runs the specialist skills in order itself.
 
 It decides **what happens and in what order**; the specialist skills own the detailed work and their rules, never redone here.
 

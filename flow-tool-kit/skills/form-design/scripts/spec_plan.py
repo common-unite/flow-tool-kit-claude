@@ -535,6 +535,10 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         fields += [dict(by_id[j], section_id=where[i], section_path=where[i]) for j in folded if folded[j].anchor == i]
     rest = [f for f in ir.get("fields") or [] if f.get("id") not in placed and f.get("id") not in dropped and f.get("id") not in folded]
     work["fields"] = [*fields, *(dict(f, section_id=None, section_path=None) for f in rest)]
+    # The read's own sections, dropped questions included: the blocks the source prints are counted from it (issue 481:
+    # one reference block listed, the other dropped, drew a References Repeater with no row)
+    work["read_fields"] = [{"id": f.get("id"), "label": f.get("label"), "section_id": f.get("section_id") or f.get("section_path")}
+                           for f in ir.get("fields") or []]
     plan = starter_plan.build(work, folder, look or None, head.get("form") or None, kind, edition, org_id, named_sections=True,
                               additions=additions or None)
     if brand:

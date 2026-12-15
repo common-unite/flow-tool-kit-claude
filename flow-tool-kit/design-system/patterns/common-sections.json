@@ -22,10 +22,13 @@
    "seen_titles": [
     "Agreement",
     "Certify",
+    "Confirm and send",
     "Consent",
     "Declaration",
     "Partner agreement",
-    "Signature"
+    "Signature",
+    "The rules",
+    "Volunteer waiver"
    ],
    "fields": [
     {
@@ -125,16 +128,7 @@
     "OP03",
     "SM05",
     "SV05"
-   ],
-   "known_gaps": {
-    "forms": [
-     "HR04",
-     "NP09",
-     "NP10",
-     "SV05"
-    ],
-    "why": "These catalog forms sign with a typed name only; the package corrects them. The rule above stands: never copy their shape."
-   }
+   ]
   },
   {
    "id": "contact",

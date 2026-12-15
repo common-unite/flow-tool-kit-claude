@@ -101,7 +101,11 @@ def done(step: dict) -> bool:
     return not step["shell"] and not step["left"]
 
 
-def say(step: dict, plan_path: pathlib.Path) -> list[str]:
+# The reply's last line, printed last (issue 481: the plain description's reply ended on its ask, with no canvas link at all)
+LINK = "The reply's last line, as it is, after everything else it says"
+
+
+def say(step: dict, plan_path: pathlib.Path, canvas_url: str | None = None) -> list[str]:
     """The run's last lines: the errors of a section kept as a shell, then what to do next, in one of two exact phrases."""
     lines = []
     if step["held"] and not step["shell"]:
@@ -114,6 +118,7 @@ def say(step: dict, plan_path: pathlib.Path) -> list[str]:
         lines.append(f"All sections drawn ({step['total']} of {step['total']}). Publish these calls; then the design notes and assumptions, "
                      "then the component library check, never an org query first. The reply's text ends with the canvas link, its "
                      "URL written out, in every reply that ends a draw or a redraw.")
+        lines.append(f"{LINK}: Your canvas: {canvas_url or '<the canvas URL, written out>'}")
         return lines
     names = ", ".join(f"pages[{p}].sections[{s}]" for p, s in step["held"])
     drawn = f"{len(step['drawn'])} of {step['total']} section(s) drawn"

@@ -585,6 +585,9 @@ def _widths(plan: dict, field: dict) -> list | None:
 # The generic filler the run once wrote under every titled section: never written again, and refused by the check (issue
 # 476, Q56). Each section gets a subtitle that gives its context instead (subtitle_for)
 FILLER = "Answer each question in this part of the form."
+# The generic page intro the run once wrote on every page (issue 481): never written, and refused by the check
+PAGE_FILLER = "Please answer the questions below. Required questions are marked, and the rest can be left blank."
+GENERIC_INTRO = re.compile(r"^\s*(please\s+)?(answer|fill in|complete)\s+(each of\s+|all\s+)?the\s+(questions|fields)\s+(below|on this page)\b", re.I)
 # Words a question's label opens with that say nothing of what it asks, and words kept in capitals in a subtitle
 LEAD = re.compile(r"^(please\s+)?(enter|provide|list|give|tell us|select|choose|upload|attach)\s+(your\s+|the\s+)?|^your\s+", re.I)
 DANGLING = {"a", "an", "the", "of", "to", "for", "in", "on", "at", "by", "with", "and", "or", "is", "are", "am"}
@@ -635,19 +638,35 @@ def questions_line(fields: list) -> str:
     return f"One question: {first}" if len(labels) == 1 else f"{len(labels)} questions, starting with: {first}"
 
 
+def _stems(text) -> set:
+    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in _plain_words(text)} - DANGLING
+
+
+def names_unasked(pattern: str, labels: list) -> bool:
+    """The common section's subtitle names a part this section does not ask: "The days and times that suit you best."
+    over an Availability that asks only the days invented "times" (issue 481). A subtitle says only what the section asks."""
+    taken = {f.get("field") for chosen in patterns.assign_parts(pattern, labels) for f in chosen}
+    asked = set().union(*(_stems(label) for label in labels)) if labels else set()
+    asked |= set().union(*(_stems(f.get("label")) for f in patterns.parts(pattern) if f.get("field") in taken)) if taken else set()
+    missing = set().union(*(_stems(f.get("label")) for f in patterns.parts(pattern) if f.get("field") not in taken)) - asked
+    return bool(missing & _stems(patterns.subtitle(pattern)))
+
+
 def subtitle_for(section: dict) -> str:
     """A short subtitle that gives a titled section its context (issue 476, Q56): the common section's own
     (design-system patterns), the second address's when its rule shows it only when different, else a line made from the
     section's questions; never the filler and never the title restated. "" when nothing says more than the title."""
     title = section.get("Header_Title__c") or section.get("Title__c") or ""
     fields = section.get("fields") or []
-    if _address_row(section) is not None:
+    if _address_row(section) is not None and all(f.get("control") == "Address" for f in fields):
+        # an address's own section; one the original look keeps among the person's questions (About You) is not about the
+        # address alone (issue 481)
         found = [patterns.subtitle("address", "second_address" if section.get("condition") else None)]
     else:
         asked = [f for f in fields if not f.get("ux_only")]
         labels = [{"label": c.get("label")} for f in asked for c in (f.get("repeater") or {}).get("columns") or []] or asked
         best = patterns.best_section({"Header_Title__c": title, "fields": labels})
-        found = [patterns.subtitle(best)] if best else []
+        found = [patterns.subtitle(best)] if best and not names_unasked(best, [str(f.get("label") or "") for f in labels]) else []
     for line in [*found, questions_line(fields)]:
         if line and not restates_title(line, title):
             return line
@@ -1040,7 +1059,9 @@ def guardian_sections(plan: dict, split: bool = False) -> list[str]:
             rest = [f for f in fields if f not in theirs]
             frame = {k: v for k, v in section.items() if k not in ("fields", "Header_Title__c", "Header_Subtitle__c", "Title__c", "condition",
                                                                  "subtitle_source", "rich_text", "rich_text_collapsed")}
-            out += [{**section, "fields": rest}, {**frame, "Header_Title__c": GUARDIAN_TITLE, "fields": theirs}]
+            theirs_section = {**frame, "Header_Title__c": GUARDIAN_TITLE, "fields": theirs}
+            line = subtitle_for(theirs_section)  # every titled section has its line of context, in both looks (Q56; issue 481)
+            out += [{**section, "fields": rest}, {**theirs_section, **({"Header_Subtitle__c": line, "subtitle_by_run": line} if line else {})}]
             lines.append(f"pages[{p}].sections[{s}]: the parent or guardian's questions are a section of their own")
         if len(out) != len(page.get("sections") or []):
             page["sections"] = out
