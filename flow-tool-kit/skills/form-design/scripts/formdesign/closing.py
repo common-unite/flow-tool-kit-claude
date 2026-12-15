@@ -3,12 +3,21 @@ build step, or a fillable PDF's "is that right?" beside the look question. A dra
 order of what the person must decide first, and prints one as the reply's ask; each of the others is one statement the
 person can take up, never a second question.
 
+Every ask a reply makes is one this module prints (issue 469: a brief's "Tell me which of those to add" and the brand
+kit's question closed one reply, and a "[program contact]" on the Confirmation board was never asked). A statement asks
+nothing: no question mark and no "tell me" or "say so" (pinned by tests/skills/form-design/test_retest_469.py).
+
 Python 3 standard library only.
 """
 from __future__ import annotations
 
+import re
+
 ONE = "The reply's one ask, at its end, as it is (ask nothing else in this reply; the next step is a statement, never a second question)"
 STATED = "Not asked in this reply, which has its one ask: say it as one statement, as it is"
+# A placeholder the starter writes into the form's own words ("[program contact]", "[two business days]")
+PLACEHOLDER = re.compile(r"\[[^\[\]<>{}]{2,60}\]")
+SHOWN = ("Confirmation_Page_Message__c", "Offline_Message__c")  # the template's words the Confirmation board draws
 
 
 def lines(asks: list, indent: str = "    ") -> list[str]:
@@ -23,3 +32,50 @@ def lines(asks: list, indent: str = "    ") -> list[str]:
     if not out:
         out.append(f"{indent}This reply asks nothing: it ends on the canvas link and the next step as one statement.")
     return out
+
+
+def placeholders(plan: dict) -> list[str]:
+    """Each placeholder the Confirmation board shows, in order, once."""
+    template = plan.get("template") or {}
+    found: list = []
+    for key in SHOWN:
+        for words in PLACEHOLDER.findall(str(template.get(key) or "")):
+            if words not in found:
+                found.append(words)
+    return found
+
+
+def placeholder_ask(plan: dict) -> tuple | None:
+    """A placeholder on the canvas is named in the closing lines: asked when it is the reply's one ask, else stated."""
+    found = placeholders(plan)
+    if not found:
+        return None
+    names = ", ".join(found)
+    asked = next((str(q.get("ask")) for q in plan.get("questions") or [] if any(p in str(q.get("ask") or "") for p in found)), None)
+    return (f"The Confirmation board shows {names}, a placeholder the source did not fill:",
+            asked or f"What should {names} say on the confirmation?",
+            f"The confirmation shows {names} as a placeholder until it is filled in.")
+
+
+def brief_offer(plan: dict, ir: dict | None) -> tuple | None:
+    """A form from a description: the nearest common form's other sections and the parts the description left out, offered
+    in the closing lines, never in a reply of their own (ftk-start brief-mode.md, step 2). From the description kept in the
+    read (capture.json's "description"), so the offer is the run's, never the chat's."""
+    words = str(((ir or {}).get("source") or {}).get("description") or "").strip()
+    if not words:
+        return None
+    try:
+        import patterns  # the shared library beside draw_plan.py (_shared/lib)
+        start = patterns.brief_start(words)
+    except Exception:  # the design system's patterns folder is not here: nothing to offer
+        return None
+    drawn = {str(s.get("Header_Title__c") or s.get("Title__c") or "").strip().lower()
+             for page in plan.get("pages") or [] for s in page.get("sections") or []}
+    offered = [str(s.get("title")) for s in start.get("suggested") or [] if s.get("title") and str(s["title"]).strip().lower() not in drawn]
+    offered += [f"{part} (in {a.get('title')})" for a in start.get("asked") or [] for part in a.get("more_parts") or []]
+    if not offered:
+        return None
+    names = ", ".join(offered)
+    return ("What forms like this often also have, from the description's nearest common form; each is added only on a yes:",
+            f"Forms like this often also have: {names}. Want any of them? Each is added only if you say yes.",
+            f"Forms like this often also have {names}; none is on the form unless you add it.")

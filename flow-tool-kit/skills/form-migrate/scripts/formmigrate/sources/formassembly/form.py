@@ -316,8 +316,11 @@ class _FormParser(HTMLParser):
             tag=tag,
             # A select or textarea has no type attribute; its tag is its type.
             input_type=input_type or attributes.get("type") or (tag if tag in ("select", "textarea") else None),
+            # A radio or checkbox group says required only in its wrapper's class ("choices horizontal required") and
+            # on each option's input, never as an attribute of the group (issue 469: "I am a:", "Graduated?" lost it)
             required="required" in attributes
-            or attributes.get("aria-required") == "true",
+            or attributes.get("aria-required") == "true"
+            or (input_type == "choice-group" and "required" in classes),
             validation=validation,
             default_value=attributes.get("data-default-value") or None,
             section_id=self.section_stack[-1] if self.section_stack else None,

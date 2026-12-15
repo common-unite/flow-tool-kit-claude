@@ -17,7 +17,7 @@ import sys
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from formmigrate import ir  # noqa: E402
+from formmigrate import chatlines, ir  # noqa: E402
 from formmigrate.sources.google_forms import adapter, parser  # noqa: E402
 
 
@@ -49,9 +49,9 @@ def main(argv=None):
     except parser.GoogleFormError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    sections = len(document["structure"])
-    print(f"{document['source']['form_name']}: {len(document['fields'])} questions in {sections} sections, "
-          f"{len(document['conditions'])} branch rules; no connector (Google Forms has none)")
+    # The READ line, never a raw branch count (issue 469)
+    for line in chatlines.captured(document, f"{document['source']['form_name']}: ir.json written; no connector (Google Forms has none)"):
+        print(line)
     return 0
 
 

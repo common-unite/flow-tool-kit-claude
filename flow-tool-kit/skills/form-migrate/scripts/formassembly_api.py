@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from formmigrate import ir  # noqa: E402
+from formmigrate import chatlines, ir  # noqa: E402
 from formmigrate.sources.formassembly import adapter, api  # noqa: E402
 
 
@@ -67,8 +67,10 @@ def main(argv=None):
         print(f"error: {error}", file=sys.stderr)
         return 2
     connectors = document["source"].get("api", {}).get("connectors", [])
-    print(f"{args.form_id}: {len(document['fields'])} fields, {len(document['conditions'])} conditions, "
-          f"{len(connectors)} connectors listed; connector mappings not captured")
+    # The READ line, never a raw condition count (issue 469)
+    for line in chatlines.captured(document, f"{args.form_id}: ir.json written; connectors listed in ir.json"
+                                   f"{'' if connectors else ' (none)'}; connector mappings not captured"):
+        print(line)
     return 0
 
 

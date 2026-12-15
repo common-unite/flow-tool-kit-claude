@@ -26,7 +26,7 @@ It decides **what happens and in what order**; the specialist skills own the det
 
 **In chat, what chat builds.** A form's first canvas needs none of it: never read that page before one. Before a reply says what chat can build (a build, an answer, a hand-off), read What chat builds in `_shared/standards/org-connector.md` and say the case that fits, nothing wider. Chat comes first: never send the person to Claude Code for something chat can do. A route that is not on yet is said plainly ("Not from chat yet: adding that choice."), with how it gets done. What chat does not do at all is named, with `plan.json` and the project config file, which build in Claude Code without edits.
 
-**In chat, no note to yourself** ("Same fix as before"), before the first step either: it becomes the reply's first line. **No long dash** in anything the person reads: a colon, a comma or a new sentence.
+**In chat, the reply says the run's lines, as printed** (`_shared/standards/asking.md`, The reply says the run's lines): its first line is the printed one, and every count and ask is a printed line. **In chat, no note to yourself** ("Same fix as before"), before the first step either: it becomes the reply's first line. **No long dash** in anything the person reads: a colon, a comma or a new sentence.
 
 **In chat, no Salesforce connector on.** The first reply says so first, in your own words, with what chat can still do and how to connect (`_shared/standards/org-connector.md`, No Salesforce connector on in this chat). Look first: a connector is told by its tools (`discover`, `describe`, `dispatch`), never its name, and listed tools count before they are loaded. Never search the directory for, suggest or turn on a connector, and never call claude.ai's own Salesforce suggestion theirs. Then go on with the request: the design needs no org.
 
@@ -88,17 +88,17 @@ Save the answers to the project config right away. What they drive:
 | Audiences | Guest: flow-access-fix for the guest user (and its system-mode copies for Save Progress, Stages and resume), sf-guest-audit, and the guest form rules in references/guest-and-portal.md. Portal: flow-access-fix for the portal profile or permission set. Internal: no site steps |
 | Brand kit | Use: form-design reads it from its artifact and styles from it. Update, new or a custom design: **brand-kit** as its own step after the first canvas, restyled once the kit is published. No, the person's answer: no brand-kit run; form-design takes the source document's colors, logo and fonts when it has them, else the default style |
 
-**A PDF source:** before this round, run form-migrate's fillable check (`python3 <form-migrate folder, beside this one>/scripts/pdf_text.py --check <file>`, its own command) and say its line in this first reply: a flat PDF "has no fillable boxes"; a fillable one, its field count. **A fillable PDF that pypdf can read is read now, by step 8's `first_pass.py` command without `--read-confirmed`** (its STOP line is a wait, never a failure), confirmed in this same message, by the look's answer: the pages, the count and its split, then the look (look said: "Is that right?"). No design before the answer. pypdf needed: the install offer goes beside the look question (alone when the look is said), and nothing is read until it is answered. In chat, load the canvas tools (ToolSearch, artifacts) while the question is out.
+**A PDF source:** before this round, run form-migrate's fillable check (`python3 <form-migrate folder, beside this one>/scripts/pdf_text.py --check <file>`, its own command): a flat PDF "has no fillable boxes". **A fillable PDF that pypdf can read is read now, by step 8's `first_pass.py` command without `--read-confirmed`** (its STOP line is a wait, never a failure), confirmed in this same message, by the look's answer: its READ line, the one count, then the look (look said: "Is that right?"). No design before the answer. pypdf needed: the install offer goes beside the look question (alone when the look is said), and nothing is read until it is answered. In chat, load the canvas tools (ToolSearch, artifacts) while the question is out.
 
 **A guest or portal audience:** read [references/guest-and-portal.md](references/guest-and-portal.md) before the build is planned, never before a first canvas, and carry its points into that plan: conditional payment and the read access it needs, links that fill in fields, and publishing an LWR site after every package upgrade or component change.
 
 ### 5. Design systems: none for a canvas
 
-form-design draws with **FlowToolKit Forms**, this plugin's one design system. A canvas writes the kit's own files into itself, so drawing never installs, updates or looks for a design system. Only when the person wants to use a design system themselves, load `flow-tool-kit:ftk-design-system` with the Skill tool (in chat, read its SKILL.md) and follow [references/design-systems.md](references/design-systems.md): `scripts/ds_install.py decide` finds their copy by link or by title and type, and a copy that exists is updated in place, same link, never a second one. Never point at a design system on someone else's account. Site Blocks is Flow Tool Kit (Sites)' own.
+form-design draws with **FlowToolKit Forms**, this plugin's one design system. A canvas writes the kit's own files into itself, so drawing never installs, updates or looks for a design system. Only when the person wants to use a design system themselves, load `flow-tool-kit:ftk-design-system` with the Skill tool (in chat, read its SKILL.md) and follow [references/design-systems.md](references/design-systems.md): `scripts/ds_install.py decide` finds their copy by link or by title and type, and a copy that exists is updated in place, same link, never a second one. Never point at a design system on someone else's account.
 
 ### 6. Show the plan
 
-Classify the request with the routing table below, then state a short plan in plain words: one line per step, what it produces, and where it runs (chat or Claude Code). On a clear request, state the plan and start step 7 in the same reply, inviting corrections without waiting for them. The only answers to wait for before the plan are step 2's (the look of a source form, or an open request's use) and a fillable PDF's read in the same message. An example: [references/building-practices.md](references/building-practices.md), The plan.
+Classify the request with the routing table below, then state a short plan in plain words: one line per step, its result and where it runs (chat or Claude Code). On a clear request, state the plan and start step 7 in the same reply, inviting corrections without waiting for them. The only answers to wait for before the plan are step 2's (the look of a source form, or an open request's use) and a fillable PDF's read in the same message. An example: [references/building-practices.md](references/building-practices.md), The plan.
 
 ### 7. Run the skills in order
 
@@ -142,7 +142,7 @@ A request that matches two rows runs both, sharing their common steps once. Uncl
 
 ## The rest of this plugin
 
-Every other Flow Tool Kit skill is yours to use without the person naming it. Pick the next one from the conversation and load it yourself: in Claude Code, load `flow-tool-kit:<name>` with the Skill tool, at every step of the route, including a hand-off from one skill to the next; in chat, read its `SKILL.md` in the sibling skill folder. Never read a skill's SKILL.md as a plain file in Claude Code, and never skip the skill a step needs: a skill read as a file, or not loaded, runs none of its own checks. Never ask whether to use a skill, never name one in a question, and never offer one as a choice; when the request is genuinely unclear, ask about the use case in plain words (step 2) and choose from the answer.
+Every other Flow Tool Kit skill is yours to use unnamed. Pick the next one; load it yourself: in Claude Code, load `flow-tool-kit:<name>` with the Skill tool, at every step of the route, including a hand-off from one skill to the next; in chat, read its `SKILL.md` in the sibling skill folder. Never read a skill's SKILL.md as a plain file in Claude Code, and never skip the skill a step needs: a skill read as a file, or not loaded, runs none of its own checks. Never ask whether to use a skill, never name one in a question, and never offer one as a choice; when the request is genuinely unclear, ask about the use case in plain words (step 2) and choose from the answer.
 
 **Skill names never reach the person**: not in an answer, a plan, a question, a next step or a file they read. Say what happens, never which skill does it, unless the person named the skill first.
 
@@ -161,10 +161,10 @@ Look before building (every section is marked reuse, extend or new, and the pers
 ## Done when
 
 - Step 2's one question (with a fillable PDF's read stated, or Claude in Chrome for a form link in chat) came first and once, a found kit's as the first canvas's one ask, with no org read and no drawing before it; an advice question was answered before anything was asked.
-- The plan was shown for correction, and every step in it ran or was handed over with the reason (for example, "needs Claude Code").
+- The plan was shown for correction, and every step in it ran or was handed over with the reason ("needs Claude Code").
 - The draft came first, every gap was taken as its recommendation and listed as an assumption, and nothing was asked but what blocks the build.
 - The project config holds this org's edition, audiences and brand kit choice, and this account's design system links.
-- In chat: the form is built or its yes is asked, and the person has the canvas link and a list of what chat does not do yet, each with how it gets done. Files only when they ask.
+- In chat: the form is built or its yes is asked, and the person has the canvas link and what chat does not do yet, each with how it gets done. Files only when they ask.
 
 ## Common mistakes
 

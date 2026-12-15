@@ -1081,6 +1081,16 @@ def on_row(row: list, name: str) -> list:
     return row
 
 
+# The Address component's own row is the block, bound to the record's Id by the package (consistency._block); it saves no
+# answer. The audit read "Address block -> Id" as a field mapping (issue 469), so its row says the block and its parts.
+ADDRESS_ROW_FIELD = "none: the block itself, no answer of its own"
+ADDRESS_ROW_PLACEMENT = "the Address block; each of its parts, the rows below, lands on its own field"
+
+
+def is_address_row(f: dict) -> bool:
+    return f.get("control") == "Address" and (f.get("variant") or "Address") == "Address" and planrules._bare(f.get("field")) == "Id"
+
+
 def audit_rows(ctx: Ctx) -> list:
     rows, waiting = [], suggestions.unanswered(ctx.plan)
     for page in ctx.pages:
@@ -1091,8 +1101,10 @@ def audit_rows(ctx: Ctx) -> list:
             for f in s.get("fields") or []:  # Address parts are listed too: each lands on its own field
                 if id(f) in waiting:
                     continue
+                block_row = is_address_row(f)
                 base =[ctx.title, f.get("source_id") or "", f.get("label") or "", f"{f.get('control')} · {f.get('variant') or 'standard'}",
-                        f.get("object") or "Form_Submission__c", f.get("field") or "", comp_text, f.get("placement") or "", f.get("status") or "",
+                        f.get("object") or "Form_Submission__c", ADDRESS_ROW_FIELD if block_row else f.get("field") or "", comp_text,
+                        ADDRESS_ROW_PLACEMENT if block_row else f.get("placement") or "", f.get("status") or "",
                         page.get("Page_Label__c") or "", s.get("Header_Title__c") or "(follows the section above)", sensitive.mark(f) or ""]
                 cols = (f.get("repeater") or {}).get("columns")
                 if cols:

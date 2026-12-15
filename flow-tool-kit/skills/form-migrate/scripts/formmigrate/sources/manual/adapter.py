@@ -390,6 +390,9 @@ def build(capture: dict) -> dict:
 
     document["source"]["captured_by"] = capture.get("captured_by", "")
     document["source"]["captured_on"] = capture.get("captured_on", "")
+    if str(capture.get("description") or "").strip():
+        # A brief's own words: the draw's one closing ask offers what the description left out from them (issue 469)
+        document["source"]["description"] = str(capture["description"]).strip()
     document["form"]["section_paths"] = [
         (page.get("name") or "").strip() for page in pages if page.get("name")
     ]

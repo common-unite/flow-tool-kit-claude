@@ -318,8 +318,10 @@ def check(path: str) -> dict:
                    "and in the capture's findings.")
         return {"form": form, "stop": False, "message": message, "counts": counts, "read_by": read_by}
     if read_by == "pypdf":
-        message = (f"Fillable PDF: {describe(counts)}, read by pypdf. Show this count and split to the person "
-                   "and ask them to confirm it before designing.")
+        # Never a count of its own in the reply: the READ line printed next counts the asterisks too (issue 469)
+        message = (f"Fillable PDF: {describe(counts)}, read by pypdf. Say no count from this line: read the boxes now "
+                   "(first_pass.py without --read-confirmed) and say its READ line, the one count, for the person to confirm "
+                   "before designing.")
         return {"form": form, "stop": False, "message": message, "counts": counts, "read_by": read_by}
     boxes = f"{counts['fields']} fillable boxes" if counts["fields"] else "fillable boxes"
     if form == "unknown":

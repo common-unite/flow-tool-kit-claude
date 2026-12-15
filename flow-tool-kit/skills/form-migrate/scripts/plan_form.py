@@ -54,33 +54,14 @@ _SCHEMA_SOURCE = {
 CONFIRMED_FILE = "read-confirmed.txt"
 
 
-def read_summary(document: dict) -> str:
-    """What was read, in one line the person can check: pages, questions by kind, required, rules."""
-    fields = document.get("fields") or []
-    # A select-all list is one question drawn as several boxes; the person counts the boxes.
-    boxes = sum(len(f.get("pdf_field_names") or [1]) for f in fields)
-    signs = sum(1 for f in fields if f.get("source_kind") == "signature")
-    choices = sum(len(f.get("pdf_field_names") or [1]) for f in fields
-                  if f.get("options") or (f.get("input_type") or "") == "checkbox")
-    pages = len([s for s in document.get("structure") or [] if s.get("tag") == "page"])
-    parts = (f"{pages} page{'' if pages == 1 else 's'}" if pages else
-             f"{len({f.get('section_path') for f in fields})} sections")
-    required = sum(1 for f in fields if f.get("required"))
-    what = "fillable fields" if is_fillable_pdf(document) else "questions"
-    text = (f"{parts}, {boxes} {what} ({boxes - choices - signs} text, {choices} choices, "
-            f"{signs} signature{'' if signs == 1 else 's'}), {required} required, "
-            f"{len(ir.show_rules(document))} show-and-hide rules (the one rule count for every reply)")
-    return text + (f", {len(fields)} questions once each select-all list is one" if boxes != len(fields) else "")
+# The READ line's words are chatlines', the one source of a reply's counts: every capture prints the same line
+read_summary = chatlines.read_summary
+is_fillable_pdf = chatlines.is_fillable_pdf
 
 
 def repeating_lines(document: dict) -> list[str]:
     """One line per block that repeats, named by its words, never its id (formmigrate.chatlines)."""
     return chatlines.repeats(document)
-
-
-def is_fillable_pdf(document: dict) -> bool:
-    """A PDF whose own boxes were read, by the adapter or from pdf-fields.json through a capture."""
-    return any(f.get("pdf_field_name") or f.get("pdf_field_names") for f in document.get("fields") or [])
 
 
 def read_gate(form_dir: str, confirmed: str | None = None) -> tuple[str, bool]:
@@ -96,7 +77,7 @@ def read_gate(form_dir: str, confirmed: str | None = None) -> tuple[str, bool]:
         with open(path, encoding="utf-8") as handle:
             held = handle.read()
     open_ = not is_fillable_pdf(document) or held.startswith(summary + "\n")
-    return f"READ: {summary}.", open_
+    return chatlines.read_line(document), open_
 
 
 def _latest_edits(form_dir: str, named: str | None) -> str | None:
@@ -240,7 +221,8 @@ def main(argv=None):
     if not confirmed:
         # One question in the message, never two (issue 452): with the look still to ask, the read is said and
         # the look's answer confirms it
-        print("STOP: show the person that line, with the gaps and the count the printed text suggests, as a statement. When "
+        print("STOP: show the person that line first in the reply, its counts as printed and no other (a gap the findings "
+              "name is said by its words, never as a second count), as a statement. When "
               "the look is not said, the message's one question is the look: look like your original (the PDF), or optimised "
               "for Flow Tool Kit? A. Look like your original (recommended) B. Optimised for Flow Tool Kit; then \"If a count "
               "is off, say which with your answer.\" Their answer confirms the read. The look already said: ask \"Is that "

@@ -22,7 +22,7 @@ import sys
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from formmigrate import ir  # noqa: E402
+from formmigrate import chatlines, ir  # noqa: E402
 from formmigrate.sources.formassembly import adapter  # noqa: E402
 
 PUBLIC_URL = "https://www.tfaforms.com/{}"
@@ -55,8 +55,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     document = capture(args.form_id, args.out_dir, args.name, args.html)
     unlabeled = [f["id"] for f in document["fields"] if not f.get("label")]
-    print(f"{args.form_id}: {len(document['fields'])} fields, {len(document['conditions'])} conditions, "
-          f"{len(unlabeled)} without a visible label {unlabeled[:10]}; connector not captured")
+    # The READ line, never a raw condition count: "10 conditions" was said as "10 show/hide rules" (issue 469)
+    for line in chatlines.captured(document, f"{args.form_id}: ir.json written; connector not captured"
+                                   + (f"; no visible label on {', '.join(unlabeled[:10])}" if unlabeled else "")):
+        print(line)
 
 
 if __name__ == "__main__":
