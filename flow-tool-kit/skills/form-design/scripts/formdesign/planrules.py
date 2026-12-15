@@ -396,11 +396,47 @@ def facts(plan: dict, ir: dict | None) -> str:
              for page in pages(plan) for s in page.get("sections") or [] if isinstance(s.get("condition"), dict)]
     if ruled:
         parts.append("; ".join(ruled))
+    # One rule count in every reply, the READ line's (issue 467: "10", then "8 where your original had 9")
+    rules = source_rule_count(ir)
+    marked = canvas_rule_places(plan)
+    if rules and marked and marked != rules:
+        # One "when" on several questions is one rule and several tags: the canvas showed 8 tags beside "6 rules" (issue 467)
+        parts.append(f"{rules} show-and-hide rule(s) from your original, tagged on {marked} questions or sections of the canvas: "
+                     f"say \"{rules} rule{'' if rules == 1 else 's'} showing {marked} questions or sections\", the only rule count to say")
+    elif rules:
+        parts.append(f"{rules} show-and-hide rule(s) from your original, the read's count: the only rule count to say")
     parts.append("Save Progress " + ("on" if template.get("Allow_Save_Progress__c") else "off"))
     assumed = signature_assumption(plan)
     if assumed:
         parts.append(f"list with the assumptions: {assumed}")
     return "; ".join(parts)
+
+
+def source_rule_count(ir: dict | None) -> int | None:
+    """The source's show-and-hide rules counted as form-migrate's READ line counts them (formmigrate.ir.show_rules: one
+    per distinct "when" that shows or hides a question), or None when the read has none or form-migrate is not beside."""
+    if not (ir or {}).get("conditions"):
+        return None
+    import starter_plan  # here: it puts form-migrate's scripts on the path, as it does for the date reader
+
+    if starter_plan.dateparts() is None:
+        return None
+    from formmigrate import ir as read  # noqa: E402
+
+    return len(read.show_rules(ir))
+
+
+def canvas_rule_places(plan: dict) -> int:
+    """How many rule tags the canvas draws, as boards.py draws them: one per page and section with a rule, and one per
+    question whose own rule differs from its section's (an address part is drawn by its Address row, never on its own)."""
+    count = 0
+    for page in pages(plan):
+        count += bool(page.get("condition"))
+        for section in page.get("sections") or []:
+            count += bool(section.get("condition"))
+            own = [f.get("condition") or f.get("component_rule") for f in section.get("fields") or [] if not is_address_part(f)]
+            count += sum(1 for rule in own if rule and rule != section.get("condition"))
+    return count
 
 
 def added_kind(field: dict) -> str:

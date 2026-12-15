@@ -10,8 +10,8 @@ The edition comes from flow-tool-kit.json, the project config ftk-start writes (
 folder or the working directory, the org's entry picked by org Id, alias, or as the only entry). --edition
 overrides it. With neither, placement stays open and the edition becomes the first question.
 
-The read comes first: the run prints what was read ("READ: ..."), and a fillable PDF's stops there (exit 3, nothing
-written) until the person has seen that line and confirmed it. --read-confirmed takes their answer and is kept in
+The read comes first: the run prints what was read ("READ: ..."), and a fillable PDF's stops there (a STOP line, nothing
+written; main() returns 3, the command exits 0) until the person has seen that line and confirmed it. --read-confirmed takes their answer and is kept in
 read-confirmed.txt, so later runs do not ask again. "Go with your recommendations" answers the questions it was sent
 for; it never confirms a read that was not shown. After the plan it prints a line for each thing the chat's plan.json keeps
 from the read (formmigrate/chatlines.py): TITLES (page and section titles from the labels, never an id), REPEATS, DATES
@@ -69,7 +69,7 @@ def read_summary(document: dict) -> str:
     what = "fillable fields" if is_fillable_pdf(document) else "questions"
     text = (f"{parts}, {boxes} {what} ({boxes - choices - signs} text, {choices} choices, "
             f"{signs} signature{'' if signs == 1 else 's'}), {required} required, "
-            f"{len(document.get('conditions') or [])} show-and-hide rules")
+            f"{len(ir.show_rules(document))} show-and-hide rules (the one rule count for every reply)")
     return text + (f", {len(fields)} questions once each select-all list is one" if boxes != len(fields) else "")
 
 
@@ -263,5 +263,11 @@ def main(argv=None):
     return 0
 
 
+WAIT = 3  # main()'s answer when the read waits for the person: its STOP line says so
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    # At the command line a wait exits 0: its STOP line is the answer, and a non-zero exit showed in chat as a "Failed"
+    # step (issues 461 and 467). Only a read that could not run exits non-zero
+    code = main()
+    sys.exit(0 if code == WAIT else code)

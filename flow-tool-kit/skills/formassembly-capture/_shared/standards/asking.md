@@ -57,6 +57,7 @@ Every question is multiple choice. No paragraph questions anywhere.
 - **Other:** an optional choice the person can type into.
 - **Additional information (optional):** a field the person can type into, whatever they picked.
 - **The one exception: a plain two-way choice** has exactly its two options and no Other. Today those are the source form question below and the question about one brand kit (Draft first).
+- **No long dash** in a question, an option, a reply or a board: a colon, a comma or a new sentence.
 
 In Claude Code, use its multiple-choice question tool. In chat, use the clickable question card when it is offered. In plain-text chat, write it like this:
 

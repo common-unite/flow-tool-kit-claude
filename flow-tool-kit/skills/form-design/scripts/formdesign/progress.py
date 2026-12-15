@@ -110,8 +110,10 @@ def say(step: dict, plan_path: pathlib.Path) -> list[str]:
             lines += [f"  {e}" for e in errors]
     again = f"python3 scripts/draw_plan.py {plan_path} --mode chat --published all --next"
     if done(step):
+        # The brief run's last reply had no canvas link in its text (issue 467): the line that ends the draw says it
         lines.append(f"All sections drawn ({step['total']} of {step['total']}). Publish these calls; then the design notes and assumptions, "
-                     "then the component library check, never an org query first.")
+                     "then the component library check, never an org query first. The reply's text ends with the canvas link, its "
+                     "URL written out, in every reply that ends a draw or a redraw.")
         return lines
     names = ", ".join(f"pages[{p}].sections[{s}]" for p, s in step["held"])
     drawn = f"{len(step['drawn'])} of {step['total']} section(s) drawn"

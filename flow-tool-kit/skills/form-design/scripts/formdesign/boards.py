@@ -1003,7 +1003,7 @@ def confirmations_board(ctxs: list) -> dict:
         message = c.template.get("Offline_Message__c")
         if not message:
             return None
-        return [raw('<p style="margin: 16px 0 0; font-size: 14px; color: #353535">When the form is closed (Offline_Message__c)</p>'),
+        return [raw('<p style="margin: 16px 0 0; font-size: 14px; color: #353535">When the form is closed</p>'),
                 el("div", {"class": "form-card", "style": "padding: 8px"},
                    el("FTK.TemplateState", {"state": "inactive", "templateName": c.template.get("Name") or c.title, "message": message}))]
 
@@ -1063,12 +1063,31 @@ def email_boards(ctxs: list, images: dict) -> list:
 AUDIT_COLUMNS = ["Form", "Source ID", "Label", "Control", "Object", "Field", "Component", "Placement", "Status", "Page", "Section", "Sensitive"]
 
 
+def repeat_name(section: dict, field: dict | None = None) -> str:
+    """The name a repeating block's rows go by: the Repeater or Table section's title, or a repeating question's label."""
+    if field is not None:
+        return str(field.get("label") or section.get("Header_Title__c") or section.get("Title__c") or "Repeater")
+    if section.get("component_type") in planrules.REPEATING:  # each row its own Form Submission (repeating-data, Rows in and out)
+        return str(section.get("Header_Title__c") or section.get("Title__c") or section.get("component_type"))
+    return ""
+
+
+def on_row(row: list, name: str) -> list:
+    """An audit row for a question asked once per row: named by its block, never a row's own source id (reference_1_phone
+    is only the first row's), and its record is the row's own submission, never the main one's (issue 467)."""
+    row = list(row)
+    row[1], row[4] = f"{name}, each row", f"{row[4]}, each {name} row its own"
+    row[5] = f"{row[5]} on the {name} row" if row[5] else row[5]
+    return row
+
+
 def audit_rows(ctx: Ctx) -> list:
     rows, waiting = [], suggestions.unanswered(ctx.plan)
     for page in ctx.pages:
         for s in page.get("sections") or []:
             comp = ctx.components.get(s.get("component")) or {}
             comp_text = f"{comp.get('decision', '')} {comp.get('name') or ''}".strip() + (f" ({comp['shape']})" if comp.get("shape") else "")
+            block = repeat_name(s)
             for f in s.get("fields") or []:  # Address parts are listed too: each lands on its own field
                 if id(f) in waiting:
                     continue
@@ -1078,20 +1097,39 @@ def audit_rows(ctx: Ctx) -> list:
                 cols = (f.get("repeater") or {}).get("columns")
                 if cols:
                     for col in cols:
-                        rows.append([base[0], col.get("source_id") or "", col.get("label") or "", f"Repeater column · {col.get('type', 'text')}",
-                                     col.get("object") or base[4], col.get("field") or "", comp_text, *base[7:11], sensitive.mark(col) or ""])
+                        rows.append(on_row([base[0], col.get("source_id") or "", col.get("label") or "", f"Repeater column · {col.get('type', 'text')}",
+                                            col.get("object") or base[4], col.get("field") or "", comp_text, *base[7:11], sensitive.mark(col) or ""],
+                                           repeat_name(s, f)))
                 else:
-                    rows.append(base)
+                    rows.append(on_row(base, block) if block else base)
     return rows
 
 
-def audit_boards(rows: list, style: dict, form_count: int) -> list:
-    per = (BUDGET - 260) // 38
+def row_lines(ctx: Ctx) -> list[str]:
+    """One plain line per repeating block for the field audit's head: each row is its own Form Submission under the main
+    one, and rows of people keep their questions on the row's own Contact 2 fields (repeating-data, Rows out). That is the
+    design, never a second use of the main submission's Contact 2 (the emergency contact's): said, so nobody reads it so."""
+    lines = []
+    for page in ctx.pages:
+        for s in page.get("sections") or []:
+            blocks = [(repeat_name(s), planrules.repeat_columns(s))] if repeat_name(s) else []
+            blocks += [(repeat_name(s, f), (f.get("repeater") or {}).get("columns") or []) for f in s.get("fields") or []
+                       if (f.get("repeater") or {}).get("columns")]
+            for name, cols in blocks:
+                labels = [str(c.get("label")) for c in cols if c.get("label")]
+                people = [str(c.get("label")) for c in cols if c.get("label") and "Contact2_" in str(c.get("field") or "")]
+                lines.append(f"{name}, each row its own submission under the main one: {', '.join(labels)}"
+                             + (f"; {', '.join(people)} on the row's Contact 2 fields, never the main submission's" if people else "") + ".")
+    return lines
+
+
+def audit_boards(rows: list, style: dict, form_count: int, repeats: list | tuple = ()) -> list:
+    per = max(1, (BUDGET - 260 - 36 * len(repeats)) // 38)
     chunks = [rows[i:i + per] for i in range(0, len(rows), per)] or [[]]
     out = []
     shown = [0, 1, 2, 3, 5, 6, 8, 9] + ([11] if any(r[11] for r in rows) else [])
     for n, chunk in enumerate(chunks, 1):
-        h = int(math.ceil((260 + len(chunk) * 38) / 20) * 20)
+        h = int(math.ceil((260 + len(chunk) * 38 + 36 * len(repeats)) / 20) * 20)
         bg = {"gap": "#fde2e2", "verify": "#fff8c4"}
         head = "".join(f'<th style="padding: 6px 8px">{esc(AUDIT_COLUMNS[i])}</th>' for i in shown)
         body = "".join(f'<tr style="background: {bg.get(r[8], "#ffffff")}; border-bottom: 1px solid #e5e5e5">'
@@ -1100,7 +1138,8 @@ def audit_boards(rows: list, style: dict, form_count: int) -> list:
         markup = (f'<h1 style="margin: 0; font-size: 44px; color: {style["heading_color"]}; font-weight: 400">Field audit: where every answer lands{part}</h1>'
                   f'<p style="margin: 0; font-size: 14px">{len(rows)} fields across {form_count} form(s). Yellow: verify (a proposed new field or an '
                   f'unconfirmed setting). Red: a gap the package cannot do yet. The same rows are in field-audit.csv.</p>'
-                  f'<table style="width: 100%; border-collapse: collapse; font-size: 12px"><thead><tr style="background: #353535; color: #ffffff; '
+                  + "".join(f'<p style="margin: 0; font-size: 14px">{esc(line)}</p>' for line in repeats)
+                  + f'<table style="width: 100%; border-collapse: collapse; font-size: 12px"><thead><tr style="background: #353535; color: #ffffff; '
                   f'text-align: left">{head}</tr></thead><tbody>{body}</tbody></table>')
         tree = el("div", {"style": f"width: 1800px; min-height: {h}px; box-sizing: border-box; padding: 48px; display: flex; flex-direction: column; "
                                    f"gap: 16px; background: #ffffff; color: #353535; font-family: {style['font_css']}"}, raw(markup))
@@ -1164,8 +1203,10 @@ def decide_lines(ctx: Ctx) -> list[str]:
     page heading's pattern, a rule's wording, who needs which permission) is in the reply and the field audit, not here."""
     from . import sourcecheck  # here: sourcecheck reads planrules, as this module does
 
-    lines = [f"Changed from your original: {c.get('change')} ({c.get('why')})" for c in ctx.plan.get("changes_from_source") or []
-             if isinstance(c, dict)]
+    # The change in plain words; its why is the house rule's own wording, which read as a bracketed rule on the board (issue
+    # 467). The plan keeps the why
+    lines = [f"Changed from your original: {c.get('change')}" for c in ctx.plan.get("changes_from_source") or []
+             if isinstance(c, dict) and c.get("change")]
     ir = getattr(ctx, "ir", None)
     if ir and planrules.has_source_form(ctx.plan):
         try:

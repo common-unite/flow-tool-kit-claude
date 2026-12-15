@@ -10,8 +10,8 @@
 
 It never writes plan.json, and nobody writes it by hand in chat: the chat reads one page, references/spec.md, prints the
 source (source_brief.py) and writes the short spec that spec_plan.py expands into plan.json and draws
-(references/chat.md, Few steps). Exit codes: 3 the read waits for the person, 2 the source could not be read, else
-plan_form.py's. Python 3 standard library only (the pdf reader uses pypdf for a fillable PDF).
+(references/chat.md, Few steps). main() returns 3 when the read waits for the person, 2 when the source could not be
+read, else plan_form.py's; the command exits 0 on a wait, whose STOP line is the answer (a non-zero exit shows as "Failed"). Python 3 standard library only (the pdf reader uses pypdf for a fillable PDF).
 """
 from __future__ import annotations
 
@@ -94,5 +94,11 @@ def main(argv=None) -> int:
     return 0
 
 
+WAIT = 3  # main()'s answer when the read waits for the person (a confirmation or the pypdf install): its STOP line says so
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    # At the command line a wait exits 0: its STOP line is the answer, and a non-zero exit showed in chat as a "Failed"
+    # step (issues 461 and 467). Only a source that could not be read exits non-zero
+    code = main()
+    sys.exit(0 if code == WAIT else code)
