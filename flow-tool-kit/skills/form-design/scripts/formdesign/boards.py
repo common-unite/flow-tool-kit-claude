@@ -1177,6 +1177,9 @@ def decide_lines(ctx: Ctx) -> list[str]:
     lines += [n for n in suggestions.notes(ctx.plan) if not n.startswith("- Suggestion, not drawn")]
     lines += [f"Question: {q.get('ask')}" for q in ctx.plan.get("questions") or [] if isinstance(q, dict) and q.get("ask")]
     lines += [f"Still needed: {g.get('feature')}: {g.get('needed')}" for g in ctx.plan.get("gaps") or [] if isinstance(g, dict)]
+    # The required signature is an assumption the person may undo (form-type-rules, Always rules; issue 465)
+    assumed = planrules.signature_assumption(ctx.plan)
+    lines += [f"Assumed: {assumed}"] if assumed else []
     lines += [str(n) for n in ctx.plan.get("notes") or []]
     return [line for line in map(plain_note, lines) if line]
 

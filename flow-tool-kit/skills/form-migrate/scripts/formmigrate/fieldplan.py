@@ -301,7 +301,8 @@ class FieldProposal:
     proposed_values: list[str] = dataclass_field(default_factory=list)
     # Where the question is built: "form_submission" (a Form Submission form),
     # "source_object" (a form on component_object, mapped with Form Template
-    # Mapping) or "edition_unknown" (decided once the edition is known).
+    # Mapping), "edition_unknown" (decided once the edition is known) or "row_record" (a Repeater row, a Form Submission
+    # of its own under the main one: commonsections.place_rows).
     placement: str = ""
     component_object: str = ""
     # How the answer reaches its target: "submission_field_maps",
@@ -926,6 +927,9 @@ def apply_mapping_preference(proposal: FieldProposal, edition: str | None,
     record types and Campaign Members still use Transform rows. Free: a Form
     Submission form and Transform rows, the edition's existing approach.
     """
+    if proposal.placement == "row_record":  # a Repeater row's own submission: never a Contact form, never the main one
+        proposal.conversion = ""
+        return
     if proposal.disposition in ("keep_target",):
         proposal.placement = "existing"
         proposal.conversion = "existing"

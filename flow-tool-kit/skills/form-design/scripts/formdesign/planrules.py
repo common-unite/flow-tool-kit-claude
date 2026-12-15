@@ -365,13 +365,24 @@ def facts(plan: dict, ir: dict | None) -> str:
     template = plan.get("template") or {}
     parts = [f"{len(pages(plan))} page(s)"]
     asked = source_questions(ir)
+    # One count that adds up (issue 465: "39, 37 + 2 folded, 41" read as three counts): the form's questions are the
+    # source's own on it plus what the form's blocks add, each kind named
     if asked:
         ids = {f.get("id") for f in asked}
         on_form = ({f.get("source_id") for f in placed} | {c.get("source_id") for f in placed for c in (f.get("repeater") or {}).get("columns") or []}) & ids
         dropped = {d.get("source_id") for d in plan.get("dropped") or []} & ids - on_form
         left = len(ids - on_form - dropped)
-        parts.append(f"the source asks {len(asked)} question(s): {len(on_form)} on the form, {len(dropped)} dropped" + (f", {left} not placed yet" if left else ""))
-    parts.append(f"the form asks {len(placed)} question(s)" + (f", {sum(1 for f in placed if f.get('added'))} of them added" if any(f.get("added") for f in placed) else ""))
+        # A Repeater or Table's columns are questions the person answers: the block counts as its columns, never as one more
+        columns = {id(f): (f.get("repeater") or {}).get("columns") or [] for f in placed}
+        extra = [f for f in placed if f.get("source_id") not in ids and not columns[id(f)]]
+        own = sum(len(columns[id(f)]) or 1 for f in placed) - len(extra)
+        kinds = [kind for kind in dict.fromkeys(added_kind(f) for f in extra)]
+        parts.append(f"the form asks {own + len(extra)} question(s): {own} of your original's {len(asked)}"
+                     + (f" ({len(dropped)} left out or asked inside another question)" if dropped else "")
+                     + (f", {left} not placed yet" if left else "")
+                     + (f", and {len(extra)} the form adds ({', '.join(kinds)})" if extra else ""))
+    else:
+        parts.append(f"the form asks {len(placed)} question(s)" + (f", {sum(1 for f in placed if f.get('added'))} of them added" if any(f.get("added") for f in placed) else ""))
     # Proposed until the org is read: "needs 8 new fields" beside "I have not checked" was said in one reply (issue 461).
     # The org is read only after the first canvas (the component library check), and its build-time read is the checked count
     new = sum(1 for f in placed if f.get("new_field"))
@@ -386,7 +397,35 @@ def facts(plan: dict, ir: dict | None) -> str:
     if ruled:
         parts.append("; ".join(ruled))
     parts.append("Save Progress " + ("on" if template.get("Allow_Save_Progress__c") else "off"))
+    assumed = signature_assumption(plan)
+    if assumed:
+        parts.append(f"list with the assumptions: {assumed}")
     return "; ".join(parts)
+
+
+def added_kind(field: dict) -> str:
+    """What a question the source does not ask is, in plain words, for the facts line's count."""
+    if field.get("added"):
+        return "suggestions you approved"
+    if field.get("control") == "Address":
+        return "an address's own parts"
+    if str(field.get("source_id") or "").endswith("#last"):
+        return "a name asked as first and last"
+    if _bare(str(field.get("field") or "")) in set(SIGNATURE_FIELDS.values()) | set(GUARDIAN_FIELDS.values()):
+        return "a signature's printed name and date"
+    return "questions of the form's own"
+
+
+def signature_assumption(plan: dict) -> str:
+    """form-type-rules, Always rules: the signature is required, the guardian's included, as an assumption listed with the
+    draft (issue 465: neither the reply nor the note board said it). "" when the form has no required signature pad."""
+    pads = [(section, f) for _, _, _, section, _ in _sections(plan) for f in section.get("fields") or []
+            if f.get("control") == "SignaturePad" and f.get("required")]
+    if not pads:
+        return ""
+    guardian = any(_bare(str(f.get("field") or "")) == GUARDIAN_FIELDS["pad"] or section.get("condition") for section, f in pads)
+    return ("Every signature is required" + (", the parent or guardian's included when their section shows" if guardian else "")
+            + ": the standard for a signature, unless you tell me one is optional.")
 
 
 def is_long(plan: dict) -> bool:

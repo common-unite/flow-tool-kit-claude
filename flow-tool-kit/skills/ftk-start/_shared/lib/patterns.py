@@ -45,6 +45,8 @@ WORD = re.compile(r"[a-z0-9]+")
 STOP = {"a", "an", "and", "the", "of", "for", "to", "our", "your", "with", "they", "their", "at", "in", "on", "or", "if",
         "is", "are", "be", "this", "that", "it", "we", "us", "can", "who", "what", "which", "end", "form", "details",
         "people", "someone", "small", "short", "plus", "also", "any", "each", "every", "from", "by", "as", "so", "do"}
+# Words a part's label shares with most requests, never a sign the request asks that part ("you", "other")
+GENERIC = {"you", "how", "other", "more", "know", "like", "need", "needs"}
 
 
 def _skill_dir() -> str:
@@ -201,20 +203,42 @@ def nearest_forms(description: str, limit: int = 3) -> list[dict]:
             for score, form, has in scored[:limit]]
 
 
+def asked_parts(pattern_id: str, description: str) -> tuple[list[str], list[str]]:
+    """(the parts the description asks, the parts it leaves to a suggestion) of one asked common section. The request decides
+    content (issue 465: "which days they can come" drew "Times of day" too): when the description names some of a
+    section's parts by their own words, only those are asked and the others are offered. A section about a person (one
+    with a name part) and one whose parts are not named keep every part: "an emergency contact" asks the whole contact."""
+    shape = parts(pattern_id)
+    labels = [str(f.get("label") or "") for f in shape]
+    if any(part_of(label) in ("first", "last", "name") for label in labels) or any(f.get("control") == "Address" for f in shape):
+        return labels, []  # a person, or an address block: one whole, its parts never asked one by one
+    said = set(WORD.findall(str(description or "").lower()))
+    named = [label for label in labels if {w for w in _words(label) if len(w) > 2 and w not in GENERIC} & said]
+    if not named:
+        return labels, []
+    return named, [label for label in labels if label not in named]
+
+
 def brief_start(description: str, person_words: str = "") -> dict:
     """Where a chat starts for a plain description (ftk-start brief mode): {"asked": the common sections the description
-    names, in its order, each with its parts; "suggested": the nearest common form's other sections, offered in the one
-    closing ask and added only on a yes; "nearest": that form's title; "ask": the closing ask's line, or "";
-    "contact_records": the other-people decision (record_plan) when an emergency contact or references are asked}."""
+    names, in its order, each with the parts it asks ("more_parts": the section's other parts, only suggested);
+    "suggested": the nearest common form's other sections, offered in the one closing ask and added only on a yes;
+    "nearest": that form's title; "ask": the closing ask's line, or ""; "contact_records": the other-people decision
+    (record_plan) when an emergency contact or references are asked}."""
     near = nearest_forms(description, 1)
     asked = asked_sections(description)
     suggested = [p for p in (near[0]["suggested"] if near else []) if p not in asked]
-    out = {"asked": [{"pattern": p, "title": (section(p) or {}).get("title"), "parts": [f.get("label") for f in parts(p)]}
-                     for p in asked],
+    entries, more = [], []
+    for p in asked:
+        kept, left = asked_parts(p, description)
+        entries.append({"pattern": p, "title": (section(p) or {}).get("title"), "parts": kept, **({"more_parts": left} if left else {})})
+        more += [f"{label} (in {(section(p) or {}).get('title') or p})" for label in left]
+    offered = [str((section(p) or {}).get("title") or p) for p in suggested] + more
+    out = {"asked": entries,
            "suggested": [{"pattern": p, "title": (section(p) or {}).get("title")} for p in suggested],
            "nearest": near[0]["title"] if near else None,
-           "ask": ("Forms like this often also have: " + ", ".join(str((section(p) or {}).get("title") or p) for p in suggested)
-                   + ". Want any of them? Each is added only if you say yes.") if suggested else ""}
+           "ask": ("Forms like this often also have: " + ", ".join(offered)
+                   + ". Want any of them? Each is added only if you say yes.") if offered else ""}
     people = [p for p in asked if p in OTHER_PEOPLE]
     if people:
         out["contact_records"] = record_plan(people, person_words=" ".join([description, person_words]))

@@ -620,7 +620,9 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     words = section_words(ir, nodes, {g.context for g in dates.values() if g.context})
     for page in pages:
         for section in page["sections"]:
-            if not section["_key"][1]:
+            # A group that repeats inside a section leaves the words to the section; a section that itself repeats (a spec's
+            # "section: References | repeater") keeps its own: "Two people who are not family..." was dropped (issue 465)
+            if section["_key"][1] in (None, section["_key"][0]):
                 put_words(section, words.pop(section["_key"][0], []), original)
     # Each address is the Address component in its own section before the sections are numbered: a second address on the
     # other packaged address fields, a question that leads into it titled for it (consistency.py, which every draw runs).
