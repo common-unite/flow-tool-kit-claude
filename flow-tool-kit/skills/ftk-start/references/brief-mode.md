@@ -4,7 +4,7 @@ Use it when the request describes a form that does not exist yet ("a three-page 
 
 ## 1. Read the brief, then take defaults for what is missing
 
-First write down what the brief already says: purpose, pages, blocks, who signs. Then take the default for each of these that is missing, and list the defaults in one line with the drafted pages (step 5). The answer to ftk-start's one question on an open request starts the draft, never another round. None of them is a question ([_shared/standards/asking.md](../_shared/standards/asking.md), Draft first), and a brief has no source form, so the look is never asked. The default is what was found, else the first option:
+First read what the brief already says (never written into the reply): purpose, pages, blocks, who signs. Then take the default for each of these that is missing, and list the defaults in one line with the drafted pages (step 5). The answer to ftk-start's one question on an open request starts the draft, never another round. None of them is a question ([_shared/standards/asking.md](../_shared/standards/asking.md), Draft first), and a brief has no source form, so the look is never asked. The default is what was found, else the first option:
 
 1. **Who fills it in**: A. The public, on a site B. Signed-in site users C. Your staff (skip if the project config has the audiences and the brief fits them).
 2. **Platform**, only for a grant or application: Outbound Funds, Nonprofit Cloud, or neither. Take "neither" for the draft and say so in the defaults line; the org is not read for it before the first canvas. A catalog already in this conversation (its `platforms`) answers it instead.
@@ -44,4 +44,4 @@ A form a parent or guardian also signs copies [guardian-release.md](../_shared/e
 
 ## 5. Show the draft, then hand to form-design
 
-Show the pages, blocks, form type and targets in a few lines, with the defaults taken, for correction. Ask nothing here: go on to the drawing in the same reply; its closing lines are the run's (ftk-start's step 8). Then run form-design with the `ir.json` and the project config (the catalog too when one already ran; none is run for the draft) (load `flow-tool-kit:form-design` with the Skill tool; in chat, read its SKILL.md).
+Nothing comes before the run's first line: no draft summary and no narration before the drawing ([_shared/standards/asking.md](../_shared/standards/asking.md), The reply says the run's lines). Go straight on to the drawing in the same reply; the pages, blocks, form type and targets, with the defaults taken, are said after the run's first line, among the assumptions, in a few lines, for correction. Ask nothing here: the closing lines are the run's (ftk-start's step 8). Then run form-design with the `ir.json` and the project config (the catalog too when one already ran; none is run for the draft) (load `flow-tool-kit:form-design` with the Skill tool; in chat, read its SKILL.md).

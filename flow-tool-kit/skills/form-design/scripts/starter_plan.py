@@ -130,6 +130,24 @@ def plan_options(field: dict) -> list:
     return out
 
 
+# A choice control's own instruction: the control already shows it (checkboxes take several, a choice takes one)
+OWN_INSTRUCTION = {"MultiPicklist": re.compile(r"(please\s+)?(check|select|choose|pick|tick|mark)\s+(all|any|as many as)\s+(that|which)?\s*apply"),
+                   "Picklist": re.compile(r"(please\s+)?(check|select|choose|pick|tick|mark)\s+(only\s+)?one")}
+
+
+def restates(help_text: str, label: str, control: str | None) -> bool:
+    """Whether a question's helper text adds nothing: it repeats the label, or it is only the control's own instruction
+    ("Check all that apply." under checkboxes). Issue 472: the PDF's "Check all that apply." showed under the days'
+    checkboxes. Any other helper keeps the source's words."""
+    def plain(text):
+        return " ".join(re.findall(r"[a-z0-9']+", str(text or "").lower()))
+    said = plain(help_text)
+    if not said or said == plain(label):
+        return True
+    own = OWN_INSTRUCTION.get(control or "")
+    return bool(own and own.fullmatch(said))
+
+
 def control_for(field: dict, mapped_name: str | None = None) -> tuple[str, str]:
     kind = (field.get("input_type") or field.get("tag") or "text").lower()
     options = option_labels(field)
@@ -495,6 +513,31 @@ def confirmation(name: str, original: bool = False) -> str:
             f"contact {CONTACT_PLACEHOLDER} and we will help.</p>")
 
 
+CONTACT = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}\b")
+
+
+def source_contact(ir: dict) -> str:
+    """The contact the source prints (an email and a phone number in its footer or its own words), for the confirmation's
+    "[program contact]": issue 472, the PDF's footer gave both and the reply still asked who the contact is. "" when the
+    source prints none, and then the placeholder stays and is asked."""
+    form = ir.get("form") or {}
+    found = [str(c) for c in form.get("contacts") or []]
+    for text in [form.get("footer_text"), *(b.get("text") for b in form.get("content_blocks") or [])]:
+        found += [c for c in CONTACT.findall(re.sub(r"<[^>]+>", " ", str(text or ""))) if c not in found]
+    email = next((c for c in found if "@" in c), None)
+    phone = next((c for c in found if "@" not in c), None)
+    return " or ".join(c for c in (email, phone) if c)
+
+
+def fill_contact(plan: dict, contact: str, old: str = CONTACT_PLACEHOLDER) -> None:
+    """The confirmation and the emails name `contact` in place of `old`, and its question is no longer asked."""
+    template = plan["template"]
+    template["Confirmation_Page_Message__c"] = template["Confirmation_Page_Message__c"].replace(old, contact)
+    for email in (plan.get("emails") or {}).values():
+        email["body"] = [line.replace(old, contact) for line in email.get("body") or []]
+    plan["questions"] = [q for q in plan["questions"] if CONTACT_PLACEHOLDER not in q.get("ask", "")]
+
+
 def source_text(ir: dict) -> str:
     """The source's own words (labels, help, text blocks), read for what it says about the people it asks after."""
     texts = [str(b.get("text") or "") for b in (ir.get("form") or {}).get("content_blocks") or []]
@@ -510,6 +553,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     source = ir.get("source") or {}
     form_name = name or source.get("form_name") or (ir.get("form") or {}).get("name") or "Form"
     brief = (source.get("platform") or "") == "brief"
+    # A brief's description, kept in ir.json (issue 469), is the person's words wherever the run is: spec_plan passes none
+    asked_words = " ".join(w for w in (str(source.get("description") or "") if brief else "", person_words) if w)
     may_add = originalrule.adds(look, source.get("platform"), additions)  # the one switch (formdesign/original.py)
     original = originalrule.adds_nothing({"source": {"platform": source.get("platform") or "source"},
                                           "intake": {"source_fidelity": look}})  # the source's words only: no line of the run's own
@@ -597,7 +642,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         if options and control in ("Picklist", "MultiPicklist"):
             entry["options"] = plan_options(field)  # each choice in the source's own words
             fit_values(entry, adds)
-        if field.get("help_text"):
+        if field.get("help_text") and not restates(str(field["help_text"]), entry["label"], control):
             entry["help"] = str(field["help_text"])
             if original:  # the source's own words, so the original look keeps them
                 entry["help_source"] = entry["help"]
@@ -647,7 +692,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             page["sections"] = grouped
             starterlook.distinct(grouped, made)
         # An emergency contact on Contact 2 and references as one Repeater, in both looks (common sections, Q52)
-        found, folded, said = commonshape.apply([page])
+        found, folded, said = commonshape.apply([page], asked_words)
         people += [p for p in found if p not in people]
         dropped += folded
         people_changes += said
@@ -758,6 +803,12 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         "keep": ["Allow_Save_Progress__c"] if saves else [],
         **({"additions": [a for a in additions if a in originalrule.ADDITIONS]} if additions else {}),
     }
+    printed = source_contact(ir)
+    if printed:  # the source's own contact fills the placeholder: only a source that prints none is asked
+        fill_contact(plan, printed)
+        plan["intake"]["contact"] = printed
+        plan["decisions"].append({"what": f"The confirmation and the emails name {printed} for questions",
+                                  "why": "The source prints it"})
     # The house defaults every draw applies (consistency.py): the address, the signature blocks, the guardian's section and
     # rule. Then separate boxes of one question become one multi-select, so the first draw shows the question as built
     consistency.apply(plan, ir, split=True)

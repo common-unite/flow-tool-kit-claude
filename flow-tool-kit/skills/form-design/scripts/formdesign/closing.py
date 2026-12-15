@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import re
 
-ONE = "The reply's one ask, at its end, as it is (ask nothing else in this reply; the next step is a statement, never a second question)"
+# Issue 472: this line said "at its end" while the draw's last line says the reply ends with the canvas link, and a brief's
+# reply (the most closing lines) ended on the ask with no link: the ask is the last thing before the link, never after it
+ONE = "The reply's one ask, as it is, last before the canvas link that ends the reply (ask nothing else in this reply; the next step is a statement, never a second question)"
 STATED = "Not asked in this reply, which has its one ask: say it as one statement, as it is"
 # A placeholder the starter writes into the form's own words ("[program contact]", "[two business days]")
 PLACEHOLDER = re.compile(r"\[[^\[\]<>{}]{2,60}\]")

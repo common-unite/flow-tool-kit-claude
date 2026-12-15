@@ -311,6 +311,22 @@ def copies(labels: list) -> list[list[int]]:
     return out
 
 
+COUNT_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+
+
+def asked_count(pattern_id: str, text) -> int | None:
+    """How many of a common section's people the person's words ask for ("two references", "3 referees"), or None."""
+    words = (section(pattern_id) or {}).get("title_words") or []
+    if not words or not text:
+        return None
+    found = re.search(r"\b(\d{1,2}|" + "|".join(COUNT_WORDS) + r")\s+(?:[a-z]+\s+){0,2}?(?:" + "|".join(map(re.escape, words))
+                      + r")s?\b", str(text).lower())
+    if not found:
+        return None
+    n = found.group(1)
+    return int(n) if n.isdigit() else COUNT_WORDS[n]
+
+
 def row_label(label) -> str:
     """A numbered copy's question as one row asks it: "Reference 1 Name" is "Reference Name"."""
     return re.sub(r"\s{2,}", " ", COPY.sub("", str(label or ""))).strip(" :-#") or str(label or "")
