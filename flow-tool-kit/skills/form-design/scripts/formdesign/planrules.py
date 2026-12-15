@@ -372,7 +372,19 @@ def facts(plan: dict, ir: dict | None) -> str:
         left = len(ids - on_form - dropped)
         parts.append(f"the source asks {len(asked)} question(s): {len(on_form)} on the form, {len(dropped)} dropped" + (f", {left} not placed yet" if left else ""))
     parts.append(f"the form asks {len(placed)} question(s)" + (f", {sum(1 for f in placed if f.get('added'))} of them added" if any(f.get("added") for f in placed) else ""))
-    parts.append(f"{sum(1 for f in placed if f.get('new_field'))} new field(s)")
+    # Proposed until the org is read: "needs 8 new fields" beside "I have not checked" was said in one reply (issue 461).
+    # The org is read only after the first canvas (the component library check), and its build-time read is the checked count
+    new = sum(1 for f in placed if f.get("new_field"))
+    checked = "library_matches" in plan or "principles" in plan or bool(plan.get("build"))  # the org's library was read
+    parts.append(f"{new} new field(s)" + ("" if checked or not new else
+                 " proposed, not yet checked against your org (state it once in these words, never as a count it needs)"))
+    # A section the canvas shows only by a rule is said as drawn: the canvas showed the guardian's section only for
+    # "No, I am 16 or 17" while the reply said it showed for everyone (issue 461)
+    ruled = [f"{s.get('Header_Title__c') or s.get('Title__c') or 'an untitled section'} shows only when "
+             f"{(s.get('condition') or {}).get('label') or 'its rule holds'}"
+             for page in pages(plan) for s in page.get("sections") or [] if isinstance(s.get("condition"), dict)]
+    if ruled:
+        parts.append("; ".join(ruled))
     parts.append("Save Progress " + ("on" if template.get("Allow_Save_Progress__c") else "off"))
     return "; ".join(parts)
 

@@ -16,7 +16,13 @@ First write down what the brief already says: purpose, pages, blocks, who signs.
 
 The form type (survey, simple single page, two pages, three or more short pages, long application in stages) sets the header, buttons, indicator and first page, as [_shared/standards/form-type-rules.md](../_shared/standards/form-type-rules.md) says, and the house rules and the always rules in the same file apply: an application gets the signature, one "I certify" and County (each a suggestion when the brief has none), the client's dates, amounts, times and names stay as written, with any that look wrong listed with the draft's assumptions, the signature is required, and nothing the standards do not confirm is ever proposed. A three-page form is long only when it is an application or grant, or its counted time reaches about 10 minutes; a generic three-page form is row 5 (base indicator, no stages).
 
-Build each page from the pattern blocks: contact, address, organization, demographics, consent, signature, funding request, uploads. An information page's detailed description is written from the website or the documents given. The blocks, their controls and the packaged fields to try first are in [_shared/examples/brief-patterns/README.md](../_shared/examples/brief-patterns/README.md).
+**Start from the common sections.** Give the description, as the person wrote it, to the matcher: `python3 _shared/lib/patterns.py --brief "<the description>"` (in chat, the same file, or read the design system's `patterns/common-sections.json` and `common-forms.json` by hand). It returns:
+
+- `asked`: the common sections the description names, in its order, each with its parts. The draft has these sections, and only these with what else the description asks, each shaped by its common section (its parts, controls and widths): a signature is Printed Name, Date and the pad, in that order; an emergency contact is Contact 2; references are one Repeater.
+- `suggested`: the nearest common form's other sections. They go in the one closing ask ("Forms like this often also have: ... Want any of them?"), never into the draft: each is added only on a yes. The catalog is a reference, never a form to copy.
+- `contact_records`, when an emergency contact or references are asked: written to the plan by the starter (pass the description as `--words`); only the build asks, and only when nobody said.
+
+What the matcher does not cover (a funding request, demographics, an information page) comes from the blocks in [_shared/examples/brief-patterns/README.md](../_shared/examples/brief-patterns/README.md). An information page's detailed description is written from the website or the documents given.
 
 ## 3. Read the chosen objects from the org
 
@@ -38,4 +44,4 @@ A form a parent or guardian also signs copies [guardian-release.md](../_shared/e
 
 ## 5. Show the draft, then hand to form-design
 
-Show the pages, blocks, form type and targets in a few lines, with the defaults taken, for correction. Ask nothing here: go on to the drawing in the same reply, and ask only what blocks the build, after the draft (ftk-start's step 8). Then run form-design with the `ir.json` and the project config (the catalog too when one already ran; none is run for the draft) (load `flow-tool-kit:form-design` with the Skill tool; in chat, read its SKILL.md).
+Show the pages, blocks, form type and targets in a few lines, with the defaults taken, for correction. Ask nothing here: go on to the drawing in the same reply, and ask only what blocks the build, after the draft (ftk-start's step 8), with the suggested sections in that one closing ask. Then run form-design with the `ir.json` and the project config (the catalog too when one already ran; none is run for the draft) (load `flow-tool-kit:form-design` with the Skill tool; in chat, read its SKILL.md).

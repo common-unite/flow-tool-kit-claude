@@ -243,6 +243,13 @@ def printed_words(runs: list[Run]) -> str:
     return re.sub(r"\s*\*\s*$", "", text.lstrip("* ")).rstrip(":").strip()
 
 
+def starred(runs: list[Run]) -> bool:
+    """Whether the label's printed words carry the required asterisk, before or after them (issue 461: printed_words
+    drops it, so a box whose own flag is off lost the mark the person sees)."""
+    text = _clean(" ".join(run.text for run in sorted(runs, key=lambda r: r.x))).strip()
+    return bool(text) and (text.startswith("*") or bool(re.search(r"\*\s*:?$", text)))
+
+
 def _heading_title(line: Line) -> str:
     return title_case(_NUMBERED_RE.sub("", line.text).strip())
 
@@ -340,6 +347,8 @@ def place(fields: list[dict], widget_list: list[dict], text: dict | None) -> dic
                 words_by_box.append((box, printed_words(words)))
             if kind == "checkbox" and words_by_box[0][1]:
                 f["label_as_printed"] = label_case(words_by_box[0][1], proper)
+                if starred(right_words(boxes[f["id"]][0])):
+                    f["printed_required"] = True
             if kind == "radio":
                 printed = {box.state: words for box, words in words_by_box if words}
                 for option in f.get("options") or []:
@@ -350,6 +359,8 @@ def place(fields: list[dict], widget_list: list[dict], text: dict | None) -> dic
                     for run in question.runs:
                         run.used = True
                     f["label_as_printed"] = label_case(printed_words(question.runs), proper)
+                    if starred(question.runs):
+                        f["printed_required"] = True
             continue
         f["source_width"] = round((first.x1 - first.x0) / content_width[first.page], 2)
         # The label: the nearest printed words on the box's own line to its left, else the words directly above
@@ -365,6 +376,8 @@ def place(fields: list[dict], widget_list: list[dict], text: dict | None) -> dic
             for run in left or above:
                 run.used = True
             above_label[id(first)] = (first, printed_words(left or above))
+            if starred(left or above):
+                f["printed_required"] = True
             if not left:
                 headed.add(id(first))
         else:

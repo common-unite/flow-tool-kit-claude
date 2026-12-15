@@ -8,8 +8,9 @@
 tells a fillable PDF from a flat one and counts the fillable fields (text, choices, signatures, required).
 With pypdf installed the count comes from pypdf's full read. It prints one line to say to the person:
 
-    exit 0  flat ("no fillable boxes") or fillable and read by pypdf (the count and split to confirm)
-    exit 3  stop and ask: fillable (or not readable without pypdf) and pypdf is missing, or an XFA form
+    exit 0  always when the file was scanned: flat ("no fillable boxes"), fillable and read by pypdf (the count and
+            split to confirm), or a line that starts "STOP:" (pypdf is missing) or names an XFA form: stop and ask.
+            A check that answered is not a failure, so chat never shows it as "Failed" (issue 461)
 
 The read writes <out_dir>/pdf-text.txt (the page text, page by page) and, when the PDF has fillable fields
 and pypdf is installed, <out_dir>/pdf-fields.json (each field's name, question text, kind, required flag,
@@ -69,7 +70,8 @@ def fillable_fields(path: str) -> list[dict] | None:
 
 
 def check(path: str) -> tuple[int, str]:
-    """(exit code, the line to say): is the PDF fillable, and can its fields be read here?"""
+    """(STOP or GO_ON, the line to say): is the PDF fillable, and can its fields be read here? --check prints the line and
+    exits 0 either way; the read itself still exits STOP."""
     found = widgets.check(path)
     return (STOP if found["stop"] else GO_ON), found["message"]
 
@@ -77,9 +79,9 @@ def check(path: str) -> tuple[int, str]:
 def main(argv=None):
     argv = list(argv if argv is not None else sys.argv[1:])
     if argv[:1] == ["--check"] and len(argv) == 2:
-        code, message = check(argv[1])
+        _, message = check(argv[1])
         print(message)
-        return code
+        return GO_ON  # the line says whether to stop; a non-zero exit showed as "Failed" in chat (issue 461)
     printed_text_only = "--printed-text-only" in argv
     argv = [arg for arg in argv if arg != "--printed-text-only"]
     if len(argv) != 2:

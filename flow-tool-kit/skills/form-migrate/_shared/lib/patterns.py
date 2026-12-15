@@ -1,0 +1,346 @@
+"""Common sections and common forms: match a section, or a short description, to the trained shapes we build with.
+
+The shapes live in the plugin's design system, design-system/patterns/ (common-sections.json, common-forms.json),
+generated from the Flow Tool Kit form catalog by the repository's tools/gen_common_patterns.py. They are a reference,
+never a form to paste in (patterns/README.md):
+
+- the source or the person's request decides which questions exist, their wording and their order;
+- a common section supplies the shape and parts of a section the source or request actually has (a signature is
+  Printed Name, Date and the pad, in that order, in both looks);
+- a common form only suggests sections the person may want, offered as suggestions, never added silently.
+
+So every answer here is a list of candidates, each with a confidence and what it suggests, never a finished form.
+
+    import patterns
+    patterns.match_section({"Header_Title__c": "Emergency contact", "fields": [{"label": "Name"}, {"label": "Phone"}]})
+    patterns.nearest_forms("A youth camp registration with a parent or guardian and photo consent")
+    patterns.parts("signature")             # [{"field": "Electronic_Signature_Print__c", ...}, ...] in order
+    patterns.parts("signature", "guardian") # the guardian's own three
+
+    patterns.brief_start("A volunteer application with an emergency contact and two references")  # ftk-start brief mode
+    patterns.assign_parts("emergency_contact", ["Name", "Relationship", "Phone"])  # Name splits into First and Last
+    patterns.record_plan(["references"], source_text="We call references")  # plan.contact_records, read at the build
+
+From a shell: python3 _shared/lib/patterns.py "a food pantry intake with household members"
+              python3 _shared/lib/patterns.py --brief "<the person's description>"
+
+Python 3 standard library only.
+"""
+from __future__ import annotations
+
+import functools
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import siblings  # noqa: E402
+
+FOLDER = "patterns"
+ENV = "FTK_PATTERNS_DIR"
+# A section match at or above this is the section's shape; below it, only a hint
+SURE = 0.6
+WORD = re.compile(r"[a-z0-9]+")
+STOP = {"a", "an", "and", "the", "of", "for", "to", "our", "your", "with", "they", "their", "at", "in", "on", "or", "if",
+        "is", "are", "be", "this", "that", "it", "we", "us", "can", "who", "what", "which", "end", "form", "details",
+        "people", "someone", "small", "short", "plus", "also", "any", "each", "every", "from", "by", "as", "so", "do"}
+
+
+def _skill_dir() -> str:
+    """The skill folder whose _shared/lib/ holds this file (in the repository: shared/lib, beside no skill)."""
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def folder() -> str | None:
+    """The design system's patterns/ folder: $FTK_PATTERNS_DIR, else the plugin's design-system/patterns/."""
+    if os.environ.get(ENV) and os.path.isdir(os.environ[ENV]):
+        return os.environ[ENV]
+    ds = siblings.forms_dir(_skill_dir())
+    if ds is None:  # in the repository, shared/lib is beside flow-tool-kit/
+        repo = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "flow-tool-kit")
+        ds = siblings.forms_dir(os.path.join(repo, "skills", "form-design"))
+    if ds and os.path.isdir(os.path.join(ds, FOLDER)):
+        return os.path.join(ds, FOLDER)
+    return None
+
+
+@functools.lru_cache(maxsize=None)
+def _load(name: str) -> dict:
+    where = folder()
+    if where is None:
+        return {}
+    with open(os.path.join(where, name), encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def sections() -> list[dict]:
+    """Every common section shape (common-sections.json), or [] when the design system is not there."""
+    return list(_load("common-sections.json").get("sections") or [])
+
+
+def forms() -> list[dict]:
+    """Every common form (common-forms.json), or [] when the design system is not there."""
+    return list(_load("common-forms.json").get("forms") or [])
+
+
+def section(pattern_id: str) -> dict | None:
+    return next((s for s in sections() if s["id"] == pattern_id), None)
+
+
+def parts(pattern_id: str, variant: str | None = None) -> list[dict]:
+    """The parts of a common section in order, or of one of its variants (a guardian, a second address)."""
+    shape = section(pattern_id) or {}
+    if variant:
+        found = next((v for v in shape.get("variants") or [] if v.get("id") == variant), None)
+        return list((found or {}).get("fields") or [])
+    return list(shape.get("fields") or [])
+
+
+def field_names(pattern_id: str, variant: str | None = None) -> dict:
+    """{part: field} for a signature's parts ("print", "date", "pad"), in the pattern's order; {} when not there."""
+    names = {}
+    for f in parts(pattern_id, variant):
+        control = f.get("control")
+        key = {"SignaturePad": "pad", "DateInput": "date", "TextInput": "print"}.get(control)
+        if key:
+            names[key] = f["field"]
+    return names
+
+
+def _words(text) -> set:
+    return {w for w in WORD.findall(str(text or "").lower()) if w not in STOP}
+
+
+def _has(text: str, phrase: str) -> bool:
+    return re.search(r"\b" + re.escape(phrase.lower()), text) is not None
+
+
+def _field_hit(shape: dict, field: dict) -> bool:
+    name = re.sub(r"^FlowToolKit__", "", str(field.get("field") or ""))
+    return bool(name) and any(name == p.get("field") for p in shape.get("fields") or [])
+
+
+def match_section(sec: dict) -> list[dict]:
+    """Candidate common sections for one section (its Header_Title__c or title, and its fields' labels), best first:
+    [{"pattern", "confidence" 0 to 1, "parts": the pattern's parts in order, "title"}]. The title counts most; then how
+    many questions use the pattern's words or are its own fields. Never rewrites the section: the caller decides."""
+    title = str(sec.get("Header_Title__c") or sec.get("title") or "").lower()
+    fields = sec.get("fields") or []
+    labels = [str(f.get("label") or "").lower() for f in fields]
+    out = []
+    for shape in sections():
+        said = [w for w in shape.get("title_words") or [] if _has(title, w)]
+        title_hit = bool(said) or any(title.strip() == t.lower() for t in shape.get("seen_titles") or [])
+        hits = sum(1 for f, label in zip(fields, labels)
+                   if _field_hit(shape, f) or any(_has(label, w) for w in shape.get("label_words") or []))
+        share = hits / len(fields) if fields else 0.0
+        score = (0.55 if title_hit else 0.0) + 0.45 * share
+        if not title_hit and fields:
+            score = 0.8 * share if hits >= 2 else 0.3 * share
+        if score > 0:  # on a tie, the more particular title word wins ("Emergency contacts": emergency, not contact)
+            out.append({"pattern": shape["id"], "confidence": round(min(1.0, score), 2), "title": shape.get("title"),
+                        "parts": [p.get("label") for p in shape.get("fields") or []],
+                        "_said": max((len(w) for w in said), default=0)})
+    order = [s["id"] for s in sections()]
+    out.sort(key=lambda c: (-c["confidence"], -c["_said"], order.index(c["pattern"])))
+    for c in out:
+        del c["_said"]
+    return out
+
+
+def best_section(sec: dict, at_least: float = SURE) -> str | None:
+    """The common section this section is, when the match is sure enough; else None."""
+    found = match_section(sec)
+    return found[0]["pattern"] if found and found[0]["confidence"] >= at_least else None
+
+
+def asked_sections(description: str) -> list[str]:
+    """The common sections a plain description names ("an emergency contact", "a signature"), in the order it names them.
+    When it lists them after a colon ("A food pantry intake: the client, the household, dietary needs"), a section the
+    list names takes its place in the list, not the place of a word in the form's own name before it."""
+    text = " " + str(description or "").lower() + " "
+    head = text.find(":")
+    found = []
+    for shape in sections():
+        words = list(shape.get("title_words") or []) + [shape.get("title") or ""]
+        places = [m.start() for w in words if w and len(w) > 3 for m in re.finditer(r"\b" + re.escape(w.lower()), text)]
+        if places:
+            listed = [p for p in places if head >= 0 and p > head]
+            found.append((min(listed or places), shape["id"]))
+    return [pid for _, pid in sorted(found)]
+
+
+def nearest_forms(description: str, limit: int = 3) -> list[dict]:
+    """The common forms nearest a plain description, best first: [{"form", "title", "confidence", "asked": the common
+    sections the description names, "suggested": the form's other common sections, offered to the person, never added
+    silently}]. A reference to learn from, never a form to copy."""
+    words = _words(description)
+    asked = asked_sections(description)
+    scored = []
+    for form in forms():
+        title = _words(form.get("title")) | {w.rstrip("s") for w in _words(form.get("title"))}
+        tags = set()
+        for tag in form.get("tags") or []:
+            tags |= _words(tag)
+        has = []
+        for page in form.get("pages") or []:
+            for sec in page.get("sections") or []:
+                for pid in sec.get("patterns") or []:
+                    if pid not in has:
+                        has.append(pid)
+        plain = words | {w.rstrip("s") for w in words}
+        score = 3 * len(plain & title) + 1.5 * len(plain & tags)
+        score += 2 * len(set(asked) & set(has)) - 0.5 * len(set(asked) - set(has))
+        if score > 0:
+            scored.append((score, form, has))
+    scored.sort(key=lambda x: (-x[0], x[1]["id"]))
+    top = scored[0][0] if scored else 1
+    return [{"form": form["id"], "title": form.get("title"), "confidence": round(score / max(top, 1) * min(1.0, top / 10), 2),
+             "asked": asked, "suggested": [p for p in has if p not in asked]}
+            for score, form, has in scored[:limit]]
+
+
+def brief_start(description: str, person_words: str = "") -> dict:
+    """Where a chat starts for a plain description (ftk-start brief mode): {"asked": the common sections the description
+    names, in its order, each with its parts; "suggested": the nearest common form's other sections, offered in the one
+    closing ask and added only on a yes; "nearest": that form's title; "ask": the closing ask's line, or "";
+    "contact_records": the other-people decision (record_plan) when an emergency contact or references are asked}."""
+    near = nearest_forms(description, 1)
+    asked = asked_sections(description)
+    suggested = [p for p in (near[0]["suggested"] if near else []) if p not in asked]
+    out = {"asked": [{"pattern": p, "title": (section(p) or {}).get("title"), "parts": [f.get("label") for f in parts(p)]}
+                     for p in asked],
+           "suggested": [{"pattern": p, "title": (section(p) or {}).get("title")} for p in suggested],
+           "nearest": near[0]["title"] if near else None,
+           "ask": ("Forms like this often also have: " + ", ".join(str((section(p) or {}).get("title") or p) for p in suggested)
+                   + ". Want any of them? Each is added only if you say yes.") if suggested else ""}
+    people = [p for p in asked if p in OTHER_PEOPLE]
+    if people:
+        out["contact_records"] = record_plan(people, person_words=" ".join([description, person_words]))
+    return out
+
+
+# --- The common shape of another person's details: an emergency contact on Contact 2, references as one Repeater -------
+
+# What a question asks of a person, first match wins; a pattern's own parts are read with the same words
+PART_WORDS = (("first", r"\b(first|given)\b"), ("last", r"\b(last|sur|family)\s*name\b|\bsurname\b"),
+              ("how", r"\bhow\b.*\bknow|\bknown\b|\bcapacity\b"), ("relationship", r"\brelation(ship)?\b"),
+              ("phone", r"\b(phone|cell|mobile|telephone|tel)\b"), ("email", r"\be-?mail\b"), ("name", r"\bname\b"))
+OTHER_PEOPLE = ("emergency_contact", "references")
+COPY = re.compile(r"(?:#\s*|\b)([1-9])\b|\b(first|second|third|fourth|fifth)\s+(?=refer)", re.I)
+ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
+
+
+def part_of(label) -> str | None:
+    """What one question asks of a person: first, last, name, relationship, how (they know you), phone or email; or None."""
+    text = str(label or "").lower()
+    return next((part for part, words in PART_WORDS if re.search(words, text)), None)
+
+
+def assign_parts(pattern_id: str, labels: list) -> list[list[dict]]:
+    """For each question of a common section (by its label, in order), the pattern's parts it is asked on: [] keeps it
+    as asked (a question the pattern has no part for stays the source's own), one part, or two for a single Name line
+    split into the pattern's First and Last name. Each part is used once; the source keeps its questions and order."""
+    by_part: dict = {}
+    for f in parts(pattern_id):
+        by_part.setdefault(part_of(f.get("label")), f)
+    if "how" in by_part:  # references: "relationship" is how they know you
+        by_part.setdefault("relationship", by_part["how"])
+    used: set = set()
+    out = []
+    for label in labels:
+        part = part_of(label)
+        if part == "name" and "name" not in by_part and {"first", "last"} <= set(by_part):
+            chosen = [by_part["first"], by_part["last"]]
+        else:
+            chosen = [by_part[part]] if part in by_part else []
+        chosen = [f for f in chosen if f["field"] not in used]
+        used |= {f["field"] for f in chosen}
+        out.append(chosen)
+    return out
+
+
+def copies(labels: list) -> list[list[int]]:
+    """The numbered copies of one block ("Reference 1 Name", "Reference 1 Phone", "Reference 2 Name", ...) as lists of
+    question indexes, one per copy, in order; one list holding every question when nothing is numbered. A block asked
+    twice with no numbers ("Name", "Phone", "Name", "Phone") is two copies too."""
+    numbers = []
+    for label in labels:
+        m = COPY.search(str(label or ""))
+        numbers.append(int(m.group(1)) if m and m.group(1) else ORDINALS.get((m.group(2) or "").lower()) if m else None)
+    if any(n is not None for n in numbers):
+        groups: dict = {}
+        last = min(n for n in numbers if n is not None)
+        for i, n in enumerate(numbers):
+            last = n if n is not None else last
+            groups.setdefault(last, []).append(i)
+        return [groups[k] for k in sorted(groups)]
+    out, seen = [[]], set()
+    for i, label in enumerate(labels):
+        key = str(label or "").strip().lower()
+        if key in seen:
+            out.append([])
+            seen = set()
+        seen.add(key)
+        out[-1].append(i)
+    return out
+
+
+def row_label(label) -> str:
+    """A numbered copy's question as one row asks it: "Reference 1 Name" is "Reference Name"."""
+    return re.sub(r"\s{2,}", " ", COPY.sub("", str(label or ""))).strip(" :-#") or str(label or "")
+
+
+# --- Contact records or answers on the submission: decided at the build, never on the canvas (Q52) ---------------------
+
+CONTACTS = re.compile(r"\b(we|staff|someone|i)\s+((will|may|might|would|usually|always)\s+)?(call|phone|contact|reach|check)\w*"
+                      r"\s+((out\s+to|with|your|their|the|all|each|every)\s+)*references?\b|"
+                      r"\b(as|into|create|make)\s+(\w+\s+){0,2}contact\s+records?\b|\bas\s+contacts\b", re.I)
+ANSWERS = re.compile(r"\b(just|only)\s+for\s+(our|the)\s+records\b|\bfor\s+our\s+records\b|"
+                     r"\b(keep|stay|leave)\w*\s+(them\s+|it\s+)?(as\s+)?(answers|on\s+the\s+submission)\b|\bno\s+contact\s+records?\b", re.I)
+RECORD_QUESTION = ("Should the emergency contact and references become Contact records in Salesforce, or stay as answers "
+                   "on the submission for your reports? A. Stay as answers on the submission (recommended) B. Contact records")
+
+
+def record_choice(text) -> str | None:
+    """"contacts" or "answers" when the words say which ("we call references", "just for our records"); else None."""
+    text = str(text or "")
+    if ANSWERS.search(text):
+        return "answers"
+    return "contacts" if CONTACTS.search(text) else None
+
+
+def record_plan(sections_: list, source_text: str = "", person_words: str = "") -> dict:
+    """plan.contact_records for a form with an emergency contact or references: the canvas draws the common shape either
+    way; only the build decides whether they become Contact records. The person's words win, then the source's; with
+    neither, the default (answers on the submission) is taken and `ask_at_build` holds the one question build-template
+    asks at the build yes. new-mapping-flow plans Contact records only for "contacts"."""
+    said = record_choice(person_words)
+    by = "the person" if said else None
+    if said is None:
+        said = record_choice(source_text)
+        by = "the source" if said else None
+    out = {"sections": [p for p in OTHER_PEOPLE if p in sections_], "choice": said or "answers", "said_by": by or "default"}
+    if by is None:
+        out["ask_at_build"] = RECORD_QUESTION
+    return out
+
+
+def main(argv=None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    brief = bool(args) and args[0] == "--brief"
+    args = args[1:] if brief else args
+    if not args:
+        print("usage: patterns.py [--brief] <a short description of the form>")
+        return 2
+    if folder() is None:
+        print("patterns: the design system's patterns/ folder was not found (set %s)" % ENV, file=sys.stderr)
+        return 1
+    found = brief_start(" ".join(args)) if brief else nearest_forms(" ".join(args))
+    print(json.dumps(found, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

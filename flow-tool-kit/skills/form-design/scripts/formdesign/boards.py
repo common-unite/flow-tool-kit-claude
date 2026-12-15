@@ -1143,7 +1143,8 @@ HEADING_PATTERNS = {"stages": "a Stacked page header on each step, filled by the
                     "page": "a Stacked page header on each page: its title, what to know to fill it in"}
 
 
-WORKINGS = re.compile(r"\b[A-Za-z]+_[A-Za-z_]+\b|__c\b|\b\w+\.(?:json|py|md|csv)\b|--[a-z]|\b[a-z]+\[\d*\]")
+# A source id ("tfa_978", "q_12") is workings too: the board names questions by their words (issue 461)
+WORKINGS = re.compile(r"\b[A-Za-z]+_[A-Za-z_]+\b|\b[A-Za-z]+_\d+\b|__c\b|\b\w+\.(?:json|py|md|csv)\b|--[a-z]|\b[a-z]+\[\d*\]")
 NOTE_LINE = 200  # a line on the board is short enough to read beside the pages
 NOTES_WIDTH, NOTES_TEXT, NOTES_TITLE = 900, 28, 44  # the board's type, in px: the pages' own headings are 28
 

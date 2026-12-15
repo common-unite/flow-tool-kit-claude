@@ -99,6 +99,7 @@ A source question with no field, or a choice the field lacks, is planned as an e
 | Asking the read and the look as two questions | The counts as a statement, the look the one question; its answer confirms the read |
 | A "signed paper form received" box because staff key the form in | The source signs, so plan the built-in signature ([_shared/standards/form-type-rules.md](_shared/standards/form-type-rules.md), Always rules) |
 | A guardian writing the applicant's signature or consent fields | The guardian is Contact 2, with signature and consent fields of their own |
+| An emergency contact on generic slots, or references as numbered fields | Each source section is matched to the common sections first (`formmigrate/commonsections.py`, the design system's `patterns/`): the emergency contact is Contact 2, references are one Repeater's row; the source keeps its questions, wording and order |
 | An under-18 rule on a birthdate and a fixed date, or a new "Are you under 18?" question | Age (Calculated) less than 18 |
 | Declaring `none_exist` for something nobody read | `not_captured`, named in the confirmation |
 | Asking the edition again when the project config has it | Read `flow-tool-kit.json` |

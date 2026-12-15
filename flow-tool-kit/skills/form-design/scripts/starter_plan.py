@@ -3,7 +3,7 @@
 instead of writing one.
 
     python3 starter_plan.py _forms/<slug> [--look original|optimised] [--name TEXT] [--kind KIND] [--edition paid|free]
-                            [--org-id 00D...] [--force]
+                            [--org-id 00D...] [--words "<the person's words>"] [--force]
 
 Reads `_forms/<slug>/ir.json` (form-migrate's, or brief mode's) and `mappings.json` beside it when form-migrate wrote one.
 Writes `_forms/<slug>/plan.json`: every question in the source's order, in its own section and page, with a control, a
@@ -37,11 +37,12 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import consistency, ladder, original as originalrule, planrules, starterlook  # noqa: E402
+from formdesign import commonshape, consistency, ladder, original as originalrule, planrules, starterlook  # noqa: E402
 import canvas_state  # noqa: E402  this org's entry in the project config
 import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
 import siblings  # noqa: E402
+import patterns  # noqa: E402  the design system's common sections: the signature's parts, in order
 
 
 NO_CATALOG = "no catalog"
@@ -380,6 +381,15 @@ def signers_of(section: dict, marks: dict) -> dict:
     return {"respondent": parts}
 
 
+def signature_parts(guardian: bool = False) -> dict:
+    """{part: field} of the common signature, Printed Name, Date and the pad in that order (design-system/patterns/
+    common-sections.json, the guardian's own variant for a parent or guardian); planrules' names when it is not there."""
+    names = patterns.field_names("signature", "guardian" if guardian else None)
+    if set(names) == set(PART_CONTROLS):
+        return names
+    return dict(planrules.GUARDIAN_FIELDS if guardian else planrules.SIGNATURE_FIELDS)
+
+
 def signature(section: dict, marks: dict) -> None:
     """A source that signs is Flow Tool Kit's built-in signature, all three parts in one section (planrules,
     signature_problems): the signing question becomes the pad, a printed name and a date beside it take theirs, and a part
@@ -393,7 +403,7 @@ def signature(section: dict, marks: dict) -> None:
         if sign is None:  # a printed name or date whose signature is elsewhere keeps the field form-migrate proposed
             continue
         guardian = who == "guardian"
-        names = planrules.GUARDIAN_FIELDS if guardian else planrules.SIGNATURE_FIELDS
+        names = signature_parts(guardian)
         for part, name in names.items():
             entry = parts.get(part)
             if entry is None:  # a printed name goes before the pad, a date after the signer's last part
@@ -485,10 +495,18 @@ def confirmation(name: str, original: bool = False) -> str:
             f"contact {CONTACT_PLACEHOLDER} and we will help.</p>")
 
 
+def source_text(ir: dict) -> str:
+    """The source's own words (labels, help, text blocks), read for what it says about the people it asks after."""
+    texts = [str(b.get("text") or "") for b in (ir.get("form") or {}).get("content_blocks") or []]
+    texts += [f"{f.get('label') or ''} {f.get('help_text') or ''}" for f in ir.get("fields") or []]
+    return " ".join(texts)
+
+
 def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, kind: str, edition: str | None,
-          org_id: str | None, named_sections: bool = False, additions: list | None = None) -> dict:
+          org_id: str | None, named_sections: bool = False, additions: list | None = None, person_words: str = "") -> dict:
     """The plan from ir.json. `named_sections`: every section is already titled by the person's spec (spec_plan.py), so
-    the grouping of a section the source does not name is not run."""
+    the grouping of a section the source does not name is not run. `person_words`: the person's own words about the form (a
+    brief's description), read for whether an emergency contact or references become Contact records."""
     source = ir.get("source") or {}
     form_name = name or source.get("form_name") or (ir.get("form") or {}).get("name") or "Form"
     brief = (source.get("platform") or "") == "brief"
@@ -519,6 +537,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     adds: list = []
     no_choices: list = []
     seen_pages: set = set()
+    people: list = []
+    people_changes: list = []
     for field in ir.get("fields") or []:
         group = dates.get(field.get("id"))
         if group and field.get("id") != group.anchor:
@@ -558,7 +578,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         options = option_labels(field)
         if control in ("Picklist", "MultiPicklist") and not options:
             control, variant = "TextInput", "standard"
-            no_choices.append(field.get("id"))
+            no_choices.append(repr(str(field.get("label") or "").strip()))  # the person reads words, never a source id (issue 461)
         target = mapped.get(field.get("id"))
         # With the original look a question keeps the words the source prints beside it (form-migrate's label_as_printed),
         # "(optional)" and all, only a closing colon dropped; else the reader's label (a fillable PDF's tooltip)
@@ -592,7 +612,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         if rule:
             entry["condition"] = rule
             if "conditions" not in rule:
-                shown_by_words.append(field.get("id"))
+                shown_by_words.append(repr(str(field.get("label") or "").strip()))  # issue 461: the board showed "tfa_978"
         placed[field.get("id")] = entry["field"]
         page["sections"][-1]["fields"].append(entry)
     marks = {f.get("id"): f["signature"] for f in ir.get("fields") or [] if isinstance(f.get("signature"), dict)}
@@ -624,6 +644,11 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                 grouped += one["sections"]
             page["sections"] = grouped
             starterlook.distinct(grouped, made)
+        # An emergency contact on Contact 2 and references as one Repeater, in both looks (common sections, Q52)
+        found, folded, said = commonshape.apply([page])
+        people += [p for p in found if p not in people]
+        dropped += folded
+        people_changes += said
         for section in page["sections"]:
             signature(section, marks)
         for section in page["sections"]:
@@ -741,7 +766,10 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         plan["decisions"].append({"what": f"{title} is a Repeater: each row asks every question on the page, with room for as many as they need "
                                           f"(maximum {REPEAT_MAX}); a Table would show one line each and open a window",
                                   "why": f"The source repeats it ({node.get('repeat_label') or 'add another'}) and prints no table"})
+    if people:  # Contact records or answers on the submission: decided at the build, never on the canvas (Q52)
+        plan["contact_records"] = patterns.record_plan(people, "" if brief else source_text(ir), person_words)
     if not brief:  # what the online form changes from the source, kind web (the original look's fidelity rule)
+        plan.setdefault("changes_from_source", []).extend(people_changes)
         fields = [f for page in pages for section in page["sections"] for f in section["fields"]]
         for group in {id(g): g for g in dates.values()}.values():
             plan.setdefault("changes_from_source", []).append(
@@ -771,6 +799,8 @@ def main(argv=None) -> int:
     ap.add_argument("--force", action="store_true", help="overwrite an existing plan.json (it holds decisions: only on the person's word)")
     ap.add_argument("--add", default="", help="with the original look, what the person asked to add by name, comma-separated: "
                     + ", ".join(originalrule.ADDITIONS))
+    ap.add_argument("--words", default="", help="the person's own words about the form (a brief's description), read for whether "
+                                                "an emergency contact or references become Contact records")
     args = ap.parse_args(argv)
     path = pathlib.Path(args.form)
     ir_path = path / "ir.json" if path.is_dir() else path
@@ -803,7 +833,7 @@ def main(argv=None) -> int:
             print(f"error: --add {', '.join(unknown)}: not something the original look can add ({', '.join(originalrule.ADDITIONS)})", file=sys.stderr)
             return 2
         plan = build(ir, folder, args.look, args.name, args.kind, args.edition or entry.get("edition"), args.org_id or org_id,
-                     additions=additions or None)
+                     additions=additions or None, person_words=args.words)
     except ValueError as exc:
         print(f"Stopped: {exc}. Nothing was written.")
         return 1

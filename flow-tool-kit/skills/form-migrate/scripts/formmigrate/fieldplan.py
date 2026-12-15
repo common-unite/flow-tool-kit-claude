@@ -45,7 +45,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field as dataclass_field
 
-from . import dateparts, signers
+from . import commonsections, dateparts, signers
 
 # Which role a connector node implies. Node order decides slot 1 vs slot 2 when
 # a form collects two people.
@@ -620,6 +620,8 @@ def build(document: dict, schema, computed_ids: set[str] | None = None,
     ``force_app`` only.
     """
     computed_ids = computed_ids or set()
+    # Each source section is matched to the common sections first (safe to run twice; plan_form already has)
+    commonsections.mark(document)
     nodes = document["connector"]["nodes"]
     person_slots = _assign_person_slots(nodes)
 
@@ -714,12 +716,16 @@ def build(document: dict, schema, computed_ids: set[str] | None = None,
 
     # The signature is the built-in one, and a guardian's own answers never land on the respondent's fields.
     signers.place(proposals, document)
+    # An emergency contact on Contact 2: the common section's parts, before two questions on one field are settled
+    commonsections.place(proposals, document)
 
     # Two questions never share one field: the weaker claim is moved and asked about.
     resolve_collisions(proposals, schema)
     # Names are truncated question text, so two questions that open the same way
     # collide. Resolving it here means no caller can forget to.
     deduplicate_names(proposals, schema)
+    # References as one Repeater's row: each row is its own record, so its fields never collide with the form's
+    commonsections.place_rows(proposals, document)
 
     calculated = computed_ids | {f["id"] for f in document["fields"] if f.get("calculation")}
     for proposal in proposals:

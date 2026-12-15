@@ -1,6 +1,6 @@
 # The compact spec: what chat writes in place of plan.json
 
-Chat writes only what needs judgement, as short lines; `scripts/spec_plan.py` expands it with the source (`ir.json`) and its field mappings into the full `plan.json` and draws it with the strict draw. Widths, frames, styles, header settings, the Address and signature blocks, Month, Day and Year as one date, the confirmation, the emails and the field audit are derived: never write them. A spec that leaves out something it must say is refused, each missing piece on its own `ERROR: spec:` line, and nothing is written: fix them all, then run again.
+Chat writes only what needs judgement, as short lines; `scripts/spec_plan.py` expands it with the source (`ir.json`) and its field mappings into the full `plan.json` and draws it with the strict draw. Widths, frames, styles, header settings, the Address and signature blocks, Month, Day and Year as one date, the confirmation, the emails and the field audit are derived: never write them. A spec missing a needed piece is refused, each on its own `ERROR: spec:` line, nothing written: fix them all, then run again.
 
 ## The lines
 
@@ -13,18 +13,19 @@ brand: none
 signers: none
 submit: Submit Application
 
-page: Application
+page: Page 1
 section: Your Information
 tfa_1
 tfa_935 | show when tfa_930 = Other
 tfa_980 | multi
-section: Educational Background | repeater
-tfa_914
+page: Page 2
+section: Essay Questions
+tfa_997
 drop: tfa_99 | A spam timer, not a question
 ```
 
 - **Head lines.** `look:` `original` or `optimised` (the person's answer; required for a source form). `objects:` the records the form creates or updates (required). `brand:` what this account's artifact list showed (required): `none`, `unlisted` (list not read) or `<title> | own, shared or unknown | <link>`, `;` between kits: the run prints its question or offer. `signers:` `respondent`, `guardian` or `none` (required when the source signs, and the same people; a signature the source lacks is a suggestion with the draft, never a spec line). `form:`, `kind:` (registration, application, survey, intake, consent, request, donation, feedback, other), `submit:` (a button from chat.md, step 4) and `contact:` (the confirmation's contact) are optional. `library: <folder>` links the org's component library (its `org-components.json`, `fields.json` and `design-principles.json`).
-- **`page: <title>`**, optionally `| button <label>`; **`section: <title>`**, the title as the source prints it, never an id; none named (a brief, a source without them): a bare `section:`, never invented titles, and the run groups them. Section settings: `repeater` (`min N`, `max N`, `add <label>`), `table`, `once`, `show when <q> = <value>`, `reuse <Component>`, `new` (never a library match).
+- **`page: <title>`**, optionally `| button <label>`; original look: one per source page, in order; **`section: <title>`**, the title as the source prints it, never an id; none named (a brief, a source without them): a bare `section:`, never invented titles, and the run groups them. Section settings: `repeater` (`min N`, `max N`, `add <label>`), `table`, `once`, `show when <q> = <value>`, `reuse <Component>`, `new` (never a library match).
 - **A question: its source id** (its printed label works when only one question has it), in the order the form asks. Add a setting only when the source does not settle it: a control (`text`, `long`, `email`, `phone`, `url`, `number`, `currency`, `date`, `select`, `radio`, `buttons`, `multi`, `checkbox`, `consent`, `file`, `image`, `signature`, or `Control/variant`), `field <ApiName>` or `new [<ApiName>]`, `req` or `opt`, `show when <q> = <value>` (`!=`; several values with `or`), `always` (no rule), `label <text>`, `options A; B; C`.
 - **`drop: <q> | <why>`** for a question the form leaves out. Every source question is listed or dropped; the parts of a date asked as Month, Day and Year come with the first.
 

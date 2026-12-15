@@ -39,7 +39,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from formmigrate import (chatlines, decisions, fieldplan, ir, ladder, mappings, projectconfig,  # noqa: E402
+from formmigrate import (chatlines, commonsections, decisions, fieldplan, ir, ladder, mappings, projectconfig,  # noqa: E402
                          questions, review, schema, sensitive, validate)
 
 _SCHEMA_SOURCE = {
@@ -126,10 +126,11 @@ def plan(form_dir: str, edition: str | None = None, org: str | None = None, use_
     edition = edition or projectconfig.edition(settings)
     ir_path = os.path.join(form_dir, "ir.json")
     document = ir.load(ir_path)
-    before = [f.get("sensitive") for f in document["fields"]]
+    before = [(f.get("sensitive"), f.get("common_section")) for f in document["fields"]]
     sensitive.mark(document)
-    if [f.get("sensitive") for f in document["fields"]] != before:
-        # An ir.json captured before the check existed gets its marks, so form-design reads them too.
+    commonsections.mark(document)  # each source section matched to the common sections before any field is mapped
+    if [(f.get("sensitive"), f.get("common_section")) for f in document["fields"]] != before:
+        # An ir.json captured before the checks existed gets its marks, so form-design reads them too.
         with open(ir_path, "w", encoding="utf-8") as handle:
             handle.write(ir.to_json(document))
     form_name = document["source"].get("form_name") or document["source"].get("form_id") or "Form"

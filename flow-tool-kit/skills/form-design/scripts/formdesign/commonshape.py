@@ -1,0 +1,131 @@
+"""Another person's details in their common shape, in both looks (issue 456, Q52): an emergency contact on the Contact 2
+fields (First, Last, Relationship, Phone; a single "Name" line split into First and Last) and references as one Repeater
+(Name, How they know you, Phone, Email), numbered copies folded into its rows.
+
+The source keeps its questions, wording and order: a question takes the common section's field, control and widths, and
+one the pattern has no part for stays as asked. Whether these people become Contact records or stay as answers on the
+submission is not drawn: it is plan.contact_records, decided at the build (patterns.record_plan).
+"""
+from __future__ import annotations
+
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+import patterns  # noqa: E402  the design system's common sections (design-system/patterns/)
+
+
+def _entry(field: dict, part: dict, label: str, required: bool) -> dict:
+    """A question on one of the common section's parts: its field, control and widths, the source's label and flag."""
+    entry = {k: v for k, v in field.items() if k not in ("new_field", "meaning_check", "options", "add_values")}
+    entry.update(label=label, field=f"FlowToolKit__{part['field']}", control=part["control"],
+                 variant=part["variant"] if part["control"] == "FormattedInput" else "standard",
+                 widths=list(part["widths"]), required=required, status="supported",
+                 placement="submission: the common section's packaged field")
+    if part["control"] == "Picklist":  # the packaged picklist's own values (Relationship to Contact 1)
+        from . import fieldfit  # noqa: E402
+        values = (fieldfit.packaged().get(part["field"].lower()) or {}).get("values") or []
+        if values:
+            entry["options"] = [{"label": v, "value": v} for v in values]
+        else:
+            entry.update(control="TextInput", variant="standard")
+    return entry
+
+
+def _titled(title: str, pattern: str) -> bool:
+    return any(patterns._has(str(title or "").lower(), w) for w in (patterns.section(pattern) or {}).get("title_words") or [])
+
+
+def _pattern(section: dict, page_label) -> tuple[str | None, bool]:
+    """(the other person's common section this section is, whether only its page's title says so). Only a title that
+    names it counts: a respondent's own Name and Phone are never Contact 2. A section the starter titled itself
+    ("About You", grouped by what its questions ask) is read under its page's title ("Emergency Contact")."""
+    from . import starterlook  # noqa: E402
+    own = str(section.get("Header_Title__c") or "").strip()
+    titles = [own]
+    if page_label and (not own or own.lower() in {t.lower() for t in starterlook.TITLES.values()} | set(starterlook.FALLBACK_TITLES)):
+        titles.append(str(page_label))
+    for title in titles:
+        pattern = patterns.best_section({"Header_Title__c": title, "fields": section["fields"]})
+        if pattern in patterns.OTHER_PEOPLE and _titled(title, pattern):
+            return pattern, title != own
+    return None, False
+
+
+def emergency(section: dict) -> list[dict]:
+    """The emergency contact on Contact 2. Returns the changes from the source (a split Name line)."""
+    fields = section["fields"]
+    out, changes = [], []
+    for field, chosen in zip(fields, patterns.assign_parts("emergency_contact", [f.get("label") for f in fields])):
+        if field.get("control") == "Address" or not chosen:
+            out.append(field)
+            continue
+        required = bool(field.get("required"))
+        if len(chosen) == 2:  # one Name line: Contact 2 is a person, asked First and Last
+            first = _entry(field, chosen[0], chosen[0]["label"], required)
+            last = _entry(field, chosen[1], chosen[1]["label"], required)
+            last["source_id"] = f"{field.get('source_id')}#last"
+            first["label_change"] = last["label_change"] = f"The source asks {field.get('label')!r} on one line"
+            out += [first, last]
+            changes.append({"change": f"{field.get('label')} is asked as First name and Last name",
+                            "why": "the emergency contact is Contact 2, a person with a first and a last name",
+                            # Q52 (owner, 2026-12-14): the common shape in both looks, so the added Last name is approved
+                            "kind": "web", "source_id": last["source_id"], "approved": True})
+            continue
+        out.append(_entry(field, chosen[0], field.get("label") or chosen[0]["label"], required))
+    section["fields"] = out
+    section["common_section"] = "emergency_contact"
+    return changes
+
+
+def references(section: dict) -> tuple[list[dict], list[dict]]:
+    """References as one Repeater: the first copy's questions are a row, the later copies fold into its rows. Returns
+    (the folded questions for plan.dropped, the changes from the source)."""
+    fields = section["fields"]
+    groups = patterns.copies([f.get("label") for f in fields])
+    row = [fields[i] for i in groups[0]]
+    labels = [patterns.row_label(f.get("label")) for f in row]
+    out = []
+    for field, label, chosen in zip(row, labels, patterns.assign_parts("references", labels)):
+        out.append(_entry(field, chosen[0], label, bool(field.get("required"))) if chosen else {**field, "label": label})
+    folded = [{"source_id": fields[i].get("source_id"),
+               "reason": f"Asked as another row of the {section.get('Header_Title__c') or 'References'} Repeater"}
+              for group in groups[1:] for i in group]
+    shape = (patterns.section("references") or {}).get("repeat") or {}
+    asked = len(groups)
+    if section.get("component_type") != "Repeater":  # a source that repeats it already keeps its own limits
+        section.update(Min__c=asked if asked > 1 and any(f.get("required") for f in row) else int(shape.get("min") or 0),
+                       Max__c=max(asked, int(shape.get("max") or asked)))
+    section.update(fields=out, component_type="Repeater", Enable_New_Action__c=True, common_section="references")
+    section.setdefault("New_Action_Button_Label__c", "Add a reference")
+    changes = []
+    if asked > 1:
+        changes.append({"change": f"The {asked} references are one Repeater, a row each",
+                        "why": "references are one repeating section: the same questions per person, room for each",
+                        "kind": "web"})
+    return folded, changes
+
+
+def apply(pages: list) -> tuple[list[str], list[dict], list[dict]]:
+    """Every emergency contact and references section on the pages, in its common shape. Returns (the common sections
+    found, the questions folded into a Repeater's rows, the changes from the source)."""
+    found, folded, changes = [], [], []
+    for page in pages:
+        for section in page["sections"]:
+            pattern, by_page = _pattern(section, page.get("Page_Label__c"))
+            if pattern == "emergency_contact" and section.get("component_type") == "Repeater":
+                continue  # a block the source repeats keeps its own rows
+            if by_page:
+                from . import starterlook  # noqa: E402
+                section["Header_Title__c"] = starterlook.TITLES["emergency" if pattern == "emergency_contact" else "references"]
+            if pattern == "emergency_contact":
+                changes += emergency(section)
+            elif pattern == "references":
+                more, said = references(section)
+                folded += more
+                changes += said
+            else:
+                continue
+            if pattern not in found:
+                found.append(pattern)
+    return found, folded, changes

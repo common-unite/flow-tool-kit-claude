@@ -187,8 +187,9 @@ def look(plan: dict) -> str:
         other = f", with the values of {shown(_board(plan))}" if _board(plan) not in ("", kit_title(plan)) else ""
         return f"This form has the look of {shown(kit_title(plan))}{other}."
     if which == "original":
+        # Never "your original has no color or logo": a reader that takes none from a PDF said so of one with both (issue 461)
         return "This form looks like your original." if color(plan) else (
-            f"This form looks like your original, which gives no color of its own, so its buttons and lines are the plugin's own blue ({OWN_BRAND}).")
+            f"This form looks like your original, from which no color was taken, so its buttons and lines are the plugin's own blue ({OWN_BRAND}).")
     if which == "colors":
         return f"This form has colors of its own ({color(plan)})."
     font = _line((plan.get("style") or {}).get("font")) or OWN_FONT
@@ -429,7 +430,7 @@ def logo_line(plan: dict) -> str:
         return ""
     if (plan.get("images") or {}).get("logo"):
         return " Until its logo is loaded into your org, your org's default logo shows in its banner when your org has one."
-    return " It has no logo of its own, so your org's default logo shows in its banner when your org has one."
+    return " No logo is loaded for it, so your org's default logo shows in its banner when your org has one."
 
 
 def logo_place(plan: dict, where: str) -> str:
