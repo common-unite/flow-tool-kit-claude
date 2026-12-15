@@ -78,16 +78,30 @@ def emergency(section: dict) -> list[dict]:
     return changes
 
 
-def references(section: dict) -> tuple[list[dict], list[dict]]:
-    """References as one Repeater: the first copy's questions are a row, the later copies fold into its rows. Returns
-    (the folded questions for plan.dropped, the changes from the source)."""
-    fields = section["fields"]
+# A Repeater's row is a Form Submission of its own, a child of the main one: its Contact 2 fields are that reference's,
+# never the main submission's emergency contact (repeating-data, Rows in and out; planrules.wiring_problems)
+ROW_PLACEMENT = ("submission: each row's own Form Submission, a child of the main one, on the common section's packaged "
+                 "field; never the main submission's emergency contact")
+
+
+def references(section: dict, later: list | tuple = ()) -> tuple[list[dict], list[dict]]:
+    """References as one Repeater: the first copy's questions are a row, the later copies fold into its rows, the copies
+    numbered in this section and each later references section asked right after it ("Reference 1", "Reference 2": one
+    block each in a brief) alike. Returns (the folded questions for plan.dropped, the changes from the source)."""
+    fields = list(section["fields"])
     groups = patterns.copies([f.get("label") for f in fields])
+    for other in later:  # each later section is one more copy
+        groups.append(list(range(len(fields), len(fields) + len(other["fields"]))))
+        fields += other["fields"]
+    if later or patterns.COPY.search(str(section.get("Header_Title__c") or "")):
+        from . import starterlook  # noqa: E402
+        section["Header_Title__c"] = starterlook.TITLES["references"]  # "Reference 1" names one row, not the section
     row = [fields[i] for i in groups[0]]
     labels = [patterns.row_label(f.get("label")) for f in row]
     out = []
     for field, label, chosen in zip(row, labels, patterns.assign_parts("references", labels)):
-        out.append(_entry(field, chosen[0], label, bool(field.get("required"))) if chosen else {**field, "label": label})
+        out.append(dict(_entry(field, chosen[0], label, bool(field.get("required"))), placement=ROW_PLACEMENT)
+                   if chosen else {**field, "label": label})
     folded = [{"source_id": fields[i].get("source_id"),
                "reason": f"Asked as another row of the {section.get('Header_Title__c') or 'References'} Repeater"}
               for group in groups[1:] for i in group]
@@ -111,8 +125,12 @@ def apply(pages: list) -> tuple[list[str], list[dict], list[dict]]:
     found, the questions folded into a Repeater's rows, the changes from the source)."""
     found, folded, changes = [], [], []
     for page in pages:
-        for section in page["sections"]:
-            pattern, by_page = _pattern(section, page.get("Page_Label__c"))
+        marked = [(section, *_pattern(section, page.get("Page_Label__c"))) for section in page["sections"]]
+        kept, skip = [], set()
+        for at, (section, pattern, by_page) in enumerate(marked):
+            if id(section) in skip:
+                continue
+            kept.append(section)
             if pattern == "emergency_contact" and section.get("component_type") == "Repeater":
                 continue  # a block the source repeats keeps its own rows
             if by_page:
@@ -121,11 +139,20 @@ def apply(pages: list) -> tuple[list[str], list[dict], list[dict]]:
             if pattern == "emergency_contact":
                 changes += emergency(section)
             elif pattern == "references":
-                more, said = references(section)
+                # The references sections asked one after another are copies of one block: one Repeater, never two
+                # blocks on the same fields (issue 465: "Reference 1" and "Reference 2" in a brief)
+                later = []
+                for other, other_pattern, _ in marked[at + 1:]:
+                    if other_pattern != "references" or other.get("component_type") == "Repeater":
+                        break
+                    later.append(other)
+                skip |= {id(s) for s in later}
+                more, said = references(section, later)
                 folded += more
                 changes += said
             else:
                 continue
             if pattern not in found:
                 found.append(pattern)
+        page["sections"] = kept
     return found, folded, changes

@@ -57,6 +57,7 @@ _PLACEMENT_LABEL = {
     "form_submission": "Form Submission form",
     "existing": "Its current form",
     "edition_unknown": "Depends on the edition",
+    "row_record": "Each row's own Form Submission (a Repeater row under the main one), never the main submission's fields",
 }
 
 _CONVERSION_LABEL = {

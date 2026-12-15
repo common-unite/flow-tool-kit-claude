@@ -103,7 +103,8 @@ def place_rows(proposals, document: dict) -> None:
         for entry, chosen in zip(row, patterns.assign_parts("references", labels)):
             if chosen:
                 _put(by_id[entry["id"]], chosen[0], f"References are one Repeater ({len(groups)} rows asked): "
-                                                     f"this is its {chosen[0]['label']}.")
+                                                     f"this is its {chosen[0]['label']}, on each reference's own row.")
+                by_id[entry["id"]].placement = "row_record"  # its own record: never the emergency contact's Contact 2
         for group in groups[1:]:
             for i in group:
                 proposal = by_id[open_[i]["id"]]

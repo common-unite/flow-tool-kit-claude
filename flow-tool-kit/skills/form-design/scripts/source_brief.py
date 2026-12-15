@@ -18,8 +18,10 @@ import sys
 
 SCRIPT = 160    # a script is named, not reprinted
 CHOICES = 60
-# Printed on the question's first line, or there only to place it
-SHOWN = ("id", "label", "section_path", "section_id", "input_type", "tag", "required", "present_in_rendered_form", "options", "sensitive")
+# Printed on the question's first line, or there only to place or shape it: common_section is the starter's own mark (the
+# run gives the section its common shape), never a line the chat acts on; 31 such lines on a two-page PDF (issue 465)
+SHOWN = ("id", "label", "section_path", "section_id", "input_type", "tag", "required", "present_in_rendered_form", "options", "sensitive",
+         "common_section")
 EMPTY = (None, "", [], {}, False)
 
 
