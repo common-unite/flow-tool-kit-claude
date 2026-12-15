@@ -347,6 +347,23 @@ def typed_controls(plan: dict) -> list[str]:
     return lines
 
 
+def row_choices(plan: dict) -> list[str]:
+    """A one-choice question in a Repeater's row is a dropdown (Picklist standard), the one control the field audit, the
+    canvas and the build all name. The design system's Repeater draws a row's choice only as a dropdown (Repeater
+    README, Props: `columns` `type` `picklist`; the bundle's row editor draws Picklist with no variant), and its Picklist
+    page gives the dropdown for "tight space" (Picklist README, variant table). Issue 472: the audit said Graduated? and
+    Degree Achieved were radios while the canvas drew dropdowns."""
+    lines = []
+    for _, _, _, section, where in planrules._sections(plan):
+        if section.get("component_type") != "Repeater":
+            continue
+        for i, f in enumerate(section.get("fields") or []):
+            if f.get("control") == "Picklist" and f.get("variant") not in (None, "standard"):
+                f["variant"] = "standard"
+                lines.append(f"{where}.fields[{i}]: {f.get('label')!r} is a dropdown, as a Repeater's row draws a choice")
+    return lines
+
+
 REQUIRED_MARK = " *"
 
 
@@ -876,7 +893,7 @@ def apply(plan: dict, ir: dict | None = None, fields: bool = True, split: bool =
     # The signature block and the guardian's own section are trained common-form patterns of the design system: drawn in
     # either look (issue 452)
     lines += guardian_sections(plan, split) + signature_layout(plan) + guardian_rule(plan, ir) + follow_principles(plan)
-    lines += address_headings(plan)
+    lines += address_headings(plan) + row_choices(plan)
     return lines if json.dumps(plan, sort_keys=True) != before else []
 
 

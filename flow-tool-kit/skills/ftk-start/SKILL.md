@@ -98,7 +98,7 @@ form-design draws with **FlowToolKit Forms**, this plugin's one design system. A
 
 ### 6. Show the plan
 
-Classify the request with the routing table below, then state a short plan in plain words: one line per step, its result and where it runs (chat or Claude Code). On a clear request, state the plan and start step 7 in the same reply, inviting corrections without waiting for them. The only answers to wait for before the plan are step 2's (the look of a source form, or an open request's use) and a fillable PDF's read in the same message. An example: [references/building-practices.md](references/building-practices.md), The plan.
+Classify the request with the routing table below, then state a short plan in plain words: one line per step, its result and where it runs (chat or Claude Code). On a clear request, start step 7 in the same reply; the plan comes after the reply's printed first line, inviting corrections. The only answers to wait for before the plan are step 2's (the look of a source form, or an open request's use) and a fillable PDF's read in the same message. An example: [references/building-practices.md](references/building-practices.md), The plan.
 
 ### 7. Run the skills in order
 

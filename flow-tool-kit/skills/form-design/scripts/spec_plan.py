@@ -800,11 +800,9 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     if head.get("submit"):
         template["Submit_Button_Label__c"] = head["submit"]
     if head.get("contact"):
-        contact = head["contact"]
-        template["Confirmation_Page_Message__c"] = template["Confirmation_Page_Message__c"].replace(starter_plan.CONTACT_PLACEHOLDER, contact)
-        for email in (plan.get("emails") or {}).values():
-            email["body"] = [line.replace(starter_plan.CONTACT_PLACEHOLDER, contact) for line in email.get("body") or []]
-        plan["questions"] = [q for q in plan["questions"] if starter_plan.CONTACT_PLACEHOLDER not in q.get("ask", "")]
+        # The spec's contact wins over the one the source prints (starter_plan.source_contact)
+        starter_plan.fill_contact(plan, head["contact"], plan["intake"].get("contact") or starter_plan.CONTACT_PLACEHOLDER)
+        plan["intake"]["contact"] = head["contact"]
     if head.get("objects"):
         objects = [o.strip() for o in re.split(r"[,;]", head["objects"]) if o.strip()]
         objects = ["Form_Submission", *(o for o in objects if re.sub(r"(__c)$", "", o, flags=re.I).lower() != "form_submission")]

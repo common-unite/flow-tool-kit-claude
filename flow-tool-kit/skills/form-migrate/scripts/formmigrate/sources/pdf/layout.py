@@ -464,7 +464,8 @@ def place(fields: list[dict], widget_list: list[dict], text: dict | None) -> dic
             blocks.append({"section": node["id"], "title": node["label"], "text": " ".join(paragraph)})
 
     return {"structure": structure, "section_paths": paths, "header": _header(pages, headings, level, body, all_boxes),
-            "blocks": blocks, "footer": _footer(pages, heights), "row_questions": row_questions,
+            "blocks": blocks, "footer": _footer(pages, heights), "foot_contacts": _foot_contacts(pages, heights),
+            "row_questions": row_questions,
             "proper": proper, "boxes": boxes}
 
 
@@ -493,6 +494,20 @@ def _header(pages, headings, level, body, all_boxes) -> dict:
             head["time"] = found.group(0)
             break
     return head
+
+
+CONTACT_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}\b")
+
+
+def _foot_contacts(pages, heights) -> list[str]:
+    """Each email and phone number the pages print in their foot, once, in page order (issue 472: the footer shared by
+    every page kept the phone and lost the email printed on page 1 only). The form's contact for the confirmation."""
+    found: list[str] = []
+    for _, lines in sorted(pages.items()):
+        for line in lines:
+            if _in_foot(line, heights):
+                found += [c for c in CONTACT_RE.findall(line.text) if c not in found]
+    return found
 
 
 def _footer(pages, heights) -> str | None:

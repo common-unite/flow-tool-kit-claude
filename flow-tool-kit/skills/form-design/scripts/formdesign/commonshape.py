@@ -84,10 +84,11 @@ ROW_PLACEMENT = ("submission: each row's own Form Submission, a child of the mai
                  "field; never the main submission's emergency contact")
 
 
-def references(section: dict, later: list | tuple = ()) -> tuple[list[dict], list[dict]]:
+def references(section: dict, later: list | tuple = (), words: str = "") -> tuple[list[dict], list[dict]]:
     """References as one Repeater: the first copy's questions are a row, the later copies fold into its rows, the copies
     numbered in this section and each later references section asked right after it ("Reference 1", "Reference 2": one
-    block each in a brief) alike. Returns (the folded questions for plan.dropped, the changes from the source)."""
+    block each in a brief) alike. `words`: a brief's description, whose count ("two references") is the minimum
+    (ftk-start brief-mode, step 4). Returns (the folded questions for plan.dropped, the changes from the source)."""
     fields = list(section["fields"])
     groups = patterns.copies([f.get("label") for f in fields])
     for other in later:  # each later section is one more copy
@@ -107,8 +108,15 @@ def references(section: dict, later: list | tuple = ()) -> tuple[list[dict], lis
               for group in groups[1:] for i in group]
     shape = (patterns.section("references") or {}).get("repeat") or {}
     asked = len(groups)
-    if section.get("component_type") != "Repeater":  # a source that repeats it already keeps its own limits
-        section.update(Min__c=asked if asked > 1 and any(f.get("required") for f in row) else int(shape.get("min") or 0),
+    required = any(f.get("required") for f in row)
+    stated = patterns.asked_count("references", words)
+    if stated:  # the person's own count: a brief has no limits of its own, and a spec's min and max still win after this
+        section.update(Min__c=stated, Max__c=max(stated, asked, int(section.get("Max__c") or shape.get("max") or stated)))
+    elif section.get("component_type") != "Repeater":  # a source that repeats it already keeps its own limits
+        # Issue 472: a row with a required question starts with a row. A minimum of 0 creates no row (repeating-rows.md,
+        # Minimum and maximum rows), so the canvas drew the References box empty, with no fields and no Add button (the
+        # design system's Repeater puts New on its rows when it has no header)
+        section.update(Min__c=asked if asked > 1 and required else 1 if required else int(shape.get("min") or 0),
                        Max__c=max(asked, int(shape.get("max") or asked)))
     section.update(fields=out, component_type="Repeater", Enable_New_Action__c=True, common_section="references")
     section.setdefault("New_Action_Button_Label__c", "Add a reference")
@@ -120,9 +128,9 @@ def references(section: dict, later: list | tuple = ()) -> tuple[list[dict], lis
     return folded, changes
 
 
-def apply(pages: list) -> tuple[list[str], list[dict], list[dict]]:
-    """Every emergency contact and references section on the pages, in its common shape. Returns (the common sections
-    found, the questions folded into a Repeater's rows, the changes from the source)."""
+def apply(pages: list, words: str = "") -> tuple[list[str], list[dict], list[dict]]:
+    """Every emergency contact and references section on the pages, in its common shape. `words`: a brief's description.
+    Returns (the common sections found, the questions folded into a Repeater's rows, the changes from the source)."""
     found, folded, changes = [], [], []
     for page in pages:
         marked = [(section, *_pattern(section, page.get("Page_Label__c"))) for section in page["sections"]]
@@ -147,7 +155,7 @@ def apply(pages: list) -> tuple[list[str], list[dict], list[dict]]:
                         break
                     later.append(other)
                 skip |= {id(s) for s in later}
-                more, said = references(section, later)
+                more, said = references(section, later, words)
                 folded += more
                 changes += said
             else:
