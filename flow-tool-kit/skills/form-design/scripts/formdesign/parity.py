@@ -147,11 +147,11 @@ def _steps_problems(tree, kind: str | None, labels: list) -> list[str]:
 
 def _suggestion_problems(plan: dict, drawn: list) -> list[str]:
     """Each proposed suggestion drawn once, as one, on its page; none that is answered; no question of the form inside one."""
-    spots, out = suggestions.places(plan), suggestions.problems(plan)
+    out = suggestions.problems(plan)
     cards = [(b, n) for b in drawn for n in nodes_of(b["tree"]) if n.get("suggestion")]
     for kind in suggestions.KINDS:
         on = [b.get("page") for b, n in cards if n["suggestion"] == kind]
-        wanted = [spots[kind][0]] if kind in spots else []
+        wanted = []  # a suggestion's card is never on a page board (suggestions.under; issue 481)
         if on != wanted:
             out.append(f"suggestions: the {suggestions.name(kind)} suggestion is drawn on pages {[n if n is None else n + 1 for n in on]} and "
                        f"belongs on {[n + 1 for n in wanted]}")

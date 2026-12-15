@@ -5,8 +5,9 @@ plan `suggestions` holds each as {"kind": signature, certify or county, "status"
 
 An unanswered suggestion stops the build (build-template's suggestion_gate), never the draft:
 
-- proposed: a marked card on the page where it would go, saying what approving and declining do. It is never in `pages`, so
-  it is not built, not counted, not on the review screen and not in the field audit. One whose section a plan put in `pages` before the
+- proposed: a line on the For you to decide board saying where it would go and what approving and declining do, never a card
+  on a page board (issue 481). It is never in `pages`, so it is not built, not counted, not on the review screen and not in
+  the field audit. One whose section a plan put in `pages` before the
   answer is drawn there inside the same marked box, left off the review screen and the audit, and warned about.
   **With the original look no card is drawn** (#419): a form kept as its source shows no section or statement the source
   lacks, marked or not. The suggestion stays in the plan as proposed, the canvas notes and one line of the reply name it,
@@ -124,24 +125,25 @@ def places(plan: dict) -> dict:
     for kind in proposed(plan):
         if _there(plan, kind):
             continue
-        spot, effect = last, "it is added as the last section of your form, as drawn here"
+        spot, effect = last, "it is added as the last section of your form"
         if kind == "county":
             address = _where(plan, lambda s: any(f.get("control") == "Address" for f in s.get("fields") or []))
             spot = address[0] if address else last
-            effect = "it is added in its own section here, beside the address" if address else effect
+            effect = "it is added in its own section beside the address" if address else effect
         elif kind == "certify":
             signed = _where(plan, lambda s: _asking(s, "signature"))
             spot = signed[-1] if signed else last
-            effect = "it is added " + ("to the signature section above" if signed else "at the end of your form") + ", with the wording you choose"
+            effect = "it is added " + ("to the signature section" if signed else "at the end of your form") + ", with the wording you choose"
         if spot:
             out[kind] = (*spot, effect)
     return out
 
 
 def under(plan: dict, page: dict, section: dict) -> list[str]:
-    """The kinds whose card is drawn under this section of this page."""
-    listed = planrules.pages(plan)
-    return [k for k, (n, s, _) in places(plan).items() if s is section and listed[n] is page]
+    """The kinds whose card is drawn under this section of this page: none. A suggestion is shown only on the For you to
+    decide board (`notes`), never drawn on a page board as a section of the form (issue 481: the "I certify" card on page 2
+    read as part of the form). `places` still says where an approved one goes."""
+    return []
 
 
 def _controls(kind: str) -> list:

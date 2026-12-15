@@ -95,11 +95,14 @@ def call_lines(batches: list, kept: list, canvas_url: str | None, root: str, pre
     published at the path it has below the root. `redraw` names the next run in the --published line."""
     if not batches:
         return [f"Nothing changed since the last publish ({len(kept)} file(s) already on the canvas): make no publish call."]
-    lines = ([preface] if preface else []) + [f"Publish to {canvas_url or 'the canvas (create it from the Design type first)'}, root {root}:"]
+    lines = ([preface] if preface else []) + [f"Publish to {canvas_url or 'the canvas (create it from the Design type first)'}, root {root}. "
+                                              "Each call is one publish tool call whose files list is printed under it, as it is: "
+                                              "no script, helper or loop of your own (issue 481)"]
     for n, files in enumerate(batches, 1):
         send = [path for path, source in files.items() if source is not None]
         gone = [path for path, source in files.items() if source is None]
         lines.append(f"  call {n}: {' '.join(send)}" + (f" ; remove: {' '.join(gone)}" if gone else ""))
+        lines.append("    files: " + json.dumps([{"as": path, "path": f"{root.rstrip('/')}/{path}"} for path in send]))
     if kept:
         lines.append(f"{len(kept)} file(s) already on the canvas as they are now are not sent again (the design system files among them "
                      "when they are): publish only the calls above, adding to the canvas, never replacing it.")

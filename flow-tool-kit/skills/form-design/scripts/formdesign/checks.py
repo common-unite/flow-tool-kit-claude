@@ -221,7 +221,12 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         elif label.strip().lower() == "welcome":
             errors.append(f"{where}: never a page labelled Welcome; name it for its purpose (About the Program, Learn More)")
         description = plain(page.get("Description__c"))
-        if sentences(description) < 2 and not original:  # the original look adds no words of its own (invented_problems)
+        own = description and not page.get("description_source")
+        if own and consistency.GENERIC_INTRO.search(description):
+            # issue 481: the same generic intro on every page adds nothing, the class of the section filler (Q56)
+            errors.append(f"{where}: the page description {description[:60]!r}... is a generic intro that says nothing about this page: "
+                          "remove Description__c, or write what this page asks and why (the source's or the person's words)")
+        elif own and sentences(description) < 2 and not original:  # the original look adds no words of its own (invented_problems)
             errors.append(f"{where}: the page description needs at least two sentences (what the page asks, then why or what to have ready)")
         button = page.get("Button_Label__c")
         if button and button not in PAGE_BUTTONS:
@@ -248,6 +253,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
             titled = bool(section.get("Header_Title__c"))
             # A header the org hides shows no subtitle, and an org whose forms are clean (help.density) gets none of the run's own
             clean = consistency_density(plan) == "clean" or section.get("Show_Header__c") is False
+            # The run writes one in both looks (Q56; issue 481); a plan written by hand in the original look may keep the source's none
             if titled and not section.get("Header_Subtitle__c") and not original and not clean:
                 errors.append(f"{sw}: every titled section has a one-line description (Header_Subtitle__c)")
             subtitle = section.get("Header_Subtitle__c")

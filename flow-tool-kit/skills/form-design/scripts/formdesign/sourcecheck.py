@@ -623,7 +623,7 @@ class Check:
             elif title and not planrules.looks_like_id(title):
                 (unmatched if source.sections else own).append((section, title))
             shown = text_of(section.get("Header_Subtitle__c")) if title else ""
-            if shown and same(shown) != same(section.get("subtitle_source")):
+            if shown and same(shown) != same(section.get("subtitle_source")) and not planrules.run_subtitle(section):  # Q56, issue 481
                 self.structure("section.subtitle", f"Under {title!r} the form prints {clip(shown)!r}, words the original does not have.", title,
                                "take the subtitle out", [{"at": f"{form.at[id(section)]}.Header_Subtitle__c", "remove": True}])
         if own and source.frames_unread:
@@ -935,8 +935,13 @@ def compare(plan: dict, ir: dict) -> tuple[list[Finding], dict]:
     return sorted(findings, key=lambda f: f.severity != ERROR), check.known
 
 
-def recognised(known: dict, ir: dict | None = None) -> str:
-    return "; ".join(f"{original.said(code, ir)} ({known[code]})" for code, _ in KNOWN if known.get(code))
+def recognised(known: dict, ir: dict | None = None) -> list[str]:
+    """Each known change recognised, as the reply says it: one line each, so the office-use line keeps its parts (issue
+    481: run together with counts, the reply said the box without them)."""
+    return [original.said(code, ir) for code, _ in KNOWN if known.get(code)]
+
+
+KNOWN_HEAD = "Known changes recognised, each said with the assumptions as it is, one line each:"
 
 
 def round_of(plan: dict, ir: dict | None, base) -> dict | None:
@@ -967,9 +972,9 @@ def said(plan: dict, ir: dict | None, indent: str = "") -> list[str]:
         return [f"{indent}differences from your original: not compared, because the check could not follow the source's read "
                 f"({type(exc).__name__}: {exc}). Say that the form was not compared with the original, never that it matches."]
     errors = sum(1 for f in findings if f.severity == ERROR)
-    kept = f" Known changes recognised, said with the assumptions as always: {recognised(known, ir)}." if known else ""
+    kept = [f"{indent}  {KNOWN_HEAD}"] + [f"{indent}    {line}" for line in recognised(known, ir)] if known else []
     if not findings:
-        return [f"{indent}differences from your original: none found against the source's read.{kept}"]
+        return [f"{indent}differences from your original: none found against the source's read."] + kept
     look = "the original look keeps the source's pages and sections" if planrules.fidelity(plan) != "optimised" else \
         "the optimised look regroups on purpose, so pages and sections are notes"
     lines = [f"{indent}differences from your original, against the source's read ({errors} to fix or state, {len(findings) - errors} to note; {look}):"]
@@ -977,5 +982,5 @@ def said(plan: dict, ir: dict | None, indent: str = "") -> list[str]:
     lines.append(f"{indent}  The reply has a short \"Differences from your original\" list, in plain words with no code"
                  + (": every DIFFERENCE line is either fixed first (--edits, then this draw again) or said there, never left out; a difference the "
                     "person asked for is recorded in changes_from_source with \"difference\": \"<the line's code>\"" if errors else "")
-                 + ". A NOTE is said there when the person would see it on the form." + kept)
-    return lines
+                 + ". A NOTE is said there when the person would see it on the form.")
+    return lines + kept

@@ -327,11 +327,11 @@ def main(argv=None) -> int:
         waiting = [k for k in suggestions.proposed(plan) if k not in suggestions.unshown(plan)]
         if waiting:
             names = ", ".join(suggestions.name(k) for k in waiting)
-            print(f"    suggestions drawn, not part of the form: {names}. Ask the person to approve "
+            print(f"    suggestions on the For you to decide board, not part of the form: {names}. Ask the person to approve "
                   "or decline each one (references/drawing.md, Suggestions)")
-            asks.append(("The suggestions drawn beside the form (references/drawing.md, Suggestions), each approved or declined:",
+            asks.append(("The suggestions on the For you to decide board (references/drawing.md, Suggestions), each approved or declined:",
                          f"Do you want {names} added to the form?",
-                         f"\"The canvas also shows suggestions beside the form ({names}); none is on the form unless you add it.\""))
+                         f"\"The canvas also lists suggestions to decide ({names}); none is on the form unless you add it.\""))
         # A brief's offer and a placeholder on the canvas are the run's closing lines too, never the chat's own (issue 469)
         asks += [a for a in (closing.brief_offer(plan, ir), closing.placeholder_ask(plan)) if a]
         if suggestions.said(plan):  # the original look: nothing the source lacks is drawn, and nothing is asked about it now
@@ -393,7 +393,7 @@ def main(argv=None) -> int:
         if first and batches["batches"]:
             print(FIRST_CANVAS)
         if step:
-            for line in (later if talk else []) + progress.say(step, paths[0]):
+            for line in (later if talk else []) + progress.say(step, paths[0], canvas_url):
                 print(line)
     return 0
 

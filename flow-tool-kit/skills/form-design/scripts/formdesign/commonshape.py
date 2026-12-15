@@ -90,9 +90,12 @@ def row_limits(count: int, required: bool, max_set=None) -> dict:
     the source prints (Reference 1 and Reference 2: 2). Rows start at the minimum and a minimum of 0 creates no row
     (repeating-rows.md, Minimum and maximum rows): the canvas drew References empty, no fields and no Add button (issue
     472 on a brief, issue 474 on a PDF whose two printed blocks mark nothing required). So the count asked is the
-    minimum; one block is 1 when it asks a required question, else the common section's minimum (optional rows)."""
+    minimum, and never below 1: the References Repeater has no header, so its Add button sits on its rows (design system
+    Repeater page, "a repeater with no header shows New on every record"), and at 0 the canvas and the form show no row and
+    no way to add one (issue 481: one printed block listed, the other dropped, nothing required, drew it empty again).
+    `required` is kept for callers; the common section's own minimum (0) is never the Repeater's."""
     shape = (patterns.section("references") or {}).get("repeat") or {}
-    low = count if count > 1 else 1 if required else int(shape.get("min") or 0)
+    low = max(1, count)
     return {"Min__c": low, "Max__c": max(low, count, int(max_set or shape.get("max") or count))}
 
 
@@ -118,7 +121,8 @@ def references(section: dict, later: list | tuple = (), words: str = "") -> tupl
     folded = [{"source_id": fields[i].get("source_id"),
                "reason": f"Asked as another row of the {section.get('Header_Title__c') or 'References'} Repeater"}
               for group in groups[1:] for i in group]
-    asked = len(groups)
+    # The blocks the source prints, counted from its read (starter_plan.printed_copies), when the spec listed fewer
+    asked = max(len(groups), int(section.pop("source_copies", 0) or 0))
     stated = patterns.asked_count("references", words)
     # Only a source that repeats the block keeps its own limits. A spec's "| repeater" or "| table" on printed blocks is
     # the chat's word, never the source's: it gave Min 1, Max 99 and "Add another" (spec_plan, starter_plan.repeater),
@@ -149,6 +153,7 @@ def apply(pages: list, words: str = "") -> tuple[list[str], list[dict], list[dic
         for section, pattern, _ in marked:
             if pattern != "references":
                 section.pop("repeat_by_spec", None)  # only the References common section reads it
+                section.pop("source_copies", None)
         kept, skip = [], set()
         for at, (section, pattern, by_page) in enumerate(marked):
             if id(section) in skip:

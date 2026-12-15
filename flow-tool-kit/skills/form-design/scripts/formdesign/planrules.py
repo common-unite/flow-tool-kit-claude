@@ -406,9 +406,9 @@ def facts(plan: dict, ir: dict | None) -> str:
     elif rules:
         parts.append(f"{rules} show-and-hide rule(s) from your original, the read's count: the only rule count to say")
     parts.append("Save Progress " + ("on" if template.get("Allow_Save_Progress__c") else "off"))
-    assumed = signature_assumption(plan)
-    if assumed:
-        parts.append(f"list with the assumptions: {assumed}")
+    for assumed in (signature_assumption(plan), address_assumption(plan)):
+        if assumed:
+            parts.append(f"list with the assumptions: {assumed}")
     return "; ".join(parts)
 
 
@@ -474,6 +474,24 @@ def signature_assumption(plan: dict) -> str:
     guardian = any(_bare(str(f.get("field") or "")) == GUARDIAN_FIELDS["pad"] or section.get("condition") for section, f in pads)
     return ("Every signature is required" + (", the parent or guardian's included when their section shows" if guardian else "")
             + ": the standard for a signature, unless you tell me one is optional.")
+
+
+def address_assumption(plan: dict) -> str:
+    """One required decision for an address, said as the canvas draws it (issue 481: Country showed a required star and the
+    reply called it optional). The design system's Address page: `required` true is every part
+    (design-systems/ftk-forms/project/components/Address/README.md, Props, `required`), and the package takes every part's
+    flag from the row (addressparts, The row decides). "" when the form has no Address block."""
+    rows = [f for _, _, _, section, _ in _sections(plan) for f in section.get("fields") or []
+            if f.get("control") == "Address" and (f.get("variant") or "Address") == "Address"]
+    if not rows:
+        return ""
+    if all(f.get("required") for f in rows):
+        return ("The address is required, so every part of it is, Country included: Flow Tool Kit's Address marks the whole address "
+                "required, unless you tell me the address is optional.")
+    if not any(f.get("required") for f in rows):
+        return "The address is optional, every part of it with it, Country included: Flow Tool Kit's Address takes one setting for the whole address."
+    return ("Each address is required or optional as a whole, Country included: Flow Tool Kit's Address takes one setting for the whole "
+            "address, so a required address requires every part.")
 
 
 def is_long(plan: dict) -> bool:
@@ -1727,10 +1745,18 @@ def approved_additions(plan: dict) -> set:
     return {str(c.get("source_id")) for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("approved") and c.get("source_id")}
 
 
+def run_subtitle(section: dict) -> bool:
+    """The section's subtitle is the run's own line of context (consistency.subtitle_for, recorded in subtitle_by_run): the
+    common section's subtitle or what the section asks, written in both looks (Q56; issue 481: with the original look the
+    PDF and FormAssembly sections had none)."""
+    line = section.get("Header_Subtitle__c")
+    return bool(line) and _norm(line) == _norm(section.get("subtitle_by_run"))
+
+
 def invented_problems(plan: dict, ir: dict | None = None) -> tuple[list[str], list[str]]:
     """With the original look nothing is added that the source does not show: no question (a value the system needs, such as
-    a household's name, is derived in the conversion instead), no section subtitle, and no page description or help text of
-    our own. A question the partner agreed to add is listed in changes_from_source with its source_id and approved true;
+    a household's name, is derived in the conversion instead), no section subtitle but the run's own line of context
+    (run_subtitle, Q56), and no page description or help text of our own. A question the partner agreed to add is listed in changes_from_source with its source_id and approved true;
     a subtitle, description or help text the source does print is copied into subtitle_source, description_source or
     help_source."""
     errors, warnings = [], []
@@ -1739,7 +1765,8 @@ def invented_problems(plan: dict, ir: dict | None = None) -> tuple[list[str], li
     approved = approved_additions(plan)
     source_ids = {str(f.get("id")) for f in (ir or {}).get("fields") or [] if f.get("id")} if ir else None
     for p, _, page, section, where in _sections(plan):
-        if section.get("Header_Subtitle__c") and _norm(section.get("subtitle_source")) != _norm(section["Header_Subtitle__c"]):
+        if section.get("Header_Subtitle__c") and _norm(section.get("subtitle_source")) != _norm(section["Header_Subtitle__c"]) \
+                and not run_subtitle(section):
             errors.append(f"{where}: subtitle {section['Header_Subtitle__c']!r} is not on the source. With the original look a heading carries "
                           "only the source's words: remove Header_Subtitle__c, or copy the source's own line into subtitle_source")
         for field in section.get("fields") or []:
@@ -1853,6 +1880,12 @@ def table_problems(plan: dict) -> list[str]:
             if kind != "Repeater":
                 problems.append(f"{where}: References is the common section's Repeater, a row per reference, never a {kind or 'plain section'}: "
                                 "set component_type Repeater, or write the spec's section line with no \"| table\"")
+            elif int(section.get("Min__c") or 0) < 1 or not repeat_columns(section):
+                # Issue 481: no header, so Add sits on the rows (design system Repeater page): at 0 nothing draws and
+                # nobody can add a reference, on the canvas or the form
+                problems.append(f"{where}: References has {'no row questions' if not repeat_columns(section) else 'Min__c 0'}, so the canvas "
+                                "and the form show no row, no fields and no Add a reference (the Repeater has no header, so Add sits on "
+                                "its rows): set Min__c to the references asked, 1 or more, with the four reference questions as its row")
             elif rows and any(section.get(k) != v for k, v in rows.items()):
                 problems.append(f"{where}: References has the common section's rows, Min__c {rows.get('Min__c')} and Max__c {rows.get('Max__c')}, "
                                 f"not {section.get('Min__c')} and {section.get('Max__c')}: set them back (the person's own numbers go in the "

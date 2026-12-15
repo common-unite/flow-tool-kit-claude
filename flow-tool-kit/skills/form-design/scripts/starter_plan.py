@@ -73,8 +73,6 @@ PRINTED = re.compile(r"\bprint(ed)?\b.*\bname\b|\bname\b.*\(print(ed)?\)", re.I)
 # The packaged field's type, when form-migrate placed the question on one
 FIELD_TYPES = {"Email": ("FormattedInput", "email"), "Phone": ("FormattedInput", "phone"), "Date": ("DateInput", "standard")}
 WEEKDAY = re.compile(r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b\W*$", re.I)
-# Placeholder copy the check accepts, replaced from the source or the person's words on a later publish
-PAGE_LINE = "Please answer the questions below. Required questions are marked, and the rest can be left blank."
 
 
 def fillable_unconfirmed(ir: dict, folder: pathlib.Path) -> bool:
@@ -400,6 +398,16 @@ def signers_of(section: dict, marks: dict) -> dict:
     return {"respondent": parts}
 
 
+def printed_copies(ir: dict, section: dict) -> int:
+    """How many numbered copies of one block ("Reference 1 ...", "Reference 2 ...") the source prints in the source
+    section(s) this section's questions come from, listed in the spec or not; 0 when the read says no section."""
+    ids = {str(f.get("source_id") or "") for f in section.get("fields") or []} - {""}
+    read = ir.get("read_fields") or ir.get("fields") or []  # spec_plan keeps the read's own sections in read_fields
+    homes = {f.get("section_id") or f.get("section_path") for f in read if str(f.get("id")) in ids} - {None}
+    labels = [f.get("label") for f in read if (f.get("section_id") or f.get("section_path")) in homes]
+    return len(patterns.copies(labels)) if labels else 0
+
+
 def signature_parts(guardian: bool = False) -> dict:
     """{part: field} of the common signature, Printed Name, Date and the pad in that order (design-system/patterns/
     common-sections.json, the guardian's own variant for a parent or guardian); planrules' names when it is not there."""
@@ -690,8 +698,14 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                 grouped += one["sections"]
             page["sections"] = grouped
             starterlook.distinct(grouped, made)
-        # An emergency contact on Contact 2 and references as one Repeater, in both looks (common sections, Q52)
+        # An emergency contact on Contact 2 and references as one Repeater, in both looks (common sections, Q52). The
+        # blocks the source prints are counted from the read, so a spec that lists one and drops the other still gets a
+        # row for each (issue 481)
+        for section in page["sections"]:
+            section["source_copies"] = printed_copies(ir, section)
         found, folded, said = commonshape.apply([page], asked_words)
+        for section in page["sections"]:
+            section.pop("source_copies", None)
         people += [p for p in found if p not in people]
         dropped += folded
         people_changes += said
@@ -744,14 +758,15 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         if intro:  # the source's own words above the page's questions: on the page itself and in the stages overview
             page["Description__c"] = page["description_source"] = intro
             page["Details__c"] = f"<p>{html.escape(intro)}</p>"
-        elif not original:  # with the original look a page shows only the source's words
-            page["Description__c"] = PAGE_LINE
+        # No intro of the run's own: the generic line it wrote on every page added nothing (issue 481, the class of the
+        # section filler, Q56); a page shows the source's or the person's words, or none (consistency.PAGE_FILLER)
         page["Button_Label__c"] = "Continue"
         for s, section in enumerate(page["sections"]):
             section.pop("_key", None)
-            if not original and section.get("Header_Title__c") and not section.get("Header_Subtitle__c"):
+            if section.get("Header_Title__c") and not section.get("Header_Subtitle__c"):
                 # A subtitle that gives the section its context, never the filler (issue 476, Q56): the common section's,
-                # else a line from its questions; the source's own words under a heading were put there first (put_words)
+                # else a line from its questions; the source's own words under a heading were put there first (put_words).
+                # In both looks: the original look's sections had none on the PDF and FormAssembly routes (issue 481)
                 line = consistency.subtitle_for(section)
                 if line:
                     section.update(Header_Subtitle__c=line, subtitle_by_run=line)

@@ -1085,6 +1085,8 @@ def on_row(row: list, name: str) -> list:
 # answer. The audit read "Address block -> Id" as a field mapping (issue 469), so its row says the block and its parts.
 ADDRESS_ROW_FIELD = "none: the block itself, no answer of its own"
 ADDRESS_ROW_PLACEMENT = "the Address block; each of its parts, the rows below, lands on its own field"
+UX_ONLY_FIELD = f"none: {consistency.UX_ONLY}"  # the switch's packaged field is read by the section rule, never saved to a record
+UX_ONLY_STATUS = "not saved"
 
 
 def is_address_row(f: dict) -> bool:
@@ -1102,10 +1104,14 @@ def audit_rows(ctx: Ctx) -> list:
                 if id(f) in waiting:
                     continue
                 block_row = is_address_row(f)
+                # The board draws Field and Status, never Placement (audit_boards, shown): a UX-only question (the second address's
+                # switch, Q54) said "not saved" only in Placement, so the board showed it mapped and supported (issue 481)
+                ux = bool(f.get("ux_only"))
                 base =[ctx.title, f.get("source_id") or "", f.get("label") or "", f"{f.get('control')} · {f.get('variant') or 'standard'}",
-                        f.get("object") or "Form_Submission__c", ADDRESS_ROW_FIELD if block_row else f.get("field") or "", comp_text,
-                        ADDRESS_ROW_PLACEMENT if block_row else consistency.UX_ONLY if f.get("ux_only") else f.get("placement") or "",
-                        f.get("status") or "",
+                        f.get("object") or "Form_Submission__c",
+                        ADDRESS_ROW_FIELD if block_row else UX_ONLY_FIELD if ux else f.get("field") or "", comp_text,
+                        ADDRESS_ROW_PLACEMENT if block_row else consistency.UX_ONLY if ux else f.get("placement") or "",
+                        UX_ONLY_STATUS if ux else f.get("status") or "",
                         page.get("Page_Label__c") or "", s.get("Header_Title__c") or "(follows the section above)", sensitive.mark(f) or ""]
                 cols = (f.get("repeater") or {}).get("columns")
                 if cols:
@@ -1232,8 +1238,7 @@ def decide_lines(ctx: Ctx) -> list[str]:
     lines += [f"Question: {q.get('ask')}" for q in ctx.plan.get("questions") or [] if isinstance(q, dict) and q.get("ask")]
     lines += [f"Still needed: {g.get('feature')}: {g.get('needed')}" for g in ctx.plan.get("gaps") or [] if isinstance(g, dict)]
     # The required signature is an assumption the person may undo (form-type-rules, Always rules; issue 465)
-    assumed = planrules.signature_assumption(ctx.plan)
-    lines += [f"Assumed: {assumed}"] if assumed else []
+    lines += [f"Assumed: {assumed}" for assumed in (planrules.signature_assumption(ctx.plan), planrules.address_assumption(ctx.plan)) if assumed]
     lines += [str(n) for n in ctx.plan.get("notes") or []]
     return [line for line in map(plain_note, lines) if line]
 
