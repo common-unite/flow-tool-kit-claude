@@ -122,6 +122,11 @@ TEXTS = {TEMPLATE: ("Confirmation_Page_Label__c", "Confirmation_Page_Message__c"
 YES_WORD = r"(?:yes|yep|yeah|yup)"
 NICE = (r"(?:please|thanks|thank you|now|correct|confirmed|i confirm|i agree|i do|that's (?:right|fine|correct|good)|that works(?: for me)?|(?:sounds|looks) good(?: to me)?|perfect|"
         r"go ahead|go for it|do it|do that|do this|please do|you can|" + YES_WORD + ")")
+# Words that only ask for it to go faster (issue 442): none of them names a thing, a place, a time to wait for or a condition.
+HURRY = r"(?:hurry(?: up)?|quick(?:ly)?|fast|right (?:now|away)|straight away|asap|let's go|let's do it|do it now)"
+# A verb that means the question's own action (issue 442): "deploy" is a create, a build or an add said in a developer's words. Only these;
+# a verb for another action (assign, delete, publish, send) is never one.
+SAME_ACT = {"create": ("deploy",), "build": ("deploy",), "make": ("deploy",), "add": ("deploy",)}
 BEFORE = r"(?:(?:ok|okay|sure|great|perfect|please|thanks|thank you|that works(?: for me)?|(?:sounds|looks) good(?: to me)?),? )"
 TWICE = re.compile(r"\b(yeah|yep|yup|sure|great|ok|okay|perfect|that works|(?:sounds|looks) good)(?:,? \1)+\b|\bnow that\b")  # "yeah, yeah", "yes, now that works"
 DOTS = re.compile(r"\.\s*\.")
@@ -1109,14 +1114,16 @@ def yes_pattern(state: dict) -> re.Pattern:
     if to.get("do"):
         who = rf"(?:{any_of([*(to.get('who') or []), 'them', 'him', 'her'])} )?" if to.get("who") else ""
         where = [*(to.get("where") or []), *(f"to {w}" for w in [*(to.get("who") or []), *(["them", "him", "her"] if to.get("who") else [])])]
-        act = rf"(?:please )?(?:go ahead and )?(?:you can )?{any_of(to['do'])} {who}(?:{'|'.join(forms)})" + (rf"(?: {any_of(where)})?" if where else "")
+        same = [] if {"assign", "give"} & set(to["do"]) else [s for v in to["do"] for s in SAME_ACT.get(v, ())]  # giving someone access is never "deployed"
+        # the verb alone is the question's own action too ("yes, deploy", issue 442): what it acts on, when said, is still only what the question names
+        act = rf"(?:please )?(?:go ahead and )?(?:you can )?{any_of([*to['do'], *same])}(?: {who}(?:{'|'.join(forms)})" + (rf"(?: {any_of(where)})?" if where else "") + ")?"
     text, said = as_asked(state["question"].get("text")), repeats(state)
     again = {"go on": r"(?:please )?(?:go on|carry on|continue)(?: from here)?", "once more": r"(?:please )?(?:send|try) it (?:again|once more)"}
     more = next((p for words, p in again.items() if re.search(rf"\bShall I (?:send it )?{words}(?: from here)?(?: in [^\n]+)?\?$", text)), r"(?!)")
     own = re.search(r"\bShall I ([^\n]+)\?$", text)  # its own last line said back is always a yes
     own = re.escape(without_org(plain(own[1]), org_names(state))) if own else r"(?!)"
     alone = any_of(to["alone"]) if any(plain(x) for x in to.get("alone") or []) else r"(?!)"
-    part = rf"(?:{NICE}|{act}|{own}|{more}|{alone}|{any_of(said) if said else '(?!)'}|{restated(said)})"
+    part = rf"(?:{NICE}|{HURRY}|{act}|{own}|{more}|{alone}|{any_of(said) if said else '(?!)'}|{restated(said)})"
     return re.compile(rf"^{BEFORE}{{0,3}}(?:{act},? )?(?:{YES_WORD}|{alone})(?:,? (?:and )?{part})*$")
 
 
@@ -1129,9 +1136,21 @@ RESTATED = {"given to nobody": (rf"(?:please )?(?:don't|do not) (?:assign|give) 
                                 rf"(?:nobody|no one) (?:gets|has) {_IT}")}
 
 
+def access_restated(said: str) -> tuple:
+    """The question's "with Read and Edit on these 2 fields" said back as "with access to those fields" (issue 344): only the fields the
+    question lists (this, these, those, the new ones, both, its own count), never "all", "every", "full" or "more" fields."""
+    found = re.fullmatch(r"with read and edit on (?:this field|these (\d+) fields)", plain(said))
+    if not found:
+        return ()
+    if not found[1]:
+        return (r"(?:with )?access to (?:this|that|its|the new) (?:new )?field",)
+    count = "|".join(x for x in (found[1], NUMBER_WORDS.get(int(found[1]))) if x)
+    return (rf"(?:with )?access to (?:(?:these|those|its)(?: (?:{count}))?|both|the (?:{count})|the new)(?: new)? fields", r"(?:with )?access to them")
+
+
 def restated(said: list[str]) -> str:
     """The sentences that say again what these words of the question say (RESTATED), as one pattern; one that never matches when there are none."""
-    found = [p for x in said for p in RESTATED.get(plain(x), ())]
+    found = [p for x in said for p in (*RESTATED.get(plain(x), ()), *access_restated(x))]
     return "(?:" + "|".join(found) + ")" if found else r"(?!)"
 
 
@@ -1228,7 +1247,30 @@ def why_not(state: dict, words: str) -> str | None:
         return None
     other = other_org(state, words, names)
     return (f"You said {other}, and the question is about {state['namespace_check'].get('name') or (names[0] if names else 'the org it was asked in')}" if other else
-            f"\"{one_line(words)}\" is not a plain yes to this question")
+            f"\"{one_line(words)}\" is not a plain yes to this question. {RULE}")
+
+
+# The rule a refused yes is told, in plain words (issue 442): what the check takes, and what it never does
+RULE = ("A yes is taken when its other words only say the question back or ask for nothing new (please, thanks, go ahead, hurry up); "
+        "a word that could add a condition, a doubt, a change, a later time, another org or a second request is not")
+
+
+def taken_words(state: dict, refused: str = "") -> str:
+    """One answer this question takes, said with every refusal (issue 442): its own last line said back when that is short, else its verb,
+    else a bare go-ahead. Each is checked with the very check an answer meets, so it is never a yes that would be refused; and one made
+    only of the refused message's own words is passed over, since those are refused for a moment after it."""
+    to, text = state.get("yes_to") or {}, as_asked(state["question"].get("text"))
+    own = re.search(r"\bShall I ([^\n]+)\?$", text)
+    own = without_org(plain(own[1]), org_names(state)) if own else ""
+    tries = [f"Yes, {own}" if own and len(own.split()) <= 4 else "",
+             f"Yes, {to['do'][0]} {'them' if to.get('count', 1) > 1 else 'it'}" if to.get("do") else "", "Yes, go ahead", "Yes, I confirm", "Yes"]
+    good = [x for x in tries if x and why_not(state, x) is None] or ["Yes"]
+    cut = collections.Counter(parts(refused))
+    return next((x for x in good if collections.Counter(parts(x)) - cut), good[0])
+
+
+def with_example(state: dict, line: str, refused: str = "") -> str:
+    return f"{line} Words that will be taken: \"{taken_words(state, refused)}\"."
 
 
 _REFUSED_IN_THIS_RUN: list = []
@@ -1250,12 +1292,14 @@ def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
     def refuse(why: str, how: str = "soon"):
         close(how)
         ask_now(state, asked["text"])
-        raise NotTaken(f"{why}, so nothing is sent.\nSay that line to them first, then ask this again, word for word, in its own message, and end the turn. Nothing of this answer, cut, joined "
-                       f"or put in other words, is one: their next message, whole, is the answer (--question {state['question']['id']}):\n{state['question']['text']}")
+        line = with_example(state, f"{why}, so nothing is sent.", str(words or ""))
+        raise NotTaken(f"{line}\nSay that line to them first, then ask this again, word for word, in its own message, and end the turn. "
+                       f"Nothing of this answer, cut, joined or put in other words, is one: their next message, whole, is the answer (--question {state['question']['id']}):\n"
+                       f"{state['question']['text']}")
 
     if question_id != asked["id"]:
-        raise BuildError(f"That answer is not to the question just asked ({asked['id']}), so nothing is sent.\nSay that line to them first, then ask this again, word for word, in its "
-                         f"own message, and end the turn:\n{asked['text']}")
+        line = with_example(state, f"That answer is not to the question just asked ({asked['id']}), so nothing is sent.")
+        raise BuildError(f"{line}\nSay that line to them first, then ask this again, word for word, in its own message, and end the turn:\n{asked['text']}")
     if asked.get("session") != here():
         raise BuildError("That question was asked in another chat, so its answer starts nothing here: chatbuild.py resume reads what exists, then asks again.")
     if asked.get("answered"):
