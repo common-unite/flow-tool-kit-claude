@@ -283,10 +283,12 @@ class Plan:
         self.fields = []    # (section, field)
         self.placed = {}    # source id: (section, field or repeater column)
         self.at = {}        # id(section): its path in the plan, for a fix
+        self.page = {}      # id(section): its page
         for p, page in enumerate(planrules.pages(plan)):
             for n, section in enumerate(page.get("sections") or []):
                 self.sections.append((p, section, title_of(section)))
                 self.at[id(section)] = f"pages[{p}].sections[{n}]"
+                self.page[id(section)] = page
                 for field in section.get("fields") or []:
                     self.fields.append((section, field))
                     for entry in [field, *((field.get("repeater") or {}).get("columns") or [])]:
@@ -849,7 +851,8 @@ class Check:
             placed = [i for i in source.governed(rule.get("element_id")) if i in form.placed]
             if not placed:
                 continue  # it governs nothing the form asks
-            if any(form.placed[i][1].get("condition") or form.placed[i][0].get("condition") or self.row_rule(i) for i in placed):
+            if any(form.placed[i][1].get("condition") or form.placed[i][0].get("condition") or self.page_rule(i) or self.row_rule(i)
+                   for i in placed):
                 continue
             when = clip(rule.get("reads_as") or rule.get("expression") or "a rule the read kept only as a tree", 110)
             self.add(ERROR, "rule.missing", f"The original shows {listed([source.label(i) for i in placed], 3)} only when {when}; the form always shows it.",
@@ -869,7 +872,7 @@ class Check:
             if sid not in form.placed or sid in ruled:
                 continue
             section, field = form.placed[sid]
-            rule = field.get("condition") or section.get("condition") or self.row_rule(sid)
+            rule = field.get("condition") or section.get("condition") or self.page_rule(sid) or self.row_rule(sid)
             if not isinstance(rule, dict) or (rule.get("source_stated") and self.guardians_part(sid, field)):
                 continue
             hidden.setdefault(id(rule), (rule, []))[1].append(sid)
@@ -882,6 +885,10 @@ class Check:
         """True for a part of a parent's or guardian's signature: the guardian's own field, or a source line that signs as one."""
         signs = (self.source.every.get(sid) or {}).get("signature")
         return bare(field.get("field")) in GUARDIAN_FIELDS or (isinstance(signs, dict) and signs.get("who") == "guardian")
+
+    def page_rule(self, sid: str):
+        """The show rule of the page a question is on: a source's page branching is the page's rule (issue 463)."""
+        return (self.form.page.get(id(self.form.placed[sid][0])) or {}).get("condition")
 
     def row_rule(self, sid: str):
         """The show rule of the address a question is a part of: the Address component shows and hides as one, by its row."""
