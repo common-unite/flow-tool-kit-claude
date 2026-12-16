@@ -1,5 +1,5 @@
 {
-  "schema_version": "2.0",
+  "schema_version": "2.1",
   "source": {
     "platform": "brief",
     "form_id": "",
@@ -306,7 +306,11 @@
       "default_value": null,
       "present_in_rendered_form": true,
       "options": [],
-      "help_text": ""
+      "help_text": "",
+      "signature": {
+        "part": "pad",
+        "who": "respondent"
+      }
     },
     {
       "id": "printed_name",
@@ -319,7 +323,11 @@
       "default_value": null,
       "present_in_rendered_form": true,
       "options": [],
-      "help_text": ""
+      "help_text": "",
+      "signature": {
+        "part": "print",
+        "who": "respondent"
+      }
     },
     {
       "id": "date",
@@ -334,7 +342,11 @@
       "default_value": null,
       "present_in_rendered_form": true,
       "options": [],
-      "help_text": ""
+      "help_text": "",
+      "signature": {
+        "part": "date",
+        "who": "respondent"
+      }
     }
   ],
   "structure": [
@@ -378,6 +390,10 @@
     {
       "source": "capture",
       "message": "signature: Electronic signature: drawn with the signature pad."
+    },
+    {
+      "source": "signature",
+      "message": "The source signs here (signature \"Signature\"; printed_name \"Printed Name\"; date \"Date\"): plan the built-in signature (Printed Name, Date and the signature pad in one section) from the start, whoever keys the form in. Staff entering paper forms never turns it into a \"signed paper form received\" box. The signature is required, an assumption listed with the draft; only a source that says it is optional changes it."
     },
     {
       "source": "contract",

@@ -324,7 +324,7 @@ def aura_item(item, path):
         return site_views.aura_component("forceCommunity:languagePicker", {}, item_id)
     if kind == "tabs":
         tabs = [(tab["tabName"], tab["tabKey"], [node for index, child in enumerate(tab.get("items") or []) if (node := aura_item(child, path + [tab["tabKey"], index]))]) for tab in item.get("tabs") or []]
-        return site_views.aura_tabset(item_id, tabs, item.get("activeTab"), make_id)
+        return site_views.aura_tab_layout(item_id, tabs, item.get("activeTab"), make_id)
     if kind == "formSlot":
         if item.get("formTemplate"):
             return site_views.aura_component("FlowToolKit:formTemplate", {"recordId": item["formTemplate"]}, item_id)

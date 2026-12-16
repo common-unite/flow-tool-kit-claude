@@ -5277,7 +5277,7 @@
    "hideAppLauncher",
    "menuAlignment"
   ],
-  "forceCommunity:tabset": [
+  "forceCommunity:tabLayout": [
    "tabsetConfig"
   ],
   "forceCommunity:languagePicker": [],

@@ -20,7 +20,7 @@ export declare function FormSlot(props: { form: string; kind?: "Form Template" |
 export declare function RichContent(props: { richTextValue: string }): JSX.Element;
 /** HTML Editor (forceCommunity:htmlBlock; on LWR community_builder:htmlEditor). Scripts, frames and embeds are flagged and left out, as an Aura site strips them. */
 export declare function HtmlEditor(props: { richTextValue: string; designTag?: boolean }): JSX.Element;
-/** Tabs (forceCommunity:tabset; on LWR dxp_layout:tabs). One child per tab, in order. */
+/** Tabs (Aura Tab Layout, forceCommunity:tabLayout; on LWR dxp_layout:tabs). One child per tab, in order. */
 export declare function Tabs(props: { tabs: Array<{ tabName: string; tabKey?: string }>; activeTab?: string; useOverflowMenu?: boolean; children?: any }): JSX.Element;
 /** Search (forceCommunity:searchBox; on LWR dxp_search:searchInput, which draws Builder's defaults and ignores placeholder and buttonLabel). */
 export declare function Search(props: { placeholder?: string; buttonLabel?: string }): JSX.Element;

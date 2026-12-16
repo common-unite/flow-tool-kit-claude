@@ -2,7 +2,7 @@
 
 A set of tabs in a column, each holding its own components: blocks, rich text, a Form Slot.
 
-**Maps to:** Tabs (`forceCommunity:tabset`). Drawn with the markup and theme styles an Aura site renders (captured from the Testing CS site), not the SLDS Tabs blueprint, because that is what Aura draws.
+**Maps to:** Tab Layout (`forceCommunity:tabLayout`), the tabs component Builder offers now. The retired Tabs (`forceCommunity:tabset`, shown in Builder as "Tabs (Deprecated)") is never written. Drawn with the markup and theme styles an Aura site renders (captured from the Testing CS site), not the SLDS Tabs blueprint, because that is what Aura draws.
 
 | Prop | Builder setting | Notes |
 | --- | --- | --- |
@@ -25,4 +25,4 @@ Tabs on LWR is `dxp_layout:tabs`, drawn as Testing LWR renders it at Builder's d
 - `tabsetConfig` is stored as a JSON string, and each tab's region is named by its `tabKey`.
 - Every tab is drawn on the page; the inactive ones are hidden until chosen.
 - `useOverflowMenu` is Aura's name; LWR's setting is Enable Overflow Menu (`enableOverflowMenu`), off by default.
-- Components inside a tab are not spaced by the column's component spacer.
+- Components inside a tab are not spaced by the column's component spacer. When the page is built, each one gets a small Style panel padding (0.5rem top and bottom, 0.75rem left and right) so it clears the tab edges; the preview does not draw it. Aura's Tab Layout has no padding setting.
