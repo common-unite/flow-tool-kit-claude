@@ -83,6 +83,7 @@ class Org:
         self.stopped: OrgTimeout | None = None
         info = self._call(lambda limit: _sf(["org", "display", *_target(alias)], limit), "the org's details (sf org display)")
         self.version = "v" + str(info.get("apiVersion") or "62.0")
+        self.instance_url = str(info.get("instanceUrl") or "").rstrip("/") or None  # the org's web address, for the link to what a build made
         self._describes: dict = {}
 
     def _call(self, send, what: str, write: bool = False):
