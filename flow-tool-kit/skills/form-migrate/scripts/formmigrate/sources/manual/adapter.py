@@ -82,7 +82,12 @@ their original.
 from __future__ import annotations
 
 import json
+import pathlib
 import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / "_shared" / "lib"))
+import readtext  # noqa: E402  the source's words as plain text, with no note about the read (issue 511)
 
 from ... import conditions as conditions_module
 from ... import ir
@@ -210,12 +215,52 @@ def _titles(pages: list, platform: str) -> tuple[list, list[dict]]:
     return out, findings
 
 
+def _words(value, where: str, paragraphs: bool = False):
+    """The source's words as plain text; a note about the read is refused (issue 511: "[cut off in the read]" reached a
+    board as a section's subtitle, inside the page's own <p> markup)."""
+    if not isinstance(value, str):
+        return value
+    note = readtext.read_note(value)
+    if note:
+        raise CaptureError(f"{where}: {note!r} is a note about the read, not the form's words. Read the words whole (in Chrome the "
+                           "runner's T and Q lines hold them in full), or leave them out and list the part in the field's unknown, "
+                           "so the draft says what was not read.")
+    return readtext.plain(value, paragraphs=paragraphs)
+
+
+def _plain_capture(capture: dict) -> dict:
+    """The capture with every label, choice, help text, page name and intro as plain text, checked for read notes."""
+    pages = []
+    for p, page in enumerate(capture.get("pages") or []):
+        if not isinstance(page, dict):
+            pages.append(page)
+            continue
+        page = {**page, "name": _words(page.get("name"), f"pages[{p}].name")}
+        if "intro" in page:
+            page["intro"] = _words(page["intro"], f"pages[{p}].intro", paragraphs=True)
+        fields = []
+        for f, field in enumerate(page.get("fields") or []):
+            if isinstance(field, dict):
+                where = f"pages[{p}].fields[{f}] ({field.get('id') or field.get('label')!r})"
+                field = {**field, **{k: _words(field[k], f"{where}.{k}") for k in ("label", "help", "label_as_printed") if k in field}}
+                if isinstance(field.get("options"), list):
+                    field["options"] = [_words(o, f"{where} choice") if isinstance(o, str) else
+                                        {**o, **{k: _words(o[k], f"{where} choice") for k in ("label", "value") if k in o}}
+                                        if isinstance(o, dict) else o for o in field["options"]]
+            fields.append(field)
+        if "fields" in page:
+            page["fields"] = fields
+        pages.append(page)
+    return {**capture, "pages": pages}
+
+
 def build(capture: dict) -> dict:
     """Assemble a capture document into an IR document."""
     platform = capture.get("platform") or "manual"
-    pages = capture.get("pages")
-    if not isinstance(pages, list) or not pages:
+    if not isinstance(capture.get("pages"), list) or not capture.get("pages"):
         raise CaptureError("A capture needs a non-empty 'pages' list.")
+    capture = _plain_capture(capture)
+    pages = capture["pages"]
 
     pages, title_findings = _titles(pages, platform)
 

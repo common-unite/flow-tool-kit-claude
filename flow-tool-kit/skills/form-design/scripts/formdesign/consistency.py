@@ -618,9 +618,10 @@ def _phrase(label) -> str:
     return " ".join(w if (w.isupper() and len(w) > 1) or (n and w.lower() in PROPER) else w.lower() for n, w in enumerate(words))
 
 
-def questions_line(fields: list) -> str:
+def questions_line(fields: list, title: str = "") -> str:
     """A short line from what a section asks: "Citizenship status, country of origin and visa type." Asked only as
-    sentences, the first question says it: "3 questions, starting with: Why do you want to study with us?"."""
+    sentences, a plain sentence about the section from its title ("Tell us about your goals."): never a question's words
+    again and never a count before them ("One question: ...", issue 510, Q56); "" with no title."""
     asked = [f for f in fields if not f.get("ux_only") and not (f.get("control") == "Address" and f.get("variant") != "Address")]
     columns = [c for f in asked for c in (f.get("repeater") or {}).get("columns") or []]
     labels = [str(c.get("label") or "") for c in columns] or [str(f.get("label") or "") for f in asked]
@@ -631,25 +632,49 @@ def questions_line(fields: list) -> str:
         line += " and more" if len(names) > 3 else ""
         line = line.replace(" and ", ", ", line.count(" and ") - 1) if line.count(" and ") > 1 else line
         return line[:1].upper() + line[1:] + "."
-    first = next((label.strip() for label in labels if label.strip()), "")
-    if not first:
+    topic = re.sub(r"^\d+[.)]?\s+", "", str(title or "")).strip().rstrip(":.?").strip()
+    if not topic or not any(label.strip() for label in labels):
         return ""
-    first = first if len(first) <= 60 else first[:57].rsplit(" ", 1)[0].rstrip(" ,;:.") + "..."
-    return f"One question: {first}" if len(labels) == 1 else f"{len(labels)} questions, starting with: {first}"
+    words = topic.split()
+    topic = " ".join(w if (w.isupper() and len(w) > 1) or w.lower() in PROPER else w.lower() for w in words)
+    plain = words[0].lower() in ("your", "my", "our", "the", "a", "an", "why", "what", "how", "when", "where", "who", "which")
+    return f"Tell us about {'' if plain else 'your '}{topic}."
 
 
 def _stems(text) -> set:
     return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in _plain_words(text)} - DANGLING
 
 
-def names_unasked(pattern: str, labels: list) -> bool:
-    """The common section's subtitle names a part this section does not ask: "The days and times that suit you best."
-    over an Availability that asks only the days invented "times" (issue 481). A subtitle says only what the section asks."""
-    taken = {f.get("field") for chosen in patterns.assign_parts(pattern, labels) for f in chosen}
+def _unasked(pattern: str, labels: list) -> set:
+    """The stems of the common section's parts this section does not ask (its labels, matched to the parts). A part with no
+    kind of its own (part_of None: an Availability's Days and Times of day) is asked only when a label names its words, never
+    taken by position ("What times suit you?" asks no days)."""
+    taken = {f.get("field") for chosen in patterns.assign_parts(pattern, labels) for f in chosen if patterns.part_of(f.get("label"))}
     asked = set().union(*(_stems(label) for label in labels)) if labels else set()
     asked |= set().union(*(_stems(f.get("label")) for f in patterns.parts(pattern) if f.get("field") in taken)) if taken else set()
-    missing = set().union(*(_stems(f.get("label")) for f in patterns.parts(pattern) if f.get("field") not in taken)) - asked
-    return bool(missing & _stems(patterns.subtitle(pattern)))
+    return set().union(*(_stems(f.get("label")) for f in patterns.parts(pattern) if f.get("field") not in taken)) - asked
+
+
+def names_unasked(pattern: str, labels: list, line: str | None = None) -> bool:
+    """The common section's subtitle (or `line`) names a part this section does not ask: "The days and times that suit you
+    best." over an Availability that asks only the days invented "times" (issue 481). A subtitle says only what the section asks."""
+    return bool(_unasked(pattern, labels) & _stems(patterns.subtitle(pattern) if line is None else line))
+
+
+def asked_subtitle(pattern: str, labels: list, kind: str | None = None) -> str:
+    """The common section's subtitle naming only what this section asks: a part it does not ask is taken out of the pair
+    that names it ("The days and times that suit you best." is "The days that suit you best." when only the days are
+    asked; issue 510, issue 481 item 3). "" when the line still names a part not asked."""
+    line, missing = patterns.subtitle(pattern, kind=kind), _unasked(pattern, labels)
+
+    def unasked(word) -> bool:
+        return bool(_stems(word)) and _stems(word) <= missing
+
+    def keep(m):
+        first, second = m.group(1), m.group(2)
+        return first if unasked(second) else second if unasked(first) else m.group(0)
+    line = re.sub(r"\b(\w+) and (\w+)\b", keep, line)
+    return "" if not line or names_unasked(pattern, labels, line) else line
 
 
 def subtitle_for(section: dict, kind: str | None = None) -> str:
@@ -668,8 +693,8 @@ def subtitle_for(section: dict, kind: str | None = None) -> str:
         asked = [f for f in fields if not f.get("ux_only")]
         labels = [{"label": c.get("label")} for f in asked for c in (f.get("repeater") or {}).get("columns") or []] or asked
         best = patterns.best_section({"Header_Title__c": title, "fields": labels})
-        found = [patterns.subtitle(best, kind=kind)] if best and not names_unasked(best, [str(f.get("label") or "") for f in labels]) else []
-    for line in [*found, questions_line(fields)]:
+        found = [asked_subtitle(best, [str(f.get("label") or "") for f in labels], kind)] if best else []
+    for line in [*found, questions_line(fields, title)]:
         if line and not restates_title(line, title):
             return line
     return ""

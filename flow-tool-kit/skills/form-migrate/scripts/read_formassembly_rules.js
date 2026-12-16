@@ -1,10 +1,14 @@
 // Read only, nothing written to the page; queries go through document (the page replaces its form's querySelectorAll).
 (() => {
   const all = (selector) => Array.prototype.slice.call(document.querySelectorAll(selector));
-  const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) : '');
+  // Whole words, never cut: the capture takes its labels and text blocks from these lines, not from Chrome's reading tools,
+  // where the 2.2.51 chat's intro and two labels stopped at 100 characters (issue 511)
+  const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
   const label = (id) => text(document.querySelector('label[for="' + id + '"]') || document.getElementById(id + '-L'));
   const lines = [];
   for (const el of all('form [data-condition]')) lines.push('R ' + el.id + ' ' + el.getAttribute('data-condition'));
+  // Each text block (an intro, a release) whole, as plain text: its words, never its markup
+  for (const el of all('form div.htmlSection')) if (el.id) lines.push('T ' + el.id + ' ' + (el.innerText || el.textContent).replace(/\s+/g, ' ').trim());
   for (const el of all('form input, form select, form textarea, form span.choices')) {
     if (!/^tfa_\d+$/.test(el.id) || el.closest('span.choices') !== null && el.tagName === 'INPUT') continue;
     const cls = el.getAttribute('class') || '';
