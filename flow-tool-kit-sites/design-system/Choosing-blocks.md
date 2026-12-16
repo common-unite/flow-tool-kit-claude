@@ -41,6 +41,9 @@ Every section has one job. Name it, then use the block that does that job.
 | Ask for one thing, now | `ActionCard` (with a countdown or a limit) or `Callout` | A second Hero |
 | Warn or remind | `Callout` with a border | A colored Hero band |
 | Show many records | `RecordCard` in a `Repeater` | Hand-written Cards |
+| Take an application or registration (the page's purpose) | `FormSlot` inline (`displayType: "component"`) | A button to a form the page is about |
+| Offer a side action (Ask a question, Contact us, Report a problem) | `FormSlot` with `displayType: "button"` and a `buttonLabel` | A full form inline on a page about something else |
+| Stop people for a must-see notice or gate | `FormSlot` with `displayType: "modal"` (opens on load), sparingly | A pop-up on load for a routine form |
 | Let people feel the work | `Quote`, `Carousel`, `ImageGallery`, `Image` | Stock photos in Cards |
 | List topics, places or keywords | `TagCloud` | Bullets in a Callout |
 | End the page with the next step | `Hero` with `heroLayout: "band"` | Nothing (a page never just stops) |

@@ -37,7 +37,7 @@ Ask them in one message, each with what you found and your recommendation:
 - **Site type.** LWR or Aura. Read it from the org when one is connected (the site's metadata is `DigitalExperienceBundle` for LWR, `ExperienceBundle` for Aura; Setup, All Sites shows its template), else ask. It goes in `site.json` `siteType`, and the canvas is drawn as it.
 - **Pages and audiences.** Which pages, in what order, and who sees each: guests (anyone on the internet), portal users (signed in), or internal users. The audience decides what record data a page may show and what the HTML Editor may hold.
 - **Records.** For each Repeater: the object, the filter (open funds only, this program's sessions), the sort, the card's fields and photo field, and the empty message. For each record page: the object and its photo field. A Repeater cannot be built without these. For guests, the records must be shared with the guest user (`flow-tool-kit:flow-access-fix`).
-- **Forms.** Which Form Template each Form Slot shows, or that one must be designed first (`flow-tool-kit:form-design`).
+- **Forms.** Which Form Template each Form Slot shows, or that one must be designed first (`flow-tool-kit:form-design`), and how it shows when the design does not settle it: inline, a button that opens it, or a pop-up on load ([mapping.md](mapping.md), A form on the page).
 - **Brand.** Use the brand kit, or which colours, fonts and photos to change for this site.
 - **Photos.** Which the organization will send, and which stay package demo photos until then (listed on the Content to collect artboard).
 - **Copy.** Who approves it, and which `[CONFIRM: ...]` items they can answer now.

@@ -1,4 +1,4 @@
-<!-- @dsCard group="Page layout" height=120 subtitle="a form or component in a column" -->
+<!-- @dsCard group="Page layout" height=120 subtitle="a form or component in a column: inline, button, pop-up on load" -->
 <!doctype html>
 <html>
 <head><meta charset="utf-8"><title>FormSlot preview</title><style>body{margin:0;background:#ffffff}</style></head>
@@ -6,15 +6,25 @@
 <div id="root"></div>
 <script>
   var h = React.createElement, SB = window.SB;
-  /* The two site forms every client asks for, each in the column it usually takes */
+  /* The three display types: the two site forms inline, Ask a question as a button, and a notice that opens over the page on load */
   SB.previewAt(1280);
+  var notice = { form: 'Before you apply', kind: 'Form Template', description: 'Eligibility and the program rules, with an acknowledgement', displayType: 'modal', modalSize: 'medium', height: 160 };
   ReactDOM.createRoot(document.getElementById('root')).render(
-    h(SB.Page, null,
-      h(SB.Section, { sectionHeight: 32 },
-        h(SB.Column, { columnWidth: '4' }, h(SB.Callout, { background: '#EEF1F4', brandColor: '#53B95B', heading: 'Questions?', description: 'We answer every message within two business days.', headingAlign: 'left', bodyAlign: 'left' })),
-        h(SB.Column, { columnWidth: '8' }, h(SB.FormSlot, { form: 'Contact Us', kind: 'Form Template', component: 'FormTemplate', description: 'Name, email, topic and message', height: 280 }))),
-      h(SB.Section, { sectionHeight: 32 },
-        h(SB.Column, null, h(SB.FormSlot, { form: 'Volunteer Application', kind: 'Form Template', component: 'FormTemplatePages', description: 'About you, availability, interests and a background check consent, over four pages', height: 280 })))));
+    h('div', null,
+      h(SB.Page, null,
+        h(SB.Section, { sectionHeight: 32 },
+          h(SB.Column, { columnWidth: '4' }, h(SB.Callout, { background: '#EEF1F4', brandColor: '#53B95B', heading: 'Questions?', description: 'We answer every message within two business days.', headingAlign: 'left', bodyAlign: 'left' })),
+          h(SB.Column, { columnWidth: '8' }, h(SB.FormSlot, { form: 'Contact Us', kind: 'Form Template', component: 'FormTemplate', description: 'Name, email, topic and message', height: 280 }))),
+        h(SB.Section, { sectionHeight: 32 },
+          h(SB.Column, null, h(SB.FormSlot, { form: 'Volunteer Application', kind: 'Form Template', component: 'FormTemplatePages', description: 'About you, availability, interests and a background check consent, over four pages', height: 280 }))),
+        h(SB.Section, { sectionHeight: 32 },
+          h(SB.Column, { columnWidth: '8' }, h(SB.Callout, { background: '#EEF1F4', brandColor: '#53B95B', heading: 'Not sure the program fits?', description: 'Send us a question and a coordinator will write back.', headingAlign: 'left', bodyAlign: 'left' })),
+          h(SB.Column, { columnWidth: '4' }, h(SB.FormSlot, { form: 'Ask a question', kind: 'Form Template', displayType: 'button', buttonLabel: 'Ask a question', modalSize: 'medium' }))),
+        h(SB.Section, { sectionHeight: 32 },
+          h(SB.Column, null, h(SB.FormSlot, notice)))),
+      h(SB.Page, { popup: notice },
+        h(SB.Section, { sectionHeight: 320 },
+          h(SB.Column, null, h(SB.Callout, { background: '#EEF1F4', brandColor: '#53B95B', heading: 'Community Garden Grants', description: 'Open to neighborhood groups that tend a shared plot.', headingAlign: 'left', bodyAlign: 'left' }))))));
 </script>
 </body>
 </html>

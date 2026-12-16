@@ -35,7 +35,7 @@ On an Aura site, record pages for Form Templates and Form Submissions come from 
 
 ## Forms on a page
 
-- A Form Slot becomes Form (Template) bound to its Form Template's record Id, once the template exists. Until then the generator leaves it out and names it.
+- A Form Slot becomes Form (Template) bound to its Form Template's record Id, once the template exists, or Form (Dynamic Flow) running that template when it shows as a button or a pop-up on load (`displayType`, [inputs.md](inputs.md)). Until then the generator leaves it out and names it.
 - A form saving records for guests needs guest access set up (`flow-tool-kit:flow-access-fix`) and LWR Support in the Theme Footer.
 - **Form (Dynamic Component)** on a site shows a success message after each save. To turn it off for one form: in Builder, the component's **Confirmation Settings**, check **Hide Success Messages**, then publish. Error and validation messages still show.
 - A form that loads a custom section component also needs that component's support component in the Theme Footer (`--footer-support c:<name>`; `flow-tool-kit:build-custom-lwc` ships one).

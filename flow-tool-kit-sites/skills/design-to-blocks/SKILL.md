@@ -73,7 +73,7 @@ Comments pinned on the canvas are the review. Each round: pull any edits made on
 
 The approved `site.json` and `pages/*.json` go to **build-site-pages** (load `flow-tool-kit-sites:build-site-pages` with the Skill tool; in chat, read its SKILL.md), which converts each page for the org's site type (LWR first, Aura too), writes the views and block files, applies the palette through the site's branding and head tokens, deploys with the person's yes and checks every section on the live preview. Before handing off:
 
-- every Form Slot names its Form Template (build it with `flow-tool-kit:form-design` and `flow-tool-kit:build-template` first);
+- every Form Slot names its Form Template (build it with `flow-tool-kit:form-design` and `flow-tool-kit:build-template` first) and its `displayType` (mapping.md);
 - a section that needs only a simple form (a Contact Us form creating a Case, a mailing-list signup creating a Lead) or a record display (Account or Campaign details) uses `flow-tool-kit:new-record-page-form`'s pattern, the package's Form (Dynamic Component) set up on the page, not a Form Template;
 - every Repeater has its object, card, filter, sort and empty message (the generator refuses one without object and card), and the guest audience can read those records (`flow-tool-kit:flow-access-fix` sets guest sharing; `flow-tool-kit:sf-guest-audit` checks the exposure);
 - every HTML Editor has passed its check, names its reason, and holds nothing the guest audience must not see;

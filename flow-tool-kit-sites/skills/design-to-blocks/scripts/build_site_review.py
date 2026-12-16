@@ -6,12 +6,14 @@
     python3 -I build_site_review.py --site _site/<slug> --record-blobs '<{"name or file": "/_blob/<id>"}>'
 
 page.json is the source of truth and this draws it; every house rule for a site canvas lives here once. Rerun after any
-page.json change. The site folder holds site.json (pages in order, palette, brand, shared header and footer, audiences,
+page.json change. It writes one thing back into page.json: a Form Slot with no displayType gets the one its words suggest
+(printed as an assumption; an unclear one is printed for the closing ask and drawn inline). The site folder holds site.json (pages in order, palette, brand, shared header and footer, audiences,
 assets) and pages/<urlName>.json (references/page-json.md). Writes, under <site>/design/:
 
   project/Main.dc.html                           the brand artboard (the selected palette, fonts, logo, tone, general copy)
   project/<page>.dc.html, <page>-phone.dc.html   each page at 1280 and at 390, every section tagged with its id and job
   project/<page>-<state>.dc.html                 the extra states a page declares (_design.states)
+  project/<page>-popup-<form>.dc.html            the page under each Form Slot that opens as a pop-up on load (displayType modal)
   project/SectionJobs.dc.html                    every section's job and design card, and the handoff checklist
   project/ContentToCollect.dc.html               photos, copy and numbers still owed, every [CONFIRM: ...], sample records
   project/canvas.json                            the canvas index, with the Site Blocks design system installed (namespace sb)
@@ -86,6 +88,19 @@ EST = {"hero": 640, "statsBar": 240, "facts": 420, "quote": 480, "callout": 300,
 FREE_OBJECTS = {"Account", "Contact", "Case", "Lead", "FlowToolKit__Form_Template__c"}
 FREE_FORM_OBJECTS = {"Account", "Contact", "Lead", "Case", "Campaign", "CampaignMember", "FlowToolKit__Form_Submission__c",
                      "FlowToolKit__Survey_Response__c", "FlowToolKit__Form_Template__c", "FlowToolKit__Form_Page__c", "FlowToolKit__Form_Page_Section__c"}
+
+
+# How a Form Slot shows on the page, as Form (Dynamic Flow) takes it (the FormSlot card, Three ways a form shows on a page)
+DISPLAY_TYPES = ("component", "button", "modal")
+MODAL_SIZES = ("small", "medium", "large", "full")
+DISPLAY_WORDS = (
+    ("modal", re.compile(r"\b(notices?|gates?|acknowledg\w*|consents?|agreements?|agree|terms|eligibility|age check|before you)\b", re.I),
+     "a must-see notice or gate before the page, so it opens over the page when it loads"),
+    ("button", re.compile(r"\b(ask|questions?|contact|report (a|an) \w+|feedback|enquir\w*|inquir\w*|request info\w*|get in touch|suggest\w*)\b", re.I),
+     "a secondary action on a page about something else, so a button opens it"),
+    ("component", re.compile(r"\b(appl(y|ying|ication)s?|regist\w*|donat\w*|enrol\w*|sign[- ]?ups?|intake|nominat\w*|pledges?)\b", re.I),
+     "the page's purpose, so it shows in place"),
+)
 
 
 class SiteError(SystemExit):
@@ -193,6 +208,48 @@ def load_site(folder):
             raise SiteError(f"site.json lists page {entry['urlName']} but {path} does not exist")
         pages.append((entry, merge_page(site, json.loads(path.read_text()))))
     return site, pages
+
+
+def form_display(item, section):
+    """(displayType, why) a Form Slot's words suggest, its form name first, then its section's job; None when they say nothing"""
+    for text in (item.get("form"), (section.get("_design") or {}).get("job")):
+        for value, words, why in DISPLAY_WORDS:
+            if text and words.search(str(text)):
+                return value, why
+    return None
+
+
+def settle_form_displays(folder, site):
+    """Give every Form Slot that names no displayType the one its words suggest, written into its page.json so the canvas and
+    the build show the same thing, and a button its label and a pop-up its size. Returns (assumptions, asks): each choice to
+    state as an assumption, and each slot whose purpose is unclear (drawn inline) for the one closing ask"""
+    assumptions, asks = [], []
+    for entry in site.get("pages") or [{"urlName": p.stem} for p in sorted((folder / "pages").glob("*.json"))]:
+        path = folder / "pages" / f"{entry['urlName']}.json"
+        if not path.exists():
+            continue
+        page, changed = json.loads(path.read_text()), False
+        for n, section in enumerate(page.get("sections") or [], 1):
+            for item in items_of(section):
+                if item.get("kind") != "formSlot":
+                    continue
+                where = f"{entry['urlName']} section {section_id(section, n)}: Form Slot \"{item.get('form')}\""
+                if not item.get("displayType"):
+                    chosen = form_display(item, section)
+                    if not chosen:
+                        asks.append(f"{where}: inline on the page, a button that opens it, or a pop-up when the page loads? Drawn inline until answered")
+                        continue
+                    item["displayType"], why = chosen
+                    changed = True
+                    assumptions.append(f"{where} shows as {item['displayType']}: {why}. Change displayType in page.json if not")
+                if item.get("displayType") in ("button", "modal") and not item.get("modalSize"):
+                    item["modalSize"], changed = "medium", True
+                if item.get("displayType") == "button" and not item.get("buttonLabel"):
+                    item["buttonLabel"], changed = item.get("form") or "Open the form", True
+                    assumptions.append(f"{where}: the button reads \"{item['buttonLabel']}\". Set buttonLabel in page.json to say it another way")
+        if changed:
+            path.write_text(json.dumps(page, indent=2, ensure_ascii=False) + "\n")
+    return assumptions, asks
 
 
 def merge_page(site, page):
@@ -310,6 +367,10 @@ def validate(page_name, page, schema, site, entry):
             raise SiteError(f"{page_name} section {sid}: columns must be one to four adding up to 12, got {' + '.join(map(str, widths)) or 'none'}")
         for item in items_of(section):
             warnings += [f"{page_name} section {sid}: {w}" for w in undrawn(item)]
+            if item.get("kind") == "formSlot":
+                for key, allowed in (("displayType", DISPLAY_TYPES), ("modalSize", MODAL_SIZES)):
+                    if item.get(key) and item[key] not in allowed:
+                        raise SiteError(f"{page_name} section {sid}: Form Slot \"{item.get('form')}\" {key} {item[key]!r}; use one of {', '.join(allowed)}")
             if item.get("kind") == "repeater" and not (item.get("object") and item.get("card")):
                 missing = " and ".join(k for k in ("object", "card") if not item.get(k))
                 raise SiteError(f"{page_name} section {sid}: the repeater has no {missing}. build-site-pages cannot build a listing drawn only from "
@@ -321,6 +382,9 @@ def validate(page_name, page, schema, site, entry):
                     raise SiteError(f"{page_name} section {sid}: unknown block type {st!r}; use one of {', '.join(sorted(types))}")
                 if types[st].get("deprecated"):
                     warnings.append(f"{page_name} section {sid}: {st} is soft-retired; pick another block")
+    popups = [i.get("form") for i in popup_slots(page)]
+    if len(popups) > 1:
+        warnings.append(f"{page_name}: {len(popups)} pop-ups open when the page loads ({', '.join(map(str, popups))}); keep one at most, for a must-see notice or gate")
     for region in ("header", "footerContent"):
         for section in page.get(region) or []:
             if any(i.get("kind") == "repeater" and not (i.get("object") and i.get("card")) for i in items_of(section)):
@@ -392,6 +456,16 @@ def stand_in(props, standin):
 REPEATER_KEYS = ("cardType", "columns", "largeColumns", "mediumColumns", "smallColumns", "brandColor", "accentColor", "emptyMessage")
 
 
+def slot_props(item):
+    return {k: v for k, v in {"form": item.get("form"), "kind": item.get("formKind"), "component": item.get("component"), "formTemplate": item.get("formTemplate"),
+                              "displayType": item.get("displayType"), "buttonLabel": item.get("buttonLabel"), "modalSize": item.get("modalSize")}.items() if v}
+
+
+def popup_slots(page):
+    """The Form Slots that open over the page when it loads: each gets its own artboard with the page under the open pop-up"""
+    return [i for s in page.get("sections") or [] for i in items_of(s) if i.get("kind") == "formSlot" and i.get("displayType") == "modal"]
+
+
 def item_node(item, palette, empty_repeaters=False, standin=PHOTO_STAND_IN):
     kind = item.get("kind")
     if kind == "block":
@@ -412,8 +486,7 @@ def item_node(item, palette, empty_repeaters=False, standin=PHOTO_STAND_IN):
         return comp("SB.Tabs", {"tabs": [{"tabName": t["tabName"], "tabKey": t["tabKey"]} for t in tabs], "activeTab": item.get("activeTab")},
                     [comp("div", {}, [item_node(i, palette, empty_repeaters, standin) for i in t.get("items") or []]) for t in tabs])
     if kind == "formSlot":
-        return comp("SB.FormSlot", {k: v for k, v in {"form": item.get("form"), "kind": item.get("formKind"), "component": item.get("component"),
-                                                       "formTemplate": item.get("formTemplate")}.items() if v})
+        return comp("SB.FormSlot", slot_props(item))
     if kind == "repeater":
         records = [] if empty_repeaters else ((item.get("_design") or {}).get("sampleRecords") or [])
         props = {k: item[k] for k in REPEATER_KEYS if item.get(k)}
@@ -494,13 +567,16 @@ def sample_section(section, record):
     return dict(section, columns=[dict(c, items=fill_items(c.get("items"))) for c in section.get("columns") or []])
 
 
-def page_tree(page, palette, empty_repeaters=False):
-    """SB.Page > each section in its own tagged wrapper. Header and footer sections are drawn on every page"""
+def page_tree(page, palette, empty_repeaters=False, popup=None):
+    """SB.Page > each section in its own tagged wrapper. Header and footer sections are drawn on every page. popup: a Form Slot
+    drawn open over the whole page, as a visitor sees it when the page loads"""
     record = (page.get("_design") or {}).get("sampleRecord") or {}
     page = dict(page, sections=[sample_section(s, record) for s in page.get("sections") or []])
     settings = {k: v for k, v in page.items() if k not in ("sections", "header", "footerContent", "_design")}
     settings = swap_palette(settings, palette)
     settings.pop("site", None)  # the site's own type decides how every page is drawn (site_type)
+    if popup:
+        settings["popup"] = slot_props(popup)
     wrapped = []
     header = page.get("header") or []
     footer = page.get("footerContent") or []
@@ -1184,6 +1260,8 @@ def write_standalone(path, site, page_boards, static_boards, kit, site_dir, ds_p
 def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None, published=None, full=False):
     kit, schema, limits = find_kit(kit_arg)
     site_dir = pathlib.Path(site_dir).resolve()
+    site, _ = load_site(site_dir)
+    assumptions, asks = settle_form_displays(site_dir, site)
     site, pages = load_site(site_dir)
     if published:  # first, so this draw sends only what changed since the calls that went through
         try:
@@ -1212,6 +1290,9 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
             variant = dict(page, sections=state["sections"]) if state.get("sections") else tab_state(page, state) if state.get("activeTab") else page
             boards_src.append((f"{entry['urlName']}-{slug(state['id'])}.dc.html", f"{title}: {state['title']}", DESKTOP,
                                page_tree(variant, palette, bool(state.get("emptyRepeaters"))), entry, variant))
+        for slot in popup_slots(page):
+            boards_src.append((f"{entry['urlName']}-popup-{slug(slot.get('form') or 'form')}.dc.html", f"{title}: {slot.get('form')} pop-up open on load",
+                               DESKTOP, page_tree(page, palette, popup=slot), entry, page))
 
     heights, why = (None, "skipped (--no-measure)")
     if do_measure:
@@ -1329,13 +1410,17 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
           f"{len(publish['unchanged'])} file(s) unchanged on the canvas not sent again")
     for line in warnings + errors:
         print("  " + line)
+    for line in assumptions:
+        print("  Assumed: " + line)
+    for line in asks:
+        print("  Ask in the closing message: " + line)
     if errors:  # nothing publishable: no call to confirm later
         (design / sentstate.PENDING).unlink(missing_ok=True)
     else:
         preface = None if mode == "chat" else "Each call's files map is in design/publish-batches.json, in order: publish it as written."
         for line in sentstate.call_lines(publish["batches"], publish["unchanged"], site.get("canvasUrl"), publish["root"], preface):
             print(line)
-    return {"boards": boards, "errors": errors, "warnings": warnings, "publish": publish, "checks": checks}
+    return {"boards": boards, "errors": errors, "warnings": warnings, "publish": publish, "checks": checks, "assumptions": assumptions, "asks": asks}
 
 
 def main(argv=None):

@@ -68,7 +68,7 @@ Some organizations turn the Design and Design System types off. The run still wr
 
 ## What the generator draws
 
-SKILL.md, step 2, item 3: `python3 -I scripts/build_site_review.py --site _site/<slug> [--mode chat]`. It draws a Brand artboard, each page at 1280 and beside it at 390, each `_design.states` entry, a Section jobs artboard with the handoff checklist, and a Content to collect artboard; it writes `design/publish-batches.json`, `design/uploads.json` and `design/review.html`.
+SKILL.md, step 2, item 3: `python3 -I scripts/build_site_review.py --site _site/<slug> [--mode chat]`. It draws a Brand artboard, each page at 1280 and beside it at 390, each `_design.states` entry, the page under each Form Slot that opens as a pop-up on load (`<page>-popup-<form>`, the pop-up drawn open over the whole page), a Section jobs artboard with the handoff checklist, and a Content to collect artboard; it writes `design/publish-batches.json`, `design/uploads.json` and `design/review.html`.
 
 ## Where it runs
 

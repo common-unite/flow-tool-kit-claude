@@ -26,10 +26,24 @@ TABS_DEFAULTS = {
 # Aura's Tab Layout, as Builder saves it (tabsetConfig only, regions named by tabKey). forceCommunity:tabset is the retired
 # Tabs component Builder flags as deprecated: it is never written, only still read when converting an older page to LWR
 AURA_TABS, RETIRED_AURA_TABS = "forceCommunity:tabLayout", "forceCommunity:tabset"
-# A small inset for each component inside a tab, so content does not touch the tab edges: Builder's Style panel padding
-# (dxpStyle.padding, keys and units as a Builder-saved LWR bundle stores them). Neither dxp_layout:tabs nor the Aura Tab
-# Layout has a content padding setting, and an Aura view has no per-component style, so this is LWR only
+# Content inside a tab is inset so it does not touch the tab edges. Neither dxp_layout:tabs nor the Aura Tab Layout has a
+# content padding setting, so each component pads itself through its own saved settings, on Aura and LWR alike (Q64):
+# the keys its property editor writes into its properties JSON string (pad_tab_item). Only on LWR, a component with no
+# padding setting of its own (Form Template, Form Header, rich text, HTML Editor, search) gets Builder's Style panel
+# padding instead (dxpStyle.padding, keys and units as a Builder-saved LWR bundle stores them); an Aura view has no
+# per-component style, so there such a component keeps its own spacing
 TAB_CONTENT_PADDING = {"bottom": "0.5rem", "left": "0.75rem", "right": "0.75rem", "top": "0.5rem"}
+# Form (Dynamic Repeater), Form (Dynamic Component) and Form (Dynamic Flow): SLDS sizes, the editors' default none.
+# The last two take them only when they draw as a component (displayType unset or "component"), not as a button or modal
+SELF_PADDING_COMPONENTS = ("formDynamicRepeater", "lightningRecordFormDynamicDisplay", "customFlowDynamicDisplay")
+TAB_ITEM_PADDING = {"horizontalPadding": "small", "verticalPadding": "x-small"}
+# Form (Design Block) already pads itself (small, 40px, on most block types) except a Record Card (sectionType recordCard,
+# shell record-card), which defaults to none because it fills its column: xxx-small is 8px top and bottom, xx-small
+# 16px left and right (the scale has no 12px step; without a side inset the card touches the tab edges on Aura)
+RECORD_CARD_TAB_PADDING = {"paddingTop": "xxx-small", "paddingBottom": "xxx-small",
+                           "paddingLeft": "xx-small", "paddingRight": "xx-small"}
+# The Aura CustomFlow component (Aura only) holds its padding as a full SLDS class in its own attribute
+AURA_FLOW_TAB_PADDING = "slds-p-horizontal_small"
 # Section settings only LWR has: carried on the Aura node as a private hint, written by lwr_section, dropped on Aura
 LWR_SECTION_HINTS = ("sectionVerticalAlign", "maxContentWidth", "sectionColumnGutterWidth")
 AURA_SECTION_DEFAULTS = {"background": "background: rgba(0,0,0,0)", "backgroundOverlay": "rgba(0,0,0,0.5)", "contentAreaWidth": 100, "sectionHeight": 32}
@@ -64,11 +78,43 @@ def aura_section(section_id, attributes, columns, make_id):
     return node
 
 
+def pad_tab_item(node):
+    """One Aura component node placed in a tab, padded through its own settings. Returns (node, pads_itself): a copy when a
+    key was added, the node as it was otherwise. A key the design already set is never changed. pads_itself is False for a
+    component with no padding setting (or one drawn as a button or modal), which LWR pads with dxpStyle instead."""
+    attributes = node.get("componentAttributes") or {}
+    name = (node.get("componentName") or "").split(":")[-1]
+    if name == "CustomFlow":
+        if attributes.get("horizontalPadding"):
+            return node, True
+        return dict(node, componentAttributes=dict(attributes, horizontalPadding=AURA_FLOW_TAB_PADDING)), True
+    if name not in SELF_PADDING_COMPONENTS and name != "siteDesignBlock":
+        return node, False
+    try:
+        properties = json.loads(attributes.get("properties") or "{}")
+    except (TypeError, ValueError):
+        return node, False
+    if not isinstance(properties, dict):
+        return node, False
+    if name == "siteDesignBlock":
+        wanted = RECORD_CARD_TAB_PADDING if properties.get("sectionType") == "recordCard" else {}
+    elif name != "formDynamicRepeater" and properties.get("displayType") not in (None, "", "component"):
+        return node, False
+    else:
+        wanted = TAB_ITEM_PADDING
+    missing = {key: value for key, value in wanted.items() if not properties.get(key)}
+    if not missing:
+        return node, True
+    properties.update(missing)
+    return dict(node, componentAttributes=dict(attributes, properties=json.dumps(properties, ensure_ascii=False))), True
+
+
 def aura_tab_layout(tabset_id, tabs, active, make_id):
-    """An Aura Tab Layout (forceCommunity:tabLayout). tabs: [(tabName, tabKey, [aura nodes])]"""
+    """An Aura Tab Layout (forceCommunity:tabLayout). tabs: [(tabName, tabKey, [aura nodes])]; each node is padded by pad_tab_item"""
     config, regions = [], []
     for name, key, components in tabs:
         tab_id = make_id(tabset_id, "tab", key)
+        components = [pad_tab_item(component)[0] for component in components]
         config.append({"UUID": tab_id, "allowGuestUser": True, "locked": False, "seedComponents": [], "tabKey": key, "tabName": name})
         regions.append({"components": components, "id": tab_id, "regionLabel": name, "regionName": key, "renditionMap": {}, "type": "region"})
     return aura_component(AURA_TABS, {"tabsetConfig": {"UUID": tabset_id, "activeTab": active or (tabs[0][1] if tabs else None), "useOverflowMenu": False, "tabs": config}}, tabset_id, regions)
@@ -109,10 +155,15 @@ def lwr_tabs(node, make_id, route_record=False):
         tab_id = make_id(tab["UUID"])
         tabs.append({"UUID": tab_id, "tabName": tab["tabName"], "tabKey": tab["tabKey"], "locked": False, "allowGuestUser": True})
         region = regions.get(tab["tabKey"]) or {}
-        inside = [lwr_component(item, make_id, route_record) for item in region.get("components") or []]
-        for component in inside:
-            if not component["attributes"].get("dxpStyle"):
+        inside = []
+        # A retired Tabs from an older page has not been through aura_tab_layout, so each item is padded here too; a
+        # component padded by its own keys gets no Style panel padding, so it is never padded twice
+        for item in region.get("components") or []:
+            item, pads_itself = pad_tab_item(item)
+            component = lwr_component(item, make_id, route_record)
+            if not pads_itself and not component["attributes"].get("dxpStyle"):
                 component["attributes"]["dxpStyle"] = {"padding": dict(TAB_CONTENT_PADDING)}
+            inside.append(component)
         children.append({"children": inside,
                          "id": tab_id, "name": tab["tabKey"], "title": tab["tabKey"], "type": "region"})
     attributes = dict(TABS_DEFAULTS, dxpStyle={}, tabsetConfig=json.dumps(
