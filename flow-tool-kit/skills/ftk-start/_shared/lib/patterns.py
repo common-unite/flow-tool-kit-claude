@@ -99,12 +99,15 @@ def parts(pattern_id: str, variant: str | None = None) -> list[dict]:
     return list(shape.get("fields") or [])
 
 
-def subtitle(pattern_id: str, variant: str | None = None) -> str:
-    """A common section's short subtitle, or its variant's (issue 476, Q56); "" when the design system is not there."""
+def subtitle(pattern_id: str, variant: str | None = None, kind: str | None = None) -> str:
+    """A common section's short subtitle, or its variant's (issue 476, Q56); "" when the design system is not there.
+    `kind`: the form's kind (plan form_kind); a section whose words depend on it (an organization on a registration, an
+    application or an intake) takes that kind's line, any other kind the neutral one (issue 497)."""
     shape = section(pattern_id) or {}
     if variant:
         shape = next((v for v in shape.get("variants") or [] if v.get("id") == variant), {})
-    return str(shape.get("subtitle") or "")
+    own = next((k.get("subtitle") for k in shape.get("subtitle_by_kind") or [] if k.get("kind") == str(kind or "").lower()), "")
+    return str(own or shape.get("subtitle") or "")
 
 
 def field_names(pattern_id: str, variant: str | None = None) -> dict:

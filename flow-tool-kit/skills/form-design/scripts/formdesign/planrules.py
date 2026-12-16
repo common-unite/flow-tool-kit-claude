@@ -1385,7 +1385,10 @@ def intro_problems(plan: dict) -> list[str]:
         if any(s.get("fields") or s.get("component_type") or s.get("Component_Type__c") for s in sections):
             continue
         words = sum(len(_norm(s.get("rich_text")).split()) for s in sections) + len(_norm(page.get("Details__c")).split())
-        if words < (1 if is_original(plan) else INTRO_WORDS):
+        # The source decides content: a page whose words are carried from the source as they are (rich_text_source, written
+        # by the starter's info_pages) needs only some words, in either look; text the chat writes itself keeps the minimum
+        carried = any(_norm(s.get("rich_text")) and _norm(s.get("rich_text")) == _norm(s.get("rich_text_source")) for s in sections)
+        if words < (1 if is_original(plan) or carried else INTRO_WORDS):
             out.append(f"page {p + 1} ({page.get('Page_Label__c') or 'no label'}) asks no questions, so it is an intro page, and its text has {words} "
                        f"words: write its detailed description ({INTRO_WORDS} words or more: what it is, who it is for, what to expect, what to have "
                        "ready) from the website, the source or the documents given, in a section's rich_text or the page's Details__c")

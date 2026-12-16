@@ -1287,7 +1287,21 @@
      "required": true
     }
    ],
-   "subtitle": "The organization you are applying for.",
+   "subtitle": "The organization you are with.",
+   "subtitle_by_kind": [
+    {
+     "kind": "registration",
+     "subtitle": "The organization you are registering with."
+    },
+    {
+     "kind": "application",
+     "subtitle": "The organization you are applying on behalf of."
+    },
+    {
+     "kind": "intake",
+     "subtitle": "The organization that referred you, or that you are with."
+    }
+   ],
    "used_by": [
     "NP06",
     "OP01",

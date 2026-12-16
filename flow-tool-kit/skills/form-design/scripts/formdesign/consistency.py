@@ -652,10 +652,12 @@ def names_unasked(pattern: str, labels: list) -> bool:
     return bool(missing & _stems(patterns.subtitle(pattern)))
 
 
-def subtitle_for(section: dict) -> str:
+def subtitle_for(section: dict, kind: str | None = None) -> str:
     """A short subtitle that gives a titled section its context (issue 476, Q56): the common section's own
     (design-system patterns), the second address's when its rule shows it only when different, else a line made from the
-    section's questions; never the filler and never the title restated. "" when nothing says more than the title."""
+    section's questions; never the filler and never the title restated. "" when nothing says more than the title.
+    `kind`: the form's kind (plan form_kind), so a common section's words fit it (issue 497: no "applying for" on a
+    registration)."""
     title = section.get("Header_Title__c") or section.get("Title__c") or ""
     fields = section.get("fields") or []
     if _address_row(section) is not None and all(f.get("control") == "Address" for f in fields):
@@ -666,7 +668,7 @@ def subtitle_for(section: dict) -> str:
         asked = [f for f in fields if not f.get("ux_only")]
         labels = [{"label": c.get("label")} for f in asked for c in (f.get("repeater") or {}).get("columns") or []] or asked
         best = patterns.best_section({"Header_Title__c": title, "fields": labels})
-        found = [patterns.subtitle(best)] if best and not names_unasked(best, [str(f.get("label") or "") for f in labels]) else []
+        found = [patterns.subtitle(best, kind=kind)] if best and not names_unasked(best, [str(f.get("label") or "") for f in labels]) else []
     for line in [*found, questions_line(fields)]:
         if line and not restates_title(line, title):
             return line
@@ -745,7 +747,7 @@ def follow_density(do: _Follow, section, sid, title, where) -> None:
             and not section.get("subtitle_source"):
         do(section, sid, "Header_Subtitle__c", None, "help.density", title, where)
     elif density == "rich" and _titled(section) and section.get("fields") and not section.get("Header_Subtitle__c") and not do.original:
-        line = subtitle_for(section)
+        line = subtitle_for(section, planrules.kind(do.plan))
         if line and do(section, sid, "Header_Subtitle__c", line, "help.density", title, where):
             section["subtitle_by_run"] = line
 
@@ -908,7 +910,7 @@ def follow_rows(do: _Follow, page: dict, p: int) -> None:
         out.append({**section, "fields": chunks[0]})
         for chunk in chunks[1:]:
             more = {**rest, "Header_Title__c": "More details", "fields": chunk}
-            line = subtitle_for(more) if section.get("subtitle_by_run") else ""
+            line = subtitle_for(more, planrules.kind(do.plan)) if section.get("subtitle_by_run") else ""
             out.append({**more, **({"Header_Subtitle__c": line, "subtitle_by_run": line} if line else {})})
         do.record(sid, "sections", "layout.rows", title, f"pages[{p}] ({title}): grouped into {len(chunks)} sections of at most {most} rows, "
                                                          "the org's design principle (Rows per section)")
@@ -1062,7 +1064,7 @@ def guardian_sections(plan: dict, split: bool = False) -> list[str]:
             theirs_section = {**frame, "Header_Title__c": GUARDIAN_TITLE, "fields": theirs}
             # Its line of context when the build is optimised for Flow Tool Kit (Q56); the original look adds no words of the
             # run's own, only the source's (Q58, issue 486)
-            line = "" if planrules.is_original(plan) else subtitle_for(theirs_section)
+            line = "" if planrules.is_original(plan) else subtitle_for(theirs_section, planrules.kind(plan))
             out += [{**section, "fields": rest}, {**theirs_section, **({"Header_Subtitle__c": line, "subtitle_by_run": line} if line else {})}]
             lines.append(f"pages[{p}].sections[{s}]: the parent or guardian's questions are a section of their own")
         if len(out) != len(page.get("sections") or []):
