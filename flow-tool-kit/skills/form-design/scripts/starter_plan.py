@@ -341,6 +341,36 @@ def put_words(section: dict, texts: list, original: bool) -> None:
     section["rich_text"] = "".join(f"<p>{html.escape(t)}</p>" for t in texts)
 
 
+def info_pages(ir: dict, pages: list, page_titles: dict, pages_by_id: dict, seen: set) -> list:
+    """A page with no questions (an information or instructions page) built from the source's own text blocks on it, in
+    the source's page order: one section holding the words as rich text, as the worked example draws its information page,
+    titled only by a block's own title that is not the page's (issue 496). Returns the titles of the pages with no
+    questions and no words, the only ones still asked for. `seen`: the pages a question was placed on."""
+    page_keys = list(page_titles)
+    texts: dict = {}
+    for block in (ir.get("form") or {}).get("content_blocks") or []:
+        text = str(block.get("text") or "").strip()
+        key = pages_by_id.get(block.get("section"))
+        if text and key in page_keys and key not in seen:
+            texts.setdefault(key, []).append((str(block.get("title") or "").strip(), text))
+    empty = []
+    for key in page_keys:
+        if key in seen:
+            continue
+        if key not in texts:
+            empty.append(str(page_titles[key]))
+            continue
+        title = next((t for t, _ in texts[key] if t and t.lower() != str(page_titles[key]).lower()), "")
+        words = "".join(f"<p>{html.escape(t.strip())}</p>" for _, block in texts[key] for t in re.split(r"\n\s*\n", block) if t.strip())
+        page = {"_key": key, "Page_Label__c": str(page_titles[key])[:80], "info": True,
+                "sections": [{"_key": (key, None), "Header_Title__c": title[:80], "rich_text": words, "rich_text_source": words,
+                              "fields": []}]}  # rich_text_source: the source's own words, so the intro minimum is not asked
+        order = page_keys.index(key)
+        later = [i for i, p in enumerate(pages) if p["_key"] in page_keys and page_keys.index(p["_key"]) > order]
+        pages.insert(later[0] if later else len(pages), page)
+    return empty
+
+
 def fit_values(entry: dict, adds: list) -> None:
     """A packaged choice field form-migrate proposed that lacks some of the question's choices gets them added (add_values,
     said as an assumption); one that offers none of them, or a scale, is a new field instead (the field-fit rule)."""
@@ -730,6 +760,9 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     # A second address used only when it is different: its own section after the first, the one plain question between
     # them, the section rule on the second (issue 476, Q54; the design system's address variant second_address)
     consistency.second_address({"pages": pages, "components": []}, original)
+    # A page with no questions whose words the source holds is drawn from them, in its place; only one with no words is
+    # asked about (issue 496: the worked example's information page was left out and its words asked for again)
+    empty = info_pages(ir, pages, page_titles, pages_by_id, seen_pages)
     # Page names, numbered sections with icons, short choices side by side, consents, the address section
     # With the original look a page is named by the source's own words only: a page the read gives no label has none
     printed = {n.get("id"): n.get("label") for n in structure if n.get("tag") == "page"} if original else page_titles
@@ -753,7 +786,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
               if b.get("section") in page_titles and str(b.get("text") or "").strip()}
     components = []
     for p, page in enumerate(pages):
-        intro = intros.get(page.pop("_key"))
+        key = page.pop("_key")
+        intro = None if page.pop("info", False) else intros.get(key)  # an information page's words are its section's text
         if intro:  # the source's own words above the page's questions: on the page itself and in the stages overview
             page["Description__c"] = page["description_source"] = intro
             page["Details__c"] = f"<p>{html.escape(intro)}</p>"
@@ -767,9 +801,11 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                 # else a line from its questions; the source's own words under a heading were put there first (put_words).
                 # Whenever the build is optimised for Flow Tool Kit (a brief, or a source with the optimised look); the
                 # original look ("keep it like the source") shows only the source's own subtitles (Q58, issue 486)
-                line = consistency.subtitle_for(section)
+                line = consistency.subtitle_for(section, kind)
                 if line:
                     section.update(Header_Subtitle__c=line, subtitle_by_run=line)
+            if not section["fields"]:
+                continue  # an information page's words are text on the page, no component (the worked example's page 1)
             key = f"p{p + 1}s{s + 1}"
             section["component"] = key
             # The shape is the default taken on a single first form, never a question (the component shapes standard)
@@ -781,10 +817,10 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     if no_choices:
         questions.append({"ask": f"The source gives no choices for {', '.join(map(str, no_choices))}, so each is a text box for now; what are the choices?",
                           "why": "A choice question needs its choices"})
-    empty = [str(page_titles[k]) for k in page_titles if k not in seen_pages]
-    if empty:
-        questions.append({"ask": f"The source's page(s) {', '.join(empty)} hold text and no questions; paste their words to add them.",
-                          "why": "A page with no questions is left out of the starter"})
+    if empty:  # a page with no questions and no words in the read (info_pages): only its words are asked for
+        questions.append({"ask": f"The source's page(s) {', '.join(empty)} have no questions and the read holds none of their words; "
+                                 "paste their words to add them.",
+                          "why": "A page with no questions and no words is left out of the starter"})
     if shown_by_words:
         questions.append({"ask": f"Show/hide rules kept in the source's words on {', '.join(map(str, shown_by_words))}; check each on the canvas.",
                           "why": "A rule on more than one choice is finished by hand"})
