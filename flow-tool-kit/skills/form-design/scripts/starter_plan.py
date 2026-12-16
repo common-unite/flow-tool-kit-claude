@@ -249,6 +249,40 @@ def condition_for(field: dict, rules: dict, by_option: dict, placed: dict) -> di
     return {"label": "Shown by the source's rule", "show_when": words or json.dumps(rule.get("tree") or refs)}
 
 
+def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
+    """The source's rule on a whole page (a Google Form's "go to section" branching, read by form-migrate as the section's
+    condition over every path that reaches it), as a page rule in the plan's rule shape (plan-format.md, Rules): Flow Tool
+    Kit has no "go to page", so the page is shown only when an answer that leads to it is chosen. One condition per
+    choice, joined by OR (or AND, or a single NOT, as the read's tree says); two controlling questions are one condition
+    per question and choice. A tree of mixed logic, or a choice of a question not on the form, gives None: the source
+    check then names the rule for the person (rule.missing), never a guess."""
+    tree = rule.get("tree") or {}
+    op = tree.get("op")
+    leaves = tree.get("operands") if op in ("or", "and") else [tree]
+    found = []
+    for leaf in leaves or []:
+        negated = isinstance(leaf, dict) and leaf.get("op") == "not"
+        leaf = leaf.get("operand") if negated else leaf
+        ref = leaf.get("ref") if isinstance(leaf, dict) else None
+        if ref not in by_option or by_option[ref][0] not in entries:
+            return None
+        found.append((negated, *by_option[ref]))
+    if not found or len(found) > 1 and any(negated for negated, _, _ in found):
+        return None
+    conditions = []
+    for negated, owner, value in found:
+        controller = entries[owner]
+        many = controller.get("control") == "MultiPicklist"
+        operator = ("EXCLUDES" if many else "!=") if negated else ("INCLUDES" if many else "==")
+        conditions.append({"field": controller["field"], "operator": operator, "value": value, "source_id": owner})
+    joiner = " and " if op == "and" else " or "
+    label = f"{joiner.join(value for _, _, value in found)} {'not chosen' if found[0][0] else 'chosen'}"
+    return {"label": label if len(label) <= 40 else "Shown by the answers that lead here",
+            "show_when": joiner.join(f"{c['source_id']} {'!=' if found[0][0] else '='} {c['value']}" for c in conditions),
+            "object": "Form_Submission__c", "mode": "showWhen", "type": "AND" if op == "and" or len(found) == 1 else "OR",
+            "conditions": conditions}
+
+
 def page_of(structure: list) -> dict:
     """Each structure id's page: the page it is, or the page above it."""
     nodes = {n.get("id"): n for n in structure if n.get("id") is not None}
@@ -615,6 +649,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                 by_option[option["id"]] = (field.get("id"), str(option.get("label") or option.get("value") or "").strip())
     used: set = set()
     placed: dict = {}
+    entries: dict = {}  # source id: its question on the plan, for a page's rule
     pages: list = []
     dropped: list = []
     shown_by_words: list = []
@@ -696,7 +731,16 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             if "conditions" not in rule:
                 shown_by_words.append(repr(str(field.get("label") or "").strip()))  # issue 461: the board showed "tfa_978"
         placed[field.get("id")] = entry["field"]
+        entries[field.get("id")] = entry
         page["sections"][-1]["fields"].append(entry)
+    # A rule the source puts on a whole page (a Google Form's "go to section" branching) is that page's rule: it was read
+    # and never carried, so both looks always showed the page (issue 463)
+    page_rules = {r.get("element_id"): r for r in ir.get("conditions") or []
+                  if r.get("governs") == "section" and (nodes.get(r.get("element_id")) or {}).get("tag") == "page"}
+    for page in pages:
+        rule = page_condition(page_rules[page["_key"]], by_option, entries) if page["_key"] in page_rules else None
+        if rule:
+            page["condition"] = rule
     marks = {f.get("id"): f["signature"] for f in ir.get("fields") or [] if isinstance(f.get("signature"), dict)}
     # The source's own words in each section ("Please enter your legal name..."); a date's heading is its question's label
     words = section_words(ir, nodes, {g.context for g in dates.values() if g.context})

@@ -519,6 +519,16 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     for block in (work.get("form") or {}).get("content_blocks") or []:
         if block.get("section") in nodes:
             block["section"] = mapped(block["section"])
+    # A rule on a whole source page (a Google Form's page branching, issue 463) follows it to the one spec page that holds
+    # that page's questions and no other: a page the spec split or merged keeps no rule, and the source check names it
+    for rule in work.get("conditions") or []:
+        key = rule.get("element_id")
+        if rule.get("governs") != "section" or (nodes.get(key) or {}).get("tag") != "page":
+            continue
+        under = {i for i in where if key in ancestors(by_id[i].get("section_id") or by_id[i].get("section_path"), nodes)}
+        spec_pages = {page_of[where[i]] for i in under}
+        one = next(iter(spec_pages)) if len(spec_pages) == 1 else None
+        rule["element_id"] = one if one and all(i in under for i in where if page_of[where[i]] == one) else None
     work["structure"] = structure
     work["source_headings"] = bool(printed)  # whether the source prints section headings: the spec's own titles are not the source's
     # The spec's order; a shell keeps the source's order inside each section
