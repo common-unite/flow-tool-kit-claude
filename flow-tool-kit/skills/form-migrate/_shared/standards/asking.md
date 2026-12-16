@@ -12,6 +12,8 @@ Every table of what works in chat and in Claude Code turns on this one test. Mak
 
 Never decide it from a tool, a shell or a path alone, never by trying something to see whether it works, and never ask. What a page gives Claude Code alone (opening a form's link, `sf`, a deploy, a headless browser, `--surface code`, `--mode code`) is not for a chat, even when the chat has the means.
 
+**In Claude Code, no reply sends the person to Claude Code**, a build through a connector included: they are in it. Where a page's chat words say "or Claude Code", this session offers what it does itself (the Salesforce CLI, when it is signed in to the org) or Setup, and leaves the rest out. A script that words a question for both surfaces is run with `--surface code` here (the org connector standard, What chat builds).
+
 ## Reading the plugin's pages in chat
 
 One command prints at most 30,000 characters. A longer output is cut and kept in a file under `.claude`, and **opening that file asks the person for permission: the reply stops there.**

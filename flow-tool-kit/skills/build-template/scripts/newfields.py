@@ -414,7 +414,37 @@ NOT_YET = {"fields": "creating these fields", "access": "creating a permission s
 
 
 class NotYet(Exception):
-    """A route that is off: said plainly, and nothing is written."""
+    """A route that is off: said plainly, and nothing is written. `chat_how` is how it gets done, as chat says it."""
+
+    def __init__(self, what: str, chat_how: str | None = None):
+        super().__init__(what)
+        self.what, self.chat_how = what, chat_how
+
+
+# Which surface this is comes from the session (asking.md, Which surface this is), passed as --surface, as ds_install.py takes it.
+# Chat keeps its own words. A Claude Code session that builds through a connector is already in Claude Code (issue 443): it never
+# sends the person there; it offers its own Salesforce CLI when that is signed in to this org, and leaves the route out when not.
+CLI_CREATES = "I create {them} with the Salesforce CLI, after you say yes to the exact list"
+
+
+def cli_signed_in(alias: str | None, org_id: str | None = None) -> bool:
+    """Whether this Claude Code session reaches the org through the Salesforce CLI: the build's own sign-in check (sforg.Org, which
+    runs `sf org display`), and, once the connector's Organization row is read, the CLI's org is that same org."""
+    import sforg
+    try:
+        org = sforg.Org(alias)
+        rows = org.query("SELECT Id FROM Organization") if org_id else []
+    except sforg.BuildError:
+        return False
+    return not org_id or bool(rows) and str(rows[0].get("Id") or "")[:15] == str(org_id)[:15]
+
+
+def not_yet_words(error: NotYet, surface: str = "chat", cli: bool = False) -> str:
+    """A route that is off, in this session's words: chat's are today's; Claude Code's name Setup, and its CLI only when signed in."""
+    if surface != "code":
+        return f"Not from chat yet: {error.what}" + (f". {error.chat_how}" if error.chat_how else "") + ". Nothing was written."
+    return (f"Not through the connector yet: {error.what}. Nothing was written. Do it in Setup"
+            + (", or say so and I do it with the Salesforce CLI" if cli else "") + ".")
 
 
 def generic_values_soql(kinds) -> str:
@@ -483,12 +513,14 @@ def chosen(plan: dict, only=None) -> list[tuple[str, dict]]:
     return [(o, f) for o, f in new_fields(plan) if wanted is None or bare(f["field"]) in wanted]
 
 
-def home_ask(plan: dict, rows: list[dict], fits: dict, org: str | None = None, only=None) -> str:
+def home_ask(plan: dict, rows: list[dict], fits: dict, org: str | None = None, only=None, surface: str = "chat", cli: bool = False) -> str:
     """The one question about fields that do not exist: where each answer goes. Nothing is built before every one has a home.
     Whenever the form's generic fields hold a question they are the recommendation, and only the questions nothing holds are
     listed as new: a new field for every question fills an org's field limit within a few forms. Creating them all is
-    recommended only when nothing fits; what chat's routes do not reach yet is said plainly."""
+    recommended only when nothing fits; what chat's routes do not reach yet is said plainly. In chat the last way is Claude Code;
+    in Claude Code it is this session's own CLI, only when it is signed in (`cli`), and never "Claude Code" (issue 443)."""
     one, them = len(rows) == 1, "it" if len(rows) == 1 else "them"
+    off = "Not from chat yet" if surface != "code" else "Not through the connector yet"
     entries = chosen(plan, only)
     able = [question_label(f) for _, f in entries if chat_creates(f)]
     not_yet = [f"{question_label(f)} ({KINDS[field_type(f)[0]]})" for _, f in entries if not chat_creates(f)]
@@ -509,13 +541,16 @@ def home_ask(plan: dict, rows: list[dict], fits: dict, org: str | None = None, o
                           "the exact list" if made else f". None fits {', '.join(rest)}, so choose another way for that") + " (recommended)")
     if able:
         options.append(f"I create {them if not not_yet else ', '.join(able)}{here}{', each as a new field' if fit else ''}, after you say yes to the exact list"
-                       + (f". Not from chat yet: {', '.join(not_yet)}, so choose another way for that" if not_yet else ""))
+                       + (f". {off}: {', '.join(not_yet)}, so choose another way for that" if not_yet else ""))
     options.append(f"You add {them} by hand in Setup and tell me; I read the org again and link {them}")
-    options.append(f"Claude Code creates {them}")
+    if surface != "code":
+        options.append(f"Claude Code creates {them}")
+    elif cli:
+        options.append(CLI_CREATES.format(them=them))
     if not fit:
         options[0] += " (recommended)"
     if not able:
-        lines.append(f"Not from chat yet: creating {', '.join(not_yet)}.")
+        lines.append(f"{off}: creating {', '.join(not_yet)}.")
     return (f"This form asks {'a question that has' if one else f'{len(rows)} questions that have'} no field in your org yet, and every answer needs a "
             "home before I create the form:\n" + "\n".join(lines) + f"\n\n1. Where should {'this answer' if one else 'these answers'} go?\n"
             + "\n".join(f"   {letter}. {text}" for letter, text in zip("ABCD", options))
@@ -1110,7 +1145,7 @@ def known_people(people: list[str], users: list[dict], account: str, which: str)
     if set(known) != {p[:15] for p in people} or not all(u.get("Name") and u.get("UserType") and str(u.get("IsActive")).lower() in ("true", "false") for u in users):
         raise ValueError("not everyone named is a user in this org, so nothing is written")
     if any(u["UserType"] == "Guest" for u in users) and not cb.route_on(ROUTE["guest"]):
-        raise NotYet("giving something to anyone who is not signed in (a guest user). The person does it in Setup")
+        raise NotYet("giving something to anyone who is not signed in (a guest user)", "The person does it in Setup")
     names = ["anyone who is not signed in" if known[user[:15]]["UserType"] == "Guest" else known[user[:15]]["Name"] for user in people]
     own = [n for n, user in zip(names, people) if user[:15] == account[:15]]
     said = []
@@ -1208,6 +1243,8 @@ def saved_rows(path: str | None) -> dict:
 
 def chat_main(args, plan: dict, only) -> int:
     import chatbuild as cb
+    row = None
+    code = args.surface == "code"
     try:
         if args.chat:
             if args.chat != "fields" and not cb.route_on(ROUTE[args.chat]) or args.chat == "fields" and not any(chat_creates(f) for _, f in chosen(plan, only)):
@@ -1251,7 +1288,9 @@ def chat_main(args, plan: dict, only) -> int:
                                                    "again with --rows <that file>; repeat while it prints reads"}
             elif args.home:
                 rows = summary(plan, only)
-                out = {"fields": rows, "ask": home_ask(plan, rows, fits, cb.org_words(row, args.connector), only), "generic": {f: v["field"] for (_, f), v in fits.items()},
+                cli = code and cli_signed_in(args.org, row.get("Id"))
+                out = {"fields": rows, "ask": home_ask(plan, rows, fits, cb.org_words(row, args.connector), only, args.surface, cli),
+                       "generic": {f: v["field"] for (_, f), v in fits.items()},
                        "next": "ask it, as written, in its own message, and end the turn. Nothing is created and no Form Template is made before every "
                                "question has a field"}
             else:
@@ -1259,7 +1298,7 @@ def chat_main(args, plan: dict, only) -> int:
                        "next": "draw the plan again, then run the dry run again with --chat"}
                 pathlib.Path(args.plan).write_text(json.dumps(plan, indent=1, ensure_ascii=False))
     except NotYet as what:
-        sys.exit(f"newfields: Not from chat yet: {what}. Nothing was written.")
+        sys.exit("newfields: " + not_yet_words(what, args.surface, code and cli_signed_in(args.org, (row or {}).get("Id"))))
     except (ValueError, cb.BuildError) as error:
         sys.exit(f"newfields: {error}")
     print(json.dumps(out, indent=1, ensure_ascii=False))
@@ -1280,6 +1319,10 @@ def main(argv=None):
     parser.add_argument("--rows", help="with --home, --use-generic and --chat: the rows of the reads they print, by key")
     parser.add_argument("--chat", choices=["fields", "access", "assign", "value"], help="chat: write one step's requests and its own yes (chatbuild.py gives them out)")
     parser.add_argument("--connector", help="with --home and --chat: the connector's name, as the chat shows it")
+    parser.add_argument("--surface", default="chat", choices=["chat", "code"],
+                        help="with --home and --chat: code in a Claude Code session that builds through a connector (asking.md, Which surface this is); "
+                             "its words never send the person to Claude Code, and offer the Salesforce CLI only when it is signed in to this org")
+    parser.add_argument("--org", help="with --surface code: the Salesforce CLI's alias for this org (default: the CLI's default org)")
     parser.add_argument("--from", dest="made", help="with --chat access, the fields' finished file; without it (another chat's), the plan's fields are read in the org")
     parser.add_argument("--person", action="append", default=[], help="with --chat assign, once per person: their user Id")
     parser.add_argument("--named", action="append", default=[], help="with --chat assign, once per person: their name, as Setup, Users shows it")
