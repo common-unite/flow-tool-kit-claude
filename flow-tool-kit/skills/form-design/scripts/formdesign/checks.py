@@ -10,6 +10,7 @@ import json
 import re
 
 from . import built, conditions, consistency, fieldfit, planrules, requiredness, sensitive
+import readtext  # noqa: E402  the shared lib (on the path through built): a source's words, plain and with no note about the read
 
 CONTROLS = {"TextInput", "FormattedInput", "Picklist", "MultiPicklist", "Checkbox", "NumberInput", "TextArea", "Repeater",
             "Address", "DateInput", "SignaturePad", "ImageUpload", "FileUpload", "Lookup", "RichTextInput"}
@@ -34,6 +35,8 @@ SUBMIT_BUTTONS = ("Submit", "Submit Form", "Submit Survey", "Submit Application"
                   "Save Proposal", "Register", "Apply Now", "Update")
 FREE_OBJECTS = ("Form_Submission__c", "Account", "Contact", "Lead", "Case", "Campaign", "CampaignMember")  # mapping-preference.md
 PAGE_OF = re.compile(r"\bpage\s+(\d+|\{\{\s*\$Page\.Number\s*\}\})\s+of\s+(\d+|\{\{\s*\$Page\.Count\s*\}\})", re.I)  # typed, or the merge fields
+# Values the package shows as plain text: markup in them is drawn as written (issue 511: "<p>...</p>" on a board)
+PLAIN_KEYS = (".Header_Title__c", ".Header_Subtitle__c", ".Page_Label__c", ".label", ".help")
 EM_DASH = chr(0x2014)  # written as a code point so no editor or hook rewrites it
 # The parameters the package maps through URL Parameter Mapping; sourceId is read by the form itself and never mapped
 URL_PARAMETERS = tuple(f"pv{i}" for i in range(1, 10)) + ("utm_source", "utm_content", "utm_medium", "utm_term", "utm_campaign", "payment_intent", "eventType")
@@ -206,6 +209,13 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
             errors.append(f"{where}: an em-dash in respondent copy; use a colon, a comma or a new sentence")
         if re.search(r"\b\w+__c\b", plain(text)) and "{{" not in text:
             warnings.append(f"{where}: an API name in respondent copy; respondents never see field names")
+        note = readtext.read_note(text)
+        if note:  # issue 511: "[cut off in the read]" was drawn as a section's subtitle
+            errors.append(f"{where}: {note!r} is a note about the read, not the form's words: put the source's whole words here "
+                          "(form-migrate reads them again), or leave it out and list what was not read with the draft")
+        if where.endswith(PLAIN_KEYS) and readtext.TAG.search(text):
+            errors.append(f"{where}: markup {text[:60]!r} in a plain-text value: it is drawn as written, tags and all. Write the "
+                          "source's words as plain text")
     submit = template.get("Submit_Button_Label__c")
     if submit and submit not in SUBMIT_BUTTONS:
         errors.append(f"template.Submit_Button_Label__c {submit!r} is not in the package's list: {', '.join(SUBMIT_BUTTONS)}")

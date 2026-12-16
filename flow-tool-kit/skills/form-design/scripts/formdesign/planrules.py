@@ -654,8 +654,17 @@ def header_edits(plan: dict, request: str, page: int | None = None) -> list[dict
     edits = [{"at": "page_headings", "set": {"pattern": "stages" if is_long(plan) else "page", "why": f"asked in review: {request.strip()[:120]}"}}]
     if "page_headings" not in (plan.get("keep") or []):
         edits.append({"at": "keep", "append": "page_headings"})
-    return edits + [{"at": f"pages[{n}].header", "set": writtenform.stacked(pg, count, is_long(plan))}
+    return edits + [{"at": f"pages[{n}].header", "set": restacked(pg.get("header") or {}, pg, count, is_long(plan))}
                     for n, pg in enumerate(pages(plan)) if _run_written(pg.get("header") or {}, pg)]
+
+
+def restacked(own: dict, page: dict, count: int, stages: bool) -> dict:
+    """The Stacked page header written again (writtenform.stacked), keeping the subtitle a Stacked header already carries: the
+    line of the first section folded into it (normalize, issue 510), so a second pass never loses it."""
+    out = writtenform.stacked(page, count, stages)
+    if own.get("style") == writtenform.STACKED and str(own.get("subtitle") or "").strip():
+        out["subtitle"] = own["subtitle"]
+    return out
 
 
 def _old_page_header(page: dict) -> dict:
@@ -666,12 +675,13 @@ def _old_page_header(page: dict) -> dict:
 
 
 def _run_written(own: dict, page: dict) -> bool:
-    """A page header the run wrote (none, the old classic one, or the Stacked one with the run's own parts), which the run may
-    write again; a header with anything of a person's own stays as it is."""
+    """A page header the run wrote (none, the old classic one, or the Stacked one with the run's own parts and a subtitle,
+    which a rewrite keeps: restacked), which the run may write again; a header with anything else of a person's own stays as
+    it is."""
     if not own or own == _old_page_header(page):
         return True
     return (own.get("style") == writtenform.STACKED and own.get("title") == writtenform.PAGE_LABEL
-            and set(own) <= {"style", "title", "kicker", "lead", "tags"} and own.get("kicker", writtenform.PAGE_OF) == writtenform.PAGE_OF
+            and set(own) <= {"style", "title", "subtitle", "kicker", "lead", "tags"} and own.get("kicker", writtenform.PAGE_OF) == writtenform.PAGE_OF
             and own.get("lead", writtenform.PAGE_DESCRIPTION) == writtenform.PAGE_DESCRIPTION and own.get("tags", writtenform.PAGE_TIME) == writtenform.PAGE_TIME)
 
 
@@ -836,7 +846,7 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
                 if own:
                     ch.drop(page, "header", f"{where}.header")
             elif ran:
-                ch.set(page, "header", writtenform.stacked(page, len(pages(plan)), chosen["pattern"] == "stages"), f"{where}.header")
+                ch.set(page, "header", restacked(own, page, len(pages(plan)), chosen["pattern"] == "stages"), f"{where}.header")
         look = headings.page({"Header_Title__c": (page.get("header") or {}).get("title"), "Header_Style__c": (page.get("header") or {}).get("style"),
                               "Header_Icon_Name__c": (page.get("header") or {}).get("icon")}, saved_tokens(plan))
         if look and look["icon"] and headings.hides_icon(look) and not kept(plan, "Header_Icon_Name__c"):
@@ -844,8 +854,13 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
         repeated = repeated_title(plan, p)
         if repeated:
             # Never the same title twice, one right under the other: the first section takes no header and a clean frame,
-            # and keeps the title as its name in Form Builder
+            # and keeps the title as its name in Form Builder. Its subtitle moves to the page header it folds into, when the
+            # page header has none (issue 510, Q56: the section's context line still shows; the PageHeader's subtitle). The
+            # line is only ever the source's own or one the run wrote with the optimised look, so the original adds nothing (Q58)
             first = page["sections"][0]
+            moved, head = str(first.get("Header_Subtitle__c") or "").strip(), page.get("header")
+            if moved and isinstance(head, dict) and head.get("title") and not str(head.get("subtitle") or "").strip():
+                ch.set(head, "subtitle", moved, f"{where}.header.subtitle")
             if not first.get("Title__c"):
                 ch.set(first, "Title__c", repeated[:80], f"{where}.sections[0].Title__c")
             for key in ("Header_Title__c", "Header_Subtitle__c", "Header_Icon_Name__c", "Header_Style__c"):
