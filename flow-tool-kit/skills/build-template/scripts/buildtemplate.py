@@ -151,6 +151,30 @@ def placed_name(c: dict, family: str, form_ids: dict, mode: str = "metadata") ->
     return c.get("built_name") or c["name"]
 
 
+def reused_words(plan: dict, components: dict) -> list[str]:
+    """Each component the build only points at, in words the person knows (issue 439): the title its section shows and how many
+    questions it holds ("your Emergency Contact component, 4 questions"). A record component's stored name is machine-made, so it
+    is said only when the plan gives nothing else, and then as what it is."""
+    words: dict = {}
+    for c in sorted((c for c in components.values() if c.get("decision") in REFERENCED and c.get("name")), key=lambda c: c["name"]):
+        sections = [s for p in plan.get("pages") or [] for s in p.get("sections") or [] if s.get("component") == c.get("key")]
+        title = next((str(t).strip() for s in sections for t in (s.get("Title__c"), s.get("Header_Title__c"))
+                      if str(t or "").strip() and not API_NAME_LIKE.match(str(t).strip())), None)
+        asks = len(next((s["fields"] for s in sections if s.get("fields")), []))
+        held = f"{asks} question{'s' if asks != 1 else ''}" if asks else ""
+        title = re.sub(r"^your\s+", "", title, flags=re.I) if title else title  # "your Your organization component" reads as a slip
+        words.setdefault(c["name"], f"your {title} component" + (f", {held}" if held else "") if title
+                         else f"a component with {held}" if held else f"the component stored as {c['name']}")
+    return list(words.values())
+
+
+def open_it(org, template_object: str, template_id: str | None, name: str | None) -> str:
+    """The line that opens the form this build made (issue 436): its Lightning address when the org gave its own (sf org display), under
+    the object name this build read and wrote the template through in this org, then the place in words."""
+    base = getattr(org, "instance_url", None)
+    return chatbuild.open_line(name, link=f"{base}/lightning/r/{template_object}/{template_id}/view" if base and template_id else None)
+
+
 def bare_field(name: str | None) -> str:
     return str(name or "").replace(STAR, N).removeprefix(N)
 
@@ -1723,9 +1747,10 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         report["rules_built"] = count_rules(org, template_id, report.get("components") or {}, run.kinds)
         if report["rules_built"] != planned:
             raise BuildError(f"Conditional rules in the org {report['rules_built']} differ from the plan {planned}")
-    except OrgTimeout as error:  # the org is not answering, so nothing is deleted or sent again: what is there is said
-        raise OrgTimeout(f"{error} " + (f"The new template {template_id} is in the org, not finished: delete it in Form Builder before you build again."
-                                        if created_now else f"The template {template_id} may be partly rebuilt: run the build again once the org answers.")) from None
+    except OrgTimeout as error:  # the org is not answering, so nothing is deleted or sent again: what is there is said, and where it opens
+        opens = open_it(org, template_object, template_id, template_fields.get("Name"))
+        raise OrgTimeout(f"{error} " + (f"The new template {template_id} is in the org, not finished: delete it in Form Builder before you build again. {opens}"
+                                        if created_now else f"The template {template_id} may be partly rebuilt: run the build again once the org answers. {opens}")) from None
     except BuildError as error:
         if created_now:
             org.delete([template_id])  # pages and sections go with it
@@ -1733,13 +1758,15 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
                 remove_prefill(org, new_prefill)
             raise BuildError(f"{error}\nThe new template was deleted, with its Pre-fill Template, so no half-built template is left. "
                              "Fix the problem and run the build again.")
-        raise BuildError(f"{error}\nThe template {template_id} may be partly rebuilt: fix the problem and run the build again; never patch it by hand.")
+        raise BuildError(f"{error}\nThe template {template_id} may be partly rebuilt: fix the problem and run the build again; never patch it by hand. "
+                         + open_it(org, template_object, template_id, template_fields.get("Name")))
     if new_prefill:
         build_info["prefill_template_id"] = new_prefill
     build_info["wrote"] = {template_id: {"of": "template", "texts": chatbuild.texts_in(chatbuild.TEMPLATE, template_fields)}, **written}
     if on_template:
         on_template(template_id, key)
     report["template_id"] = template_id
+    report["open_it"] = open_it(org, template_object, template_id, template_fields.get("Name"))  # never the bare Id alone (issue 436)
     if build_info.get("prefill_template_id"):
         report["prefill_template_id"] = build_info["prefill_template_id"]
     report["not_built"] = run.not_built
@@ -2094,7 +2121,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
         chatbuild.name_every_emptied(chatbuild.updates_of(requests, ids), rows, texts)
         requests = [*(again if texts["emptied"] or texts["unsaid_emptied"] or texts["unnamed"] else []), *requests]
     org = chatbuild.org_words(facts["organization"], settings.get("connector"))
-    reused = sorted({c["name"] for c in components.values() if c.get("decision") in REFERENCED and c.get("name")})
+    reused = reused_words(plan, components)
     later = [chat_follow_up(f) for f in follow_ups(plan, components, run, template_fields, handoffs(plan, components, run), proposed, dry_run=True)
              if f["follow_up"] != "new fields"]
     access = access_follow_up(plan, facts["check"]["namespace"], facts.get("open_to"))
@@ -2127,7 +2154,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
               "what": ["form", "form template", "template", "record" if writes == 1 else "records", "page" if len(by_page) == 1 else "pages", "whole form"], "names": [run.form], "many": True, "said": ["one at a time"]}
     asked = chatbuild.question(ask)  # it says what was refused, when an answer to it was
     return chatbuild.sealed({"build_mode": "records", "yes_to": yes_to, "ask": asked["text"], "question": asked,
-            "org": org, "namespace_check": facts["check"], "requests": requests, "ids": ids, "done": [], "stay": stay, "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
+            "org": org, "namespace_check": facts["check"], "requests": requests, "ids": ids, "done": [], "stay": stay, "reused": reused, "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
             "plan_build": {"key": key, "prefix": run.family, "form_ids": run.form_ids}, "warnings": report["warnings"], "rules": report["rules"],
             "header": report.get("header"), "brand_images": report.get("brand_images"), "follow_ups": later, "not_built": run.not_built,
             "before_you_share_it": CHECK_IT, "edition": report["edition"],

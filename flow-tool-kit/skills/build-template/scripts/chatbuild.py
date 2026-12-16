@@ -871,6 +871,19 @@ def becomes_words(lines: dict) -> list[str]:
     return [words[k].format("; ".join(lines[k])) for k in words if lines.get(k)]
 
 
+def reused_line(reused: list) -> str:
+    """The components the build only points at, each in the words buildtemplate.reused_words gives (issue 439): one sentence, the same
+    in the build's question, a rebuild's and the build's result."""
+    return f"It points at what your org already has, unchanged: {'; '.join(reused)}."
+
+
+def open_line(name: str | None, org: str | None = None, link: str | None = None) -> str:
+    """Where the person opens the form a build made (issue 436): its name and the place, never its record Id alone. link: the record's
+    Lightning address, which only a Claude Code build knows (sf org display); chat knows no web address, so it gives the words alone."""
+    place = f"in {org or 'Salesforce'}: the Form Templates tab, then {name or 'the form'}, then Preview Form."
+    return f"Open it: {link}. Or {place}" if link else f"Open it {place}"
+
+
 def build_ask(org: str, template: dict, pages: list, requests: list, left: list, same_name: list, reused: list, rebuild: bool,
               resume: bool = False, texts: dict | None = None, dropped: list | None = None) -> str:
     """The build's own question: the org and every record. dropped: the questions it takes off sections that are there (questions_dropped)."""
@@ -883,7 +896,7 @@ def build_ask(org: str, template: dict, pages: list, requests: list, left: list,
     lines = [f"- Form Template: {template.get('Name')}"]
     lines += [f"- Page {n}, {page.get(N + 'Page_Label__c') or 'untitled'}: {titles(sections)}" for n, (page, sections) in enumerate(pages, 1)]
     notes = [] if rebuild else ["Flow Tool Kit adds a Pre-fill Template for a new form by itself: one Form Submission record."]
-    notes += [f"It points at what your org already has, unchanged: {', '.join(reused)}."] if reused else []
+    notes += [reused_line(reused)] if reused else []
     notes += [f"Your org already has a form named {template.get('Name')}: this makes another one."] if same_name and not rebuild else []
     notes += ["The design no longer has these, and they stay on the form: "
               + ", ".join(f"the {x['what']} {x.get('title') or 'untitled'}" for x in left) + "."] if left else []
@@ -2886,7 +2899,7 @@ def closing(state: dict) -> dict:
         later = [{**row, "form": now, "what": f"Not yet: {now}. Once it is built as designed: {row.get('what') or ''}"} for row in later]
     if found["passed"]:
         first = [state.get("before_you_share_it"), f"Built in {org}, and compared with the design: {whole} read back as they were designed, field by field."]
-        then = "open the reply with say_first, word for word, then what was built, the follow_ups, and the next step"
+        then = "open the reply with say_first, word for word, then what was built, open_it, the follow_ups, and the next step"
     elif found["not_sent"] or found["not_read_back"]:
         first = [" ".join([f"Not compared with the design: I can't say that anything in {org} matches it.",
                            *([f"Not sent: {'; '.join(found['not_sent'])}."] if found["not_sent"] else []),
@@ -2897,7 +2910,10 @@ def closing(state: dict) -> dict:
                  f"thing{'s differ' if len(found['differences']) != 1 else ' differs'}.\n" + "\n".join(f"- {d['plain']}" for d in found["differences"]),
                  state.get("before_you_share_it")]
         then = "open the reply with say_first, word for word, put values_below at its end, under everything else, and never say it was built as designed; a change that puts one right is asked for again (the dry run again, on this plan)"
+    made = next((r for r in state["requests"] if r.get("object") == TEMPLATE and r["kind"] != "read"), {})
     return {"compared": found, "say_first": "\n\n".join(x for x in first if x), "follow_ups": later,
+            **({"open_it": open_line((made.get("body") or {}).get("Name"), org)} if made and state["ids"].get("template") else {}),
+            **({"reused": reused_line(state["reused"])} if state.get("reused") else {}),
             **({"values_below": [f"{d['where']}: " + (d.get("below") or f"designed {shown(d['sent'], 400)}, in the org {shown(d['in_the_org'], 400)}") for d in found["differences"]]}
                if found["differences"] and not (found["not_sent"] or found["not_read_back"]) else {}), "next": then}
 
@@ -3139,8 +3155,8 @@ def main(argv=None) -> int:
                 out["plan"] = (f"{plan_path} holds the form's Ids, so the next build updates it: give the person that file"
                                if plan_path and keep_ids(state, pathlib.Path(plan_path)) else "the plan's file is not here, so it does not hold the form's Ids: put it back and "
                                "run chatbuild.py words with --plan <the plan's file>")
-            if "tell_them" in out:
-                out["say_first"] = closing(state)["say_first"]
+            if "tell_them" in out:  # a build that stopped: what is there is named, and where to open it (issue 436)
+                out.update({k: v for k, v in closing(state).items() if k in ("say_first", "open_it")})
             if args.action == "sent" and "left" in out and {"compares", "compares_all"} & set(upcoming(state) or {}):
                 try:
                     out["then"] = give(state)  # its read back, so it needs no call of its own
