@@ -63,6 +63,8 @@ The one rule for claude.ai chat, used by every skill that plans, offers, builds 
 | Not checked yet (no org read, targets marked `verify`) | "Whether it needs new fields is not checked yet. Once I can read your org I can build it from here." |
 | No connector on | "The design is done. Once your Salesforce connector is on in this chat, I can build it from here; Claude Code with `plan.json` and `flow-tool-kit.json` can too." |
 
+**A Claude Code session that builds through a connector** follows the same routes, in its own words: never "in Claude Code" or "from Claude Code", because the person is in it ([asking.md](asking.md), Which surface this is). A route marked `not yet` is "Not through the connector yet: <what>.", then Setup, and the Salesforce CLI only when it is signed in to this org. `newfields.py` words both with `--surface code`.
+
 ### Chat's routes
 
 Each row is one route, and its **From chat** cell is the switch: `yes`, or `not yet` until a test of it has passed. It turns on or off in that one word; the pages and scripts read it here. **A route is on only when a script carries it:** the question with its id, the yes, the requests and the read back, all from that script. A route with no script is `not yet`, whatever has been tested, because words alone hold nothing.
@@ -137,7 +139,7 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 2. **The form's generic fields** on Form Submission (Text Question, also for an email or phone question; Long Text Question, Number, Yes/No, Date, Boolean and URL Question, and the picklist kinds), read from the org: one that fits, not used on this form yet, with the question's own words as its label. Whenever one fits, this is the recommendation, and only the questions nothing fits are listed as new.
 3. **Chat creates the fields** nothing fits, after a yes that lists each with its label, type and object and names the org; then, each on its own yes, the access to them and who gets it. Recommended only when nothing fits.
 4. **The person adds them by hand**, and says so; chat reads the org again and links them.
-5. **Claude Code creates them.**
+5. **Claude Code creates them**, in chat. In a Claude Code session that builds through a connector, the person is in Claude Code already: this home is "I create them with the Salesforce CLI", offered only when the CLI is signed in to this org, and left out when it is not (`newfields.py --home --surface code`).
 
 ### Claude Code, or the person, for the rest
 
