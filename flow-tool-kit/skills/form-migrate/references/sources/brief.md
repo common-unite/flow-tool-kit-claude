@@ -2,7 +2,7 @@
 
 A brief describes a form that does not exist yet: "a three-page form: an information page; contact, demographic and organization details; a release with an electronic signature." Brief mode turns it into the same `ir.json` a conversion writes, so form-design and the build skills run unchanged.
 
-**ftk-start runs brief mode** (its brief-mode reference): it reads the brief, asks the few things only the person can answer, picks the form type and the blocks, and reads the target objects from the org. This page is the input contract it writes to: a `capture.json` for the manual adapter.
+**ftk-start runs brief mode** (its brief-mode reference): it reads the brief, asks the few things only the person can answer, picks the form type and the blocks, and reads the target objects from the org only after the first canvas. This page is the input contract it writes to: a `capture.json` for the manual adapter.
 
 ## The capture
 

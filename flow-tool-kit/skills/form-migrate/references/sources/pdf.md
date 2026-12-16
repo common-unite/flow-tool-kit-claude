@@ -96,19 +96,36 @@ The option marker is the drawn box itself: Word writes it as an empty text run a
 
 ## Fillable fields: what is checked
 
-With pypdf, the read reports as findings: fields with no tooltip (the question text is then the internal name; read the printed label beside the box), radio groups whose choices are codes (`Choice1`, `0`), signature fields (rebuilt as the built-in signature, whoever keys the form in: never a text box, and never a "signed paper form received" box because staff enter paper forms), push buttons (skipped), JavaScript actions (calculations and show-and-hide rules live there and are not read, so conditions are `not_captured`), and the number of questions the printed text alone suggests, to compare with the fields. Read-only boxes are kept with `"read_only": true`: they are usually calculated or prefilled.
+With pypdf, the read reports as findings: fields with no tooltip (the question text is then the internal name; read the printed label beside the box), radio groups whose choices are codes (`Choice1`, `0`), signature fields (rebuilt as the built-in signature, whoever keys the form in: never a text box, and never a "signed paper form received" box because staff enter paper forms), push buttons (skipped), the JavaScript actions (below, The PDF's scripts), and the number of questions the printed text alone suggests, to compare with the fields. Read-only boxes are kept with `"read_only": true`: they are usually calculated or prefilled.
 
 The printed text is read alongside the boxes (when poppler is installed), so what the boxes do not carry survives:
 
-- **The "If yes" rule.** A printed `If yes, ...` after a yes/no question is tied to the boxes: the question to the radio group or check box whose tooltip matches it, and each printed label under the rule to the box after it whose tooltip matches. Each becomes a condition with `"inferred": true` and `source_text`. `coverage.conditions` is `parsed` then, `not_captured` when a stated rule cannot be tied to a box or the PDF has JavaScript, and `none_exist` only when the printed text states no rule and no script exists. When the person declined pypdf the fields are unread, so a stated rule is `not_captured` too, never `parsed` with nothing in it.
+- **The "If yes" rule.** A printed `If yes, ...` after a yes/no question is tied to the boxes: the question to the radio group or check box whose tooltip matches it, and each printed label under the rule to the box after it whose tooltip matches. Each becomes a condition with `"inferred": true` and `source_text`. `coverage.conditions` is `parsed` then, `not_captured` when a stated rule cannot be tied to a box or a script that sets show, hide or required was not read, and `none_exist` only when the printed text states no rule and no script holds one. A script's rule on the same box replaces the printed one. When the person declined pypdf the fields are unread, so a stated rule is `not_captured` too, never `parsed` with nothing in it.
 - **Select-all lists.** A fillable PDF draws each choice as its own check box. Boxes in a row whose tooltips share a prefix (`Days available: Monday`) or whose tooltips are the choice lines printed under a `select all that apply` question become one multi-select question (`choice-group`, validation `checkbox`), labelled with the printed question, each option keeping its box's `pdf_field_name` (the group lists them in `pdf_field_names`).
 - **The footer.** The line at the foot of every page is `form.footer_text`.
+
+## The PDF's scripts (fillable PDFs)
+
+pypdf gives every JavaScript action: on each box (Keystroke, Format, Validate, Calculate, Mouse Up and the rest) and in the document (document-level scripts, the open action). `sources/pdf/scripts.py` reads the patterns Acrobat and people write, with the standard library; nothing runs:
+
+| The script says | In `ir.json` |
+| --- | --- |
+| `getField("X").display = display.hidden` or `display.visible` (`noView`, `noPrint`), `.hidden = true` or `false`, in an `if ... else` or a ternary | a condition on X: `action: "show"`, `tag: "pdf-script"`, `tree`, and `when` (each `{source_id, operator, value}`) with `logic` AND or OR. A hide is its show rule turned round. A parent name (`phone`) reaches every box under it |
+| `getField("X").required = true` or `false` under a condition | a condition with `action: "require"`: said in the READ line as a required-when rule, never counted as a show-and-hide rule |
+| the condition: `event.value`, `event.target.value`, `getField("Y").value` (`valueAsString`) with `==`, `!=`, `<`, `>`, `<=`, `>=`, `""` for blank; `isBoxChecked(0)`; a check box's `"Off"`; joined by `&&` or by `||` | a check box `TRUE`/`FALSE` (a box of a select-all list `INCLUDES`/`EXCLUDES`), a choice `==`/`!=` its option, a typed answer its comparison |
+| `AFSimple_Calculate("SUM", [...])` (PRD, AVG, MIN, MAX), simplified field notation (`BVCALC ... EVCALC`), `event.value =` arithmetic over `getField(...).value` | the field's `calculation` over field ids, `calculation_reads_as` in labels, `calculation_source` the script: a Form Submission formula field |
+| `AFNumber_`, `AFPercent_`, `AFDate_`, `AFSpecial_` Format or Keystroke | the field's answer type in `validation` (`currency`, `integer`, `number`, `date`, `phone`) |
+| anything else, or any part of a script this does not follow | kept whole in `custom_scripts` (`unread: true`, with its box and trigger): counted in the READ line ("1 script not read (kept as a note to decide)") and on the For you to decide board, never dropped |
+
+`coverage.custom_scripts` is `parsed` whenever there are scripts: each is read or kept whole. form-design writes each show rule on its question (`when` becomes the plan's conditions) and each required toggle as the question's `required_when`, the package's Require when conditions are met (issue 549). A toggle on a question that also has a show rule (the package holds one rule per question) or is always required, a calculation and a script not read are lines on the For you to decide board.
+
+A printed rule with no script ("if under 18, a parent or guardian signs") is read from the words as before.
 
 ## What a PDF can never tell you (always raised as findings)
 
 - **Single or multiple choice.** Every tick box is drawn the same. Lists are multi-select when the wording says so ("select all", "two or more of the following", "a minimum of 2"), otherwise single choice with a finding to confirm.
 - **Where the data goes.** There is no connector; the Field Plan proposes staging fields from labels alone.
-- **Totals.** "(This is the total of all ...)" is flagged as a calculation candidate, not built as one.
+- **Totals on a flat PDF.** "(This is the total of all ...)" is flagged as a calculation candidate, not built as one. A fillable PDF's calculation script is read (above).
 - **Implied reveals.** An answer box right under a tick box is conditional on that box, recorded with `"inferred": true`.
 
 ## Sanity checks before trusting the IR

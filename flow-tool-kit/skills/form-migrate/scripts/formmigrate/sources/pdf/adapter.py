@@ -61,6 +61,7 @@ from ... import ir
 from ... import titles
 from . import layout as layout_module
 from . import parser as parser_module
+from . import scripts as scripts_module
 from . import widgets as widgets_module
 
 # How a widget kind lands in the IR's input-type vocabulary.
@@ -249,7 +250,14 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
     # Other printed rules ("(If Other is selected) ...", a box under a box) are not tied to the boxes yet.
     other_rules = [c for c in builder.conditions if not str((c.get("tree") or {}).get("ref", "")).endswith("::Yes")]
 
-    scripts = widgets.get("scripts", 0)
+    # The PDF's own JavaScript: its show and hide rules, required toggles and calculations (issue 536). A rule the
+    # script writes replaces the one inferred from the printed words on the same box
+    scripted = _script_logic(widgets.get("actions") or [], fields)
+    ruled = {c["element_id"] for c in scripted["conditions"] if c["action"] == "show"}
+    conditions = [c for c in conditions if c["element_id"] not in ruled] + scripted["conditions"]
+    unread = scripted["unread"]
+    # A script not read that sets show, hide or required may be a rule: then the rules are a known gap
+    rule_like = any(re.search(r"\b(display|hidden|required)\b", s["body"]) for s in unread)
     document = ir.new_document(
         platform="pdf",
         form_id=form_id,
@@ -261,14 +269,15 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             "fields": "parsed",
             "options": "parsed",
             "validation": "parsed",
-            # Show-and-hide in a fillable PDF is JavaScript on its fields, which is not read; a rule written on
-            # the page ("If yes, ...") is read from the printed text and recorded as inferred. none_exist only when
-            # neither is there.
-            "conditions": ("not_captured" if scripts or unmatched or other_rules
+            # Show-and-hide in a fillable PDF is JavaScript on its fields, read by scripts.py; a rule written on the
+            # page ("If yes, ...") is read from the printed text and recorded as inferred. none_exist only when
+            # neither is there; a script not read that sets show, hide or required leaves them a known gap.
+            "conditions": ("not_captured" if rule_like or unmatched or other_rules
                            else ("parsed" if conditions else "none_exist")),
             "connector": "none_exist",
             "images": "parsed" if form_model.tagged else "not_captured",
-            "custom_scripts": "not_captured" if scripts else "none_exist",
+            # Every script is read or kept whole in custom_scripts
+            "custom_scripts": "parsed" if widgets.get("actions") else "none_exist",
         },
     )
     sections = 0
@@ -295,6 +304,7 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
         ]
     document["fields"] = fields
     document["conditions"] = conditions
+    document["custom_scripts"] = unread
     document["images"] = builder.images
     findings = list(form_model.findings)
     _footer(document, form_model, findings)
@@ -342,10 +352,11 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             f"{sum(len(g['options']) for g in groups)} check boxes read as {len(groups)} multi-select question(s), "
             "one box per choice: " + "; ".join(f"{g['label']} ({len(g['options'])})" for g in groups) + "."
         )
-    if conditions:
+    printed = [c for c in conditions if c.get("inferred")]
+    if printed:
         findings.append(
-            f"{len(conditions)} show-and-hide rule(s) read from the printed text and marked inferred: "
-            + "; ".join(f"{c['source_text'][:60]} -> {c['element_id']}" for c in conditions[:6])
+            f"{len(printed)} show-and-hide rule(s) read from the printed text and marked inferred: "
+            + "; ".join(f"{c['source_text'][:60]} -> {c['element_id']}" for c in printed[:6])
             + ". Confirm which questions each one governs."
         )
     if other_rules:
@@ -359,11 +370,7 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             f"({'; '.join(rule['sentence'][:60] for rule in unmatched[:3])}): coverage.conditions is not_captured; "
             "write each rule in form-design after confirming which box it governs."
         )
-    if scripts:
-        findings.append(
-            f"{scripts} JavaScript action(s) found on fields or in the document: calculations and show-and-hide "
-            "rules live there and were not read. Open the PDF's form editor to read them."
-        )
+    findings += scripted["findings"]
     document["findings"] = [{"source": "pdf", "message": message} for message in findings]
     return ir.finalize(document, resolver=_resolver(fields))
 
@@ -472,7 +479,132 @@ def _widget_rule(rule: dict, fields: list[dict]) -> list[dict]:
 def _resolver(fields: list[dict]):
     field_labels = {field["id"]: field["label"] for field in fields}
     option_labels = {option["id"]: (option["label"], field["label"]) for field in fields for option in field["options"]}
+    # A script's comparison of a typed answer ("Age" < 18, "Notes" blank) reads as a value of that question
+    option_labels.update({ref: (said, field["label"]) for field in fields for ref, said in (field.pop("_compared", None) or {}).items()})
     return conditions_module.LabelResolver(field_labels, option_labels)
+
+
+# --- the PDF's own JavaScript (scripts.py) ------------------------------------------------------
+
+_COMPARED = {"<": "less than", ">": "more than", "<=": "at most", ">=": "at least", "blank": "blank", "notblank": "not blank"}
+
+
+def _named(fields: list[dict]) -> dict:
+    """Each box's full name: (field, option or None). A box of a select-all list is an option of its question."""
+    named = {}
+    for field in fields:
+        if field.get("pdf_field_name"):
+            named[field["pdf_field_name"]] = (field, None)
+        for option in field.get("options") or []:
+            if option.get("pdf_field_name"):
+                named[option["pdf_field_name"]] = (field, option)
+    return named
+
+
+def _boxes_named(name: str, named: dict) -> list:
+    """The boxes a script's name reaches: the box itself, or every box under a parent name ("Group1" for "Group1.a")."""
+    if name in named:
+        return [named[name]]
+    return [found for full, found in named.items() if full.startswith(name + ".")]
+
+
+def _leaf(item: dict, named: dict) -> tuple[dict, dict]:
+    """One condition of a script as (the plan's {source_id, operator, value}, the IR tree)."""
+    found = _boxes_named(item["pdf"], named)
+    if len(found) != 1:
+        raise scripts_module.Unread(f"no single box named {item['pdf']}")
+    field, option = found[0]
+    op, value = item["op"], item["value"]
+    if field.get("input_type") == "checkbox" or option is not None:
+        if op in ("==", "!="):  # a check box's value is its on state, or "Off"
+            ticked = (str(value).lower() == "off") == (op == "!=")
+            op = "checked" if ticked else "unchecked"
+        if op not in ("checked", "unchecked"):
+            raise scripts_module.Unread("a check box compared with a number")
+        if option is not None:
+            tree = conditions_module.ref(option["id"])
+            when = {"source_id": field["id"], "operator": "INCLUDES" if op == "checked" else "EXCLUDES", "value": option["label"]}
+        else:
+            tree = conditions_module.ref(field["id"])
+            when = {"source_id": field["id"], "operator": "TRUE" if op == "checked" else "FALSE"}
+        return when, tree if op == "checked" else conditions_module.negate(tree)
+    if op in ("checked", "unchecked"):
+        raise scripts_module.Unread("a box that is not a check box")
+    choice = next((o for o in field.get("options") or [] if value is not None and str(value) in (o["label"], o["id"].split("::", 1)[-1])), None)
+    if choice is not None and op in ("==", "!="):
+        when = {"source_id": field["id"], "operator": op, "value": choice["label"]}
+        tree = conditions_module.ref(choice["id"])
+        return when, tree if op == "==" else conditions_module.negate(tree)
+    said = _COMPARED.get(op, "")
+    said = f"{said} {value}".strip() if value is not None else said
+    reference = f"{field['id']}::{said or value}"
+    field.setdefault("_compared", {})[reference] = said or str(value)
+    when = {"source_id": field["id"], "operator": {"blank": "BLANK", "notblank": "NOTBLANK"}.get(op, op)}
+    if value is not None:
+        when["value"] = value
+    return when, conditions_module.ref(reference)
+
+
+def _script_logic(actions: list[dict], fields: list[dict]) -> dict:
+    """The PDF's scripts as IR conditions (show and require), field calculations and types, the scripts not read, and
+    the findings that say so. Nothing is dropped: a script any part of which is not followed is kept whole."""
+    read = scripts_module.read(actions)
+    named = _named(fields)
+    conditions, unread, kinds = [], list(read["unread"]), {"show": 0, "require": 0}
+    for rule in read["rules"]:
+        try:
+            parts = [_leaf(item, named) for item in rule["when"]]
+            targets = [found for name in rule["targets"] for found in _boxes_named(name, named)]
+            if not targets:
+                raise scripts_module.Unread(f"no box named {rule['targets'][0]}")
+        except scripts_module.Unread:
+            if all(rule["source"] != a["js"].strip() for a in unread):
+                unread.append({"field": rule["field"], "trigger": rule["trigger"], "js": rule["source"]})
+            continue
+        trees = [tree for _, tree in parts]
+        tree = conditions_module.all_of(trees) if rule["logic"] == "AND" else conditions_module.any_of(trees)
+        kinds[rule["action"]] += 1
+        for field in dict.fromkeys(id(f) for f, _ in targets):
+            target = next(f for f, _ in targets if id(f) == field)
+            conditions.append({
+                "element_id": target["id"], "governs": "field", "tag": "pdf-script", "action": rule["action"],
+                "when": [when for when, _ in parts], "logic": rule["logic"], "tree": tree,
+                "references": [], "unresolved_references": [], "source_text": rule["source"],
+            })
+            target["has_condition"] = True
+    calculated = []
+    for calc in read["calculations"]:
+        found = _boxes_named(calc["pdf"], named)
+        inputs = {name: _boxes_named(name, named) for name in calc["inputs"]}
+        if len(found) != 1 or found[0][1] is not None or any(len(v) != 1 for v in inputs.values()):
+            unread.append({"field": calc["pdf"], "trigger": "Calculate", "js": calc["source"]})
+            continue
+        target = found[0][0]
+        expression, reads_as = calc["expression"], calc["expression"]
+        for name, ((field, _),) in inputs.items():
+            expression = expression.replace("{" + name + "}", field["id"])
+            reads_as = reads_as.replace("{" + name + "}", f'"{field.get("label_as_printed") or field["label"]}"')
+        target.update(calculation=expression, calculation_reads_as=reads_as, calculation_source=calc["source"])
+        calculated.append(f'"{target.get("label_as_printed") or target["label"]}" = {reads_as}')
+    for name, kind in read["formats"].items():
+        for field, option in _boxes_named(name, named):
+            if option is None and kind not in field["validation"]:
+                field["validation"].append(kind)
+    kept = [{"index": n, "length": len(a["js"]), "body": a["js"], "field": a.get("field") or "", "trigger": a.get("trigger") or "",
+             "unread": True} for n, a in enumerate(unread, 1)]
+    findings = []
+    if actions:
+        findings.append(
+            f"{len(actions)} JavaScript action(s) read from the PDF: {kinds['show']} show-and-hide rule(s), {kinds['require']} "
+            f"required toggle(s), {len(calculated)} calculation(s), {len(read['formats'])} answer format(s)"
+            + (f"; {len(kept)} not read, each kept whole in custom_scripts and named on the For you to decide board"
+               if kept else "") + ".")
+    if calculated:
+        findings.append("Calculated in the PDF, each a Form Submission formula field recalculated live: " + "; ".join(calculated) + ".")
+    for script in kept:
+        where = f"on {script['field']} ({script['trigger']})" if script["field"] else "in the document"
+        findings.append(f"A script {where} was not read, kept whole as a note: {' '.join(script['body'].split())[:160]}")
+    return {"conditions": conditions, "unread": kept, "findings": findings}
 
 
 def _select_all_lists(blocks) -> list[tuple[str, set[str]]]:

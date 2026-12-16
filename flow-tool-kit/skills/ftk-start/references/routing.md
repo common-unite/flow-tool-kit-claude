@@ -1,0 +1,35 @@
+# Routing: which skills a request runs, in order
+
+Read for a request that is not a form's first canvas, and after the first canvas for the steps that follow (ftk-start, Routing). Never before a first canvas: the fast path is [first-canvas.md](first-canvas.md).
+
+| The request | Steps, in order |
+|---|---|
+| Convert a FormAssembly form (link, export, or a whole account) | A whole account in chat: formassembly-capture's chat line is the reply, with no catalog and no access question. Otherwise form-migrate (one form) or formassembly-capture (whole account), form-design, brand-kit if chosen (after the first canvas), the library check (step 3), build-template, build-form-component where a section needs a component, new-mapping-flow, build-email-templates, flow-access-fix for guest or portal |
+| Convert a Google Form, Microsoft Form, PDF or web page | form-migrate, then as above from form-design |
+| A described form, no source ("a three-page form with...", "design a grant application on Outbound Funds") | **brief mode** ([references/brief-mode.md](brief-mode.md)) which writes `ir.json` through form-migrate's manual adapter, then as above from form-design |
+| Clean up, redesign or merge existing Form Templates | form-migrate (Form Template source), form-design, the library check, build-template, field-audit |
+| Make forms into reusable form components | org-catalog, form-migrate per form, build-form-component (boundaries and reuse), build-template's review pass |
+| The build approach is open ("a new flow form", "a page where families update their info", with no source form) | Step 2's one question, before any catalog, and route from the answer yourself: the questions, their options and each route are in `references/open-approach.md` |
+| Advice: what to use, what chat or Claude Code can do, what I can see from here, with no build asked for | Step 2, Advice: the answer first, no catalog |
+| A reusable block of questions, a Repeater or a Table ("can we build a form component?", "let families add everyone in the household") | org-catalog, then build-form-component, or repeating-data for repeating rows (it hands over to build-repeater or build-table: load `flow-tool-kit:build-repeater` or `flow-tool-kit:build-table` with the Skill tool; in chat, read its SKILL.md) |
+| Build, rebuild or check a Form Template from an approved design | org-catalog, build-template, then the steps after it above |
+| One section of an existing form needs org data or a custom control ("applicants pick their school from our Accounts", "a running total as people pick tickets") | org-catalog, then build-flow-section (records, branching, several steps) or build-custom-lwc (a live total, a widget) straight away; no redesign unless the form does not exist yet |
+| Save answers to records ("it should create or update the Contact", "the submissions just sit there"), even when the form already has a conversion rule, or fix a conversion | new-mapping-flow first: it counts how many fields reach the record and names the packaged route; org-catalog when its catalog is missing or old |
+| Build a site page with this form | the form route above if the form is not built, then Sites (below) |
+| A form on a record page | org-catalog, new-record-page-form |
+| "Access" errors on a form or flow | flow-access-fix |
+| Document what a template uses | field-audit |
+| Put a Form Builder metadata form or component into the project (version it, review it, move it to another org) | org-catalog, pull-form |
+| A step a flow cannot do well (aggregate totals, parsing, matching many records, an outside call) | new-invocable, from build-flow-section or new-mapping-flow when one of their flows needs it, or on its own |
+| Only a brand kit (collect, update or keep the organization's look) | brand-kit; org-catalog only when its pictures go into an org |
+| Only emails for a form that is already built (confirmation, Save Progress, resume link, staff notice) | org-catalog, build-email-templates |
+| Check a client's guest exposure (what the public can reach through their sites) | sf-guest-audit |
+| A site page with no form (a landing page, program page or listing) | Sites (below) |
+
+**Sites:** site pages are the **Flow Tool Kit (Sites)** plugin's: load `flow-tool-kit-sites:sites-start` with the Skill tool. Not installed: say one line, "Install Flow Tool Kit (Sites) from the same marketplace for site pages.", and go on with any form part.
+
+A request that matches two rows runs both, sharing their common steps once. Unclear whether it is a form or a site: that is step 2's one question ("What should I build? A. A form or flow in Salesforce (recommended) B. Website pages"), and route from the answer.
+
+## The rest of this plugin
+
+Every other Flow Tool Kit skill is yours to use unnamed. Pick the next one; load it yourself: in Claude Code, load `flow-tool-kit:<name>` with the Skill tool, at every step of the route, including a hand-off from one skill to the next; in chat, read its `SKILL.md` in the sibling skill folder. Never read a skill's SKILL.md as a plain file in Claude Code, and never skip the skill a step needs: a skill read as a file, or not loaded, runs none of its own checks. Never ask whether to use a skill, never name one in a question, and never offer one as a choice; when the request is genuinely unclear, ask about the use case in plain words (step 2) and choose from the answer.

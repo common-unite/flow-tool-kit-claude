@@ -224,8 +224,11 @@ def compare_fields(where: str, planned: list[dict], built: list[dict], rows: lis
             miss(f"{spot} preset amounts", keys["numberPresets__c"], get(b, "numberPresets__c"))
         if f.get("variant") == "attestation" and text(keys.get("Label_Rich_Text__c")) != text(get(b, "Label_Rich_Text__c")):
             miss(f"{spot} consent wording", text(keys.get("Label_Rich_Text__c"))[:60], text(get(b, "Label_Rich_Text__c"))[:60])
-        if bool(f.get("condition")) != bool(get(b, "conditionalLogic__c")):
-            miss(f"{spot} rule", bool(f.get("condition")), bool(get(b, "conditionalLogic__c")))
+        own = f.get("condition") or f.get("required_when")
+        if bool(own) != bool(get(b, "conditionalLogic__c")):
+            miss(f"{spot} rule", bool(own), bool(get(b, "conditionalLogic__c")))
+        if f.get("required_when") and not f.get("condition") and text(get(b, "displayType__c")) != "REQUIRED":
+            miss(f"{spot} display (required when its rule holds)", "REQUIRED", get(b, "displayType__c"))  # issue 549
         compare_options(f"{where}, {spot}", f, b, obj, choices, rows, notes, setup)
 
 
@@ -237,7 +240,7 @@ def left_out(plan: dict) -> tuple[set, list]:
 
 def as_built(fields: list, pending: set) -> list:
     """The planned fields as the build made them: a left-out field is not there, and a rule that reads one is not either."""
-    return [dict(f, condition=None) if bt.reads_any(f.get("condition"), pending) else f
+    return [dict(f, condition=None, required_when=None) if bt.reads_any(f.get("condition") or f.get("required_when"), pending) else f
             for f in fields if bt.bare_field(f.get("field")) not in pending]
 
 

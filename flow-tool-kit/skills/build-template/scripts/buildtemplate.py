@@ -330,6 +330,18 @@ def check_rule(condition: dict, where: str) -> list[str]:
     return problems + check_label(condition.get("label"), f"{where}: rule")
 
 
+def required_when_problems(field: dict, where: str) -> list[str]:
+    """A required-when question (issue 549) as the package can hold it: one rule per question, so never beside a show
+    rule, and not required on every submission (the rule makes it required)."""
+    problems = []
+    if field.get("condition"):
+        problems.append(f"{where}: a question holds one rule (show, hide, require or disable); it has a show rule and a "
+                        "required-when rule, so form-design leaves the required-when for the person to decide")
+    if field.get("required"):
+        problems.append(f"{where}: required is true with required_when; set required to false, the rule makes it required")
+    return problems
+
+
 def check_copy(plan: dict) -> list[str]:
     """Every page needs a description of two or more sentences; every titled section a Title__c, header title and subtitle.
     Stage cards show the page description, and the stages accordion lists each section's title and subtitle.
@@ -554,9 +566,11 @@ class Build:
                   "widths": [str(v) for v in field.get("widths") or [12, 12, 12]],
                   "settings": fieldmap.package_keys(field, self.long_text, cut)}
         self.cut_text += [f"{field.get('label') or field.get('field')} ({key.removesuffix('__c')})" for key in cut]
-        if rules is not None and field.get("condition") and self.keeps_rule(field["condition"], "field", field_where(where, field)):
+        # A show rule, or a required-when rule (issue 549: package_keys sets the question's Display to REQUIRED); never both
+        own = field.get("condition") or field.get("required_when")
+        if rules is not None and own and self.keeps_rule(own, "field", field_where(where, field)):
             key = f"rule{len(rules) + 1}"
-            rules.append(self.rule_choice(field["condition"], key, obj))
+            rules.append(self.rule_choice(own, key, obj))
             choice["rule"] = key
         return choice
 
@@ -1010,19 +1024,22 @@ def plan_problems(plan: dict, edition: str, mode: str = "metadata", pending: fro
             if decision in ("flow-section", "custom-lwc") or section.get("Component_Type__c") in ("Flow", "Lightning Web Component"):
                 continue
             for field in (design or {}).get("fields") or []:
-                if not field.get("condition"):
+                if field.get("required_when"):  # issue 549: the question's own rule, with Display "Require when conditions are met"
+                    problems += required_when_problems(field, f"{where}, field {field.get('field')}")
+                if not field.get("condition") and not field.get("required_when"):
                     continue
-                if field.get("condition") == section.get("condition") and not owned:
+                if field.get("condition") and field.get("condition") == section.get("condition") and not owned:
                     field["condition"] = None  # the section rule already governs it
                     continue
+                own = field.get("condition") or field.get("required_when")
                 if decision in REFERENCED + ("extend",):
                     problems.append(f"{where}, field {field.get('field')}: a rule on one field of a component this build does not change "
                                     f"({decision}) cannot be built here; put it on the section, or answer form-only")
                     continue
                 if field.get("control") in NOT_BUILT_CONTROLS:
                     continue
-                problems += check_rule(field["condition"], f"{where}, field {field.get('field')}")
-                if bare_field(field.get("field")) in pending or reads_any(field["condition"], pending):
+                problems += check_rule(own, f"{where}, field {field.get('field')}")
+                if bare_field(field.get("field")) in pending or reads_any(own, pending):
                     continue  # the field, or the field its rule reads, is left out until it is deployed, and the rule with it
                 if not (decision in OWNED and built_shape(component, mode) == "metadata"):
                     planned["field"] += 1  # a metadata component's rules are deployed by build-form-component, not counted here

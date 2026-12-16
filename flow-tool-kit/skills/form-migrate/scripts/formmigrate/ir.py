@@ -366,6 +366,8 @@ def show_rules(document: dict) -> list[list[dict]]:
 
     rules = []
     for condition in document.get("conditions") or []:
+        if condition.get("action") == "require":
+            continue  # a required toggle (a fillable PDF's script) shows and hides nothing: required_rules counts it
         covers = governed(condition.get("element_id"))
         if not covers:
             continue  # it shows or hides nothing a person answers
@@ -384,6 +386,17 @@ def show_rules(document: dict) -> list[list[dict]]:
         if not any(set(stated["covers"]) & r["covers"] for r in rules):
             rules.append({"when": stated["reads_as"], "covers": set(stated["covers"]), "conditions": [stated]})
     return [r["conditions"] for r in rules]
+
+
+def required_rules(document: dict) -> list[dict]:
+    """The rules that make a question required only when another answer holds (``action: "require"``, a fillable PDF's
+    script): said in the READ line beside the show-and-hide rules, never counted as one."""
+    return [c for c in document.get("conditions") or [] if c.get("action") == "require"]
+
+
+def unread_scripts(document: dict) -> list[dict]:
+    """The source's scripts no reader followed (``custom_scripts[].unread``), each kept whole as a note to decide."""
+    return [s for s in document.get("custom_scripts") or [] if isinstance(s, dict) and s.get("unread")]
 
 
 def to_json(document: dict) -> str:

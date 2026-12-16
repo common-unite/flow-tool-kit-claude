@@ -239,6 +239,9 @@ def condition_for(field: dict, rules: dict, by_option: dict, placed: dict) -> di
     rule = rules.get(field.get("id"))
     if not rule:
         return None
+    coded = when_condition(rule, placed)
+    if coded:
+        return coded
     refs = rule.get("references") or []
     words = rule.get("reads_as") or rule.get("expression") or ""
     if len(refs) == 1 and refs[0] in by_option and by_option[refs[0]][0] in placed:
@@ -247,6 +250,38 @@ def condition_for(field: dict, rules: dict, by_option: dict, placed: dict) -> di
         return {"label": f"{value} chosen", "show_when": f"{owner} = {value}", "object": "Form_Submission__c", "mode": "showWhen",
                 "type": "AND", "conditions": [{"field": target, "operator": "==", "value": value, "source_id": owner}]}
     return {"label": "Shown by the source's rule", "show_when": words or json.dumps(rule.get("tree") or refs)}
+
+
+def when_condition(rule: dict, placed: dict) -> dict | None:
+    """A rule the read gives as conditions already (a fillable PDF's script, issue 536: ``when``, each {source_id, operator,
+    value}, and ``logic``) in the plan's shape, when every question it reads is placed; a question of several boxes reads
+    INCLUDES and EXCLUDES. None otherwise, so the rule's words are kept."""
+    when = rule.get("when") or []
+    if not when or any(w.get("source_id") not in placed for w in when):
+        return None
+    conditions = [{"field": placed[w["source_id"]], "operator": w["operator"], "source_id": w["source_id"],
+                   **({"value": w["value"]} if w.get("value") is not None else {})} for w in when]
+    said = (" and " if rule.get("logic") == "AND" else " or ").join(
+        f"{w['source_id']} {w['operator']}" + (f" {w['value']}" if w.get("value") is not None else "") for w in when)
+    values = [str(w.get("value")) for w in when if w.get("value") is not None]
+    label = f"{' or '.join(values)} chosen" if values and all(w["operator"] in ("==", "INCLUDES") for w in when) else "Shown by the source's script"
+    return {"label": label if len(label) <= 40 else "Shown by the source's script", "show_when": said, "object": "Form_Submission__c",
+            "mode": "showWhen", "type": "AND" if rule.get("logic") == "AND" or len(when) == 1 else "OR", "conditions": conditions}
+
+
+def required_when(ir: dict, entries: dict, placed: dict) -> None:
+    """A source's required toggle (a fillable PDF's script, action "require") as the question's `required_when` (issue
+    549): the package's question Display "Require when conditions are met". Only on a question that has no show rule (the
+    package holds one rule per question) and is not required on every submission, once every question the rule reads is
+    placed; any other toggle stays a line on the For you to decide board (boards.script_notes)."""
+    for rule in ir.get("conditions") or []:
+        entry = entries.get(rule.get("element_id"))
+        if rule.get("action") != "require" or not entry or entry.get("condition") or entry.get("required"):
+            continue
+        coded = when_condition(rule, placed)
+        if coded:
+            label = coded["label"] if coded["label"] != "Shown by the source's script" else "Required by the source's script"
+            entry["required_when"] = {**coded, "label": label, "mode": "requiredWhen"}
 
 
 def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
@@ -641,7 +676,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     page_titles = {n.get("id"): title_of(n) for n in structure if n.get("tag") == "page"}
     dates = date_groups(ir)
     repeats: list = []
-    rules = {r.get("element_id"): r for r in ir.get("conditions") or [] if r.get("governs", "field") == "field"}
+    rules = {r.get("element_id"): r for r in ir.get("conditions") or []
+             if r.get("governs", "field") == "field" and r.get("action") != "require"}
     by_option = {}
     for field in ir.get("fields") or []:
         for option in field.get("options") or []:
@@ -733,6 +769,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         placed[field.get("id")] = entry["field"]
         entries[field.get("id")] = entry
         page["sections"][-1]["fields"].append(entry)
+    required_when(ir, entries, placed)
     # A rule the source puts on a whole page (a Google Form's "go to section" branching) is that page's rule: it was read
     # and never carried, so both looks always showed the page (issue 463)
     page_rules = {r.get("element_id"): r for r in ir.get("conditions") or []

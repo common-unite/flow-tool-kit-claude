@@ -2,14 +2,19 @@
 """Chat's read in one command, right after the person answers the look question: the source's read and its mappings.
 
     python3 first_pass.py _forms/<slug> [--pdf <form.pdf>] [--read-confirmed "<their words>"] [--edition paid|free] [--org-id 00D...]
+    python3 first_pass.py _forms/brief-<slug> --capture - <<'CAPTURE' ... CAPTURE     (a brief: its capture.json on stdin)
 
 1. With --pdf and no ir.json yet, form-migrate's pdf reader writes ir.json, as chat ran it by hand.
 2. With no mappings.json yet (or with --read-confirmed), form-migrate's plan_form.py writes the mappings and its lines are
    printed (the READ line; TITLES, REPEATS, DATES and MULTI lines the plan follows; the count); a fillable PDF's read stops there (exit 3)
    until --read-confirmed carries the person's answer to its READ line. A brief's ir.json is used as it is.
+   With --capture (a file, or - for stdin), a brief's or a hand-written capture.json is saved in the folder and
+   form-migrate's manual adapter writes ir.json from it, in this same command (issue 538).
+3. Then the source itself is printed, as source_brief.py prints it, so the chat runs no command of its own for it; a
+   printout too long for one command's output names the source_brief.py command instead.
 
-It never writes plan.json, and nobody writes it by hand in chat: the chat reads one page, references/spec.md, prints the
-source (source_brief.py) and writes the short spec that spec_plan.py expands into plan.json and draws
+It never writes plan.json, and nobody writes it by hand in chat: the chat reads one page, references/spec.md, takes the
+source this command printed and writes the short spec that spec_plan.py expands into plan.json and draws
 (references/chat.md, Few steps). main() returns 3 when the read waits for the person, 2 when the source could not be
 read, else plan_form.py's; the command exits 0 on a wait, whose STOP line is the answer (a non-zero exit shows as "Failed"). Python 3 standard library only (the pdf reader uses pypdf for a fillable PDF).
 """
@@ -27,9 +32,11 @@ MIGRATE = HERE.parent.parent / "form-migrate" / "scripts"  # form-migrate, besid
 SHARED = ("--edition", "--org-id")  # the options passed on to plan_form.py
 # The read's last line: the spec path and nothing wider. It names the one page a chat reads before the first canvas and
 # the two commands that follow; the rule pages are for a refused draw only (tests/skills/form-design/test_reading_diet.py)
-NEXT = ("Next, in chat: read one page, references/spec.md (no rule page: those are for a refused draw), print the source with "
-        "python3 {here}/source_brief.py {folder}/ir.json, then draw the shell with python3 {here}/spec_plan.py {folder} --spec - --shell. "
+NEXT = ("Next, in chat: read one page, references/spec.md (no rule page: those are for a refused draw); the source is printed above "
+        "(never print it again with source_brief.py), then draw the shell with python3 {here}/spec_plan.py {folder} --spec - --shell. "
         "Never write plan.json by hand: the spec is expanded into it.")
+# Characters a command prints before chat cuts its output and keeps it in a file (tests/skills/ftk-start/test_which_surface.py)
+ROOM = 24000
 
 
 def take(argv: list, name: str) -> tuple[str | None, list]:
@@ -65,6 +72,39 @@ def mappings(folder: pathlib.Path, confirmed: str | None, shared: list) -> int:
     return code
 
 
+def read_capture(folder: pathlib.Path, capture: str) -> int:
+    """A hand-written capture.json (a brief's, issue 538): saved in the folder, then form-migrate's manual adapter writes ir.json."""
+    sys.path.insert(0, str(MIGRATE))
+    from formmigrate import ir  # noqa: E402
+    from formmigrate.sources.manual import adapter  # noqa: E402
+    text = sys.stdin.read() if capture == "-" else pathlib.Path(capture).read_text()
+    try:
+        json.loads(text)
+    except ValueError as e:
+        print(f"STOP: the capture is not JSON ({e}): fix it and run the same command again.")
+        return 2
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "capture.json").write_text(text if text.endswith("\n") else text + "\n")
+    try:
+        document = adapter.build_from_file(str(folder / "capture.json"))
+    except Exception as e:  # a capture the adapter refuses names what to fix
+        print(f"STOP: the capture could not be read: {e}")
+        return 2
+    (folder / "ir.json").write_text(ir.to_json(document))
+    print(f"{folder / 'ir.json'}: written by form-migrate's manual adapter from {folder / 'capture.json'}")
+    return 0
+
+
+def printout(folder: pathlib.Path, printed: int) -> str:
+    """The source as source_brief.py prints it, or its command when the printout would cut this command's output."""
+    sys.path.insert(0, str(HERE))
+    import source_brief  # noqa: E402  (beside this script)
+    text = source_brief.brief(json.loads((folder / "ir.json").read_text()), source_brief.targets(folder / "mappings.json"))
+    if printed + len(text) > ROOM:
+        return f"The source is long: print it with python3 {HERE}/source_brief.py {folder}/ir.json as its own command."
+    return "The source, as read:\n" + text
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0].startswith("-"):
@@ -73,9 +113,14 @@ def main(argv=None) -> int:
     path = pathlib.Path(argv[0])
     folder = path.parent if path.name == "plan.json" else path
     pdf, argv = take(argv, "--pdf")
+    capture, argv = take(argv, "--capture")
     confirmed, argv = take(argv, "--read-confirmed")
     _, argv = take(argv, "--look")  # the look goes in the spec's look line (intake.source_fidelity)
     shared = [x for name in SHARED if name in argv for x in (name, take(argv, name)[0] or "")]
+    if capture:
+        code = read_capture(folder, capture)
+        if code:
+            return code
     if pdf and not (folder / "ir.json").exists():
         folder.mkdir(parents=True, exist_ok=True)
         code = read_pdf(folder, pdf)
@@ -86,10 +131,14 @@ def main(argv=None) -> int:
         print(f"STOP: {source} is not written yet: give the upload with --pdf, or read the source with form-migrate first.")
         return 2
     brief = (json.loads(source.read_text()).get("source") or {}).get("platform") == "brief"
+    said = io.StringIO()
     if not brief and (confirmed or not (folder / "mappings.json").exists()):
-        code = mappings(folder, confirmed, shared)
+        with contextlib.redirect_stdout(said):
+            code = mappings(folder, confirmed, shared)
+        print(said.getvalue(), end="")
         if code:
             return code
+    print(printout(folder, len(said.getvalue())))
     print(f"Read done: {source}" + ("" if brief else f" and {folder / 'mappings.json'}") + ". " + NEXT.format(here=HERE, folder=folder))
     return 0
 
