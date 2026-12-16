@@ -55,7 +55,7 @@ How each page of a multi-page form says what it is. Every page header the run wr
 
   Pattern 1 needs the template header to read the page, which a later Flow Tool Kit release brings. Until then the design may show pattern 1, and build-template builds pattern 2 and says so.
 - **A plain review request** ("can we switch out the header", "add a page title and numbering here", "show which page they are on") is answered with this Stacked header and its merge fields, never a title typed into one page.
-- **Never the same title twice.** When the banner's title, its page title or the page header's title says the same as the first section's title right under it, that section has no header and a clean frame (its title stays as its name in Form Builder, `Title__c`). An untitled section is never named for its page. form-design's check stops on a repeated title.
+- **Never the same title twice.** When the banner's, page or page header's title matches the first section's title right under it, that section has no header and a clean frame (`Title__c` keeps its name); its subtitle moves up (page header, or `page.subtitle` under a banner). An untitled section is never named for its page. form-design's check stops on a repeated title.
 
 ## House rules for Flow Tool Kit forms
 

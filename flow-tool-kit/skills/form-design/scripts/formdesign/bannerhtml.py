@@ -46,8 +46,10 @@ def _style(p: dict) -> str | None:
 PLACE = "background: #ffffff; border: 2px dashed #353535; color: #353535; font-size: 13px; padding: 0; box-shadow: none"
 
 
-def banner(p: dict, title: str, subtitle: str | None, logo_place: bool = False) -> dict:
-    """What FTK.Banner draws for `p` (its props), with the title and the subtitle as text: each is one paragraph."""
+def banner(p: dict, title: str, subtitle: str | list | None, logo_place: bool = False) -> dict:
+    """What FTK.Banner draws for `p` (its props), with the title and the subtitle as text: the title is one paragraph, the
+    subtitle one or more (a list: the page's title, then its line; issue 514)."""
+    lines = [t for t in (subtitle if isinstance(subtitle, list) else [subtitle]) if t]
     layout = p["layout"] if p.get("layout") in LAYOUTS else "overlay"
     height = p["height"] if p.get("height") in HEIGHTS else "small"
     shape = p["logoShape"] if p.get("logoShape") in SHAPES else DEFAULT_SHAPE[layout]
@@ -65,7 +67,7 @@ def banner(p: dict, title: str, subtitle: str | None, logo_place: bool = False) 
     body = el("div", {"class": "ftk-banner-body"},
               el("ul", {"class": "ftk-banner-tags"}, *[el("li", {"class": "ftk-banner-tag"}, t) for t in tags]) if tags else None,
               el("h2", {"class": "ftk-banner-title"}, el("p", {}, title)) if title else None,
-              el("div", {"class": "ftk-banner-subtitle"}, el("p", {}, subtitle)) if subtitle else None)
+              el("div", {"class": "ftk-banner-subtitle"}, *[el("p", {}, t) for t in lines]) if lines else None)
     return el("div", {"class": "ftk-banner-host " + HOST.get(p.get("placement"), "ftk-banner-host-bleed")},
               el("div", {"class": "ftk-banner-frame"},
                  el("section", {"class": " ".join(section), "style": _style(p)},

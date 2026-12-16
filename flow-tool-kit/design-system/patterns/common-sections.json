@@ -68,7 +68,7 @@
      "required": true
     }
    ],
-   "subtitle": "Sign to confirm that your answers are true and complete.",
+   "subtitle": "Your printed name, the date and your signature.",
    "rule": "Printed Name, Date and the pad, in that order, all required, in one section; never a typed name alone.",
    "variants": [
     {

@@ -645,14 +645,21 @@ def _stems(text) -> set:
     return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in _plain_words(text)} - DANGLING
 
 
+def _part_stems(label) -> set:
+    """The words that name a part ("Relationship to you" is relationship): never a short or common word a part's label shares
+    with most sentences (patterns.GENERIC: you, how, other), the same words patterns.asked_parts never reads as a part."""
+    return {w for w in _stems(label) if len(w) > 2 and w not in patterns.GENERIC}
+
+
 def _unasked(pattern: str, labels: list) -> set:
-    """The stems of the common section's parts this section does not ask (its labels, matched to the parts). A part with no
-    kind of its own (part_of None: an Availability's Days and Times of day) is asked only when a label names its words, never
-    taken by position ("What times suit you?" asks no days)."""
+    """The words naming the common section's parts this section does not ask (its labels, matched to the parts). A part with
+    no kind of its own (part_of None: an Availability's Days and Times of day) is asked only when a label names its words,
+    never taken by position ("What times suit you?" asks no days). Only a part's own words count: an Emergency Contact that
+    does not ask Relationship to you leaves "relationship" unasked, never "you" (issue 514, Q69)."""
     taken = {f.get("field") for chosen in patterns.assign_parts(pattern, labels) for f in chosen if patterns.part_of(f.get("label"))}
     asked = set().union(*(_stems(label) for label in labels)) if labels else set()
     asked |= set().union(*(_stems(f.get("label")) for f in patterns.parts(pattern) if f.get("field") in taken)) if taken else set()
-    return set().union(*(_stems(f.get("label")) for f in patterns.parts(pattern) if f.get("field") not in taken)) - asked
+    return set().union(*(_part_stems(f.get("label")) for f in patterns.parts(pattern) if f.get("field") not in taken)) - asked
 
 
 def names_unasked(pattern: str, labels: list, line: str | None = None) -> bool:

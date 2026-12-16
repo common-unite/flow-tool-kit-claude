@@ -1,35 +1,78 @@
-// Read only, nothing written to the page; queries go through document (the page replaces its form's querySelectorAll).
+// Read only, nothing written; only what the FormAssembly reader needs, in capture_public.py's short form (--chrome, issue 517).
 (() => {
-  const all = (selector) => Array.prototype.slice.call(document.querySelectorAll(selector));
-  // Whole words, never cut: the capture takes its labels and text blocks from these lines, not from Chrome's reading tools,
-  // where the 2.2.51 chat's intro and two labels stopped at 100 characters (issue 511)
-  const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
-  const label = (id) => text(document.querySelector('label[for="' + id + '"]') || document.getElementById(id + '-L'));
-  const lines = [];
-  for (const el of all('form [data-condition]')) lines.push('R ' + el.id + ' ' + el.getAttribute('data-condition'));
-  // Each text block (an intro, a release) whole, as plain text: its words, never its markup
-  for (const el of all('form div.htmlSection')) if (el.id) lines.push('T ' + el.id + ' ' + (el.innerText || el.textContent).replace(/\s+/g, ' ').trim());
-  for (const el of all('form input, form select, form textarea, form span.choices')) {
-    if (!/^tfa_\d+$/.test(el.id) || el.closest('span.choices') !== null && el.tagName === 'INPUT') continue;
-    const cls = el.getAttribute('class') || '';
-    const formula = (cls.match(/formula=(.*?)(?=\s+(?:readonly|calc-[\w-]+|validate-[\w-]+|required)\b|\s*$)/) || [])[1];
-    const kind = el.getAttribute('type') === 'hidden' || el.closest('.wf-acl-hidden') ? 'H' : 'Q';
-    const flags = [/\brequired\b/.test(cls) || el.getAttribute('aria-required') === 'true' ? 'required' : '',
-      (cls.match(/\bvalidate-[\w-]+/) || [''])[0], (cls.match(/\bcalc-[\w-]+/) || [''])[0]].filter(Boolean).join(' ');
-    lines.push(kind + ' ' + el.id + ' ' + (el.getAttribute('type') || el.tagName.toLowerCase()) + ' ' + label(el.id) + (flags ? ' | ' + flags : ''));
-    if (formula) lines.push('F ' + el.id + ' ' + formula);
-  }
-  const named = new Set(lines.filter((l) => l[0] === 'R').join(' ').match(/tfa_\d+/g) || []);
-  for (const id of named) {
-    const el = document.getElementById(id);
-    if (el && /^(OPTION|INPUT)$/.test(el.tagName)) lines.push('C ' + id + ' ' + (label(id) || text(el) || el.getAttribute('title') || ''));
-  }
+  const TAGS = /^(div|fieldset|legend|label|span|select|option|input|textarea|table|thead|tbody|tr|th|td|h2|h3|p|ul|ol|li)$/;
+  const SKIP = /^(script|style|noscript|svg|iframe|img|button|template|link|meta|object|canvas|br)$/;
+  const CLASSES = /^(section|pageSection|repeat|oneField|choices|htmlSection|group|inline|column|validate-[\w-]+|calc-[\w-]+)$/;
+  const OTHER = ['data-repeatlabel', 'data-tfa-check-label-for', 'data-filter-control', 'data-filter-dependent', 'data-default-value'];
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\|/g, '&#124;').replace(/\*/g, '&#42;');
+  const words = (el) => el.textContent.replace(/\s+/g, ' ').trim();
+  const short = (el, tag, cls) => {
+    const at = (a) => el.getAttribute(a) || '';
+    const t = [];
+    const tfa = (mark, name) => { const v = at(name); if (v) t.push(/^tfa_[\w-]+$/.test(v) ? mark + v.slice(4) : name + '="' + esc(v) + '"'); };
+    if (!(tag === 'label' && el.hasAttribute('for'))) tfa('#', 'id');
+    tfa('@', 'for');
+    if (at('aria-required') === 'true') t.push('!');
+    if (el.hasAttribute('required')) t.push('required');
+    if (at('type')) t.push(':' + at('type'));
+    const kept = cls.split(/\s+/).filter((c) => CLASSES.test(c) || c === 'required' && tag === 'span');
+    if (cls.indexOf('formula=') >= 0) t.push('class="' + esc(cls) + '"'); else if (kept.length) t.push('.' + kept.join('.'));
+    const cond = at('data-condition');
+    if (cond) t.push(/^`#tfa_\d+`$/.test(cond) ? '?' + cond.slice(6, -1) : 'data-condition="' + esc(cond) + '"');
+    tfa('^', 'data-tfa-parent-id');
+    if (/^(radio|checkbox)$/.test(at('type')) && at('title')) t.push('title="' + esc(at('title')) + '"');
+    for (const a of OTHER) if (el.hasAttribute(a)) t.push(a + '="' + esc(at(a)) + '"');
+    return '<' + tag + (t.length ? ' ' + t.join(' ') : '') + '>';
+  };
+  // A select's plain choices as runs: "412:01*31" is tfa_412 to tfa_442 labelled 01 to 31
+  const choices = (select, out) => {
+    let runs = [];
+    const flush = () => {
+      if (runs.length) out.push('<o>' + runs.map((r) => r.id + ':' + (r.n ? r.label + (r.n > 1 ? '*' + r.n : '') : esc(r.label))).join('|') + '</o>');
+      runs = [];
+    };
+    for (const o of document.querySelectorAll('select[id="' + select.id + '"] option')) {
+      if (!/^tfa_\d+$/.test(o.id)) continue;
+      if (o.hasAttribute('data-condition')) {
+        flush();
+        out.push(short(o, 'option', '') + esc(words(o)) + '</option>');
+        continue;
+      }
+      const id = Number(o.id.slice(4)), label = words(o), last = runs[runs.length - 1];
+      const numeric = /^\d+$/.test(label);
+      if (numeric && last && last.n && id === last.id + last.n && Number(label) === Number(last.label) + last.n && label.length === last.label.length) last.n += 1;
+      else runs.push({ id, label, n: numeric ? 1 : 0 });
+    }
+    flush();
+  };
+  const out = [];
+  const walk = (node) => {
+    if (node.nodeType === 3) { const w = node.nodeValue.replace(/\s+/g, ' '); if (w.trim()) out.push(esc(w)); return; }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName.toLowerCase();
+    const cls = node.getAttribute('class') || '';
+    if (SKIP.test(tag)) { out.push(' '); return; }
+    // Save my progress is the Save Progress feature, never a rule: one marker, its data-condition left out (issue 517)
+    if (/\bsaveAndResume\b/.test(cls)) { if (out.indexOf('<div .saveAndResume></div>') < 0) out.push('<div .saveAndResume></div>'); return; }
+    if (tag === 'input' && !/^tfa_\d+$/.test(node.id)) return;
+    const named = node.hasAttribute('data-condition') || /\b(section|repeat|choices|htmlSection)\b/.test(cls);
+    if (!TAGS.test(tag) || tag === 'option' || (tag === 'div' || tag === 'span') && !named) {
+      out.push(' ');
+      if (tag !== 'option') Array.prototype.forEach.call(node.childNodes, walk);
+      out.push(' ');
+      return;
+    }
+    out.push(short(node, tag, cls));
+    if (tag === 'input') return;
+    if (tag === 'select') choices(node, out); else Array.prototype.forEach.call(node.childNodes, walk);
+    out.push('</' + tag + '>');
+  };
+  const form = document.querySelector('form');
+  if (form) Array.prototype.forEach.call(form.childNodes, walk);
+  // A custom script's ids only: Chrome withholds script code as cookie or query string data (issue 359)
   for (const script of Array.prototype.filter.call(document.scripts, (s) => !s.src)) {
-    // Only the ids: Chrome withholds script code as cookie or query string data (issue 359), so the code is never returned.
-    if (/tfa_/.test(script.textContent)) lines.push('S ' + Array.from(new Set(script.textContent.match(/tfa_[1-9]\d*/g) || [])).join(' '));
+    if (/tfa_[1-9]/.test(script.textContent)) out.push('<!-- S ' + Array.from(new Set(script.textContent.match(/tfa_[1-9]\d*/g) || [])).join(' ') + ' -->');
   }
-  // The form's own save and resume ("Save my progress and resume later"): one P line, so the rebuilt form keeps Save Progress.
-  if (document.querySelector('.saveAndResume, [id^="tfa_saveForLater"], a[href*="/forms/resume/"]')) lines.push('P save_and_resume');
-  window.__ftkRules = lines.join('\n');
+  window.__ftkRules = '<form>' + out.join('').replace(/ {2,}/g, ' ').replace(/> </g, '><').replace(/> /g, '>').replace(/ </g, '<') + '</form>';
   return window.__ftkRules.length;
 })();

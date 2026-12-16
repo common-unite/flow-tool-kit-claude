@@ -43,6 +43,18 @@ What the org's platforms suggest (`flow-tool-kit:org-catalog` finds them; `start
 
 On the free edition, blocks on a record page read records of Account, Contact, Case, Lead and Form Template only, and a Repeater's cards need an object free forms can use. A sandbox shows everything, so ask about the edition before designing a record page on another object.
 
+## A form on the page
+
+A Form Slot shows its form one of three ways, the package's own Display Type on Form (Dynamic Flow) (the design system's FormSlot card, Three ways a form shows on a page). Choose from the design and the form's purpose, and write it on the slot as `displayType`:
+
+| The form is | `displayType` | Also write | The canvas draws |
+|---|---|---|---|
+| The page's purpose: an application, a registration, a donation, a sign-up | `component` (inline) | nothing | The form in its column |
+| A secondary action on a page about something else: Ask a question, Contact us, Report a problem, Request info | `button` | `buttonLabel`, the visitor's action ("Ask a question"), and `modalSize` | The button in place with its label and an "Opens a form" note |
+| A must-see notice or a gate before the page: an acknowledgement, a consent, an eligibility check | `modal` (pop-up on load), at most one a page, never for a routine form | `modalSize` | A "Pop-up on load" marker in place, and an artboard of the page with the pop-up open over it |
+
+A design that draws a button or link opening a form is `button`; a form drawn in a column is `component`. Say the choice as an assumption ("Ask a question opens from a button, since the page is about the fund"). When neither the design nor the purpose settles it, draw it inline and put the question in the one message that closes the round. The generator does the same for a slot written without `displayType`: it writes the type the form's name or the section's job suggests into `page.json`, gives a button the form's name as its label and a pop-up `modalSize: "medium"`, and prints each as `Assumed:`; one it cannot tell it draws inline and prints under `Ask in the closing message:`.
+
 ## The palette, in three layers
 
 Start from the brand kit: its brand, heading and accent colours, fonts, corner roundness and chosen photos (`start_site.py` writes them into `site.json`). Then decide where each colour lives:

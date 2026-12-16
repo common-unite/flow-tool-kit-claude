@@ -34,10 +34,10 @@ Experience Cloud pages only (Aura and LWR). It takes **Record Id** (default `{!r
 | Panel setting (keys) | What it does |
 |---|---|
 | Form Component Settings (`object`, `formSelectionMode`, `formQualifiedApiName`, `formJsonConfig`) | The object, then either a saved Form Component by name (`formSelectionMode: "component"`) or the form's JSON held in the setting itself (`"custom"`, with `formJsonConfig`). Custom JSON keeps the form in the site's source with no Form Component record in the org |
-| Display Type (`displayType`) | `component` shows the form on the page; `button` and `modal` show a button that opens it in a modal |
+| Display Type (`displayType`) | `component` shows the form on the page; `button` shows a button that opens it in a modal; `modal` shows no button and opens the modal by itself once the page loads (and the Visibility rule, if any, lets it show) |
 | Read Only (`readOnly`) | As on Form (Component) |
 | Survey Mode (`surveyMode`) | One question or row at a time, with more spacing and automatic advance for single-choice answers |
-| Button and modal (`openModalButtonLabel`, `modalButtonAlignment`, `modalButtonVariant`, `buttonColor`, `modalButtonIcon`, `modalSize`, `hideModalHeader`) | For the button and modal display types: the opening button's label, alignment, variant, color and icon, and the modal's size (small to full) and header |
+| Button and modal (`openModalButtonLabel`, `modalButtonAlignment`, `modalButtonVariant`, `buttonColor`, `modalButtonIcon`, `modalSize`, `hideModalHeader`) | The opening button's label, alignment, variant, color and icon (the button display type), and the modal's size (small to full, default small) and header (both modal display types) |
 | Theme Override (`themeOverrideName`) | A Form Builder theme in place of the form's own |
 | Enable Save Actions (`hideButtons`, inverted) | Off hides the Save button, for a form that only displays or only filters |
 | Button Label, Button Alignment, Action Color, Dock Buttons (`buttonLabel`, `buttonAlignment`, `brandColor`, `dockedButtons`) | The Save button's text, alignment and color, and the docked footer |

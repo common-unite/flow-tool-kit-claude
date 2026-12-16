@@ -856,11 +856,16 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
             # Never the same title twice, one right under the other: the first section takes no header and a clean frame,
             # and keeps the title as its name in Form Builder. Its subtitle moves to the page header it folds into, when the
             # page header has none (issue 510, Q56: the section's context line still shows; the PageHeader's subtitle). The
-            # line is only ever the source's own or one the run wrote with the optimised look, so the original adds nothing (Q58)
+            # line is only ever the source's own or one the run wrote with the optimised look, so the original adds nothing (Q58).
+            # A page whose title the banner carries (pattern "banner") has no page header: the line is the page's own
+            # (page["subtitle"]), drawn under the page's title in the banner's subtitle and written as the subtitle of the
+            # Stacked header the build puts on the page in its place (writtenform.stacked; issue 514, Q68)
             first = page["sections"][0]
             moved, head = str(first.get("Header_Subtitle__c") or "").strip(), page.get("header")
             if moved and isinstance(head, dict) and head.get("title") and not str(head.get("subtitle") or "").strip():
                 ch.set(head, "subtitle", moved, f"{where}.header.subtitle")
+            elif moved and not (head or {}).get("title") and writtenform.pattern(plan) == "banner":
+                ch.set(page, "subtitle", moved, f"{where}.subtitle")
             if not first.get("Title__c"):
                 ch.set(first, "Title__c", repeated[:80], f"{where}.sections[0].Title__c")
             for key in ("Header_Title__c", "Header_Subtitle__c", "Header_Icon_Name__c", "Header_Style__c"):

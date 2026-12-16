@@ -36,7 +36,7 @@ A page made only of default variants is not finished. Every page should use the 
 - Pick blocks by what the content is: a Hero opens the page, Facts and Stats Bar give figures, Steps explain a process, Cards and Pricing compare, a Callout asks for one thing.
 - Set props with the block's own keys and only the package's values. The props check fails on anything else.
 - Use the packaged photos in `assets/Backgrounds`, `assets/People` and `assets/Bears` by their Asset File names (`backgroundImageAsset: "FlowToolKit__Background_Forest_Sunbeams"`).
-- Put forms in a `FormSlot` and design them in the Forms design system.
+- Put forms in a `FormSlot` and design them in the Forms design system. Show the form inline when the page is for it, as a `button` for a secondary action (Ask a question), and as a pop-up on load (`modal`) only for a must-see notice or gate (the FormSlot card).
 - Use the standard components where a client's site already does: Tabs for a record's detail, Rich Content for a page's own copy, the HTML Editor only for an embed or one-off markup.
 
 **Don't**

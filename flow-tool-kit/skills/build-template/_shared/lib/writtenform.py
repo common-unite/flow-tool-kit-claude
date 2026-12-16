@@ -111,8 +111,12 @@ PAGE_CONTEXT_IN_TEMPLATE_HEADER = False
 def stacked(page: dict, count: int, stages: bool = False) -> dict:
     """The Stacked page header (Header_Style__c hero) that fills itself in: the page's label as its title, Page n of m as its
     kicker on a form of three or more pages, the page's description as its body when it has one, and in stages mode the
-    page's minutes as a badge. Plan keys (page["header"])."""
+    page's minutes as a badge. Plan keys (page["header"]). A page whose banner carries its title keeps the line of the first
+    section folded under it as its own (page["subtitle"], form-design normalize, issue 514): the Stacked header put in the
+    banner's place shows it as its subtitle, so the build never loses it."""
     out = {"style": STACKED, "title": PAGE_LABEL}
+    if str(page.get("subtitle") or "").strip():
+        out["subtitle"] = str(page["subtitle"]).strip()
     if count >= NUMBERED_FROM:
         out["kicker"] = PAGE_OF
     if str(page.get("Description__c") or "").strip():

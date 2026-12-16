@@ -299,6 +299,22 @@ def component_properties(properties):
     return json.dumps(properties, ensure_ascii=False)
 
 
+FORM_TEMPLATE_FLOW = "FlowToolKit__Form_Template"
+
+
+def slot_display(item):
+    """Form (Dynamic Flow) settings for a Form Slot shown as a button or a pop-up on load: the package's Form Template flow on the
+    slot's template, opened in a modal. A button that names no label would read the package's own "Run Flow", so it takes the form's name"""
+    if item["displayType"] == "modal":
+        notes.append(f"Form Slot \"{item.get('form')}\" opens as a pop-up when the page loads, on every visit: keep it to a must-see notice or gate")
+    notes.append(f"Form Slot \"{item.get('form')}\" runs the {FORM_TEMPLATE_FLOW} flow: a guest page needs guest access to it (flow-tool-kit:flow-access-fix)")
+    display = {"flowApiName": FORM_TEMPLATE_FLOW, "recordId": item["formTemplate"], "displayType": item["displayType"],
+               "modalSize": item.get("modalSize") or "large"}
+    if item["displayType"] == "button":
+        display["buttonLabel"] = item.get("buttonLabel") or item.get("form") or "Open the form"
+    return display
+
+
 def record_binding(item):
     return item.get("recordId") or ("{!recordId}" if record_page else "")
 
@@ -326,6 +342,9 @@ def aura_item(item, path):
         tabs = [(tab["tabName"], tab["tabKey"], [node for index, child in enumerate(tab.get("items") or []) if (node := aura_item(child, path + [tab["tabKey"], index]))]) for tab in item.get("tabs") or []]
         return site_views.aura_tab_layout(item_id, tabs, item.get("activeTab"), make_id)
     if kind == "formSlot":
+        if item.get("formTemplate") and item.get("displayType") in ("button", "modal"):
+            return site_views.aura_component("FlowToolKit:customFlowDynamicDisplay", {"properties": json.dumps(slot_display(item), ensure_ascii=False),
+                                                                                      "recordId": record_binding(item)}, item_id)
         if item.get("formTemplate"):
             return site_views.aura_component("FlowToolKit:formTemplate", {"recordId": item["formTemplate"]}, item_id)
         deviations.append(f"Form Slot \"{item.get('form')}\" ({item.get('formKind')}) has no Form Template in the org yet: build it with flow-tool-kit:form-design and flow-tool-kit:build-template (Flow Tool Kit (Forms)), then give the slot its formTemplate id. Left out.")

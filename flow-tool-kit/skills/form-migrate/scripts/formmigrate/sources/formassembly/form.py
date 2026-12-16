@@ -337,7 +337,8 @@ class _FormParser(HTMLParser):
         self, tag: str, element_id: str, classes: list[str], attributes: dict
     ) -> None:
         expression = attributes.get("data-condition", "").strip()
-        if not expression:
+        # Save my progress shows its own block on its own checkbox: the Save Progress feature, never a rule (issue 517)
+        if not expression or "saveAndResume" in classes or "tfa_saveForLater" in expression:
             return
         if not element_id:
             self.model.findings.append(

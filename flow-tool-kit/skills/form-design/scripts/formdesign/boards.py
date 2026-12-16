@@ -130,26 +130,30 @@ def source_line(ctx: Ctx, extra: str = "") -> dict:
 
 def banner(ctx: Ctx, index: int | None = None) -> dict:
     """The template header's banner. On page `index` of a form whose banner names the page (page_headings pattern "banner"),
-    its subtitle is that page's title, as the template header's page merge field fills it in."""
+    its subtitle is that page's title, as the template header's page merge field fills it in, with the line of the first
+    section folded under it (page["subtitle"], issue 514) as its second paragraph: the build writes that line as the subtitle
+    of the Stacked header it puts on the page in the banner's place (writtenform.fallback)."""
     b = ctx.template.get("banner") or {}
     image, logo, place = ctx.picture("banner"), ctx.picture("logo"), ctx.pictures.get("logo") == "not built"
     assets = ctx.plan.get("assets") or {}
     own = built.banner(ctx.plan)  # what the built header holds: no tag color, scrim or logo shape unless the plan names its own
-    title, subtitle = b.get("title") or ctx.title, b.get("subtitle") or None
+    title, subtitle, line = b.get("title") or ctx.title, b.get("subtitle") or None, None
     if index is not None and built.writtenform.pattern(ctx.plan) == "banner":
         subtitle = ctx.pages[index].get("Page_Label__c") or subtitle
+        line = str(ctx.pages[index].get("subtitle") or "").strip() or None
     title, subtitle = sample(title, ctx, index, True), sample(subtitle, ctx, index, True) if subtitle else None
+    paragraphs = [t for t in (subtitle, line) if t]
     props = {
         "layout": b.get("layout") or planrules.banner_layout(ctx.plan), "placement": b.get("placement") or planrules.banner_placement(ctx.plan),
         "height": own.get("height") or "small", "title": f"<p>{esc(title)}</p>",
         # The banner's text as stored, the words the build writes (normalize has already set an optimised plan's time)
-        "subtitle": f"<p>{esc(subtitle)}</p>" if subtitle else None,
+        "subtitle": "".join(f"<p>{esc(t)}</p>" for t in paragraphs) or None,
         "tags": planrules.banner_texts(ctx.plan)[1] or None,
         "image": image, "imageAlt": (b.get("imageAlt") or assets.get("banner_alt") or "") if image else None,
         "backgroundColor": BRAND, "scrimColor": own.get("scrimColor"), "tagColor": own.get("tagColor"),
         "logo": logo, "logoAlt": (b.get("logoAlt") or assets.get("logo_alt") or "") if logo else None,
         "logoShape": own.get("logoShape") if logo or place else None}
-    return bannerhtml.banner(props, title, subtitle, place) if place or ctx.image_tags and (image or logo) else el("FTK.Banner", props)
+    return bannerhtml.banner(props, title, paragraphs, place) if place or ctx.image_tags and (image or logo) else el("FTK.Banner", props)
 
 
 # ---------------------------------------------------------------- fields and sections
