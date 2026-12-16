@@ -5,7 +5,9 @@ person can take up, never a second question.
 
 Every ask a reply makes is one this module prints (issue 469: a brief's "Tell me which of those to add" and the brand
 kit's question closed one reply, and a "[program contact]" on the Confirmation board was never asked). A statement asks
-nothing: no question mark and no "tell me" or "say so" (pinned by tests/skills/form-design/test_retest_469.py).
+nothing: no question mark and no "tell me" or "say so" (pinned by tests/skills/form-design/test_retest_469.py). The
+build line (BUILD) is one of the draw's statements too, printed until the form is in an org, so the chat never words
+the build step itself (issue 528).
 
 Python 3 standard library only.
 """
@@ -17,23 +19,35 @@ import re
 # reply (the most closing lines) ended on the ask with no link: the ask is the last thing before the link, never after it
 ONE = "The reply's one ask, as it is, last before the canvas link that ends the reply (ask nothing else in this reply; the next step is a statement, never a second question)"
 STATED = "Not asked in this reply, which has its one ask: say it as one statement, as it is"
+# Issue 528: the build step was the chat's own line, and every 2.2.53 brief reply worded it as a second ask ("Tell me which
+# org it goes in"). The draw prints it, said as printed; which org is asked only when the build starts (asking.md)
+BUILD = "Nothing is in Salesforce yet; the build starts in the org you name, after a yes that names it."
+BUILD_SAID = "The build line, said once as printed, a statement before the one ask, never a question about the org"
 # A placeholder the starter writes into the form's own words ("[program contact]", "[two business days]")
 PLACEHOLDER = re.compile(r"\[[^\[\]<>{}]{2,60}\]")
 SHOWN = ("Confirmation_Page_Message__c", "Offline_Message__c")  # the template's words the Confirmation board draws
 
 
-def lines(asks: list, indent: str = "    ") -> list[str]:
+def lines(asks: list, indent: str = "    ", built: bool = False) -> list[str]:
     """`asks`: (how the ask is introduced, the ask's own words, the same thing as a statement), most pressing first.
-    The first is asked; the rest are stated."""
-    out = []
-    for n, (how, ask, statement) in enumerate(a for a in asks if a and a[1]):
-        if n == 0:
-            out.append(f"{indent}{ONE}. {how}\n{indent}" + ask.replace("\n", "\n" + indent))
-        elif statement:
-            out.append(f"{indent}{STATED}: {statement}")
-    if not out:
+    The first is asked; the rest are stated. Printed in the order the reply says them: the statements, then the build
+    line while the form is in no org yet (`built` false), then the one ask, last before the canvas link (issue 528)."""
+    kept = [a for a in asks if a and a[1]]
+    out = [f"{indent}{STATED}: {statement}" for _, _, statement in kept[1:] if statement]
+    if not built:
+        out.append(f'{indent}{BUILD_SAID}: "{BUILD}"')
+    if kept:
+        how, ask, _ = kept[0]
+        out.append(f"{indent}{ONE}. {how}\n{indent}" + ask.replace("\n", "\n" + indent))
+    else:
         out.append(f"{indent}This reply asks nothing: it ends on the canvas link and the next step as one statement.")
     return out
+
+
+def in_org(plan: dict) -> bool:
+    """The form is in an org: build-template wrote the template's id into the plan (plan-keys.md, build.template_id)."""
+    build = plan.get("build")
+    return isinstance(build, dict) and bool(build.get("template_id"))
 
 
 def placeholders(plan: dict) -> list[str]:

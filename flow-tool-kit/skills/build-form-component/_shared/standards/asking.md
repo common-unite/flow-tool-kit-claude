@@ -27,12 +27,12 @@ One command prints at most 30,000 characters. A longer output is cut and kept in
 - **A direct question is answered first,** in the reply's opening lines, before any other step or question.
 - **The asked thing is done first.** Anything else noticed on the way (a missing kit, an org not connected, a better route) follows it in one line, never before it and never instead of it.
 - **A question or a caveat is said once.** Once asked or said, it is carried as a stated assumption in one line ("Assuming your Testing org, as before."), never asked or explained again in this conversation. An answer from the person replaces it.
-- **Which org the form is built in is asked at build time only.** Design, restyling and the brand kit never wait for it: until then the design is drawn unchecked against an org, said once in one line.
+- **Which org the form is built in is asked at build time only.** Design, restyling and the brand kit never wait for it: until then the design is drawn unchecked against an org, said once with the draw's printed build line, as printed, never as an ask ("Tell me which org").
 
 ## The reply says the run's lines
 
 - **The reply's first line is the printed one,** as printed: before the look question, the READ line the read prints (every reader prints it; the fillable check gives no count of its own); after a draw, the opening the run prints. Nothing comes before it: not a skill's name ("ftk-start is the front door"), not what runs next, not a note. A reply nothing printed for (an open request's one question) opens with its question.
-- **Every count and every ask is a printed line, said as printed.** A printed line has no label to say (the READ line starts "I read"), and a FormAssembly page's scripts are its one printed sentence, the same in every reply. The source's counts are the READ line's; the form's are the draw's facts line. The closing ask is the one line the draw prints as "The reply's one ask", and each line it prints as a statement is said as that statement. Nothing else in a reply states a count or asks a question: no count worked out from the source, no second "Want any of them?" or "Tell me which to add".
+- **Every count and every ask is a printed line, said as printed.** A printed line has no label to say (the READ line starts "I read"), and a FormAssembly page's scripts are its one printed sentence, the same in every reply. The source's counts are the READ line's; the form's are the draw's facts line. The closing ask is the one line the draw prints as "The reply's one ask", and each line it prints as a statement is said as that statement. Nothing else in a reply states a count or asks a question: no count worked out from the source, no second "Want any of them?", "Tell me which to add" or "Tell me which org".
 
 ## The plugin itself
 
