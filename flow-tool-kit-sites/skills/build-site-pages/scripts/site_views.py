@@ -23,6 +23,13 @@ TABS_DEFAULTS = {
     "overflowIconColor": "rgb(116,116,116)", "overflowIconStyle": "down-arrow", "overflowMenuLabel": "More", "tabAlignment": "left",
     "tabBorderColor": "", "tabBorderRadius": "0px", "tabBorderWeight": "0px", "tabHoverBorderHighlightWeight": "1px",
     "tabLayout": "horizontal", "tabPadding": "12px", "tabTextStyle": "{\"textStyle\":\"paragraph1\",\"headingTag\":\"p\"}", "width": "100%"}
+# Aura's Tab Layout, as Builder saves it (tabsetConfig only, regions named by tabKey). forceCommunity:tabset is the retired
+# Tabs component Builder flags as deprecated: it is never written, only still read when converting an older page to LWR
+AURA_TABS, RETIRED_AURA_TABS = "forceCommunity:tabLayout", "forceCommunity:tabset"
+# A small inset for each component inside a tab, so content does not touch the tab edges: Builder's Style panel padding
+# (dxpStyle.padding, keys and units as a Builder-saved LWR bundle stores them). Neither dxp_layout:tabs nor the Aura Tab
+# Layout has a content padding setting, and an Aura view has no per-component style, so this is LWR only
+TAB_CONTENT_PADDING = {"bottom": "0.5rem", "left": "0.75rem", "right": "0.75rem", "top": "0.5rem"}
 # Section settings only LWR has: carried on the Aura node as a private hint, written by lwr_section, dropped on Aura
 LWR_SECTION_HINTS = ("sectionVerticalAlign", "maxContentWidth", "sectionColumnGutterWidth")
 AURA_SECTION_DEFAULTS = {"background": "background: rgba(0,0,0,0)", "backgroundOverlay": "rgba(0,0,0,0.5)", "contentAreaWidth": 100, "sectionHeight": 32}
@@ -57,14 +64,14 @@ def aura_section(section_id, attributes, columns, make_id):
     return node
 
 
-def aura_tabset(tabset_id, tabs, active, make_id):
-    """tabs: [(tabName, tabKey, [aura nodes])]"""
+def aura_tab_layout(tabset_id, tabs, active, make_id):
+    """An Aura Tab Layout (forceCommunity:tabLayout). tabs: [(tabName, tabKey, [aura nodes])]"""
     config, regions = [], []
     for name, key, components in tabs:
         tab_id = make_id(tabset_id, "tab", key)
         config.append({"UUID": tab_id, "allowGuestUser": True, "locked": False, "seedComponents": [], "tabKey": key, "tabName": name})
         regions.append({"components": components, "id": tab_id, "regionLabel": name, "regionName": key, "renditionMap": {}, "type": "region"})
-    return aura_component("forceCommunity:tabset", {"tabsetConfig": {"UUID": tabset_id, "activeTab": active or (tabs[0][1] if tabs else None), "useOverflowMenu": False, "tabs": config}}, tabset_id, regions)
+    return aura_component(AURA_TABS, {"tabsetConfig": {"UUID": tabset_id, "activeTab": active or (tabs[0][1] if tabs else None), "useOverflowMenu": False, "tabs": config}}, tabset_id, regions)
 
 
 AURA_RECORD, LWR_RECORD = "{!recordId}", "{!Route.recordId}"
@@ -78,7 +85,7 @@ def lwr_component(node, make_id, route_record=False):
     (LWR's binding) instead of Aura's {!recordId}."""
     name = node["componentName"]
     source = node.get("componentAttributes") or {}
-    if name == "forceCommunity:tabset":
+    if name in (AURA_TABS, RETIRED_AURA_TABS):
         return lwr_tabs(node, make_id, route_record)
     if name in STANDARD:
         name, convert = STANDARD[name]
@@ -102,7 +109,11 @@ def lwr_tabs(node, make_id, route_record=False):
         tab_id = make_id(tab["UUID"])
         tabs.append({"UUID": tab_id, "tabName": tab["tabName"], "tabKey": tab["tabKey"], "locked": False, "allowGuestUser": True})
         region = regions.get(tab["tabKey"]) or {}
-        children.append({"children": [lwr_component(item, make_id, route_record) for item in region.get("components") or []],
+        inside = [lwr_component(item, make_id, route_record) for item in region.get("components") or []]
+        for component in inside:
+            if not component["attributes"].get("dxpStyle"):
+                component["attributes"]["dxpStyle"] = {"padding": dict(TAB_CONTENT_PADDING)}
+        children.append({"children": inside,
                          "id": tab_id, "name": tab["tabKey"], "title": tab["tabKey"], "type": "region"})
     attributes = dict(TABS_DEFAULTS, dxpStyle={}, tabsetConfig=json.dumps(
         {"UUID": make_id(config["UUID"]), "activeTab": config.get("activeTab"), "useOverflowMenu": None, "tabs": tabs}))

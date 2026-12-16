@@ -37,7 +37,7 @@ Each item has a `kind`:
 | `richText` | The standard Rich Content Editor (`richTextValue`) |
 | `htmlEditor` | The standard HTML Editor. On LWR it is written as the site stores it: `community_builder:htmlEditor` with `richTextValue` (the markup) and `imageInfos: ""`; on Aura `forceCommunity:htmlBlock`. design-to-blocks has already checked the markup (no scripts, frames, forms or outside hosts); its `_design.reason` is not built |
 | `search`, `languageSelector` | The standard search box and language picker |
-| `tabs` | The standard Tabs component, each tab holding its own items |
+| `tabs` | The standard tabs, each tab holding its own items. On Aura the Tab Layout (`forceCommunity:tabLayout`), never the retired Tabs (`forceCommunity:tabset`); on LWR `dxp_layout:tabs`, where each component in a tab gets a small Style panel padding (0.5rem top and bottom, 0.75rem left and right) so it clears the tab edges. Aura's Tab Layout has no padding setting, so there the content keeps the component's own spacing |
 | `formSlot` | Form (Template), `FlowToolKit:formTemplate`, once `formTemplate` holds the Form Template's record Id. Without it the slot is left out and named |
 | `repeater` | Form (Dynamic Repeater) with an inline record card form ([listings-and-record-pages.md](listings-and-record-pages.md)) |
 | `component` | Any other component: `definition` and its `attributes` |
