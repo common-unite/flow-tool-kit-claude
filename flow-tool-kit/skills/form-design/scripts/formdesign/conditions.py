@@ -75,6 +75,51 @@ def iter_rules(plan: dict):
                         yield f"page {p} section {s} field {field.get('label', '')!r}", field[key]
 
 
+def iter_required(plan: dict):
+    """Every required-when rule: (where, field, rule). Only a question holds one (`required_when`): the package's
+    question Display setting has "Require when conditions are met"; a section's and a page's show or hide only."""
+    for p, page in enumerate(plan.get("pages") or [], 1):
+        for s, section in enumerate(page.get("sections") or [], 1):
+            for field in section.get("fields") or []:
+                if field.get("required_when"):
+                    yield f"page {p} section {s} field {field.get('label', '')!r}", field, field["required_when"]
+
+
+def required_when_problems(plan: dict) -> list[str]:
+    """What a required-when rule must be for the build to write it: a field rule of the usual shape, on a question that is
+    not required on every submission and has no show rule of its own (the package holds one rule per question, with one
+    Display: show, hide, require or disable). A required-when on a page or a section is refused: those only show or hide."""
+    problems = []
+    for p, page in enumerate(plan.get("pages") or [], 1):
+        if page.get("required_when"):
+            problems.append(f"page {p}: required_when goes on a question; a page rule only shows or hides the page")
+        for s, section in enumerate(page.get("sections") or [], 1):
+            if section.get("required_when"):
+                problems.append(f"page {p} section {s}: required_when goes on a question; a section rule only shows or hides it")
+    for where, field, rule in iter_required(plan):
+        if not isinstance(rule, dict):
+            problems.append(f"{where}: required_when is a rule ({{label, mode, type, conditions}}), not {type(rule).__name__}")
+            continue
+        if (rule.get("mode") or "requiredWhen") != "requiredWhen":
+            problems.append(f"{where}: a required_when rule's mode is requiredWhen, not {rule.get('mode')!r}")
+        problems += rule_problems(where, {**rule, "mode": "showWhen"})
+        if field.get("required"):
+            problems.append(f"{where}: required is true, so it is required on every submission; with required_when it is "
+                            "required only when the rule holds: set required to false, or drop required_when")
+        if field.get("condition") or field.get("component_rule"):
+            problems.append(f"{where}: the question has a show rule and a required-when rule; the package holds one rule per "
+                            "question, so leave the required-when for the person to decide (a line on the For you to decide board)")
+    return problems
+
+
+def describe_required(rule: dict | None, index: dict) -> str:
+    """'Required when "Are you 18 or older?" is "No"', the tag the canvas puts above a required-when question."""
+    if not rule:
+        return ""
+    text = describe({**rule, "mode": "showWhen"}, index, "field")
+    return "Required when" + text.removeprefix("Shows when") if text.startswith("Shows when") else text
+
+
 def _short(text: str, limit: int) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= limit else text[: limit - 3].rsplit(" ", 1)[0] + "..."

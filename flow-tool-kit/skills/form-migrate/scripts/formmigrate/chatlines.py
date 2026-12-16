@@ -55,6 +55,12 @@ def read_summary(document: dict) -> str:
     text = (f"{parts}, {boxes} {what} ({boxes - choices - signs} text, {choices} choices, "
             f"{signs} signature{'' if signs == 1 else 's'}), {required} required, "
             f"{len(ir.show_rules(document))} show-and-hide rules")
+    # A fillable PDF's scripts (issue 536): a required toggle and a script not read are said in the count, never dropped
+    required_when, unread = len(ir.required_rules(document)), len(ir.unread_scripts(document))
+    if required_when:
+        text += f", {required_when} required-when rule{'' if required_when == 1 else 's'}"
+    if unread:
+        text += f", {unread} script{'' if unread == 1 else 's'} not read (kept as a note to decide)"
     return text + (f", {len(fields)} questions once each select-all list is one" if boxes != len(fields) else "")
 
 

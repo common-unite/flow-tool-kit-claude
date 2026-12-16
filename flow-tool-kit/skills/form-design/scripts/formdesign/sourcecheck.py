@@ -848,6 +848,8 @@ class Check:
             self.add(NOTE, "rules.unread", "The original's show and hide rules could not be read, so they are not compared.")
             return
         for rule in source.ir.get("conditions") or []:
+            if rule.get("action") == "require":
+                continue  # a required toggle hides nothing; the For you to decide board names it
             placed = [i for i in source.governed(rule.get("element_id")) if i in form.placed]
             if not placed:
                 continue  # it governs nothing the form asks
@@ -859,7 +861,8 @@ class Check:
                      str(rule.get("element_id")), "write the question's show rule, or record why it is always shown")
         # No count beside the rules: each one was compared above and a missing one is named. A count of the form's ruled
         # questions against the original's rules read "8 where your original had 9" with every rule drawn (issue 467)
-        self.rules_added({i for rule in source.ir.get("conditions") or [] for i in source.governed(rule.get("element_id"))})
+        self.rules_added({i for rule in source.ir.get("conditions") or [] if rule.get("action") != "require"
+                          for i in source.governed(rule.get("element_id"))})
 
     def rules_added(self, ruled: set) -> None:
         """The other direction: a question the original always shows is never hidden by a rule of the form's own, on the

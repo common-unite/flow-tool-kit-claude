@@ -98,30 +98,87 @@ def _option_labels(options) -> list[str]:
     return labels
 
 
-def _has_script(node) -> bool:
-    for key in ("/AA", "/A"):
-        action = node.get(key)
-        if action is None:
-            continue
-        text = str(action.get_object())
-        if "/JavaScript" in text or "/JS" in text:
-            return True
-    return False
+# The additional-action keys of a field or widget (PDF 32000-1, tables 194 and 196), by the name Acrobat shows
+TRIGGERS = {"/K": "Keystroke", "/F": "Format", "/V": "Validate", "/C": "Calculate", "/U": "Mouse Up", "/D": "Mouse Down",
+            "/E": "Mouse Enter", "/X": "Mouse Exit", "/Fo": "On Focus", "/Bl": "On Blur", "/PO": "Page Open", "/PC": "Page Close"}
+
+
+def _js_text(value) -> str:
+    """A /JS entry: a text string or a stream (UTF-16 when it starts with the byte order mark)."""
+    value = value.get_object() if hasattr(value, "get_object") else value
+    if hasattr(value, "get_data"):
+        data = value.get_data()
+        return data.decode("utf-16") if data[:2] in (b"\xfe\xff", b"\xff\xfe") else data.decode("latin-1")
+    return str(value)
+
+
+def _scripts_of(action, depth: int = 0) -> list[str]:
+    """Every JavaScript in one action and the actions chained after it (/Next)."""
+    action = action.get_object() if hasattr(action, "get_object") else action
+    if not hasattr(action, "get") or depth > 8:
+        return []
+    found = [_js_text(action["/JS"])] if action.get("/S") == "/JavaScript" and "/JS" in action else []
+    chained = action.get("/Next")
+    chained = chained.get_object() if hasattr(chained, "get_object") else chained
+    for following in (chained if isinstance(chained, list) else [chained] if chained is not None else []):
+        found += _scripts_of(following, depth + 1)
+    return found
+
+
+def _actions(node, name: str) -> list[dict]:
+    """A field's or widget's JavaScript, one ``{"field", "trigger", "js"}`` per script."""
+    found = []
+    extra = node.get("/AA")
+    extra = extra.get_object() if extra is not None else {}
+    for key, trigger in TRIGGERS.items():
+        if key in extra:
+            found += [{"field": name, "trigger": trigger, "js": js} for js in _scripts_of(extra[key])]
+    if "/A" in node:
+        found += [{"field": name, "trigger": "Mouse Up", "js": js} for js in _scripts_of(node["/A"])]
+    return found
+
+
+def _name_tree(node, depth: int = 0) -> list:
+    """The values of a name tree (the document's /JavaScript scripts)."""
+    node = node.get_object() if hasattr(node, "get_object") else node
+    if not hasattr(node, "get") or depth > 16:
+        return []
+    names = node.get("/Names") or []
+    values = [names[i + 1] for i in range(0, len(names) - 1, 2)]
+    for kid in node.get("/Kids") or []:
+        values += _name_tree(kid, depth + 1)
+    return values
+
+
+def _document_actions(root) -> list[dict]:
+    """Document-level scripts and the open action."""
+    found = []
+    names = root.get("/Names")
+    names = names.get_object() if names is not None else {}
+    if names and "/JavaScript" in names:
+        for action in _name_tree(names["/JavaScript"]):
+            found += [{"field": "", "trigger": "Document", "js": js} for js in _scripts_of(action)]
+    opening = root.get("/OpenAction")
+    opening = opening.get_object() if opening is not None else None
+    if hasattr(opening, "get"):
+        found += [{"field": "", "trigger": "Open", "js": js} for js in _scripts_of(opening)]
+    return found
 
 
 def read(path: str) -> dict | None:
-    """``{"pages": n, "fields": [...], "scripts": n}``, or None when pypdf is not installed.
+    """``{"pages": n, "fields": [...], "scripts": n, "actions": [...]}``, or None when pypdf is not installed.
 
-    ``scripts`` counts the JavaScript actions on fields plus document-level
-    scripts: show-and-hide rules and calculations in a fillable PDF live there,
-    and are not read.
+    ``actions`` is every JavaScript on the fields and in the document, ``{"field", "trigger", "js"}`` (``field`` ""
+    for the document's own), and ``scripts`` their count: show-and-hide rules and calculations in a fillable PDF live
+    there, and ``scripts.py`` reads them.
     """
     pypdf = _pypdf()
     if pypdf is None:
         return None
     reader = pypdf.PdfReader(path)
     fields: dict[str, dict] = {}
-    scripts = 0
+    actions: list[dict] = []
+    seen: set = set()
     for number, page in enumerate(reader.pages, 1):
         for annotation in page.get("/Annots") or []:
             widget = annotation.get_object()
@@ -132,7 +189,10 @@ def read(path: str) -> dict | None:
             name = _full_name(field)
             if not name:
                 continue
-            scripts += _has_script(widget) or (field is not widget and _has_script(field))
+            for node in (widget, field):
+                if id(node) not in seen:  # a field's own actions once, however many widgets draw it
+                    seen.add(id(node))
+                    actions += _actions(node, name)
             kind_name = str(_inherited(field, "/FT") or "")
             flags = int(_inherited(field, "/Ff") or 0)
             entry = fields.get(name)
@@ -161,12 +221,8 @@ def read(path: str) -> dict | None:
                 for state in _on_states(widget):
                     if state not in entry["choices"]:
                         entry["choices"].append(state)
-    root = reader.trailer["/Root"].get_object()
-    names = root.get("/Names")
-    names = names.get_object() if names is not None else {}
-    if names and "/JavaScript" in names:
-        scripts += 1
-    return {"pages": len(reader.pages), "fields": list(fields.values()), "scripts": scripts}
+    actions += _document_actions(reader.trailer["/Root"].get_object())
+    return {"pages": len(reader.pages), "fields": list(fields.values()), "scripts": len(actions), "actions": actions}
 
 
 def _kind(field_type: str, flags: int) -> str:

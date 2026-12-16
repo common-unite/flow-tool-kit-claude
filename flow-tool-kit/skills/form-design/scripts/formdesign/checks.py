@@ -306,6 +306,8 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     for where, rule in conditions.iter_rules(plan):
         count += 1
         errors += conditions.rule_problems(where, rule)
+    errors += conditions.required_when_problems(plan)  # a question required only when another answer holds (issue 549)
+    count += sum(1 for _ in conditions.iter_required(plan))
     errors += conditions.unread_problems(plan)  # found before the build yes, never partway through a build
     ir = planrules.load_ir(plan, base)
     found = planrules.frame_problems(plan, ir)

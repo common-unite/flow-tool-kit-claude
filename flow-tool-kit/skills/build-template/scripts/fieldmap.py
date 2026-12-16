@@ -93,6 +93,9 @@ def package_keys(field: dict, long_text: bool = True, cut: list | None = None) -
     keys: dict = {}
     if control == "Address":
         keys["addressFieldType__c"] = variant
+    if field.get("required_when") and not field.get("condition"):
+        # The question's Display: "Require when conditions are met" (the package's REQUIRED), with required_when as its rule
+        keys["displayType__c"] = "REQUIRED"
     if field.get("label"):
         # The Address row's label names the whole address for screen readers, the "is required" message and the
         # read-only view; on screen its address section's header shows it (address_title)

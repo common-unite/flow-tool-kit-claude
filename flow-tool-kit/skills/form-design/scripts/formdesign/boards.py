@@ -356,6 +356,8 @@ def field_node(f: dict, ctx: Ctx, section_rule, hide_label: bool, section: dict 
     inner = inner or gap_card(f)
     own = f.get("condition") or f.get("component_rule")
     badge = tag(conditions.describe(own, ctx.index, "field")) if own and own != section_rule else None
+    if not badge and f.get("required_when"):  # always shown, required only when its rule holds (issue 549)
+        badge = tag(conditions.describe_required(f["required_when"], ctx.index))
     inner["field"] = field_key(f)  # which question this is, for the parity check
     inside = [sensitive_tag(c, named=True) for c in (f.get("repeater") or {}).get("columns") or []]
     heading = None
@@ -613,7 +615,7 @@ def field_height(f: dict) -> int:
         return 50 + n * 46
     if c == "Picklist" and v == "separatedbuttons":
         return 80 if n <= 4 else 120
-    return 76 + (22 if f.get("help") else 0) + (28 if f.get("condition") else 0) + (26 if sensitive.mark(f) else 0)
+    return 76 + (22 if f.get("help") else 0) + (28 if f.get("condition") or f.get("required_when") else 0) + (26 if sensitive.mark(f) else 0)
 
 
 def text_height(rich: str) -> int:
@@ -1237,6 +1239,7 @@ def decide_lines(ctx: Ctx) -> list[str]:
         except Exception:  # a read the check cannot follow: the run says so in its own line
             findings = []
         lines += [f"Differs from your original: {f.text}" for f in findings if f.severity == sourcecheck.ERROR]
+        lines += script_notes(ir, ctx.plan)
     # Q59: the plain question for what no page asks, in both looks, and a marked one already in the pages
     lines += suggestions.notes(ctx.plan)
     lines += [f"Question: {q.get('ask')}" for q in ctx.plan.get("questions") or [] if isinstance(q, dict) and q.get("ask")]
@@ -1245,6 +1248,37 @@ def decide_lines(ctx: Ctx) -> list[str]:
     lines += [f"Assumed: {assumed}" for assumed in (planrules.signature_assumption(ctx.plan), planrules.address_assumption(ctx.plan)) if assumed]
     lines += [str(n) for n in ctx.plan.get("notes") or []]
     return [line for line in map(plain_note, lines) if line]
+
+
+def script_notes(ir: dict, plan: dict | None = None) -> list[str]:
+    """What a fillable PDF's scripts do that a page cannot show (issue 536): a question required only when another answer
+    holds and the plan could not write as its required_when (issue 549: it has a show rule too, or is always required), a
+    calculated answer, and a script the read could not follow, kept whole in the read so it is never silently dropped.
+    In plain words only: a box's internal name (amount_a) would read as the run's workings and be left off."""
+    written = {f.get("source_id") for page in (plan or {}).get("pages") or [] for s in page.get("sections") or []
+             for f in s.get("fields") or [] if f.get("required_when")}
+    def plain(text) -> str:
+        return " ".join(str(text or "").replace("_", " ").split())
+
+    fields = ir.get("fields") or []
+    labels = {str(f.get("id")): plain(f.get("label_as_printed") or f.get("label") or f.get("id")) for f in fields}
+    boxes = {str(f.get("pdf_field_name")): labels[str(f.get("id"))] for f in fields if f.get("pdf_field_name")}
+    lines = [f"Your original makes \u201c{labels.get(str(c.get('element_id')), plain(c.get('element_id')))}\u201d required only when "
+             f"{plain(c.get('reads_as')) or 'another answer holds'}: say whether it is required whenever it shows, or always."
+             for c in ir.get("conditions") or [] if c.get("action") == "require" and c.get("element_id") not in written]
+    lines += [f"Your original calculates \u201c{labels.get(str(f.get('id')))}\u201d as {plain(f['calculation_reads_as'])}: built as a "
+              "formula that recalculates as people type." for f in fields if f.get("calculation_reads_as")]
+    for script in ir.get("custom_scripts") or []:
+        if isinstance(script, dict) and script.get("unread"):
+            box = script.get("field")
+            where = f"on \u201c{boxes.get(box) or plain(box)}\u201d" if box else "when it opens"
+            body = " ".join(str(script.get("body") or "").split())
+            line = f"Your original runs a script {where} that was not read. What does it do? Without an answer it is left out."
+            room = NOTE_LINE - len(line) - 4  # its opening words beside it when the line has room and they are plain
+            if room > 20 and not WORKINGS.search(body):
+                line += f" ({body[:room - 3]}...)" if len(body) > room else f" ({body})"
+            lines.append(line)
+    return lines
 
 
 NOTES_TITLE_TEXT = "For you to decide"

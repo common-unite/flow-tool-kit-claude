@@ -24,7 +24,23 @@ The form type (survey, simple single page, two pages, three or more short pages,
 
 What the matcher does not cover (a funding request, demographics, an information page) comes from the blocks in [_shared/examples/brief-patterns/README.md](../_shared/examples/brief-patterns/README.md). An information page's detailed description is written from the website or the documents given.
 
-## 3. Read the chosen objects from the org
+## 3. The org's fields wait for the first canvas
+
+Nothing is read from the org before the first canvas: no describe, no query, not even of the target objects (ftk-start, step 3). Every target is drawn from the mappings and marked `verify`; the chosen objects are read in step 6, after "All sections drawn".
+
+## 4. Write capture.json and build ir.json
+
+Write `_forms/<slug>/capture.json` with `"platform": "brief"` and `"description"`, the person's description word for word: each asked section with its asked parts as its questions, once. References are one capture page titled References with `"repeat": true` and their four parts once, however many the description asks ("two references" is that Repeater's minimum, said with the defaults), never a "Reference 1" and a "Reference 2" block. Then build the IR with form-migrate's manual adapter: in chat, `first_pass.py _forms/brief-<slug> --capture -` with the capture on stdin writes `capture.json` and `ir.json` and prints the source in one command ([first-canvas.md](first-canvas.md)); the format in full is form-migrate's Google Forms and manual source reference, read only when a key is not on that page. Declare `"coverage": {"conditions": "none_exist"}` when the brief has no show-and-hide rules, and write a `note` on any field that needs a special control (an address block, a signature pad).
+
+A form a parent or guardian also signs copies [guardian-release.md](../_shared/examples/brief-patterns/guardian-release.md) and its capture. The worked example is [_shared/examples/form-3-page-release/](../_shared/examples/form-3-page-release/README.md): the brief, its `capture.json`, the `ir.json` the adapter builds from it, and the `plan.json` form-design writes. Copy its shape.
+
+## 5. Show the draft, then hand to form-design
+
+Nothing comes before the run's first line: no draft summary and no narration before the drawing ([_shared/standards/asking.md](../_shared/standards/asking.md), The reply says the run's lines). Go straight on to the drawing in the same reply; the pages, blocks, form type and targets, with the defaults taken, are said after the run's first line, among the assumptions, in a few lines, for correction. Ask nothing here: the closing lines are the run's (ftk-start's step 8), the build line among them, said as printed, never "Tell me which org". Then run form-design with the `ir.json` and the project config (the catalog too when one already ran; none is run for the draft) (load `flow-tool-kit:form-design` with the Skill tool; in chat, the fast path in [first-canvas.md](first-canvas.md) draws the first canvas, and form-design's SKILL.md is read after it).
+
+## 6. After the first canvas: read the chosen objects from the org
+
+Once "All sections drawn", and only after a yes that names the org (the component library's pull, ftk-start step 3):
 
 Read Form Submission and every target object live from the org (narrow queries through the Salesforce connector in chat, never a whole describe; `sf sobject describe` in Claude Code), never from local files: in chat there are none. For each field take, in order:
 
@@ -35,13 +51,3 @@ Read Form Submission and every target object live from the org (narrow queries t
 Only when none fits, propose a new field as a question; no form is created before it has a home ([_shared/standards/org-connector.md](../_shared/standards/org-connector.md), A field the org lacks). With no org connected, mark every target `verify`; the design is still complete.
 
 **Outbound Funds:** a Funding Program links to the Form Template, and the conversion creates the Funding Request with the converted Contact. **Nonprofit Cloud Individual Application:** there is no packaged conversion flow, which is the normal case: plan a custom conversion flow and a controller update (or a custom controller) with **new-mapping-flow**, and note that the application's account must be a person account.
-
-## 4. Write capture.json and build ir.json
-
-Write `_forms/<slug>/capture.json` with `"platform": "brief"` and `"description"`, the person's description word for word: each asked section with its asked parts as its questions, once. References are one capture page titled References with `"repeat": true` and their four parts once, however many the description asks ("two references" is that Repeater's minimum, said with the defaults), never a "Reference 1" and a "Reference 2" block. Then build the IR with form-migrate's manual adapter (form-migrate's Google Forms and manual source reference). Declare `"coverage": {"conditions": "none_exist"}` when the brief has no show-and-hide rules, and write a `note` on any field that needs a special control (an address block, a signature pad).
-
-A form a parent or guardian also signs copies [guardian-release.md](../_shared/examples/brief-patterns/guardian-release.md) and its capture. The worked example is [_shared/examples/form-3-page-release/](../_shared/examples/form-3-page-release/README.md): the brief, its `capture.json`, the `ir.json` the adapter builds from it, and the `plan.json` form-design writes. Copy its shape.
-
-## 5. Show the draft, then hand to form-design
-
-Nothing comes before the run's first line: no draft summary and no narration before the drawing ([_shared/standards/asking.md](../_shared/standards/asking.md), The reply says the run's lines). Go straight on to the drawing in the same reply; the pages, blocks, form type and targets, with the defaults taken, are said after the run's first line, among the assumptions, in a few lines, for correction. Ask nothing here: the closing lines are the run's (ftk-start's step 8), the build line among them, said as printed, never "Tell me which org". Then run form-design with the `ir.json` and the project config (the catalog too when one already ran; none is run for the draft) (load `flow-tool-kit:form-design` with the Skill tool; in chat, read its SKILL.md).

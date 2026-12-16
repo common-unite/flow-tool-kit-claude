@@ -9,6 +9,8 @@ This skill answers one question about a form: **what does it actually do?** It r
 
 **Bring us whatever form you have.** FormAssembly and PDF forms get the deepest read (FormAssembly is the only source that also carries its Salesforce mapping). A brief for a form that does not exist yet works the same way. So do a Word document, a custom web form by its address, any other form builder, screenshots or phone photos of a paper form, and a spreadsheet listing the questions. When no reader fits, Claude reads the form itself and writes down every question faithfully, marking what it cannot see as unknown; the draft then takes a recommendation for whatever is missing and lists it as an assumption. No source is turned away for lack of an adapter.
 
+**In chat, a form's first canvas runs on ftk-start's fast path** (its references/first-canvas.md), which carries this skill's PDF and FormAssembly commands: this page and its references are read after the first canvas, or when a read needs them (a Chrome read, a source with no script).
+
 It is usually run by **ftk-start**, which asks the one question a source form needs (its look) and takes the setup defaults. Nothing reads the org before the form's first canvas. It can also be run on its own.
 
 ## Where it runs
