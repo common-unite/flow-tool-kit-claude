@@ -32,7 +32,11 @@ To draw the page, load `flow-tool-kit-sites:design-to-blocks` with the Skill too
 
 ## The Site Blocks design system
 
-This plugin ships one design system, **FlowToolKit Site Blocks**, in its own `design-system/` folder: `README.md`, `Choosing-blocks.md` (how to pick blocks for a page), `tokens.json`, `tokens.css`, the index, `components/` (the bundle, the Aura and LWR stylesheets, `index.d.ts`, one card per block, and the libraries in `components/lib/`) and `assets/` (the packaged photos and volunteer art). This folder holds the files about it:
+This plugin ships one design system, **FlowToolKit Site Blocks**, in its own `design-system/` folder: `README.md`, `Choosing-blocks.md` (how to pick blocks for a page), `tokens.json`, `tokens.css`, the index, `components/` (the bundle, the Aura and LWR stylesheets, `index.d.ts`, one card per block, and the libraries in `components/lib/`) and `assets/` (the packaged photos and volunteer art).
+
+**Flow Tool Kit 5.10 blocks.** A plan may offer, by name, the **Text** block (Text, Accordion or Tabs), the **Heading** block (Classic, with Pills, a Number and the Side Rule), **Heading Level** H1 to H3, the Record Card and pill colours, and the block's object for Insert Field. Building them needs Flow Tool Kit 5.10 or later in the org: design-to-blocks and build-site-pages read the version and say so in one line.
+
+This folder holds the files about it:
 
 | File | What it holds |
 |---|---|

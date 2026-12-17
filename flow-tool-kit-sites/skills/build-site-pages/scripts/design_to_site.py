@@ -39,7 +39,11 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(1, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+sys.path.insert(2, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib" / "orgreads"))
 import brandvalues  # noqa: E402  what each value of a brand kit may be
+import ftkversion  # noqa: E402  the installed Flow Tool Kit version, as flow-tool-kit:org-catalog reads it (issue 577)
+import siblings  # noqa: E402
+import siteprops  # noqa: E402  design-to-blocks' props check, and what needs Flow Tool Kit 5.10 (issue 577)
 import site_views  # noqa: E402
 
 COLLECTIONS = {"items", "bullets", "stats", "buttons", "badges", "tableColumns", "columns"}
@@ -80,6 +84,9 @@ parser.add_argument("--public-yes", action="store_true", help="with --entire-sit
 parser.add_argument("--site-config", help="site.json: design-to-blocks' palette, brand and shared page settings, plus title, branding, headTokens and authenticationType")
 parser.add_argument("--palette", help="palette.json: named colours; any \"$name\" value in the design or the site config becomes the colour")
 parser.add_argument("--brand-kit", help="brand-kit.json from the flow-tool-kit:brand-kit skill: the palette, theme, fonts and button corners when nothing closer sets them")
+parser.add_argument("--ftk-version", help="the org's installed Flow Tool Kit version (default: site.json ftkVersion); read it with "
+                    "python3 <skill>/_shared/lib/orgreads/ftkversion.py --target-org <alias>")
+parser.add_argument("--target-org", help="read the installed Flow Tool Kit version from this org (a read, nothing written)")
 parser.add_argument("--footer-support", action="append", default=[], metavar="c:<component>",
                     help="a support component of your own for the theme footer (one that imports the custom components a form loads by name); repeatable")
 args = parser.parse_args()
@@ -210,6 +217,27 @@ def all_items(sections):
                 for tab in item.get("tabs") or []: stack += [(child, f"{where}, tab {tab.get('tabName')}") for child in tab.get("items") or []]
 
 
+def block_schema():
+    """The Site Blocks kit's tools/schema.json, in the sites-start skill beside this one"""
+    try:
+        tools = pathlib.Path(siblings.kits_home(str(SKILL_DIR), env="FTK_DESIGN_SYSTEMS_DIR")) / "tools" / "schema.json"
+    except siblings.NotFound as missing:
+        fail(f"the Site Blocks schema is needed to check the blocks before writing. {missing}")
+    return read_json(tools)
+
+
+def installed_version():
+    """--ftk-version, else a read of --target-org, else site.json's ftkVersion (design-to-blocks took it from flow-tool-kit:org-catalog)"""
+    if args.ftk_version:
+        return args.ftk_version
+    if args.target_org:
+        version, error = ftkversion.read(args.target_org)
+        if error:
+            fail(f"the Flow Tool Kit version was not read from {args.target_org}: {error}")
+        return version or "not installed"
+    return site_config.get("ftkVersion")
+
+
 def validate():
     """A listing that silently disappears is the usual surprise: a Repeater must arrive with its object and card,
     and a section's columns must add up to 12."""
@@ -224,6 +252,21 @@ def validate():
             if item.get("kind") == "repeater" and not (item.get("object") and item.get("card")):
                 missing = " and ".join(key for key in ("object", "card") if not item.get(key))
                 problems.append(f"Repeater in {'' if region == 'sections' else region + ' '}{where} has no {missing}: give it object, card, filter, sortField and emptyMessage in page.json, then run again.")
+    schema = block_schema()
+    for region in ("sections", "header", "footerContent"):
+        for where, item in all_items(design.get(region) if isinstance(design.get(region), list) else []):
+            props = item.get("props") or {}
+            wrong = siteprops.props_problems(props, schema) if item.get("kind") == "block" else []
+            if wrong:
+                problems.append(f"The {props.get('sectionType')} block in {'' if region == 'sections' else region + ' '}{where} has props the package "
+                                f"does not take: {'; '.join(wrong)}. Fix page.json (design-to-blocks' props check), then run again.")
+    found = siteprops.page_needs(design)
+    version = installed_version() if found else None
+    refused = siteprops.gate(found, version)
+    if refused:
+        problems.append(refused + ". Nothing was written.")
+    elif found and version is None:
+        problems.append(f"{siteprops.needs_line(list(found))}, and the org's version is not known: pass --ftk-version or --target-org. Nothing was written.")
     for component in args.footer_support:
         if not re.fullmatch(r"[A-Za-z][\w]*:[a-z]\w*", component):
             problems.append(f"--footer-support {component!r} is not a component name such as c:customSectionsLwrSupport.")

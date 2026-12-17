@@ -33,7 +33,8 @@ from . import conditions as conditions_module
 # Bump when a change would make an older ir.json misread rather than merely
 # lack a key. Consumers should refuse a major they do not know. 2.1 added the
 # optional page-section keys (``structure[].section``, ``fields[].repeat_section``,
-# ``fields[].submission_landing``); a 2.0 reader simply does not see them.
+# ``fields[].submission_landing``); a 2.0 reader simply does not see them. The optional
+# Likert keys (``structure[].likert``, ``fields[].likert_id``, mark_likert) need no bump.
 SCHEMA_VERSION = "2.1"
 
 # What a Flow Tool Kit page section draws (``structure[].section.component_type``)
@@ -248,7 +249,10 @@ def _section_problems(document: dict) -> list[str]:
         landing = section.get("submission_field_map")
         if landing is not None and not isinstance((landing or {}).get("fields"), dict):
             problems.append(f"{where}.submission_field_map has no fields object.")
+    likert = {n.get("id") for n in document.get("structure", []) if isinstance(n.get("likert"), dict)}
     for index, field in enumerate(document.get("fields", [])):
+        if field.get("likert_id") is not None and field["likert_id"] not in likert:
+            problems.append(f"fields[{index}].likert_id {field['likert_id']!r} is not a Likert matrix node.")
         owner = field.get("repeat_section")
         if owner is not None and owner not in repeating:
             problems.append(f"fields[{index}].repeat_section {owner!r} is not a Repeater or Table section.")
@@ -342,6 +346,32 @@ def derive_field_id(label: str, used: set[str]) -> str:
         suffix += 1
     used.add(candidate)
     return candidate
+
+
+def mark_likert(document: dict, node_id: str, field_ids: list, columns: list | None = None, label: str = "",
+                parent_id=None) -> dict | None:
+    """Mark a Likert matrix, statements that share one row of answer columns, as one structure node (issue 562): a node
+    with ``likert: {columns, rows}`` and each row's field ``likert_id``. Each statement stays its own question, so every
+    count is unchanged; form-design draws the rows as one likert section. Marked only with two rows or more that offer
+    the same single choices (the columns, else the first row's options), never a yes or no only."""
+    fields = {f.get("id"): f for f in document.get("fields") or []}
+    rows = [fields[i] for i in field_ids if i in fields]
+    scales = {tuple(sorted(str(o.get("label") or "").strip().lower() for o in f.get("options") or [])) for f in rows}
+    scale = next(iter(scales)) if len(scales) == 1 else ()
+    if len(rows) < 2 or len(scale) < 2 or any(f.get("multiple") for f in rows) or set(scale) <= YES_NO:
+        return None
+    node = {"id": node_id, "tag": "group", **({"label": label} if label else {}), "layout": ["likert"],
+            "parent_id": parent_id, "has_condition": False,
+            "likert": {"columns": list(columns or [o.get("label") for o in rows[0]["options"]]),
+                       "rows": [f["id"] for f in rows]}}
+    document.setdefault("structure", []).append(node)
+    for f in rows:
+        f["likert_id"] = node_id
+    return node
+
+
+# A scale of these alone is a run of yes or no questions, never a Likert matrix.
+YES_NO = {"yes", "no", "n/a", "na", "not applicable", "unsure", "not sure", "don't know"}
 
 
 def show_rules(document: dict) -> list[list[dict]]:

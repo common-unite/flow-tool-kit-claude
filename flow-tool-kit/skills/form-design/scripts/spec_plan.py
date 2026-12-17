@@ -72,10 +72,10 @@ LOOKUPS = {"lookup": "standard", "picker": "recordpicker"}
 PLACEHOLDERS = {"flow": ("Flow", "FlowApiName__c", "flow-section", "build-flow-section"),
                 "lwc": ("Lightning Web Component", "lwcComponentName__c", "custom-lwc", "build-custom-lwc")}
 SIGNERS = {"respondent": "respondent", "applicant": "respondent", "guardian": "guardian", "parent": "guardian"}
-# A section reuses a library component on its own only on a strong overlap: the fields they share (labels ignored, as
+# A library component is suggested for a section only on a strong overlap: the fields they share (labels ignored, as
 # org-catalog's match counts them) are at least AUTO_REUSE of the larger set, and every question of the section is on the
 # component, so a reused section never loses a question. 0.8 lets a component carry at most one field in five the source
-# does not ask (named on its LIBRARY line); anything looser is the person's question, never automatic.
+# does not ask (named on its LIBRARY line); anything looser is not suggested. A suggestion is reused only on a yes.
 AUTO_REUSE = 0.8
 # A control's answer saves into an existing field of these types only (words of fields.json's type, lower case)
 FIELD_TYPES = {"TextInput": ("text", "string"), "TextArea": ("textarea", "text area", "long text", "rich text"),
@@ -290,6 +290,13 @@ def question_opts(q: dict, errors: list) -> dict:
             out["label"] = word[6:].strip()
         elif low.startswith("options "):
             out["options"] = [o.strip() for o in word[8:].split(";") if o.strip()]
+        elif low.startswith("filter "):
+            # A Record Picker's filter (recordPickerConfig__c): "Type = School; BillingState = {{state}}", each one must hold
+            pairs = [[x.strip() for x in part.split("=", 1)] for part in word[7:].split(";") if part.strip()]
+            if not pairs or any(len(pair) != 2 or not re.fullmatch(r"[A-Za-z][\w.]*", pair[0]) or not pair[1] for pair in pairs):
+                errors.append(f"line {q['line']}: {word!r}: write \"filter <Field> = <value>\", \"; \" between two")
+            else:
+                out["filter"] = pairs
         else:
             errors.append(f"line {q['line']}: {word!r} is not a question setting (see references/spec.md and spec-more.md)")
     return out
@@ -598,6 +605,18 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         spec_pages = {page_of[where[i]] for i in under}
         one = next(iter(spec_pages)) if len(spec_pages) == 1 else None
         rule["element_id"] = one if one and all(i in under for i in where if page_of[where[i]] == one) else None
+    # A spec section of exactly one source Likert matrix's rows (form-migrate's likert_id) is drawn as that matrix: the
+    # starter keeps it one section, never regrouped by what its rows ask (issue 562)
+    likert = {}
+    for sid in set(where.values()):
+        marks = {(by_id.get(i) or {}).get("likert_id") for i in where if where[i] == sid}
+        rows = [i for i in where if where[i] == sid]
+        source = nodes.get(next(iter(marks))) if len(marks) == 1 and len(rows) > 1 else None
+        if isinstance((source or {}).get("likert"), dict):
+            likert[sid] = source["likert"]
+    for node in structure:
+        if node["id"] in likert and not node.get("repeat"):
+            node["likert"] = likert[node["id"]]
     work["structure"] = structure
     work["source_headings"] = bool(printed)  # whether the source prints section headings: the spec's own titles are not the source's
     # The spec's order; a shell keeps the source's order inside each section
@@ -605,6 +624,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     fields = []
     for i in order:
         f = dict(by_id[i], section_id=where[i], section_path=where[i])  # the source given is never changed
+        if f.get("likert_id"):
+            f["likert_id"] = where[i]  # the matrix is its spec section now (likert, above)
         settings = placed[i][2]
         if "required" in settings:
             f["required"] = settings["required"]
@@ -647,14 +668,15 @@ def read_library(path, folder: pathlib.Path, errors: list) -> dict | None:
     return None
 
 
-def reuse(component: dict, known: dict, why: str, question: str, auto: dict | None = None) -> None:
-    """A plan component made a reuse of a library component, the way a catalog match is recorded (catalog_match and the
-    reuse question, recommended reuse and unanswered until the person says). auto: the run matched it, not the spec."""
+def reuse(component: dict, known: dict, why: str, question: str) -> None:
+    """A plan component made a reuse of the library component the spec's `reuse` line names, the way a catalog match is
+    recorded (catalog_match and the reuse question, recommended reuse and unanswered until the person says). A match the
+    run finds on its own is only a suggestion (library_sections), asked by name at build time."""
     key = component["key"]
     component.clear()
     component.update(key=key, decision="reuse", name=known["name"], object=known.get("object") or "Form_Submission__c",
-                     shape=known.get("kind") or "record", reason=("Library match: " if auto else "Catalog match: ") + why,
-                     catalog_match={"name": known["name"], "why": why, **(auto or {})},
+                     shape=known.get("kind") or "record", reason="Catalog match: " + why,
+                     catalog_match={"name": known["name"], "why": why},
                      asked={"question": question, "recommended": "reuse", "answer": ""})
 
 
@@ -716,6 +738,26 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
     return out
 
 
+def missing_lookup(entry: dict, library) -> dict | None:
+    """A lookup question whose field the org's read (the library's fields.json) does not list on its object: one line for
+    the For you to decide board (issue 562), since the build cannot create a lookup field. None with no read of that object."""
+    objects = {_object(o): d.get("fields") for o, d in (((library or {}).get("fields") or {}).get("objects") or {}).items()}
+    known = objects.get(_object(entry.get("object")))
+    name = str(entry.get("field") or "")
+    if not isinstance(known, dict) or {_object(n) for n in known} & {_object(name)}:
+        return None
+    # In words: the board leaves out a line holding an API name (boards.WORKINGS)
+    def plain(api):
+        return re.sub(r"__c$", "", str(api).removeprefix("FlowToolKit__")).replace("_", " ")
+
+    target = (entry.get("config") or {}).get("objectLabel") or "its object"
+    return {"feature": f"the lookup field for “{entry.get('label')}”",
+            "needed": f"this org has no {plain(name)} lookup field on {plain(entry.get('object') or 'Form_Submission__c')}; "
+                      f"create it in Setup as a lookup to {target} "
+                      "before the build, which cannot create one",
+            "evidence": "the org read's fields (the library's fields.json)", "field": name}
+
+
 def plan_sections(plan: dict):
     return [(page, section) for page in plan["pages"] for section in page["sections"]]
 
@@ -733,10 +775,11 @@ def matcher():
 
 
 def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
-    """Each section whose questions a library component holds (AUTO_REUSE) reuses it, a mapped one first. Never a section the
-    spec decided (reuse or new), never a Repeater or Table section unless the component is a row form, and the reverse. A
-    component is reused once per form, and never where its own fields are asked by another section (two addresses on one
-    set of Contact fields)."""
+    """Each section whose questions a library component holds (AUTO_REUSE) gets it as a suggestion (library_match), a mapped
+    one first; the section stays new until the person says reuse in the build question. Never a section the spec decided
+    (reuse or new), never a Repeater or Table section unless the component is a row form, and the reverse. A component is
+    suggested once per form, and never where its own fields are asked by another section (two addresses on one set of
+    Contact fields)."""
     fields_doc = (library.get("fields") or {}).get("objects") or {}
     aims = {_object(o) for o in (plan.get("intake") or {}).get("objects") or []} | {_object(None)}
     rows = []
@@ -792,18 +835,23 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
         if diff["existing_only"]:
             why += f", and adds {', '.join(map(str, diff['existing_only']))} that the source does not ask"
         mapped = bool(row.get("mapped"))
-        reuse(component, row, why, f"I reused {row.get('label') or row['name']} from your component library for {title} ({why}). "
-                                   "Keep it, or build this section new?",
-              {"auto": True, "mapped": mapped, **({"submission_map": row["submission_map"], "lookup_field": row.get("lookup_field") or "ALL"} if mapped else {}), "overlap": f"{asked} of {held}"})
-        line = (f"LIBRARY: section {title!r} reuses {row['name']} ({row.get('label') or row['name']}): {why}; "
-                + ("mapped to Form Submission" if mapped else "not mapped") + f". To undo: \"section: {placed[first][0]['title']} | new\"")
-        out.append({"kind": "section", "auto": True, "section": title, "component": row["name"], "mapped": mapped, "why": why, "line": line})
+        label = row.get("label") or row["name"]
+        # A suggestion, never a silent swap (issue 545): the section stays new, the canvas names the component, and
+        # build-template's one build question asks it by name; no answer builds the section new
+        component["library_match"] = {
+            "name": row["name"], "label": label, "object": row.get("object") or "Form_Submission__c", "shape": row.get("kind") or "record",
+            "why": why, "mapped": mapped, **({"submission_map": row["submission_map"], "lookup_field": row.get("lookup_field") or "ALL"} if mapped else {}),
+            "overlap": f"{asked} of {held}", "section": title, "question": f"Reuse your {label} for {title}?", "answer": ""}
+        line = (f"LIBRARY: section {title!r} could reuse {row['name']} ({label}): {why}; "
+                + ("mapped to Form Submission" if mapped else "not mapped") + ". Drawn as a suggestion and asked by name in the build "
+                f"question; built new without a yes. To leave it out: \"section: {placed[first][0]['title']} | new\"")
+        out.append({"kind": "section", "auto": True, "asked": True, "section": title, "component": row["name"], "mapped": mapped, "why": why, "line": line})
     return out
 
 
 def match_library(plan: dict, placed: dict, library: dict) -> list:
     """Before drawing, with no line from chat: the library's existing fields for new ones, then its components for whole
-    sections. Every match is one LIBRARY line and one entry of plan.library_matches; nothing is reused silently."""
+    sections, as suggestions. Every match is one LIBRARY line and one entry of plan.library_matches; nothing is reused silently."""
     matches = existing_fields(plan, placed, library.get("fields") or {})
     ocmatch = matcher()
     if ocmatch is not None:
@@ -850,6 +898,14 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             if entry.get("new_field") or not settings.get("field"):
                 errors.append(f"line {q['line']}: {i} as a lookup saves into a lookup field to {settings['lookup']} the org already has: "
                               "add \"| field <ApiName>\" (a new field cannot be a lookup)")
+            elif missing_lookup(entry, library):
+                plan.setdefault("gaps", []).append(missing_lookup(entry, library))
+        if settings.get("filter"):
+            if entry.get("variant") != "recordpicker":
+                errors.append(f"line {q['line']}: {i}: a filter is a Record Picker's: write \"| picker <Object>\" with it")
+            else:  # the standard record picker's shape, which build-template writes as the field's recordPickerConfig__c
+                criteria = [{"fieldPath": name, "operator": "eq", "value": value} for name, value in settings["filter"]]
+                entry.setdefault("config", {})["recordPickerConfig__c"] = json.dumps({"filter": {"criteria": criteria}}, separators=(",", ":"))
         when = settings.get("when")
         if when == "always":
             entry.pop("condition", None)
@@ -860,6 +916,11 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         elif not shell and entry.get("condition") and "conditions" not in entry["condition"]:
             errors.append(f"line {q['line']}: {i}'s show rule is in the source's words only ({entry['condition'].get('show_when')!r}): "
                           "write \"show when <question> = <value>\", or \"always\"")
+    for section in spec.sections():
+        # A spec section that lists exactly one source Likert matrix's rows (form-migrate's likert_id) keeps it as one
+        marks = [(by_id.get(i) or {}).get("likert_id") for i, (s, _, _) in placed.items() if s is section]
+        if len(marks) > 1 and len(set(marks)) == 1 and marks[0] and "placeholder" not in section["settings"]:
+            section["settings"].setdefault("likert", "Picklist")
     for section in spec.sections():
         settings = section["settings"]
         first = next((i for i, (s, _, _) in placed.items() if s is section), None)

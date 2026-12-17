@@ -139,6 +139,7 @@ Every key below is valid on every block type, though a type ignores a setting it
 | --- | --- | --- |
 | `headerGap` | Space Below Heading | `default`, `none`, `xxx-small`, `xx-small`, `x-small`, `small`, `medium`, `large`, `x-large`, `xx-large` |
 | `headingAlign` | Heading Alignment | `left`, `center`, `right` |
+| `headingLevel` | Heading Level | `1`, `2` (default), `3`: the heading's tag and size. Every type that draws a title takes it. One H1 per page; H3 for a smaller title inside a section |
 | `headingStyle` | Heading Style | `standard`, `statement` |
 
 ### Image

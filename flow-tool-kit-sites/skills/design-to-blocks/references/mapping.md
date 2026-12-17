@@ -23,6 +23,10 @@ Screenshots, a page from another tool, the organization's current site, a sketch
 | Names or logos | `pills` | Two groups side by side are two items in one section |
 | Closing band with buttons on the right | `hero`, `heroLayout: band`, `backgroundGradient: horizontal` | |
 | Origin story | `timeline` | |
+| A section title with a line of support text (Flow Tool Kit 5.10) | `heading`: the Classic layout, `sectionLabel` (eyebrow), `heading`, `subheading` | Pills (`badges`, each with `backgroundColor` and `textColor`), a Number (`headingNumber`, `numberColor`), the Side Rule (`borderLeft`, `borderColor`). No body, buttons or footnote: put a Text block under it |
+| Long formatted text: a description, eligibility, how to apply (Flow Tool Kit 5.10) | `text`, `items` of `title` and `description` (rich text) | Display Text, Accordion or Tabs, as `textDisplay`: `text` (with `columns` 1 to 4), `accordion` (`accordionMultiple`, `accordionBorders` all, dividers or none; an item's `open` is Open on Load) or `tabs`. On a record page, `visibility.objectApiName` names the block's object, so its rich text takes the record's fields with Insert Field |
+| The page title, or a smaller title inside a section (Flow Tool Kit 5.10) | `headingLevel` `1`, `2` (default) or `3` on any titled block | One H1 a page |
+| A Date Tile card whose badge top is not the brand colour (Flow Tool Kit 5.10) | Record Card `dateColor` and `dateInk` | Also `tileColor`, `progressColor`, `stripColor`, `bandColor`, `avatarColor`, each with its opacity |
 | A framed photo with a caption | `image`, `imageCaption: overlay` | |
 | Tighter or looser room around one part | `headerGap`, `bodyGap`, `statsGap`, `bulletsGap`, `buttonsGap`, `badgesGap`, `footnoteGap` | Each takes the spacing scale (`none`, `xxx-small` 8px, `xx-small` 16px, `x-small` 24px, `small` 40px, `medium` 64px and up) and sets the room under its part; `footnoteGap` the room above the footnote. Body, stats and bullets are hero only |
 | Something no block draws, with no behaviour and no record data | HTML Editor | Last resort, with a reason ([html-editor.md](html-editor.md)) |

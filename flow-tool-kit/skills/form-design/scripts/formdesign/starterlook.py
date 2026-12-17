@@ -168,6 +168,7 @@ def regroup(page: dict, page_label, signers: dict) -> None:
     out, made = [], []
     for section in page["sections"]:
         if (not generic(section.get("Header_Title__c"), page_label) or len(section["fields"]) < 2
+                or section.get("inner_type") == "likertSection"  # a Likert matrix is one component, never split (issue 562)
                 or any(f.get("control") == "Address" for f in section["fields"])):  # an address is one component, never split
             out.append(section)
             continue

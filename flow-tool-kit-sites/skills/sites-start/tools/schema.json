@@ -1,6 +1,6 @@
 {
  "generatedFrom": "siteDesignBlockConfig + siteDesignBlockPropertyEditor",
- "optionLists": 51,
+ "optionLists": 56,
  "paneTitles": {
   "card": "Card",
   "cardContent": "Card Content",
@@ -25,6 +25,35 @@
   "images": "Images"
  },
  "options": {
+  "ACCORDION_BEHAVIOUR_OPTIONS": [
+   {
+    "value": "single",
+    "label": "Single",
+    "description": ""
+   },
+   {
+    "value": "multiple",
+    "label": "Multiple",
+    "description": ""
+   }
+  ],
+  "ACCORDION_BORDER_OPTIONS": [
+   {
+    "value": "all",
+    "label": "All",
+    "description": ""
+   },
+   {
+    "value": "dividers",
+    "label": "Dividers",
+    "description": ""
+   },
+   {
+    "value": "none",
+    "label": "None",
+    "description": ""
+   }
+  ],
   "ALIGN_OPTIONS": [
    {
     "value": "left",
@@ -513,6 +542,23 @@
     "value": "above",
     "label": "Across the top",
     "description": "Full width, with the body and the media side by side under it"
+   }
+  ],
+  "HEADING_LEVEL_OPTIONS": [
+   {
+    "value": "1",
+    "label": "H1",
+    "description": "The page title. Use one per page"
+   },
+   {
+    "value": "2",
+    "label": "H2",
+    "description": "A section title. The default"
+   },
+   {
+    "value": "3",
+    "label": "H3",
+    "description": "A smaller title inside a section"
    }
   ],
   "HEADING_STYLE_OPTIONS": [
@@ -1139,6 +1185,45 @@
     "description": "Faint squared graph paper"
    }
   ],
+  "TEXT_COLUMN_OPTIONS": [
+   {
+    "value": "1",
+    "label": "1 Column",
+    "description": ""
+   },
+   {
+    "value": "2",
+    "label": "2 Columns",
+    "description": ""
+   },
+   {
+    "value": "3",
+    "label": "3 Columns",
+    "description": ""
+   },
+   {
+    "value": "4",
+    "label": "4 Columns",
+    "description": ""
+   }
+  ],
+  "TEXT_DISPLAY_OPTIONS": [
+   {
+    "value": "text",
+    "label": "Text",
+    "description": "Each item's body as paragraphs, under its optional title, in 1 to 4 columns."
+   },
+   {
+    "value": "accordion",
+    "label": "Accordion",
+    "description": "Each item is a row that opens to show its body."
+   },
+   {
+    "value": "tabs",
+    "label": "Tabs",
+    "description": "Each item is a tab; its body shows when the tab is chosen. Tabs that do not fit go into a More menu."
+   }
+  ],
   "TIMELINE_ORIENTATION_OPTIONS": [
    {
     "value": "horizontal",
@@ -1598,6 +1683,34 @@
    ],
    "panes": [
     "items"
+   ],
+   "type": "opacity",
+   "options": null,
+   "help": "",
+   "sources": [
+    "config.COLOR_FIELDS"
+   ]
+  },
+  "numberColor": {
+   "labels": [
+    "Number Color"
+   ],
+   "panes": [
+    "heading"
+   ],
+   "type": "color",
+   "options": null,
+   "help": "Ink for the number beside the title. Leave empty to use the accent color.",
+   "sources": [
+    "config.COLOR_FIELDS"
+   ]
+  },
+  "numberColorOpacity": {
+   "labels": [
+    "Number Color Opacity"
+   ],
+   "panes": [
+    "heading"
    ],
    "type": "opacity",
    "options": null,
@@ -2131,6 +2244,21 @@
     "editor.html"
    ]
   },
+  "headingNumber": {
+   "labels": [
+    "Number"
+   ],
+   "panes": [
+    "heading"
+   ],
+   "type": "text",
+   "options": null,
+   "help": "A large number beside the title, such as 01 or 2. Leave empty for none.",
+   "sources": [
+    "editor.js",
+    "editor.html"
+   ]
+  },
   "width": {
    "labels": [
     "Width"
@@ -2414,6 +2542,21 @@
     "editor.html"
    ]
   },
+  "textDisplay": {
+   "labels": [
+    "Display"
+   ],
+   "panes": [
+    "items"
+   ],
+   "type": "radio",
+   "options": "TEXT_DISPLAY_OPTIONS",
+   "help": "The same items as paragraphs, an accordion or tabs. Switching keeps every item.",
+   "sources": [
+    "editor.js",
+    "editor.html"
+   ]
+  },
   "factsDisplay": {
    "labels": [
     "Display"
@@ -2615,6 +2758,20 @@
     "editor.html"
    ]
   },
+  "headingLevel": {
+   "labels": [
+    "Heading Level"
+   ],
+   "panes": [
+    "heading"
+   ],
+   "type": "",
+   "options": "HEADING_LEVEL_OPTIONS",
+   "help": "",
+   "sources": [
+    "editor.html"
+   ]
+  },
   "headingAlign": {
    "labels": [
     "Heading Alignment"
@@ -2624,6 +2781,21 @@
    ],
    "type": "",
    "options": "ALIGN_OPTIONS",
+   "help": "",
+   "sources": [
+    "editor.html"
+   ]
+  },
+  "borderLeft": {
+   "labels": [
+    "Left"
+   ],
+   "panes": [
+    "heading",
+    "border"
+   ],
+   "type": "",
+   "options": null,
    "help": "",
    "sources": [
     "editor.html"
@@ -2709,6 +2881,20 @@
     "editor.html"
    ]
   },
+  "accordionBorders": {
+   "labels": [
+    "Borders"
+   ],
+   "panes": [
+    "items"
+   ],
+   "type": "",
+   "options": "ACCORDION_BORDER_OPTIONS",
+   "help": "",
+   "sources": [
+    "editor.html"
+   ]
+  },
   "countUp": {
    "labels": [],
    "panes": [
@@ -2731,7 +2917,7 @@
     "cardStyle"
    ],
    "type": "",
-   "options": "COLUMN_OPTIONS",
+   "options": null,
    "help": "",
    "sources": [
     "editor.html"
@@ -2831,20 +3017,6 @@
   "borderTop": {
    "labels": [
     "Top"
-   ],
-   "panes": [
-    "border"
-   ],
-   "type": "",
-   "options": null,
-   "help": "",
-   "sources": [
-    "editor.html"
-   ]
-  },
-  "borderLeft": {
-   "labels": [
-    "Left"
    ],
    "panes": [
     "border"
@@ -2956,6 +3128,8 @@
  "rendererKeys": [
   "accentColor",
   "accentColorOpacity",
+  "accordionBorders",
+  "accordionMultiple",
   "attachToPrevious",
   "attribution",
   "attributionDetail",
@@ -3032,6 +3206,7 @@
   "headingColor",
   "headingColorOpacity",
   "headingHighlight",
+  "headingNumber",
   "headingStyle",
   "heroLayout",
   "hoverStyle",
@@ -3054,6 +3229,8 @@
   "labelColor",
   "labelColorOpacity",
   "labelSize",
+  "numberColor",
+  "numberColorOpacity",
   "opensOn",
   "overlapBottom",
   "overlapMargin",
@@ -3080,6 +3257,7 @@
   "statsPlacement",
   "textColor",
   "textColorOpacity",
+  "textDisplay",
   "timelineBaseColor",
   "timelineBaseColorOpacity",
   "timelineMarkerInk",
@@ -3242,6 +3420,20 @@
     "type": "checkbox",
     "options": null,
     "help": "A soft ring every 2.2 seconds, for urgency badges and live counters. One per page."
+   },
+   {
+    "name": "backgroundColor",
+    "label": "Background Color",
+    "type": "color",
+    "options": null,
+    "help": ""
+   },
+   {
+    "name": "textColor",
+    "label": "Font Color",
+    "type": "color",
+    "options": null,
+    "help": ""
    }
   ],
   "tableColumns": [
@@ -3320,6 +3512,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "badges",
     "buttons",
     "image",
@@ -3489,12 +3682,16 @@
   },
   "heading": {
    "label": "Heading",
-   "deprecated": true,
+   "deprecated": false,
    "features": [
     "content",
+    "headerGap",
+    "partGaps",
     "badges",
-    "buttons",
-    "motion"
+    "motion",
+    "headingLevel",
+    "headingNumber",
+    "sideRule"
    ],
    "contentFields": [
     {
@@ -3502,28 +3699,21 @@
      "label": "Eyebrow",
      "type": "richtext",
      "group": "heading",
-     "help": "Small uppercase line above the heading."
+     "help": "Small uppercase line above the title."
     },
     {
      "name": "heading",
-     "label": "Heading",
+     "label": "Title",
      "type": "richtext",
      "group": "heading",
      "help": ""
     },
     {
      "name": "subheading",
-     "label": "Supporting Copy",
+     "label": "Subtitle",
      "type": "richtext",
      "group": "heading",
      "help": ""
-    },
-    {
-     "name": "footnote",
-     "label": "Footnote",
-     "type": "richtext",
-     "group": "footnote",
-     "help": "Small line rendered below the section content."
     }
    ],
    "collections": {}
@@ -3631,6 +3821,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "buttons",
@@ -3709,11 +3900,86 @@
     }
    }
   },
+  "text": {
+   "label": "Text",
+   "deprecated": false,
+   "features": [
+    "content",
+    "headingLevel",
+    "headerGap",
+    "items",
+    "columns",
+    "textDisplay",
+    "motion"
+   ],
+   "contentFields": [
+    {
+     "name": "sectionLabel",
+     "label": "Section Label",
+     "type": "richtext",
+     "group": "heading",
+     "help": ""
+    },
+    {
+     "name": "heading",
+     "label": "Heading",
+     "type": "richtext",
+     "group": "heading",
+     "help": ""
+    },
+    {
+     "name": "subheading",
+     "label": "Supporting Copy",
+     "type": "richtext",
+     "group": "heading",
+     "help": ""
+    },
+    {
+     "name": "footnote",
+     "label": "Footnote",
+     "type": "richtext",
+     "group": "footnote",
+     "help": ""
+    }
+   ],
+   "collections": {
+    "items": {
+     "noun": "Item",
+     "label": "Items",
+     "max": null,
+     "fields": [
+      {
+       "name": "title",
+       "label": "Title",
+       "type": "richtext",
+       "options": null,
+       "help": "The tab label or accordion row. On Text display, an optional small heading above the body."
+      },
+      {
+       "name": "description",
+       "label": "Body",
+       "type": "richtext",
+       "options": null,
+       "help": "Typed text, merge fields from Insert Field, or both. An item whose body comes out empty on the record is not shown on the live page."
+      },
+      {
+       "name": "open",
+       "label": "Open on Load",
+       "type": "checkbox",
+       "options": null,
+       "help": "This section starts open. With Single behaviour, only the first ticked section that has text starts open."
+      }
+     ],
+     "mediaWhen": null
+    }
+   }
+  },
   "timeline": {
    "label": "Timeline",
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "buttons",
@@ -3879,6 +4145,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "buttons",
@@ -3967,6 +4234,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "image",
@@ -4012,6 +4280,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "buttons",
@@ -4081,6 +4350,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "items",
@@ -4243,6 +4513,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "items",
@@ -4333,6 +4604,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "items",
@@ -4444,6 +4716,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "buttons",
@@ -4493,6 +4766,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "items",
@@ -4599,6 +4873,7 @@
    "deprecated": false,
    "features": [
     "content",
+    "headingLevel",
     "headerGap",
     "badges",
     "items",
@@ -4689,6 +4964,7 @@
    "deprecated": true,
    "features": [
     "content",
+    "headingLevel",
     "badges",
     "buttons",
     "image",
@@ -4954,10 +5230,12 @@
    "valueSpotlight"
   ],
   "keys": [
+   "avatarColor",
    "avatarType",
    "backgroundColor",
    "badge",
    "badgeStyle",
+   "bandColor",
    "buttons",
    "cardType",
    "cornerTag",
@@ -4965,6 +5243,8 @@
    "countdownEnded",
    "countdownUnits",
    "date",
+   "dateColor",
+   "dateInk",
    "description",
    "endDate",
    "eyebrow",
@@ -4983,12 +5263,14 @@
    "modalHeader",
    "modalWidth",
    "overlayStyle",
+   "progressColor",
    "progressCurrent",
    "progressTotal",
    "recordField",
    "recordSource",
    "rows",
    "scrimColor",
+   "stripColor",
    "stripIcon",
    "stripTone",
    "style",
@@ -4996,6 +5278,7 @@
    "tags",
    "target",
    "textColor",
+   "tileColor",
    "title",
    "type",
    "url",
@@ -5443,11 +5726,16 @@
   "asset_file",
   "attestation-card",
   "attestation-input",
+  "attestation-probe",
+  "attestation-probe-glyph",
   "attestation-radius",
   "attestation-surface",
   "attestation-target-size",
   "attestation-text",
+  "attestation-text-item",
   "attestationRichTextInput",
+  "avatar-bg",
+  "avatar-ink",
   "back-icon",
   "background-color",
   "background-image",
@@ -5466,6 +5754,13 @@
   "badge-remove",
   "badge-requires-correction",
   "badge-text",
+  "band",
+  "band-bg",
+  "band-caption",
+  "band-icon",
+  "band-image",
+  "band-ink",
+  "band-label",
   "banner-decor",
   "banner_image",
   "basic-slider-controls",
@@ -5474,6 +5769,9 @@
   "bg-parallax",
   "bleed-bottom",
   "bleed-edge",
+  "block-object",
+  "block-object-prompt",
+  "block-object-region",
   "block-row",
   "block-table",
   "body",
@@ -5513,6 +5811,9 @@
   "btn-sub",
   "btn-tier",
   "builder-body",
+  "builder-help",
+  "builder-help-icon",
+  "builder-help-link",
   "builder-toolbar",
   "builder-toolbar-settings",
   "builder-toolbar-title",
@@ -5529,6 +5830,7 @@
   "buttons-form-width",
   "buttons-layout",
   "c-combo-box",
+  "c-combo-box-grouped",
   "c-display-illustration-art",
   "c-display-image",
   "c-flow-data-table",
@@ -5554,6 +5856,7 @@
   "c-form-template-results",
   "c-form-template-section",
   "c-form-template-stages",
+  "c-icon-combo-box",
   "c-lightning-record-form",
   "c-lwc-section-renderer",
   "c-stripe-payment-form",
@@ -5568,6 +5871,7 @@
   "calendarPill",
   "calendarPillAction",
   "callout-statement",
+  "campaign-tag",
   "caption",
   "caption_top",
   "caption_under",
@@ -5579,8 +5883,10 @@
   "card-cover",
   "card-cta",
   "card-desc",
+  "card-description",
   "card-eyebrow",
   "card-eyebrow_above",
+  "card-footer",
   "card-grid",
   "card-heading",
   "card-icon",
@@ -5588,6 +5894,9 @@
   "card-link-overlay",
   "card-meta",
   "card-section",
+  "card-tag",
+  "card-tags",
+  "card-title",
   "card_active",
   "card_locked",
   "card_surrounding",
@@ -5609,9 +5918,13 @@
   "carousel-title",
   "carousel-viewport",
   "carousel_transform",
+  "catalog",
+  "catalog-footer",
+  "categories",
   "cell-emphasis",
   "cell-lead",
   "cell-stacked",
+  "check",
   "checkbox-border-color",
   "checkbox-color-background-checked",
   "checkbox-color-border-checked",
@@ -5632,6 +5945,7 @@
   "circle_prev",
   "classic-frame__header",
   "classic-frame__header_above",
+  "clear",
   "clear-signature",
   "close",
   "code-block",
@@ -5640,6 +5954,7 @@
   "col-6",
   "col-7",
   "col-8",
+  "color-cell",
   "color-controls",
   "color-danger",
   "color-footer",
@@ -5651,6 +5966,7 @@
   "color-mix",
   "color-primary-active",
   "color-primary-hover",
+  "color-row",
   "color-text",
   "cols-1",
   "cols-2",
@@ -5674,6 +5990,7 @@
   "content-bottom",
   "content-stretch",
   "content-top",
+  "contents",
   "control-row",
   "conversion_status",
   "correction-details",
@@ -5701,6 +6018,7 @@
   "data-ftk-cpe-radio",
   "data-ftk-rich-text",
   "data-index",
+  "data-object-mismatch",
   "dataTableHeader",
   "date-local",
   "date-picker-wrapper",
@@ -5771,10 +6089,12 @@
   "empty-actions",
   "enter-blur",
   "enter-cascade",
+  "enter-key-guard",
   "enter-rise",
   "enter-wipe",
   "enter-zoom",
   "entered",
+  "error",
   "facts-bar-fill",
   "facts-bar-head",
   "facts-bar-track",
@@ -5805,6 +6125,7 @@
   "fieldValue",
   "file-card-shadow",
   "file-upload-options",
+  "filters",
   "first-time",
   "fix-help-text",
   "fixedFooter",
@@ -5927,6 +6248,7 @@
   "ftk-border-scale-override",
   "ftk-brand-band",
   "ftk-brand-link",
+  "ftk-brand-links",
   "ftk-brand-logo",
   "ftk-brand-question",
   "ftk-button-font-override",
@@ -5948,6 +6270,7 @@
   "ftk-eyebrow",
   "ftk-field-row",
   "ftk-field-spacing-default",
+  "ftk-file-upload-assistive-label",
   "ftk-flow-complete",
   "ftk-font-scale-override",
   "ftk-heading-actions",
@@ -5978,8 +6301,11 @@
   "ftk-option-description-below-field",
   "ftk-option-description_checkbox",
   "ftk-option-description_radio",
-  "ftk-option-help",
+  "ftk-option-hover",
   "ftk-option-text",
+  "ftk-option-tooltip",
+  "ftk-option-tooltip_end",
+  "ftk-option-tooltip_start",
   "ftk-pill",
   "ftk-placeholder-color-override",
   "ftk-print",
@@ -6005,6 +6331,7 @@
   "ftk-template-header",
   "ftk-template-link",
   "ftk-template-style-host",
+  "ftk-text-tabs",
   "ftk-toggle-inline",
   "ftk-toggle-input-height",
   "ftk-trailing-icon",
@@ -6037,8 +6364,11 @@
   "has-cover",
   "has-entrance",
   "has-error",
+  "has-image",
+  "has-number",
   "has-open-stage",
   "has-overlap",
+  "header-actions",
   "header-adjust-padding",
   "header-adjust-padding_table",
   "header-container",
@@ -6057,12 +6387,16 @@
   "heading-background",
   "heading-border-color",
   "heading-border-width",
+  "heading-divider",
   "heading-highlight",
   "heading-letter-spacing",
+  "heading-number",
+  "heading-row",
   "heading-text-transform",
   "height-transition",
   "help-color",
   "help-font-size",
+  "help-line",
   "helpText",
   "hero",
   "hero-badge",
@@ -6112,12 +6446,16 @@
   "icon-button-size",
   "icon-circle",
   "icon-pane",
+  "icon-preview",
   "icon-tile",
   "iconButtonPicklist",
   "image-fit-fit",
   "image-float",
+  "image-frame-toggle",
   "image-mascot",
   "image-padded",
+  "image-row",
+  "image-row-item",
   "image-tile",
   "image-tile-caption",
   "image-tile-caption_overlay",
@@ -6125,6 +6463,7 @@
   "image-tile-photo",
   "image-tile-title",
   "image_asset",
+  "import",
   "import-panel",
   "in-progress",
   "indicator-error-icon",
@@ -6158,12 +6497,15 @@
   "is-expandable",
   "is-loaded",
   "is-locked",
+  "is-narrow",
   "is-not-selected",
   "is-on",
   "is-open",
+  "is-pinned",
   "is-revealed",
   "is-selectable",
   "is-selected",
+  "issue",
   "item-label",
   "item-list",
   "item-row",
@@ -6176,10 +6518,12 @@
   "label-inline",
   "label-stacked",
   "large-flow-record-form-padding",
+  "layout",
   "layout-split",
   "left-input-field-padding",
   "letter-spacing",
   "lightning-button",
+  "lightning-combobox",
   "lightning-flow",
   "lightning-input",
   "lightning-input-address",
@@ -6228,7 +6572,12 @@
   "linear-gradient",
   "live-label_hover",
   "live-label_rest",
+  "loading",
   "loading-region",
+  "logo-defaults",
+  "logo-input",
+  "logo-picker",
+  "logo-settings",
   "long-text-clamp",
   "margin-bottom",
   "margin-left",
@@ -6266,10 +6615,20 @@
   "menu-trigger",
   "menu-trigger_bare",
   "merge-api",
+  "merge-crumb",
+  "merge-crumb-current",
+  "merge-crumb-link",
+  "merge-crumb-sep",
   "merge-label",
   "merge-list",
+  "merge-loading",
+  "merge-opens",
   "merge-option",
+  "merge-path",
   "merge-picker",
+  "merge-row",
+  "merge-status",
+  "merge-text",
   "merge-toggle",
   "message-card",
   "message-card__body",
@@ -6312,12 +6671,15 @@
   "no-image",
   "no-repeat",
   "noWrap",
+  "note",
+  "notice",
   "nullable_fields",
   "number-slider",
   "number-stepper",
   "number-stepper-input",
   "object-card",
   "object-card-row",
+  "office-hours",
   "offset-input",
   "older-overrides",
   "older-row",
@@ -6328,6 +6690,7 @@
   "overlap-group",
   "overrideFontColor",
   "overrides-accordion",
+  "overrides-body",
   "padding-bottom",
   "padding-left",
   "padding-top",
@@ -6335,6 +6698,7 @@
   "page-header-meta",
   "page-header-preview",
   "page-header-title",
+  "page-header_saved-above",
   "page-header_spread",
   "page-text",
   "pane",
@@ -6344,6 +6708,7 @@
   "panel-region",
   "panes",
   "parallax",
+  "parameter-input",
   "parentFormCMP",
   "path-scroller",
   "payment_intent",
@@ -6551,6 +6916,7 @@
   "read-only-border-color",
   "read-only-border-width",
   "read-only-radius",
+  "recipe",
   "record-card",
   "record-card-empty",
   "record-card-section",
@@ -6572,6 +6938,7 @@
   "repeater-divider",
   "repeater-spinner",
   "requires-correction",
+  "results",
   "results-actions",
   "results-frame",
   "resume-button-absolute",
@@ -6579,11 +6946,14 @@
   "review_screen",
   "rich-label-column",
   "rich-text-custom-flow-button",
+  "rich-text-custom-flow-button_sheet-open",
   "rich-text-show-text-toggle",
   "richtext-radius",
   "row",
   "row-chevron",
   "row-icon",
+  "row-input",
+  "row-status",
   "row-summary",
   "row-text",
   "row-title",
@@ -6651,6 +7021,7 @@
   "showcase-image",
   "showcase-list",
   "showcase-title",
+  "side-rule-toggle",
   "signature-image",
   "signature-line",
   "signature-x",
@@ -6678,6 +7049,13 @@
   "skeleton-icon",
   "skeleton-label",
   "skeleton-sub-heading",
+  "slds-accordion",
+  "slds-accordion__content",
+  "slds-accordion__list-item",
+  "slds-accordion__summary",
+  "slds-accordion__summary-action",
+  "slds-accordion__summary-content",
+  "slds-accordion__summary-heading",
   "slds-align-middle",
   "slds-align_absolute-center",
   "slds-assistive-text",
@@ -6704,6 +7082,7 @@
   "slds-button_icon",
   "slds-button_icon-inverse",
   "slds-button_neutral",
+  "slds-button_reset",
   "slds-carousel",
   "slds-carousel__autoplay",
   "slds-carousel__indicator",
@@ -6769,11 +7148,13 @@
   "slds-gutters",
   "slds-gutters_x-small",
   "slds-gutters_xx-small",
+  "slds-has-dividers_bottom-space",
   "slds-has-error",
   "slds-has-flexi-truncate",
   "slds-has-focus",
   "slds-has-title",
   "slds-hide",
+  "slds-hide_medium",
   "slds-hyphenate",
   "slds-icon-action-check",
   "slds-icon-text-default",
@@ -6804,6 +7185,7 @@
   "slds-is-open",
   "slds-is-relative",
   "slds-is-selected",
+  "slds-item",
   "slds-item_detail",
   "slds-item_label",
   "slds-large-size_1-of-10",
@@ -6957,6 +7339,7 @@
   "slds-p-vertical_small",
   "slds-p-vertical_x-large",
   "slds-p-vertical_x-small",
+  "slds-p-vertical_xx-large",
   "slds-p-vertical_xx-small",
   "slds-page-header__title",
   "slds-panel",
@@ -6995,6 +7378,7 @@
   "slds-scoped-notification_light",
   "slds-scrollable_y",
   "slds-show",
+  "slds-show_large",
   "slds-show_small",
   "slds-shrink",
   "slds-size",
@@ -7014,6 +7398,7 @@
   "slds-size_3-of-4",
   "slds-size_4-of-12",
   "slds-size_5-of-12",
+  "slds-size_6-of-12",
   "slds-size_medium",
   "slds-slds-container_fluid",
   "slds-split-view",
@@ -7117,13 +7502,16 @@
   "strip",
   "strip-arrow",
   "strip-arrows",
+  "strip-fill",
   "strip-foot",
+  "strip-ink",
   "style_sheet",
   "sub-modal-active",
   "subheading",
   "substep-row",
   "substep-title",
   "substeps-list",
+  "success-mark",
   "surface-attached",
   "surface-attached-below",
   "surface-clean",
@@ -7160,10 +7548,32 @@
   "table-shade",
   "table-shadow",
   "table-surface",
+  "template-card",
   "test",
+  "text-accordion",
+  "text-accordion-action",
+  "text-accordion-chevron",
+  "text-accordion-heading",
+  "text-accordion-item",
+  "text-accordion-panel",
+  "text-accordion-title",
   "text-align",
+  "text-block",
+  "text-borders-dividers",
+  "text-borders-none",
+  "text-button",
   "text-controls",
+  "text-empty-tag",
+  "text-flow",
+  "text-grid",
   "text-heading_medium",
+  "text-item",
+  "text-item-body",
+  "text-item-muted",
+  "text-item-title",
+  "text-panel",
+  "text-tab-panel",
+  "text-tabs",
   "text-transform",
   "textAreaCount",
   "textarea-border-color",
@@ -7179,7 +7589,9 @@
   "theme-section-padding_under-header",
   "thumb",
   "tile",
+  "tile-bg",
   "tile-copy",
+  "tile-ink",
   "tile_image",
   "time-pill",
   "time-selector-wrapper",
@@ -7256,12 +7668,16 @@
   "uiLabel",
   "uiOutputText",
   "unit-suffix",
+  "use",
   "utm_campaign",
   "utm_content",
   "utm_medium",
   "utm_source",
   "utm_term",
   "validation-summary",
+  "value-cell_line",
+  "value-cell_pair",
+  "value-source",
   "variant-compact",
   "variant-cta",
   "variant-hero",
@@ -7293,16 +7709,22 @@
   "visual-picker_vertical",
   "vp-caption",
   "vp-card",
+  "vp-card-compact",
   "vp-description",
   "vp-figure",
+  "vp-figure-compact",
   "vp-figure-hoverable",
   "vp-grid",
   "vp-icon",
   "vp-image",
   "vp-label-overlay",
   "vp-media",
+  "vp-name",
+  "vp-narrow",
   "vp-option",
+  "vp-text",
   "w3",
+  "whats-new",
   "wide-unit",
   "width-full",
   "width-inset",

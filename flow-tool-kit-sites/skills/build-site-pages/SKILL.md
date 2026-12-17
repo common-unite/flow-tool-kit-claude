@@ -57,7 +57,9 @@ python3 <skill>/scripts/design_to_site.py _site/<slug>/pages/<urlName>.json \
 
 Add `--entire-site` on one run (usually the home page) to write the site-wide parts: the header and footer, FlowToolKit LWR Support in the Theme Footer, the branding set, the head tokens and web font, the site's access (public only with `--public-yes`, passed after the person's yes in Step 4; without it a **Site access** line says a guest lands on the login page) and the navigation menu. Add `--footer-support c:<component>` for each support component of your own (fact 4).
 
-What it writes, refuses and prints, and why: [references/what-it-writes.md](references/what-it-writes.md); record pages and listings: `references/listings-and-record-pages.md`. It prints the number of Flow Tool Kit components Step 7 checks, the lines every report carries (Step 8) and each **Deviation**, something the site cannot take as drawn. Every deviation goes in the report.
+It builds the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field. Before writing it runs design-to-blocks' props check, and refuses those on an org below Flow Tool Kit 5.10 (read with `--target-org`).
+
+What it writes, refuses and prints, and why: [references/what-it-writes.md](references/what-it-writes.md); record pages and listings: `references/listings-and-record-pages.md`. It prints the number of Flow Tool Kit components Step 7 checks, the lines every report carries (Step 8) and each **Deviation**, something the site cannot take as drawn, for the report.
 
 ## Step 3: Photos the page needs
 
@@ -112,7 +114,7 @@ It waits for the publish job and prints one line with the site's public address.
 node <skill>/_shared/browser/render_check.cjs https://<site domain>/<prefix>/<urlName> [more pages] --expect <n>[,<n>] --shots _site/<slug>/checks/<yyyy-mm-dd>
 ```
 
-Point it at the public address, never the Builder or live-preview address. Each page loads logged out, at 1440 and 390 px wide. It checks the Flow Tool Kit components rendered against `--expect` (the generator's number) and whether LWR Support is on the page (an LWR requirement: an Aura page reads "not needed (Aura)" and never fails for it), among the rest; exit 1 on any FAIL. What it reports: `references/render-check.md`.
+Point it at the public address, never the Builder or live-preview address. Each page loads logged out, at 1440 and 390 px wide, and is checked against `--expect` (the generator's number) and for LWR Support; exit 1 on any FAIL. What it reports: `references/render-check.md`.
 
 Then look at the screenshots, every page at both widths, top to bottom (that page, After the table). A FAIL row is fixed (and the site published again) or named as a deviation. Say "checked as a guest" only with this table. Checking a page behind a login as a member needs a person to sign in as a test member, so ask before doing that.
 
@@ -126,4 +128,4 @@ Then look at the screenshots, every page at both widths, top to bottom (that pag
 
 ## LWR, Aura and the files
 
-LWR is the default and the shape everything above describes. An Aura site takes the same blocks with different metadata, no publish freeze and no LWR Support: `references/lwr-and-aura.md`. The scripts and helpers, one line each: `references/files.md`.
+LWR is the default. An Aura site takes the same blocks with different metadata, no publish freeze and no LWR Support: `references/lwr-and-aura.md`. The scripts and helpers, one line each: `references/files.md`.

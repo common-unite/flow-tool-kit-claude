@@ -403,7 +403,19 @@ def component_note(section: dict, ctx: Ctx) -> dict | None:
     if comp.get("decision") == "update":  # a change every other user of the component sees: a dark tag, not a quiet note
         n = len((comp.get("usage") or {}).get("consumers") or [])
         return tag(f"Updates shared component {name}, reaches {n} templates and components")
+    suggestion = library_suggestion(comp)
+    if suggestion:
+        text = f"{text} · {suggestion}" if text else suggestion
     return raw(f'<p class="fd-component">{esc(text)}</p>') if text else None
+
+
+def library_suggestion(comp: dict) -> str | None:
+    """A component library match not answered yet (issue 545): named as a suggestion over the section drawn new, never
+    swapped in; build-template's build question asks it by name, and no answer builds the section new."""
+    match = comp.get("library_match") or {}
+    if not match.get("name") or match.get("answer") or comp.get("decision") == "reuse":
+        return None
+    return f"Suggested: reuse your {match.get('label') or match['name']} ({match['name']}), asked when you build"
 
 
 def placeholder_section(section: dict, ctx: Ctx) -> list:

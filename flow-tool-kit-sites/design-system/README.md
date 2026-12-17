@@ -33,7 +33,7 @@ A page made only of default variants is not finished. Every page should use the 
 **Do**
 - Build a page as `Page` > `Section` > `Column` > blocks, the way Experience Builder stacks it.
 - Use columns wherever content sits side by side: copy beside a form, facts beside an application, cards three across. Columns add up to 12, one to four of them.
-- Pick blocks by what the content is: a Hero opens the page, Facts and Stats Bar give figures, Steps explain a process, Cards and Pricing compare, a Callout asks for one thing.
+- Pick blocks by what the content is: a Heading titles a section, Text holds long copy from the record, a Hero opens the page, Facts and Stats Bar give figures, Steps explain a process, Cards and Pricing compare, a Callout asks for one thing.
 - Set props with the block's own keys and only the package's values. The props check fails on anything else.
 - Use the packaged photos in `assets/Backgrounds`, `assets/People` and `assets/Bears` by their Asset File names (`backgroundImageAsset: "FlowToolKit__Background_Forest_Sunbeams"`).
 - Put forms in a `FormSlot` and design them in the Forms design system. Show the form inline when the page is for it, as a `button` for a secondary action (Ask a question), and as a pop-up on load (`modal`) only for a must-see notice or gate (the FormSlot card).
@@ -41,7 +41,8 @@ A page made only of default variants is not finished. Every page should use the 
 
 **Don't**
 - Don't add classes or styles to a block, or wrap one in your own markup. A look a block can't give is a design question to raise.
-- Don't use the soft-retired Heading and CTA types; a Hero without media opens a page, and a Callout asks for an action.
+- Don't use the soft-retired CTA type; a Hero without media opens a page, and a Callout asks for an action.
+- Don't borrow a Callout, a Hero or a Divider for a plain section title; that is the Heading's job.
 - Don't use em dashes in copy.
 
 ## Components
@@ -54,7 +55,7 @@ A page made only of default variants is not finished. Every page should use the 
 
 | Features | `FeaturesMotion`, `FeaturesBackgroundPhotos`, `FeaturesEveryImageStyle` and the rest: one setting's whole range |
 | Page examples | `PageVolunteer`, `PageFundingExamples` and the rest: whole demo pages |
-| Blocks | Every design in each block's card, with column widths and phone width: `Hero`, `StatsBar`, `Facts`, `Timeline`, `Quote`, `ActionCard`, `Carousel`, `Image`, `Gallery`, `Cards`, `Steps`, `Pricing`, `Callout`, `Table`, `Pills`, `RecordCard`, and `Block` for any type plus the shared settings |
+| Blocks | Every design in each block's card, with column widths and phone width: `Heading`, `Text`, `Hero`, `StatsBar`, `Facts`, `Timeline`, `Quote`, `ActionCard`, `Carousel`, `Image`, `Gallery`, `Cards`, `Steps`, `Pricing`, `Callout`, `Table`, `Pills`, `RecordCard`, and `Block` for any type plus the shared settings |
 | Shared parts | `SectionHeader`, `Buttons`, `Badges`, `Footnote`, `Icon` |
 
 ## Files

@@ -37,6 +37,8 @@ export interface BlockProps {
     accentColor?: string;
     /** Background: Accent Color Opacity */
     accentColorOpacity?: number;
+    /** Items: Borders */
+    accordionBorders?: "all" | "dividers" | "none";
     /** Arrangement: Arrangement */
     arrangement?: "stacked" | "split";
     /** Spacing */
@@ -87,7 +89,7 @@ export interface BlockProps {
     borderColor?: string;
     /** Border: Border Color Opacity */
     borderColorOpacity?: number;
-    /** Border: Left */
+    /** Heading / Border: Left */
     borderLeft?: string;
     /** Border: Right */
     borderRight?: string;
@@ -132,7 +134,7 @@ export interface BlockProps {
     /** Items: Auto-advance. How long each slide holds. Auto-advance pauses on hover, stops while the block is off screen, and stops entirely for visitors who prefer reduced motion. Arrows, dots and swipe always work. */
     carouselInterval?: "0" | "4" | "5" | "8";
     /** Items / Card Style: Columns */
-    columns?: "2" | "3" | "4" | "5";
+    columns?: string;
     /** Images: Content Position. Where the copy sits in the block's vertical space. Only has an effect once a Block Height is set. */
     contentPosition?: "center" | "bottom" | "top";
     /** Arrangement: Copy Width */
@@ -155,6 +157,10 @@ export interface BlockProps {
     headerPlacement?: "column" | "above";
     /** Heading: Heading Alignment */
     headingAlign?: "left" | "center" | "right";
+    /** Heading: Heading Level */
+    headingLevel?: "1" | "2" | "3";
+    /** Heading: Number. A large number beside the title, such as 01 or 2. Leave empty for none. */
+    headingNumber?: string;
     /** Heading: Heading Style */
     headingStyle?: "standard" | "statement";
     /** Arrangement: Button Placement */
@@ -195,6 +201,10 @@ export interface BlockProps {
     marginBottom?: "none" | "xxx-small" | "xx-small" | "x-small" | "small" | "medium" | "large" | "x-large" | "xx-large";
     /** Spacing: Margin Top */
     marginTop?: "none" | "xxx-small" | "xx-small" | "x-small" | "small" | "medium" | "large" | "x-large" | "xx-large";
+    /** Heading: Number Color. Ink for the number beside the title. Leave empty to use the accent color. */
+    numberColor?: string;
+    /** Heading: Number Color Opacity */
+    numberColorOpacity?: number;
     /** Spacing: Bottom */
     overlapBottom?: string;
     /** Spacing: Overlap Amount (px) */
@@ -253,6 +263,8 @@ export interface BlockProps {
     textColor?: string;
     /** Body: Text Color Opacity */
     textColorOpacity?: number;
+    /** Items: Display. The same items as paragraphs, an accordion or tabs. Switching keeps every item. */
+    textDisplay?: "text" | "accordion" | "tabs";
     /** Items: Marker Base. Fill behind each milestone marker. White by default so the markers read against any background. The ring around them follows the block's background on its own. */
     timelineBaseColor?: string;
     /** Items: Marker Base Opacity */
@@ -274,7 +286,7 @@ export interface BlockProps {
     /** Spacing: Width. Blocks stay inside their container by default. Full Bleed and Inset Band break out to the viewport, so only use them in a full width region. */
     width?: "contained" | "full" | "inset";
     buttons?: Array<{ label?: string; description?: string; type?: "url" | "formTemplate" | "formSubmission" | "flow" | "recordForm"; url?: string; target?: "same" | "new"; templateId?: string; flowApiName?: string; recordSource?: string; formMode?: "edit" | "readOnly"; recordField?: string; formQualifiedApiName?: string; modalWidth?: "small" | "medium" | "large" | "full"; modalHeader?: string; modalSubheader?: string; style?: "brand" | "light" | "accent" | "outline" | "link" | "panel"; backgroundColor?: string; textColor?: string }> | string;
-    badges?: Array<{ title?: string; style?: "neutral" | "brand" | "accent" | "outline"; pulse?: boolean }> | string;
+    badges?: Array<{ title?: string; style?: "neutral" | "brand" | "accent" | "outline"; pulse?: boolean; backgroundColor?: string; textColor?: string }> | string;
     tableColumns?: Array<{ label?: string; width?: "auto" | "narrow" | "wide" | "widest" | "fit"; align?: "left" | "center" | "right"; display?: "text" | "richtext" | "badge" | "emphasis"; hideOnTablet?: boolean }> | string;
 }
 
@@ -322,6 +334,21 @@ export interface FactsProps extends BlockProps {
     items?: Array<{ title?: string; value?: string; labelColor?: string; valueColor?: string }> | string;
 }
 export declare function Facts(props: FactsProps): JSX.Element;
+
+/** Text block: sectionType "text". */
+export interface TextProps extends BlockProps {
+    /** Heading: Section Label */
+    sectionLabel?: string;
+    /** Heading: Heading */
+    heading?: string;
+    /** Heading: Supporting Copy */
+    subheading?: string;
+    /** Footnote: Footnote */
+    footnote?: string;
+    /** Items */
+    items?: Array<{ title?: string; description?: string; open?: boolean }> | string;
+}
+export declare function Text(props: TextProps): JSX.Element;
 
 /** Timeline block: sectionType "timeline". */
 export interface TimelineProps extends BlockProps {
