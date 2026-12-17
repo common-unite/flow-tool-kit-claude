@@ -122,18 +122,21 @@ def org_look(rows, fields: dict = LOOK_FIELDS) -> dict | None:
 
 
 def look_changes(stored: dict | None, org: dict | None, new: dict, worn: dict | None = None, page_heading: bool = True,
-                 labels: dict | None = None) -> list[str]:
+                 labels: dict | None = None, saved_only: bool = False) -> list[str]:
     """What saving a form again changes behind its headings and on its labels, as the lines its question says: [] when nothing does. stored is
     the form's Style Overrides (None: they could not be read), org its org's defaults (None: the same), labels
     the org's default label weight, read on its own (None: the same).
 
     worn is the form's Form Theme (theme()), and what it keeps in front is not said to change. Its heading background is in
     front of the form's band everywhere but on a page heading, which takes no theme (page_heading: the form has one). Its
-    section color is in front of the form's, unless it is Form Default's, which shows only while the form saves none."""
+    section color is in front of the form's, unless it is Form Default's, which shows only while the form saves none.
+    saved_only (issue 540): only what the form saves is said; one it no longer saves is the brand line's to name."""
     changes, unknown, worn = [], [], worn or {}
     fill, color = worn.get("headingBackgroundColor__c"), worn.get("sectionBackgroundColor__c")
     for token, word in LOOK:
         kept = ""
+        if saved_only and not new.get(token):
+            continue
         if token == BAND and fill:
             if not page_heading:
                 continue

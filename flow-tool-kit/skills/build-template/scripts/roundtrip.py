@@ -278,6 +278,9 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
         overrides = json_value(record[N + "Style_Overrides__c"]) or {}
         rows += [("template", f"brand style {token}", planned, shown) for token, planned, shown in
                  brandstyles.missing_tokens(plan, overrides, built.get("org_styles"))]
+        extra = brandstyles.unasked(plan, overrides)
+        if extra:  # issue 540: a form saves only the styles asked for; the rest is the org's Form Style
+            rows.append(("template", "styles nobody asked for", "none (your org's Form Style)", ", ".join(extra)))
     if not record.get(N + "FormQualifiedApiName_Header__c"):
         notes.append("The template has no header form: the Banner needs a Flow Tool Kit release with the Banner header (see the build's warnings)")
     components = {c.get("key"): c for c in plan.get("components") or []}

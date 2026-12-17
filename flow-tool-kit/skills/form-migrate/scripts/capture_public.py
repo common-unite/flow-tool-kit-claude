@@ -13,18 +13,25 @@ select whose aria-required comes before its id, options carrying data-conditiona
 all parse (the repository's tests/skills/form-migrate/test_public_capture.py holds one case for each).
 
 When the code cannot reach tfaforms.com (not among the domains Claude may reach), it prints a STOP line and writes
-nothing: the form is read in Claude in Chrome with scripts/read_formassembly_rules.js, whose result (only what the
-reader needs, in a short form; no script code or link) is saved as returned, then
+nothing but the whole Chrome read to run next: one browser_batch (navigate, scripts/read_formassembly_rules.js, its
+result read in parts of 900 characters, since a javascript_tool result is cut at about 1,000, and the tab closed), so
+the read is three Claude in Chrome calls and no page text, screenshot or extra read (issue 557). Its result (only what
+the reader needs, in a short form; no script code or link) is given back as returned, then
 
-    python3 -I <form-migrate>/scripts/capture_public.py <form_id> <out_dir> "<Form name>" --chrome <out_dir>/chrome.txt
+    python3 -I <form-migrate>/scripts/capture_public.py <form_id> <out_dir> "<Form name>" --chrome - <<'FTK_READ'
+    <the batch's result, as returned>
+    FTK_READ
 
-expands it (expand(), below) into <out_dir>/form.html and reads it with the same reader as a fetched page, so the IR
-and the read line are the fetch's (issue 517: a capture.json written by hand said 6 pages and 37 questions for a form
-of 2 pages and 39). A read that is not whole stops, never edited.
+(or --chrome <a file holding it>) joins the parts (the tool's own markers dropped), checks they add up to the length
+the runner returned, saves them as <out_dir>/chrome.txt, expands them (expand(), below) into <out_dir>/form.html and
+reads that with the same reader as a fetched page, so the IR and the read line are the fetch's (issue 517: a
+capture.json written by hand said 6 pages and 37 questions for a form of 2 pages and 39). A read that is not whole
+stops, never edited.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -95,6 +102,50 @@ def expand(short: str) -> str:
     return SHORT_TAG.sub(_tag, re.sub(r"<o>(.*?)</o>", _choices, short, flags=re.S))
 
 
+RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "read_formassembly_rules.js")
+PART, PARTS = 900, 12   # a javascript_tool result is cut at about 1,000 characters; 12 parts hold 10,800 (University: 6,239)
+# What Claude in Chrome puts around each result of a batch: "[javascript_tool:javascript_exec] " before it, the tab list after
+TOOL_MARK = re.compile(r"\[(?:javascript_tool|navigate|tabs_close_mcp|tabs_create_mcp)(?::[a-z_]+)?\] ?")
+
+
+def chrome_batch(form_id: str) -> str:
+    """The one browser_batch that reads the form: open it, run the runner, read its result in parts, close the tab."""
+    read = lambda js: {"name": "javascript_tool", "input": {"action": "javascript_exec", "tabId": "<tab id>", "text": js}}  # noqa: E731
+    with open(RUNNER, encoding="utf-8") as handle:  # its comments and indents left out: fewer characters to send
+        runner = "\n".join(x.strip() for x in handle if x.strip() and not x.strip().startswith("//"))
+    actions = ([{"name": "navigate", "input": {"url": PUBLIC_URL.format(form_id), "tabId": "<tab id>"}}, read(runner)]
+               + [read(f"window.__ftkRules.slice({n * PART}, {(n + 1) * PART})") for n in range(PARTS)]
+               + [{"name": "tabs_close_mcp", "input": {"tabId": "<tab id>"}}])
+    return json.dumps({"actions": actions}, ensure_ascii=False)
+
+
+def joined(text: str) -> tuple[str | None, str]:
+    """The batch's result as returned, as one read: (the markup, or None with what is wrong)."""
+    text = text.strip()
+    if text.startswith('"') and text.endswith('"'):
+        try:
+            text = json.loads(text)
+        except ValueError:
+            pass
+    if "[TRUNCATED]" in text:
+        return None, f"a part was cut by the tool (a part is at most {PART} characters)"
+    parts = TOOL_MARK.split(text)
+    first = next((n for n, part in enumerate(parts) if part.lstrip().startswith("<form>")), None)
+    if first is None:
+        return None, "it must run from <form> to </form>, every part as returned"
+    text = "".join(parts[first:]).lstrip()
+    end = text.rfind("</form>")
+    length = parts[first - 1].strip() if first else ""
+    if end < 0 and not length.isdigit():
+        return None, "it must run from <form> to </form>, every part as returned"
+    markup = text[:end + len("</form>")] if end >= 0 else text
+    if length.isdigit() and int(length) != len(markup):
+        return None, (f"the parts hold {len(markup)} characters where the runner returned {length}; read the rest with "
+                      f"window.__ftkRules.slice({len(markup)}, {len(markup) + PART}) and on in one more browser_batch, and give "
+                      "back both results together")
+    return markup, ""
+
+
 def chrome_scripts(markup: str) -> list[list[str]]:
     """The ids each custom script names, from the runner's S notes: its code is never read in Chrome (issue 359)."""
     return [ids.split() for ids in re.findall(r"<!-- S ([^<>]*?) -->", markup)]
@@ -129,17 +180,22 @@ def main(argv=None):
     parser.add_argument("out_dir")
     parser.add_argument("name")
     parser.add_argument("--html", help="a saved copy of the public form page, instead of downloading it")
-    parser.add_argument("--chrome", help="the result of read_formassembly_rules.js in Claude in Chrome, saved as returned")
+    parser.add_argument("--chrome", help="the Chrome read's result as returned, in a file, or - to give it on standard input")
     args = parser.parse_args(argv)
     note = ""
     if args.chrome:
-        with open(args.chrome, encoding="utf-8") as handle:
-            markup = handle.read().strip()
-        if not (markup.startswith("<form>") and markup.endswith("</form>")):
-            print("STOP: the Chrome read is not whole (it must run from <form> to </form>, every part as returned); nothing was "
-                  "written. " + STOP_SAY)
+        if args.chrome == "-":
+            given = sys.stdin.read()
+        else:
+            with open(args.chrome, encoding="utf-8") as handle:
+                given = handle.read()
+        markup, wrong = joined(given)
+        if markup is None:
+            print(f"STOP: the Chrome read is not whole ({wrong}); nothing was written. " + STOP_SAY)
             return 0  # a wait, never a "Failed" step in chat
         os.makedirs(args.out_dir, exist_ok=True)
+        with open(os.path.join(args.out_dir, "chrome.txt"), "w", encoding="utf-8") as handle:
+            handle.write(markup)
         with open(os.path.join(args.out_dir, "form.html"), "w", encoding="utf-8") as handle:
             handle.write(expand(markup))
         document = capture(args.form_id, args.out_dir, args.name)
@@ -151,10 +207,16 @@ def main(argv=None):
             document = capture(args.form_id, args.out_dir, args.name, args.html)
         except Unreachable as e:
             print(f"STOP: the chat's code could not reach tfaforms.com ({e}); nothing was written. Read the form in Claude in Chrome "
-                  "with scripts/read_formassembly_rules.js (chat-extraction.md, Reading a link in Claude in Chrome), save its "
-                  f"result as returned to {args.out_dir}/chrome.txt, then run this again with --chrome {args.out_dir}/chrome.txt. "
+                  "with scripts/read_formassembly_rules.js, in three Chrome calls and nothing between them: tabs_context_mcp, "
+                  "tabs_create_mcp, then browser_batch with the actions below as printed, each \"<tab id>\" the new tab's id "
+                  "(it opens the form, runs the runner, reads its result in parts and closes the tab; no screenshot, page text "
+                  "or other read, and no page of this skill is read for it). Then give the batch's result back as returned, in "
+                  "one command:\n"
+                  f"python3 -I {os.path.abspath(__file__)} {args.form_id} {args.out_dir} \"{args.name}\" --chrome - <<'FTK_READ'\n"
+                  "<the batch's result>\nFTK_READ\n"
                   "State no count before that run: the reply opens with the read line it prints, and the could-not-fetch note "
-                  "comes after the read line.")
+                  "comes after the read line. No browser_batch tool: the same actions one call each, in order.")
+            print(chrome_batch(args.form_id))
             return 0  # a wait, never a "Failed" step in chat
     unlabeled = [f["id"] for f in document["fields"] if not f.get("label")]
     # The READ line, never a raw condition count: "10 conditions" was said as "10 show/hide rules" (issue 469)

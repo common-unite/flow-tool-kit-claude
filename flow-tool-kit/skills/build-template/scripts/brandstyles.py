@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
 """Brand styles and the logo: on this form's Form Template, or org-wide when the person asked for that.
 
+Issue 540: a form takes the org's Form Style defaults. Only the styles someone asked for are saved (form_tokens): a brand kit
+with its yes, colors the person named, the original look's own colors and section band, a value set in the review. A plan with
+none of them saves nothing on the form, and the round trip reports a saved style nobody asked for (unasked).
+
+Issue 556: that rule is for an org that saves Form Style defaults. The question's reads include one of the setting's org-level
+row (defaults_query; the package itself reads only that row, FormStyleSettings_Controller.defaultsJson, and leaves blank tokens
+out). The answer goes in the plan's build.org_style: "set", "none" (no row, or a row with only blanks or the logo, which is
+not a style token) or "unknown" (refused). With "none" the form keeps the look its canvas drew, saved as before issue 540, since
+nothing of the org's would show in its place but the package's own look.
+
 The org's Form Style defaults (the Form Builder's Global Styles tab, stored in the Form Style Defaults custom setting)
 are the styles every Form Template inherits, so writing them changes every form. That happens only when the person, asked
 for this build, says org-wide (`--brand-org-wide`). Any other answer, or none, keeps the brand on this template: a saved
@@ -28,6 +38,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
@@ -50,10 +61,23 @@ INHERITED_TOKENS = {"brand": "--ftk-color-primary", "font": "--ftk-font-family",
 # The section tokens the drawing derives from the brand (form-design tokens.section_tokens): not saved either when the brand is
 # only inherited, so the form follows the org's defaults entirely
 BRAND_DERIVED = ("--ftk-section-border-color", "--ftk-header-title-color", "--ftk-heading-border-color")
+PRIMARY = "--ftk-color-primary"
+# Issue 540: a plan.style key someone set (a brand kit's plan-style, the person's own colors, the original look's) -> the tokens
+# it is saved as. Only these, the section band and style.advanced go on the form; the rest follows the org's Form Style defaults.
+ASKED = {"brand": (PRIMARY, "--ftk-color-primary-hover", "--ftk-color-primary-active", "--ftk-color-on-primary"),
+         "font": ("--ftk-font-family",), "heading_font": ("--ftk-font-family-heading",), "Corner radius": ("--ftk-radius-medium",),
+         **{key: (token,) for key, token in KIT_STYLES.items()}}
+# The original look's colored section headings (style.section_band, form-design planrules.band_heading)
+BAND_TOKENS = ("--ftk-heading-background", "--ftk-header-title-color", "--ftk-header-subtitle-color", "--ftk-heading-border-color",
+               "--ftk-header-radius", "--ftk-heading-text-transform", "--ftk-heading-letter-spacing", "--ftk-font-size-heading")
 LOGO = {"logo": "Default_Logo__c", "logoAlt": "Default_Logo_Alt_Text__c"}
 TEMPLATE_LOGO = {"logo": "Logo_Override__c", "logoAlt": "Logo_Alt_Text_Override__c"}
 IMPORT_FILE = "global-styles-import.json"
 ADDITIONS_FILE = "global-styles-additions.json"
+# Issue 556: the question's lines for an org with no Form Style defaults saved, and for one whose defaults could not be read
+NO_DEFAULTS = "Your org saves no Form Style defaults (Global Styles tab), so the look this canvas drew is saved on the form."
+UNREAD = ("Your org's Form Style defaults could not be read, so this form saves only the styles asked for; if your org saves "
+          "none, it shows Flow Tool Kit's own look there.")
 
 
 def style_field(token: str) -> str:
@@ -100,6 +124,70 @@ def plan_tokens(plan: dict) -> dict:
     return tokens
 
 
+def asked_names(plan: dict) -> set:
+    """The tokens someone asked for on this form (issue 540): a brand value the plan's style names (a kit's, the person's own
+    colors, or the original look's), the original look's section band, and a value set in the review (style.advanced). The
+    house look the drawing fills in by itself (DEFAULT_STYLE, the Style Editor's form_style defaults) and the pins are none."""
+    style = plan.get("style") or {}
+    which = brandlook.case(plan)  # own: no kit, not the original's look, no colors; the plugin's blue is nobody's ask
+    taken = which == "colors" and brandlook.asks(plan) and brandlook.record(plan).get("yes") != "named"  # only read off a source it need not look like
+    names = set() if which == "own" or taken else {t for key, tokens in ASKED.items() if style.get(key) for t in tokens}
+    if isinstance(style.get("section_band"), dict) and style["section_band"]:
+        names.update(BAND_TOKENS)
+    names.update("--ftk-" + k.removeprefix("--ftk-").lstrip("-") for k in style.get("advanced") or {})
+    return names
+
+
+def defaults_query(org_id: str) -> str:
+    """The read of the org's own Form Style defaults row, every field: whichever tokens this package version has."""
+    return f"SELECT SetupOwnerId, FIELDS(CUSTOM) FROM {SETTING} WHERE SetupOwnerId = '{re.sub(r'[^A-Za-z0-9]', '', str(org_id or ''))}' LIMIT 1"
+
+
+def org_defaults(rows) -> dict | None:
+    """The org's saved Form Style tokens, blank ones and the two logo fields left out: {} when it saves none (no row, or only
+    blanks and the logo); None for an answer that is not rows."""
+    if not isinstance(rows, list) or len(rows) > 1 or any(not isinstance(r, dict) for r in rows):
+        return None
+    logo = set(LOGO.values())
+    return {token_of(f): str(v).strip() for f, v in (rows[0] if rows else {}).items()
+            if f.endswith("__c") and f.removeprefix(N) not in logo and str(v or "").strip()}
+
+
+def read_org_style(org, org_id: str) -> str | None:
+    """Issue 556: "set", "none" or "unknown" (refused) for build.org_style; None while chat has not run the read yet."""
+    soql = defaults_query(org_id)
+    try:
+        found = org_defaults(org.query(soql))
+    except BuildError:
+        found = None
+    waiting = [read for read in getattr(org, "needs", None) or [] if read.get("soql") == soql]
+    for read in waiting:
+        read["if_refused"] = "Save the answer as it came and go on: the question then says the org's look could not be read. A refusal stops nothing."
+    if waiting:
+        return None
+    return "unknown" if found is None else "set" if found else "none"
+
+
+def org_style(plan: dict) -> str | None:
+    """What the build's read found (read_org_style), or None when the org was not read."""
+    return (plan.get("build") or {}).get("org_style")
+
+
+def form_tokens(plan: dict) -> dict:
+    """What the build saves on this form's Style Overrides (issue 540): only the values asked for, each alone. With none, nothing:
+    the form takes the org's Form Style defaults (Global Styles tab), and where the org saves none, the package's own. The
+    plan's own template.Style_Overrides__c is asked too and is added where the build writes it. A section color the drawing
+    gives the asked brand (BRAND_DERIVED) goes with it. Issue 556: an org that saves no defaults (build.org_style "none")
+    gets every drawn value, as before issue 540."""
+    drawn, names = plan_tokens(plan), asked_names(plan)
+    if org_style(plan) == "none":
+        return drawn
+    if headings.band(drawn):  # a heading band the design draws (the source's, or set in review) is a choice, never the house look
+        names.update(BAND_TOKENS)
+    brand = str(drawn.get(PRIMARY) or "").lower() if PRIMARY in names else ""
+    return {t: v for t, v in drawn.items() if t in names or brand and t in BRAND_DERIVED and str(v).lower() == brand}
+
+
 def org_row(org) -> dict | None:
     """The org's saved brand styles, for the round trip; None when this user cannot read the setting."""
     try:
@@ -116,11 +204,19 @@ def missing_tokens(plan: dict, overrides: dict, org_row: dict | None) -> list[tu
     its Style Overrides, else the org default (org_row; None or empty when there is none)."""
     rows = []
     own = (plan.get("template") or {}).get("Style_Overrides__c") or {}  # the plan's own overrides win in the build too
-    for token, value in {**plan_tokens(plan), **(json.loads(own) if isinstance(own, str) else own)}.items():
+    for token, value in {**form_tokens(plan), **(json.loads(own) if isinstance(own, str) else own)}.items():
         shown = str(overrides.get(token) or (org_row or {}).get(style_field(token)) or "").strip()
         if token in BRAND_TOKENS and shown.lower() != str(value).strip().lower():
             rows.append((token, str(value), shown or "not set"))
     return rows
+
+
+def unasked(plan: dict, overrides: dict) -> list[str]:
+    """The round trip's other style check (issue 540): each style the built form saves that nobody asked for, so the org's Form
+    Style default does not show there. [] when the form saves only what was asked."""
+    own = (plan.get("template") or {}).get("Style_Overrides__c") or {}
+    asked = {**form_tokens(plan), **(json.loads(own) if isinstance(own, str) else own)}
+    return sorted(t for t, v in (overrides or {}).items() if t not in asked and v not in (None, ""))
 
 
 def split(tokens: dict, answer) -> tuple[dict, dict]:

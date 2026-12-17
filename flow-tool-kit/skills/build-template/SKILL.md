@@ -64,7 +64,7 @@ python3 scripts/buildtemplate.py _forms/<slug>/plan.json --org <org-alias> --ask
 python3 scripts/buildtemplate.py plan.json --dry-run --chat --out build-requests.json   # claude.ai chat: references/chat-build.md
 ```
 
-**The build's own question is printed, never written by you.** In Claude Code the command without `--asked` writes nothing, says so on its first line, **exits 4 (asked: not a failure, nothing to fix, retry or work around)** and prints `ask`: the org, the form, its pages, that the form keeps its own heading band, card and section color, whose look it has, and on a rebuild what that changes, and what it empties and what stays. Ask it as printed, in its own message, and end the turn; on a plain yes, run the same command with the `--asked` it gave. A plan, an org or a form that changed since is asked again. Chat's question, from its dry run, says the same.
+**The build's own question is printed, never written by you.** In Claude Code the command without `--asked` writes nothing, says so on its first line, **exits 4 (asked: not a failure, nothing to fix, retry or work around)** and prints `ask`: the org, the form, its pages, what styles the form saves (none unless asked: it takes the org's Form Style), whose look it has, and on a rebuild what that changes, and what it empties and what stays. Ask it as printed, in its own message, and end the turn; on a plain yes, run the same command with the `--asked` it gave. A plan, an org or a form that changed since is asked again. Chat's question, from its dry run, says the same.
 
 What a run writes and keeps: [references/the-run.md](references/the-run.md), read before the first build. In short:
 

@@ -12,7 +12,9 @@ written by check_render.cjs) wins over the estimate.
 from __future__ import annotations
 
 import html
+import json
 import math
+import pathlib
 import re
 
 from . import bannerhtml, built, conditions, consistency, letterhead, planrules, sensitive, suggestions
@@ -33,8 +35,9 @@ class Ctx:
     """One plan, ready to draw: its style, its images' canvas urls and its question index."""
 
     def __init__(self, plan: dict, images: dict | None = None, slug: str = "form", ir: dict | None = None,
-                 image_tags: bool = False):
+                 image_tags: bool = False, org_style: str | None = None):
         self.plan, self.slug, self.ir = plan, slug, ir
+        self.org_style = org_style  # issue 556: org_style_line, after the first canvas only
         self.image_tags = image_tags  # chat: pictures are canvas files, drawn only from an <img src> (bannerhtml)
         self.style = planrules.style(plan)
         self.heading = planrules.brand_kit_tokens(plan).get("--ftk-header-title-color") or BRAND  # a kit's own heading color
@@ -1247,7 +1250,31 @@ def decide_lines(ctx: Ctx) -> list[str]:
     # The required signature is an assumption the person may undo (form-type-rules, Always rules; issue 465)
     lines += [f"Assumed: {assumed}" for assumed in (planrules.signature_assumption(ctx.plan), planrules.address_assumption(ctx.plan)) if assumed]
     lines += [str(n) for n in ctx.plan.get("notes") or []]
+    lines += [ctx.org_style] if getattr(ctx, "org_style", None) else []
     return [line for line in map(plain_note, lines) if line]
+
+
+# Issue 556: the built form saves only the styles asked for and takes the org's Form Style defaults for the rest (build-template
+# brandstyles.form_tokens), so once the org read (org-catalog, after the first canvas) finds defaults, the canvas says so
+ORG_STYLE_LINE = ("Your org has Form Style defaults (Global Styles tab): the built form takes them for every style not asked "
+                  "for here, so it can look different from this drawing.")
+ORG_STYLE_KEYS = ("color_primary", "color_on_primary", "font_family", "font_family_heading")  # catalog brand_kit.style_defaults
+
+
+def org_style_line(plan: dict, base) -> str | None:
+    """ORG_STYLE_LINE when the plan's catalog (intake.catalog, beside the plan or in a folder above it) found Form Style
+    defaults in the org; None with no catalog, a catalog that cannot be read, or none saved."""
+    named = str((plan.get("intake") or {}).get("catalog") or "").strip()
+    if not named or base is None:
+        return None
+    folder = pathlib.Path(base).resolve()
+    path = next((f / named for f in (folder, *folder.parents) if (f / named).is_file()), None)
+    try:
+        catalog = json.loads(path.read_text()) if path else {}
+        style = (catalog.get("brand_kit") or {}).get("style_defaults") or {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    return ORG_STYLE_LINE if isinstance(style, dict) and any(style.get(k) for k in ORG_STYLE_KEYS) else None
 
 
 def script_notes(ir: dict, plan: dict | None = None) -> list[str]:

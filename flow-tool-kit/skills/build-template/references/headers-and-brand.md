@@ -57,9 +57,24 @@ The Logo fields (`Logo_Override__c`, `Logo_Alt_Text_Override__c` and the `Logo__
 
 The Banner fills with the brand color, `--ftk-color-primary`, from the template's Style Overrides or the org's defaults, so a template's brand color needs no extra field. An org that serves several brands and wants the banner's own color set per template can add a Text field `Brand_Color__c` on Form Template (a description, and Read for guests): the Compact and Split headers then merge it into Background Color, and the build fills it from the plan's brand color. An empty value, or text that is not a color, is ignored and the brand color shows. The packaged Overlay header keeps the brand color fill.
 
+## A form takes the org's Form Style (issue 540)
+
+The org's Form Style defaults (Global Styles tab, the Form Style Defaults custom setting) are what every template inherits. **A build saves no style of its own on the form unless someone asked for it**, so a new form looks like the org's other forms and an admin changes them all in one place. No Style Overrides, no Logo Override, no pins, no theme of its own; a rebuild takes off what an earlier build saved, and its question says so. Saved on the form, each alone (`brandstyles.form_tokens`):
+
+| Asked | Saved on the form |
+|---|---|
+| Nothing: the plugin's own look, or colors only read off a source the form need not look like | Nothing |
+| A brand kit with its yes, or colors the person named (`style.brand`, `font`, `heading_font`, `Corner radius`, `heading_color`, `button_radius`, `heading_weight`) | Those values, the brand's hover, pressed and text colors, and section colors drawn in it |
+| The original look | The source's own colors above, and its section band (`style.section_band`) |
+| A value set in the review (`style.advanced`, `template.Style_Overrides__c`) | That value |
+
+The question before the build lists each saved value; the round trip reports a saved style nobody asked for. The logo goes on the form only when the plan names one (`assets.logo`).
+
+**That rule is for an org that saves Form Style defaults (issue 556).** The question's reads include one of the setting's org-level row, whole (`brandstyles.defaults_query`, in chat with the other reads); the package reads only that row and skips blank tokens, and the two logo fields are not tokens. The answer is the plan's `build.org_style`: `set`, the table above; `none` (no row, or only blanks and the logo), the look the canvas drew saved on the form as before issue 540, and the question says so; `unknown` (refused), only what was asked, and the question says the org's look could not be read.
+
 ## Brand styles: add-only
 
-The org's Form Style defaults (Global Styles tab, the Form Style Defaults custom setting) are what every template inherits. So the brand goes on **this form's Form Template** (Style Overrides and Logo Override) unless the person says org-wide. **Ask for each build that carries a brand**: "Use this brand where? A. This form only (recommended) B. Org-wide: it becomes your org's default style, and every form with no style of its own changes, now and later, and its logo shows on every form with no logo of its own". Only an answer that says org-wide adds `--brand-org-wide`; silence, an unclear reply, a brand kit or a saved `brand_kit.choice` is this form only. The round trip reports any brand value the built form does not show.
+An asked brand goes on **this form's Form Template** (Style Overrides and Logo Override) unless the person says org-wide. **Ask for each build that carries a brand**: "Use this brand where? A. This form only (recommended) B. Org-wide: it becomes your org's default style, and every form with no style of its own changes, now and later, and its logo shows on every form with no logo of its own". Only an answer that says org-wide adds `--brand-org-wide`; silence, an unclear reply, a brand kit or a saved `brand_kit.choice` is this form only. The round trip reports any brand value the built form does not show.
 
 Org-wide, for each brand value in `styleTokens` and the brand kit's heading color, button corners and heading weight (`style.heading_color`, `button_radius`, `heading_weight`, read when `style.brand_kit` is set):
 
@@ -69,7 +84,7 @@ Org-wide, for each brand value in `styleTokens` and the brand kit's heading colo
 | The same | Nothing |
 | Different | Keeps the org's value; the brand value goes on this template's Style Overrides |
 
-Only brand values go org-wide: the brand color with its hover, active and text-on colors, the heading color, the fonts and heading weight, and the corner radii. Layout values from the house rules (text, input and border size, spacing, label and border colors, section frame colors) and a section band's title color go on the template only, whatever the answer.
+Only brand values go org-wide: the brand color with its hover, active and text-on colors, the heading color, the fonts and heading weight, and the corner radii. A layout value asked in the review (text, input and border size, spacing, label and border colors, section frame colors) and a section band's title color go on the template only, whatever the answer.
 
 **Writing the setting.** It is a protected custom setting. Writing it through the REST API was tested in a subscriber org (Flow Tool Kit 5.2, a System Administrator): insert, update, read and delete all worked. If an org refuses the write or the read:
 
@@ -78,6 +93,6 @@ Only brand values go org-wide: the brand color with its hover, active and text-o
 - with nothing readable, it writes `global-styles-additions.json`. Export the Global Styles first, save the JSON, then `python3 scripts/brandstyles.py merge --export exported.json --additions global-styles-additions.json` writes the import file;
 - set the Default Logo in the same tab's Logo group with Select Image.
 
-**The form keeps the look its canvas drew.** It saves every brand style an org-wide save writes: what the design leaves out is saved as the form's own too (white button text; `initial`, which is Flow Tool Kit's own, for the heading font, heading weight and button corners), so no org default shows there, and nothing is read from the org for it. Those never go org-wide. **The org's default logo is the one thing that still shows,** on a form with no logo of its own: the package's Logo field takes it. The question before a new form's build says whose look it has (a kit by its title, colors of its own, your original, or the plugin's own) and those two things; a rebuild's says each brand value it changes, and which ones followed the org until now. A plan that carries a kit with no yes for this form is not built, and the stop gives the words to ask; a form a version before 2.2.4 built with its kit is rebuilt, when the form in the org wears that kit's color. With a kit the question also says where the plan says its yes came from: a plan cannot prove it, the person can ([_shared/standards/plan-format.md](../_shared/standards/plan-format.md), `intake.brand`).
+**What was not asked follows the org.** A value the design leaves out is not saved, so the org's default shows there, and so does the org's default logo on a form with no logo of its own. The question before a new form's build says whose look it has (a kit by its title, colors of its own, or your original) and what it saves, or that it saves nothing and takes the org's Form Style; a rebuild's says each brand value it changes, and which ones followed the org until now. A plan that carries a kit with no yes for this form is not built, and the stop gives the words to ask; a form a version before 2.2.4 built with its kit is rebuilt, when the form in the org wears that kit's color. With a kit the question also says where the plan says its yes came from: a plan cannot prove it, the person can ([_shared/standards/plan-format.md](../_shared/standards/plan-format.md), `intake.brand`).
 
 The template keeps the packaged default theme. A brand never becomes a new Form Theme: only the default theme yields to the Style Editor, so a theme of its own would freeze frames, radius and colors.

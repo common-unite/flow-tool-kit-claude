@@ -1,5 +1,9 @@
 """Whose look a form has: one copy for the drawing and the build.
 
+Issue 540 changed what the build saves: only the styles someone asked for (build-template brandstyles.form_tokens), so a form
+with none takes the org's Form Style defaults (INHERITS). What follows about `pins` is what the drawing shows; the build no
+longer saves them.
+
 A form the plugin builds always carries a look of its own, the one its canvas drew: a brand kit's, the colors its plan gives,
 its source form's, or, with none of them, the plugin's own blue and Arial. An org's Form Style defaults never show on it
 (`pins`), so a brand saved org-wide is not half on the form, with one exception: a plan that inherits them (`style.inherited`,
@@ -60,6 +64,9 @@ WORDS = {PRIMARY: "brand color", ON_PRIMARY: "button text color", "--ftk-color-p
          "--ftk-spacing-scale": "field spacing"}
 LOOKED, OWNERS, YES = ("account", "not possible", "before"), ("own", "shared", "unknown"), ("asked", "named", "saved")
 CARD = headings.CARD  # every form drawn since 2.2.4 saves it, and none did before
+# Issue 540: a form saves only the styles someone asked for; the rest is the org's Form Style defaults (Global Styles tab)
+INHERITS = "This form saves no style of its own, so it takes your org's Form Style defaults (Global Styles tab), like your org's other forms."
+REST = "everything else follows your org's Form Style defaults (Global Styles tab)."
 RECORD_ID = re.compile(r"[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?")
 SUFFIX = " brand"  # the brand kit is the "<Organization> brand" design system
 OLDER = " brand kit"  # an older kit page: never found again, but a plan or a saved yes that named one before 2.2.24 keeps it
@@ -440,13 +447,14 @@ def logo_place(plan: dict, where: str) -> str:
 
 
 # ---------------------------------------------------------------- the question before a build
-def new_lines(plan: dict, org_wide: bool = False) -> list[str]:
-    """A new form's lines: whose look it has, where a kit came from, and what of the org's style still shows on it."""
+def new_lines(plan: dict, org_wide: bool = False, saved: dict | None = None) -> list[str]:
+    """A new form's lines: whose look it has, where a kit came from, and what it saves of its own (issue 540: `saved`, only the
+    styles asked for, build-template's brandstyles.form_tokens). With none, the form takes the org's Form Style defaults."""
+    if not saved:
+        return [INHERITS + logo_line(plan)]
     line = look(plan) + (origin(plan) if case(plan) == "kit" else "")
-    if not org_wide and inherits(plan):
-        line += " Its other colors and corners are saved on the form."
-    elif not org_wide:
-        line += " Its colors, fonts and corners are saved on the form, so your org's style defaults do not show on it."
+    if not org_wide:
+        line += " Saved on the form, as asked: " + _listed([f"{word_for(t)} {_shown(_line(v))}" for t, v in saved.items()]) + "; " + REST
     return [line + logo_line(plan)]
 
 
