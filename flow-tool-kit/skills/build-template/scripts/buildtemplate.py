@@ -1110,18 +1110,21 @@ def check_theme(plan: dict, stored, org) -> None:
 
 def look_lines(plan: dict, row: dict | None, org_id: str, org) -> list[str]:
     """What the question before a build says about the form's heading band, card, section color and label weight, by the script
-    that asks it. row: the form as the org has it, None for a new one. A new form: that it keeps its own, unless the plan sets
-    all four. A rebuild: what it changes there, or that the org's values could not be read, or nothing when nothing changes.
+    that asks it. row: the form as the org has it, None for a new one. A new form: nothing here, since it saves only the styles
+    asked for and the brand line says which (issue 540). A rebuild: what it changes in what the form saves, what it takes off
+    (the org's Form Style then shows), or that the org's values could not be read, or nothing when nothing changes.
     Either one: each picture of the design that will not be on the form (in chat, chat_report adds that the words to upload
     and assign it come after the build)."""
     pictures = header.picture_lines(plan)
     if row is None:
-        return pictures + ([] if headings.chosen(plan) else [headings.keeps(plan)])
-    new = headings.style_tokens(brandstyles.plan_tokens(plan), (plan.get("template") or {}).get("Style_Overrides__c"))
+        return pictures
+    new = headings.style_tokens(brandstyles.form_tokens(plan), (plan.get("template") or {}).get("Style_Overrides__c"))
     field, stored = N + "Style_Overrides__c", None
     if field in row:
         stored = {k: v for k, v in headings.style_tokens({}, row[field]).items() if isinstance(v, str)}
     worn = headings.theme(plan)
+    gone = [word for token, word in headings.LOOK if (stored or {}).get(token) and not new.get(token)]
+    off = [f"This update takes off the form's own {headings._listed(gone)}, so your org's Form Style defaults show there from then on."] if gone else []
 
     def orgs(fields: dict, needed: bool) -> dict | None:
         """The org's own values, read when the form lacks one; None when they are not known."""
@@ -1137,28 +1140,36 @@ def look_lines(plan: dict, row: dict | None, org_id: str, org) -> list[str]:
                 read["if_refused"] = "Save the answer as it came and go on: the question then says it is not known. A refusal of this one read stops nothing."
         return found
 
+    if not any(new.get(t) for t, _ in headings.LOOK):
+        return pictures + off  # it saves none of them: nothing of the org's is read for it
     lacks = lambda token: stored is None or not stored.get(token)
-    theirs = orgs(headings.LOOK_FIELDS, any(lacks(t) for t, _ in headings.LOOK if t != headings.LABEL))
-    weight = orgs(headings.LABEL_FIELDS, lacks(headings.LABEL) and not worn.get("labelSize__c"))
+    theirs = orgs(headings.LOOK_FIELDS, any(lacks(t) and new.get(t) for t, _ in headings.LOOK if t != headings.LABEL))
+    weight = orgs(headings.LABEL_FIELDS, lacks(headings.LABEL) and new.get(headings.LABEL) and not worn.get("labelSize__c"))
     on_pages = any(headings.page({**p, **check_page_header(p)}, new) for p in plan.get("pages") or [])
-    return pictures + headings.look_changes(stored, theirs, new, worn, on_pages, weight)
+    return pictures + headings.look_changes(stored, theirs, new, worn, on_pages, weight, saved_only=True) + off
 
 
 def brand_lines(plan: dict, row: dict | None, settings: dict) -> list[str]:
     """What the question before a build says about the form's brand: whose look a new form has, and on a rebuild what it changes.
-    The org's style defaults are not read for it (brandlook). A kit that is on the plan only because its form was built with it is
-    looked for on that form first: the build stops when the form does not wear it."""
+    Whether the org saves style defaults at all is build.org_style (issue 556); their values are not read for it. A kit that is
+    on the plan only because its form was built with it is looked for on that form first: the build stops when the form does
+    not wear it."""
     org_wide = brandstyles.org_wide((settings or {}).get("brand_org_wide"))
     field = N + "Style_Overrides__c"
     stored = headings.style_tokens({}, row[field]) if row and field in row else None
     stop = brandlook.not_worn(plan, stored)
     if stop:
         raise BuildError("Not built: " + stop)
+    tokens = brandstyles.form_tokens(plan)  # issue 540: only the styles asked for (issue 556: every drawn one where the org saves none)
+    org_style = brandstyles.org_style(plan)
+    if row is None and org_style == "none":
+        line = brandlook.look(plan) + (brandlook.origin(plan) if brandlook.case(plan) == "kit" else "")
+        return [line + ("" if org_wide else " " + brandstyles.NO_DEFAULTS) + brandlook.logo_line(plan)]
+    unread = [brandstyles.UNREAD] if org_style == "unknown" else []
     if row is None:
-        return brandlook.new_lines(plan, org_wide)
-    tokens = brandstyles.plan_tokens(plan)
-    return brandlook.rebuild_lines(plan, stored, headings.style_tokens(tokens, (plan.get("template") or {}).get("Style_Overrides__c")),
-                                   brandstyles.split(tokens, org_wide)[0])
+        return unread + brandlook.new_lines(plan, org_wide, headings.style_tokens(tokens, (plan.get("template") or {}).get("Style_Overrides__c")))
+    return unread + brandlook.rebuild_lines(plan, stored, headings.style_tokens(tokens, (plan.get("template") or {}).get("Style_Overrides__c")),
+                                            brandstyles.split(tokens, org_wide)[0])
 
 
 def with_look(ask: str, lines: list[str]) -> str:
@@ -1232,6 +1243,7 @@ def ask_first(plan: dict, org, settings: dict) -> dict:
     rows = org.query(f"SELECT Id, {N}Theme__c, {N}Style_Overrides__c FROM {N}Form_Template__c WHERE Id = '{template_id}'") if template_id else []
     row = rows[0] if rows else None
     check_theme(plan, str(row.get(N + "Theme__c") or "") if row else None, org)  # what the question says rests on the theme the form wears
+    plan.setdefault("build", {})["org_style"] = brandstyles.read_org_style(org, info["Id"])  # issue 556: what the form saves rests on it
     where = settings.get("org_name") or info.get("Name")
     pages = plan.get("pages") or []
     lines = [f"- Form Template: {(plan.get('template') or {}).get('Name')}"]
@@ -1299,6 +1311,8 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     names = Names(None if dry_run else org)
     edition = settings.get("edition") or "paid"
     build_info = plan.setdefault("build", {})
+    if dry_run and chat is None:
+        build_info.pop("org_style", None)  # issue 556: a dry run reads no org, so what an earlier read found is not known now
     if not build_info.get("prefix"):
         build_info["prefix"] = formnames.default_family(settings.get("org_name") or (plan.get("emails") or {}).get("letterhead", {}).get("org"),
                                                         (plan.get("template") or {}).get("Name"))
@@ -1457,14 +1471,16 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         report["header"] = {k: v for k, v in head.items() if k != "banner"}
         pages, sections = records()
         report["warnings"] += map_left_out(run)
-        planned_tokens = brandstyles.plan_tokens(plan)
+        planned_tokens = brandstyles.form_tokens(plan)  # issue 540: only the styles asked for
         candidates, template_only = brandstyles.split(planned_tokens, settings.get("brand_org_wide"))
         report["styles"] = {"org_wide_candidates": candidates, "template_only": template_only,
                             "note": ("A real build reads the org's Form Style defaults and adds only blank brand values there. " if candidates else "") +
-                                    "Without an org, every value is on this template's Style Overrides, so the form looks right either way."}
+                                    (brandlook.INHERITS if not planned_tokens else "Without an org, every asked value is on this template's Style Overrides.")}
         tokens = {**planned_tokens, **json.loads(template_fields.get(N + "Style_Overrides__c") or "{}")}
         if tokens:
             template_fields[N + "Style_Overrides__c"] = json.dumps(tokens)
+        elif build_info.get("template_id"):
+            template_fields[N + "Style_Overrides__c"] = None  # a rebuild takes off what an earlier build saved (its question says so)
         for asset_key, field in (("logo", "Logo_Override__c"), ("logo_alt", "Logo_Alt_Text_Override__c")):
             if assets.get(asset_key):
                 template_fields[N + field] = assets[asset_key]
@@ -1667,9 +1683,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         head_name = head["name"]
     template_fields[N + "FormQualifiedApiName_Header__c"] = head_name
     report["header"] = {"mode": head["mode"], "shape": head.get("shape"), "component": head_name}
-    brand = (plan.get("style") or {}).get("brand") or (plan.get("styleTokens") or {}).get("--ftk-color-primary")
-    if "--ftk-color-primary" in brandstyles.inherited_tokens(plan):
-        brand = None  # only inherited from the org's defaults: the header follows them too
+    brand = brandstyles.form_tokens(plan).get(brandstyles.PRIMARY)  # issue 540: an asked brand only; otherwise the header follows the org
     if brand_color_field and brand:
         template_fields.setdefault(header.BRAND_COLOR_FIELD, brand)
 
@@ -1705,11 +1719,15 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
                                   "template then takes its Logo Override or the org Default Logo.")
     elif not has_logo_fields:
         report["warnings"].append("This org's Flow Tool Kit predates the Logo fields: the banner shows no logo until Flow Tool Kit is upgraded.")
-    overrides, logo_fields = brandstyles.apply(org, brandstyles.plan_tokens(plan), {"logo": assets.get("logo"), "logoAlt": assets.get("logo_alt")},
+    overrides, logo_fields = brandstyles.apply(org, brandstyles.form_tokens(plan), {"logo": assets.get("logo"), "logoAlt": assets.get("logo_alt")},
                                                settings.get("brand_org_wide"), report, out_dir, has_logo_fields, logo_on_banner)
-    if overrides:
-        planned_overrides = json.loads(template_fields.get(N + "Style_Overrides__c") or "{}")
+    planned_overrides = json.loads(template_fields.get(N + "Style_Overrides__c") or "{}")
+    if overrides or planned_overrides:
         template_fields[N + "Style_Overrides__c"] = json.dumps({**overrides, **planned_overrides})
+    elif build_info.get("template_id"):
+        template_fields[N + "Style_Overrides__c"] = None  # issue 540: a rebuild takes off what an earlier build saved (its question says so)
+    if not brandstyles.form_tokens(plan):
+        report.setdefault("styles", {})["note"] = brandlook.INHERITS
     for field, value in logo_fields.items():
         template_fields[N + field] = value
     if names.unknown:
@@ -1883,6 +1901,10 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
         header.asset_read(reader, "SELECT NamespacePrefix FROM Organization", plan, chat=True)
     if not template_id or facts["template"] or (plan.get("template") or {}).get("Theme__c"):
         check_theme(plan, str(facts["template"][0].get(N + "Theme__c") or "") if template_id and facts["template"] else None, reader)
+    found = brandstyles.read_org_style(reader, facts["organization"]["Id"])  # issue 556: in the same reads as the rest
+    plan.setdefault("build", {}).pop("org_style", None)
+    if found:
+        plan["build"]["org_style"] = found
     if not template_id or facts["template"]:
         facts["look"] = look_lines(plan, facts["template"][0] if template_id else None, facts["organization"]["Id"], reader)
     choice = header_choice(plan)

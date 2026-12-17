@@ -272,13 +272,16 @@ def main(argv=None) -> int:
     measured_path = out / "measured-heights.json"
     measured = json.loads(measured_path.read_text()) if measured_path.exists() else {}
 
+    after_first = bool(sentstate.sent(out, canvas_url))  # issue 556: the org's Form Style line, never on the first canvas
+
     def draw(images: dict) -> tuple[list, list, list]:
         groups, everything, rows = [], [], []
         ctxs = []
         for slug, plan, base in triples:
             shot = files.get(f"source-{slug}")
             # Every picture as a plain <img src>, in both modes: a component would draw it as an inline style url() (issue 492)
-            ctx = boards.Ctx(plan, images, slug, planrules.load_ir(plan, base), image_tags=True)
+            ctx = boards.Ctx(plan, images, slug, planrules.load_ir(plan, base), image_tags=True,
+                             org_style=boards.org_style_line(plan, base) if after_first else None)
             ctxs.append(ctx)
             form_boards = boards.form_boards(ctx, images.get(f"source-{slug}"), publish.pixel_size(shot) if shot else (0, 0))
             groups.append({"kind": "multi" if ctx.multipage else "single", "slug": slug, "title": ctx.title, "boards": form_boards,
