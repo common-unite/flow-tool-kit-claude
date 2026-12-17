@@ -45,6 +45,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+import availability  # noqa: E402  the window and format checks (issue 544), one copy shared with form-design
 import brandlook  # noqa: E402
 import brandstyles  # noqa: E402
 import chatbuild  # noqa: E402  the requests claude.ai chat sends, one at a time
@@ -1026,6 +1027,9 @@ def plan_problems(plan: dict, edition: str, mode: str = "metadata", pending: fro
             for field in (design or {}).get("fields") or []:
                 if field.get("required_when"):  # issue 549: the question's own rule, with Display "Require when conditions are met"
                     problems += required_when_problems(field, f"{where}, field {field.get('field')}")
+                if field.get("format_check") and decision in REFERENCED + ("extend",):  # issue 544: as a rule, below
+                    problems.append(f"{where}, field {field.get('field')}: a format check on one field of a component this build does "
+                                    f"not change ({decision}) cannot be built here; answer form-only for this section")
                 if not field.get("condition") and not field.get("required_when"):
                     continue
                 if field.get("condition") and field.get("condition") == section.get("condition") and not owned:
@@ -1058,7 +1062,7 @@ def plan_problems(plan: dict, edition: str, mode: str = "metadata", pending: fro
             problems.append(f"url_parameters[{i}]: {p.get('param')!r} is not a parameter the package reads ({', '.join(sorted(URL_PARAMETERS))})")
         if not p.get("field"):
             problems.append(f"url_parameters[{i}]: no Form Submission field")
-    problems += check_copy(plan) + respondenttexts.problems(plan)
+    problems += check_copy(plan) + respondenttexts.problems(plan) + availability.problems(plan)
     unreadable, unmeasured = heading_problems(plan)
     return components, problems + unreadable + brandlook.problems(plan, saved_kit)[0], warnings + unmeasured, planned
 

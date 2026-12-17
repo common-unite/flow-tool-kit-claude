@@ -17,7 +17,8 @@
     if (el.hasAttribute('required')) t.push('required');
     if (at('type')) t.push(':' + at('type'));
     const kept = cls.split(/\s+/).filter((c) => CLASSES.test(c) || c === 'required' && tag === 'span');
-    if (cls.indexOf('formula=') >= 0) t.push('class="' + esc(cls) + '"'); else if (kept.length) t.push('.' + kept.join('.'));
+    // A formula and a custom validation's regular expression (issue 544) ride in the class, spaces and all: kept whole
+    if (cls.indexOf('formula=') >= 0 || cls.indexOf('validate-custom') >= 0) t.push('class="' + esc(cls) + '"'); else if (kept.length) t.push('.' + kept.join('.'));
     const cond = at('data-condition');
     if (cond) t.push(/^`#tfa_\d+`$/.test(cond) ? '?' + cond.slice(6, -1) : 'data-condition="' + esc(cond) + '"');
     tfa('^', 'data-tfa-parent-id');

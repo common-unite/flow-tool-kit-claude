@@ -12,7 +12,8 @@ It is safe to run twice. ``place(proposals, document)`` then plans them:
   When the parent is the only person who signs, theirs is the built-in signature.
 
 ``suggestions(document)`` names the one question an application that signs nowhere gets: "Do you want to add a
-certification statement and signature?" (Q59). Nothing is added by default: a source that signs gets no certification
+certification statement and signature?" (Q59). An application is told by its name or, under a neutral name, by its
+questions (``is_application``, issue 566). Nothing is added by default: a source that signs gets no certification
 statement it lacks, and County appears only when the source has it or the person asks.
 """
 
@@ -57,6 +58,22 @@ _TRUE = re.compile(r"\b(true|accurate|correct)\b", re.I)
 _RELEASE = re.compile(r"\b(photo|video|media|liability|waiver|release|email|text|newsletter)\b", re.I)
 _PERSON = re.compile(r"\b(first|last|full|legal|given|family|sur)\s*name\b|^(your )?name$|\bapplicant name\b", re.I)
 _APPLICATION = re.compile(r"\b(application|apply|grant|scholarship|fellowship|apprenticeship|registration|enrol\w*)\b", re.I)
+# Under a neutral name, the questions decide (issue 566). A name like these is never an application, whatever it asks.
+_NOT_APPLICATION = re.compile(r"\b(contact( us)?|get in touch|sign[- ]?ups?|feedback|survey|poll|quiz|orders?|"
+                              r"purchase|checkout|donat\w*|rsvp|newsletter|subscri\w*|interest|inquiry|enquiry)\b", re.I)
+_ASKS = {
+    "references": re.compile(r"\b(references?|referees?|recommenders?|recommendation letters?|letters? of recommendation)\b",
+                             re.I),
+    "eligibility": re.compile(r"\beligib\w*|\bqualif(y|ies|ying|ications?)\b", re.I),
+    "agreement": re.compile(r"\bI (hereby )?(agree|consent|authori[sz]e|acknowledge|understand)\b|\bterms (and|&) conditions\b"
+                            r"|\bconsent\b|\bauthori[sz]ation\b|\bbackground check\b", re.I),
+    "employment": re.compile(r"\bemployment\b|\bwork (history|experience)\b|\b(previous|past|former|current) "
+                             r"(employers?|jobs?|positions?)\b", re.I),
+    "education": re.compile(r"\beducation(al)?\b|\bschools? attended\b|\bdegrees?\b|\bgpa\b|\btranscripts?\b", re.I),
+    "emergency contact": re.compile(r"\bemergency contact\b", re.I),
+}
+_OPT_IN = re.compile(r"\b(e-?mails?|texts?|sms|newsletters?|updates|marketing|mailing list|subscribe|photos?|videos?|media|"
+                     r"privacy|cookies?|contact(ed)? me)\b", re.I)
 _COUNTY = re.compile(r"\bcounty\b", re.I)
 _AGE_NUMBER = r"(1[3-9]|2[01]|5[05]|6[0-5])(?!\d|[,.]\d|%|\s+(minutes?|hours?|days?|weeks?|people|items?|miles?|words?))"
 _UNDER_AGE = re.compile(rf"\b(under|below|younger than) (the age of )?{_AGE_NUMBER}|\b{_AGE_NUMBER} (or older|and older|or over|and over)\b", re.I)
@@ -215,10 +232,32 @@ def stated_rules(document: dict) -> list[dict]:
              "reads_as": f"the guardian's signature shows when {asked.get('label')!r} says under the age ({said})"}]
 
 
+def application_signals(document: dict) -> list[str]:
+    """What in the questions says the form is an application (issue 566): the kinds of ``_ASKS`` its labels and section
+    titles ask, such as references, eligibility, an agreement, employment or education history or an emergency
+    contact. A marketing opt-in or a photo release is not an agreement."""
+    found = []
+    for entry in document.get("fields") or []:
+        label = (entry.get("label") or "").strip()
+        words = f"{label} {entry.get('section_path') or ''}"
+        for kind, pattern in _ASKS.items():
+            if kind in found or not pattern.search(words):
+                continue
+            if kind == "agreement" and (_OPT_IN.search(label) or not pattern.search(label)):
+                continue
+            found.append(kind)
+    return found
+
+
 def is_application(document: dict) -> bool:
+    """An application: it asks a person's name, and its name says so (Application, Grant, Registration, ...) or, under a
+    name that is not a contact, sign-up, feedback, survey or order form's, its questions do (``application_signals``)."""
     name = (document.get("source") or {}).get("form_name") or ""
-    return bool(_APPLICATION.search(name)) and any(
-        _PERSON.search((f.get("label") or "").strip()) for f in document.get("fields") or [])
+    if not any(_PERSON.search((f.get("label") or "").strip()) for f in document.get("fields") or []):
+        return False
+    if _APPLICATION.search(name):
+        return True
+    return not _NOT_APPLICATION.search(name) and bool(application_signals(document))
 
 
 def suggestions(document: dict) -> list[dict]:

@@ -9,7 +9,7 @@ differ, one finding per line:
 
 What is compared: the questions (missing, left out, invented, their labels, the kind of control, their order and the
 section each sits in), the pages and sections (count, order, numbers, titles, a subtitle of the run's own), each choice
-list (count, wording, order, in the words the source prints), the required marks in both directions, two questions saving
+list (count, wording, order, in the words the source prints), the required marks in both directions, each format check (issue 544), two questions saving
 to one field, the show and hide rules in both directions (a rule left out, and a rule that hides a question the source
 always shows), and the features a source has (save and resume, repeating blocks, uploads).
 
@@ -353,7 +353,7 @@ class Check:
 
     def run(self) -> list[Finding]:
         for part in (self.questions, self.labels, self.controls, self.order, self.pages, self.sections, self.choice_lists,
-                     self.required_marks, self.shared_fields, self.rules, self.features):
+                     self.required_marks, self.formats, self.shared_fields, self.rules, self.features):
             part()
         return self.findings
 
@@ -818,6 +818,25 @@ class Check:
                 self.add(ERROR, "required", words + (" (the original prints the mark beside the words)." if printed and asked.get("required") is not True else "."),
                          sid, f"set field[{sid}].required to {str(wanted).lower()}, or record the person's reason in required_change",
                          [{"at": f"field[{sid}].required", "set": wanted}] if self.original else None)
+
+    def formats(self) -> None:
+        """A source's format check comes across as it is (availability.py); one the plan says is the source's must be there."""
+        source, form = self.source, self.form
+        for sid in source.ids:
+            if sid not in form.placed:
+                continue
+            read = source.by_id[sid].get("format") or {}
+            check = form.placed[sid][1].get("format_check")
+            check = check if isinstance(check, dict) else {}
+            wanted, got = read.get("pattern"), check.get("pattern")
+            label = source.label(sid)
+            if wanted and got != wanted:
+                self.add(ERROR, "format", f"{label!r} checks its answer's format on the original ({clip(read.get('source'), 60)}); the form "
+                         + ("checks another." if got else "does not."), sid, f"copy the read's format into field[{sid}].format_check",
+                         [{"at": f"field[{sid}].format_check", "set": {"pattern": wanted, "message": read.get("message"), "from": "source"}}])
+            elif got and not wanted and check.get("from") == "source":
+                self.add(ERROR, "format.invented", f"{label!r} checks its answer's format on the form, which the original does not.", sid,
+                         f"remove field[{sid}].format_check, or record the person's words in its from (said: ...)")
 
     def address_of(self, sid: str) -> list[str]:
         """The source ids of the address this question is a part of, its row's first."""

@@ -121,6 +121,8 @@ def _build_fields(alias_export, form_model) -> list[dict]:
                     {"id": option.alias_id, "label": option.label}
                     for option in field.options
                 ],
+                # The field's custom validation (fieldformat): the pattern the rebuilt field checks
+                **({"format": rendered.format} if rendered and rendered.format else {}),
                 # Check boxes under one question: pick several, never one
                 **({"multiple": True} if _boxes(form_model, field) else {}),
             }

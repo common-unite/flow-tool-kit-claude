@@ -88,6 +88,7 @@ section draws. `validate_document()` checks their shape:
 | `structure[].repeat` | true on a Repeater or Table section (with `repeat_label`) |
 | `fields[].repeat_section` | the Repeater or Table section a field repeats in; it must point at a node marked `repeat` |
 | `fields[].submission_landing` | the Form Submission fields a component's Submission Field Map lands this answer on |
+| `fields[].format` | the source's format check, `{pattern, message, source}`, written by `fieldformat.py` so Flow Tool Kit applies it as read (a FormAssembly custom validation, a PDF's AFSpecial script); form-design copies it to the plan |
 
 `finalize()` derives condition references, unresolved references, `reads_as`,
 and branch analysis, then appends contract violations to `findings`. Deriving

@@ -754,6 +754,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             entry["help"] = str(field["help_text"])
             if original:  # the source's own words, so the original look keeps them
                 entry["help_source"] = entry["help"]
+        if (field.get("format") or {}).get("pattern"):  # the source's format check comes across as it is (availability.py)
+            entry["format_check"] = {"pattern": field["format"]["pattern"], "message": field["format"].get("message"), "from": "source"}
         if field.get("sensitive"):  # form-migrate's mark goes with the question to the build (sensitive.py)
             entry["sensitive"] = {"category": field["sensitive"].get("category")}
         row = field.get("source_row", field.get("row"))  # the line the source prints it on, from the reader's positions

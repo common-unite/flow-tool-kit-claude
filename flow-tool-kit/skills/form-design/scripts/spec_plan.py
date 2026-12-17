@@ -41,10 +41,11 @@ from formdesign import checks, ladder, planrules  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
 
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+import availability  # noqa: E402  the window's rules (issue 544), one copy shared with build-template
 import orgprinciples  # noqa: E402
 
 SPEC_FILE = "spec.txt"
-HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization", "add", "payment", "prefill")
+HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization", "add", "payment", "prefill", "open")
 # What the one look at this Claude account's artifacts found, for the brand kit question or offer the draw prints
 NO_KIT = ("none", "none found", "no kit")
 NOT_LISTED = ("unlisted", "not listed", "not possible", "cannot list")
@@ -215,6 +216,25 @@ def parse_when(word: str, line: int, errors: list):
         errors.append(f"line {line}: {word!r}: write a show rule as \"show when <question> = <value>\"")
         return None
     return m.group(1).strip(), m.group(2), m.group(3).strip()
+
+
+def window(head: dict, errors: list) -> dict:
+    """The template's availability window from "open: <start> to <close> | <the person's words>" ("from <start>" or "until
+    <close>" for one end), each a date and time with its zone. Only the person's words set one (availability.py)."""
+    said = str(head.get("open") or "").strip()
+    if not said:
+        return {}
+    dates, _, words = (x.strip() for x in said.partition("|"))
+    found = re.fullmatch(r"(?:from\s+)?(\S+)\s+to\s+(\S+)|from\s+(\S+)|until\s+(\S+)", dates, re.I)
+    keys = {}
+    if found:
+        start, close = found.group(1) or found.group(3), found.group(2) or found.group(4)
+        keys = {k: v for k, v in (("Start_Date__c", start), ("Close_Date__c", close)) if v}
+    if not keys or any(availability.when(v) is None for v in keys.values()) or not words:
+        errors.append(f"open: {said!r}: write \"open: <start> to <close> | <the person's words>\" (or from <start>, until <close>), "
+                      "each a date and time with its zone, such as 2027-01-15T09:00-05:00")
+        return {}
+    return {**keys, "window_from": f"said: {words}"}
 
 
 def payment_and_prefill(head: dict, errors: list) -> tuple:
@@ -916,6 +936,7 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             continue
         plan.setdefault("url_parameters", []).append({"param": param, "field": field["field"], "source_id": field.get("source_id")})
     template = plan["template"]
+    template.update(window(head, errors))  # the availability window, only in the person's words (issue 544)
     if head.get("submit"):
         template["Submit_Button_Label__c"] = head["submit"]
     if head.get("contact"):

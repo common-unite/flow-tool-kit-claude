@@ -1,10 +1,11 @@
 # The compact spec: the rarer words
 
-Read only when the source or the brief has a matrix, payment, a link that fills a question, a page rule, a lookup or record picker, or logic a Flow Section or custom component must do. The other lines are in spec.md. Each word keeps what the source has: a matrix, page rule or lookup the source shows is written, never left out.
+Read only when the source or the brief has a matrix, payment, dates the form opens and closes, a link that fills a question, a page rule, a lookup or record picker, or logic a Flow Section or custom component must do. The other lines are in spec.md. Each word keeps what the source has: a matrix, page rule or lookup the source shows is written, never left out.
 
 ```text
 payment: when tfa_40 = Member
 prefill: pv1 tfa_12; utm_source tfa_15
+open: 2027-01-15T09:00-05:00 to 2027-03-01T17:00-05:00 | applications open January 15, close March 1
 page: Guardian Details | show when tfa_3 = No
 section: How did we do? | likert
 tfa_51
@@ -17,6 +18,7 @@ tfa_70 | picker Account | field School__c
 
 - **`payment: always`** or **`payment: when <q> = <value>`** (head line): the template's Payment Required, and its Payment Conditions when a rule is given. The canvas draws the payment step as a marked placeholder after the last page.
 - **`prefill: <parameter> <q>`** (head line, `;` between pairs): a link fills that question (URL Parameter Mapping). Parameters: `pv1` to `pv9`, `utm_source`, `utm_content`, `utm_medium`, `utm_term`, `utm_campaign`, `payment_intent`, `eventType`; never `sourceId` or a resume link. The question saves on a Form Submission field.
+- **`open: <start> to <close> | <the person's words>`** (head line; `from <start>` or `until <close>` for one end): the form's Start Date and Close Date, each a date and time with its zone; outside them the form shows its closed message. Only the person's words set it, written after `|`: never a date of your own. A source's format check (a pattern) comes across by itself; one the person asks for goes in the plan as the field's `format_check`.
 - **`page: <title> | show when <q> = <value>`**: a page rule, the page shown only while it holds. A source rule on a whole page that the read gives only in words is written this way.
 - **`| likert`** on a section (`| likert number` for numbers): a Likert matrix. Its questions are the rows and share one scale, the first row's choices; a source that gives none adds `| options A; B; C` to the first row.
 - **`| lookup <Object>`** or **`| picker <Object>`** on a question: a lookup, or a Record Picker, that searches that object. It saves into a lookup field the org already has, so add `| field <ApiName>`; a new field cannot be a lookup.

@@ -22,6 +22,7 @@ from . import orglogo  # where the org's own logo will stand
 from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
 from .planrules import headings  # the shared lib: how the package draws a heading
+import availability  # noqa: E402  the shared lib (on the path through built): the window and format checks
 
 CAP = 8000
 BUDGET = CAP - 200
@@ -1246,6 +1247,7 @@ def decide_lines(ctx: Ctx) -> list[str]:
     # Q59: the plain question for what no page asks, in both looks, and a marked one already in the pages
     lines += suggestions.notes(ctx.plan)
     lines += [suggestions.starter_line(ctx.plan, ir)]  # issue 546: a note, never an ask ("" when none is named)
+    lines += [availability.line(ctx.plan)]  # issue 544: the window and format checks, one line, never a question
     lines += [f"Question: {q.get('ask')}" for q in ctx.plan.get("questions") or [] if isinstance(q, dict) and q.get("ask")]
     lines += [f"Still needed: {g.get('feature')}: {g.get('needed')}" for g in ctx.plan.get("gaps") or [] if isinstance(g, dict)]
     # The required signature is an assumption the person may undo (form-type-rules, Always rules; issue 465)
