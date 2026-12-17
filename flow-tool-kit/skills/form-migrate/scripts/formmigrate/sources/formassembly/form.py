@@ -15,6 +15,7 @@ from dataclasses import dataclass, field as dataclass_field
 from html.parser import HTMLParser
 
 from . import conditions
+from ... import fieldformat
 
 # Elements that can carry form data.
 _INPUT_TAGS = {"input", "select", "textarea"}
@@ -50,6 +51,9 @@ _PAYMENT_FIELD_HINTS = (
 )
 
 
+# A custom validation's regular expression rides in the class too, after validate-custom ("validate-custom /^\d{5}$/ required");
+# it may hold spaces, so it is read from the whole attribute, never from the split class names.
+_CUSTOM_FORMAT_RE = re.compile(r"\bvalidate-custom\s+(/.*?/[a-z]*)(?=\s+(?:readonly|calc-[\w-]+|validate-[\w-]+|required)\b|\s*$)", re.S)
 _FORMULA_CLASS_RE = re.compile(r"formula=(.*?)(?=\s+(?:readonly|calc-[\w-]+|validate-[\w-]+|required)\b|\s*$)")
 
 
@@ -92,6 +96,7 @@ class FormInput:
     css_classes: list[str] = dataclass_field(default_factory=list)
     calculation: str | None = None
     variable: str | None = None
+    format: dict | None = None  # fieldformat's {pattern, message, source}: the field's custom validation
 
 
 @dataclass
@@ -310,6 +315,7 @@ class _FormParser(HTMLParser):
         validation = _VALIDATION_CLASS_RE.findall(" ".join(classes))
         # FormAssembly stores a calculated field's formula and variable name in its class attribute.
         formula = _FORMULA_CLASS_RE.search(attributes.get("class", ""))
+        custom = _CUSTOM_FORMAT_RE.search(attributes.get("class", ""))
         variable = next((name[5:] for name in classes if name.startswith("calc-")), None)
         self.model.inputs[element_id] = FormInput(
             element_id=element_id,
@@ -331,6 +337,7 @@ class _FormParser(HTMLParser):
             css_classes=classes,
             calculation=formula.group(1).strip() if formula else None,
             variable=variable,
+            format=fieldformat.from_regex(custom.group(1)) if custom else None,
         )
 
     def _record_condition(

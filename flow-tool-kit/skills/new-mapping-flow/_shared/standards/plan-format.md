@@ -2,11 +2,11 @@
 
 The contract between skills: form-design writes this file and keeps this page current; every skill that reads the file reads this copy.
 
-The design as data, at `_forms/<slug>/plan.json`. It uses real Salesforce API names and the stored values the design system README gives, so build-template (and later an in-package converter) can build it without interpretation. Keys a reader does not know are ignored: add rather than rename.
+The design as data, at `_forms/<slug>/plan.json`. It uses real Salesforce API names and the stored values the design system README gives, so build-template can build it without interpretation. Keys a reader does not know are ignored: add rather than rename.
 
-You write the design part. form-design's `draw_plan.py` writes the rule-decided part (marked *written by the run* below) and reports every value it changes. A value you set on purpose that the run would otherwise change goes in `keep`.
+You write the design part; form-design's `draw_plan.py` writes the rule-decided part (*written by the run* below) and reports each value it changes. A value you set on purpose that the run would otherwise change goes in `keep`.
 
-Copy the shape of the example below: it is invented, and it travels with this page. For contributors, in the plugin repository only (not installed with the plugin, so no skill can open these paths), a complete, invented three-page example is `tests/skills/form-design/fixtures/three-page-application/plan.json`; a converted two-page form with its `ir.json` is `tests/skills/form-design/fixtures/converted-two-page/`; an anonymous one-page survey is `tests/skills/form-design/fixtures/survey-one-page/plan.json`.
+Copy the shape of the example below: it is invented, and it travels with this page. Contributors only (repository, never installed): fuller invented examples are `three-page-application`, `converted-two-page` (with its `ir.json`) and `survey-one-page` in `tests/skills/form-design/fixtures/`.
 
 ```json
 {
@@ -67,11 +67,11 @@ Copy the shape of the example below: it is invented, and it travels with this pa
 | `stages` | Optional. `true` or `false` only when the person chose stages mode against the row; it wins over the row |
 | `source.url` | The live source the reviewer opens to compare. No public link: the captured file's path. A brief has `platform` `brief` and no link |
 | `source.ir` | form-migrate's `ir.json`, relative to the plan. With it the run checks every source field is in the plan or `dropped`, and that the plan has no more rules than the source |
-| `source.screenshot` | Optional full-page screenshot of the source, drawn beside the redesign (uploaded to the canvas like any image) |
+| `source.screenshot` | Optional full-page screenshot of the source, drawn beside the redesign |
 | `source.header` | The heading the source prints at the top: `organization`, `tagline`, `label` ("Client Intake") and `logo` (true when it shows one). With the original look, form-design warns when the banner leaves one out or the plan has no logo image |
 | `intake.edition` | `paid` or `free`, from the project config. Decides the mapping preference |
 | `intake.catalog` | org-catalog's file. Missing: every component carries `reason: "no catalog"` and a question |
-| `intake.build_mode` | `metadata` (default when absent) or `records`, picked without asking and stated as an assumption: records mode builds the template and its new or extended components as records and JSON only, with no metadata deploy, so it can be built from chat with a Salesforce connector, after a yes that names the org, once every field it needs has a home (build-template) |
+| `intake.build_mode` | `metadata` (default when absent) or `records`, picked unasked and stated as an assumption: records mode builds the template and its new or extended components as records and JSON only, no metadata deploy, so chat can build it with a Salesforce connector after a yes naming the org, once every field it needs has a home (build-template) |
 | `intake.source_fidelity` | With a source form: `original` (look like the original: its layout, sections, order, wording and colours) or `optimised` (optimised for Flow Tool Kit). Asked in the first reply, before anything is drawn, or said in the request: "Do you want the form to look like your original (the PDF), or optimised for Flow Tool Kit?", naming the real source (`_shared/standards/asking.md`, With a source form). Required with a source form: the drawing stops without it, and it is never listed in `intake.gap.defaults_taken` |
 | `changes_from_source` | Every departure from the original, each `{change, why, kind}`: `kind` `web` for a change the online form forces (a pen signature becomes the built-in signature: printed name, date and the signature pad; the office-use strip is removed), `design` for a Flow Tool Kit design change, allowed only when `source_fidelity` is `optimised`. Shown first in the design notes |
 | `global_value_answers` | Written by build-template's `globalsets.py` only: `[{set, value, answer, fields, said}]`, each choice that belongs in a global value set, asked on its own: `answer` `asked`, `yes` or `no`, the fields the question named, and the person's words |
@@ -89,11 +89,11 @@ Copy the shape of the example below: it is invented, and it travels with this pa
 | `assets` | The logo, banner and tile: an Asset File name (with or without its prefix; build-template looks the prefix up) or, for the logo and banner, an `https://` link |
 | `emails` | [plan-components-emails.md](plan-components-emails.md), Emails |
 | `payment` | `{"required": true, "condition": <a rule>}`: the template's Payment Required and Payment Conditions. Without `condition`, every submission pays. The rule has the page-rule shape, on Form Submission fields. The canvas draws a marked payment placeholder after the last page (on the review screen in stages mode); guests need Read on Payment Conditions and every field the rule reads |
-| `url_parameters` | `[{"param": "pv1", "field": "Shift__c"}]`: the template's URL Parameter Mapping, so a link can fill a field. Parameters: `pv1` to `pv9`, `utm_source`, `utm_content`, `utm_medium`, `utm_term`, `utm_campaign`, `payment_intent`, `eventType`. Never `sourceId`: the form reads it by itself. Never a resume link: the package reads `resume` on its own. Listed in the canvas's design notes; guests need Edit on each field |
-| `no_email_reason` | Why a form has no confirmation email (it collects no email, or it is anonymous) |
-| `canvas_url` | The review canvas's link, recorded once the canvas is created |
+| `url_parameters` | `[{"param": "pv1", "field": "Shift__c"}]`: the template's URL Parameter Mapping, so a link can fill a field. Parameters: `pv1` to `pv9`, `utm_source`, `utm_content`, `utm_medium`, `utm_term`, `utm_campaign`, `payment_intent`, `eventType`. Never `sourceId` or a resume link: the package reads both itself. Listed in the canvas's design notes; guests need Edit on each field |
+| `no_email_reason` | Why a form has no confirmation email (no email asked, or anonymous) |
+| `canvas_url` | The review canvas's link |
 | `brand_board` | Optional: `headline`, `tone`, `copy` (paragraphs), `swatches` ([name, color, role]) for the brand artboard |
-| `notes`, `questions`, `dropped`, `gaps`, `decisions` | As named. `questions` holds anything only the person can settle: proposed new fields, placeholders, add-ons, structure changes |
+| `notes`, `questions`, `dropped`, `gaps`, `decisions` | As named. `questions`: what only the person can settle (proposed new fields, placeholders, add-ons, structure changes) |
 | `keep` | Names the run must not change: Form Template field API names, `banner.layout`, `banner.placement`, `Estimated_Time__c`, `Button_Label__c`; `Header_Style__c` (a framed Classic header with a subtitle otherwise becomes Title on Border; on a form with section bands, Title on Border becomes Classic); `Header_Icon_Name__c` (an icon on a band in the brand color is otherwise left off, because nobody can see it); `custom_address` when the partner asked for an address kept in separate questions instead of the Address component (the reason in `decisions`) |
 | `form_type`, `styleTokens`, `rich_text_scale` | *Written by the run.* `long` or `short` for build-template's switches; the saved `--ftk-` tokens; the factor stored rich text is scaled by |
 | `build.permission_set`, `build.review_page` | *Written by build-template*, as its plan-keys.md says |
@@ -110,6 +110,7 @@ Copy the shape of the example below: it is invented, and it travels with this pa
 | `banner` | `subtitle`, `tags` ("2027 season; About 10 minutes"), optional `image: false`. With the original look a time stays word for word, as the source prints it; optimised, it is replaced by the counted range. *Written by the run:* `layout` and `placement` (stages mode: overlay, `header`; else compact, `singleCardHeader`; `split` only when named), `height` small, `title` |
 | Row settings | *Written by the run:* `Stages_Mode__c`, `Allow_Save_Progress__c`, `Enable_Review_Screen__c`, `Send_Save_Progress_Email__c`, `Attach_PDF_Confirmation__c`, `Buttons_Position__c`, `Button_Alignment__c`, `Hide_Stage_Indicator__c`, `Stage_Indicator_Type__c`, `Stage_Mode_Layout__c` |
 | Email names | *Written by the run* from `emails`: `Email_Template_Name_Confirmation__c`, `Send_Confirmation__c`, `Recipients_Confirmation_Email__c`, `Email_Template_Name_Saved__c` (ordinary pages with Save Progress), `Email_Template_Name_Resume_Form__c` (stages mode) |
+| `Start_Date__c`, `Close_Date__c`, `window_from` | Open and close (ISO 8601 with a zone); outside them the closed message shows. `window_from`: `source` or `said: <their words>` (a brief: said); never invented |
 | `Enable_Form_Analytics__c` | Set it when the organization wants answer charts and reports (surveys) |
 
 ## Pages and sections
@@ -162,6 +163,7 @@ Copy the shape of the example below: it is invented, and it travels with this pa
 | `attestation_text` | A consent's statement beside its checkbox |
 | `repeater` | `{columns: [{source_id, label, type, options, required, widths}], newButtonLabel, recordTitle, max}` |
 | `config` | Package settings for the field (`acceptedFormats__c`, `referenceTo`, `objectLabel` ...). *Written by the run when missing* on a TextArea: `textAreaMinHeight__c` `120px` |
+| `format_check` | `{pattern, message, from}`: Field Format (matched whole) and message. A source's comes across exactly; else only the person's words (`from` as `window_from`). Never on a reused component |
 | `placement` | Starts `source-object:`, `mapped:` or `submission:` with the reason in a few words |
 | `status` | `supported`, `verify` or `gap` (a gap is also in `gaps`) |
 | `label_hidden` | `true` when the section's text asks the question |

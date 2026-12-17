@@ -143,6 +143,12 @@ def package_keys(field: dict, long_text: bool = True, cut: list | None = None) -
         keys["picklistOptionOverrides__c"] = ";".join(values)
     if control == "NumberInput":
         keys.update(number_keys(field, variant))
+    check = field.get("format_check") if isinstance(field.get("format_check"), dict) else {}
+    if check.get("pattern"):
+        # The package's Field Format, matched whole with the browser's v flag, and its Format Alert Message (issue 544)
+        keys["validationFormat__c"] = check["pattern"]
+        if check.get("message"):
+            keys["customValidationMessage__c"] = check["message"]
     for name, value in (field.get("config") or {}).items():
         if name.endswith("__c") or name.endswith("__r"):
             keys[name.replace(N, "").replace(STAR, "")] = value

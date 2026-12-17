@@ -590,6 +590,10 @@ def _script_logic(actions: list[dict], fields: list[dict]) -> dict:
         for field, option in _boxes_named(name, named):
             if option is None and kind not in field["validation"]:
                 field["validation"].append(kind)
+    for name, found in (read.get("patterns") or {}).items():
+        for field, option in _boxes_named(name, named):
+            if option is None:
+                field["format"] = found  # the box's format check (fieldformat), carried to the plan as the source's
     kept = [{"index": n, "length": len(a["js"]), "body": a["js"], "field": a.get("field") or "", "trigger": a.get("trigger") or "",
              "unread": True} for n, a in enumerate(unread, 1)]
     findings = []

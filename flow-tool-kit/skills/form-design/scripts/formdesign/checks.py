@@ -10,6 +10,7 @@ import json
 import re
 
 from . import built, conditions, consistency, fieldfit, planrules, requiredness, sensitive
+import availability  # noqa: E402  the shared lib: the window and format checks (issue 544)
 import readtext  # noqa: E402  the shared lib (on the path through built): a source's words, plain and with no note about the read
 
 CONTROLS = {"TextInput", "FormattedInput", "Picklist", "MultiPicklist", "Checkbox", "NumberInput", "TextArea", "Repeater",
@@ -204,6 +205,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
                           + "; ".join(problems))
     if not template.get("Offline_Message__c"):
         warnings.append("template.Offline_Message__c is empty: say the form is closed and how to reach the organization")
+    errors += availability.problems(plan)  # a window or format check only from the source or the person's words
     for where, text in respondent_text(plan):
         if EM_DASH in text:
             errors.append(f"{where}: an em-dash in respondent copy; use a colon, a comma or a new sentence")

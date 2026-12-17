@@ -13,6 +13,8 @@ and people write most:
     calculations    AFSimple_Calculate("SUM" | "PRD" | "AVG" | "MIN" | "MAX", [...]), simplified field notation
                     (BVCALC ... EVCALC), and event.value = arithmetic over getField(...).value
     formats         AFNumber_, AFPercent_, AFDate_, AFTime_ and AFSpecial_ Format and Keystroke: the answer's type
+    patterns        AFSpecial_ Format and Keystroke (ZIP, ZIP+4, Social Security number) and AFSpecial_KeystrokeEx masks:
+                    the field's format check, as fieldformat writes it
 
 Each rule is ``{"targets", "action", "when", "logic", "source"}``: ``action`` is ``show`` or ``require``, ``when`` the
 conditions it holds on (each ``{"pdf", "op", "value"}``, op one of == != < > <= >= checked unchecked blank notblank) and
@@ -24,6 +26,8 @@ Python standard library only; nothing here runs the script.
 from __future__ import annotations
 
 import re
+
+from ... import fieldformat
 
 _STRING = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
 _GET = re.compile(r"(?:(?:this|event\.target\.doc|event\.source\.doc|doc)\s*\.\s*)?getField\s*\(\s*(" + _STRING + r")\s*\)")
@@ -364,9 +368,22 @@ def number_format(js: str) -> str | None:
     return next((k for k in kinds if k), "")
 
 
+def pattern(js: str) -> dict | None:
+    """The format check an AFSpecial_ call sets (fieldformat's shape), or None: a phone number, a type, or no such call."""
+    for call in [c.strip() for c in _strip_comments(js).strip().rstrip(";").split(";") if c.strip()]:
+        found = _FORMAT.match(call)
+        if not found or found["kind"] != "AFSpecial":
+            continue
+        arg = found["args"].split(",")[0].strip()
+        if call.startswith("AFSpecial_KeystrokeEx") or call.startswith("AFSpecial_FormatEx"):
+            return fieldformat.from_mask(_unquote(arg), call) if arg[:1] in "\"'" else None
+        return fieldformat.from_special(arg.strip("\"'"), call)
+    return None
+
+
 def read(actions: list[dict]) -> dict:
-    """``{"rules", "calculations", "formats", "unread"}`` from ``widgets.read``'s actions."""
-    rules, calculations, formats, unread, seen = [], [], {}, [], set()
+    """``{"rules", "calculations", "formats", "patterns", "unread"}`` from ``widgets.read``'s actions."""
+    rules, calculations, formats, patterns, unread, seen = [], [], {}, {}, [], set()
     for action in actions:
         js, own, trigger = action.get("js") or "", action.get("field") or "", action.get("trigger") or ""
         if not js.strip() or (own, trigger, js.strip()) in seen:
@@ -377,6 +394,9 @@ def read(actions: list[dict]) -> dict:
             if kind is not None:
                 if kind:
                     formats.setdefault(own, kind)
+                found = pattern(js)
+                if found:
+                    patterns.setdefault(own, found)
                 continue
         if trigger == "Calculate":
             found = calculation(js, own)
@@ -390,4 +410,4 @@ def read(actions: list[dict]) -> dict:
             rules += [{**rule, "field": own, "trigger": trigger} for rule in _rules(effects, js)]
         except Unread:
             unread.append(action)
-    return {"rules": rules, "calculations": calculations, "formats": formats, "unread": unread}
+    return {"rules": rules, "calculations": calculations, "formats": formats, "patterns": patterns, "unread": unread}

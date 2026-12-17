@@ -28,6 +28,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import brandstyles  # noqa: E402
 import buildtemplate as bt  # noqa: E402
 import fieldmap  # noqa: E402
+import availability  # noqa: E402  the shared lib, on the path through fieldmap (issue 544)
 import picklists  # noqa: E402
 import rendered  # noqa: E402
 import respondenttexts  # noqa: E402
@@ -54,6 +55,12 @@ def get(row: dict, key: str, default=None):
 
 def field_id(name: str | None) -> str:
     return bare(name or "").lower()
+
+
+def sf_moment(value) -> str | None:
+    """A DateTime as Salesforce returns it (2027-01-15T14:00:00.000+0000) in the ISO form availability.when reads."""
+    found = re.fullmatch(r"(.+?)(?:\.\d+)?([+-]\d\d)(\d\d)", str(value or ""))
+    return f"{found.group(1)}{found.group(2)}:{found.group(3)}" if found else value
 
 
 def text(value) -> str:
@@ -92,7 +99,7 @@ def read_choices(org, plan: dict) -> dict:
 
 def read_org(org, template_id: str, plan: dict | None = None) -> dict:
     known = org.fields(N + "Form_Template__c")  # an older Flow Tool Kit lacks some switches
-    switches = [N + s for s in (*SWITCHES, "Style_Overrides__c", *respondenttexts.KEYS) if N + s in known]
+    switches = [N + s for s in (*SWITCHES, "Style_Overrides__c", *respondenttexts.KEYS, *availability.WINDOW) if N + s in known]
     template = org.query(f"SELECT Id, Name, {', '.join(switches + [N + 'FormQualifiedApiName_Header__c'])} "
                          f"FROM {N}Form_Template__c WHERE Id = '{template_id}'")
     if not template:
@@ -216,6 +223,9 @@ def compare_fields(where: str, planned: list[dict], built: list[dict], rows: lis
             have = (get(b, long) or get(b, key)) if long else get(b, key)
             if want is not None and text(want) != text(have):
                 miss(f"{spot} {key.removesuffix('__c')}", want, have)
+        for key in ("validationFormat__c", "customValidationMessage__c"):  # a format check, compared exactly (issue 544)
+            if (keys.get(key) or "") != (get(b, key) or ""):
+                miss(f"{spot} {key.removesuffix('__c')}", keys.get(key) or "none", get(b, key) or "none")
         for key in ("numberType__c", "min__c", "max__c", "step__c"):
             if keys.get(key) is not None and text(keys[key]) != text(get(b, key)):
                 miss(f"{spot} {key.removesuffix('__c')}", keys[key], get(b, key))
@@ -267,6 +277,9 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
     for key in SWITCHES:
         if key in template and N + key in record and template[key] != record.get(N + key):
             rows.append(("template", key.removesuffix("__c"), template[key], record.get(N + key)))
+    for key in availability.WINDOW:  # the availability window (issue 544): the same moment, whatever zone each side writes
+        if N + key in record and availability.when(template.get(key)) != availability.when(sf_moment(record.get(N + key))):
+            rows.append(("template", key.removesuffix("__c"), template.get(key) or "none", record.get(N + key) or "none"))
     texts = {**bt.template_settings(plan)[0], **respondenttexts.fields(plan), **{k: respondenttexts.given(plan, k) for k in respondenttexts.KEYS if respondenttexts.given(plan, k) is not None}}
     for key in respondenttexts.KEYS:
         if N + key not in record:
