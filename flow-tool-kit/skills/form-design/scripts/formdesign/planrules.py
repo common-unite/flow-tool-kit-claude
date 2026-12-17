@@ -1204,7 +1204,8 @@ def propose(plan: dict, ir: dict | None) -> list[str]:
 
 def suggestion_warnings(plan: dict, ir: dict | None) -> list[str]:
     """A suggestion nobody answered never stops the draft: it is shown as proposed. Only build-template stops on it."""
-    status = {s.get("kind"): s.get("status") for s in plan.get("suggestions") or [] if isinstance(s, dict)}
+    status = {(f"section {s.get('title')}" if s.get("kind") == "section" else s.get("kind")): s.get("status")  # issue 542: one each
+              for s in plan.get("suggestions") or [] if isinstance(s, dict)}
     kinds = [*status, *(f.get("kind") for f in (ir or {}).get("findings") or [] if f.get("source") == "suggestion")]
     how = ("It is not drawn on any page, in either look: the For you to decide board and the run's closing lines ask it once, in "
            "plain words, and it goes in only on a yes (Q59, issue 487)")

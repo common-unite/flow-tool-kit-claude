@@ -2303,8 +2303,9 @@ def suggestion_problems(plan: dict, ir: dict | None = None) -> list[str]:
     in ir.json) and nobody has approved or declined yet. Each is one line: what it is and where its answer stands."""
     answers: dict = {}
     for s in plan.get("suggestions") or []:
-        if isinstance(s, dict) and s.get("kind"):
-            answers[s["kind"]] = str(s.get("status") or "").strip().lower()
+        if isinstance(s, dict) and s.get("kind"):  # a brief's suggested section is one answer each (issue 542)
+            key = f"section {s.get('title') or s.get('section')}" if s["kind"] == "section" else s["kind"]
+            answers[key] = str(s.get("status") or "").strip().lower()
     found = [f["kind"] for f in (ir or {}).get("findings") or [] if isinstance(f, dict) and f.get("source") == "suggestion" and f.get("kind")]
     kinds = [k for k in dict.fromkeys([*answers, *found]) if answers.get(k) not in ("approved", "declined")]
     return [f"{k} ({SUGGESTED.get(k, 'a suggested addition')}): " +

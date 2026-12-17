@@ -218,7 +218,7 @@ def problems(plan: dict) -> list[str]:
                     if certifies(f):
                         out.append(f"suggestions: {f.get('label')!r} is an \"I certify\" statement the description does not ask for, so it "
                                    "is never part of the form unless the person asks for it (Q59): take it out of the pages")
-    out += injected(plan)
+    out += injected(plan) + section_problems(plan)
     for kind, status in held(plan).items():
         there = _there(plan, kind)
         if status == "declined" and there:
@@ -259,8 +259,8 @@ def injected(plan: dict) -> list[str]:
 
 def warnings(plan: dict) -> list[str]:
     """What is drawn all the same: an unanswered suggestion already in the pages, and an entry the design has no drawing for."""
-    out = [f"suggestions: {s!r} is not one the design draws ({', '.join(KINDS)}): tell the person about it in your reply"
-           for s in plan.get("suggestions") or [] if not (isinstance(s, dict) and s.get("kind") in KINDS)]
+    out = [f"suggestions: {s!r} is not one the design draws ({', '.join([*KINDS, SECTION])}): tell the person about it in your reply"
+           for s in plan.get("suggestions") or [] if not (isinstance(s, dict) and (s.get("kind") in KINDS or s.get("kind") == SECTION))]
     return out + [f"suggestions: {kind} is not answered and {_there(plan, kind)[0]!r} already asks it. It is drawn there as a suggestion and "
                   "nothing is built until it is answered; keep it out of the pages until then" for kind in proposed(plan) if _there(plan, kind)]
 
@@ -298,6 +298,86 @@ def question(plan: dict) -> str:
 def said(plan: dict) -> str:
     """Nothing: the original look asks the same one question as the optimised look (Q59), never an assumption line."""
     return ""
+
+
+# Issue 542: a brief's suggested sections (the nearest common form's other sections, patterns.brief_start) are the plan's
+# suggestions too, {"kind": "section", "section": its common section, "title", "why", "status"}, drawn as cards on the For you
+# to decide board so the options are seen, never on a page and never added before a yes. The signature is never one: the
+# Q59 question asks it.
+SECTION = "section"
+NOT_SECTIONS = {"signature"}
+
+
+def sections(plan: dict, status: str | None = "proposed") -> list[dict]:
+    """The plan's section suggestions, each once by its common section (the last entry counts), with `status` (None: all)."""
+    out: dict = {}
+    for s in plan.get("suggestions") or []:
+        if isinstance(s, dict) and s.get("kind") == SECTION and (s.get("section") or s.get("title")):
+            state = str(s.get("status") or "").strip().lower()
+            out[str(s.get("section") or s.get("title"))] = {**s, "status": state if state in ("approved", "declined") else "proposed"}
+    return [s for s in out.values() if status is None or s["status"] == status]
+
+
+def _titles(plan: dict) -> set[str]:
+    return {str(s.get("Header_Title__c") or s.get("Title__c") or "").strip().lower()
+            for page in planrules.pages(plan) for s in page.get("sections") or []}
+
+
+def propose_sections(plan: dict, ir: dict | None = None) -> list[str]:
+    """A brief's suggested sections the plan does not hold yet, written as proposed, in place. Each card's why is the
+    package's own starter template that has the section, and what the section collects. One line per suggestion written."""
+    source = plan.get("source") or {}
+    words = str(source.get("description") or ((ir or {}).get("source") or {}).get("description") or "").strip()
+    if source.get("platform") not in (None, "", "brief") or not words:
+        return []
+    try:
+        import patterns  # the shared library beside draw_plan.py (_shared/lib)
+        start = patterns.brief_start(words)
+    except Exception:  # the design system's patterns folder is not here: nothing to suggest
+        return []
+    held_, drawn, new = {str(s.get("section") or s.get("title")) for s in sections(plan, None)}, _titles(plan), []
+    for s in start.get("suggested") or []:
+        pattern, title = str(s.get("pattern") or ""), str(s.get("title") or "").strip()
+        if not title or pattern in NOT_SECTIONS or pattern in held_ or title.lower() in drawn:
+            continue
+        what = patterns.subtitle(pattern)
+        why = (f"The package's {start['nearest']} template has it." if start.get("nearest") else "Forms like this often have it.") \
+            + (f" {what}" if what else "")
+        new.append({"kind": SECTION, "section": pattern, "title": title, "why": why, "status": "proposed"})
+    if new:
+        plan["suggestions"] = list(plan.get("suggestions") or []) + new
+    return [f"suggestions: + section {s['title']} (proposed)" for s in new]
+
+
+def section_problems(plan: dict) -> list[str]:
+    """A section suggestion's answer and the form agree: an approved one is a section of the form, a declined one is not."""
+    drawn, out = _titles(plan), []
+    for s in sections(plan, None):
+        there = str(s.get("title") or "").strip().lower() in drawn
+        if s["status"] == "approved" and not there:
+            out.append(f"suggestions: section {s.get('title')!r} is approved and no page has it, so the form would be built without it. "
+                       "Add it to the pages with its common section's shape")
+        elif s["status"] == "declined" and there:
+            out.append(f"suggestions: section {s.get('title')!r} is declined and a page still has it, so it would be built. Take it out")
+    return out
+
+
+def starter_line(plan: dict, ir: dict | None = None) -> str:
+    """Issue 546: one line, a note and never an ask, when a brief's description names one of the package's starter
+    templates (patterns.starter_template): it ships in the org, ready to use from Explore Templates. "" otherwise."""
+    source = plan.get("source") or {}
+    words = str(source.get("description") or ((ir or {}).get("source") or {}).get("description") or "").strip()
+    if source.get("platform") not in (None, "", "brief") or not words:
+        return ""
+    try:
+        import patterns
+        found = patterns.starter_template(words)
+    except Exception:
+        return ""
+    if not found:
+        return ""
+    return (f"Starter template: Flow Tool Kit ships a {found['title']} template. Open the Explore Templates tab to use it, or "
+            "paste template JSON with Import Template there.")
 
 
 def notes(plan: dict) -> list[str]:

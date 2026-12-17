@@ -74,6 +74,9 @@
   for (const script of Array.prototype.filter.call(document.scripts, (s) => !s.src)) {
     if (/tfa_[1-9]/.test(script.textContent)) out.push('<!-- S ' + Array.from(new Set(script.textContent.match(/tfa_[1-9]\d*/g) || [])).join(' ') + ' -->');
   }
+  // The form's own name, as the fetch reads it (issue 563): its FormAssembly heading, else the page title
+  const title = words(document.querySelector('.wFormTitle') || { textContent: document.title || '' });
+  if (title) out.push('<!-- T ' + esc(title) + ' -->');
   // A javascript_tool result is cut at about 1,000 characters, so the read stays in the page variable and its length N is
   // returned; the same browser_batch reads it on in parts of 900 (issue 557), and capture_public.py checks the parts add up to N
   window.__ftkRules = '<form>' + out.join('').replace(/ {2,}/g, ' ').replace(/> </g, '><').replace(/> /g, '>').replace(/ </g, '<') + '</form>';

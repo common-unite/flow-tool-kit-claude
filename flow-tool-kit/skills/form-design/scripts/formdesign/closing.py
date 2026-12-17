@@ -97,11 +97,17 @@ def brief_offer(plan: dict, ir: dict | None) -> tuple | None:
     from . import suggestions  # Q59: the one plain question covers the signature, so it is not offered twice
     if suggestions.question(plan):
         drawn |= {"signature", "certify", "certification"}
-    offered = [str(s.get("title")) for s in start.get("suggested") or [] if s.get("title") and str(s["title"]).strip().lower() not in drawn]
+    # Issue 542: a suggested section already answered is not offered again; one still proposed is a card on the board
+    answered = {str(s.get("title") or "").strip().lower() for s in suggestions.sections(plan, None) if s["status"] != "proposed"}
+    offered = [str(s.get("title")) for s in start.get("suggested") or []
+               if s.get("title") and str(s["title"]).strip().lower() not in drawn | answered]
+    carded = bool(suggestions.sections(plan))
     offered += [f"{part} (in {a.get('title')})" for a in start.get("asked") or [] for part in a.get("more_parts") or []]
     if not offered:
         return None
     names = ", ".join(offered)
+    board = " The suggested sections are cards on the For you to decide board." if carded else ""
     return ("What forms like this often also have, from the description's nearest common form; each is added only on a yes:",
-            f"Forms like this often also have: {names}. Want any of them? Each is added only if you say yes.",
+            f"Forms like this often also have: {names}.{board} "
+            + ("Add any of the suggested sections on the board?" if carded else "Want any of them?") + " Each is added only if you say yes.",
             f"Forms like this often also have {names}; none is on the form unless you add it.")

@@ -1245,6 +1245,7 @@ def decide_lines(ctx: Ctx) -> list[str]:
         lines += script_notes(ir, ctx.plan)
     # Q59: the plain question for what no page asks, in both looks, and a marked one already in the pages
     lines += suggestions.notes(ctx.plan)
+    lines += [suggestions.starter_line(ctx.plan, ir)]  # issue 546: a note, never an ask ("" when none is named)
     lines += [f"Question: {q.get('ask')}" for q in ctx.plan.get("questions") or [] if isinstance(q, dict) and q.get("ask")]
     lines += [f"Still needed: {g.get('feature')}: {g.get('needed')}" for g in ctx.plan.get("gaps") or [] if isinstance(g, dict)]
     # The required signature is an assumption the person may undo (form-type-rules, Always rules; issue 465)
@@ -1311,24 +1312,48 @@ def script_notes(ir: dict, plan: dict | None = None) -> list[str]:
 NOTES_TITLE_TEXT = "For you to decide"
 
 
+SUGGESTED_TITLE = "Suggested sections"
+SUGGESTED_LEAD = "Not part of your form: each is added only if you say yes."
+
+
+def suggested_cards(ctx: Ctx) -> list[tuple[str, str]]:
+    """Issue 542: (title, why) for each section suggestion still waiting for an answer, drawn as a card on this board."""
+    return [(str(s.get("title")), plain_note(s.get("why")) or "") for s in suggestions.sections(ctx.plan)]
+
+
 def design_notes(ctx: Ctx) -> str | None:
     """The notes as text: the board's title and its lines, None when there is nothing to decide."""
-    lines = decide_lines(ctx)
+    lines = decide_lines(ctx) + [f"Suggested section: {title}. {why}".strip() for title, why in suggested_cards(ctx)]
     return "\n".join([NOTES_TITLE_TEXT] + [f"- {line}" for line in lines]) if lines else None
 
 
 def notes_board(ctx: Ctx) -> dict | None:
     """The notes beside a form's pages, as a board in type large enough to read at the size the pages are read at: the
-    sticky note it replaces drew a long block of small text. None when there is nothing for the person to decide."""
-    lines = decide_lines(ctx)
-    if not lines:
+    sticky note it replaces drew a long block of small text. A brief's suggested sections follow as cards, each with its
+    one-line why (issue 542). None when there is nothing for the person to decide."""
+    lines, cards = decide_lines(ctx), suggested_cards(ctx)
+    if not lines and not cards:
         return None
-    per_line = int((NOTES_WIDTH - 96 - 40) / (NOTES_TEXT * 0.52))
-    h = 96 + NOTES_TITLE + 40 + sum(math.ceil(len(line) / per_line) * int(NOTES_TEXT * 1.4) + 24 for line in lines)
+    def text_h(line: str, size: int = NOTES_TEXT) -> int:
+        return math.ceil(len(line) / int((NOTES_WIDTH - 96 - 40) / (size * 0.52))) * int(size * 1.4)
+    h = 96 + NOTES_TITLE + 40 + sum(text_h(line) + 24 for line in lines)
+    if cards:
+        h += 40 + NOTES_TITLE + text_h(SUGGESTED_LEAD, 22) + sum(64 + text_h(t) + text_h(w, 22) for t, w in cards)
     h = min(max(int(math.ceil(h / 20) * 20), 320), CAP)
     items = "".join(f'<li style="margin: 0 0 24px">{esc(line)}</li>' for line in lines)
     tree = el("div", {"style": f"width: {NOTES_WIDTH}px; min-height: {h}px; box-sizing: border-box; padding: 48px; background: #FFF6E0; "
                                f"color: #2E2E2E; font-family: {ctx.style['font_css']}"},
               raw(f'<h2 style="margin: 0 0 40px; font-size: {NOTES_TITLE}px; line-height: 1.1; font-weight: 600">{esc(NOTES_TITLE_TEXT)}</h2>'),
-              raw(f'<ul style="margin: 0; padding: 0 0 0 40px; font-size: {NOTES_TEXT}px; line-height: 1.4">{items}</ul>'))
+              raw(f'<ul style="margin: 0; padding: 0 0 0 40px; font-size: {NOTES_TEXT}px; line-height: 1.4">{items}</ul>') if lines else None,
+              suggested_node(cards) if cards else None)
     return {"name": f"{ctx.slug}-notes.dc.html", "title": NOTES_TITLE_TEXT, "w": NOTES_WIDTH, "h": h, "tree": tree}
+
+
+def suggested_node(cards: list[tuple[str, str]]) -> dict:
+    """The suggested sections as cards in the suggestion's own dashed frame: its name, then why forms like this have it."""
+    rows = "".join('<div style="margin: 0 0 20px; border: 3px dashed #5b2a86; border-radius: 10px; background: #f5eefb; padding: 14px 16px 8px">'
+                   f'<p style="margin: 0 0 6px; font-size: {NOTES_TEXT}px; font-weight: 600; color: #2b1440">{esc(title)}</p>'
+                   f'<p style="margin: 0 0 6px; font-size: 22px; line-height: 1.4; color: #2b1440">{esc(why)}</p></div>'
+                   for title, why in cards)
+    return raw(f'<h3 style="margin: 16px 0 12px; font-size: 34px; font-weight: 600">{esc(SUGGESTED_TITLE)}</h3>'
+               f'<p style="margin: 0 0 20px; font-size: 22px">{esc(SUGGESTED_LEAD)}</p>{rows}')

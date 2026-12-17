@@ -37,14 +37,14 @@ sys.path.insert(0, str(HERE))
 import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
-from formdesign import ladder, planrules  # noqa: E402
+from formdesign import checks, ladder, planrules  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
 
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import orgprinciples  # noqa: E402
 
 SPEC_FILE = "spec.txt"
-HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization", "add")
+HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization", "add", "payment", "prefill")
 # What the one look at this Claude account's artifacts found, for the brand kit question or offer the draw prints
 NO_KIT = ("none", "none found", "no kit")
 NOT_LISTED = ("unlisted", "not listed", "not possible", "cannot list")
@@ -65,6 +65,11 @@ CONTROL_WORDS = {
     "signature": ("SignaturePad", "standard"),
 }
 CHOICE_CONTROLS = ("Picklist", "MultiPicklist")
+# The rarer words (references/spec-more.md): a lookup or Record Picker question, and a section drawn as a placeholder that
+# build-flow-section or build-custom-lwc builds after the template (plan-format.md, Component_Type__c)
+LOOKUPS = {"lookup": "standard", "picker": "recordpicker"}
+PLACEHOLDERS = {"flow": ("Flow", "FlowApiName__c", "flow-section", "build-flow-section"),
+                "lwc": ("Lightning Web Component", "lwcComponentName__c", "custom-lwc", "build-custom-lwc")}
 SIGNERS = {"respondent": "respondent", "applicant": "respondent", "guardian": "guardian", "parent": "guardian"}
 # A section reuses a library component on its own only on a strong overlap: the fields they share (labels ignored, as
 # org-catalog's match counts them) are at least AUTO_REUSE of the larger set, and every question of the section is on the
@@ -84,6 +89,8 @@ class Spec:
         self.pages: list = []  # [{"title", "button", "line", "sections": [{"title", "line", "opts", "questions": [q]}]}]
         self.drops: list = []  # [(ref, reason, line)]
         self.errors: list = []
+        self.payment = None  # "always", or a show rule's (question, operator, value)
+        self.prefill: list = []  # [(parameter, question)]
 
     def sections(self):
         return [s for p in self.pages for s in p["sections"]]
@@ -106,8 +113,10 @@ def parse(text: str) -> Spec:
             for word in parts[1:]:
                 if word.lower().startswith("button "):
                     page["button"] = word[7:].strip()
+                elif word.lower().startswith("show when"):
+                    page["when"] = parse_when(word, n, spec.errors)  # a page rule: the page shows only while it holds
                 else:
-                    spec.errors.append(f"line {n}: {word!r} is not a page setting (only: button <label>)")
+                    spec.errors.append(f"line {n}: {word!r} is not a page setting (button <label>, show when <q> = <value>)")
             spec.pages.append(page)
         elif key == "section" and colon:
             if not spec.pages:
@@ -208,6 +217,31 @@ def parse_when(word: str, line: int, errors: list):
     return m.group(1).strip(), m.group(2), m.group(3).strip()
 
 
+def payment_and_prefill(head: dict, errors: list) -> tuple:
+    """(payment, prefill) from the head lines: payment "always" or "when <q> = <value>" (the template's Payment Required and
+    Payment Conditions); prefill "<param> <q>" pairs, ";" between them (URL Parameter Mapping: a link fills the question)."""
+    payment = None
+    said = str(head.get("payment") or "").strip()
+    if said.lower() in ("always", "yes", "every submission"):
+        payment = "always"
+    elif said.lower().startswith("when "):
+        payment = parse_when("show " + said, 0, errors)
+    elif said:
+        errors.append(f"payment: {said!r}: write \"payment: always\" or \"payment: when <question> = <value>\"")
+    prefill = []
+    for pair in (x.strip() for x in str(head.get("prefill") or "").split(";") if x.strip()):
+        param, _, ref = pair.replace("=", " ").partition(" ")
+        if param == "sourceId" or param not in checks.URL_PARAMETERS or not ref.strip():
+            errors.append(f"prefill: {pair!r}: write \"<parameter> <question>\", the parameter one of {', '.join(checks.URL_PARAMETERS)} "
+                          "(never sourceId or a resume link: the form reads those by itself)")
+            continue
+        if param in [x for x, _ in prefill]:
+            errors.append(f"prefill: {param} fills two questions: one parameter, one question")
+            continue
+        prefill.append((param, ref.strip()))
+    return payment, prefill
+
+
 def question_opts(q: dict, errors: list) -> dict:
     """A question line's settings: control, field, req or opt, a show rule or always, label, options."""
     out: dict = {}
@@ -219,6 +253,9 @@ def question_opts(q: dict, errors: list) -> dict:
             out["required"] = False
         elif low in CONTROL_WORDS:
             out["control"] = CONTROL_WORDS[low]
+        elif len(low.split()) == 2 and low.split()[0] in LOOKUPS:
+            out["control"] = ("Lookup", LOOKUPS[low.split()[0]])
+            out["lookup"] = word.split()[1]  # the object it searches, as an API name (Account, Program__c)
         elif re.fullmatch(r"[A-Za-z]+/[A-Za-z]+", word):
             out["control"] = tuple(word.split("/"))
         elif low.startswith("field "):
@@ -234,7 +271,7 @@ def question_opts(q: dict, errors: list) -> dict:
         elif low.startswith("options "):
             out["options"] = [o.strip() for o in word[8:].split(";") if o.strip()]
         else:
-            errors.append(f"line {q['line']}: {word!r} is not a question setting (see references/spec.md)")
+            errors.append(f"line {q['line']}: {word!r} is not a question setting (see references/spec.md and spec-more.md)")
     return out
 
 
@@ -258,8 +295,13 @@ def section_opts(section: dict, errors: list) -> dict:
             out["reuse"] = word[6:].strip()
         elif low == "new":
             out["new"] = True  # never matched to a library component: the person undid the match, or wants it new
+        elif first in ("likert", "matrix"):
+            out["likert"] = "Number" if "number" in low.split()[1:] else "Picklist"
+        elif first in PLACEHOLDERS and len(word.split()) == 2:
+            out["placeholder"] = (first, word.split()[1])
         else:
-            errors.append(f"line {section['line']}: {word!r} is not a section setting (repeater, table, once, show when, reuse, new)")
+            errors.append(f"line {section['line']}: {word!r} is not a section setting (repeater, table, once, show when, reuse, new, "
+                          "likert, flow <ApiName>, lwc <name>)")
     return out
 
 
@@ -381,6 +423,13 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     # Every show rule names a question on the form and one of its choices, checked now so one run lists every error
     rules = [(placed[i][2].get("when"), placed[i][1]["line"]) for i in placed]
     rules += [(s["settings"].get("when"), s["line"]) for s in spec.sections()]
+    rules += [(page.get("when"), page["line"]) for page in spec.pages]
+    payment, prefill = spec.payment, spec.prefill = payment_and_prefill(head, errors)
+    rules.append((payment, "payment"))
+    for param, ref in prefill:
+        field, why = resolve(ref, asked, dates)
+        if field is None or field.get("id") in dropped:
+            errors.append(f"prefill: {param} {ref!r}: " + (why or "that question is dropped"))
     for when, line in rules:
         if not isinstance(when, tuple):
             continue
@@ -772,10 +821,15 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         if settings.get("field"):
             for key in ("new_field", "meaning_check"):
                 entry.pop(key, None)
-            entry.update(field=settings["field"], placement="the field the spec picked", status="supported")
+            entry.update(field=settings["field"], placement="submission: the field the spec picked", status="supported")
         elif "new" in settings:
             entry.update(field=settings["new"] or starter_plan.api_name(entry["label"], set()), new_field=True, status="verify",
                          placement="submission: a new field, the spec's pick")
+        if settings.get("lookup"):
+            entry.setdefault("config", {}).update(referenceTo=settings["lookup"], objectLabel=settings["lookup"].removesuffix("__c").replace("_", " "))
+            if entry.get("new_field") or not settings.get("field"):
+                errors.append(f"line {q['line']}: {i} as a lookup saves into a lookup field to {settings['lookup']} the org already has: "
+                              "add \"| field <ApiName>\" (a new field cannot be a lookup)")
         when = settings.get("when")
         if when == "always":
             entry.pop("condition", None)
@@ -802,6 +856,29 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
                           f"with a row per reference ({built.get('Min__c')} to {built.get('Max__c')} rows), never a Table or asked once: "
                           f"write the line with no \"| {settings['repeat']}\" (the run sets its rows)")
             continue
+        if settings.get("likert"):
+            # A Likert matrix: the rows are the section's questions, the scale is the first row's options (plan-format.md, inner_type)
+            built["inner_type"] = "likertSection"
+            if settings["likert"] == "Number":
+                built["Likert_Mode__c"] = "Number"
+            rows = built["fields"]
+            scale = next((r.get("options") for r in rows if r.get("options")), None)
+            if not scale and settings["likert"] != "Number":
+                errors.append(f"line {section['line']}: likert section {section['title']!r}: its rows share one scale and the source gives "
+                              "none: add \"| options A; B; C\" to the first row")
+            for row in rows:
+                if settings["likert"] != "Number":
+                    row.update(control="Picklist", variant="radio", options=row.get("options") or scale)
+        if settings.get("placeholder"):
+            kind, name = settings["placeholder"]
+            ctype, key, decision, builder = PLACEHOLDERS[kind]
+            built.update({"Component_Type__c": ctype, key: name})
+            component = next((c for c in plan["components"] if c.get("key") == built.get("component")), None)
+            if component is not None:
+                for stored in ("shape", "shape_asked"):  # how a component's questions are stored: a Flow or LWC stores none
+                    component.pop(stored, None)
+                component.update(decision=decision, build=builder, reason=f"the spec's {'Flow Section' if kind == 'flow' else 'custom LWC'} "
+                                 f"{name}, built by {builder} after the template")
         if settings.get("repeat") == "table":
             built["component_type"] = "Table"
         if settings.get("repeat") in ("repeater", "table"):
@@ -820,6 +897,24 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     for p, page in enumerate(spec.pages):
         if page["button"] and p < len(plan["pages"]):
             plan["pages"][p]["Button_Label__c"] = page["button"]
+        if page.get("when") and p < len(plan["pages"]):
+            rule = condition(page["when"], entries, page["line"], errors)  # a page rule: shown only while it holds
+            if rule:
+                plan["pages"][p]["condition"] = rule
+    if spec.payment:
+        plan["payment"] = {"required": True}
+        if spec.payment != "always":
+            rule = condition(spec.payment, entries, "payment", errors)
+            if rule:
+                plan["payment"]["condition"] = dict(rule, label=rule["label"][:40])
+    for param, ref in spec.prefill:
+        hit = entries.get(ref) or next((v for v in entries.values() if _plain(v[1].get("label")) == _plain(ref)), None)
+        field = (hit or (None, {}))[1]
+        if str(field.get("object") or "Form_Submission__c").removeprefix("FlowToolKit__") != "Form_Submission__c" or not field.get("field"):
+            errors.append(f"prefill: {param} {ref!r}: a link fills a Form Submission field, and this question saves on "
+                          f"{field.get('object') or 'no field'}: give it \"| field <Form Submission field>\" or leave it out")
+            continue
+        plan.setdefault("url_parameters", []).append({"param": param, "field": field["field"], "source_id": field.get("source_id")})
     template = plan["template"]
     if head.get("submit"):
         template["Submit_Button_Label__c"] = head["submit"]

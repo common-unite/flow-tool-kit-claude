@@ -22,6 +22,10 @@ The form type (survey, simple single page, two pages, three or more short pages,
 - `suggested` and `more_parts`: the nearest common form's other sections, and the parts the description did not ask. Never said by you: the draw prints them in its closing lines, from the description kept in `capture.json` (step 4), as the one ask or a statement, never into the draft: each is added only on a yes. The catalog is a reference, never a form to copy.
 - `contact_records`, when an emergency contact or references are asked: written to the plan by the starter (pass the description as `--words`); only the build asks, and only when nobody said.
 
+**The suggested sections are on the board.** The draw writes each as a plan suggestion (`{"kind": "section", ...}`, proposed; never the signature, which the Q59 question asks) and draws it as a card on the For you to decide board with a one-line why; no page draws it. Its closing ask points at the board ("Add any of the suggested sections on the board?"), still the reply's one ask. Each the answer names is approved and added to `pages` in its common section's shape; the rest are declined. A reply that goes on without naming any, a build yes included, declines them all: write `declined` before the build, which stops while one is neither.
+
+**A starter template.** The common forms are the package's starter templates (its Explore Templates tab). When the description names one, the draw prints one line saying so, naming Explore Templates and Import Template (paste template JSON): a note on the board and a statement in the reply, said as printed, never a second ask.
+
 What the matcher does not cover (a funding request, demographics, an information page) comes from the blocks in [_shared/examples/brief-patterns/README.md](../_shared/examples/brief-patterns/README.md). An information page's detailed description is written from the website or the documents given.
 
 ## 3. The org's fields wait for the first canvas
