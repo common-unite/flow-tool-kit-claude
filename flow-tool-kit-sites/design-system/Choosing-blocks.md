@@ -30,6 +30,8 @@ Every section has one job. Name it, then use the block that does that job.
 | Job | Block | Not this |
 | --- | --- | --- |
 | Open the page, say what it is | `Hero` | A Callout or Cards as the first section |
+| Title a section, or a group of blocks | `Heading` (H2; H3 for a smaller title inside a section; one H1 per page) | A Callout, a Hero or a Divider used as a title |
+| Long text from the record: a description, eligibility, how to apply | `Text` (paragraphs in columns, an accordion or tabs; empty items are left off) | A Callout or Cards description stretched to hold paragraphs |
 | Answer "can I, when, how much" fast | `Hero` with `heroMedia: "facts"`, or `Facts` | Paragraphs of body copy |
 | Prove it with numbers | `StatsBar` (Stats in the type picker): 4 or 5 stats with `countUp: true`, attached to the hero with `attachToPrevious` | Numbers buried in Cards or body copy |
 | Show proportions or a split | `Facts` with `factsDisplay: "bars"` or `"segmented"` | A table of percentages |
@@ -58,7 +60,10 @@ If they need this, consider these blocks. Read the rows for the organization's k
 | Any | Numbers to be proud of (people served, hours, dollars, years) | `StatsBar` with `countUp: true` (Stats 02, 03, 04, 06, 07), attached under the hero | The count-up motion makes the page feel alive. 4 or 5 stats is the sweet spot; the block takes at most 5. Never count up a price or a date |
 | Any | A few numbers inside the opening hero | `Hero` inline `stats` with `countUp` (Hero 03, 21) | At most 5 inline stats; three reads best beside a claim |
 | Any | Mission or about page opener | `Hero` statement (Hero 09, 16), or `Callout` statement (Callout 03) | One strong sentence, nothing to click yet |
-| Any | Mini FAQ, three questions | `Cards` 03 | Short answers only; a long FAQ goes in `RichContent` |
+| Any | Mini FAQ, three questions | `Cards` 03 | Short answers only; a long FAQ goes in a `Text` accordion |
+| Any | A long FAQ or guidelines | `Text` accordion (Text 02, 04) | Every item needs a title |
+| Any | A record's long fields in parts | `Text` tabs (Text 03) or columns (Text 01) | Bodies merge `{{Field}}`; an empty one is left off |
+| Any | A numbered stage title | `Heading` with `headingNumber` (Heading 02) | Type the number |
 | Any | Ask a question, contact us, report a problem | `FormSlot` with `displayType: "button"` | A side action, so a button, not an inline form |
 | Any | Must-see notice or gate on arrival | `FormSlot` with `displayType: "modal"` | Opens on load; at most one, and never for a routine form |
 | Any | Chapter breaks on a long page | `Divider` (style `icon`, with a label and subtitle) | Between chapters, not between every block |

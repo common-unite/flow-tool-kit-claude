@@ -1246,17 +1246,51 @@ def bare(state: dict, words: str) -> str:
     return words.strip()
 
 
+REUSE_SAID = re.compile(r"(?:^|, )(?:and )?reuse (?:your |the |my )?(.+?)(?=, |$)")
+
+
+def library_named(state: dict, words: str) -> tuple[list[str], list[str], str]:
+    """A yes to a build question that listed component library matches (issue 545) may name the ones to reuse ("Yes, build it,
+    reuse your Home address"): (the match names said, the names said that are no match, the words without those clauses)."""
+    keys = {}
+    for match in state.get("library") or []:
+        for key in (match.get("name"), match.get("label"), str(match.get("name") or "").replace("_", " ")):
+            if plain(key):
+                keys[plain(key)] = match["name"]
+    if not keys:
+        return [], [], words
+    named, unknown = [], []
+
+    def take(found) -> str:
+        for part in re.split(r" and |, ", found[1]):
+            part = re.sub(r" for .+$", "", re.sub(r" (?:component|block)$", "", part.strip()))
+            (named if part in keys else unknown).append(keys.get(part, part))
+        return ""
+    rest = REUSE_SAID.sub(take, plain(words)).strip(" ,")
+    return sorted(set(named)), unknown, rest
+
+
+def reuse_next(state: dict) -> str:
+    return (f"The yes names {', '.join(state['reuse'])} to reuse: run buildtemplate.py <plan.json> --dry-run --chat --reuse "
+            f"{','.join(state['reuse'])} --answered <this file> --out <a new file>, then chatbuild.py next on the new file. "
+            "The yes goes with it: nothing is asked again")
+
+
 def why_not(state: dict, words: str) -> str | None:
     """Why these words are not a plain yes to this file's question, or None when they are one."""
     if not words.strip():
         return "There are no words in that answer"
     if len(words) > LONGEST:
         return f"That message is {len(words)} characters long, and a yes to this question is at most {LONGEST}"
+    _, unknown, said = library_named(state, words)
+    if unknown:
+        valid = "; ".join(f"{m.get('label') or m['name']} ({m['name']})" for m in state.get("library") or [])
+        return f"{', '.join(unknown)} is not a component library match this question names: the matches are {valid}"
     names, strange, rest = org_names(state), odd(state, words), bare(state, words)
     if strange:
         return f"\"{one_line(words)}\" holds a character that " + ("cannot be seen" if unseen(strange) else f"I cannot take as plain words ({strange})")
     inside = re.sub(r"\A[\"\u201c](.*)[\"\u201d][.!]?\Z", r"\1", rest, flags=re.S)  # the whole message in quotes is the message
-    if not (re.search(r"[\"\u201c\u201d]", inside) or DOTS.search(rest) or TWICE.search(plain(rest))) and yes_pattern(state).match(without_org(plain(words), names, repeats(state))):
+    if not (re.search(r"[\"\u201c\u201d]", inside) or DOTS.search(rest) or TWICE.search(plain(rest))) and yes_pattern(state).match(without_org(plain(said), names, repeats(state))):
         return None
     other = other_org(state, words, names)
     return (f"You said {other}, and the question is about {state['namespace_check'].get('name') or (names[0] if names else 'the org it was asked in')}" if other else
@@ -1349,6 +1383,10 @@ def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
     if any(r["kind"] != "read" and r["step"] not in state["done"] for r in state["requests"]):
         again = {r["step"] for r in state["requests"] if {"expects_rows", "expects_whole", "expects_xml"} & set(r) and r.get("until") not in state["done"]}
         state["done"] = [s for s in state["done"] if s not in again]  # what a question rests on is read after its own yes, every time
+    named = library_named(state, words)[0]
+    if named:  # the build question listed them: the yes answers it, and the requests are written again with them (issue 545)
+        state["reuse"] = named
+        return {"yes": words, "reuse": named, "next": reuse_next(state)}
     return {"yes": words, "next": "chatbuild.py next gives the first request"}
 
 
@@ -1372,6 +1410,8 @@ def upcoming(state: dict) -> dict | None:
 def give(state: dict) -> dict:
     if state.get("stuck"):
         raise BuildError(state["stuck"])
+    if state.get("reuse"):
+        raise BuildError(reuse_next(state))
     if state.get("yes") and not stale(state):
         state["active"] = now().isoformat()
     elif state.get("yes") and (upcoming(state) or state.get("unclear")) and not state.get("resume"):

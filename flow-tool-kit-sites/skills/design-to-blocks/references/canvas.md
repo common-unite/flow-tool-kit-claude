@@ -74,6 +74,8 @@ SKILL.md, step 2, item 3: `python3 -I scripts/build_site_review.py --site _site/
 
 SKILL.md, Where it runs.
 
+Node and Playwright (`npx -y playwright@1.47.2 install chromium` once; on Claude Code on the web, allow the npm registry in the environment's network settings) run the measure and render checks; without them the generator estimates heights and says so.
+
 **Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](../_shared/standards/asking.md), Which surface this is).
 
 | Runtime | What works |

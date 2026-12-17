@@ -1182,6 +1182,73 @@ def with_look(ask: str, lines: list[str]) -> str:
     return "\n".join([words, *lines, last]) if lines else ask
 
 
+def library_asks(plan: dict) -> list[dict]:
+    """The components with a component library match not answered yet (form-design's library_match, issue 545): the canvas
+    drew each as a suggestion, and the one build question asks each by name. No answer builds the section new."""
+    return [c for c in plan.get("components") or [] if (c.get("library_match") or {}).get("name")
+            and not c["library_match"].get("answer") and c.get("decision") != "reuse"]
+
+
+def library_lines(plan: dict) -> list[str]:
+    """Each match, by name, in the build's own question: the person answers them in the same yes, naming the ones to reuse."""
+    asks = library_asks(plan)
+    if not asks:
+        return []
+    head = "this section" if len(asks) == 1 else f"{len(asks)} sections"
+    return [f"Your component library fits {head}. Each is built new unless your yes names it:",
+            *(f"- {c['library_match'].get('question') or 'Reuse your ' + c['library_match']['name'] + '?'}" for c in asks)]
+
+
+def take_library_answers(plan: dict, names: list[str]) -> list[str]:
+    """The answers given with the yes (--reuse): a named match becomes a reuse of that component, recorded as a catalog match
+    answered reuse; every other match is built new, and says so. Returns the names that are no match, so nothing is guessed."""
+    asks = library_asks(plan)
+    by_name = {}
+    done = [c for c in plan.get("components") or [] if (c.get("library_match") or {}).get("answer") == "reuse"]
+    for c in asks + done:  # one answered reuse already (a chat dry run run again after its reads) is the same answer
+        match = c["library_match"]
+        for key in (match["name"], match.get("label")):
+            if key:
+                by_name[str(key).strip().lower()] = c
+    wrong = [n for n in names if n.strip().lower() not in by_name]
+    if wrong:
+        return wrong
+    chosen = {id(by_name[n.strip().lower()]) for n in names}
+    for c in asks:
+        match = c["library_match"]
+        if id(c) not in chosen:
+            match["answer"] = "new"
+            continue
+        match["answer"] = "reuse"
+        key = c["key"]
+        c.clear()
+        c.update(key=key, decision="reuse", name=match["name"], object=match.get("object") or "Form_Submission__c",
+                 shape=match.get("shape") or "record", reason="Library match: " + str(match.get("why") or ""),
+                 catalog_match={"name": match["name"], "why": match.get("why"), "auto": True, "mapped": bool(match.get("mapped")),
+                                **{k: match[k] for k in ("submission_map", "lookup_field", "overlap") if k in match}},
+                 asked={"question": match.get("question"), "recommended": "reuse", "answer": "reuse"}, library_match=match)
+    return []
+
+
+def carry_yes(new: dict, old: dict, names: list[str]) -> dict:
+    """Chat (issue 545): the build question listed the library matches and the yes named some, so the requests are written again with
+    them reused (--reuse) and that same yes goes with them (--answered <the file it was given in>): nothing is asked again. Only the
+    file whose question had that yes, in this chat (its seal), for the same org and the same names."""
+    if "requests" not in new:
+        return new  # its reads first, then the same command again
+    wanted, asked = list(old.get("reuse") or []), old.get("question") or {}
+    if not (asked.get("answered") and old.get("yes") and wanted):
+        raise BuildError("--answered takes the file whose build question had a yes naming library matches to reuse; this one has none, "
+                         "so ask the new file's own question.")
+    keys = {str(k).strip().lower(): m["name"] for m in old.get("library") or [] for k in (m.get("name"), m.get("label")) if k}
+    if sorted({keys.get(n.strip().lower(), n) for n in names}) != sorted(wanted):
+        raise BuildError(f"The yes named {', '.join(wanted)} to reuse: --reuse names the same, or the question is asked again.")
+    if (old.get("namespace_check") or {}).get("org_id") != (new.get("namespace_check") or {}).get("org_id"):
+        raise BuildError("The yes was given for another org, so it starts nothing here: ask the new file's own question.")
+    new.update(question=asked, yes=old["yes"], yes_id=old.get("yes_id"), session=old.get("session"), active=chatbuild.now().isoformat())
+    return chatbuild.sealed(new)
+
+
 def template_words(plan: dict, names: Names) -> tuple[dict, list]:
     """(what the build writes on the form from the plan's own keys, the form-type rules' switches and the texts a person reads, the notes)."""
     out = record_fields(plan.get("template") or {}, N + "Form_Template__c", names)
@@ -1259,7 +1326,7 @@ def ask_first(plan: dict, org, settings: dict) -> dict:
     texts = rebuild_texts(plan, org, settings) if row else {}
     ask = with_look(f"{verb.capitalize()} this form in {where}?\n" + "\n".join(lines) + f"\n{note}\nShall I {verb} it in {where}?",
                     chatbuild.becomes_words(texts) + brand_lines(plan, row, settings) + look_lines(plan, row, info["Id"], org)
-                    + list(settings.get("canvas_changes") or []))
+                    + list(settings.get("canvas_changes") or []) + library_lines(plan))
     basis = [ask, info["Id"], {k: v for k, v in plan.items() if k != "build"}, template_id, bool(settings.get("brand_org_wide")),
              (plan.get("build") or {}).get("wrote")]
     return {"ask": ask, "texts": texts, "asked": hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()[:12]}
@@ -2191,13 +2258,14 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     ask = chatbuild.build_ask(org, template_fields, by_page, requests, stay, facts["same_name"], reused, bool(template_id),
                               run.resuming and bool(template_id), texts, dropped)
     ask = with_look(ask, (facts.get("look") or []) + header.chat_picture_lines(plan, report.get("brand_images"), run.form)
-                    + list(settings.get("canvas_changes") or []))  # never a silent change after the canvas's yes
+                    + list(settings.get("canvas_changes") or []) + library_lines(plan))  # never a silent change after the canvas's yes
     writes, verb = sum(r["kind"] != "read" for r in requests), "finish" if run.resuming and template_id else "update" if template_id else "build"
     yes_to = {"do": {"build": ["build", "create", "make"], "update": ["update"], "finish": ["finish", "complete"]}[verb],
               "what": ["form", "form template", "template", "record" if writes == 1 else "records", "page" if len(by_page) == 1 else "pages", "whole form"], "names": [run.form], "many": True, "said": ["one at a time"]}
     asked = chatbuild.question(ask)  # it says what was refused, when an answer to it was
     return chatbuild.sealed({"build_mode": "records", "yes_to": yes_to, "ask": asked["text"], "question": asked,
-            "org": org, "namespace_check": facts["check"], "requests": requests, "ids": ids, "done": [], "stay": stay, "reused": reused, "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
+            "org": org, "namespace_check": facts["check"], "requests": requests, "ids": ids, "done": [], "stay": stay, "reused": reused,
+            "library": [{k: c["library_match"].get(k) for k in ("name", "label", "question")} for c in library_asks(plan)], "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
             "plan_build": {"key": key, "prefix": run.family, "form_ids": run.form_ids}, "warnings": report["warnings"], "rules": report["rules"],
             "header": report.get("header"), "brand_images": report.get("brand_images"), "follow_ups": later, "not_built": run.not_built,
             "before_you_share_it": CHECK_IT, "edition": report["edition"],
@@ -2618,6 +2686,10 @@ def main(argv=None):
     parser.add_argument("--form-url", help="the form's own public address, for the rendered check (default: found on the org's active sites)")
     parser.add_argument("--asked", help="the id this command printed with its question, once the person said yes to that question. Without it, or "
                                         "when the plan, the org or the form changed since, a build writes nothing and prints the question to ask")
+    parser.add_argument("--answered", help="with --dry-run --chat --reuse: the requests file whose build question had the yes naming those "
+                                           "matches; the new file carries that yes, so nothing is asked again")
+    parser.add_argument("--reuse", default="", help="with --asked: comma-separated component library matches the person's yes named to reuse "
+                                                    "(the component's name or label, as the question listed them); every match it does not name is built new")
     parser.add_argument("--asset-rows", help='with --dry-run (chat): a JSON file, {"assets": [<ContentAsset rows>], "namespace": <the org\'s '
                                              "NamespacePrefix or null>}, so each image name gets its own prefix")
     args = parser.parse_args(argv)
@@ -2659,11 +2731,22 @@ def main(argv=None):
             print(json.dumps({"ask": question["ask"], "asked": question["asked"], **({"review_page": review} if review else {}),
                               **({"written_before_it_stopped": written} if written else {"nothing_was_written": True}), **({"changed": "The plan, the org or the form is not what that question was asked about."} if args.asked else {}),
                               "next": "ask it, as written, in its own message, and end the turn. On a plain yes to it, run the same command with --asked "
-                                      + question["asked"] + ". There is nothing to fix and nothing to retry before that yes"}, indent=1))
+                                      + question["asked"] + ". There is nothing to fix and nothing to retry before that yes"
+                                      + (". A yes that names component library matches adds --reuse <those names>; every match it does not name is built new"
+                                         if library_asks(plan) else "")}, indent=1))
             return NOT_ASKED
 
         if args.asked != question["asked"]:
             return ask_it(plan, question, [])
+
+    reuse = [x.strip() for x in args.reuse.split(",") if x.strip()]
+    if reuse or (org is not None and library_asks(plan)):  # the answers to the library lines of the yes just given (issue 545)
+        wrong = take_library_answers(plan, reuse)
+        if wrong:
+            print(f"Nothing was built: {', '.join(wrong)} is not a component library match this plan asks about. "
+                  f"The matches: {', '.join(c['library_match']['name'] for c in library_asks(plan)) or 'none'}.")
+            return 2
+        path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
 
     def remember(template_id: str, key: str) -> None:
         plan.setdefault("build", {}).update({"org": args.org or "default", "template_id": template_id, "key": key})
@@ -2693,6 +2776,8 @@ def main(argv=None):
         plan.get("build", {}).pop("rendered", None)  # the last build's check says nothing about this one
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))  # keeps build.prefix and form_ids, so a rebuild keeps every name
         report = rendered.after_build(path, plan, org, settings, report, args.form_url)
+    if args.chat and args.answered:
+        report = carry_yes(report, chatbuild.load(pathlib.Path(args.answered)), reuse)
     if args.chat and report.get("requests"):
         report["plan"] = str(path)
     text = json.dumps(report, indent=1, ensure_ascii=False)

@@ -39,7 +39,7 @@ drop: tfa_99 | A spam timer
 - A follow-up sits under the question it qualifies with its own `show when`; a rule the source states only in words is written out or `always`.
 - Separate boxes of one question ("Role ...", "Available Monday") are listed one by one; the script makes one multi-select.
 - Where answers save: the mappings' field unless the person says otherwise; `new` only when no field means the same ([plan-format.md](../_shared/standards/plan-format.md)).
-- With `library:`, the run matches before drawing: a section whose questions a library component holds reuses it (mapped to Form Submission first), and a new field the library already has is that field. Each match prints one `LIBRARY:` line: tell the person; `| new` on the section undoes it. `reuse` names one by hand, never silently ([plan-components-emails.md](../_shared/standards/plan-components-emails.md)).
+- With `library:`, the run matches before drawing: a library component holding a section's questions is a suggestion (mapped first), asked by name at build, and a new field the library already has is that field. Each match prints one `LIBRARY:` line: tell the person; `| new` drops one. `reuse` names one by hand, never silently ([plan-components-emails.md](../_shared/standards/plan-components-emails.md)).
 - With `library:`, the draw also follows each clear design principle of the org ([before-drawing.md](before-drawing.md), The org's design principles), the house default elsewhere, and prints one `PRINCIPLES:` line; the canvas notes name each. A setting the spec names is never changed.
 - What nothing settles is the default, drawn and listed under the draft as an assumption ([before-drawing.md](before-drawing.md)).
 

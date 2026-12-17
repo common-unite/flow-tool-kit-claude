@@ -32,7 +32,7 @@ Each item has a `kind`:
 
 | `kind` | Becomes |
 |---|---|
-| `block` | Form (Design Block), `FlowToolKit:siteDesignBlock`, with `props` as its JSON. Collections (`items`, `buttons`, `badges`, `bullets`, `stats`, `tableColumns`, `columns`) may be arrays; the block stores them as JSON strings, so the generator turns them into strings |
+| `block` | Form (Design Block), `FlowToolKit:siteDesignBlock`, with `props` as its JSON. Collections (`items`, `buttons`, `badges`, `bullets`, `stats`, `tableColumns`, `columns`) may be arrays; the block stores them as JSON strings, so the generator turns them into strings. Every other key is stored as given: the Flow Tool Kit 5.10 Text block (`textDisplay`, `columns`, `accordionMultiple`, `accordionBorders`, an item's `open`), Heading block (`headingNumber`, `numberColor`, `borderLeft`, `borderColor`), `headingLevel`, the Record Card colours (`dateColor`, `dateInk` and the rest), a pill's `backgroundColor` and `textColor`, and `visibility.objectApiName`. Before writing, the props check refuses a key or value the package does not take, and an org below 5.10 refuses these |
 | `divider` | `FlowToolKit:header` shown as a divider, `attributes` as written |
 | `richText` | The standard Rich Content Editor (`richTextValue`) |
 | `htmlEditor` | The standard HTML Editor. On LWR it is written as the site stores it: `community_builder:htmlEditor` with `richTextValue` (the markup) and `imageInfos: ""`; on Aura `forceCommunity:htmlBlock`. design-to-blocks has already checked the markup (no scripts, frames, forms or outside hosts); its `_design.reason` is not built |

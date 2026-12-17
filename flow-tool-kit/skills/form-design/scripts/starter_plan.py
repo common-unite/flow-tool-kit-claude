@@ -467,6 +467,24 @@ def repeater(section: dict, node: dict) -> None:
         section["repeat_by_spec"] = node["repeat_by_spec"]
 
 
+def likert_section(section: dict, node: dict) -> None:
+    """A Likert matrix form-migrate marked (ir.mark_likert): a likert section, its rows the statements, each a radio choice
+    on the shared columns (plan-format.md, inner_type; spec_plan's "| likert"). Every statement stays one question."""
+    section["inner_type"] = "likertSection"
+    section["likert_columns"] = list(node["likert"].get("columns") or [])
+
+
+def likert_rows(pages: list) -> None:
+    """Each likert section's rows asked on its one scale: Picklist radio, the columns as the choices."""
+    for page in pages:
+        for section in page["sections"]:
+            columns = section.pop("likert_columns", None)
+            if section.get("inner_type") != "likertSection" or columns is None:
+                continue
+            for row in section["fields"]:
+                row.update(control="Picklist", variant="radio", options=row.get("options") or list(columns), widths=list(WIDTHS["Picklist"]))
+
+
 PART_CONTROLS = {"pad": "SignaturePad", "print": "TextInput", "date": "DateInput"}
 PART_LABELS = {"print": "Printed name", "date": "Date"}
 
@@ -709,6 +727,12 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             dropped.append({"source_id": field.get("id"), "reason": "No label in the source, so no question to ask"})
             continue
         section_key, repeat_key = place_of(field, nodes)
+        own = title_of(nodes.get(section_key))
+        # A Likert matrix form-migrate marked (fields[].likert_id) is its own section, titled by its words, else its section's
+        likert = field.get("likert_id") if (nodes.get(field.get("likert_id")) or {}).get("likert") and not repeat_key else None
+        if likert:
+            # (a spec's section that is the matrix has only its own label: an untitled one has no id for a title)
+            section_key, own = likert, str(nodes[likert].get("label") or "").strip() or (own if section_key != likert else "")
         page_key = pages_by_id.get(section_key) or pages_by_id.get(field.get("section_path")) or (page_titles and next(iter(page_titles))) or ""
         seen_pages.add(page_key)
         if not pages or pages[-1]["_key"] != page_key:
@@ -719,10 +743,13 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             # The section's own heading, never an id, and never the page's: the page's title already shows right above it
             # (the page header or the banner), so a section named for its page would say it twice
             by_run = bool((nodes.get(section_key) or {}).get("grouped_by_run"))  # a spec section the person left untitled
-            title = ("" if headings and by_run else "Your details" if by_run else title_of(nodes.get(section_key))
+            title = ("" if likert and not own and original else  # a matrix the source names nowhere adds no title of the run's
+                     "" if headings and by_run else "Your details" if by_run else own
                      or ("" if headings else "Your details" if not page["sections"] else "More details"))
             page["sections"].append({"_key": (section_key, repeat_key), "Header_Title__c": str(title)[:80], "fields": []})
-            if by_run or (not named_sections and not title_of(nodes.get(section_key)) and not page_titles.get(page_key)):
+            if likert:
+                likert_section(page["sections"][-1], nodes[likert])
+            elif by_run or (not named_sections and not own and not page_titles.get(page_key)):
                 page["sections"][-1]["grouped_by_run"] = True  # no section of the source's own: the org's rows per section may regroup it
             if repeat_key:
                 repeater(page["sections"][-1], nodes[repeat_key])
@@ -772,6 +799,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         entries[field.get("id")] = entry
         page["sections"][-1]["fields"].append(entry)
     required_when(ir, entries, placed)
+    likert_rows(pages)
     # A rule the source puts on a whole page (a Google Form's "go to section" branching) is that page's rule: it was read
     # and never carried, so both looks always showed the page (issue 463)
     page_rules = {r.get("element_id"): r for r in ir.get("conditions") or []

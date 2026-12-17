@@ -3,9 +3,14 @@ or after a connector in chat. The format is _shared/standards/catalog-format.md.
 """
 from __future__ import annotations
 
+import pathlib
 import re
+import sys
 from datetime import datetime, timezone
 
+# The installed Flow Tool Kit version is read by one module every skill shares (issue 577): _shared/lib/orgreads/ftkversion.py
+sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[1] / "_shared" / "lib" / "orgreads"))
+from ftkversion import package  # noqa: E402,F401  catalog.json's package
 from ocmatch import THRESHOLD, is_candidate, score
 from ocqueries import CONVERSION, PLATFORM_OBJECTS, PROBE, THEME_FIELDS, ftk_present, names_of, read_in_detail, use_counts
 from ocutil import NS, SUBMISSION, bare, canonical_object, failed, ns, parse_json, plain, ran, records, val
@@ -802,15 +807,6 @@ def person_accounts(raw):
     if failed(raw, "person_accounts"):
         return False if "IsPersonType" in str(raw["queries"]["person_accounts"].get("error")) else None
     return bool(records(raw, "person_accounts"))
-
-
-def package(raw):
-    for row in records(raw, "packages"):
-        if (val(row, "SubscriberPackage.NamespacePrefix") or "") == "FlowToolKit":
-            parts = [val(row, f"SubscriberPackageVersion.{k}") for k in ("MajorVersion", "MinorVersion", "PatchVersion", "BuildNumber")]
-            return {"namespace": "FlowToolKit", "name": val(row, "SubscriberPackage.Name"),
-                    "version": ".".join(str(p) for p in parts if p is not None) or None}
-    return {"namespace": "FlowToolKit", "name": None, "version": None}
 
 
 # ---- the org's look --------------------------------------------------------------------------------------------------

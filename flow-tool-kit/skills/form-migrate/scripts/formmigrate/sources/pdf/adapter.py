@@ -303,6 +303,7 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             for page in pages
         ]
     document["fields"] = fields
+    grids = radio_grids(document, widgets["fields"])
     document["conditions"] = conditions
     document["custom_scripts"] = unread
     document["images"] = builder.images
@@ -370,9 +371,49 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             f"({'; '.join(rule['sentence'][:60] for rule in unmatched[:3])}): coverage.conditions is not_captured; "
             "write each rule in form-design after confirming which box it governs."
         )
+    if grids:
+        findings.append(f"{len(grids)} grid(s) of radio rows that share one set of answer columns read as a Likert matrix, "
+                        "each row still one question: " + "; ".join(
+                            f"{len(g['likert']['rows'])} rows x {', '.join(g['likert']['columns'])}" for g in grids) + ".")
     findings += scripted["findings"]
     document["findings"] = [{"source": "pdf", "message": message} for message in findings]
     return ir.finalize(document, resolver=_resolver(fields))
+
+
+def radio_grids(document: dict, widgets: list[dict]) -> list[dict]:
+    """A fillable PDF's Likert matrix (issue 562): radio groups in printed order, each one row of buttons on one line,
+    with the same export values under the same columns (each button within 6 points of the row above's) on one page and
+    in one section. Two rows or more are marked with ir.mark_likert (the columns left to right); returns the nodes."""
+    boxes = {w["name"]: [b for b in w.get("boxes") or [] if b.get("rect")] for w in widgets}
+
+    def row(field):
+        mine = sorted(boxes.get(field.get("pdf_field_name")) or [], key=lambda b: b["rect"][0])
+        if field.get("input_type") != "choice-group" or len(mine) < 2 or len({b["page"] for b in mine}) > 1:
+            return None
+        middles = [(b["rect"][1] + b["rect"][3]) / 2 for b in mine]
+        if max(middles) - min(middles) > 4:
+            return None  # its buttons are not on one line, so it is no row of a grid
+        return (mine[0]["page"], field.get("section_id"), tuple(b["state"] for b in mine),
+                [(b["rect"][0] + b["rect"][2]) / 2 for b in mine])
+
+    runs, run = [], []
+    for field in document.get("fields") or []:
+        this = row(field)
+        last = run[-1][1] if run else None
+        if this and last and this[:3] == last[:3] and all(abs(a - b) <= 6 for a, b in zip(this[3], last[3])):
+            run.append((field, this))
+            continue
+        runs.append(run)
+        run = [(field, this)] if this else []
+    runs.append(run)
+    nodes = []
+    for run in (r for r in runs if len(r) >= 2):
+        _, (_, section, states, _) = run[0]
+        node = ir.mark_likert(document, f"likert-{len(nodes) + 1}", [f["id"] for f, _ in run], list(states),
+                              parent_id=section)
+        if node:
+            nodes.append(node)
+    return nodes
 
 
 # --- printed text read alongside the fillable fields --------------------------------------------

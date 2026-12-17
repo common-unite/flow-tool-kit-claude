@@ -11,6 +11,8 @@ Small pills above the heading (`badgePosition: "top"`) or below the buttons (`"b
 | `title` | Label | richtext |
 | `style` | Style | `neutral`, `brand`, `accent`, `outline` |
 | `pulse` | Pulse | checkbox |
+| `backgroundColor` | Background Color | color; overrides the style's fill for this pill only |
+| `textColor` | Font Color | color; overrides the style's text for this pill only |
 
 ## Settings
 

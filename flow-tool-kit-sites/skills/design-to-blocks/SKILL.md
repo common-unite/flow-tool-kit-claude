@@ -11,13 +11,13 @@ Designs Experience Cloud pages the way `flow-tool-kit:form-design` designs forms
 
 **The skills written `flow-tool-kit:<skill>` belong to Flow Tool Kit (Forms)**, the other plugin of the same marketplace: `flow-tool-kit:org-catalog`, `flow-tool-kit:brand-kit`, `flow-tool-kit:form-design`, `flow-tool-kit:build-template`, `flow-tool-kit:new-record-page-form`, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:sf-guest-audit` and `flow-tool-kit:build-custom-lwc`. Load each by that full name with the Skill tool at its step (in chat, read its SKILL.md); a bare name finds nothing, because this plugin holds only the three site skills. When the session lists none of them, Flow Tool Kit (Forms) is not installed: say so in one line ("Install Flow Tool Kit (Forms) from the same marketplace; Sites uses its catalog, brand, form and guest access skills."), go on with the design, which needs none of them, write what the missing skill would have answered as a question (a Form Slot's template, a Repeater's object, the brand), and never do that skill's work from memory.
 
-**Requirement: the Design feature on the person's claude.ai account.** Whatever Claude plan they are on, the review canvas is a Design artifact, so the person needs Design turned on for their claude.ai account (in an organization, an admin may have to enable it) to see the design and comment on it. Without it the build still runs from `page.json`, but there is no visual canvas review, only the plain fallback page described under Where it runs. Say this at the start, before drawing, so nobody finds out after the work is done. Check it then: a session with no Artifact tool, or whose tool lists no Design type, cannot publish the canvas, so say which of the two in one line, with where the canvas works (claude.ai chat, or Claude Code signed in to claude.ai), and never offer to publish it. With both, publish, and report a refusal in its own words before handing over the page.
+**Requirement: the Design feature on the person's claude.ai account.** On any Claude plan, the review canvas is a Design artifact, so the person needs Design turned on for their claude.ai account (in an organization, an admin may enable it) to see and comment on it. Without it the build still runs from `page.json`, but there is no visual canvas review, only the plain fallback page described under Where it runs. Say this at the start, before drawing. Check it then: a session with no Artifact tool, or whose tool lists no Design type, cannot publish the canvas, so say which of the two in one line, with where the canvas works (claude.ai chat, or Claude Code signed in to claude.ai), and never offer to publish it. With both, publish, and report a refusal in its own words before handing over the page.
 
 How each step here matches `flow-tool-kit:form-design`'s: [references/page-json.md](references/page-json.md), Forms and Sites side by side.
 
 `page.json` is the source of truth and the canvas is drawn from it. In a review a change goes into the JSON and only the affected artboards are redrawn; if the drawing were the source, the build would ship something nobody approved. Nobody edits the drawing by hand, and an edit made on the canvas anyway is pulled back into the JSON before the next redraw ([references/review.md](references/review.md)).
 
-The worked example is `examples/riverside-sample/` (an invented community fund): a funding listing and a fund record page drawn to every house rule, with record cards, tabs with an artboard per tab, an empty state and one HTML Editor section. Start new sites from its shape.
+The worked example is `examples/riverside-sample/` (an invented community fund): a funding listing and a fund record page drawn to every house rule, with record cards, tabs, an empty state and one HTML Editor section.
 
 ## Where it runs
 
@@ -25,7 +25,7 @@ The worked example is `examples/riverside-sample/` (an invented community fund):
 
 What works in each runtime: [references/canvas.md](references/canvas.md), Where it runs.
 
-Python 3 standard library for every script. Node and Playwright (`npx -y playwright@1.47.2 install chromium` once; on Claude Code on the web, allow the npm registry in the environment's network settings) for the measure and render checks; without them the generator estimates heights and says so. Run every script by its path in this skill's `scripts/` folder, with `python3 -I`.
+Python 3 standard library for every script; Node and Playwright for the measure and render checks ([references/canvas.md](references/canvas.md), Where it runs). Run every script by its path in this skill's `scripts/` folder, with `python3 -I`.
 
 **Never a login in the conversation.** No question, choice or file asks for, offers or takes a password, token, session id, key or auth URL ([_shared/standards/asking.md](_shared/standards/asking.md), Never a credential in the conversation).
 
@@ -52,13 +52,15 @@ Write what you learn into `_site/<slug>/intake.md` before asking anything; the f
 
    It writes `_site/<slug>/site.json`: the site type (LWR or Aura, from the org or the person's answer: every page is drawn with that type's own stylesheet), palette, fonts, logo and photos from the brand kit (the images listed in `assets` for upload), the edition, the audiences per page, and the navigation. It prints what it took from where and what is still open, including the pages the org's platforms suggest.
 2. **Write one `page.json` per page** under `_site/<slug>/pages/` ([references/page-json.md](references/page-json.md)). Start each page from the closest Page example card in the design system; give every section its `_design.job` and `_design.designCard`; copy the block JSON from that design card and change only words, images and palette colours. Header and footer go in `site.json` `page`, so one comment changes them on every page.
+
+   Offer the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field by name ([references/mapping.md](references/mapping.md); version gate: [references/page-json.md](references/page-json.md)).
 3. **Generate:**
 
    ```bash
    python3 -I scripts/build_site_review.py --site _site/<slug> [--mode chat]
    ```
 
-   It refuses, naming the section, an unknown block type, a column set that is not one to four adding to 12, a Repeater without its object and card, and HTML Editor or Rich Content markup that runs code or loads another document. What it draws and writes: [references/canvas.md](references/canvas.md), What the generator draws. Its one-line summary counts handoff fixes, items to collect and errors; read every indented line under it and fix the house misses before publishing. Exit 3 means only that the Site Blocks kit itself is missing (install the whole plugin, or pass `--kit`). A redraw prints only the publish calls for the files that changed; add `--published all` when every call of the last draw went through ([references/canvas.md](references/canvas.md)).
+   It refuses, naming the section, a block key or value the package does not take, a 5.10 block in an older org, an unknown type, a column set that is not one to four adding to 12, a Repeater without its object and card, and HTML Editor or Rich Content markup that runs code or loads another document. What it draws and writes: [references/canvas.md](references/canvas.md), What the generator draws. Its one-line summary counts handoff fixes, items to collect and errors; read every indented line under it and fix the house misses before publishing. Exit 3 means only that the Site Blocks kit itself is missing (install the whole plugin, or pass `--kit`). A redraw prints only the publish calls for the files that changed; add `--published all` when every call of the last draw went through ([references/canvas.md](references/canvas.md)).
 4. **Create the canvas, upload the images, publish**: [references/canvas.md](references/canvas.md). The canvas serves an image only as an upload to it, so every image an artboard draws is uploaded first and recorded with `--record-blobs`.
 
 ## 3. Look at it before saying it is done

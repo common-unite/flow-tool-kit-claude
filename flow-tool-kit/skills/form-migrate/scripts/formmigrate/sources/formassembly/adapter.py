@@ -74,6 +74,9 @@ def build(
     document["fields"] = _build_fields(alias_export, form_model)
     document["structure"] = _build_structure(form_model)
     document["conditions"] = _build_conditions(form_model)
+    # A matrix of statements under one row of answer columns is one Likert matrix, each statement still its own question
+    for matrix in form_model.matrices:
+        ir.mark_likert(document, matrix["id"], matrix["rows"], matrix["columns"], parent_id=matrix["section"])
     document["dependent_picklists"] = form_model.dependent_picklists()
     # Every htmlSection text block with its tfa_ id, so each one stays on the rebuilt form.
     document["form"]["content_blocks"] = [

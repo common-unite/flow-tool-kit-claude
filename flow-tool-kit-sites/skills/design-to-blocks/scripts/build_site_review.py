@@ -58,6 +58,8 @@ sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import siblings  # noqa: E402
 import sentstate  # noqa: E402
 import canvasimages  # noqa: E402  every canvas picture an upload of 1 MB or less (issue 492)
+import siteprops  # noqa: E402  the props check build-site-pages runs too, and what needs Flow Tool Kit 5.10 (issue 577)
+from siteprops import props_problems  # noqa: E402
 
 NS = "sb"  # the folder the design system is installed in on the canvas: project/ds/sb/
 DESKTOP, PHONE = 1280, 390
@@ -382,6 +384,10 @@ def validate(page_name, page, schema, site, entry):
                     raise SiteError(f"{page_name} section {sid}: unknown block type {st!r}; use one of {', '.join(sorted(types))}")
                 if types[st].get("deprecated"):
                     warnings.append(f"{page_name} section {sid}: {st} is soft-retired; pick another block")
+                problems = props_problems(item.get("props") or {}, schema)
+                if problems:
+                    raise SiteError(f"{page_name} section {sid}: the {st} block's props are not the package's: {'; '.join(problems)}. "
+                                    "Use only the keys and values in the block's card and tools/schema.json")
     popups = [i.get("form") for i in popup_slots(page)]
     if len(popups) > 1:
         warnings.append(f"{page_name}: {len(popups)} pop-ups open when the page loads ({', '.join(map(str, popups))}); keep one at most, for a must-see notice or gate")
@@ -899,6 +905,23 @@ def markup_rows(site, pages):
     return rows
 
 
+def needs_510(pages):
+    """{feature: ["<page> <section>", ...]} for every Flow Tool Kit 5.10 feature the pages use"""
+    found = {}
+    for entry, page in pages:
+        for name, places in siteprops.page_needs(page).items():
+            found.setdefault(name, []).extend(f"{entry['urlName']} {place}" for place in places)
+    return found
+
+
+def version_line(site, pages):
+    """Before the org's version is read (site.json ftkVersion), one line: the build needs Flow Tool Kit 5.10 or later"""
+    found = needs_510(pages)
+    if found and siteprops.supports(site.get("ftkVersion")) is None:
+        return f"The build needs Flow Tool Kit {siteprops.NEEDS} or later: {', '.join(found)}"
+    return None
+
+
 def jobs_inner(site, pages, limits, schema=None, client=frozenset()):
     rows = []
     for entry, page in pages:
@@ -915,6 +938,8 @@ def jobs_inner(site, pages, limits, schema=None, client=frozenset()):
     for (entry, page), markup_row in zip(pages, markup_rows(site, pages)):
         for name, ok, note in handoff(page, limits) + house_checks(page, schema or {}, client, bool(entry.get("recordObject"))) + [markup_row]:
             checks.append(([esc(entry.get("title") or entry["urlName"]), esc(name), "Pass" if ok else "Fix", esc(note)], "#ffffff" if ok else "#fde2e2"))
+    if version_line(site, pages):
+        checks.append((["Site", "Flow Tool Kit version", "Note", esc(version_line(site, pages))], "#fff8c4"))
     inner = (f'<h1 style="margin: 0; font-size: 44px">Section jobs and the handoff checklist</h1>'
              f'<p style="margin: 0; font-size: 14px">Every section, its job and its design card. Pin a comment on a section in its page artboard; the id on its tag names it in page.json.</p>'
              + table(["Page", "Section id", "Job", "Design card", "Components", "Columns", "To confirm"], rows)
@@ -1271,6 +1296,11 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
     config, _ = find_config(site_dir, config_arg)
     ds = design_system(config)
     warnings = [w for entry, page in pages for w in validate(entry["urlName"], page, schema, site, entry)]
+    refused = siteprops.gate(needs_510(pages), site.get("ftkVersion"))
+    if refused:  # after an org read, the canvas draws only what the org's Flow Tool Kit supports
+        raise SiteError(refused)
+    if version_line(site, pages):
+        warnings.append(version_line(site, pages))
     palette = site.get("palette") or {}
     ds_path, asset_url = asset_resolver(site, kit)
     lwr = site_type(site) == "lwr"

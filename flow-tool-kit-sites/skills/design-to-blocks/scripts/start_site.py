@@ -31,6 +31,9 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
 import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
+import siteprops  # noqa: E402  what needs Flow Tool Kit 5.10 (issue 577)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib" / "orgreads"))
+import ftkversion  # noqa: E402  the installed Flow Tool Kit version, as flow-tool-kit:org-catalog reads it
 
 CONFIG_NAME = "flow-tool-kit.json"
 DEFAULT_PALETTE = {"brand": "#2e844a", "accent": "#F4BE45", "deep": "#032D60", "tint": "#EEF1F4"}
@@ -205,6 +208,16 @@ def main(argv=None):
             "page": {"siteName": args.title, "navItems": [p["title"] for p in pages if not p.get("recordObject")]}}
     if brand.get("logo"):
         site["page"]["logo"] = brand["logo"]
+    catalog_path = pathlib.Path(org.get("catalog") or "")
+    if org.get("catalog") and not catalog_path.is_absolute():
+        catalog_path = config_path.parent / catalog_path
+    version = ftkversion.from_catalog(json.loads(catalog_path.read_text())) if org.get("catalog") and catalog_path.is_file() else None
+    if version:
+        site["ftkVersion"] = version
+    if siteprops.supports(version) is False:
+        notes.append(f"Flow Tool Kit {version} in the org: {siteprops.needs_line(['the Text and Heading blocks', 'Heading Level', 'the Record Card and pill colours', 'the object choice for Insert Field'])}; the canvas leaves them out")
+    elif not version:
+        notes.append(f"Flow Tool Kit version unknown until flow-tool-kit:org-catalog's field read: the canvas may use the {siteprops.NEEDS} blocks, and the build needs {siteprops.NEEDS} or later")
     if assets:
         site["assets"] = assets
     if not args.site_type:

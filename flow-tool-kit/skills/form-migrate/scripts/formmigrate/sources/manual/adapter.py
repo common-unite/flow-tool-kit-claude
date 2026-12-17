@@ -63,6 +63,9 @@ finding listed with the draft, and the field keeps the list, so a guess never re
 fact. A page may carry ``intro`` (text
 shown above its questions, kept as a content block), and ``repeat: true`` with
 ``repeat_label`` for a section that repeats once per record (a Repeater).
+A Likert matrix (statements sharing one row of answer columns) is one field with
+``"type": "likert"``, ``"rows"`` (the statements) and ``"options"`` (the columns);
+each row becomes its own question, marked as one matrix (``ir.mark_likert``).
 ``platform: "brief"`` marks a form described in a brief rather than captured
 from a live form; nothing about it was observed, so every aspect stays
 ``hand_authored`` and the connector ``none_exist``.
@@ -228,6 +231,22 @@ def _words(value, where: str, paragraphs: bool = False):
     return readtext.plain(value, paragraphs=paragraphs)
 
 
+def _rows_as_fields(page):
+    """A page with each Likert matrix field (``rows`` and the shared ``options``) as one radio question per row."""
+    if not isinstance(page, dict) or not isinstance(page.get("fields"), list):
+        return page
+    fields = []
+    for field in page["fields"]:
+        if isinstance(field, dict) and isinstance(field.get("rows"), list) and field.get("rows"):
+            label = str(field.get("label") or "").strip()
+            for row in field["rows"]:
+                fields.append({**{k: v for k, v in field.items() if k not in ("rows", "id", "label", "type")},
+                               "label": str(row), "type": "radio", "_likert": label or "matrix"})
+        else:
+            fields.append(field)
+    return {**page, "fields": fields}
+
+
 def _plain_capture(capture: dict) -> dict:
     """The capture with every label, choice, help text, page name and intro as plain text, checked for read notes."""
     pages = []
@@ -263,6 +282,7 @@ def build(capture: dict) -> dict:
     pages = capture["pages"]
 
     pages, title_findings = _titles(pages, platform)
+    pages = [_rows_as_fields(page) for page in pages]
 
     # Pass 1: assign ids and index labels, so conditions in ANY page can
     # reference a field defined in any other. A single pass would silently drop
@@ -474,6 +494,14 @@ def build(capture: dict) -> dict:
                 "confirmed it, or leave it to be reported as a gap.",
             }
         )
+
+    matrices: dict = {}
+    for (raw_field, assigned, section_path) in entries:
+        if raw_field.get("_likert"):
+            matrices.setdefault((section_path, raw_field["_likert"]), []).append(assigned["id"])
+    for (section_path, label), ids in matrices.items():
+        ir.mark_likert(document, ir.derive_field_id(f"likert {label}", used_ids), ids, label=label,
+                       parent_id=section_path or None)
 
     ages = _age_references(conditions, fields)
     resolver = conditions_module.LabelResolver(

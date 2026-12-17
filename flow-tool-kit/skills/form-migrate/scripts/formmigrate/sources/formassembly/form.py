@@ -130,6 +130,9 @@ class FormModel:
     text_blocks: list[dict] = dataclass_field(default_factory=list)
     # The page offers FormAssembly's save and resume ("Save my progress and resume later"): the rebuilt form keeps it.
     save_and_resume: bool = False
+    # Each matrix (a table of statements, one radio row each, under one row of answer columns), in page order:
+    # {"id", "section", "columns": [the column headings], "rows": [each row's field id]} (issue 562)
+    matrices: list[dict] = dataclass_field(default_factory=list)
 
     def conditional_rules(self) -> list[ConditionalRule]:
         """Every parsed condition, whatever element carried it."""
@@ -178,6 +181,9 @@ class _FormParser(HTMLParser):
         # The section whose <legend> is being read, and the words read so far.
         self.legend_for: str | None = None
         self.legend_buffer: list[str] = []
+        # The open tables, innermost last: each a matrix candidate, and the column heading being read (issue 562)
+        self.tables: list[dict] = []
+        self.heading: list[str] | None = None
 
     @property
     def section_stack(self) -> list[str]:
@@ -221,6 +227,7 @@ class _FormParser(HTMLParser):
             self.text_buffer = []
         if tag == "legend" and self.section_stack and self.model.sections[self.section_stack[-1]].label is None:
             self.legend_for, self.legend_buffer = self.section_stack[-1], []
+        self._matrix_start(tag, element_id, classes, attributes)
         if is_section:
             self._start_section(tag, element_id, classes, attributes)
         elif tag in _INPUT_TAGS and element_id:
@@ -239,6 +246,11 @@ class _FormParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "script":
             self._finish_script()
+        if tag == "th" and self.heading is not None and self.tables:
+            self.tables[-1]["columns"].append(" ".join("".join(self.heading).split()))
+            self.heading = None
+        if tag == "table" and self.tables:
+            self._matrix_end()
         if tag == "legend" and self.legend_for:
             words = " ".join("".join(self.legend_buffer).split())
             if words:
@@ -266,6 +278,7 @@ class _FormParser(HTMLParser):
         element_id = attributes.get("id", "").strip()
         if "data-condition" in attributes:
             self._record_condition(tag, element_id, classes, attributes)
+        self._matrix_start(tag, element_id, classes, attributes)
         if tag in _INPUT_TAGS and element_id:
             self._record_input(tag, element_id, classes, attributes)
 
@@ -275,6 +288,8 @@ class _FormParser(HTMLParser):
             return
         if self.legend_for:
             self.legend_buffer.append(data)
+        if self.heading is not None:
+            self.heading.append(data)
         if self.text_block is not None:
             self.text_buffer.append(data)
 
@@ -284,6 +299,43 @@ class _FormParser(HTMLParser):
             self.model.text_blocks.append({**self.text_block, "text": text})
         self.text_block = None
         self.text_buffer = []
+
+    def _matrix_start(self, tag: str, element_id: str, classes: list[str], attributes: dict) -> None:
+        """A FormAssembly matrix: a table whose header row names the answer columns and whose oneField rows are each one
+        statement, a radio group carrying the statement's field id on its <tr>. Read by markup, not by the matrixLayout
+        class, which the Chrome read leaves out. Each row is recorded as a choice question (it used to read as absent from
+        the page); a table with rows is kept in ``matrices``."""
+        if tag == "table":
+            self.tables.append({"id": "", "section": self.section_stack[-1] if self.section_stack else None,
+                                "columns": [], "rows": [], "answers": {}})
+        elif not self.tables:
+            return
+        elif tag == "tr" and "oneField" in classes and element_id:
+            table = self.tables[-1]
+            table["rows"].append(element_id)
+            self._record_input(tag, element_id, classes, attributes, input_type="choice-group")
+        elif tag == "tr" and element_id.endswith("-MTRX"):
+            self.tables[-1]["id"] = element_id
+        elif tag == "th" and not self.tables[-1]["rows"] and attributes.get("scope") != "row":
+            self.heading = []
+        elif tag == "input" and attributes.get("data-tfa-parent-id") in self.tables[-1]["rows"]:
+            table, row = self.tables[-1], attributes["data-tfa-parent-id"]
+            table["answers"].setdefault(row, set()).add(attributes.get("type", ""))
+            if attributes.get("aria-required") == "true":
+                self.model.inputs[row].required = True
+
+    def _matrix_end(self) -> None:
+        """A table closes: a row with no radio or check box of its own is no matrix row (left as the page has it), and a
+        table with rows is a matrix, its radio rows a Likert scale when every row has the same columns."""
+        table = self.tables.pop()
+        for row in [r for r in table["rows"] if not table["answers"].get(r, set()) & {"radio", "checkbox"}]:
+            table["rows"].remove(row)
+            self.model.inputs.pop(row, None)
+        if table["rows"]:
+            kinds = set().union(*(table["answers"][r] for r in table["rows"]))
+            self.model.matrices.append({"id": table["id"] or f"{table['rows'][0]}-MTRX", "section": table["section"],
+                                        "columns": [c for c in table["columns"] if c], "rows": table["rows"],
+                                        "multiple": "checkbox" in kinds})
 
     def _start_section(
         self, tag: str, element_id: str, classes: list[str], attributes: dict

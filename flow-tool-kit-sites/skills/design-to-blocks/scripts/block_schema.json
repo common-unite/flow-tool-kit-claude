@@ -20,12 +20,11 @@
   },
   "heading": {
    "label": "Heading",
-   "deprecated": true,
+   "deprecated": false,
    "contentFields": [
     "sectionLabel",
     "heading",
-    "subheading",
-    "footnote"
+    "subheading"
    ],
    "collections": []
   },
@@ -39,6 +38,19 @@
   },
   "facts": {
    "label": "Facts",
+   "deprecated": false,
+   "contentFields": [
+    "sectionLabel",
+    "heading",
+    "subheading",
+    "footnote"
+   ],
+   "collections": [
+    "items"
+   ]
+  },
+  "text": {
+   "label": "Text",
    "deprecated": false,
    "contentFields": [
     "sectionLabel",

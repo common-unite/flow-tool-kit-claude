@@ -1,0 +1,169 @@
+"""Site Design Block props, one check for the design and the build (issues 575 and 577).
+
+* ``props_problems(props, schema)``: what in one block's props the package would not take, a key that is not a block key
+  or a value it does not offer, read from the Site Blocks kit's ``tools/schema.json`` (a port of the package kit's
+  validate.cjs). design-to-blocks runs it before drawing, build-site-pages before writing anything.
+* ``needs_510(props)``, ``page_needs(page)``, ``gate(page, version)``: what a design uses that first ships in Flow Tool Kit
+  5.10 (the Text block, the Heading block, Heading Level, the Record Card and pill colours, the block's object for Insert
+  Field), and the one line a build or draw for an older org says. The version is the one org-catalog reads
+  (``orgreads/ftkversion.py``).
+
+Python 3 standard library only.
+"""
+import json
+
+# The props check, as the package's own design kit runs it: every key of a block's props is a block key, every enumerated value
+# one the package offers. It reads the kit's tools/schema.json (the bundled block_schema.json has no fields, so it is skipped)
+PROPS_COLLECTIONS = ("items", "bullets", "stats", "buttons", "badges", "tableColumns", "columns", "rows", "tags")
+# Keys every block's JSON may hold that the schema's lists leave out: the Visibility rule, whose objectApiName is also the
+# block's object (chosen first in the editor, so every rich text field offers Insert Field), and a Record Card's badge colours
+EVERY_BLOCK_KEYS = ("visibility",)
+CARD_BADGE_COLORS = ("badgeColor", "badgeInk")
+
+
+def option_values(schema, options):
+    listed = (schema.get("options") or {}).get(options) or [] if isinstance(options, str) else [{"value": v} for v in options or []]
+    return [str(option.get("value")) for option in listed]
+
+
+def props_problems(props, schema):
+    """What in one block's props the package would not take: a key that is not a block key, or a value it does not offer"""
+    if "fields" not in schema:
+        return []
+    kind = (schema.get("types") or {}).get(props.get("sectionType")) or {}
+    names = {field["name"] for field in kind.get("contentFields") or []}
+    if props.get("sectionType") == "recordCard":
+        card = schema.get("recordCard") or {}
+        # a card colour takes its opacity beside it (dateColor, dateColorOpacity), and a badge its own fill and text
+        names |= set(card.get("keys") or []) | set(CARD_BADGE_COLORS)
+        names |= {key + "Opacity" for key in list(names) if key.endswith(("Color", "Ink"))}
+        if props.get("cardType") and props["cardType"] not in (card.get("cardTypes") or []):
+            return [f"cardType {props['cardType']!r} is not a card type ({', '.join(card.get('cardTypes') or [])})"]
+    problems, renderer = [], set(schema.get("rendererKeys") or []) | set(EVERY_BLOCK_KEYS)
+    visibility = props.get("visibility")
+    if visibility is not None and not (isinstance(visibility, dict) and isinstance(visibility.get("objectApiName", ""), str)):
+        problems.append("visibility is not a rule object ({\"objectApiName\": \"Account\", ...})")
+
+    def check(where, key, value, options):
+        allowed = option_values(schema, options) if options else []
+        text = str(value).lower() if isinstance(value, bool) else str(value)
+        if value not in (None, "") and allowed and text not in allowed:
+            problems.append(f"{where}{key} {value!r} is not a package value ({', '.join(allowed)})")
+
+    for key, value in props.items():
+        if key == "sectionType":
+            continue
+        if key in PROPS_COLLECTIONS:
+            listed = as_list(value)
+            if listed is None:
+                problems.append(f"{key} is not a JSON list")
+                continue
+            collection = (kind.get("collections") or {}).get(key) or {}
+            fields = (schema.get("itemFields") or {}).get(key) if key in ("buttons", "badges", "tableColumns") else \
+                (collection.get("fields") or []) + [f for extra in (collection.get("mediaWhen") or {}).values() for f in extra]
+            for index, item in enumerate(listed):
+                for field in fields or []:
+                    if isinstance(item, dict) and field.get("options"):
+                        check(f"{key}[{index}] ", field["name"], item.get(field["name"]), field["options"])
+            continue
+        field = (schema.get("fields") or {}).get(key)
+        if not field and key not in names and key not in renderer:
+            problems.append(f"{key} is not a block key")
+        elif field and field.get("options"):
+            check("", key, value, field["options"])
+    return problems
+
+
+def as_list(value):
+    """A collection as a list (page.json may hold it as a JSON string); [] for anything that is not a list; None for bad JSON"""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value or "[]")
+        except ValueError:
+            return None
+    return value if isinstance(value, list) else []
+
+
+# ---- Flow Tool Kit 5.10 ----------------------------------------------------------------------------------------------
+
+NEEDS = "5.10"
+# The Record Card colour overrides 5.10 added (the Date Tile badge is dateColor and dateInk), each with its opacity
+CARD_COLOURS = ("dateColor", "dateInk", "tileColor", "progressColor", "stripColor", "bandColor", "avatarColor")
+NEW_TYPES = {"text": "the Text block", "heading": "the Heading block"}
+REGIONS = ("sections", "header", "footerContent")
+
+
+def needs_510(props):
+    """The 5.10 features one block's props (or a repeater's card) use, by name"""
+    found = []
+    if not isinstance(props, dict):
+        return found
+    if props.get("sectionType") in NEW_TYPES:
+        found.append(NEW_TYPES[props["sectionType"]])
+    if props.get("headingLevel") not in (None, ""):
+        found.append("Heading Level")
+    if any(props.get(key) not in (None, "") or props.get(key + "Opacity") not in (None, "") for key in CARD_COLOURS):
+        found.append("the Record Card colours")
+    if any(isinstance(b, dict) and (b.get("backgroundColor") or b.get("textColor")) for b in as_list(props.get("badges")) or []):
+        found.append("pill colours")
+    rule = props.get("visibility")
+    # the block's object alone (no conditions) is the 5.10 object choice that gives rich text Insert Field; a Visibility
+    # rule with conditions is older
+    if isinstance(rule, dict) and rule.get("objectApiName") and not rule.get("conditions"):
+        found.append("the object choice for Insert Field")
+    return found
+
+
+def blocks(page):
+    """(where, props) for every block and repeater card of a page: sections, header and footer, tab contents included"""
+    for region in REGIONS:
+        for s, section in enumerate(page.get(region) or [], 1):
+            where = (section.get("_design") or {}).get("id") or (f"section {s}" if region == "sections" else f"{region} {s}")
+            stack = [item for column in section.get("columns") or [] for item in column.get("items") or []]
+            while stack:
+                item = stack.pop(0)
+                if item.get("kind") == "block":
+                    yield where, item.get("props") or {}
+                elif item.get("kind") == "repeater":
+                    yield where, item.get("card") or {}
+                for tab in item.get("tabs") or []:
+                    stack += tab.get("items") or []
+
+
+def page_needs(page):
+    """{feature: [where, ...]} for every 5.10 feature the page uses"""
+    found = {}
+    for where, props in blocks(page):
+        for name in needs_510(props):
+            found.setdefault(name, [])
+            if where not in found[name]:
+                found[name].append(where)
+    return found
+
+
+def parse(version):
+    """'5.10.0.2' as (5, 10, 0, 2); None when there is no version"""
+    parts = []
+    for part in str(version or "").strip().split("."):
+        if not part.isdigit():
+            break
+        parts.append(int(part))
+    return tuple(parts) or None
+
+
+def supports(version, needed=NEEDS):
+    """True or False for a known version, None when the version is not known"""
+    have = parse(version)
+    return None if have is None else have[:2] >= parse(needed)[:2]
+
+
+def needs_line(names):
+    return f"{', '.join(names)} need Flow Tool Kit {NEEDS} or later"
+
+
+def gate(found, version):
+    """The one refusal line for an org below 5.10 that the design's 5.10 features would reach; None when nothing is in the way"""
+    if not found or supports(version) is not False:
+        return None
+    where = "; ".join(f"{name} ({', '.join(places)})" for name, places in found.items())
+    return f"This org has Flow Tool Kit {version}: {needs_line(list(found))}. Take them out or upgrade the org first: {where}"
