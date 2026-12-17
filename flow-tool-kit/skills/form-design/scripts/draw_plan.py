@@ -209,7 +209,9 @@ def main(argv=None) -> int:
         # The house defaults first, the same on every draw (consistency.py), then the field ladder and the form-type rules
         changes = (brandlook.keep_before(trial) + consistency.apply(trial, planrules.load_ir(trial, base), fields=not args.keep_fields)
                    + ([] if args.keep_fields else ladder.place(trial) + consistency.follow_principles(trial))  # again: on the fields the ladder placed
-                   + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base))
+                   + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
+                   # issue 542: a brief's suggested sections, as plan suggestions drawn on the For you to decide board
+                   + ([] if args.check else suggestions.propose_sections(trial, planrules.load_ir(trial, base))))
         # Last, so nothing above can put it back: the original look adds no content (original.py, the one enforcement point)
         changes += original.enforce(trial, planrules.load_ir(trial, base), lambda: planrules.normalize(trial, base))
         if args.check and changes:
@@ -348,6 +350,9 @@ def main(argv=None) -> int:
                          "\"The For you to decide board has this question; nothing is added unless you say yes.\""))
         # A brief's offer and a placeholder on the canvas are the run's closing lines too, never the chat's own (issue 469)
         asks += [a for a in (closing.brief_offer(plan, ir), closing.placeholder_ask(plan)) if a]
+        starter = suggestions.starter_line(plan, ir)  # issue 546: a note in the reply, never a second ask
+        if starter:
+            closing_out.append(f'    {closing.STATED}: "{starter}"')
     for slug, plan, _ in real if talk else []:  # whose look each form has is said with the draft, and asked when a kit was found
         print(f"  {slug}: the look's line for the assumptions, as it is: {brandlook.said(plan)}{publish.banner_said(plan)}")
         ask = brandlook.question(plan)

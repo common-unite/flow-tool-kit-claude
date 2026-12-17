@@ -214,6 +214,43 @@ def nearest_forms(description: str, limit: int = 3) -> list[dict]:
             for score, form, has in scored[:limit]]
 
 
+# Issue 546: the common forms are the package's own starter templates (its Explore Templates tab, one each, by title), so a
+# description that names one by its title words, in order, is told the template ships. A title's words joined by "or" or a
+# comma are alternatives sharing what follows the last ("Space or Plot Rental Request"); a one-word phrase is named with
+# "form" after it ("a waiver form", "a complaint form").
+STARTER_ALTERNATIVES = re.compile(r",\s*|\s+or\s+", re.I)
+
+
+def _stem(word: str) -> str:
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+def starter_phrases(title: str) -> list[list[str]]:
+    """A starter template's title as the phrases a description may name it by, each its words, lowercase and stemmed."""
+    plain = re.sub(r"\([^)]*\)", " ", str(title or "")).strip()
+    alternatives = [a for a in STARTER_ALTERNATIVES.split(plain) if a.strip()]
+    tail = WORD.findall(alternatives[-1].lower())[1:] if len(alternatives) > 1 else []
+    found = [WORD.findall(a.lower()) + tail for a in alternatives[:-1]] + [WORD.findall(alternatives[-1].lower())]
+    return [[_stem(w) for w in words] + (["form"] if len(words) == 1 else []) for words in found if words]
+
+
+def starter_template(description: str) -> dict | None:
+    """The package's starter template a description names, {"form", "title"}, or None: the longest phrase of its title
+    found in the description's words, in order (ties: the form id). "a volunteer application for our tutoring program" names
+    Volunteer Application; "an application for volunteers" names none."""
+    words = [_stem(w) for w in WORD.findall(str(description or "").lower())]
+    best = None
+    for form in forms():
+        for phrase in starter_phrases(form.get("title")):
+            n = len(phrase)
+            if not any(words[i:i + n] == phrase for i in range(len(words) - n + 1)):
+                continue
+            key = (-n, str(form.get("id")))
+            if best is None or key < best[0]:
+                best = (key, {"form": form.get("id"), "title": form.get("title")})
+    return best[1] if best else None
+
+
 def asked_parts(pattern_id: str, description: str) -> tuple[list[str], list[str]]:
     """(the parts the description asks, the parts it leaves to a suggestion) of one asked common section. The request decides
     content (issue 465: "which days they can come" drew "Times of day" too): when the description names some of a
@@ -299,7 +336,8 @@ def brief_start(description: str, person_words: str = "") -> dict:
     names, in its order, each with the parts it asks ("more_parts": the section's other parts, only suggested);
     "suggested": the nearest common form's other sections, offered in the one closing ask and added only on a yes;
     "nearest": that form's title; "ask": the closing ask's line, or ""; "contact_records": the other-people decision
-    (record_plan) when an emergency contact or references are asked}."""
+    (record_plan) when an emergency contact or references are asked; "starter": the package's starter template the
+    description names (starter_template), only when it names one}."""
     near = nearest_forms(description, 1)
     asked = asked_sections(description)
     suggested = [p for p in (near[0]["suggested"] if near else []) if p not in asked]
@@ -321,6 +359,9 @@ def brief_start(description: str, person_words: str = "") -> dict:
            "nearest": near[0]["title"] if near else None,
            "ask": ("Forms like this often also have: " + ", ".join(offered)
                    + ". Want any of them? Each is added only if you say yes.") if offered else ""}
+    starter = starter_template(description)
+    if starter:
+        out["starter"] = starter
     people = [p for p in asked if p in OTHER_PEOPLE]
     if people:
         out["contact_records"] = record_plan(people, person_words=" ".join([description, person_words]))

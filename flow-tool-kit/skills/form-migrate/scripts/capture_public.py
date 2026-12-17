@@ -27,10 +27,16 @@ the runner returned, saves them as <out_dir>/chrome.txt, expands them (expand(),
 reads that with the same reader as a fetched page, so the IR and the read line are the fetch's (issue 517: a
 capture.json written by hand said 6 pages and 37 questions for a form of 2 pages and 39). A read that is not whole
 stops, never edited.
+
+The form's name in ir.json is the page's own title (its FormAssembly heading, else the page title; the runner keeps it as
+a "<!-- T ... -->" note), on both paths; "<Form name>" is used only when the page has none. Issue 563: the Chrome batch
+never shows the chat the page, so the name typed before the read ("FormAssembly form 4815033") named the form, it was not
+read as an application, and the certification question (Q59) was never asked.
 """
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -151,6 +157,21 @@ def chrome_scripts(markup: str) -> list[list[str]]:
     return [ids.split() for ids in re.findall(r"<!-- S ([^<>]*?) -->", markup)]
 
 
+# The page's own name for the form: FormAssembly's heading on a fetched page, the runner's T note on a Chrome read, else <title>
+TITLES = (re.compile(r'<h3\b[^>]*\bclass="[^"]*\bwFormTitle\b[^"]*"[^>]*>(.*?)</h3>', re.S | re.I),
+          re.compile(r"<!-- T (.*?) -->", re.S), re.compile(r"<title\b[^>]*>(.*?)</title>", re.S | re.I))
+
+
+def page_title(markup: str) -> str:
+    """The form's title as the page shows it ("" with none), the same from a fetched page and a Chrome read (issue 563)."""
+    for pattern in TITLES:
+        found = pattern.search(markup)
+        words = " ".join(html.unescape(re.sub(r"<[^>]*>", " ", found.group(1))).split()) if found else ""
+        if words:
+            return words
+    return ""
+
+
 def capture(form_id: str, out_dir: str, name: str, html_path: str | None = None) -> dict:
     os.makedirs(out_dir, exist_ok=True)
     page = os.path.join(out_dir, "form.html")
@@ -168,6 +189,8 @@ def capture(form_id: str, out_dir: str, name: str, html_path: str | None = None)
             handle.write(body)
     if os.path.exists(os.path.join(out_dir, "aliases.html")):
         print("aliases.html is present: building from the full export", file=sys.stderr)
+    with open(page, encoding="utf-8", errors="replace") as handle:
+        name = page_title(handle.read()) or name  # the source's own name wins over one typed before the read (issue 563)
     document = adapter.build_from_files(out_dir, form_id=form_id, form_name=name, source_url=PUBLIC_URL.format(form_id))
     with open(os.path.join(out_dir, "ir.json"), "w", encoding="utf-8") as handle:
         handle.write(ir.to_json(document))

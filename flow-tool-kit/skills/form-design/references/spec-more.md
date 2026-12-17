@@ -1,0 +1,23 @@
+# The compact spec: the rarer words
+
+Read only when the source or the brief has a matrix, payment, a link that fills a question, a page rule, a lookup or record picker, or logic a Flow Section or custom component must do. The other lines are in spec.md. Each word keeps what the source has: a matrix, page rule or lookup the source shows is written, never left out.
+
+```text
+payment: when tfa_40 = Member
+prefill: pv1 tfa_12; utm_source tfa_15
+page: Guardian Details | show when tfa_3 = No
+section: How did we do? | likert
+tfa_51
+tfa_52
+section: Pick a shift | flow Form_Section_Shift_Picker
+tfa_60
+section: Your School
+tfa_70 | picker Account | field School__c
+```
+
+- **`payment: always`** or **`payment: when <q> = <value>`** (head line): the template's Payment Required, and its Payment Conditions when a rule is given. The canvas draws the payment step as a marked placeholder after the last page.
+- **`prefill: <parameter> <q>`** (head line, `;` between pairs): a link fills that question (URL Parameter Mapping). Parameters: `pv1` to `pv9`, `utm_source`, `utm_content`, `utm_medium`, `utm_term`, `utm_campaign`, `payment_intent`, `eventType`; never `sourceId` or a resume link. The question saves on a Form Submission field.
+- **`page: <title> | show when <q> = <value>`**: a page rule, the page shown only while it holds. A source rule on a whole page that the read gives only in words is written this way.
+- **`| likert`** on a section (`| likert number` for numbers): a Likert matrix. Its questions are the rows and share one scale, the first row's choices; a source that gives none adds `| options A; B; C` to the first row.
+- **`| lookup <Object>`** or **`| picker <Object>`** on a question: a lookup, or a Record Picker, that searches that object. It saves into a lookup field the org already has, so add `| field <ApiName>`; a new field cannot be a lookup.
+- **`| flow <ApiName>`** or **`| lwc <name>`** on a section: a Flow Section or a custom Lightning web component, drawn as a marked placeholder; build-flow-section or build-custom-lwc builds it after the template. List the question it answers under it.
