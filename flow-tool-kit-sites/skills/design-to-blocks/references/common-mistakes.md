@@ -8,9 +8,11 @@ Read this before reporting a design done. Each row is a mistake seen on a real d
 | A page of block defaults | Start from a numbered design card and change only words, images and colours |
 | A card button linking to `#`, or an Action Card with no deadline or progress count | The package leaves them off: give the button the record's page (`/{{Id}}`), the Action Card a deadline or a count. The generator names each one |
 | Hand-written cards for records | A Repeater or record card on live records |
+| Repeater cards stacked with no space between rows when the source shows a gap | Set `recordSpacingBottom` (and `recordSpacingHorizontal` for columns) to the source's gaps; the Repeater card lists the sizes |
 | A photo copied into the canvas as a file | Upload it (`asset: true`) and record its `/_blob/` url |
 | Custom HTML where a block exists | A block; the HTML Editor only with a named reason, at most two a page |
 | A script, iframe or form in the HTML Editor | A custom LWC, a Form Slot, or the site's head markup owned by its admin |
 | Personal or internal data in markup on a guest page | Markup is public; record data goes through blocks and the org's sharing |
 | Pointing at someone else's design system, or installing one for a canvas | None in chat: the run writes the kit's own files into the canvas. The person's own copy only when they want one (sites-start) |
 | A record page or Repeater on a custom object in a free org | Ask about the edition. On the free edition, blocks read records of Account, Contact, Case, Lead and Form Template only, and a Repeater's cards need an object a free form can use. A sandbox shows everything, so the limit appears only in the live org |
+| `imageSource` or `backgroundImageSource` `cms` (the showcaseImage or backgroundImage CMS picker) | `asset` (a packaged or uploaded Asset File) or `url`. The build cannot create CMS content, so the props check refuses `cms`; to use a CMS image, leave the image out and pick it in Builder after the build |

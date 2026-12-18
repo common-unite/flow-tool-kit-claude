@@ -39,7 +39,8 @@ spec.loader.exec_module(gen)
 
 PER_RECORD = {"imageAsset", "imageSource", "imageUrl", "image", "imageAlt", "title", "eyebrow", "subtitle", "badge", "description"}
 KIND_OF = {"divider": "SB.Divider", "richText": "SB.RichContent", "htmlEditor": "SB.HtmlEditor", "repeater": "SB.Repeater",
-           "tabs": "SB.Tabs", "formSlot": "SB.FormSlot", "search": "SB.Search", "languageSelector": "SB.LanguageSelector"}
+           "tabs": "SB.Tabs", "formSlot": "SB.FormSlot", "search": "SB.Search", "languageSelector": "SB.LanguageSelector",
+           "component": "SB.Component"}
 
 
 class PullError(Exception):

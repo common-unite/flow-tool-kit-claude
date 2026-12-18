@@ -27,6 +27,7 @@ Every prop is a key of the block's JSON (the Configure Properties value). Write 
 | `badgeAlign` | Badges: Badge Alignment | `left`, `center` (default), `right` |
 | `headerGap` | Heading: Space Below Heading | `default`, `none`, `xxx-small` ... `xx-large`. The only space under the heading's last line; at `none` it sits on the padding. |
 | `numberColor` | Heading: Number Color | color; empty follows the accent color |
+| `numberColorOpacity` | Heading: Number Color Opacity | opacity of the Number Color |
 | `borderLeft` | Heading: Side Rule (the Border pane's Left) | `true`, `false` |
 | `borderColor` | Heading: Side Rule Color (the Border Color) | color; empty follows the brand color |
 

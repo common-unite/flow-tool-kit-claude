@@ -82,6 +82,24 @@ A list of stats, up to 5. Each takes:
 | `imageStyle` | Media / Image / Images: Image Style | `flat`, `outlined`, `elevated`, `deep`, `glow`, `topbar`, `siderule`, `gradient`, `ghost`, `inset`, `clean`, `joined`, `mascot` |
 | `showcaseItems` | Items / Bullets: Item Display | `list`, `cards` |
 | `splitRatio` | Arrangement: Column Ratio | `even`, `left`, `right` |
+| `copyWidth` | Arrangement: Copy Width | `full` (default), `column`. Offered only with no media, Button Placement not `band` and the heading not across the top |
+| `verticalAlign` | Arrangement: Vertical Alignment | `start`, `center` (default), `end`, `stretch`: how the copy and media columns line up |
+| `headerPlacement` | Arrangement: Heading Position | `column` (default) beside the media, `above` across the top |
+| `reversed` | Arrangement: Media Side | `false` (default) media on the right, `true` media on the left |
+| `shineSweep` | Motion: Shine Sweep | on/off loop, default off: a band of light sweeps across the block; not offered beside a Parallax or Ken Burns photo |
+| `imageFloat` | Motion: Image Float | on/off loop, default off: the image drifts gently up and down |
+| `imageSource` | Media: Image Source | `none`, `cms`, `url`, `asset`; empty means no image |
+| `imageUrl` | Media: Image URL | a full URL, or `resource:Name/path.png`, used when the source is `url` |
+| `imageAsset` | Media: Image Asset | a Salesforce Asset File developer name, used when the source is `asset` |
+
+Which source layout each reproduces:
+
+- Copy Width `column` keeps a hero with no media to one column with open space beside it; `full` runs the text across the block.
+- Heading Position `above` is a title across the full width with copy and media side by side under it; `column` keeps the title in the copy's column.
+- Column Ratio `left` or `right` gives the wider side to that column; `even` is a 50/50 split. Vertical Alignment `start` tops the copy level with the media.
+- Media Side: a picture on the left of the copy is `reversed` `true`.
+- Image Fit `natural` lets the image set the row's height; `fill` crops it to the column. Image Bleed `bottom` or `edge` runs artwork off the section edge.
+- Block Height `tall` with Content Position `bottom` (only with a background image) is a full-photo banner with the copy pinned low.
 
 Buttons (`buttons`), badges (`badges`) and every Background, Border, Spacing, Motion, Visibility and Images setting are shared by all blocks: see the Block card and the shared parts.
 

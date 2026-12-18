@@ -5,15 +5,16 @@
 A list of records (programs, plots, events) is a Form (Dynamic Repeater) showing each record as a card. In `page.json` it is an item of kind `repeater`:
 
 ```json
-{"kind": "repeater", "object": "Program__c", "cardType": "photoOverlay", "columns": 3, "pageSize": 6,
+{"kind": "repeater", "object": "Program__c", "cardType": "photoOverlay", "columns": 3, "pageSize": 6, "recordSpacingBottom": "large",
  "card": {"title": "{{Name}}", "eyebrow": "{{Season__c}}", "imageSource": "url", "imageUrl": "{{Photo__c}}", "link": "/program/{{Id}}"},
  "filter": {"conditionType": "AND", "conditions": [{"position": 1, "fieldApiName": "Status__c", "operator": "eq", "value": "Open"}]},
  "sortField": "Start_Date__c", "sortDirection": "ASC", "emptyMessage": "No programs are open right now. Check back in the spring."}
 ```
 
-- The generator writes the repeater's settings as the component stores them: an inline form on the object with one record card section, the card as a JSON string inside it, and the column counts (`columns` on desktop, at most 2 on a tablet, 1 on a phone).
+- The generator writes the repeater's settings as the component stores them: an inline form on the object with one record card section, the card as a JSON string inside it, and the column counts (`columns` on desktop; 2 on a tablet and 1 on a phone unless `mediumColumns` or `smallColumns` is set).
+- **Card spacing.** `recordSpacingBottom` is the gap between rows and twice `recordSpacingHorizontal` the gap between columns. Copy the design's gaps; with none to copy, `recordSpacingBottom: "large"` makes the rows sit as far apart as the columns do by default (1.5rem).
 - Card slots take `{{Field}}` and parent paths (`{{Account.Name}}`). `link: "/{{Id}}"` style links resolve to the object's page on the site.
-- A repeater without `object` and `card` stops the build, naming its section: a listing drawn only from sample records would otherwise vanish from the page.
+- A repeater without `object` and a `card` (or `formQualifiedApiName`, an existing Form Component) stops the build, naming its section: a listing drawn only from sample records would otherwise vanish from the page.
 - A color set on the repeater (`brandColor`, `accentColor`) reaches every card.
 - **A card photo from a rich text field.** `imageUrl` takes a link field as written, or a rich text or formula field: the card shows the first image in the value. A rich text Photo field where staff paste a picture works as the card photo, with no separate link field.
 - **Blank numbers.** A `$number.` or `$currency.` token turns a blank into 0, so an unset price shows `$0.00`. A text formula on the object (`IF(ISBLANK(Price__c) || Price__c <= 0, "", "$" & TEXT(FLOOR(Price__c)))`) shows nothing instead.

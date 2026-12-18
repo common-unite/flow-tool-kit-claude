@@ -42,6 +42,10 @@ A list of steps. Each takes:
 | `entrance` | Motion: Entrance | ``, `rise`, `cascade`, `wipe`, `zoom`, `blur` |
 | `headerGap` | Heading: Space Below Heading | `default`, `none`, `xxx-small`, `xx-small`, `x-small`, `small`, `medium`, `large`, `x-large`, `xx-large` |
 | `headingAlign` | Heading: Heading Alignment | `left`, `center`, `right` |
+| `splitRatio` | Arrangement: Column Ratio | `even` (default), `left`, `right`. Only while `arrangement` is `split` |
+| `verticalAlign` | Arrangement: Vertical Alignment | `start`, `center` (default), `end`, `stretch`: how the heading column and the content line up in a split |
+
+Which source layout each reproduces: a title over the steps is `arrangement` `stacked`, not `split`; a title in a left column beside them is `split`, with `splitRatio` `left` when the title column is the wider one and `right` when the steps are; `verticalAlign` `start` tops the two columns level.
 
 Buttons (`buttons`), badges (`badges`) and every Background, Border, Spacing, Motion, Visibility and Images setting are shared by all blocks: see the Block card and the shared parts.
 

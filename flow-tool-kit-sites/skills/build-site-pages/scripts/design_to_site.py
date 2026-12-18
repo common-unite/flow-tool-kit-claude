@@ -57,6 +57,21 @@ FREE_EDITION_OBJECTS = {"Account", "Contact", "Case", "Lead", "FlowToolKit__Form
 # Props that name an image by its Asset File name
 IMAGE_KEYS = re.compile(r"(?:Asset|iconImage|logo)$")
 # Page settings design-to-blocks keeps once in site.json "page" and every page draws
+# formDynamicRepeater's Record Card Spacing (above, below and beside each card) and the sizes it takes (formDynamicRepeaterModel SPACING)
+RECORD_SPACING_KEYS = ("recordSpacing", "recordSpacingBottom", "recordSpacingHorizontal")
+RECORD_SPACING_SIZES = ("none", "xxx-small", "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large")
+# The padding and margin round a Repeater or a Form (Dynamic Flow), in the same sizes (formDynamicRepeaterPropertyEditor, customFlowDynamicDisplayPropertyEditor)
+BOX_SPACING_KEYS = ("horizontalPadding", "verticalPadding", "topMargin", "bottomMargin")
+# formDynamicRepeater: cards per row (editor columnOptions), Navigation and Load More alignment (formDynamicRepeaterModel), and its defaults
+REPEATER_COLUMNS = (1, 2, 3, 4, 6)
+NAVIGATION_MODES = ("loadMore", "pagination", "carousel")
+LOAD_MORE_ALIGNMENTS = ("start", "center", "end")
+REPEATER_PAGE_SIZE = 12  # the package's own default (formGraphqlQueryBuilder pageSize), 1 to 100
+# customFlowDynamicDisplay: Button Alignment (editor alignmentOptions; Right is end) and the style overrides it passes to the flow as text
+FLOW_BUTTON_ALIGNMENTS = ("left", "center", "end")
+FLOW_TEXT_KEYS = ("minHeight", "fontSize", "labelSize", "headingSize", "backgroundColor", "borderRadius")
+# A Visibility rule (recordVisibility EMPTY_RULE): what every Flow Tool Kit site component saves in its properties as visibility
+VISIBILITY_MODES, VISIBILITY_TYPES = ("showWhen", "hideWhen"), ("AND", "OR", "CUSTOM")
 SHARED_PAGE_KEYS = ("layout", "logo", "siteName", "navItems", "searchPlaceholder", "loginLabel", "footer", "theme", "maxWidth", "header", "footerContent")
 # The head parts this script owns: one token style and one font link, replaced on every run (any earlier generator's
 # <style data-...tokens> too, so tokens never stack)
@@ -238,6 +253,167 @@ def installed_version():
     return site_config.get("ftkVersion")
 
 
+def label_of(item):
+    return {"repeater": "Repeater", "divider": "Divider"}.get(item.get("kind")) or f"Form Slot \"{item.get('form')}\""
+
+
+def whole_number(value, low, high):
+    """value as a whole number from low to high, or None; page.json may write it as a number or as digits"""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if str(value).strip() == str(number) and low <= number <= high else None
+
+
+def rule_problem(rule):
+    """What is wrong with a Visibility rule, or None: the shape recordVisibility reads ({ruleMode, conditionType, customLogic, conditions})"""
+    if not isinstance(rule, dict):
+        return "is not a Visibility rule object"
+    if rule.get("ruleMode") not in VISIBILITY_MODES:
+        return f"has ruleMode {rule.get('ruleMode')!r}: use one of {', '.join(VISIBILITY_MODES)}"
+    if rule.get("conditionType") not in VISIBILITY_TYPES:
+        return f"has conditionType {rule.get('conditionType')!r}: use one of {', '.join(VISIBILITY_TYPES)}"
+    if rule["conditionType"] == "CUSTOM" and not rule.get("customLogic"):
+        return "has conditionType CUSTOM and no customLogic, such as \"1 AND (2 OR 3)\""
+    conditions = rule.get("conditions")
+    if not isinstance(conditions, list) or not conditions or not all(isinstance(c, dict) and c.get("fieldApiName") and c.get("operator") for c in conditions):
+        return "needs conditions, each with fieldApiName, operator and value (a rule with none shows the component always: leave visibility out)"
+    return None
+
+
+def setting_problems(item):
+    """The settings a Repeater, Form Slot or Divider takes from page.json that are not one of the package's own values. Each line
+    finishes "<label> in <where> ..." for validate()"""
+    kind, problems = item.get("kind"), []
+
+    def one_of(key, allowed):
+        if key in item and item[key] not in allowed:
+            problems.append(f"has {key} {item[key]!r}: use one of {', '.join(map(str, allowed))}.")
+
+    def yes_no(key):
+        if key in item and not isinstance(item[key], bool):
+            problems.append(f"has {key} {item[key]!r}: use true or false.")
+
+    if kind in ("repeater", "formSlot", "divider") and "visibility" in item and (wrong := rule_problem(item["visibility"])):
+        problems.append(f"has a visibility rule that {wrong}.")
+    if kind == "repeater":
+        for key in RECORD_SPACING_KEYS + BOX_SPACING_KEYS:
+            one_of(key, RECORD_SPACING_SIZES)
+        for key in ("columns", "largeColumns", "mediumColumns", "smallColumns"):
+            if key in item and whole_number(item[key], 1, 6) not in REPEATER_COLUMNS:
+                problems.append(f"has {key} {item[key]!r}: use one of {', '.join(map(str, REPEATER_COLUMNS))} cards per row.")
+        if "pageSize" in item and whole_number(item["pageSize"], 1, 100) is None:
+            problems.append(f"has pageSize {item['pageSize']!r}: use a whole number from 1 to 100 (the package's default is {REPEATER_PAGE_SIZE}).")
+        if "carouselInterval" in item and whole_number(item["carouselInterval"], 3, 60) is None:
+            problems.append(f"has carouselInterval {item['carouselInterval']!r}: use whole seconds from 3 to 60.")
+        one_of("navigationMode", NAVIGATION_MODES)
+        one_of("loadMoreAlignment", LOAD_MORE_ALIGNMENTS)
+        one_of("sortDirection", ("ASC", "DESC"))
+        yes_no("carouselAutoScroll")
+        if item.get("card") and item.get("formQualifiedApiName"):
+            problems.append("has both card and formQualifiedApiName: give card for a card built here, or formQualifiedApiName to show an existing Form Component, not both.")
+        live = item.get("liveFilter")
+        if live is not None:
+            conditions = live.get("conditions") if isinstance(live, dict) else None
+            if not (isinstance(live, dict) and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", str(live.get("sourceId") or "")) and re.fullmatch(r"[A-Za-z]\w*", str(live.get("object") or ""))
+                    and isinstance(conditions, list) and conditions and all(isinstance(c, dict) and c.get("fieldApiName") and c.get("operator") and c.get("value") for c in conditions)):
+                problems.append("has a liveFilter the package cannot read: give {\"object\": the filter form's object, \"sourceId\": its Filter Source ID, "
+                                "\"conditionType\": \"AND\", \"conditions\": [{\"fieldApiName\": a field on the repeater's object, \"operator\": \"eq\", \"value\": the form field's API name}]}.")
+            elif live.get("conditionType") not in (None, *VISIBILITY_TYPES):
+                problems.append(f"has a liveFilter conditionType {live['conditionType']!r}: use one of {', '.join(VISIBILITY_TYPES)}.")
+    if kind == "formSlot":
+        one_of("displayType", ("component", "button", "modal"))
+        one_of("modalSize", ("small", "medium", "large", "full"))
+        one_of("buttonAlignment", FLOW_BUTTON_ALIGNMENTS)
+        for key in BOX_SPACING_KEYS:
+            one_of(key, RECORD_SPACING_SIZES)
+        for key in ("hideModalHeader", "disableAll"):
+            yes_no(key)
+        for key in FLOW_TEXT_KEYS:
+            if key in item and not isinstance(item[key], str):
+                problems.append(f"has {key} {item[key]!r}: write it as text, such as \"16px\" or \"#FFFFFF\".")
+        if "flowApiName" in item and not re.fullmatch(r"(?:[A-Za-z]\w*__)?[A-Za-z]\w*", str(item["flowApiName"])):
+            problems.append(f"has flowApiName {item['flowApiName']!r}: give the screen flow's API name, with its namespace prefix if it has one (FlowToolKit__Form_Template).")
+        if "relatedFieldName" in item and not re.fullmatch(r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)*", str(item["relatedFieldName"])):
+            problems.append(f"has relatedFieldName {item['relatedFieldName']!r}: give a Form Template or Form Submission lookup on the page's record, such as Form_Template__c or Account.Form_Template__c.")
+    return problems
+
+
+# Three package components placed as a component item, with the settings each stores (js-meta.xml, property editor):
+# Form (Dynamic Component) keeps all but recordId and objectApiName in one properties JSON string; the record form and
+# the Illustration store flat attributes, the Illustration's Visibility rule in its own properties string
+COMPONENT_SIZES = ("none", "xxx-small", "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large")
+DYNAMIC_COMPONENT_OPTIONS = {
+    "formSelectionMode": ("component", "custom"), "displayType": ("component", "button", "modal"),
+    "modalSize": ("small", "medium", "large", "full"), "buttonAlignment": ("left", "center", "end"),
+    "modalButtonAlignment": ("left", "center", "end"),
+    "modalButtonVariant": ("base", "neutral", "brand", "brand-outline", "destructive", "destructive-text", "inverse", "success"),
+    "autoNavigationType": ("record", "webpage", "list", "experience"),
+    **{key: COMPONENT_SIZES for key in ("horizontalPadding", "verticalPadding", "topMargin", "bottomMargin")}}
+DYNAMIC_COMPONENT_KEYS = set(DYNAMIC_COMPONENT_OPTIONS) | {
+    "object", "formQualifiedApiName", "formJsonConfig", "openModalButtonLabel", "buttonLabel", "readOnly", "surveyMode",
+    "hideModalHeader", "dockedButtons", "hideSuccessToast", "hideButtons", "autoNavigate", "buttonColor", "brandColor",
+    "modalButtonIcon", "themeOverrideName", "pageApiName", "webPage", "listObjectName", "listFilterName", "minHeight",
+    "borderColor", "borderColorOpacity", "borderWidth", "borderRadius", "backgroundColor", "backgroundOpacity",
+    "relatedFieldApiName", "confirmationMessage", "prefillObject", "filterSourceId", "visibility"}
+RECORD_FORM_OPTIONS = {"buttonAlignment": ("start", "center", "end"),
+                       "bottomMargin": tuple("slds-m-bottom_" + size for size in COMPONENT_SIZES)}
+RECORD_FORM_KEYS = set(RECORD_FORM_OPTIONS) | {
+    "recordId", "objectApiName", "formQualifiedApiName", "confirmationMessage", "readOnly", "hideButtons", "checkRecordAccess",
+    "hideHeaders", "dockedButtons", "buttonLabel", "prefillObject", "stampFormQualifiedApiName", "isAlternativeForm", "relatedFieldApiName"}
+ILLUSTRATION_TYPES = ("Base", "Camping", "Maintenance", "Desert", "Road", "No Access", "Balloon", "Lightning", "Axe", "Not Available",
+                      "Fishing", "Mountain", "No Events", "No Tasks", "Setup", "Gone Fishing", "No Access #2", "No Content",
+                      "No Preview", "Preview", "Research", "Approval", "Spinner")  # partner-clean: allow R4
+ILLUSTRATION_OPTIONS = {"type": ILLUSTRATION_TYPES, "size": ("small", "large"),
+                        "topMargin": tuple("slds-m-top_" + size for size in COMPONENT_SIZES),
+                        "bottomMargin": tuple("slds-m-bottom_" + size for size in COMPONENT_SIZES)}
+ILLUSTRATION_KEYS = set(ILLUSTRATION_OPTIONS) | {"title", "subtitle", "recordId", "properties"}
+COMPONENT_LABELS = {"dynamic": "Form (Dynamic Component)", "record": "Form (Component) lightningRecordForm", "illustration": "Illustration"}
+
+
+def component_kind(item):
+    """Which of the three known components a component item places, by its definition's name (any namespace prefix)"""
+    if item.get("kind") != "component": return None
+    return {"lightningRecordFormDynamicDisplay": "dynamic", "lightningRecordForm": "record",
+            "displayIllustration": "illustration"}.get(str(item.get("definition", "")).split(":")[-1])
+
+
+def component_problems(item):
+    """A setting the component does not have, or a value it does not offer, in a known component item"""
+    known = component_kind(item)
+    if not known: return []
+    attributes = item.get("attributes") or {}
+    label = COMPONENT_LABELS[known]
+    if known == "dynamic":
+        settings = attributes.get("properties") if isinstance(attributes.get("properties"), dict) else {}
+        keys, options = DYNAMIC_COMPONENT_KEYS, DYNAMIC_COMPONENT_OPTIONS
+        problems = [f"{label} has {key!r}, which it does not take as an attribute: put its settings under properties"
+                    for key in attributes if key not in ("properties", "recordId", "objectApiName")]
+    else:
+        settings = attributes
+        keys, options = (RECORD_FORM_KEYS, RECORD_FORM_OPTIONS) if known == "record" else (ILLUSTRATION_KEYS, ILLUSTRATION_OPTIONS)
+        problems = []
+    problems += [f"{label} has {key!r}, which it does not take" for key in settings if key not in keys]
+    problems += [f"{label} has {key} {settings[key]!r}: use one of {', '.join(options[key])}"
+                 for key in options if key in settings and settings[key] not in options[key]]
+    return problems
+
+
+def known_component_attributes(item):
+    """The attributes a known component stores on the page: a settings dict becomes the JSON string the component reads,
+    and the record binding fills recordId when page.json leaves it out"""
+    known = component_kind(item)
+    attributes = dict(item.get("attributes") or {})
+    if known == "dynamic":
+        if isinstance(attributes.get("properties"), dict): attributes["properties"] = component_properties(attributes["properties"])
+        attributes.setdefault("objectApiName", "")
+    elif known == "illustration" and isinstance(attributes.get("properties"), dict):
+        attributes["properties"] = json.dumps(attributes["properties"], ensure_ascii=False)
+    attributes["recordId"] = item.get("recordId") or attributes.get("recordId") or record_binding(item)
+    return attributes
+
+
 def validate():
     """A listing that silently disappears is the usual surprise: a Repeater must arrive with its object and card,
     and a section's columns must add up to 12."""
@@ -249,16 +425,19 @@ def validate():
             if not 1 <= len(widths) <= 4 or sum(widths) != 12:
                 problems.append(f"{region} section {s} has columns {widths}: give one to four columns adding up to 12.")
         for where, item in all_items(design[region]):
-            if item.get("kind") == "repeater" and not (item.get("object") and item.get("card")):
-                missing = " and ".join(key for key in ("object", "card") if not item.get(key))
-                problems.append(f"Repeater in {'' if region == 'sections' else region + ' '}{where} has no {missing}: give it object, card, filter, sortField and emptyMessage in page.json, then run again.")
+            problems += [f"{'' if region == 'sections' else region + ' '}{where}: {problem}." for problem in component_problems(item)]
+            if item.get("kind") == "repeater" and not (item.get("object") and (item.get("card") or item.get("formQualifiedApiName"))):
+                missing = " and ".join(key for key in ("object", "card") if not item.get(key) and not (key == "card" and item.get("formQualifiedApiName")))
+                problems.append(f"Repeater in {'' if region == 'sections' else region + ' '}{where} has no {missing}: give it object, card (or formQualifiedApiName, an existing Form Component), filter, sortField and emptyMessage in page.json, then run again.")
+            problems += [f"{label_of(item)} in {'' if region == 'sections' else region + ' '}{where} {problem}" for problem in setting_problems(item)]
     schema = block_schema()
     for region in ("sections", "header", "footerContent"):
         for where, item in all_items(design.get(region) if isinstance(design.get(region), list) else []):
             props = item.get("props") or {}
-            wrong = siteprops.props_problems(props, schema) if item.get("kind") == "block" else []
+            wrong = siteprops.props_problems(props, schema) if item.get("kind") == "block" else \
+                siteprops.card_problems(item.get("card"), schema) if item.get("kind") == "repeater" else []
             if wrong:
-                problems.append(f"The {props.get('sectionType')} block in {'' if region == 'sections' else region + ' '}{where} has props the package "
+                problems.append(f"The {str(props.get('sectionType')) + ' block' if item.get('kind') == 'block' else 'repeater card'} in {'' if region == 'sections' else region + ' '}{where} has props the package "
                                 f"does not take: {'; '.join(wrong)}. Fix page.json (design-to-blocks' props check), then run again.")
     found = siteprops.page_needs(design)
     version = installed_version() if found else None
@@ -308,22 +487,34 @@ edition_and_audience()
 
 
 def repeater_properties(item):
-    """Form (Dynamic Repeater) settings for a designed Repeater: an inline Record Card form on the object, its card template, the query and the columns"""
-    obj, name = item["object"], re.sub(r"\W", "_", f"Site_Blocks_{item['object']}_Cards")
-    card = dict(item["card"], cardType=item.get("cardType") or item["card"].get("cardType") or "mediaTop")
-    for key in COLLECTIONS:  # the card stores its collections as JSON strings, as component_properties writes them
-        if isinstance(card.get(key), list): card[key] = json.dumps(card[key], ensure_ascii=False)
-    for key in ("brandColor", "accentColor"):  # a colour set on the Repeater reaches every card, as the canvas draws it
-        if item.get(key) and key not in card: card[key] = item[key]
-    section = {"QualifiedApiName": name + "_S01", "FlowToolKit__position__c": 1, "FlowToolKit__sectionType__c": "recordCardSection", "FlowToolKit__showHeader__c": False,
-               "isRecordCardSection": True, "FlowToolKit__widthLarge__c": "12", "FlowToolKit__widthMedium__c": "12", "FlowToolKit__widthSmall__c": "12",
-               "FlowToolKit__Record_Card__c": json.dumps(card, ensure_ascii=False), "FlowToolKit__fields__r": []}
-    form = {"QualifiedApiName": name, "FlowToolKit__ObjectApiName__c": obj, "FlowToolKit__type__c": "form", "FlowToolKit__Version__c": 0, "FlowToolKit__sections__r": [section]}
-    columns = int(item.get("columns") or 3)
-    properties = {"object": obj, "formSelectionMode": "custom", "formJsonConfig": json.dumps(form, ensure_ascii=False),
-                  "largeColumns": columns, "mediumColumns": min(columns, 2), "smallColumns": 1, "pageSize": int(item.get("pageSize") or columns * 2)}
-    for key in ("filter", "sortField", "sortDirection", "emptyMessage"):
+    """Form (Dynamic Repeater) settings for a designed Repeater: an inline Record Card form on the object (or an existing Form
+    Component named by formQualifiedApiName), the query, the columns, the navigation and the spacing. validate() has refused any
+    value the package does not take; a setting page.json leaves out keeps the package's own default"""
+    obj = item["object"]
+    if item.get("formQualifiedApiName"):  # the package's Form Component mode: a form already in the org draws every record
+        properties = {"object": obj, "formSelectionMode": "component", "formQualifiedApiName": item["formQualifiedApiName"]}
+    else:
+        name = re.sub(r"\W", "_", f"Site_Blocks_{obj}_Cards")
+        card = dict(item["card"], cardType=item.get("cardType") or item["card"].get("cardType") or "mediaTop")
+        for key in COLLECTIONS:  # the card stores its collections as JSON strings, as component_properties writes them
+            if isinstance(card.get(key), list): card[key] = json.dumps(card[key], ensure_ascii=False)
+        for key in ("brandColor", "accentColor"):  # a colour set on the Repeater reaches every card, as the canvas draws it
+            if item.get(key) and key not in card: card[key] = item[key]
+        section = {"QualifiedApiName": name + "_S01", "FlowToolKit__position__c": 1, "FlowToolKit__sectionType__c": "recordCardSection", "FlowToolKit__showHeader__c": False,
+                   "isRecordCardSection": True, "FlowToolKit__widthLarge__c": "12", "FlowToolKit__widthMedium__c": "12", "FlowToolKit__widthSmall__c": "12",
+                   "FlowToolKit__Record_Card__c": json.dumps(card, ensure_ascii=False), "FlowToolKit__fields__r": []}
+        form = {"QualifiedApiName": name, "FlowToolKit__ObjectApiName__c": obj, "FlowToolKit__type__c": "form", "FlowToolKit__Version__c": 0, "FlowToolKit__sections__r": [section]}
+        properties = {"object": obj, "formSelectionMode": "custom", "formJsonConfig": json.dumps(form, ensure_ascii=False)}
+    columns = int(item.get("columns") or item.get("largeColumns") or 3)
+    # cards per row on a desktop, a tablet and a phone; the tablet and phone keep two and one unless page.json says otherwise
+    properties.update(largeColumns=columns, mediumColumns=int(item.get("mediumColumns") or min(columns, 2)), smallColumns=int(item.get("smallColumns") or 1),
+                      pageSize=int(item.get("pageSize") or REPEATER_PAGE_SIZE))
+    for key in ("filter", "liveFilter", "sortField", "sortDirection", "emptyMessage", "navigationMode", "loadMoreAlignment", "visibility"):
         if item.get(key): properties[key] = item[key]
+    if "carouselAutoScroll" in item: properties["carouselAutoScroll"] = item["carouselAutoScroll"]
+    if "carouselInterval" in item: properties["carouselInterval"] = int(item["carouselInterval"])
+    for key in RECORD_SPACING_KEYS + BOX_SPACING_KEYS:  # Record Card Spacing and the repeater's own padding and margin, as the design measured them
+        if key in item: properties[key] = item[key]
     return properties
 
 
@@ -346,16 +537,43 @@ FORM_TEMPLATE_FLOW = "FlowToolKit__Form_Template"
 
 
 def slot_display(item):
-    """Form (Dynamic Flow) settings for a Form Slot shown as a button or a pop-up on load: the package's Form Template flow on the
-    slot's template, opened in a modal. A button that names no label would read the package's own "Run Flow", so it takes the form's name"""
-    if item["displayType"] == "modal":
+    """Form (Dynamic Flow) settings for a Form Slot: the package's Form Template flow on the slot's template, shown as a button or a
+    pop-up on load, or a screen flow the slot names (flowApiName) shown inline, as a button or as a pop-up. A button that names no
+    label would read the package's own "Run Flow", so it takes the form's name. Each setting goes only where the package reads it"""
+    flow = item.get("flowApiName") or FORM_TEMPLATE_FLOW
+    display_type = item.get("displayType") or "component"
+    if display_type == "modal":
         notes.append(f"Form Slot \"{item.get('form')}\" opens as a pop-up when the page loads, on every visit: keep it to a must-see notice or gate")
-    notes.append(f"Form Slot \"{item.get('form')}\" runs the {FORM_TEMPLATE_FLOW} flow: a guest page needs guest access to it (flow-tool-kit:flow-access-fix)")
-    display = {"flowApiName": FORM_TEMPLATE_FLOW, "recordId": item["formTemplate"], "displayType": item["displayType"],
-               "modalSize": item.get("modalSize") or "large"}
-    if item["displayType"] == "button":
+    notes.append(f"Form Slot \"{item.get('form')}\" runs the {flow} flow: a guest page needs guest access to it (flow-tool-kit:flow-access-fix)")
+    display = {"flowApiName": flow}
+    if flow == FORM_TEMPLATE_FLOW and item.get("formTemplate"):
+        display["recordId"] = item["formTemplate"]  # without one, the flow gets the component's Record Id (the page's record)
+    display["displayType"] = display_type
+    if display_type in ("button", "modal"):
+        display["modalSize"] = item.get("modalSize") or "large"
+        if "hideModalHeader" in item: display["hideModalHeader"] = item["hideModalHeader"]
+    if display_type == "button":
         display["buttonLabel"] = item.get("buttonLabel") or item.get("form") or "Open the form"
+        if item.get("buttonAlignment"): display["buttonAlignment"] = item["buttonAlignment"]
+    if display_type == "component" and item.get("minHeight"):
+        display["minHeight"] = item["minHeight"]
+    for key in BOX_SPACING_KEYS + FLOW_TEXT_KEYS[1:] + ("visibility",):  # the padding, margins and look the flow is drawn with
+        if item.get(key): display[key] = item[key]
     return display
+
+
+def template_attributes(item):
+    """Form (Template) settings for an inline Form Slot: the template (or the page record's own template or submission through
+    relatedFieldName), Read Only and a Visibility rule. A Form (Dynamic Flow) setting the slot also names is listed, not written"""
+    attributes = {"recordId": record_binding(item) if item.get("relatedFieldName") and record_binding(item) else item.get("formTemplate")}
+    if item.get("relatedFieldName"): attributes["relatedFieldName"] = item["relatedFieldName"]
+    if "disableAll" in item: attributes["disableAll"] = item["disableAll"]
+    if item.get("visibility"): attributes["properties"] = json.dumps({"visibility": item["visibility"]}, ensure_ascii=False)
+    unread = [key for key in ("buttonAlignment", "hideModalHeader", "minHeight") + BOX_SPACING_KEYS + FLOW_TEXT_KEYS[1:] if key in item]
+    if unread:
+        deviations.append(f"Form Slot \"{item.get('form')}\" shows inline as Form (Template), which has no {', '.join(unread)} setting: left out "
+                          "(give it displayType button or modal, or a flowApiName, for Form (Dynamic Flow), which has them)")
+    return attributes
 
 
 def record_binding(item):
@@ -372,7 +590,12 @@ def aura_item(item, path):
         if record_binding(item): attributes["recordId"] = record_binding(item)
         return site_views.aura_component("FlowToolKit:siteDesignBlock", attributes, item_id)
     if kind == "divider":
-        return site_views.aura_component("FlowToolKit:header", dict(item.get("attributes") or {}), item_id)
+        # Form (Header): a divider with displayAsDivider true, the header card without it. Its Record Id is the record a Visibility
+        # rule reads, so a record page binds it; the rule itself is the one key its properties editor saves
+        attributes = dict(item.get("attributes") or {})
+        if "recordId" not in attributes and record_binding(item): attributes["recordId"] = record_binding(item)
+        if item.get("visibility"): attributes["properties"] = json.dumps({"visibility": item["visibility"]}, ensure_ascii=False)
+        return site_views.aura_component("FlowToolKit:header", attributes, item_id)
     if kind == "richText":
         return site_views.aura_component("forceCommunity:richTextInline", {"richTextValue": item.get("richTextValue", "")}, item_id)
     if kind == "htmlEditor":
@@ -385,16 +608,28 @@ def aura_item(item, path):
         tabs = [(tab["tabName"], tab["tabKey"], [node for index, child in enumerate(tab.get("items") or []) if (node := aura_item(child, path + [tab["tabKey"], index]))]) for tab in item.get("tabs") or []]
         return site_views.aura_tab_layout(item_id, tabs, item.get("activeTab"), make_id)
     if kind == "formSlot":
-        if item.get("formTemplate") and item.get("displayType") in ("button", "modal"):
+        dynamic_flow = item.get("flowApiName") or (item.get("formTemplate") and item.get("displayType") in ("button", "modal"))
+        if dynamic_flow:
+            unread = [key for key in ("disableAll", "relatedFieldName") if key in item]
+            if unread:
+                deviations.append(f"Form Slot \"{item.get('form')}\" runs as Form (Dynamic Flow), which has no {', '.join(unread)} setting: left out (an inline Form Template slot has them)")
             return site_views.aura_component("FlowToolKit:customFlowDynamicDisplay", {"properties": json.dumps(slot_display(item), ensure_ascii=False),
                                                                                       "recordId": record_binding(item)}, item_id)
-        if item.get("formTemplate"):
-            return site_views.aura_component("FlowToolKit:formTemplate", {"recordId": item["formTemplate"]}, item_id)
+        if item.get("formTemplate") or (item.get("relatedFieldName") and record_binding(item)):
+            return site_views.aura_component("FlowToolKit:formTemplate", template_attributes(item), item_id)
+        if item.get("formKind") == "Flow":
+            deviations.append(f"Form Slot \"{item.get('form')}\" is a Flow with no flowApiName: give the slot the screen flow's API name, then run again. Left out.")
+            return None
+        if item.get("relatedFieldName"):
+            deviations.append(f"Form Slot \"{item.get('form')}\" loads its template through relatedFieldName {item['relatedFieldName']}, which needs the page's record: build it as a record page (--record-page or --record-object) or give the slot a recordId. Left out.")
+            return None
         deviations.append(f"Form Slot \"{item.get('form')}\" ({item.get('formKind')}) has no Form Template in the org yet: build it with flow-tool-kit:form-design and flow-tool-kit:build-template (Flow Tool Kit (Forms)), then give the slot its formTemplate id. Left out.")
         return None
     if kind == "repeater":
         # validate() has refused a Repeater without its object and card
         return site_views.aura_component("FlowToolKit:formDynamicRepeater", {"properties": json.dumps(repeater_properties(item), ensure_ascii=False), "recordId": record_binding(item), "objectApiName": ""}, item_id)
+    if component_kind(item):
+        return site_views.aura_component(item["definition"], known_component_attributes(item), item_id)
     if kind == "component":
         attributes = dict(item.get("attributes") or {})
         if isinstance(attributes.get("properties"), dict):
@@ -658,12 +893,24 @@ def navigation_menu():
     return path
 
 
+# The Aura theme layouts with "Set max page width" (isPageWidthFixed, fixedPageWidth), and the width a site gets
+AURA_WIDTH_LAYOUTS = ("siteforce:starterBody", "siteforce:themeLayoutStarter", "siteforce:serviceBody")
+AURA_PAGE_WIDTH = 1200
+
+
 def aura_site():
     """The Customer Service theme's search placeholder and footer, and the brand colour and logo, from the design's Page"""
     theme_file = next((bundle / "themes").glob("*.json"))
     theme = json.loads(theme_file.read_text())
     inner = next(view for view in theme["views"] if view["id"] == theme["layouts"]["Inner"])
     regions = {region["regionName"]: region for region in inner["regions"]}
+    # Max page width (issue 592, checked on a published site): a block's background still bleeds to the window's
+    # edges while its content keeps to the width, so every theme layout that offers the setting gets it, 1200 unless the design says
+    width = int(re.sub(r"\D", "", str(design.get("maxWidth") or "")) or AURA_PAGE_WIDTH)  # the Page's maxWidth, "1200px" or 1200
+    for view in theme["views"]:
+        if view.get("componentName") in AURA_WIDTH_LAYOUTS:
+            view.setdefault("componentAttributes", {}).update(isPageWidthFixed=True, fixedPageWidth=width)
+    write(theme_file, theme)
     if design.get("layout") == "customerService" and inner["componentName"] == "siteforce:serviceBody":
         if design.get("searchPlaceholder") and regions.get("search", {}).get("components"):
             regions["search"]["components"][0]["componentAttributes"]["placeholder"] = design["searchPlaceholder"]

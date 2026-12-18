@@ -10,6 +10,7 @@ The same blocks, with the same JSON, render on both. What differs is the page ar
 | Page record binding | `{!Route.recordId}` | `{!recordId}` |
 | Section | `community_layout:section` | `forceCommunity:section` |
 | Brand | Branding set values, read by blocks as `--dxp-g-*` | Theme, read as `--lwc-*` |
+| Page width | Each section's own width | The theme's **Set max page width**, on and 1200 (or the Page's `maxWidth`), written by `--entire-site`: block backgrounds bleed to the window's edges and their content keeps to the width. Builder's canvas shows the page boxed; the published page does not |
 | Custom CSS and tokens | Head markup: one `<style>` | Theme `customCss` |
 | Head markup | Editable, holds the `<title>`. It accepts only some tags and attributes: a `data-` attribute on a `<link>` is refused, so the generator marks its font link with a comment | Not exposed |
 | Flow Tool Kit support | FlowToolKit LWR Support in the Theme Footer, required | Not needed |

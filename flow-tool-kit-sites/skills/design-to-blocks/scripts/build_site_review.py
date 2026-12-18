@@ -373,8 +373,8 @@ def validate(page_name, page, schema, site, entry):
                 for key, allowed in (("displayType", DISPLAY_TYPES), ("modalSize", MODAL_SIZES)):
                     if item.get(key) and item[key] not in allowed:
                         raise SiteError(f"{page_name} section {sid}: Form Slot \"{item.get('form')}\" {key} {item[key]!r}; use one of {', '.join(allowed)}")
-            if item.get("kind") == "repeater" and not (item.get("object") and item.get("card")):
-                missing = " and ".join(k for k in ("object", "card") if not item.get(k))
+            if item.get("kind") == "repeater" and not (item.get("object") and (item.get("card") or item.get("formQualifiedApiName"))):
+                missing = " and ".join(k for k in ("object", "card") if not item.get(k) and not (k == "card" and item.get("formQualifiedApiName")))
                 raise SiteError(f"{page_name} section {sid}: the repeater has no {missing}. build-site-pages cannot build a listing drawn only from "
                                 "sample records: give it object, card (the fields each card shows, as {{Field}}), filter, sortField and "
                                 "emptyMessage (references/page-json.md); ask for them if they are not known yet")
@@ -459,12 +459,19 @@ def stand_in(props, standin):
     return drawn
 
 
-REPEATER_KEYS = ("cardType", "columns", "largeColumns", "mediumColumns", "smallColumns", "brandColor", "accentColor", "emptyMessage")
+REPEATER_KEYS = ("cardType", "columns", "largeColumns", "mediumColumns", "smallColumns", "brandColor", "accentColor", "emptyMessage", "recordSpacing", "recordSpacingBottom", "recordSpacingHorizontal",
+                 "pageSize", "navigationMode", "loadMoreAlignment", "carouselAutoScroll", "carouselInterval", "formQualifiedApiName", "liveFilter",
+                 "horizontalPadding", "verticalPadding", "topMargin", "bottomMargin", "visibility")
+# A Form Slot's Form (Dynamic Flow) and Form (Template) settings, carried onto the canvas card as page.json writes them
+SLOT_KEYS = ("form", "component", "formTemplate", "flowApiName", "displayType", "buttonLabel", "modalSize", "buttonAlignment", "hideModalHeader", "minHeight",
+             "horizontalPadding", "verticalPadding", "topMargin", "bottomMargin", "fontSize", "labelSize", "headingSize", "backgroundColor", "borderRadius",
+             "relatedFieldName", "disableAll", "visibility")
 
 
 def slot_props(item):
-    return {k: v for k, v in {"form": item.get("form"), "kind": item.get("formKind"), "component": item.get("component"), "formTemplate": item.get("formTemplate"),
-                              "displayType": item.get("displayType"), "buttonLabel": item.get("buttonLabel"), "modalSize": item.get("modalSize")}.items() if v}
+    props = {k: item[k] for k in SLOT_KEYS if item.get(k) or item.get(k) is False}
+    if item.get("formKind"): props["kind"] = item["formKind"]
+    return props
 
 
 def popup_slots(page):
@@ -477,7 +484,7 @@ def item_node(item, palette, empty_repeaters=False, standin=PHOTO_STAND_IN):
     if kind == "block":
         return comp("SB.Block", swap_palette(stand_in(item.get("props") or {}, standin), palette))
     if kind == "divider":
-        return comp("SB.Divider", {k: v for k, v in (item.get("attributes") or {}).items() if k != "displayAsDivider"})
+        return comp("SB.Divider", dict({k: v for k, v in (item.get("attributes") or {}).items() if k != "displayAsDivider"}, **({"visibility": item["visibility"]} if item.get("visibility") else {})))
     if kind == "richText":
         return comp("SB.RichContent", {"richTextValue": item.get("richTextValue", "")})
     if kind == "htmlEditor":
@@ -500,7 +507,24 @@ def item_node(item, palette, empty_repeaters=False, standin=PHOTO_STAND_IN):
         # field) and its buttons under the sample's own values, so a style set once on the card shows on every sample
         template = {k: v for k, v in (item.get("card") or {}).items() if k != "link" and (k == "buttons" or not any(merge_token(x) for x in strings(v)))}
         return comp("SB.Repeater", dict(swap_palette(props, palette), records=swap_palette([stand_in(dict(template, **r), standin) for r in records], palette)))
+    if kind == "component" and str(item.get("definition", "")).split(":")[-1] in DRAWN_COMPONENTS:
+        return comp("SB.Component", {"definition": item["definition"], "attributes": swap_palette(component_attributes(item), palette)})
     raise SiteError(f"{kind!r} is not a site component")
+
+
+# The package components a component item may place that the canvas draws (Site Blocks cards Illustration, DynamicComponent, RecordForm)
+DRAWN_COMPONENTS = ("displayIllustration", "lightningRecordFormDynamicDisplay", "lightningRecordForm")
+
+
+def component_attributes(item):
+    """A component item's attributes, its properties as a dict whether page.json holds them as one or as the JSON string the site stores"""
+    attributes = dict(item.get("attributes") or {})
+    if isinstance(attributes.get("properties"), str):
+        try:
+            attributes["properties"] = json.loads(attributes["properties"] or "{}")
+        except ValueError:
+            raise SiteError(f"the {item.get('definition')} item's properties are not JSON")
+    return attributes
 
 
 def section_node(section, palette, empty_repeaters=False):

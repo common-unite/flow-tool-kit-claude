@@ -350,6 +350,7 @@
                   "items": [
                     {
                       "kind": "repeater",
+                      "recordSpacingBottom": "large",
                       "object": "Funding_Award__c",
                       "cardType": "valueSpotlight",
                       "columns": 2,
