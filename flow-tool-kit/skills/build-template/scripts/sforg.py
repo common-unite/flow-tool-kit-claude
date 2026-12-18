@@ -20,6 +20,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "_shared", "lib"))
+import builderrequest  # noqa: E402  the shared Builder Request client (issue 585)
+
 READ_SECONDS = 120   # a read answers in seconds; one with no answer in two minutes is tried once more
 WRITE_SECONDS = 300  # a save of 200 records, or anonymous Apex that creates components, can be slow; it is never sent twice
 
@@ -85,6 +88,7 @@ class Org:
         self.version = "v" + str(info.get("apiVersion") or "62.0")
         self.instance_url = str(info.get("instanceUrl") or "").rstrip("/") or None  # the org's web address, for the link to what a build made
         self._describes: dict = {}
+        self._builder: list = []  # [namespace or None] once the gate is read: Builder Request's objectSchema, or the REST describe
 
     def _call(self, send, what: str, write: bool = False):
         """send(limit) within the time limit: a read is tried once more, a write never. A miss stops the build, and every call after."""
@@ -134,15 +138,62 @@ class Org:
             self.written.append(f"{method} {short(path, 80)}")
         return result
 
+    def builder(self) -> str | None:
+        """The Builder Request action's namespace on Flow Tool Kit 5.10 or later (one version read a run), None below it or
+        when the version is not read: then every read stays on today's path."""
+        if not self._builder:
+            version = None
+            if not builderrequest.forced_version():
+                try:
+                    version = builderrequest.version_from_rows(self.tooling_query(builderrequest.VERSION_SOQL))
+                except OrgTimeout:
+                    raise
+                except BuildError:
+                    version = None
+            self._builder.append(builderrequest.gate(version))
+        return self._builder[0]
+
+    def action(self, body: dict) -> object:
+        """One Builder Request call (a read: POST is the action's verb, nothing is written), within the read time limit."""
+        args = ["api", "request", "rest", builderrequest.action_path(self.builder()), *_target(self.alias), "--method", "POST", "--body", json.dumps(body)]
+        proc = self._call(lambda limit: _run(args, limit), f"Builder Request {body['inputs'][0]['operation']}")
+        try:
+            return json.loads(proc.stdout or "null")
+        except ValueError:
+            return [{"errorCode": "UNREADABLE", "message": (proc.stdout or proc.stderr or "")[:300]}]
+
+    def schema(self, objects) -> None:
+        """Read the fields of objects not read yet, several in one objectSchema read on 5.10 (pages joined), one REST describe
+        each below it. An object that is not there, or that this user cannot read, has no fields ([]), as the describe gives."""
+        wanted = [o for o in dict.fromkeys(objects) if o not in self._describes]
+        if not wanted:
+            return
+        if self.builder() is None:
+            for sobject in wanted:
+                try:
+                    self._describes[sobject] = self.rest("GET", f"/sobjects/{sobject}/describe")["fields"]
+                except OrgTimeout:
+                    raise
+                except BuildError:
+                    self._describes[sobject] = []
+            return
+        try:
+            found, missing, _ = builderrequest.read_schema(wanted, self.action)
+        except builderrequest.Refused as refused:
+            raise BuildError(str(refused))
+        self._describes.update(found)
+        self._describes.update({sobject: [] for sobject in missing})
+
+    def prefetch(self, objects) -> None:
+        """On 5.10, the fields of every object a stage will ask about in one objectSchema read; below it nothing is read
+        ahead, so today's path makes the same describes it always made."""
+        if self.builder() is not None:
+            self.schema(objects)
+
     def describe(self, sobject: str) -> list[dict]:
-        """The object's field describes the running user can see (empty when the object is not there)."""
-        if sobject not in self._describes:
-            try:
-                self._describes[sobject] = self.rest("GET", f"/sobjects/{sobject}/describe")["fields"]
-            except OrgTimeout:
-                raise
-            except BuildError:
-                self._describes[sobject] = []
+        """The object's field describes the running user can see (empty when the object is not there): name, label, type,
+        length and picklistValues, the keys every caller reads, whichever path read them."""
+        self.schema([sobject])
         return self._describes[sobject]
 
     def fields(self, sobject: str) -> set[str]:

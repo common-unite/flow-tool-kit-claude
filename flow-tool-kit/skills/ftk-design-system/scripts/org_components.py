@@ -44,14 +44,16 @@ import hashlib
 import unicodedata
 import urllib.parse
 import json
+import os
 import pathlib
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+import builderrequest  # noqa: E402
 import orgdraw  # noqa: E402
 import org_principles  # noqa: E402
 import orgprinciples  # noqa: E402
@@ -95,6 +97,17 @@ PAGED += [{**_FTK[key], "soql": f"SELECT {_FTK[key]['select']} FROM {_FTK[key]['
           for key, size in (("forms_mdt", 200), ("sections_mdt", 200), ("fields_mdt", 100))]
 OFFSET_MAX, PARTITION_FORMS = ocqueries.OFFSET_MAX, ocqueries.PARTITION_FORMS
 PAGING_ERROR = re.compile(r"ORDER BY|LIMIT|OFFSET|unexpected token|not supported|MALFORMED_QUERY", re.I)
+# Flow Tool Kit 5.10 or later (builderrequest.available, the version the packages read gives): the component rows and the
+# record components' designs come from Builder Request formCatalog pages, CATALOG_PAGE a page (a test org: 211
+# components in 10 calls at 50, 43 at 5), and the probe's count from COUNT. Below 5.10, or with the version unknown, today's
+# queries run unchanged. The fields, choices, Form__mdt rows and the design principles' reads are the same on both paths.
+PACKAGES = next(dict(q) for q in ocqueries.CONVERSION if q["key"] == "packages")
+CATALOG, CATALOG_PAGE = "catalog", 50
+# "last" is a reserved word in SOQL, refused as an alias: the count names its newest change "latest"
+COUNT = {"key": "components_count", "soql": f"SELECT COUNT(Id) n, MAX(LastModifiedDate) latest FROM {NS}Form_Component__c",
+         "why": "how many Form Component rows and their last change, for the change probe"}
+# TEST ONLY: the gate override names live in builderrequest (one definition for every skill)
+FORCE_VERSION, FORCE_NAMESPACE = builderrequest.FORCE_VERSION, builderrequest.FORCE_NAMESPACE
 
 
 def now() -> str:
@@ -347,12 +360,18 @@ def object_queries(raw: dict, objects) -> list:
 
 def next_queries(raw: dict, index: dict | None = None) -> list:
     """Every query that can run now, sent together as one round. [] means the read is complete."""
+    gate = builder_path(raw)
+    raw, catalog = catalog_reads(raw, index)
     queries = raw.get("queries") or {}
     todo = [q for q in (ORG, MY_DOMAIN, RECORD_TYPES) if q["key"] not in queries]
-    pending = [p for q in PAGED for p in pages(raw, q)]
+    if "packages" not in queries and not forced_version():
+        todo.append(PACKAGES)  # the gate: Flow Tool Kit's version says which way the components are read
+    # On the 5.10 path the components come from formCatalog; until the version is known, today's first page goes out as well
+    pending = [p for q in PAGED for p in pages(raw, q) if not (gate and q is PAGED[0])] + catalog
     # The design principles' reads (metadata settings, the active templates' own sections) run beside the rest
     todo += pending + [p for q in org_principles.READS for p in pages(raw, q)]
-    if not done(raw, PAGED[0]) or not done(raw, PAGED[1]) or "record_types" not in queries:
+    listed = catalog_done(raw) if gate else done(raw, PAGED[0])
+    if not listed or not done(raw, PAGED[1]) or "record_types" not in queries:
         return todo
     read, failed = json_read(raw)
     wanted = [i for i in to_read(raw, index) if i not in read and i not in failed]
@@ -368,6 +387,174 @@ def next_queries(raw: dict, index: dict | None = None) -> list:
         return todo + object_queries(raw, objects)
     components, _ = parsed(raw, index, {})
     return todo + object_queries(raw, objects | objects_in(components))
+
+
+# ---- reading: Builder Request's formCatalog (Flow Tool Kit 5.10 or later) ---------------------------------------------
+
+def forced_version() -> str | None:
+    """TEST ONLY: the version FORCE_VERSION names, so a package dev org (no installed package row) can prove both paths."""
+    return os.environ.get(FORCE_VERSION) or None
+
+
+def builder_path(raw: dict) -> bool | None:
+    """True: the components come from formCatalog pages; False: today's queries; None: the version read is still out."""
+    if (raw.get("builder_request") or {}).get("missing"):
+        return False
+    if forced_version():
+        return builderrequest.available(forced_version())
+    entry = (raw.get("queries") or {}).get("packages")
+    if entry is None:
+        return None
+    return "error" not in entry and builderrequest.available(ocbuild.package(raw)["version"])
+
+
+def action_namespace(raw: dict) -> str:
+    """The action's namespace: the installed package's own prefix, as the version read returned it."""
+    return ocbuild.package(raw)["namespace"] if ocbuild.package(raw)["version"] else os.environ.get(FORCE_NAMESPACE, NS[:-2])
+
+
+def catalog_pages(raw: dict) -> list:
+    queries = raw.get("queries") or {}
+    return [queries[f"{CATALOG}@{n}"] for n in range(1, len(queries) + 2) if f"{CATALOG}@{n}" in queries]
+
+
+def this_environment(raw: dict, index: dict | None) -> dict | None:
+    """The library's entry for the connected org, when it was read before (by Organization Id)."""
+    org_id = str((records(raw, "org") or [{}])[0].get("Id") or "")[:15]
+    return next((e for e in environments_after(index or {}, None, "") if org_id and str(e.get("org_id") or "")[:15] == org_id), None)
+
+
+def changed_since(raw: dict, index: dict | None) -> str | None:
+    """A refresh of an environment read before asks only what changed since its last read, a day earlier to be safe (the
+    stamp is taken after the read, and a component read again unchanged is not drawn again)."""
+    env = this_environment(raw, index)
+    if not env or not env.get("last_refresh"):
+        return None
+    then = datetime.strptime(env["last_refresh"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc) - timedelta(days=1)
+    return then.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def catalog_query(raw: dict, index: dict | None) -> dict | None:
+    """The next formCatalog page to send as one dispatch, or None when the read is complete or was refused."""
+    pages_ = catalog_pages(raw)
+    if index is not None and "org" not in (raw.get("queries") or {}):
+        return None  # a refresh needs the org row first: it says which environment, and so what changed since
+    request = {"pageSize": CATALOG_PAGE, "offset": 0}
+    since = changed_since(raw, index)
+    if since:
+        request["changedSince"] = since
+    done_ = [p for p in pages_ if "page" in p]
+    if pages_ and "error" in pages_[-1] and pages_[-1].get("code") != builderrequest.RESEND:
+        return None
+    if done_:
+        last = done_[-1]["page"]
+        if last.get("nextOffset") is None:
+            return None
+        request.update(offset=last["nextOffset"], asOf=done_[0]["page"].get("asOf") or done_[0]["page"].get("serverTime"))
+    one = [("formCatalog", request)]
+    return {"key": f"{CATALOG}@{len(done_) + 1}", "builder_request": {"operation": "formCatalog", "request": request},
+            "dispatch": {"method": "POST", "url": builderrequest.action_path(action_namespace(raw)), "body": builderrequest.body(one)},
+            "why": "one page of the Form Components with their designs (Builder Request formCatalog)"}
+
+
+def catalog_done(raw: dict) -> bool:
+    pages_ = catalog_pages(raw)
+    return bool(pages_) and "page" in pages_[-1] and pages_[-1]["page"].get("nextOffset") is None
+
+
+def catalog_stop(raw: dict) -> str:
+    """The one line a refused formCatalog page says; '' when none was refused."""
+    for p in catalog_pages(raw):
+        if "error" in p and p.get("code") != builderrequest.RESEND:
+            return builderrequest.stop_text(builderrequest.Result(False, p.get("code"), p["error"], None, "formCatalog"))
+    return ""
+
+
+def add_catalog(raw: dict, key: str, answer) -> str:
+    """One formCatalog page: the action's answer as the connector returned it, or builderrequest.py call's report."""
+    if isinstance(answer, dict) and isinstance(answer.get("results"), list) and "operation" in answer:
+        results = [builderrequest.Result(r.get("ok"), r.get("code"), r.get("message"), r.get("data"), "formCatalog") for r in answer["results"]]
+    else:
+        results = builderrequest.parse(answer, [("formCatalog", {})])
+    result = results[0] if results else builderrequest.Result(False, "FAILED", "no answer", None, "formCatalog")
+    queries = raw.setdefault("queries", {})
+    if result.ok:
+        queries[key] = {"page": result.data or {}}
+        return f"{key}: {len((result.data or {}).get('components') or [])} components"
+    if result.code == "FAILED" and re.match(r"(NOT_FOUND|INVALID_TYPE)\b", result.message or ""):
+        raw["builder_request"] = {"missing": True}  # the org has no Builder Request action: today's queries run instead
+        for k in [k for k in queries if k.startswith(CATALOG + "@")]:
+            del queries[k]
+        return f"{key}: the org has no Builder Request action, so the components are read the older way. {builderrequest.SLOWER}"
+    queries[key] = {"error": result.message or result.code, "code": result.code}
+    return f"{key}: " + builderrequest.stop_text(result)
+
+
+def rest_time(value) -> str | None:
+    """formCatalog's 2026-12-17T19:32:30.000Z as the query API writes it, 2026-12-17T19:32:30.000+0000."""
+    return re.sub(r"Z$", "+0000", value) if isinstance(value, str) else value
+
+
+def catalog_row(c: dict, type_ids: dict) -> dict:
+    """A formCatalog component as the row today's components read returns (its auto-number Name aside)."""
+    design = parse_json(c.get("formConfigJson") or "") or {}
+    kind = "Metadata_Component" if c.get("kind") == "metadata" else "Record_Component"
+    version = c.get("version") if c.get("version") is not None else val(design, "Version__c")
+    return {"Id": c.get("id"), "RecordTypeId": type_ids.get(kind), f"{NS}QualifiedApiName__c": c.get("qualifiedApiName"),
+            f"{NS}VersionId__c": c.get("versionId"), f"{NS}Version__c": version, f"{NS}Label__c": c.get("label"),
+            f"{NS}ObjectApiName__c": c.get("objectApiName"), f"{NS}type__c": c.get("type"), f"{NS}Active__c": bool(val(design, "Active__c")),
+            f"{NS}Description__c": c.get("description"), f"{NS}Folder__c": c.get("folder"), f"{NS}Tags__c": c.get("tags"),
+            "LastModifiedDate": rest_time(c.get("lastModifiedDate")), "RecordType": {"DeveloperName": kind}}
+
+
+def kept_rows(raw: dict, index: dict | None) -> list:
+    """A refresh that asked only what changed: the library's own rows for the rest, as this environment last read them."""
+    env = this_environment(raw, index)
+    if not env or not changed_since(raw, index):
+        return []
+    out = []
+    for e in (index or {}).get("components") or []:
+        if e.get("added_by") != ADDED_BY:
+            continue
+        if e.get("kind") == "metadata":  # its last change, for a metadata component the Form__mdt read finds again
+            out.append({"Id": None, f"{NS}QualifiedApiName__c": e["name"], "LastModifiedDate": e.get("last_change"),
+                        "RecordType": {"DeveloperName": "Metadata_Component"}})
+        elif e.get("id") and e.get("last_read_in", env.get("name")) == env.get("name"):
+            out.append({"Id": e["id"], f"{NS}QualifiedApiName__c": e["name"], f"{NS}ObjectApiName__c": e.get("object"),
+                        f"{NS}Active__c": bool(e.get("active")), "LastModifiedDate": e.get("last_change"),
+                        "RecordType": {"DeveloperName": "Record_Component"}})
+    return out
+
+
+def from_catalog(raw: dict, index: dict | None) -> dict:
+    """raw.json with the formCatalog pages in today's shape: the components read's rows, and a json:<Id> row for each record
+    component the build reads (the same ones to_read picks), so every later step runs as it does on today's path."""
+    type_ids = {val(r, "DeveloperName"): r.get("Id") for r in records(raw, "record_types")}
+    components = [c for p in catalog_pages(raw) for c in (p.get("page") or {}).get("components") or []]
+    rows = {c.get("id"): catalog_row(c, type_ids) for c in components}
+    returned = {r[f"{NS}QualifiedApiName__c"] for r in rows.values()}
+    kept = [r for r in kept_rows(raw, index) if r["Id"] not in rows and r[f"{NS}QualifiedApiName__c"] not in returned]
+    queries = {k: v for k, v in (raw.get("queries") or {}).items() if k.split("@")[0] != "components"}
+    queries["components"] = {"records": sorted(kept, key=lambda r: str(r["Id"] or "")) + sorted(rows.values(), key=lambda r: str(r["Id"]))}
+    out = {**raw, "queries": queries}
+    wanted = set(to_read(out, index))
+    for c in components:
+        design = parse_json(c.get("formConfigJson") or "") or {}
+        mapping = val(design, "Submission_Field_Map__c")
+        if c.get("id") in wanted and not (c.get("hasSubmissionMap") and not mapping):  # a map the design lacks: read by Id
+            queries[f"json:{c['id']}"] = {"records": [{"Id": c["id"], f"{NS}FormConfigJSON__c": c.get("formConfigJson"),
+                                                         f"{NS}Submission_Field_Map__c": ns(mapping) or None}]}
+    return out
+
+
+def catalog_reads(raw: dict, index: dict | None) -> tuple[dict, list]:
+    """(raw.json as the build reads it, the Builder Request reads still to send). Off the 5.10 path: (raw, [])."""
+    if not builder_path(raw):
+        return raw, []
+    todo = [q for q in [catalog_query(raw, index)] if q]
+    if "components_count" not in (raw.get("queries") or {}):
+        todo.append(COUNT)
+    return (from_catalog(raw, index) if catalog_done(raw) else raw), todo
 
 
 def json_chunk(ids: list, raw: dict | None = None) -> dict:
@@ -437,6 +624,8 @@ def parsed(raw: dict, index: dict | None, fields_doc: dict) -> tuple[list, dict]
     sources = {}
     for row in cat["queries"]["components"]["records"]:
         sources.setdefault(val(row, f"{NS}QualifiedApiName__c") or row.get("Name"), []).append(clean(row))
+    # A record component's checksum leaves out its auto-number Name and empty columns: formCatalog returns neither
+    same = lambda rows: [{k: v for k, v in r.items() if k != "Name" and v is not None} for r in rows]
     for c in recs:
         if not real_label(c.get("label"), c["name"]):
             row = next((r for r in sources.get(c["name"]) or [] if r.get("Id") == c.get("id")), {})
@@ -450,7 +639,7 @@ def parsed(raw: dict, index: dict | None, fields_doc: dict) -> tuple[list, dict]
                                for r in merged(raw, k) if val(r, f"{NS}Form__r.QualifiedApiName") == c["name"]), key=lambda r: json.dumps(r, sort_keys=True)))
     for c in recs:
         c["last_change"] = c.get("modified")
-        c["checksum"] = digest(sources.get(c["name"]) or [])
+        c["checksum"] = digest(same(sources.get(c["name"]) or []))
     return meta + recs, problems
 
 
@@ -823,10 +1012,16 @@ def which_customer(raw: dict, index: dict | None, my_domain=None, customer=None)
 def cmd_build(args) -> int:
     raw = load(args.raw, {})
     lib = read_library(args.library)
+    stop = catalog_stop(raw) if builder_path(raw) else ""
+    if stop:
+        print(stop + " Nothing was written.")
+        return 1
     pending = next_queries(raw, lib["index"])
     if pending:
         print(f"Stopped: {len(pending)} queries still to run (next-queries). Nothing was written.")
         return 1
+    gate = builder_path(raw)
+    raw, _ = catalog_reads(raw, lib["index"])
     org_row = (records(raw, "org") or [{}])[0]
     org = {"id": org_row.get("Id") or (lib["index"] or {}).get("org", {}).get("id"), "name": val(org_row, "Name") or ""}
     code, line, env = which_customer(raw, lib["index"], args.my_domain, args.customer)
@@ -852,7 +1047,10 @@ def cmd_build(args) -> int:
     objects = sorted(objects_in(components) | set((lib["index"] or {}).get("objects") or []))
     fdoc = field_doc(raw, lib["fields"], objects)
     rows = merged(raw, "components")
-    lib["probe"] = {"components": {"n": len(rows), "last": max((val(r, "LastModifiedDate") or "" for r in rows), default="")},
+    count = (records(raw, "components_count") or [None])[0] if gate else None  # formCatalog lists no older metadata versions
+    lib["probe"] = {"components": {"n": len(rows), "last": max((val(r, "LastModifiedDate") or "" for r in rows), default="")}
+                    if count is None else {"n": val(count, "n") if val(count, "n") is not None else val(count, "expr0"),
+                                           "last": val(count, "latest") or val(count, "expr1") or ""},
                     "fields": {o: digest(sorted(n.lower() for n in fdoc[o]["fields"])) for o in fdoc}}
     result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), True, env, args.kit_version, problems, args.forms_files)
     principles = design_principles(raw, lib, fdoc, org, pathlib.Path(args.out))
@@ -927,7 +1125,7 @@ def probe(index: dict, results: dict) -> list:
     base, out = index.get("probe") or {}, []
     rows = results.get("components") or []
     row = rows[0] if rows else {}
-    n, last = val(row, "n") if val(row, "n") is not None else val(row, "expr0"), val(row, "last") or val(row, "expr1")
+    n, last = val(row, "n") if val(row, "n") is not None else val(row, "expr0"), val(row, "latest") or val(row, "last") or val(row, "expr1")
     was = base.get("components") or {}
     if rows and (n != was.get("n") or str(last or "")[:19] != str(was.get("last") or "")[:19]):
         out.append(f"Form Components: {was.get('n')} then, {n} now; last change {was.get('last')} then, {last} now")
@@ -990,7 +1188,10 @@ def main(argv=None) -> int:
         return 0
     if args.cmd == "add":
         raw = load(args.raw, {})
-        print(add(raw, args.key, rows_of(args.records_file) if args.records_file else [], args.error))
+        if args.key.startswith(CATALOG + "@"):  # one formCatalog page: the action's answer as it came back
+            print(add_catalog(raw, args.key, load(args.records_file) if args.records_file else [{"errorCode": "FAILED", "message": args.error or ""}]))
+        else:
+            print(add(raw, args.key, rows_of(args.records_file) if args.records_file else [], args.error))
         dump(pathlib.Path(args.raw), raw)
         return 0
     if args.cmd == "customer":

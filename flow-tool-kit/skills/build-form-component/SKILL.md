@@ -21,11 +21,11 @@ A Form Component is a reusable block of questions that belong together, or of de
 
 | Runtime | What works |
 |---|---|
-| claude.ai chat with a Salesforce connector | Read the catalog, design the component, write its JSON and run `scripts/component.py check` in the code sandbox. **A component the org has is reused by reference. A new reusable one is not created from chat**, because the connector runs no Apex: on a form, its questions go on the section as JSON (build-template), so nothing waits for it. On its own, or afterwards, give the person the checked JSON to paste into **Form Components, Import Form Component**, then point the section at it, after a yes ([_shared/standards/org-connector.md](_shared/standards/org-connector.md), What chat builds). |
+| claude.ai chat with a Salesforce connector | Read the catalog, design the component, write its JSON and run `scripts/component.py check` in the code sandbox. **A component the org has is reused by reference. A new reusable one is not created from chat** as a record: its questions go on the section as JSON (build-template), or the person pastes the checked JSON into **Form Components, Import Form Component**, after a yes. **A metadata one on Flow Tool Kit 5.10 or later** is deployed after its own yes (Chat's routes; `scripts/chatform.py`, [references/metadata-path.md](references/metadata-path.md), 4). |
 | claude.ai chat, no connector | Everything up to the checked JSON file; the person imports it. |
-| Claude Code, local or on the web | Everything above, plus custom metadata: `scripts/component.py cmt` writes the record files and `sf project deploy start` deploys them. |
+| Claude Code, local or on the web | Everything above, plus custom metadata: on 5.10 or later through Builder Request (`builderrequest.py deploy-form`), else `scripts/component.py cmt` and `sf project deploy start`. |
 
-**Custom metadata needs Claude Code.** A metadata component is files deployed with the Salesforce CLI from a project folder; chat has neither. When the person asks for metadata and you are in chat, say so in one line and ask: build the form from here now with the questions on their section, and make them reusable afterwards through Import (recommended), or wait and build the metadata component in Claude Code.
+**Custom metadata is not from chat yet.** When the person asks for metadata in chat, say so in one line and ask: the questions on their section now, reusable afterwards through Import (recommended), or the metadata component in Claude Code.
 
 **Never create a `Form_Component__c` row on its own** (a plain record create through a connector or the API). Its sections, fields and rules live on protected child objects only the package can write, so a bare row renders nothing. Always go through the package's import:
 

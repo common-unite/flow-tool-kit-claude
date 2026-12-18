@@ -206,9 +206,9 @@ CONVERSION = [
 # One quick change probe before a fresh catalog is reused, two queries sent together: the count and the last change of the
 # Form Component records (a metadata component keeps a tracking row there too) and of the Form Templates. Compared with the
 # same values the catalog was built from (the components and templates reads).
-PROBE = [{"key": "components", "soql": f"SELECT COUNT(Id) n, MAX(LastModifiedDate) last FROM {NS}Form_Component__c",
+PROBE = [{"key": "components", "soql": f"SELECT COUNT(Id) n, MAX(LastModifiedDate) latest FROM {NS}Form_Component__c",
           "why": "has any Form Component been added, changed or deleted since the catalog was taken?"},
-         {"key": "templates", "soql": f"SELECT COUNT(Id) n, MAX(LastModifiedDate) last FROM {NS}Form_Template__c",
+         {"key": "templates", "soql": f"SELECT COUNT(Id) n, MAX(LastModifiedDate) latest FROM {NS}Form_Template__c",
           "why": "has any Form Template been added, changed or deleted since the catalog was taken?"}]
 
 

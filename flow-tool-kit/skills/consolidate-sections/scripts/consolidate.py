@@ -17,13 +17,16 @@ Commands, in the order a consolidation runs them:
     confirm   consolidation.json        record that the person approved this exact dry run
     build     consolidation.json [--out <customMetadata folder>] [--plan plan.json ...]
               writes components/<Name>.json, create.apex (record) or the metadata files (metadata), repoint.apex
-              and rollback.apex
+              and rollback.apex; a metadata component with no --out goes through deploy (Flow Tool Kit 5.10 or later)
+    deploy    consolidation.json --target-org <org-alias> [--plan plan.json ...]   5.10 or later: each shared metadata
+              component through Builder Request, then repoint.apex and rollback.apex under the org's names
     roundtrip consolidation.json --target-org <org-alias> | --rows rows.json   every template still asks the same
               questions, except the changes the person approved
     cleanup   consolidation.json --target-org <org-alias> | --rows rows.json   the separate, later step: remove the old
               JSON kept on repointed sections, and list one-off record components nothing uses any more
 
-Nothing here changes the org by itself: creating, repointing and cleaning up are Apex files the person approves.
+Nothing here changes the org by itself: creating, repointing and cleaning up are Apex files the person approves, and
+deploy runs only after the person's yes.
 Python 3 standard library only.
 
 Exit codes: 0 done; 1 an error; 2 the dry run found a problem; 3 not confirmed, changed after it was confirmed, or the
@@ -943,8 +946,9 @@ def build(conversion, work, module, out=None, overwrite=False, form_object=None,
         files[work / "components" / f"{g['name']}.json"] = json.dumps(designs[g["name"]], indent=1, ensure_ascii=False) + "\n"
     metadata_members = []
     for g in [g for g in groups if g["shape"] == "metadata"]:
-        if out is None:
-            raise ConsolidateError(f"{g['name']} is a metadata component: pass --out <the project's customMetadata folder>")
+        if out is None:  # Flow Tool Kit 5.10 or later: consolidate.py deploy sends components/<Name>.json through Builder Request
+            built[g["name"]] = {"shape": "metadata", "action": True}
+            continue
         cmt, _ = module.emit_cmt(designs[g["name"]], form_object, new_form_object)
         for file_name, text in cmt.items():
             files[pathlib.Path(out) / file_name] = text
@@ -984,6 +988,66 @@ def create_apex_from(groups):
         lines.append(f"Id created{n} = FlowToolKit.FormComponentImport.createRecordComponent(component{n});")
         lines.append(f"System.debug(LoggingLevel.ERROR, 'CREATED {group['name']}=' + created{n});")
     return "\n".join(lines) + "\n"
+
+
+# ---- deploy through Builder Request (Flow Tool Kit 5.10 or later, issue 586) ---------------------------------------------
+#
+# A shared metadata component goes alone through deployMetadataForm and lands under names the org gives it, so the
+# repoint, the rollback and the round trip are read under those names (deployed.json beside the consolidation).
+
+DEPLOYED = "deployed.json"
+
+
+def builderrequest_module():
+    if str(HERE.parent / "_shared" / "lib") not in sys.path:
+        sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+    import builderrequest
+    return builderrequest
+
+
+def as_deployed(conversion, deployed):
+    """The consolidation under the org's names: each deployed group's name, its built records and every repoint target"""
+    if not deployed:
+        return conversion
+    renamed = copy.deepcopy(conversion)
+    forms = {name: rec["formName"] for name, rec in deployed.items()}
+    for g in renamed["groups"]:
+        record = deployed.get(g["name"])
+        if not record:
+            continue
+        names = dict(record.get("names") or {}, **{g["name"]: record["formName"]})
+        built = (renamed.setdefault("built", {})).pop(g["name"], {"shape": "metadata"})
+        pieces = [f"{NS}Form.{record['formName']}"] + [f"{kind}.{names.get(n, n)}" for kind, n in
+                                                       (r.split(".", 1) for r in built.get("records") or []) if not kind.endswith("__Form")]
+        renamed["built"][record["formName"]] = dict(built, records=sorted(set(pieces)))
+        g["name"] = record["formName"]
+    renamed["repoint"] = builderrequest_module().swap(renamed["repoint"], forms)
+    return renamed
+
+
+def deploy_through_action(conversion, work, org, namespace, deploy=None):
+    """Claude Code, after the person's yes: each shared metadata component alone through deployMetadataForm (its Form
+    Object first when the object has none). Stops at the first refusal; what is deployed stays in deployed.json."""
+    br = builderrequest_module()
+    deploy = deploy or (lambda design: br.deploy_form(org, design, namespace))
+    path = pathlib.Path(work) / DEPLOYED
+    deployed = load_json(path) if path.is_file() else {}
+    for g in [g for g in conversion["groups"] if g.get("status") == "merge" and g["shape"] == "metadata"]:
+        if g["name"] in deployed:
+            continue
+        record, report = deploy(load_json(pathlib.Path(work) / "components" / f"{g['name']}.json"))
+        if not record:
+            return deployed, report.get("stop") or f"{g['name']}: not deployed"
+        if report.get("deployed") is False:
+            return deployed, (report.get("failures") or [f"{g['name']}: the deployment did not finish"])[0]
+        deployed[g["name"]] = record
+        write_json(path, deployed)
+    return deployed, None
+
+
+def load_deployed(conversion_path):
+    path = pathlib.Path(conversion_path).resolve().parent / DEPLOYED
+    return load_json(path) if path.is_file() else None
 
 
 # ---- the round trip ---------------------------------------------------------------------------------------------------
@@ -1187,6 +1251,10 @@ def main(argv=None):
     p.add_argument("--allow-stale", action="store_true")
     c = sub.add_parser("confirm")
     c.add_argument("conversion")
+    d = sub.add_parser("deploy", help="Flow Tool Kit 5.10 or later: each shared metadata component through Builder Request (exit 3 below it)")
+    d.add_argument("conversion")
+    d.add_argument("--target-org")
+    d.add_argument("--plan", action="append", help="a template's plan.json, to record the org's name of the shared component")
     b = sub.add_parser("build")
     b.add_argument("conversion")
     b.add_argument("--out", help="the project's customMetadata folder (metadata components only)")
@@ -1264,18 +1332,45 @@ def main(argv=None):
                 print(f"  sf apex run --file {work / 'create.apex'} --target-org <org-alias>")
             if report["metadata"]:
                 print(f"  sf project deploy start --manifest {work / 'package.xml'} --target-org <org-alias>")
+            elif any(b.get("action") for b in report["built"].values()):
+                print(f"  python3 consolidate.py deploy {args.conversion} --target-org <org-alias>")
             print(f"  sf apex run --file {work / 'repoint.apex'} --target-org <org-alias>")
             print(f"  python3 consolidate.py roundtrip {args.conversion} --target-org <org-alias>")
             return 0
-        conversion = load_json(args.conversion)
+        if args.command == "deploy":
+            conversion = load_json(args.conversion)
+            if (conversion.get("confirmed") or {}).get("digest") != conversion_digest(conversion):
+                raise ConsolidateError("not confirmed, or the dry run changed after it was confirmed", 3)
+            br = builderrequest_module()
+            namespace = br.org_gate(args.target_org)
+            if namespace is None:
+                print(f"{br.SLOWER} Below it: build with --out, then sf project deploy start --manifest package.xml.")
+                return 3
+            work = pathlib.Path(args.conversion).resolve().parent
+            deployed, stop = deploy_through_action(conversion, work, args.target_org, namespace)
+            renamed = as_deployed(conversion, deployed)
+            (work / "repoint.apex").write_text(repoint_apex(renamed), encoding="utf-8")
+            (work / "rollback.apex").write_text(rollback_apex(renamed), encoding="utf-8")
+            if args.plan:
+                for line in mark_plans(renamed, [(pathlib.Path(p), load_json(p)) for p in args.plan]):
+                    print(line)
+            for name, record in deployed.items():
+                print(f"  deployed: {name} is stored as {record['formName']}")
+            if stop:
+                print(stop)
+                return 1
+            print("Deployed; repoint.apex and rollback.apex now name the shared components as the org does.")
+            return 0
+        stored = load_json(args.conversion)
+        conversion = as_deployed(stored, load_deployed(args.conversion))  # the org's names, once deploy sent them
         if args.command == "roundtrip":
             rows = read_rows(roundtrip_queries(conversion), args.target_org, args.rows)
             catalog_path = (conversion.get("catalog") or {}).get("path")
             index = (load_json(catalog_path) if catalog_path and pathlib.Path(catalog_path).is_file() else {}).get("fields_index")
             mismatches, checked = roundtrip(conversion, rows, index)
-            conversion["roundtrip"] = {"at": stamp(), "ok": not mismatches, "mismatches": mismatches,
-                                       "digest": conversion_digest(conversion)}
-            write_json(args.conversion, conversion)
+            stored["roundtrip"] = {"at": stamp(), "ok": not mismatches, "mismatches": mismatches,
+                                   "digest": conversion_digest(conversion)}
+            write_json(args.conversion, stored)
             report = pathlib.Path(args.conversion).resolve().parent / "roundtrip.md"
             report.write_text("# Round trip\n\n" + (f"{checked} sections checked: every template asks the same questions, "
                               "apart from the changes you approved.\n" if not mismatches else

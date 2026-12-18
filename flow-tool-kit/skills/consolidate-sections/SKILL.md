@@ -94,7 +94,7 @@ It writes `components/<Name>.json`, `create.apex`, `repoint.apex` and `rollback.
 
 Each step on the person's yes:
 
-1. **Create the shared component.** Record: `sf apex run --file _forms/consolidate-<date>/create.apex --target-org <org-alias>` (from chat, the person, with **Import Form Component** and the JSON; chat itself goes no further than the dry run). Metadata: `sf project deploy start --manifest .../package.xml --target-org <org-alias>`, once (no validate-only deploy first), then **Reset Form Cache** in Form Builder.
+1. **Create the shared component.** Record: `sf apex run --file _forms/consolidate-<date>/create.apex --target-org <org-alias>` (from chat, the person, with **Import Form Component** and the JSON; chat itself goes no further than the dry run). Metadata: `sf project deploy start --manifest .../package.xml --target-org <org-alias>`, once (no validate-only deploy first), then **Reset Form Cache** in Form Builder. On Flow Tool Kit 5.10 or later: build without `--out`, then `consolidate.py deploy <consolidation.json> --target-org <org-alias> [--plan ...]`, through Builder Request; the org names the component, and repoint.apex is rewritten to that name.
 2. **Repoint**: `sf apex run --file _forms/consolidate-<date>/repoint.apex --target-org <org-alias>`. It is all or nothing: it stops and changes nothing when a shared component is missing or a section changed since the dry run. Each section switches to component mode and keeps its old JSON in its configuration until cleanup, as the section editor does; its title, header, page and rules are not touched.
 3. **The round trip**:
    ```bash

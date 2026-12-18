@@ -34,6 +34,7 @@ import rendered  # noqa: E402
 import respondenttexts  # noqa: E402
 import reviewpage  # noqa: E402
 from sforg import BuildError, Org, quoted  # noqa: E402
+import builderrequest  # noqa: E402  the shared lib, on the path through sforg (issue 585)
 
 addressparts = fieldmap.addressparts  # the address rule (shared lib), loaded by fieldmap
 
@@ -97,13 +98,30 @@ def read_choices(org, plan: dict) -> dict:
     return out
 
 
-def read_org(org, template_id: str, plan: dict | None = None) -> dict:
+def read_template(org, template_id: str) -> dict:
+    """The template row. On Flow Tool Kit 5.10 or later one Builder Request getFormTemplate gives every populated field (a
+    blank one reads as None, as in SOQL), so no describe is needed first; below it, today's describe and query."""
+    namespace = org.builder()
+    if namespace is not None:
+        result = builderrequest.one("getFormTemplate", {"templateId": template_id, "includeSectionJson": False}, org.action)
+        if result.code == "NOT_FOUND":
+            raise BuildError(f"Form Template {template_id} is not in this org")
+        if not result.ok:
+            raise BuildError(builderrequest.stop_text(result))
+        return builderrequest.template_rows(result.data, namespace)["template"]
     known = org.fields(N + "Form_Template__c")  # an older Flow Tool Kit lacks some switches
     switches = [N + s for s in (*SWITCHES, "Style_Overrides__c", *respondenttexts.KEYS, *availability.WINDOW) if N + s in known]
     template = org.query(f"SELECT Id, Name, {', '.join(switches + [N + 'FormQualifiedApiName_Header__c'])} "
                          f"FROM {N}Form_Template__c WHERE Id = '{template_id}'")
     if not template:
         raise BuildError(f"Form Template {template_id} is not in this org")
+    return template[0]
+
+
+def read_org(org, template_id: str, plan: dict | None = None) -> dict:
+    template = read_template(org, template_id)
+    # Pages and sections stay on SOQL on every version: getFormTemplate gives a page or section no Description__c,
+    # Button_Label__c, Conditional_Logic__c, Header_Title__c, Show_Header__c, Header_Style__c, Section_Frame__c or FlowApiName__c
     pages = org.query(f"SELECT Id, {N}Position__c, {N}Page_Label__c, {N}Description__c, {N}Button_Label__c, {N}Conditional_Logic__c "
                       f"FROM {N}Form_Template_Page__c WHERE {N}Form_Template__c = '{template_id}' ORDER BY {N}Position__c")
     sections = org.query(f"SELECT {N}Form_Template_Page__r.{N}Position__c, {N}Position__c, {N}Title__c, {N}Header_Title__c, {N}Show_Header__c, "
@@ -126,7 +144,7 @@ def read_org(org, template_id: str, plan: dict | None = None) -> dict:
                 components[row[N + "QualifiedApiName__c"]] = json.loads(row.get(N + "FormConfigJSON__c") or "{}")
             except ValueError:
                 pass
-    return {"template": template[0], "org_styles": brandstyles.org_row(org), "pages": pages, "sections": sections, "components": components,
+    return {"template": template, "org_styles": brandstyles.org_row(org), "pages": pages, "sections": sections, "components": components,
             "inactive": inactive, "choices": read_choices(org, plan) if plan else {}}
 
 

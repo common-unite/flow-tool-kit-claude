@@ -3,7 +3,10 @@
     python3 -m formmigrate.sources.formtemplate.extract --template <Id or Name> \
         --org <alias> --out _forms/formtemplate-<slug>/template-export.json
 
-Read-only: SOQL and describes only, through the Salesforce CLI. Needs Claude
+Read-only: SOQL and describes only, through the Salesforce CLI. On Flow Tool Kit 5.10 or later (builderrequest's gate)
+the template row comes from Builder Request getFormTemplate and every object's fields from objectSchema, several objects a
+read; the pages and sections stay on SOQL, because the action gives them none of the rule, banner, header and Flow or
+LWC columns the adapter reads. Needs Claude
 Code (local or web) with the CLI connected to the org. In chat, read the same
 records through a Salesforce connector and save them in this export's shape.
 
@@ -40,12 +43,47 @@ from fieldaudit import NAMESPACE as N  # noqa: E402
 from fieldaudit import org as org_module  # noqa: E402
 from fieldaudit import walk  # noqa: E402
 from fieldaudit.names import fold_star  # noqa: E402
+import builderrequest  # noqa: E402  _shared/lib, on the path above (issue 585)
 
 _SKIP_TYPES = {"address", "location"}
 
 
+_GATES: dict = {}    # org -> Builder Request's namespace, or None for today's path, read once
+_SCHEMAS: dict = {}  # (org, object) -> {field: describe entry}, or None when it is not there or not readable
+
+
+def _builder(org: str | None) -> str | None:
+    if org not in _GATES:
+        _GATES[org] = builderrequest.org_gate(org)
+    return _GATES[org]
+
+
+def _read_fields(objects, org: str | None) -> None:
+    """On 5.10, the fields of every object not read yet in one objectSchema read (builderrequest.read_schema)."""
+    wanted = [o for o in objects if (org, o) not in _SCHEMAS]
+    if not wanted:
+        return
+    try:
+        found, missing, _ = builderrequest.read_schema(wanted, builderrequest.cli_send(org, _builder(org)))
+    except builderrequest.Refused as refused:
+        raise SystemExit(str(refused))
+    for sobject, fields in found.items():
+        _SCHEMAS[(org, sobject)] = {f["name"]: f for f in fields}
+    _SCHEMAS.update({(org, sobject): None for sobject in missing})
+
+
+def _describe_fields(sobject: str, org: str | None) -> dict[str, dict]:
+    """Field API name to describe entry, for the fields this user can read: objectSchema on 5.10, the REST describe below."""
+    if _builder(org) is None:
+        return org_module.describe_fields(sobject, org)
+    _read_fields([sobject], org)
+    if _SCHEMAS[(org, sobject)] is None:
+        raise org_module.OrgError(f"{sobject} is not in this org, or this user cannot read it")
+    return _SCHEMAS[(org, sobject)]
+
+
 def _all_columns(sobject: str, org: str | None) -> list[str]:
-    describe = org_module.describe_fields(sobject, org)
+    describe = _describe_fields(sobject, org)
     return [name for name, entry in describe.items()
             if entry.get("type") not in _SKIP_TYPES and (name.endswith("__c") or name in ("Id", "Name"))]
 
@@ -69,9 +107,30 @@ def _soql_list(values) -> str:
     return ",".join("'" + str(v).replace("'", "\\'") + "'" for v in sorted(set(values)))
 
 
+def _template_by_action(reference: str, key: str, org: str | None) -> dict | None:
+    """The template row from getFormTemplate: every populated field, kept to the columns the SOQL read selects (Id, Name
+    and the __c fields). None when the Id names no template, so the name is tried as today."""
+    template_id = reference
+    if key == "Name":
+        rows = org_module.query(f"SELECT Id FROM {N}Form_Template__c WHERE Name = {_soql_list([reference])}", org)
+        if len(rows) != 1:
+            raise SystemExit(f"Expected one Form Template for {reference!r}, found {len(rows)}.")
+        template_id = rows[0]["Id"]
+    result = builderrequest.one("getFormTemplate", {"templateId": template_id, "includeSectionJson": False},
+                                builderrequest.cli_send(org, _builder(org)))
+    if result.code == "NOT_FOUND" and key == "Id":
+        return _template_by_action(reference, "Name", org)
+    if not result.ok:
+        raise SystemExit(builderrequest.stop_text(result))
+    row = builderrequest.template_rows(result.data, _builder(org))["template"]
+    return {k: v for k, v in row.items() if k in ("Id", "Name") or k.endswith("__c")}
+
+
 def _find_template(reference: str, org: str | None) -> dict:
-    columns = _all_columns(N + "Form_Template__c", org)
     key = "Id" if len(reference) in (15, 18) and reference.startswith("a") and reference.isalnum() else "Name"
+    if _builder(org) is not None:
+        return _template_by_action(reference, key, org)
+    columns = _all_columns(N + "Form_Template__c", org)
     rows = org_module.query(f"SELECT {', '.join(columns)} FROM {N}Form_Template__c "
                             f"WHERE {key} = {_soql_list([reference])}", org)
     if not rows and key == "Id":
@@ -181,9 +240,10 @@ def _objects_in(node, found: set[str]) -> None:
 
 def _describe(sobject: str, org: str | None) -> dict:
     fields = {}
-    for name, entry in org_module.describe_fields(sobject, org).items():
+    for name, entry in _describe_fields(sobject, org).items():
         fields[name] = {"label": entry.get("label") or name, "type": entry.get("type") or "",
-                        "nillable": bool(entry.get("nillable", True)),
+                        # objectSchema gives required, not nillable: on 5.10 a field is nillable unless required
+                        "nillable": bool(entry.get("nillable", not entry.get("required", False))),
                         "picklist": [v.get("label") or v.get("value") for v in entry.get("picklistValues") or []
                                      if v.get("active", True)]}
     return fields
@@ -191,6 +251,8 @@ def _describe(sobject: str, org: str | None) -> dict:
 
 def extract(reference: str, org: str | None = None) -> dict:
     template = _find_template(reference, org)
+    if _builder(org) is not None:  # the package objects' fields in one read
+        _read_fields([N + "Form_Template_Page__c", N + "Form_Template_Page_Section__c", N + "Form_Component__c"], org)
     pages = org_module.query(
         f"SELECT {', '.join(_all_columns(N + 'Form_Template_Page__c', org))} FROM {N}Form_Template_Page__c "
         f"WHERE {N}Form_Template__c = '{template['Id']}' ORDER BY {N}Position__c", org)
@@ -249,6 +311,8 @@ def extract(reference: str, org: str | None = None) -> dict:
         _objects_in(wrapper.get("config") or {}, objects)
 
     describes, missing = {}, []
+    if _builder(org) is not None:  # every object the form uses in one read
+        _read_fields(sorted(objects), org)
     for sobject in sorted(objects):
         try:
             describes[sobject] = _describe(sobject, org)

@@ -116,7 +116,11 @@ def check_shape(c: dict, where: str) -> tuple[list[str], list[str]]:
 
 def owned_name(c: dict, family: str, form_ids: dict) -> str:
     """The name a component this plan builds goes by: an extend copy's new_name, a shared one's name, else the generated
-    name a section's own form would have had (kept in build.form_ids, so a rebuild keeps it)."""
+    name a section's own form would have had (kept in build.form_ids, so a rebuild keeps it). A metadata component
+    Builder Request deployed is bound by the name the org gave it (deployed_name, issue 586): a new form never keeps the
+    name it was sent under."""
+    if c.get("deployed_name"):
+        return c["deployed_name"]
     if c.get("decision") == "extend":
         return c.get("built_name") or c.get("new_name") or formnames.form_name(family, c.get("key") or c["name"], form_ids)
     return c.get("name") or formnames.form_name(family, c.get("key"), form_ids)
@@ -149,7 +153,7 @@ def placed_name(c: dict, family: str, form_ids: dict, mode: str = "metadata") ->
     decision = c.get("decision")
     if decision == "form-only" or (decision == "extend" and built_shape(c, mode) == "metadata"):
         return owned_name(c, family, form_ids)
-    return c.get("built_name") or c["name"]
+    return c.get("deployed_name") or c.get("built_name") or c["name"]
 
 
 def reused_words(plan: dict, components: dict) -> list[str]:
@@ -1578,6 +1582,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     info = org.query("SELECT Id, Name, NamespacePrefix, OrganizationType FROM Organization")[0]
     report["org"] = {"name": info.get("Name"), "namespace": info.get("NamespacePrefix") or None}
     template_object = N + "Form_Template__c"
+    org.prefetch([template_object, N + "Form_Component_Field__c", *(obj for _, obj, _ in written_fields(plan, components, names))])
     template_known = org.fields(template_object)
     if not template_known:
         raise BuildError("Form Template is not visible in this org: is Flow Tool Kit installed, and does this user have Form Builder (Administrator)?")
@@ -1687,8 +1692,10 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     waiting = [f"{key} ({name})" for key, name in as_metadata.items() if run.kinds.get(name, ("",))[0] != "metadata"]
     if waiting:
         raise BuildError("The plan builds these as metadata components, which build-template does not deploy: " + ", ".join(waiting) +
-                         ". build-form-component writes and deploys them (Claude Code): component.py cmt, sf project deploy start, "
-                         "then Reset Form Cache. Build them first, or answer record or JSON for them, then run the build again.")
+                         ". build-form-component writes and deploys them: on Flow Tool Kit 5.10 or later through Builder Request "
+                         "(builderrequest.py deploy-form --plan, which records the name the org gives it), else component.py cmt, "
+                         "sf project deploy start, then Reset Form Cache. Build them first, or answer record or JSON for them, "
+                         "then run the build again.")
     for c in components.values():
         if c.get("decision") in ("reuse", "update") and c.get("name") not in run.kinds:
             raise BuildError(f"component {c['key']}: {c['name']} is not in this org's Form Components. Check the name (org-catalog), or answer form-only.")
