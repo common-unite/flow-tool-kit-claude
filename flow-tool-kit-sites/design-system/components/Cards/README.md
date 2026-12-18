@@ -58,6 +58,12 @@ A list of cards. Each takes:
 | `hoverStyle` | Motion: Hover | ``, `lift`, `tilt`, `trace`, `ring`, `tint` |
 | `iconStyle` | Items / Card Style: Icon Style | `plain`, `tile`, `circle` |
 | `verticalAlign` | Arrangement: Vertical Alignment | `start`, `center`, `end`, `stretch` |
+| `splitRatio` | Arrangement: Column Ratio | `even` (default), `left`, `right`. Only while `arrangement` is `split` |
+| `columns` | Items / Card Style: Columns | `auto` (as many as fit, each at least 240px), `2`, `3` (default), `4`, `5` |
+
+Which source layout each reproduces: a title over the cards is `arrangement` `stacked`, not `split`; a title in a left column beside them is `split`, with `splitRatio` `left` when the title column is the wider one and `right` when the cards are; `verticalAlign` `start` tops the two columns level.
+
+`columns` is the card count per row in the source; a row that wraps by width is `auto`.
 
 Buttons (`buttons`), badges (`badges`) and every Background, Border, Spacing, Motion, Visibility and Images setting are shared by all blocks: see the Block card and the shared parts.
 

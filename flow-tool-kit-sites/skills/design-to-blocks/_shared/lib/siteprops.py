@@ -16,9 +16,11 @@ import json
 # one the package offers. It reads the kit's tools/schema.json (the bundled block_schema.json has no fields, so it is skipped)
 PROPS_COLLECTIONS = ("items", "bullets", "stats", "buttons", "badges", "tableColumns", "columns", "rows", "tags")
 # Keys every block's JSON may hold that the schema's lists leave out: the Visibility rule, whose objectApiName is also the
-# block's object (chosen first in the editor, so every rich text field offers Insert Field), and a Record Card's badge colours
+# block's object (chosen first in the editor, so every rich text field offers Insert Field)
 EVERY_BLOCK_KEYS = ("visibility",)
-CARD_BADGE_COLORS = ("badgeColor", "badgeInk")
+# An image source the build cannot fill: a CMS image is a ContentReference picked in Builder (showcaseImage, backgroundImage),
+# and no build or deploy can create CMS content
+CMS_SOURCES = ("imageSource", "backgroundImageSource")
 
 
 def option_values(schema, options):
@@ -32,10 +34,13 @@ def props_problems(props, schema):
         return []
     kind = (schema.get("types") or {}).get(props.get("sectionType")) or {}
     names = {field["name"] for field in kind.get("contentFields") or []}
+    # a Record Card's own settings, whose values the card checks against its own lists (iconStyle is circle or tile, never plain)
+    own = {}
     if props.get("sectionType") == "recordCard":
         card = schema.get("recordCard") or {}
-        # a card colour takes its opacity beside it (dateColor, dateColorOpacity), and a badge its own fill and text
-        names |= set(card.get("keys") or []) | set(CARD_BADGE_COLORS)
+        own = {key: field for key, field in (card.get("fields") or {}).items() if field.get("options")}
+        # a card colour takes its opacity beside it (dateColor, dateColorOpacity; cornerTagColor, badgeColor, badgeInk)
+        names |= set(card.get("keys") or [])
         names |= {key + "Opacity" for key in list(names) if key.endswith(("Color", "Ink"))}
         if props.get("cardType") and props["cardType"] not in (card.get("cardTypes") or []):
             return [f"cardType {props['cardType']!r} is not a card type ({', '.join(card.get('cardTypes') or [])})"]
@@ -49,6 +54,11 @@ def props_problems(props, schema):
         text = str(value).lower() if isinstance(value, bool) else str(value)
         if value not in (None, "") and allowed and text not in allowed:
             problems.append(f"{where}{key} {value!r} is not a package value ({', '.join(allowed)})")
+
+    for key in CMS_SOURCES:
+        if props.get(key) == "cms":
+            problems.append(f"{key} 'cms' needs a CMS image the build cannot make: use 'asset' (a packaged or uploaded Asset File) "
+                            "or 'url', or leave the image out and pick the CMS image in Builder after the build")
 
     for key, value in props.items():
         if key == "sectionType":
@@ -66,12 +76,17 @@ def props_problems(props, schema):
                     if isinstance(item, dict) and field.get("options"):
                         check(f"{key}[{index}] ", field["name"], item.get(field["name"]), field["options"])
             continue
-        field = (schema.get("fields") or {}).get(key)
+        field = own.get(key) or (schema.get("fields") or {}).get(key)
         if not field and key not in names and key not in renderer:
             problems.append(f"{key} is not a block key")
         elif field and field.get("options"):
             check("", key, value, field["options"])
     return problems
+
+
+def card_problems(card, schema):
+    """What in a repeater's card the package would not take: the card is a Record Card, checked as a recordCard block's props"""
+    return props_problems(dict(card, sectionType="recordCard"), schema) if isinstance(card, dict) else []
 
 
 def as_list(value):

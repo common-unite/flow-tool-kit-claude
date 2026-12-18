@@ -13,9 +13,17 @@ export declare function Section(props: { background?: string; backgroundOverlay?
 /** A section column. columnWidth 1 to 12; it stacks to full width below 1024px on both site types. */
 export declare function Column(props: { columnWidth?: "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "11" | "12" | number; children?: any }): JSX.Element;
 /** Form (Header) placed on a site with Display as Divider on. */
-export declare function Divider(props: { dividerStyle?: "line" | "compact" | "centered" | "label" | "bookmark" | "ornament" | "pill" | "chevron" | "double" | "icon" | "fade" | "tag"; title?: string; subtitle?: string; iconName?: string; richText?: string; topMargin?: string; bottomMargin?: string }): JSX.Element;
+export declare function Divider(props: { dividerStyle?: "line" | "compact" | "centered" | "label" | "bookmark" | "ornament" | "pill" | "chevron" | "double" | "icon" | "fade" | "tag"; title?: string; subtitle?: string; iconName?: string; richText?: string; topMargin?: string; bottomMargin?: string; displayAsDivider?: boolean; themeOverrideId?: string; recordId?: string; visibility?: VisibilityRule }): JSX.Element;
 /** A form or FlowToolKit component placed in a column, drawn by the FlowToolKit Forms design system's own bundle (Contact Us, Volunteer Application, Grant Application, or any FTK component with componentProps). Falls back to a labelled frame. displayType "button" draws the button that opens it, "modal" a marker (Page popup draws it open over the page). */
-export declare function FormSlot(props: { form: string; kind?: "Form Template" | "Flow" | "Record Card form" | "FlowToolKit component"; component?: string; componentProps?: Record<string, any>; formProps?: Record<string, any>; formStyle?: Record<string, any>; frame?: boolean; description?: string; href?: string; height?: number; displayType?: "component" | "button" | "modal"; buttonLabel?: string; modalSize?: "small" | "medium" | "large" | "full" }): JSX.Element;
+export declare function FormSlot(props: { form: string; kind?: "Form Template" | "Flow" | "Record Card form" | "FlowToolKit component"; component?: string; componentProps?: Record<string, any>; formProps?: Record<string, any>; formStyle?: Record<string, any>; frame?: boolean; description?: string; href?: string; height?: number; displayType?: "component" | "button" | "modal"; buttonLabel?: string; modalSize?: "small" | "medium" | "large" | "full"; formTemplate?: string; flowApiName?: string; buttonAlignment?: "left" | "center" | "end"; hideModalHeader?: boolean; minHeight?: string; horizontalPadding?: RecordSpacing; verticalPadding?: RecordSpacing; topMargin?: RecordSpacing; bottomMargin?: RecordSpacing; fontSize?: string; labelSize?: string; headingSize?: string; backgroundColor?: string; borderRadius?: string; relatedFieldName?: string; disableAll?: boolean; visibility?: VisibilityRule }): JSX.Element;
+/** Form (Dynamic Component), lightningRecordFormDynamicDisplay: a Form Component saving with no Flow, in the column, as a button (displayType "button", openModalButtonLabel) or a pop-up on load ("modal"). Every setting is in properties (one JSON string on the site); the canvas draws a labelled frame. */
+export declare function DynamicComponent(props: { properties: { object?: string; formSelectionMode?: "component" | "custom"; formQualifiedApiName?: string; formJsonConfig?: any; displayType?: "component" | "button" | "modal"; modalSize?: "small" | "medium" | "large" | "full"; openModalButtonLabel?: string; buttonLabel?: string; buttonAlignment?: "left" | "center" | "end"; modalButtonAlignment?: "left" | "center" | "end"; modalButtonVariant?: "base" | "neutral" | "brand" | "brand-outline" | "destructive" | "destructive-text" | "inverse" | "success"; modalButtonIcon?: string; readOnly?: boolean; surveyMode?: boolean; hideModalHeader?: boolean; dockedButtons?: boolean; hideSuccessToast?: boolean; hideButtons?: boolean; autoNavigate?: boolean; autoNavigationType?: "record" | "webpage" | "list" | "experience"; minHeight?: string; [setting: string]: any }; attributes?: Record<string, any> }): JSX.Element;
+/** lightningRecordForm (Form (Component) in Builder): a Form Component inline, its settings flat attributes; the canvas draws a labelled frame. */
+export declare function RecordForm(props: { attributes: { formQualifiedApiName?: string; objectApiName?: string; recordId?: string; readOnly?: boolean; hideButtons?: boolean; checkRecordAccess?: boolean; hideHeaders?: boolean; dockedButtons?: boolean; buttonAlignment?: "start" | "center" | "end"; buttonLabel?: string; bottomMargin?: string; confirmationMessage?: string; prefillObject?: string; stampFormQualifiedApiName?: boolean; isAlternativeForm?: boolean; relatedFieldApiName?: string } }): JSX.Element;
+/** displayIllustration: one of the package's SLDS scenes with a title and subtitle, drawn by the Forms bundle's own Illustration. */
+export declare function Illustration(props: { type?: string; size?: "small" | "large"; title?: string; subtitle?: string; topMargin?: string; bottomMargin?: string; recordId?: string; properties?: { visibility?: any } }): JSX.Element;
+/** A page.json component item drawn by its definition: displayIllustration, lightningRecordFormDynamicDisplay or lightningRecordForm. */
+export declare function Component(props: { definition: string; attributes: Record<string, any> }): JSX.Element;
 /** Rich Content Editor (forceCommunity:richTextInline; on LWR community_builder:richTextEditor). */
 export declare function RichContent(props: { richTextValue: string }): JSX.Element;
 /** HTML Editor (forceCommunity:htmlBlock; on LWR community_builder:htmlEditor). Scripts, frames and embeds are flagged and left out, as an Aura site strips them. */
@@ -27,7 +35,11 @@ export declare function Search(props: { placeholder?: string; buttonLabel?: stri
 /** Language Selector (forceCommunity:languagePicker; on LWR dxp_base:languageSelector). Draws nothing with one language. */
 export declare function LanguageSelector(props: { languages?: string[]; current?: string }): JSX.Element;
 /** formDynamicRepeater drawn as its grid of record cards. Each record is a Record Card's JSON. */
-export declare function Repeater(props: { cardType?: string; columns?: 1 | 2 | 3 | 4; mediumColumns?: 1 | 2 | 3 | 4; smallColumns?: 1 | 2 | 3 | 4; emptyMessage?: string; records: Array<Record<string, any>> }): JSX.Element;
+export declare function Repeater(props: { cardType?: string; columns?: 1 | 2 | 3 | 4 | 6; mediumColumns?: 1 | 2 | 3 | 4 | 6; smallColumns?: 1 | 2 | 3 | 4 | 6; pageSize?: number; navigationMode?: "loadMore" | "pagination" | "carousel"; loadMoreAlignment?: "start" | "center" | "end"; carouselAutoScroll?: boolean; carouselInterval?: number; formQualifiedApiName?: string; liveFilter?: { object: string; sourceId: string; conditionType?: "AND" | "OR" | "CUSTOM"; customLogic?: string; conditions: Array<{ fieldApiName: string; operator: string; value: string }> }; horizontalPadding?: RecordSpacing; verticalPadding?: RecordSpacing; topMargin?: RecordSpacing; bottomMargin?: RecordSpacing; visibility?: VisibilityRule; emptyMessage?: string; recordSpacing?: RecordSpacing; recordSpacingBottom?: RecordSpacing; recordSpacingHorizontal?: RecordSpacing; records: Array<Record<string, any>> }): JSX.Element;
+/** formDynamicRepeater's record spacing sizes (flowFormRepeat RECORD_SPACING_SIZES). */
+export type RecordSpacing = 'none' | 'xxx-small' | 'xx-small' | 'x-small' | 'small' | 'medium' | 'large' | 'x-large' | 'xx-large';
+/** A Flow Tool Kit Visibility rule (recordVisibility), as a site component's properties editor saves it. */
+export interface VisibilityRule { ruleMode: "showWhen" | "hideWhen"; conditionType: "AND" | "OR" | "CUSTOM"; customLogic?: string | null; conditions: Array<{ fieldApiName: string; operator: string; value?: any }>; }
 /** Any block by sectionType. */
 export declare function Block(props: BlockProps & { sectionType: string }): JSX.Element;
 
@@ -41,8 +53,8 @@ export interface BlockProps {
     accordionBorders?: "all" | "dividers" | "none";
     /** Arrangement: Arrangement */
     arrangement?: "stacked" | "split";
-    /** Spacing */
-    attachToPrevious?: string;
+    /** Spacing: Attach to Previous. On/off toggle (default off): pulls this block up against the block above so the two read as one surface. */
+    attachToPrevious?: boolean;
     /** Background: Background */
     background?: string;
     /** Background: Gradient End. The color the gradient finishes on, starting from the Background. Leave empty to fade into a darker shade of the background, or into the accent color when no background color is set. */
@@ -205,12 +217,12 @@ export interface BlockProps {
     numberColor?: string;
     /** Heading: Number Color Opacity */
     numberColorOpacity?: number;
-    /** Spacing: Bottom */
-    overlapBottom?: string;
-    /** Spacing: Overlap Amount (px) */
-    overlapMargin?: string;
-    /** Spacing: Top */
-    overlapTop?: string;
+    /** Spacing: Overlap Bottom. On/off toggle (default off): the next block rides up over this one by Overlap Amount. */
+    overlapBottom?: boolean;
+    /** Spacing: Overlap Amount (px). A number of pixels, default 100; used only while Overlap Top or Overlap Bottom is on. */
+    overlapMargin?: number;
+    /** Spacing: Overlap Top. On/off toggle (default off): this block rides up over the block above by Overlap Amount. */
+    overlapTop?: boolean;
     /** Spacing: Padding Bottom */
     paddingBottom?: "none" | "xxx-small" | "xx-small" | "x-small" | "small" | "medium" | "large" | "x-large" | "xx-large";
     /** Spacing: Padding Left */
@@ -285,6 +297,34 @@ export interface BlockProps {
     verticalAlign?: "start" | "center" | "end" | "stretch";
     /** Spacing: Width. Blocks stay inside their container by default. Full Bleed and Inset Band break out to the viewport, so only use them in a full width region. */
     width?: "contained" | "full" | "inset";
+    /** Accordion Behaviour (Text block, Accordion display). true lets rows open on their own; false (default) keeps one row open at a time. */
+    accordionMultiple?: boolean;
+    /** Media Side (hero). The hero's media sits on the right; true puts it on the left. Flips which column the image or facts take. */
+    reversed?: boolean;
+    /** Motion: Shine Sweep (hero). On/off loop, default off: a band of light sweeps across the block. Not offered beside a photo Parallax or Ken Burns effect. */
+    shineSweep?: boolean;
+    /** Motion: Image Float (hero, image). On/off loop, default off: the image drifts gently up and down. */
+    imageFloat?: boolean;
+    /** Motion: Gradient Drift. On/off loop, default off: the background gradient slowly moves. Not offered beside a photo Parallax or Ken Burns effect. */
+    gradientDrift?: boolean;
+    /** Motion: Ticker (pills). On/off loop, default off: the pills scroll sideways in a continuous row. */
+    pillTicker?: boolean;
+    /** Items: Thumbnails (gallery). Default on: the full-screen photo viewer shows a strip of thumbnails; false hides it. */
+    galleryThumbnails?: boolean;
+    /** Media: Image Source. none (no image), cms (a CMS image picked in Builder), url (imageUrl), asset (imageAsset). */
+    imageSource?: "none" | "cms" | "url" | "asset";
+    /** Media: Image URL, used when imageSource is url. A full URL, or resource:Name/path.png for art packaged with the component. */
+    imageUrl?: string;
+    /** Media: Image Asset, used when imageSource is asset. A Salesforce Asset File developer name. */
+    imageAsset?: string;
+    /** Images: Background Image Source, default none. none, cms, url (backgroundImageUrl), asset (backgroundImageAsset). */
+    backgroundImageSource?: "none" | "cms" | "url" | "asset";
+    /** Images: Background Image URL, used when backgroundImageSource is url. */
+    backgroundImageUrl?: string;
+    /** Images: Background Image Asset, used when backgroundImageSource is asset. A Salesforce Asset File developer name. */
+    backgroundImageAsset?: string;
+    /** Images: Overlay Color Opacity, 0 to 100, default 100. How strong the custom Overlay Color is over the photo. */
+    backgroundOverlayOpacity?: number;
     buttons?: Array<{ label?: string; description?: string; type?: "url" | "formTemplate" | "formSubmission" | "flow" | "recordForm"; url?: string; target?: "same" | "new"; templateId?: string; flowApiName?: string; recordSource?: string; formMode?: "edit" | "readOnly"; recordField?: string; formQualifiedApiName?: string; modalWidth?: "small" | "medium" | "large" | "full"; modalHeader?: string; modalSubheader?: string; style?: "brand" | "light" | "accent" | "outline" | "link" | "panel"; backgroundColor?: string; textColor?: string }> | string;
     badges?: Array<{ title?: string; style?: "neutral" | "brand" | "accent" | "outline"; pulse?: boolean; backgroundColor?: string; textColor?: string }> | string;
     tableColumns?: Array<{ label?: string; width?: "auto" | "narrow" | "wide" | "widest" | "fit"; align?: "left" | "center" | "right"; display?: "text" | "richtext" | "badge" | "emphasis"; hideOnTablet?: boolean }> | string;

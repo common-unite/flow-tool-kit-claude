@@ -29,6 +29,16 @@ Every key below is valid on every block type, though a type ignores a setting it
 | `heroLayout` | Button Placement | `stacked`, `band` |
 | `splitRatio` | Column Ratio | `even`, `left`, `right` |
 | `verticalAlign` | Vertical Alignment | `start`, `center`, `end`, `stretch` |
+| `reversed` | Media Side | `true`, `false` (hero only). The hero's media sits right; `true` puts it on the left |
+
+Which source layout each reproduces (defaults from the package: `copyWidth` `full`, `headerPlacement` `column`, `splitRatio` `even`, `verticalAlign` `center`):
+
+- A title over a grid of cards, steps, rows or pills is `arrangement` `stacked`; a title in a left column with the content beside it is `split`.
+- `splitRatio` sets the two columns of a split or a hero: `left` for a wider left column, `right` for a wider right one.
+- `verticalAlign` lines the two columns up: `start` tops level, `end` bottoms level, `stretch` both full height.
+- `copyWidth` `column` keeps a hero with no media to one column, with open space beside it; `full` runs the copy across the block.
+- `headerPlacement` `above` puts the hero heading across the top with copy and media side by side under it; `column` keeps it in the copy's column.
+- `reversed` `true` mirrors a hero with its picture on the left.
 
 ### Background
 
@@ -141,6 +151,9 @@ Every key below is valid on every block type, though a type ignores a setting it
 | `headingAlign` | Heading Alignment | `left`, `center`, `right` |
 | `headingLevel` | Heading Level | `1`, `2` (default), `3`: the heading's tag and size. Every type that draws a title takes it. One H1 per page; H3 for a smaller title inside a section |
 | `headingStyle` | Heading Style | `standard`, `statement` |
+| `headingNumber` | Number | text such as `01` beside the title; empty (default) for none (heading) |
+| `numberColor` | Number Color | color; empty follows the accent color (heading) |
+| `numberColorOpacity` | Number Color Opacity | opacity (heading) |
 
 ### Image
 
@@ -158,6 +171,12 @@ Every key below is valid on every block type, though a type ignores a setting it
 | `backgroundParallaxSpeed` | Drift Speed | `0.15`, `0.25`, `0.4`, `0.6` |
 | `blockHeight` | Block Height | `auto`, `band`, `standard`, `tall` |
 | `contentPosition` | Content Position | `center`, `bottom`, `top` |
+| `backgroundImageSource` | Background Image Source | `none` (default), `cms`, `url`, `asset` |
+| `backgroundImageUrl` | Background Image URL | text: a full URL, used when the source is `url` |
+| `backgroundImageAsset` | Background Image Asset | text: a Salesforce Asset File developer name, used when the source is `asset` |
+| `backgroundOverlayOpacity` | Overlay Color Opacity | opacity, default `100`: strength of the custom Overlay Color |
+
+`blockHeight` and `contentPosition` act only while the block has a background image: `tall` with `bottom` reproduces a full-photo banner with the copy pinned low; `band` a short photo strip.
 
 ### Items / Bullets
 
@@ -186,6 +205,10 @@ Every key below is valid on every block type, though a type ignores a setting it
 | `carouselInterval` | Auto-advance | `0`, `4`, `5`, `8` |
 | `factsDisplay` | Display | `rows`, `bars`, `stacked`, `segmented` |
 | `galleryLayout` | Layout | `mosaic`, `grid`, `masonry`, `filmstrip` |
+| `galleryThumbnails` | Thumbnails | `true` (default), `false`: the thumbnail strip in the full-screen photo viewer (gallery) |
+| `textDisplay` | Display | `text` (default), `accordion`, `tabs` (text) |
+| `accordionMultiple` | Behaviour | `false` one row open at a time (default), `true` rows open on their own (text, accordion) |
+| `accordionBorders` | Borders | `all` (default), `dividers`, `none` (text, accordion) |
 | `iconColor` | Icon Color | color |
 | `iconColorOpacity` | Icon Color Opacity | opacity |
 | `itemTextColor` | Description Color | color |
@@ -216,6 +239,9 @@ Every key below is valid on every block type, though a type ignores a setting it
 | Prop | Label | Values |
 | --- | --- | --- |
 | `imageAlt` | Image Alt Text | text |
+| `imageSource` | Image Source | `none`, `cms`, `url`, `asset`; empty means no image |
+| `imageUrl` | Image URL | text: a full URL, or `resource:Name/path.png`, used when the source is `url` |
+| `imageAsset` | Image Asset | text: a Salesforce Asset File developer name, used when the source is `asset` |
 | `imageBleed` | Image Bleed | `none`, `bottom`, `edge` |
 | `imageFit` | Image Fit | `fill`, `fit`, `natural` |
 | `imageStyle` | Image Style | `flat`, `outlined`, `elevated`, `deep`, `glow`, `topbar`, `siderule`, `gradient`, `ghost`, `inset`, `clean`, `joined`, `mascot` |
@@ -232,17 +258,21 @@ Every key below is valid on every block type, though a type ignores a setting it
 | --- | --- | --- |
 | `entrance` | Entrance | ``, `rise`, `cascade`, `wipe`, `zoom`, `blur` |
 | `hoverStyle` | Hover | ``, `lift`, `tilt`, `trace`, `ring`, `tint` |
+| `imageFloat` | Image Float | on/off loop, default off: the image drifts gently up and down (hero, image) |
+| `shineSweep` | Shine Sweep | on/off loop, default off: a band of light sweeps across the block (hero); not offered beside a Parallax or Ken Burns photo |
+| `gradientDrift` | Gradient Drift | on/off loop, default off: the background gradient slowly moves; not offered beside a Parallax or Ken Burns photo |
+| `pillTicker` | Ticker | on/off loop, default off: the pills scroll sideways in a continuous row (pills) |
 
 ### Spacing
 
 | Prop | Label | Values |
 | --- | --- | --- |
-| `attachToPrevious` |  | text |
+| `attachToPrevious` | Attach to Previous | on/off toggle, default off: pulls the block up against the block above so the two read as one surface |
 | `marginBottom` | Margin Bottom | `none`, `xxx-small`, `xx-small`, `x-small`, `small`, `medium`, `large`, `x-large`, `xx-large` |
 | `marginTop` | Margin Top | `none`, `xxx-small`, `xx-small`, `x-small`, `small`, `medium`, `large`, `x-large`, `xx-large` |
-| `overlapBottom` | Bottom | text |
-| `overlapMargin` | Overlap Amount (px) | text |
-| `overlapTop` | Top | text |
+| `overlapBottom` | Overlap: Bottom | on/off toggle, default off: the next block rides up over this one by Overlap Amount |
+| `overlapMargin` | Overlap Amount (px) | a number of pixels, default `100`; used only while an Overlap toggle is on |
+| `overlapTop` | Overlap: Top | on/off toggle, default off: this block rides up over the block above by Overlap Amount |
 | `paddingBottom` | Padding Bottom | `none`, `xxx-small`, `xx-small`, `x-small`, `small`, `medium`, `large`, `x-large`, `xx-large` |
 | `paddingLeft` | Padding Left | `none`, `xxx-small`, `xx-small`, `x-small`, `small`, `medium`, `large`, `x-large`, `xx-large` |
 | `paddingRight` | Padding Right | `none`, `xxx-small`, `xx-small`, `x-small`, `small`, `medium`, `large`, `x-large`, `xx-large` |

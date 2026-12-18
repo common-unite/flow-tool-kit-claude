@@ -34,9 +34,37 @@ With `heroMedia: "profile"` each item takes `title`, `value`.
 
 ### Card
 
-`cardType`: `mediaTop`, `photoOverlay`, `dateTile`, `progress`, `headerBand`, `strip`, `countdown`, `iconLead`, `profile`, `fieldList`, `valueSpotlight`. Each card type draws its own slots; a slot the type does not draw is ignored. Card keys: `avatarColor`, `avatarType`, `backgroundColor`, `badge`, `badgeStyle`, `bandColor`, `buttons`, `cardType`, `cornerTag`, `countdownDirection`, `countdownEnded`, `countdownUnits`, `date`, `dateColor`, `dateInk`, `description`, `endDate`, `eyebrow`, `flowApiName`, `formMode`, `formQualifiedApiName`, `icon`, `iconStyle`, `image`, `imageAlt`, `imageFrame`, `label`, `link`, `mediaHeight`, `meta`, `modalHeader`, `modalWidth`, `overlayStyle`, `progressColor`, `progressCurrent`, `progressTotal`, `recordField`, `recordSource`, `rows`, `scrimColor`, `stripColor`, `stripIcon`, `stripTone`, `style`, `subtitle`, `tags`, `target`, `textColor`, `tileColor`, `title`, `type`, `url`, `value`, `valueSuffix`.
+`cardType`: `mediaTop`, `photoOverlay`, `dateTile`, `progress`, `headerBand`, `strip`, `countdown`, `iconLead`, `profile`, `fieldList`, `valueSpotlight`. Each card type draws its own slots; a slot the type does not draw is ignored. Card keys: `avatarColor`, `avatarType`, `backgroundColor`, `badge`, `badgeColor`, `badgeColorOpacity`, `badgeInk`, `badgeInkOpacity`, `badgeStyle`, `bandColor`, `buttons`, `cardType`, `cornerTag`, `cornerTagColor`, `cornerTagColorOpacity`, `countdownDirection`, `countdownEnded`, `countdownUnits`, `date`, `dateColor`, `dateInk`, `description`, `endDate`, `eyebrow`, `flowApiName`, `formMode`, `formQualifiedApiName`, `icon`, `iconStyle`, `image`, `imageAlt`, `imageFrame`, `label`, `link`, `mediaHeight`, `meta`, `modalHeader`, `modalWidth`, `overlayStyle`, `progressColor`, `progressCurrent`, `progressTotal`, `recordField`, `recordSource`, `rows`, `scrimColor`, `stripColor`, `stripIcon`, `stripTone`, `style`, `subtitle`, `tags`, `target`, `textColor`, `tileColor`, `title`, `type`, `url`, `value`, `valueSuffix`.
 
-Colour overrides, each one card type's own part; leave one empty and the card follows the block's brand and accent colours: `dateColor` and `dateInk` (Date Tile: the date badge's fill and its text), `tileColor` (Countdown: the tiles), `progressColor` (Progress: the bar), `stripColor` (Strip: the strip), `bandColor` (Header Band: the band), `avatarColor` (Profile and Small image lead: the initials or icon avatar).
+Colour overrides, each one card type's own part; leave one empty and the card follows the block's brand and accent colours. Each colour takes an opacity beside it, `<colour>Opacity`, 0 to 100 (empty is fully opaque):
+
+| Prop | Opacity | Property Editor | Card types | What it colours |
+| --- | --- | --- | --- | --- |
+| `scrimColor` | `scrimColorOpacity` | Scrim Color | Photo overlay | The tint the Photo Overlay fades to, and the fill under the photo. Empty follows the brand colour, darkened |
+| `dateColor` | `dateColorOpacity` | Badge Color | Date Tile | The date badge's fill |
+| `dateInk` | `dateInkOpacity` | Badge Text Color | Date Tile | The date badge's text |
+| `badgeColor` | `badgeColorOpacity` | Badge Color (beside Badge Style) | Every type that shows the Badge | The Badge's fill, on every pill it shows. Empty keeps the Badge Style's colours |
+| `badgeInk` | `badgeInkOpacity` | Badge Text Color (beside Badge Style) | Every type that shows the Badge | The Badge's text. Empty keeps the Badge Style's colours |
+| `cornerTagColor` | `cornerTagColorOpacity` | Corner Tag Color (named after the slot when a type renames it) | Every type that shows the Corner Tag | On a photo the tag is a filled chip whose text flips with the fill; elsewhere the tag is plain text in this colour |
+| `progressColor` | `progressColorOpacity` | Bar Color | Progress | The bar, and its track at 18% |
+| `tileColor` | `tileColorOpacity` | Tile Color | Countdown | The tiles |
+| `stripColor` | `stripColorOpacity` | Strip Color | Strip | The strip |
+| `bandColor` | `bandColorOpacity` | Band Color | Header Band | The band |
+| `avatarColor` | `avatarColorOpacity` | Avatar Color | Profile, Small image lead | The initials or icon avatar |
+
+Card options, checked against the card's own lists (tools/schema.json `recordCard.fields`):
+
+| Prop | Property Editor | Values | Default |
+| --- | --- | --- | --- |
+| `badgeStyle` | Badge Style | `neutral`, `brand`, `accent`, `outline` | `neutral` |
+| `mediaHeight` | Image Height | `short`, `medium`, `tall` | `short` |
+| `overlayStyle` | Photo Overlay | `bottom`, `side`, `tint`, `light`, `none` | `bottom` |
+| `avatarType` | Avatar | `initials`, `image`, `icon` | `initials` |
+| `iconStyle` | Avatar Shape | `circle`, `tile` (the block's `plain` is not a card value) | `circle` |
+| `stripTone` | Tone | `info`, `warning`, `success`, `error` | `info` |
+| `countdownUnits` | Units | `dhm`, `dhms`, `d` | `dhm` |
+| `countdownDirection` | Direction | `down`, `up` | `down` |
+| `target` | Opens In | `same`, `new` | `same` |
 
 ### Settings this type's designs use
 

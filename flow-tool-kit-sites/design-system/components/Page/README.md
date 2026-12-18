@@ -10,7 +10,7 @@ Each child of the content region sits in its own `ui-widget`.
 
 ## Props
 - `theme`: the Theme panel values, the site's layer-1 branding. `brand` (Brand color), `accent`, `text`, `font` and `headingFont`. Leave it out to use the tokens (FlowToolKit green, DM Sans). Every block and SLDS component on the page reads these as the hooks an Aura site publishes (`--dxp-g-brand`, `--lwc-brandPrimary`, `--lwc-fontFamily`).
-- `maxWidth`: the content area's width cap, 1440px as the theme sets it.
+- `maxWidth`: the content area's width cap. On an Aura site build-site-pages sets the theme's **Set max page width** to it, 1200 when it is not set. In the live renderer a block's background still bleeds to the window's edges while its text and content keep to that width, so leave it on: Experience Builder's own canvas draws the page boxed, which the published page is not.
 - `popup`: a FormSlot's props with `displayType: "modal"`, drawn open over the whole page as a visitor sees it once the page loads (the FormSlot card, Three ways a form shows on a page). A design aid for its own artboard; the page itself does not carry it.
 - `children`: `Section` elements, top to bottom.
 

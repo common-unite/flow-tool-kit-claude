@@ -31,6 +31,7 @@ A list of photos. Each takes:
 | Prop | Property Editor | Values |
 | --- | --- | --- |
 | `galleryLayout` | Items: Layout | `mosaic`, `grid`, `masonry`, `filmstrip` |
+| `galleryThumbnails` | Items: Thumbnails | `true` (default), `false`: the thumbnail strip in the full-screen photo viewer |
 
 Buttons (`buttons`), badges (`badges`) and every Background, Border, Spacing, Motion, Visibility and Images setting are shared by all blocks: see the Block card and the shared parts.
 

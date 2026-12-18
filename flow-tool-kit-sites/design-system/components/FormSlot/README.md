@@ -4,7 +4,7 @@ Where a form or another FlowToolKit component sits in a column, drawn as the rea
 
 **The Forms design system owns how forms look.** Design the form there: __FTK_FORMS_DESIGN_SYSTEM_URL__. Its bundle ships inside this one, taken from the same repository at build time, and Form Slot draws the form with it under the Forms system's own tokens. When the Forms system changes, this system is rebuilt and republished; the bundle records the Forms bundle's hash so a stale copy shows.
 
-**Maps to:** the component placed in the column on the site: a Form Template (`formTemplate`), a Flow with FlowToolKit screens, a Record Card form, or another FlowToolKit component. A form shown as a button or a pop-up is Form (Dynamic Flow) (`customFlowDynamicDisplay`) running the Form Template.
+**Maps to:** the component placed in the column on the site: a Form Template (`formTemplate`), a Flow with FlowToolKit screens, a Record Card form, or another FlowToolKit component. A form shown as a button or a pop-up is Form (Dynamic Flow) (`customFlowDynamicDisplay`) running the Form Template; a `Flow` slot is Form (Dynamic Flow) running the screen flow in `flowApiName`, inline, as a button or as a pop-up.
 
 | Prop | Notes |
 | --- | --- |
@@ -21,6 +21,15 @@ Where a form or another FlowToolKit component sits in a column, drawn as the rea
 | `displayType` | How the form shows on the page: `component` (the default), `button` or `modal`. Below. |
 | `buttonLabel` | The button's words, for `button`: what the visitor does ("Ask a question"). |
 | `modalSize` | The pop-up's width, for `button` and `modal`: `small`, `medium`, `large` (the package's default) or `full`. |
+| `flowApiName` | A `Flow` slot's screen flow, by API name with its namespace prefix. The flow gets the page's record as `recordId`. |
+| `buttonAlignment` | Form (Dynamic Flow), `button`: where the button sits, `left`, `center` or `end` (Right, the default). |
+| `hideModalHeader` | Form (Dynamic Flow), `button` and `modal`: `true` drops the pop-up's header. Default `false`. |
+| `minHeight` | Form (Dynamic Flow), a `Flow` slot shown inline: the flow's least height, such as `480px`. |
+| `horizontalPadding`, `verticalPadding`, `topMargin`, `bottomMargin` | Form (Dynamic Flow): `none` (default) to `xx-large`, the same sizes as the Repeater's. |
+| `fontSize`, `labelSize`, `headingSize`, `backgroundColor`, `borderRadius` | Form (Dynamic Flow): the flow's text, label and heading sizes, background and corners, as text (`16px`, `#FFFFFF`). |
+| `relatedFieldName` | Form (Template), inline: a Form Template or Form Submission lookup on the page's record (`Form_Template__c`, or `Account.Form_Template__c` through a parent). On a record page it loads that record's own template or submission, in place of `formTemplate`. |
+| `disableAll` | Form (Template), inline: Read Only, every answer shown and none editable. |
+| `visibility` | Either component: a Visibility rule that shows or hides the slot (references/page-json.md in design-to-blocks). The canvas draws it either way. |
 
 ## Three ways a form shows on a page
 
@@ -31,6 +40,8 @@ The package's Form (Dynamic Flow) takes the same three values in its `displayTyp
 | `component` (inline) | The form in its column, ready to fill in | A page whose purpose is the form: an application, a registration, a donation, a sign-up | The form itself (or its labelled frame) in the column |
 | `button` | A brand button with `buttonLabel`, aligned to the end of the column; a click opens the form in a modal of `modalSize` | A secondary action on a page about something else: Ask a question, Contact us, Report a problem, Request info | The button in place with its label, and a small "Opens a form" note under it naming the form and the pop-up size (the note is not on the site) |
 | `modal` (pop-up on load) | The form opens over the page by itself once the page loads; nothing shows in the column | Only a must-see notice or a gate before the page: an acknowledgement, a consent, an eligibility check. Use it sparingly, never for a routine form | A dashed "Pop-up on load" marker where it sits, and its own artboard with the page drawn under the open modal (`Page` `popup`) |
+
+A Form Template shown inline is Form (Template), which has no button, pop-up, padding or style settings; one named on such a slot is listed by the build and left out. A `Flow` slot or a button or pop-up is Form (Dynamic Flow), which has no `relatedFieldName` or `disableAll`.
 
 Choose from the form's purpose, not its length. A button needs a label that says what the visitor does, never "Submit" or the package's own "Run Flow". When the purpose is unclear, draw it inline and ask.
 

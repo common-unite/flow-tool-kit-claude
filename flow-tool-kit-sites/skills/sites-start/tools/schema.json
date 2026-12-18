@@ -5234,11 +5234,17 @@
    "avatarType",
    "backgroundColor",
    "badge",
+   "badgeColor",
+   "badgeColorOpacity",
+   "badgeInk",
+   "badgeInkOpacity",
    "badgeStyle",
    "bandColor",
    "buttons",
    "cardType",
    "cornerTag",
+   "cornerTagColor",
+   "cornerTagColorOpacity",
    "countdownDirection",
    "countdownEnded",
    "countdownUnits",
@@ -5420,6 +5426,88 @@
     "type": "richtext",
     "options": null,
     "help": "Typed text, a {{Field}} merge field, or both."
+   },
+   "badgeStyle": {
+    "label": "Badge Style",
+    "type": "combobox",
+    "options": [
+     "neutral",
+     "brand",
+     "accent",
+     "outline"
+    ],
+    "help": ""
+   },
+   "mediaHeight": {
+    "label": "Image Height",
+    "type": "radio",
+    "options": [
+     "short",
+     "medium",
+     "tall"
+    ],
+    "help": ""
+   },
+   "overlayStyle": {
+    "label": "Photo Overlay",
+    "type": "combobox",
+    "options": [
+     "bottom",
+     "side",
+     "tint",
+     "light",
+     "none"
+    ],
+    "help": "A dark fade over the photo so the white copy stays readable."
+   },
+   "avatarType": {
+    "label": "Avatar",
+    "type": "radio",
+    "options": [
+     "initials",
+     "image",
+     "icon"
+    ],
+    "help": ""
+   },
+   "iconStyle": {
+    "label": "Avatar Shape",
+    "type": "radio",
+    "options": [
+     "circle",
+     "tile"
+    ],
+    "help": ""
+   },
+   "stripTone": {
+    "label": "Tone",
+    "type": "radio",
+    "options": [
+     "info",
+     "warning",
+     "success",
+     "error"
+    ],
+    "help": ""
+   },
+   "countdownUnits": {
+    "label": "Units",
+    "type": "combobox",
+    "options": [
+     "dhm",
+     "dhms",
+     "d"
+    ],
+    "help": ""
+   },
+   "countdownDirection": {
+    "label": "Direction",
+    "type": "combobox",
+    "options": [
+     "down",
+     "up"
+    ],
+    "help": ""
    }
   }
  },

@@ -1,0 +1,17 @@
+<!-- @dsCard group="Page layout" height=120 subtitle="displayIllustration" -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Illustration preview</title><style>body{margin:0;background:#ffffff}</style></head>
+<body>
+<div id="root"></div>
+<script>
+  var h = React.createElement, SB = window.SB;
+  /* An empty state, small and large */
+  SB.previewAt(1280);
+  ReactDOM.createRoot(document.getElementById('root')).render(
+    h(SB.Page, null, h(SB.Section, { sectionHeight: 32 },
+      h(SB.Column, { columnWidth: 6 }, h(SB.Illustration, { type: 'No Events', size: 'small', title: 'No events yet', subtitle: 'New dates are posted every month.' })),
+      h(SB.Column, { columnWidth: 6 }, h(SB.Illustration, { type: 'Gone Fishing', size: 'large', title: 'Coming soon' })))));
+</script>
+</body>
+</html>

@@ -50,6 +50,7 @@ A page made only of default variants is not finished. Every page should use the 
 | Group | Components |
 | --- | --- |
 | Page layout | `Page`, `ThemeLayout` (the Customer Service layout), `Section`, `Column`, `Divider`, `FormSlot`, `Repeater` |
+| Package components | `DynamicComponent` (Form (Dynamic Component)), `RecordForm` (Form (Component), `lightningRecordForm`), `Illustration`: page.json `component` items |
 | Standard components | `Tabs`, `RichContent` (Rich Content Editor), `HtmlEditor`, `Search`, `LanguageSelector` |
 | Examples | `ExampleListingPage`, `ExampleParentRecordPage`, `ExampleChildRecordPage`: the three page shapes a client site is built from |
 

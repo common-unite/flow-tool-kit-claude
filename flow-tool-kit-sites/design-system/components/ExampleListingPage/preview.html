@@ -22,7 +22,7 @@
       h(SB.Section, { sectionHeight: 32 }, h(SB.Column, null,
         h(SB.Hero, Object.assign({ headingAlign: 'left', bodyAlign: 'left', background: '#032D60', backgroundGradient: 'diagonal', sectionLabel: 'Funding', heading: 'Open funding opportunities', subheading: 'Four funds take applications this year. Pick the one that fits your work, or ask us which one does.' }, brand)))),
       h(SB.Section, { sectionHeight: 32 },
-        h(SB.Column, { columnWidth: '8' }, h(SB.Repeater, { cardType: 'mediaTop', columns: 2, records: opportunities })),
+        h(SB.Column, { columnWidth: '8' }, h(SB.Repeater, { cardType: 'mediaTop', columns: 2, recordSpacingBottom: 'large', records: opportunities })),
         h(SB.Column, { columnWidth: '4' },
           h(SB.Callout, Object.assign({ background: '#EEF1F4', heading: 'Not sure which fund fits?', description: 'Answer five questions and we will point you to the right one.', headingAlign: 'left', bodyAlign: 'left', buttons: [{ label: 'Check eligibility', url: '/apply/eligibility', style: 'brand' }] }, brand)),
           h(SB.RichContent, { richTextValue: '<h3>Office hours</h3><p>Talk to a program officer every Tuesday, 10 am to noon. <a href="/contact">Book a time</a>.</p>' }))),

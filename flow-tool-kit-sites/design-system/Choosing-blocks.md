@@ -47,13 +47,15 @@ Every section has one job. Name it, then use the block that does that job.
 | Take an application or registration (the page's purpose) | `FormSlot` inline (`displayType: "component"`) | A button to a form the page is about |
 | Offer a side action (Ask a question, Contact us, Report a problem) | `FormSlot` with `displayType: "button"` and a `buttonLabel` | A full form inline on a page about something else |
 | Stop people for a must-see notice or gate | `FormSlot` with `displayType: "modal"` (opens on load), sparingly | A pop-up on load for a routine form |
+| Create or edit one record, no Flow (Contact Us) | `DynamicComponent` or `RecordForm` | A one-step Form Template |
+| Say a page or tab is empty on purpose | `Illustration` with a title | An Illustration under a Repeater, which draws its own |
 | Let people feel the work | `Quote`, `Carousel`, `ImageGallery`, `Image` | Stock photos in Cards |
 | List topics, places or keywords | `TagCloud` | Bullets in a Callout |
 | End the page with the next step | `Hero` with `heroLayout: "band"` | Nothing (a page never just stops) |
 
 ### Jobs to blocks, by kind of organization
 
-If they need this, consider these blocks. Read the rows for the organization's kind of work before the first draw, and reach for the blocks here on your own: the brief will rarely name a block, and a page that only knows Hero, Cards and Callout reads as a document. Nonprofits, funders, schools, clinics, associations and councils share most of these jobs, so read the rows outside their area too. Each row names the job or page need, the block or blocks that fit (with a numbered design where one was made for it), and why, or the limit to respect. Limits are the package's: a block takes no more items than its maximum.
+Read the rows for the organization's kind of work before the first draw, and reach for these blocks on your own: the brief will rarely name a block, and a page of only Hero, Cards and Callout reads as a document. Read the other rows too. Each row: the need, the blocks that fit (with a numbered design where there is one), and why or the limit. A block takes no more items than its maximum.
 
 | Area | They need | Use | Why, or the limit |
 | --- | --- | --- | --- |

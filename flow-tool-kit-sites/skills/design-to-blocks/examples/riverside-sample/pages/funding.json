@@ -131,6 +131,7 @@
             },
             {
               "kind": "repeater",
+              "recordSpacingBottom": "large",
               "object": "Funding_Opportunity__c",
               "cardType": "mediaTop",
               "columns": 2,

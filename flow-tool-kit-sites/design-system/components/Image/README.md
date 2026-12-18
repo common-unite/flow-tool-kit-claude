@@ -31,6 +31,16 @@ Every prop is a key of the block's JSON (the Configure Properties value). Write 
 | `imageAlt` | Media / Image / Images: Image Alt Text | text |
 | `imageCaption` | Image: Caption Style | `below`, `overlay`, `none` |
 | `imageStyle` | Media / Image / Images: Image Style | `flat`, `outlined`, `elevated`, `deep`, `glow`, `topbar`, `siderule`, `gradient`, `ghost`, `inset`, `clean`, `joined`, `mascot` |
+| `imageSource` | Media: Image Source | `none`, `cms`, `url`, `asset`; empty means no image |
+| `imageUrl` | Media: Image URL | a full URL, or `resource:Name/path.png`, used when the source is `url` |
+| `imageAsset` | Media: Image Asset | a Salesforce Asset File developer name, used when the source is `asset` |
+| `imageFit` | Media: Image Fit | `fill` (default) crops the photo to the frame, `fit` keeps the whole image (cut-outs, logos). No `natural` on this block |
+| `imageBleed` | Media: Image Bleed | `none` (default), `bottom` runs to the section's bottom edge, `edge` past its outer edge |
+| `blockHeight` | Images: Block Height | `auto` (default), `band` about 300px, `standard` about 420px, `tall` about 520px. Only with a background image |
+| `contentPosition` | Images: Content Position | `center` (default), `bottom`, `top`: where the copy sits in a sized block. Only with a background image |
+| `imageFloat` | Motion: Image Float | on/off loop, default off: the image drifts gently up and down |
+
+Which source layout each reproduces: a photo cropped edge to edge in its card is `imageFit` `fill`; a logo or cut-out with space around it is `fit`; artwork that runs off the bottom of the section is `imageBleed` `bottom`; a fixed-height photo band with text pinned low is `blockHeight` `standard` or `tall` with `contentPosition` `bottom`.
 
 Buttons (`buttons`), badges (`badges`) and every Background, Border, Spacing, Motion, Visibility and Images setting are shared by all blocks: see the Block card and the shared parts.
 
