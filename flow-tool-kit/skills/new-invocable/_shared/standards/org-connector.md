@@ -102,7 +102,9 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 | Requiring permission to run a flow | not yet | It closes the flow to everyone without a grant. The person does it in Setup, or Claude Code |
 | A guest sharing rule | not yet | It opens records to anyone who is not signed in. The person does it in Setup, or Claude Code deploys it |
 | A set inside a group | not yet | Who has it cannot be read whole: neither changed nor given from chat |
-| A new reusable form component | not yet | Its questions go on the section; afterwards the person imports it in Form Builder |
+| A new reusable form component | not yet | A record one: its questions go on the section; afterwards the person imports it in Form Builder. A metadata one on Flow Tool Kit 5.10 or later is the row below |
+| A metadata form component, on Flow Tool Kit 5.10 or later | yes | Builder Request's deployMetadataForm, the checked component JSON as it is, alone in its call (build-form-component `chatform.py form`). Only when the action is in the org and the installed Flow Tool Kit is 5.10 or later, and the object has a Form Object, read before the question and again after the yes. The yes names the org, the form's label, its sections and fields, its object, and new or update: a new form is stored under names the org gives it and every piece, kept in `<Name>.deployed.json`, so the next deploy of the same JSON is an update of that form, which every template using it shows. Read back by the deployment's Id (Tooling, Succeeded, read once a turn and never waited on in place) and the form by the org's name. A refusal is a stop. Nothing is deleted |
+| Setting an object up for metadata forms, on Flow Tool Kit 5.10 or later | yes | Builder Request's ensureFormObject (`chatform.py object`), its own yes before the form's, only when the Form Object read finds none for the object: the yes names the org and the object. Read back by the deployment's Id until it has Succeeded; the form's question comes after |
 | A page section of a form that has no plan | not yet | A Repeater's or Table's settings, a Flow Section or custom component named on a section, a consolidation's repoint: no script carries the update. A planned form's sections are written by its own build (the first row). Otherwise Claude Code runs the update, or the person sets it in Form Builder |
 | Turning a form's emails on | not yet | No Send, Recipients or Attach PDF switch is written from chat, by any route, a plan or a file edited by hand included. The person turns them on, on the Form Template, once the sender is checked; a rebuild leaves them as they are |
 | A test email | not yet | Never offered: the sender cannot be read from chat, and an email cannot be taken back |
@@ -143,4 +145,28 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 
 ### Claude Code, or the person, for the rest
 
-What no connector call does: metadata components and conversions to metadata, Form Labels, custom LWCs, Apex, site pages, deploys from a project, the headless render check. Chat writes the files or the steps and hands them over. A new reusable component is not created from chat either: its questions go on the section, existing components are reused by reference, and making it reusable is offered afterwards, through Form Builder's Import.
+What no connector call does: metadata components below version 5.10 (on 5.10 or later one is deployed through Chat's routes, after its yes), conversions to metadata, Form Labels, custom LWCs, Apex, site pages, deploys from a project, the headless render check. Chat writes the files or the steps and hands them over. A new reusable record component is not created from chat either: its questions go on the section, existing components are reused by reference, and making it reusable is offered afterwards, through Form Builder's Import.
+
+## Builder Request (Flow Tool Kit 5.10 or later)
+
+One package action, Flow Tool Kit: Builder Request, reads and builds forms in one call where the routes above take several. It runs as the person (their object, field and record access) and needs the Form Builder (Administrator) or Form Builder (Manager) permission set.
+
+**The gate.** Use it only when the org's Flow Tool Kit is 5.10 or later: the version org-catalog reads (`ftkversion.py`), then `builderrequest.available(version)`. Below 5.10, or with the action missing, the skill keeps its own path and says once: "This is faster on Flow Tool Kit 5.10 or later."
+
+- **Call:** `POST /services/data/v67.0/actions/custom/apex/FlowToolKit__FormBuilderRequest_Invocable`. The prefix is the org's own: read it from `GET /services/data/v67.0/actions/custom/apex` (the action whose name ends in `FormBuilderRequest_Invocable`; none before it when the org's copy has no namespace), never assumed. Headless 360: `dispatch` with that `url`, method POST and the body below; a `skillId` only when the connector asks for one, found as above. Claude Code: `python3 builderrequest.py call --target-org <alias> --op <op> --request-file <json>`, the shared script, in every skill that reads or builds forms.
+- **Body:** `{"inputs": [{"operation": "<op>", "requestJson": "<the request, as one JSON string>"}]}`. At most 10 inputs a call; a `deployMetadataForm` goes alone, one form a call (`builderrequest.batch`).
+- **Answer:** for each input `isSuccess`, `errorMessage` and `resultJson`, a JSON string; a refusal's is `{"schemaVersion": 1, "error": {"code": "..."}}`. `builderrequest.parse` gives each `ok`, `code`, `message` and `data`.
+
+| Operation | Kind | One request (`requestJson`) |
+|---|---|---|
+| formCatalog | read, paged | `{"schemaVersion": 1, "objects": ["Contact"], "offset": 0, "pageSize": 25}` |
+| getFormTemplate | read | `{"schemaVersion": 1, "templateId": "a0F000000000001AAA", "includeSectionJson": false}` |
+| objectSchema | read, paged | `{"schemaVersion": 1, "objects": ["Contact", "FlowToolKit__Form_Submission__c"], "offset": 0}` |
+| ensureFormObject | change | `{"schemaVersion": 1, "objectApiName": "Contact"}` |
+| createFormComponent | change | `{"schemaVersion": 1, "component": {"QualifiedApiName": "Volunteer_Profile", ...}}` (the component's design) |
+| createFormTemplate | change | `{"schemaVersion": 1, "template": {"formTemplate": {"Name": "Volunteer Sign Up"}, "formTemplatePages": [...]}}` (a template's Export shape) |
+| deployMetadataForm | change, alone | `{"schemaVersion": 1, "form": {"QualifiedApiName": "Volunteer_Intake", "Label": "Volunteer intake", "*__sections__r": [...]}}` |
+
+- **Pages are joined before anything uses them.** Send `offset` as the last page's `nextOffset` until it is null; formCatalog sends the first page's `asOf` on every later page; an objectSchema entry with `continued: true` joins the object of the same name (`builderrequest.pages`).
+- **A refusal is a stop.** Say `builderrequest.stop_text`'s one line, and never send the same work through another call, tool or route without a new yes. The only resend is a `NOT_RUN` request, as it was, in a new call.
+- **A change waits for the yes the skill already asks** ([asking.md](asking.md), Changes in the org), and every rule in What every change in chat keeps to still holds: the read back included.

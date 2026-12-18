@@ -105,7 +105,8 @@ Each step with the person's yes:
    ```bash
    sf project deploy start --manifest _forms/<slug>/convert/package.xml --target-org <org-alias>
    ```
-   Fields the components use must already be in the org; a deploy that names a missing field fails here, before anything changes.
+   Fields the components use must already be in the org; a deploy that names a missing field fails here.
+   On Flow Tool Kit 5.10 or later: build without `--out`, then `convert.py deploy` instead ([references/package-path.md](references/package-path.md)).
 2. **Land the Form Labels** in the project, so the components deploy anywhere: `sf project retrieve start --manifest _forms/<slug>/convert/labels.xml --target-org <org-alias>` (only when `labels.xml` was written; packaged labels ship with Flow Tool Kit).
 3. **Verify** every component is in the org with every section, field and rule: `python3 scripts/convert.py verify _forms/<slug>/convert/conversion.json --target-org <org-alias>`. Exit 5 names what is missing; do not repoint until it passes.
 4. **Reset Form Cache** in the Form Builder's footer: forms are served from the platform cache.

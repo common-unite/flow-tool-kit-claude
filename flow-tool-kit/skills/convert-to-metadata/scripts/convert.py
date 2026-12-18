@@ -14,13 +14,16 @@ Commands, in the order a conversion runs them:
               [--include NAME] [--exclude NAME|SECTION_ID] [--rename OLD=NEW] --out conversion.json   the dry run
     confirm   conversion.json        record that the person approved this exact dry run
     build     conversion.json --out <project customMetadata folder> [--overwrite] [--clear-managers] [--clear-prefill]
-              writes the metadata files, package.xml, labels.xml, repoint.apex and rollback.apex
+              writes the metadata files, package.xml, labels.xml, repoint.apex and rollback.apex (no --out on Flow
+              Tool Kit 5.10 or later: only the components, repoint.apex and rollback.apex)
+    deploy    conversion.json --target-org <org-alias>   5.10 or later: each component through Builder Request,
+              then repoint.apex, rollback.apex and verify under the names the org gave them (deployed.json)
     verify    conversion.json --target-org <org-alias> | --rows rows.json   the deployed components are in the org
     cleanup   conversion.json --target-org <org-alias> | --places places.json   the separate, later step: which
               original record components nothing uses any more, and cleanup.apex to delete them
 
-Nothing here deploys, updates or deletes anything by itself: the deploy, the repoint and the cleanup are Salesforce CLI
-commands the person approves (printed by each step). Python 3 standard library only.
+Nothing here deploys, updates or deletes anything without the person's yes: the deploy (deploy on 5.10, else the
+Salesforce CLI), the repoint and the cleanup each wait for it (printed by each step). Python 3 standard library only.
 
 Exit codes: 0 done; 1 an error; 2 the dry run found a problem that blocks the conversion; 3 not confirmed, or the
 conversion changed after it was confirmed; 4 files in the project would change (rerun with --overwrite once the person
@@ -1023,7 +1026,8 @@ def build(conversion, out, module, overwrite=False, clear_managers=False, clear_
                            "and run confirm only after they agree", 3)
     if conversion.get("problems"):
         raise ConvertError("the dry run lists problems; fix them and run the dry run again", 2)
-    out, work = pathlib.Path(out), pathlib.Path(work_dir or ".")
+    # out None: the components go through Builder Request (Flow Tool Kit 5.10 or later), so no record files are written
+    out, work = (pathlib.Path(out) if out else None), pathlib.Path(work_dir or ".")
     files, findings, members = {}, [], set()
     for item in conversion["convert"]:
         component = copy.deepcopy(item["component"])
@@ -1042,6 +1046,10 @@ def build(conversion, out, module, overwrite=False, clear_managers=False, clear_
     errors = [f for f in findings if f.get("severity") == "error"]
     if errors:
         return {"written": [], "findings": findings, "stopped": True}
+    if out is None:
+        (work / "repoint.apex").write_text(repoint_apex(conversion), encoding="utf-8")
+        (work / "rollback.apex").write_text(rollback_apex(conversion), encoding="utf-8")
+        return {"written": [], "unchanged": [], "members": [], "findings": findings, "stopped": False, "labels": False, "action": True}
     conflicts, same = [], []
     for name, text in files.items():
         target = out / name
@@ -1224,6 +1232,118 @@ def verify(conversion, rows):
     return problems
 
 
+# ---- deploy through Builder Request (Flow Tool Kit 5.10 or later, issue 586) ---------------------------------------------
+#
+# Each component goes alone through deployMetadataForm. A new form never keeps the name the dry run chose: the org names
+# it, and every piece, the way Form Builder names a clone. So a component that places another goes after it, renamed to
+# the org's name, and repoint.apex, rollback.apex and verify are written again under the org's names (deployed.json).
+
+DEPLOYED = "deployed.json"
+
+
+def builderrequest_module():
+    if str(HERE.parent / "_shared" / "lib") not in sys.path:
+        sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+    import builderrequest
+    return builderrequest
+
+
+def component_refs(component):
+    """The component names a design places (formComponent__c and the other COMPONENT_REF_KEYS)"""
+    found = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if local(k) in COMPONENT_REF_KEYS and isinstance(v, str) and v:
+                    found.add(v)
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    walk(component)
+    return found
+
+
+def deploy_order(conversion):
+    """The converted items, each after every converted component it places"""
+    items = {i["metadata_name"]: i for i in conversion["convert"]}
+    order, done = [], set()
+
+    def visit(name, path=()):
+        if name in done or name not in items:
+            return
+        if name in path:
+            raise ConvertError(f"{name} places itself through {' -> '.join(path)}; the components cannot be deployed in order")
+        for ref in sorted(component_refs(items[name]["component"])):
+            visit(ref, path + (name,))
+        done.add(name)
+        order.append(items[name])
+    for name in sorted(items):
+        visit(name)
+    return order
+
+
+def as_deployed(conversion, deployed):
+    """The conversion under the org's names: each item's metadata_name, its children and every repoint value. Used by
+    repoint.apex, rollback.apex and verify once the components went through the action."""
+    if not deployed:
+        return conversion
+    renamed = copy.deepcopy(conversion)
+    forms = {name: rec["formName"] for name, rec in deployed.items()}
+    for item in renamed["convert"]:
+        record = deployed.get(item["metadata_name"]) or {}
+        item["children"] = {k: [(record.get("names") or {}).get(n, n) for n in v] for k, v in (item.get("children") or {}).items()}
+        item["metadata_name"] = forms.get(item["metadata_name"], item["metadata_name"])
+    renamed["repoint"] = builderrequest_module().swap(renamed["repoint"], forms)
+    return renamed
+
+
+def deploy_through_action(conversion, work, org, namespace, deploy=None):
+    """Claude Code, after the person's yes: every converted component through deployMetadataForm, in deploy_order, each
+    alone, each Form Object first (ensureFormObject) when its object has none. Stops at the first refusal, keeping what
+    is deployed in deployed.json, so a rerun goes on from there. Returns (deployed, stop line or None)."""
+    br = builderrequest_module()
+    deploy = deploy or (lambda design, record: br.deploy_form(org, design, namespace, record))
+    path = pathlib.Path(work) / DEPLOYED
+    deployed = load_json(path) if path.is_file() else {}
+    forms = {}
+    for item in deploy_order(conversion):
+        name = item["metadata_name"]
+        if name in deployed:
+            forms[name] = deployed[name]["formName"]
+            continue
+        design_file = pathlib.Path(work) / "components" / f"{name}.json"
+        if not design_file.is_file():
+            raise ConvertError(f"{design_file} is missing: run build first")
+        design = _swap_refs(load_json(design_file), forms)
+        record, report = deploy(design, None)
+        if not record:
+            return deployed, report.get("stop") or f"{name}: not deployed"
+        if report.get("deployed") is False:
+            return deployed, (report.get("failures") or [f"{name}: the deployment did not finish"])[0]
+        deployed[name] = record
+        forms[name] = record["formName"]
+        write_json(path, deployed)
+    return deployed, None
+
+
+def _swap_refs(design, forms):
+    """A design whose placed components point at the org's names of those deployed before it"""
+    def walk(node):
+        if isinstance(node, dict):
+            return {k: (forms.get(v, v) if local(k) in COMPONENT_REF_KEYS and isinstance(v, str) else walk(v)) for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        return node
+    return walk(design)
+
+
+def load_deployed(conversion_path):
+    path = pathlib.Path(conversion_path).resolve().parent / DEPLOYED
+    return load_json(path) if path.is_file() else None
+
+
 # ---- commands -----------------------------------------------------------------------------------------------------------
 
 def parse_renames(values, option="--rename"):
@@ -1297,6 +1417,13 @@ def command_build(args):
     if report["stopped"]:
         print("Stopped: the checker found errors in the converted design. Nothing was written to the project.")
         return 2
+    if report.get("action"):
+        print(f"wrote components/<Name>.json, repoint.apex and rollback.apex to {work} (no record files: Builder Request deploys them)")
+        print("Next, with the person's yes for each:")
+        print(f"  python3 convert.py deploy {args.conversion} --target-org <org-alias>")
+        print(f"  python3 convert.py verify {args.conversion} --target-org <org-alias>")
+        print(f"  sf apex run --file {work / 'repoint.apex'} --target-org <org-alias>")
+        return 0
     print(f"wrote {len(report['written'])} metadata files to {args.out}" +
           (f" ({len(report['unchanged'])} already the same)" if report["unchanged"] else ""))
     print(f"wrote package.xml, repoint.apex and rollback.apex{', labels.xml' if report['labels'] else ''} to {work}")
@@ -1309,8 +1436,34 @@ def command_build(args):
     return 0
 
 
-def command_verify(args):
+def command_deploy(args):
+    """Flow Tool Kit 5.10 or later, after the person's yes: each component through deployMetadataForm, then repoint.apex,
+    rollback.apex and verify under the org's names. Exit 3 below 5.10: deploy package.xml with sf project deploy."""
     conversion = load_json(args.conversion)
+    confirmed = conversion.get("confirmed") or {}
+    if not confirmed or confirmed.get("digest") != conversion_digest(conversion):
+        raise ConvertError("this dry run has not been confirmed, or it changed after it was", 3)
+    br = builderrequest_module()
+    namespace = br.org_gate(args.target_org)
+    if namespace is None:
+        print(f"{br.SLOWER} Below it: build with --out, then sf project deploy start --manifest package.xml.")
+        return 3
+    work = pathlib.Path(args.conversion).resolve().parent
+    deployed, stop = deploy_through_action(conversion, work, args.target_org, namespace)
+    renamed = as_deployed(conversion, deployed)
+    (work / "repoint.apex").write_text(repoint_apex(renamed), encoding="utf-8")
+    (work / "rollback.apex").write_text(rollback_apex(renamed), encoding="utf-8")
+    for name, record in deployed.items():
+        print(f"  deployed: {name} is stored as {record['formName']}")
+    if stop:
+        print(stop)
+        return 1
+    print(f"All {len(deployed)} components deployed; repoint.apex and rollback.apex now name them as the org does. Next: verify.")
+    return 0
+
+
+def command_verify(args):
+    conversion = as_deployed(load_json(args.conversion), load_deployed(args.conversion))
     if args.rows:
         rows = load_json(args.rows)
     else:
@@ -1395,12 +1548,16 @@ def main(argv=None):
     c.set_defaults(func=command_confirm)
     b = sub.add_parser("build", help="write the metadata files and the deploy, repoint and rollback files")
     b.add_argument("conversion")
-    b.add_argument("--out", required=True, help="the project's customMetadata folder")
+    b.add_argument("--out", help="the project's customMetadata folder; left out on Flow Tool Kit 5.10 or later, where deploy sends the components")
     b.add_argument("--overwrite", action="store_true")
     b.add_argument("--clear-managers", action="store_true")
     b.add_argument("--clear-prefill", action="store_true")
     b.add_argument("--component-py", help="build-form-component's scripts/component.py, when it is not beside this skill")
     b.set_defaults(func=command_build)
+    d = sub.add_parser("deploy", help="Flow Tool Kit 5.10 or later: each component through Builder Request (exit 3 below it)")
+    d.add_argument("conversion")
+    d.add_argument("--target-org")
+    d.set_defaults(func=command_deploy)
     v = sub.add_parser("verify", help="check the deployed components are in the org, whole")
     v.add_argument("conversion")
     v.add_argument("--target-org")

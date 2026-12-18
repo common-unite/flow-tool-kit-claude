@@ -18,7 +18,7 @@ A new rule is always two pieces of work:
 | A controller outcome and dispatch | `Convert_Individual_Application` rule and `Process_Individual_Application` action | In an extended or custom controller |
 | Descriptions on every field and element | | Written as you create each one |
 
-Describe the target object first (`sf sobject describe -s IndividualApplication -o <org-alias>`, or the connector in chat): its required fields, record types and picklist values decide the field map.
+Describe the target object first (`sf sobject describe -s IndividualApplication -o <org-alias>`, or the connector in chat; on Flow Tool Kit 5.10 or later one Builder Request `objectSchema`, which returns exactly these): its required fields, record types and picklist values decide the field map.
 
 ## Choose the controller
 

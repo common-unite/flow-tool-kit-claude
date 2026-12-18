@@ -1,12 +1,12 @@
 # Metadata components in an org with Flow Tool Kit installed
 
-**Claude Code only.** A metadata component is a set of custom metadata records deployed with the Salesforce CLI from a project folder. In chat, say that plainly and ask whether to build the form now with the questions on their section, reusable afterwards through Import ([record-path.md](record-path.md)), or wait for Claude Code.
+**Flow Tool Kit 5.10 or later:** Claude Code, and chat after its own yes (Chat's routes), deploy through Builder Request's deployMetadataForm (section 4). Below 5.10 a metadata component is a set of custom metadata records deployed with the Salesforce CLI from a project folder, never from chat. In chat below 5.10, say that plainly and ask whether to build the form now with the questions on their section, reusable afterwards through Import ([record-path.md](record-path.md)), or wait for Claude Code. The version is the one org-catalog reads (`ftkversion.py`), then `builderrequest.available`.
 
 Metadata (the component shapes standard, [_shared/standards/component-shapes.md](../_shared/standards/component-shapes.md)) is for a shared component that is final: one update reaches every Form Template, flow and Lightning record page form that uses it, it deploys to every org, moves with the rest of a release, and lives in version control. The price is that every change is a deploy and a **Reset Form Cache**. New work does not start here: it reaches metadata through convert-to-metadata once it is final, or is built as metadata from the start when the person asks for it. An extended metadata component stays metadata.
 
 ## 1. Before the first deploy
 
-- **Assign Form Builder (Administrator)** (`FlowToolKit__Form_Builder_Admin`) to whoever builds and checks forms. The install assigns no permission sets, and without it the Form Builder hides Save and **Reset Form Cache**.
+- **Assign Form Builder (Administrator)** (`FlowToolKit__Form_Builder_Admin`) to whoever builds and checks forms. Builder Request needs it (or Form Builder Manager, which updates only a form whose Form Managers list them), and permission to deploy metadata from Apex. The install assigns no permission sets, and without it the Form Builder hides Save and **Reset Form Cache**.
 - **Grant field access to every field you add.** New fields deploy with no field-level security, and both the Form Builder and the form see fields through it. Ship a permission set that grants read and edit on every field you add to Form Submission (or the component's object), assign it, and add the fields to the guest's permission set for a public form.
 - The packaged permission sets: `FlowToolKit__Form_Builder_Admin`, `FlowToolKit__Form_Builder_Manager`, `FlowToolKit__Form_Flow_User` (respondents; guests on a public site).
 
@@ -45,9 +45,24 @@ Build one form in Form Builder and read its `config__c` once when in doubt:
 sf data query -o <org-alias> -q "SELECT DeveloperName, FlowToolKit__config__c FROM FlowToolKit__Form__mdt WHERE DeveloperName = '<name>'"
 ```
 
-## 4. Generate the files, never hand-type them
+## 4. Deploy it
 
-Build the component JSON once from choices (`component.py build`, the same JSON a record component takes), check it, then:
+Build the component JSON once from choices (`component.py build`, the same JSON a record component takes) and check it. The JSON is the source of truth: keep it beside the plan.
+
+**On Flow Tool Kit 5.10 or later, in Claude Code**, the JSON is sent as it is, one form a call, through deployMetadataForm; no record files and no namespacing by hand. After an update, Reset Form Cache as after any redeploy (section 5). Ask the yes first, in one message: the org, the form's label, its sections and fields, its object, new or update, and a Form Object added when the object has none (`deploy_ask` words it). Then:
+
+- **Claude Code:** `python3 _shared/lib/builderrequest.py deploy-form --target-org <alias> --design _forms/<slug>/components/<Name>.json [--plan _forms/<slug>/plan.json --key <component key>]`. It reads the Form Objects, runs ensureFormObject first when the object has none and waits for that deployment, sends the form alone, waits for its deployment (DeployRequest by Id, at most 3 minutes) and writes `<Name>.deployed.json`. Exit 3 means below 5.10: use the steps below.
+- **Chat** (Chat's routes: a metadata form, and setting an object up for one, each its own yes): `scripts/chatform.py`, with build-template's `chatbuild.py` beside it.
+  1. `python3 scripts/chatform.py form components/<Name>.json --connector "<name>" --out form.json` prints its reads (the action, the installed version, the Form Objects, and for an update the form): run each through the connector, save the rows by key, run again with `--rows`. It stops below 5.10 or without the action, and when the object has no Form Object: then `chatform.py object` first, the same way, its own question and file.
+  2. Ask the printed question, as written, alone in its message, and end the turn. On the yes: `chatbuild.py yes form.json --question <id> --words "<their words>"`, then `chatbuild.py next form.json` for each request; the reads it gives (the org, what the question rested on) go back through `chatbuild.py sent`.
+  3. The action's call (`dispatch`, POST, the given path and body): save its answer whole and run `chatform.py answer form.json --rows answer.json --design components/<Name>.json [--plan plan.json --key <key>]`, never `chatbuild.py sent`. It writes `<Name>.deployed.json`; a refusal is a stop with its one line, and an answer it cannot read is a stop that sends nothing again.
+  4. `chatform.py check form.json` prints the reads: the deployment by its Id (Tooling) and the form by the org's name. Save them by step and run it with `--rows`. Read once a turn, never waited on in place: InProgress is said as deploying and read again next turn; it is built only when the check passes.
+
+**A new form never keeps the name it was sent under**: the org names it and every piece, the way Form Builder names a clone, and `<Name>.deployed.json` keeps each sent name with the org's. Whatever names it later (build-template's binding, through `components[].deployed_name`; a repoint; the next deploy) uses the org's name. **The next deploy of the same JSON is an update**: `deploy-form` and `chatform.py form` read `<Name>.deployed.json` and send the design under the org's names, so the save overwrites that form. A piece left out of the JSON stays on the form; a piece added gets its own name. Delete the record file only to deploy a second, separate form.
+
+To keep a deployed form in source control, pull it afterwards with pull-form, under the org's names.
+
+**Below 5.10, generate the files, never hand-type them.**
 
 ```
 python3 scripts/component.py cmt _forms/<slug>/components/Emergency_Contact.json \

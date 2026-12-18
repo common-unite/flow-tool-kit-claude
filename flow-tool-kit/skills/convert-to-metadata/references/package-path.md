@@ -12,6 +12,18 @@ The Form Builder saves a component by deployment type: `metadata`, `record` or `
 
 None of these turns a design into metadata for an org's own Apex, so the skill writes the records as source files and deploys them with the Salesforce CLI. That is the same result through the supported path for metadata, and it leaves the files in the project.
 
+## Flow Tool Kit 5.10 or later: Builder Request
+
+5.10 adds a global way in: the Builder Request action's deployMetadataForm runs the Form Builder's own metadata save on one design. On such an org (`builderrequest.available`), `convert.py build` runs without `--out` (only `components/<Name>.json`, `repoint.apex` and `rollback.apex`), then, on the person's yes, `convert.py deploy <conversion.json> --target-org <org-alias>`:
+
+- Each component goes alone, one call each. A component that places another (a `formComponent__c` naming it) goes after it, pointing at the org's name of it.
+- A component's object with no Form Object gets one first (ensureFormObject), and its deployment is waited on.
+- **The org names each new form and every piece**, the way Form Builder names a clone, so the dry run's names are not the org's. `deployed.json` keeps each component's names; `repoint.apex`, `rollback.apex` and `verify` are written again under them. Nothing names a converted component by the dry run's name after the deploy.
+- A refusal stops with its one line. What was deployed before it stays in `deployed.json`, and a rerun goes on from the next component.
+- No record files go into the project. To keep the components in source control, pull them afterwards with pull-form, under the org's names.
+
+Below 5.10 (exit 3), build with `--out` and deploy `package.xml` as below.
+
 ## What the package's metadata save writes, and what the skill writes
 
 | The package's save | The skill |

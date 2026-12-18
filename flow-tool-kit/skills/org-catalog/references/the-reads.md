@@ -14,6 +14,8 @@ SKILL.md, step 2, chat with a connector. For each query `next-queries` lists
 
 - Optional: if the connector can retrieve metadata (Flow, FlexiPage, ExperienceBundle or DigitalExperienceBundle, LightningComponentBundle), or the person shares the project's source pulled from this org, put the files in one folder and run `catalog.py add-placements raw.json --dir <folder>`. Only the kinds whose files are in the folder count as read; a folder pulled earlier is only as current as that pull.
 
+- **Flow Tool Kit 5.10's Builder Request (formCatalog) is not used for the catalog.** formCatalog returns every component with its whole design and cannot be asked for the slim list or for chosen Ids, so the catalog's first read would grow from about 5 pages to about 10 with almost three times the characters through chat (a test org: 413 component rows in 351 KB slim, 211 components in 962 KB through formCatalog). The catalog keeps its slim first read and its detail read on every version. The component library (ftk-design-system), which needs every design anyway, reads with formCatalog on 5.10: one dispatch per formCatalog page, pageSize 50.
+
 ## The catalog's folder
 
 SKILL.md, step 3
