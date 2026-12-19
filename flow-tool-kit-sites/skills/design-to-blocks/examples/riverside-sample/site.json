@@ -75,6 +75,52 @@
       "[CONFIRM: office hours and contact address]"
     ]
   },
+  "recordCards": {
+    "funding-opportunity": {
+      "label": "Funding Opportunity Card",
+      "object": "Funding_Opportunity__c",
+      "cardType": "mediaTop",
+      "card": {
+        "eyebrow": "{{Category__c}}",
+        "title": "{{Name}}",
+        "subtitle": "{{Award_Range__c}}",
+        "badge": "{{Deadline_Label__c}}",
+        "imageSource": "url",
+        "imageUrl": "{{Photo__c}}",
+        "items": [
+          {
+            "title": "Who",
+            "value": "{{Who_Can_Apply__c}}"
+          },
+          {
+            "title": "Decision",
+            "value": "{{Decision_Time__c}}"
+          }
+        ],
+        "buttons": [
+          {
+            "label": "View fund",
+            "url": "/funding/{{Id}}",
+            "style": "link"
+          }
+        ]
+      },
+      "inline": true
+    },
+    "funding-award": {
+      "label": "Funding Award Card",
+      "object": "Funding_Award__c",
+      "cardType": "valueSpotlight",
+      "card": {
+        "eyebrow": "{{Award_Year__c}} grantee",
+        "title": "{{Grantee_Name__c}}",
+        "value": "{{Amount_Text__c}}",
+        "subtitle": "{{Outcome__c}}",
+        "badge": "{{Focus_Area__c}}"
+      },
+      "inline": true
+    }
+  },
   "page": {
     "layout": "customerService",
     "logo": "FlowToolKit__FlowToolKit_Gray",

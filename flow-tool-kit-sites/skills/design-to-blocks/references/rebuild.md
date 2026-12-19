@@ -2,6 +2,10 @@
 
 A canvas, a mockup or a page the client has already agreed to. The source decides the layout, the order and the look. The blocks reproduce it as closely as their settings allow.
 
+## Say it is a rebuild
+
+Set `"rebuild": "<what was given>"` in the page's `_design`. The generator then shows the house rules of taste (a photo band, varied designs, a fuller hero, a closing band) as Notes: **never add a section, callout, photo or band the source does not have**.
+
 ## Keep what it shows
 
 - **Arrangement.** A title over cards stays a title over cards: the block's heading above its items, never a split with the title on the left and the cards on the right. Side-by-side rows stay side by side, with the section's columns or the block's own. Widescreen rows stay full width.

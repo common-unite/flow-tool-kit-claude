@@ -350,18 +350,10 @@
                   "items": [
                     {
                       "kind": "repeater",
+                      "recordCard": "funding-award",
                       "recordSpacingBottom": "large",
-                      "object": "Funding_Award__c",
-                      "cardType": "valueSpotlight",
                       "columns": 2,
                       "pageSize": 4,
-                      "card": {
-                        "eyebrow": "{{Award_Year__c}} grantee",
-                        "title": "{{Grantee_Name__c}}",
-                        "value": "{{Amount_Text__c}}",
-                        "subtitle": "{{Outcome__c}}",
-                        "badge": "{{Focus_Area__c}}"
-                      },
                       "filter": {
                         "conditionType": "AND",
                         "conditions": [

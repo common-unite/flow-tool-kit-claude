@@ -8,6 +8,10 @@ Read this before reporting a design done. Each row is a mistake seen on a real d
 | A page of block defaults | Start from a numbered design card and change only words, images and colours |
 | A card button linking to `#`, or an Action Card with no deadline or progress count | The package leaves them off: give the button the record's page (`/{{Id}}`), the Action Card a deadline or a count. The generator names each one |
 | Hand-written cards for records | A Repeater or record card on live records |
+| A Repeater's fields written from memory, without their prefix | Read the object first ([listings.md](listings.md)): one wrong filter name stops the whole list on the live page |
+| A filter on `TODAY` | A checkbox formula field on the object, filtered with `isTrue` |
+| The same card written on every Repeater | One entry in `site.json` `recordCards`, named with `recordCard` |
+| A Callout or band added to fill a rule | Nothing the person did not ask for; offer it instead |
 | Repeater cards stacked with no space between rows when the source shows a gap | Set `recordSpacingBottom` (and `recordSpacingHorizontal` for columns) to the source's gaps; the Repeater card lists the sizes |
 | A photo copied into the canvas as a file | Upload it (`asset: true`) and record its `/_blob/` url |
 | Custom HTML where a block exists | A block; the HTML Editor only with a named reason, at most two a page |

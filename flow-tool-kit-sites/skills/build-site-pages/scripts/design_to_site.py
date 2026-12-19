@@ -42,6 +42,7 @@ sys.path.insert(1, str(pathlib.Path(__file__).resolve().parent.parent / "_shared
 sys.path.insert(2, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib" / "orgreads"))
 import brandvalues  # noqa: E402  what each value of a brand kit may be
 import ftkversion  # noqa: E402  the installed Flow Tool Kit version, as flow-tool-kit:org-catalog reads it (issue 577)
+import repeaterquery  # noqa: E402  a Repeater's names and filter against the org, and shared cards (issue 595)
 import siblings  # noqa: E402
 import siteprops  # noqa: E402  design-to-blocks' props check, and what needs Flow Tool Kit 5.10 (issue 577)
 import site_views  # noqa: E402
@@ -101,7 +102,10 @@ parser.add_argument("--palette", help="palette.json: named colours; any \"$name\
 parser.add_argument("--brand-kit", help="brand-kit.json from the flow-tool-kit:brand-kit skill: the palette, theme, fonts and button corners when nothing closer sets them")
 parser.add_argument("--ftk-version", help="the org's installed Flow Tool Kit version (default: site.json ftkVersion); read it with "
                     "python3 <skill>/_shared/lib/orgreads/ftkversion.py --target-org <alias>")
-parser.add_argument("--target-org", help="read the installed Flow Tool Kit version from this org (a read, nothing written)")
+parser.add_argument("--target-org", help="read the installed Flow Tool Kit version, the fields of every Repeater's object and the Form "
+                    "Components the page names from this org (reads, nothing written)")
+parser.add_argument("--objects", help="the org's fields for the page's Repeaters (default: objects.json beside the site config), written by "
+                    "python3 <skill>/_shared/lib/repeaterquery.py read; --target-org reads them fresh instead")
 parser.add_argument("--footer-support", action="append", default=[], metavar="c:<component>",
                     help="a support component of your own for the theme footer (one that imports the custom components a form loads by name); repeatable")
 args = parser.parse_args()
@@ -414,10 +418,60 @@ def known_component_attributes(item):
     return attributes
 
 
+def listing_problems():
+    """Every Repeater of the page against the org: its filter, sort and card fields, and the Form Component that draws its cards.
+    A wrong name stops the whole Repeater on the live page and nothing else shows it (issue 595), so unread fields stop the build too"""
+    global design
+    if not any(True for _ in repeaterquery.repeaters(design)): return []
+    design, problems = repeaterquery.settle_cards(site_config, design)
+    listed = [(where, item) for where, item in repeaterquery.repeaters(design) if not where.startswith("state ") and item.get("object")]
+    objects, beside = None, pathlib.Path(args.site_config).parent / repeaterquery.OBJECTS_FILE if args.site_config else None
+    if args.target_org:
+        try:
+            objects = repeaterquery.read_objects([item for _, item in listed], args.target_org)
+        except ValueError as error:
+            problems.append(str(error))
+    else:
+        objects = repeaterquery.load_objects(args.objects or beside) if args.objects or beside else None
+    if objects is None and not problems:
+        problems.append("The page has a Repeater and its object's fields were not read from the org, so a wrong field name would only show on the live page: "
+                        "pass --target-org, or --objects with the file repeaterquery.py read writes.")
+    for where, item in listed:
+        problems += [f"Repeater in {where} {problem}." for problem in repeaterquery.problems(item, objects)]
+        if item.get("recordCard") and not item.get("cardComponent") and not item.get("cardInline"):
+            problems.append(f"Repeater in {where} shows the shared card {item['recordCard']!r}, which is not a Form Component in the org yet: make it one "
+                            "(record_card.py choices, then flow-tool-kit:build-form-component, after the person's yes; references/listings-and-record-pages.md), "
+                            "or set \"inline\": true on it in site.json recordCards when the person said no.")
+        name = item.get("cardComponent") or item.get("formQualifiedApiName")
+        if name and args.target_org:
+            made_for, error = repeaterquery.component_object(name, args.target_org)
+            if error:
+                problems.append(f"Repeater in {where}: the Form Component {name} was not read from {args.target_org}: {error}.")
+            elif made_for is None:
+                problems.append(f"Repeater in {where} shows the Form Component {name}, which is not in {args.target_org} (a record component's name ends in _v0).")
+            elif made_for != item["object"]:
+                problems.append(f"Repeater in {where} lists {item['object']} and its Form Component {name} is for {made_for}.")
+        elif name:
+            unread_components.add(name)
+    return problems
+
+
+def place_shared_cards():
+    """Once checked, a Repeater whose shared card is a Form Component shows that component; the design's keys stay out of the page"""
+    for _, item in repeaterquery.repeaters(design):
+        if item.get("cardComponent"):
+            item["formQualifiedApiName"] = item["cardComponent"]
+            for key in ("card", "cardType"): item.pop(key, None)
+        for key in ("recordCard", "cardComponent", "cardInline"): item.pop(key, None)
+
+
+unread_components = set()
+
+
 def validate():
     """A listing that silently disappears is the usual surprise: a Repeater must arrive with its object and card,
     and a section's columns must add up to 12."""
-    problems = []
+    problems = listing_problems()
     for region in ("sections", "header", "footerContent"):
         if not isinstance(design.get(region), list): continue
         for s, section in enumerate(design[region], 1):
@@ -453,6 +507,9 @@ def validate():
 
 
 validate()
+place_shared_cards()
+for name in sorted(unread_components):
+    notes.append(f"The Form Component {name} draws this page's cards and was not read back: run again with --target-org before calling the page done")
 
 
 def image_names(value, found):

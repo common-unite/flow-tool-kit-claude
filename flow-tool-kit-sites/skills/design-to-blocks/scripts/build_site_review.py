@@ -58,6 +58,7 @@ sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
 import siblings  # noqa: E402
 import sentstate  # noqa: E402
 import canvasimages  # noqa: E402  every canvas picture an upload of 1 MB or less (issue 492)
+import repeaterquery  # noqa: E402  a Repeater's names and filter against the org, and shared cards (issue 595)
 import siteprops  # noqa: E402  the props check build-site-pages runs too, and what needs Flow Tool Kit 5.10 (issue 577)
 from siteprops import props_problems  # noqa: E402
 
@@ -208,8 +209,47 @@ def load_site(folder):
         path = folder / "pages" / f"{entry['urlName']}.json"
         if not path.exists():
             raise SiteError(f"site.json lists page {entry['urlName']} but {path} does not exist")
-        pages.append((entry, merge_page(site, json.loads(path.read_text()))))
+        page, wrong = repeaterquery.settle_cards(site, merge_page(site, json.loads(path.read_text())))
+        if wrong:
+            raise SiteError("\n  ".join(f"{entry['urlName']} {line}" for line in wrong))
+        pages.append((entry, page))
     return site, pages
+
+
+def check_listings(pages, objects):
+    """Every Repeater against the package and, once the org's fields are in objects.json, against the org (issue 595)"""
+    found = [f"{entry['urlName']} section {where}: the Repeater {problem}" for entry, page in pages
+             for where, item in repeaterquery.repeaters(page) for problem in repeaterquery.problems(item, objects)]
+    if found:
+        raise SiteError("A Repeater the live page cannot show (references/listings.md):\n  " + "\n  ".join(found))
+
+
+def card_rows(pages):
+    """One row per page: the record cards of one object are one shared card (site.json recordCards), never a copy on every Repeater"""
+    own = {}
+    for entry, page in pages:
+        for where, item in repeaterquery.repeaters(page):
+            if item.get("card") and not item.get("recordCard") and not where.startswith("state "):
+                own.setdefault(item.get("object"), []).append((entry["urlName"], where))
+    rows = []
+    for entry, page in pages:
+        mine = [(obj, places) for obj, places in own.items() if places[0][0] == entry["urlName"]]  # said once, on the first page that has it
+        copies = [f"{obj} ({', '.join(f'{p} {w}' for p, w in places)})" for obj, places in mine if len(places) > 1]
+        alone = [f"{obj} ({places[0][1]})" for obj, places in mine if len(places) == 1]
+        name = "One shared card for an object's listings"
+        if copies:
+            rows.append((name, None if rebuilt(page) else False, f"these Repeaters each hold their own card: {'; '.join(copies)}. "
+                         "Put each card design once in site.json recordCards and name it with recordCard (references/listings.md)"))
+        elif alone:
+            rows.append((name, None, f"offer to make this card a Form Component other pages can show: {'; '.join(alone)} (references/listings.md)"))
+        else:
+            rows.append((name, True, ""))
+    return rows
+
+
+def rebuilt(page):
+    """True for a page drawn from a design the person gave (references/rebuild.md): what it lacks is named, never asked for"""
+    return bool((page.get("_design") or {}).get("rebuild"))
 
 
 def form_display(item, section):
@@ -791,14 +831,15 @@ def handoff(page, limits):
               for c in s.get("columns") or [] if int(c.get("width") or 12) < column_minimum(limits, (s.get("_design") or {}).get("designCard"))]
     html_items = [(section_id(s, n), i) for n, s in enumerate(sections, 1) for i in items_of(s) if i.get("kind") == "htmlEditor"]
     no_reason = [sid for sid, i in html_items if not (i.get("_design") or {}).get("reason")]
+    asked = None if rebuilt(page) else False  # a rule of taste is a note on a rebuilt design: the source decides
     return [
         ("Each section names its job", all((s.get("_design") or {}).get("job") for s in sections), ""),
         ("Each section names its design card", all((s.get("_design") or {}).get("designCard") for s in sections), ""),
-        ("No two neighbours share a background unless attached", not neighbours, ", ".join(neighbours)),
+        ("No two neighbours share a background unless attached", not neighbours or asked, ", ".join(neighbours)),
         ("At most one entrance", sum(1 for p in blocks if p.get("entrance")) <= 1, f"{sum(1 for p in blocks if p.get('entrance'))} entrances"),
         ("Records come from record cards, not hand-written cards", True, "check by eye"),
-        ("Ends with a closing band, Callout or Action Card", closing, ""),
-        ("Column widths vary somewhere", len(widths) > 1, ""),
+        ("Ends with a closing band, Callout or Action Card", closing or asked, ""),
+        ("Column widths vary somewhere", len(widths) > 1 or asked, ""),
         ("No design in a column narrower than its Column limits", not narrow, ", ".join(narrow)),
         ("Each HTML Editor says why no block does the job", not no_reason, f"add _design.reason to {', '.join(no_reason)}" if no_reason else ""),
         ("Blocks first: at most two HTML Editors on a page", len(html_items) <= 2, f"{len(html_items)} HTML Editors"),
@@ -883,7 +924,8 @@ def image_problems(where, props, client, needs_image=False, tokens=False):
 
 
 def house_checks(page, schema, client=frozenset(), record_page=False):
-    """The mechanical half of references/house-rules.md; each row is (check, passes, what to fix)"""
+    """The mechanical half of references/house-rules.md; each row is (check, passes, what to fix). Passes is None for a note: an offer,
+    or on a rebuilt design (references/rebuild.md) a rule of taste the source did not follow, which nothing is added for"""
     sections = page.get("sections") or []
     blocks = [(section_id(s, n), i.get("props") or {}) for n, s in enumerate(sections, 1) for i in items_of(s) if i.get("kind") == "block"]
     heroes = [(sid, p) for sid, p in blocks if p.get("sectionType") == "hero" and p.get("heroLayout") != "band"]
@@ -906,14 +948,16 @@ def house_checks(page, schema, client=frozenset(), record_page=False):
     images += [p for n, s in enumerate(sections, 1) for i in items_of(s) if i.get("kind") == "repeater"
                for r, rec in enumerate((i.get("_design") or {}).get("sampleRecords") or [], 1)
                for p in image_problems(f"{section_id(s, n)} record {r}", rec, client, i.get("cardType") in IMAGE_CARDS, True)]
+    asked = None if rebuilt(page) else False
     return [
-        ("Opening hero on a photo with a scrim", bool(opening and band(opening)),
+        ("Opening hero on a photo with a scrim", bool(opening and band(opening)) or asked,
          "" if opening and band(opening) else "set backgroundImageAsset (a packaged FlowToolKit__Background_* photo) and backgroundOverlay tint, side or bottom"),
-        ("Heroes use the range", not thin, "; ".join(thin)),
-        ("A full-bleed photo band below the hero", bool(bands), ", ".join(bands) or "add one: width full, backgroundImageAsset, backgroundOverlay"),
-        ("Tabs carry rich content, not only text", not text_tabs, ", ".join(text_tabs)),
-        ("No block left at its defaults", not plain_blocks, ", ".join(plain_blocks)),
-        ("Designs vary down the page", not repeated, ", ".join(f"{c} used twice" for c in repeated)),
+        ("Heroes use the range", not thin or asked, "; ".join(thin)),
+        ("A full-bleed photo band below the hero", bool(bands) or None,
+         ", ".join(bands) or ("the design has none; nothing is added" if rebuilt(page) else "none: offer one when the page has words worth a band; never add a block only to have it")),
+        ("Tabs carry rich content, not only text", not text_tabs or asked, ", ".join(text_tabs)),
+        ("No block left at its defaults", not plain_blocks or asked, ", ".join(plain_blocks)),
+        ("Designs vary down the page", not repeated or asked, ", ".join(f"{c} used twice" for c in repeated)),
         ("Sample and placeholder images are package demo assets, and draw", not images, "; ".join(images)),
     ]
 
@@ -959,9 +1003,10 @@ def jobs_inner(site, pages, limits, schema=None, client=frozenset()):
             for s in page.get(region) or []:
                 rows.append(([esc(entry.get("title") or entry["urlName"]), region, esc((s.get("_design") or {}).get("job") or "Shared"), "", "", "", ""], "#f3f3f3"))
     checks = []
-    for (entry, page), markup_row in zip(pages, markup_rows(site, pages)):
-        for name, ok, note in handoff(page, limits) + house_checks(page, schema or {}, client, bool(entry.get("recordObject"))) + [markup_row]:
-            checks.append(([esc(entry.get("title") or entry["urlName"]), esc(name), "Pass" if ok else "Fix", esc(note)], "#ffffff" if ok else "#fde2e2"))
+    for (entry, page), markup_row, card_row in zip(pages, markup_rows(site, pages), card_rows(pages)):
+        for name, ok, note in handoff(page, limits) + house_checks(page, schema or {}, client, bool(entry.get("recordObject"))) + [card_row, markup_row]:
+            result, fill = ("Note", "#fff8c4") if ok is None else ("Pass", "#ffffff") if ok else ("Fix", "#fde2e2")
+            checks.append(([esc(entry.get("title") or entry["urlName"]), esc(name), result, esc(note)], fill))
     if version_line(site, pages):
         checks.append((["Site", "Flow Tool Kit version", "Note", esc(version_line(site, pages))], "#fff8c4"))
     inner = (f'<h1 style="margin: 0; font-size: 44px">Section jobs and the handoff checklist</h1>'
@@ -972,7 +1017,7 @@ def jobs_inner(site, pages, limits, schema=None, client=frozenset()):
     return inner, height, checks
 
 
-def collect_inner(pages):
+def collect_inner(pages, objects=None):
     rows = []
     for entry, page in pages:
         title = esc(entry.get("title") or entry["urlName"])
@@ -983,6 +1028,8 @@ def collect_inner(pages):
                 rows.append(([title, esc(section_id(s, n)), esc(c)], "#fff8c4"))
             for r in sample_needed(s, False):
                 rows.append(([title, esc(section_id(s, n)), esc(f"Sample records for the {r.get('cardType') or 'record'} repeater on {r.get('object') or '[object]'}")], "#fde2e2"))
+        for where, item in repeaterquery.repeaters(page) if objects is None else []:  # no org was read: every name is a question
+            rows.append(([title, esc(where), esc(f"API names to confirm in the org, prefix included, for the repeater: {item.get('object')}: {', '.join(repeaterquery.names_used(item))}")], "#fde2e2"))
     inner = (f'<h1 style="margin: 0; font-size: 44px">Content to collect</h1>'
              f'<p style="margin: 0; font-size: 14px">{len(rows)} items: photos, copy and numbers still owed, every [CONFIRM: ...] in the copy (yellow), and what a repeater needs (red).</p>'
              + table(["Page", "Where", "What"], rows or [(["", "", "Nothing outstanding"], "#ffffff")]))
@@ -1025,7 +1072,8 @@ def image_names(site, trees):
         for s in strings(value):
             if s in own:
                 names.add(s)
-            names.update(m.group(0) for m in re.finditer(r"FlowToolKit__[A-Za-z0-9_]+", s))
+            names.update(m.group(0) for m in re.finditer(r"FlowToolKit__[A-Za-z0-9_]+", s)
+                         if not re.search(r"__(?:c|r|mdt)$", m.group(0)))  # a packaged field or object is no picture
             names.update("resource:" + m.group(1) for m in re.finditer(r"resource:([A-Za-z0-9_./-]+)", s))
     return names
 
@@ -1319,7 +1367,9 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
             raise SiteError(f"Stopped: {exc}. Nothing was changed.")
     config, _ = find_config(site_dir, config_arg)
     ds = design_system(config)
+    objects = repeaterquery.load_objects(site_dir / repeaterquery.OBJECTS_FILE)
     warnings = [w for entry, page in pages for w in validate(entry["urlName"], page, schema, site, entry)]
+    check_listings(pages, objects)
     refused = siteprops.gate(needs_510(pages), site.get("ftkVersion"))
     if refused:  # after an org read, the canvas draws only what the org's Flow Tool Kit supports
         raise SiteError(refused)
@@ -1395,12 +1445,13 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
 
     client = frozenset(site.get("assets") or {})
     for entry, page in pages:
-        warnings += [f"{entry['urlName']}: {name}: {note}" for name, ok, note in house_checks(page, schema, client, bool(entry.get("recordObject"))) if not ok]
+        warnings += [f"{entry['urlName']}: {name}: {note}" for name, ok, note in house_checks(page, schema, client, bool(entry.get("recordObject"))) if ok is False]
+    warnings += [f"{entry['urlName']}: {name}: {note}" for (entry, _), (name, ok, note) in zip(pages, card_rows(pages)) if ok is False]
     warnings += [f"{entry['urlName']}: {note}" for (entry, _), (_, ok, note) in zip(pages, markup_rows(site, pages)) if not ok]
     jinner, jh, checks = jobs_inner(site, pages, limits, schema, client)
     (project / "SectionJobs.dc.html").write_text(static_artboard("Section jobs", 1800, jh, jinner))
     boards["SectionJobs.dc.html"] = {"x": 0, "y": y, "w": 1800, "h": min(jh, CAP), "title": "Section jobs and handoff checklist"}
-    cinner, ch, collect = collect_inner(pages)
+    cinner, ch, collect = collect_inner(pages, objects)
     (project / "ContentToCollect.dc.html").write_text(static_artboard("Content to collect", 1400, ch, cinner))
     boards["ContentToCollect.dc.html"] = {"x": 1880, "y": y, "w": 1400, "h": min(ch, CAP), "title": "Content to collect"}
     order += ["SectionJobs.dc.html", "ContentToCollect.dc.html"]

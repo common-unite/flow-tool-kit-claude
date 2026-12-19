@@ -126,6 +126,7 @@ class Puller:
         for name, hexv in palette.items():
             if name not in ("brand", "accent"):
                 self.names.setdefault(str(hexv).lower(), name)
+        self.cards, self.drawn_cards = {}, {}  # site.json recordCards, the cards several Repeaters share, and as they were drawn
         self.log = []
 
     def unpalette(self, live, old=None):
@@ -183,6 +184,9 @@ class Puller:
                 self.log.append(f"{where}: new block {node['p'].get('sectionType')}")
                 return {"kind": "block", "props": self.unpalette(node["p"])}
             raise PullError(f"{where}: a new {c} on the canvas; add it to page.json by hand")
+        shared = self.drawn_cards.get(old.get("recordCard")) if c == "SB.Repeater" else None
+        if shared:  # the card lives once in site.json recordCards: drawn from there, and a change goes back there
+            old = dict(old, card=copy.deepcopy(shared.get("card") or {}), **({"cardType": shared["cardType"]} if shared.get("cardType") else {}))
         drawn = gen.item_node(old, self.palette, False, standin)
         if c == "SB.Block":
             return dict(old, props=self.patch(old.get("props") or {}, drawn["p"], node["p"], where))
@@ -207,6 +211,27 @@ class Puller:
         return old
 
     def repeater(self, node, old, drawn, where):
+        new = self.own_repeater(node, old, drawn, where)
+        shared = self.cards.get(old.get("recordCard"))
+        if shared:
+            was = self.drawn_cards[old["recordCard"]]
+            for k in ("card", "cardType"):
+                v, before = new.pop(k, None), was.get(k)
+                if v is not None and v != before:  # only what changed here, so a page left as it was never undoes another page's edit
+                    if k == "card":
+                        card = shared.setdefault("card", {})
+                        for name in {*v, *(before or {})}:
+                            if name not in v:
+                                card.pop(name, None)
+                            elif v[name] != (before or {}).get(name):
+                                card[name] = v[name]
+                    else:
+                        shared[k] = v
+                    self.log.append(f"{where}: the shared card {old['recordCard']!r} in site.json changed, for every Repeater that names it"
+                                    + (f"; change the Form Component {shared['formQualifiedApiName']} too, after its own yes" if shared.get("formQualifiedApiName") else ""))
+        return new
+
+    def own_repeater(self, node, old, drawn, where):
         new = copy.deepcopy(old)
         for k in gen.REPEATER_KEYS:
             if drawn["p"].get(k) != node["p"].get(k):
@@ -281,6 +306,8 @@ def pull(site_dir, live_dir, dry_run=False):
     p = Puller(site.get("palette") or {})
     site_raw = json.loads((site_dir / "site.json").read_text())
     shared = site_raw.get("page") or {}
+    p.cards = site_raw.get("recordCards") or {}
+    p.drawn_cards = copy.deepcopy(p.cards)
     writes, header_seen, footer_seen = {}, False, False
     drawn = set()
     page_names = {e["urlName"] for e, _ in pages}

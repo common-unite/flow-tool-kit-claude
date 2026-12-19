@@ -1,0 +1,112 @@
+{
+ "Funding_Award__c": {
+  "Amount_Text__c": {
+   "filterable": true,
+   "label": "Amount Text",
+   "sortable": true,
+   "type": "STRING"
+  },
+  "Award_Date__c": {
+   "filterable": true,
+   "label": "Award Date",
+   "sortable": true,
+   "type": "DATE"
+  },
+  "Award_Year__c": {
+   "filterable": true,
+   "label": "Award Year",
+   "sortable": true,
+   "type": "STRING"
+  },
+  "Focus_Area__c": {
+   "filterable": true,
+   "label": "Focus Area",
+   "sortable": true,
+   "type": "PICKLIST"
+  },
+  "Funding_Opportunity__c": {
+   "filterable": true,
+   "label": "Funding Opportunity",
+   "referenceTo": [
+    "Funding_Opportunity__c"
+   ],
+   "relationshipName": "Funding_Opportunity__r",
+   "sortable": true,
+   "type": "REFERENCE"
+  },
+  "Grantee_Name__c": {
+   "filterable": true,
+   "label": "Grantee Name",
+   "sortable": true,
+   "type": "STRING"
+  },
+  "Name": {
+   "filterable": true,
+   "label": "Award Name",
+   "sortable": true,
+   "type": "STRING"
+  },
+  "Outcome__c": {
+   "filterable": true,
+   "label": "Outcome",
+   "sortable": true,
+   "type": "STRING"
+  }
+ },
+ "Funding_Opportunity__c": {
+  "Award_Range__c": {
+   "filterable": true,
+   "label": "Award Range",
+   "sortable": true,
+   "type": "STRING"
+  },
+  "Category__c": {
+   "filterable": true,
+   "label": "Category",
+   "sortable": true,
+   "type": "PICKLIST"
+  },
+  "Close_Date__c": {
+   "filterable": true,
+   "label": "Close Date",
+   "sortable": true,
+   "type": "DATE"
+  },
+  "Deadline_Label__c": {
+   "filterable": true,
+   "label": "Deadline Label",
+   "sortable": true,
+   "type": "STRING"
+  },
+  "Decision_Time__c": {
+   "filterable": true,
+   "label": "Decision Time",
+   "sortable": true,
+   "type": "STRING"
+  },
+  "Name": {
+   "filterable": true,
+   "label": "Fund Name",
+   "sortable": true,
+   "type": "STRING"
+  },
+  "Photo__c": {
+   "filterable": true,
+   "label": "Photo",
+   "sortable": true,
+   "type": "URL"
+  },
+  "Status__c": {
+   "filterable": true,
+   "label": "Status",
+   "sortable": true,
+   "type": "PICKLIST"
+  },
+  "Who_Can_Apply__c": {
+   "filterable": true,
+   "label": "Who Can Apply",
+   "sortable": true,
+   "type": "STRING"
+  }
+ }
+}

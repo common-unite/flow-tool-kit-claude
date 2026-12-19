@@ -9,7 +9,7 @@ Step 2. What `design_to_site.py` writes into the site bundle, and why.
 
 ## What it refuses and prints
 
-SKILL.md, Step 2. It refuses, naming the section, a Repeater without its object and card and a section whose columns are not one to four adding to 12. It prints the files it wrote, how many Flow Tool Kit components the page should show (Step 7 checks that number), the page's audience from `site.json`, the images it names (the organization's own must be public Asset Files in the org), the deploy and publish commands, the lines every report carries (Step 8), and each **Deviation**: something the site cannot take as drawn, including a record page or repeater the free edition will not show. Every deviation goes in the report.
+SKILL.md, Step 2. It refuses, naming the section, a Repeater without its object and card, one naming a field, operator or value the org would not take, one whose shared card is not in the org yet and a section whose columns are not one to four adding to 12. It prints the files it wrote, how many Flow Tool Kit components the page should show (Step 7 checks that number), the page's audience from `site.json`, the images it names (the organization's own must be public Asset Files in the org), the deploy and publish commands, the lines every report carries (Step 8), and each **Deviation**: something the site cannot take as drawn, including a record page or repeater the free edition will not show. Every deviation goes in the report.
 
 ## The lines every report carries
 

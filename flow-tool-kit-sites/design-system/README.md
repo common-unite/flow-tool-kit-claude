@@ -28,7 +28,7 @@ Colors come in three layers: the site's branding (the `site-brand`, `site-accent
 - `Features*` (22): one setting's whole range across real designs: card surfaces, background gradients and textures, image styles, button styles, borders, width modes, icon styles, column ratios, dark backgrounds, stats options, motion, background photos.
 - `Page*` (14): whole demo pages (funding, program, volunteer, image blocks, record cards, marketing) with their sections and column widths: the starting shape for a page of that kind.
 
-A page made only of default variants is not finished. Every page should use the range: a photo hero with motion (`backgroundEffect: "kenburns"`, an `entrance` on the opening block only), a `parallax` photo band mid-page, attached stats (`attachToPrevious`), mixed column widths (7/5, 8/4), deep colour fields alternating with white and a light tint, record cards for anything that is a record, and the packaged photos and bears.
+A page made only of default variants is not finished. Every page should use the range: a photo hero with motion (`backgroundEffect: "kenburns"`, an `entrance` on the opening block only), a `parallax` photo band behind a section the page already needs, attached stats (`attachToPrevious`), mixed column widths (7/5, 8/4), deep colour fields alternating with white and a light tint, record cards for anything that is a record, and the packaged photos and bears.
 
 **Do**
 - Build a page as `Page` > `Section` > `Column` > blocks, the way Experience Builder stacks it.

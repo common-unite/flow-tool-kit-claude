@@ -39,7 +39,7 @@ A program portal always has these, and each follows one shape:
 
 | Page | Rows |
 |---|---|
-| Listing | Band hero with inline stats; the Repeater (inline record-card form, photo-overlay cards) with an Action Card and Facts beside it; one explanatory `facts` block; a closing band with the two calls to action |
+| Listing | Band hero with inline stats; the Repeater (inline record-card form, photo-overlay cards) with an Action Card and Facts beside it; a closing band with the two calls to action |
 | Parent record (a program, a fund, an event) | Photo hero from the record's image field with `backgroundEffect: kenburns`, badges from picklists, heading `{{Name}}`; an attached `statsBar` of the record's numbers; a split `hero` with the record's story as `description` and `heroMedia: facts`; a Repeater of its children filtered on the lookup `eq {!recordId}`; a closing band naming the record |
 | Child record (a session, a grant, a shift) | Photo hero from the parent's image (`{{Parent__r.Photo__c}}`), the parent's name as the eyebrow, badges for status; an attached facts strip; the description beside a facts card; a closing band |
 
