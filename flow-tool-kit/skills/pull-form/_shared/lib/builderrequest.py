@@ -346,8 +346,10 @@ def template_rows(data, namespace):
 # ---- the gate in Claude Code ----------------------------------------------------------------------------------------
 
 PACKAGE_NAMESPACE = "FlowToolKit"
+# The extensions (Duplicate Checker, V4S, Surveys and the rest) share the namespace; only this one is Flow Tool Kit itself
+BASE_PACKAGE = "Flow Tool Kit: Form and Table Builder"
 # org-catalog's packages read (ocqueries.CONVERSION "packages"), for a skill that has no catalog to take the version from
-VERSION_SOQL = ("SELECT SubscriberPackage.NamespacePrefix, SubscriberPackageVersion.MajorVersion, SubscriberPackageVersion.MinorVersion, "
+VERSION_SOQL = ("SELECT SubscriberPackage.NamespacePrefix, SubscriberPackage.Name, SubscriberPackageVersion.MajorVersion, SubscriberPackageVersion.MinorVersion, "
                 "SubscriberPackageVersion.PatchVersion, SubscriberPackageVersion.BuildNumber FROM InstalledSubscriberPackage")
 # TEST ONLY, never set in a person's session: force the version the gate reads (a package dev org has no installed package
 # row, so the version reads "not installed" there) and the action's namespace with it. Slice 584's org_components.py
@@ -361,13 +363,17 @@ def forced_version():
 
 
 def version_from_rows(rows):
-    """The Flow Tool Kit version from VERSION_SOQL's rows (the sf CLI's nested records), or None"""
+    """The Flow Tool Kit version from VERSION_SOQL's rows (the sf CLI's nested records), or None: the base package's row,
+    whatever extensions are beside it; with no row of that name, the highest version (an extension's is far lower)"""
+    found = []
     for row in rows or []:
-        if ((row.get("SubscriberPackage") or {}).get("NamespacePrefix") or "") == PACKAGE_NAMESPACE:
+        package = row.get("SubscriberPackage") or {}
+        if (package.get("NamespacePrefix") or "") == PACKAGE_NAMESPACE:
             version = row.get("SubscriberPackageVersion") or {}
             parts = [version.get(k) for k in ("MajorVersion", "MinorVersion", "PatchVersion", "BuildNumber")]
-            return ".".join(str(p) for p in parts if p is not None) or None
-    return None
+            text = ".".join(str(p) for p in parts if p is not None)
+            found.append((package.get("Name") == BASE_PACKAGE, version_tuple(text) or (), text))
+    return (max(found)[2] or None) if found else None
 
 
 def gate(version):
