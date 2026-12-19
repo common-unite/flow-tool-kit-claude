@@ -96,6 +96,10 @@ Updates arrive on their own, Team included: the marketplace's **Sync automatical
 
 **Brand kits and form links in chat use Claude in Chrome.** In claude.ai chat, Claude reads your website and the forms you convert in Claude in Chrome. Allow your website in two places: in Claude in Chrome, and in the domains Claude is allowed to reach (an Owner setting in claude.ai, under Organization settings, Capabilities; add `tfaforms.com` too for FormAssembly). To convert a form, paste its link: Claude never asks you to save or attach the page. Claude checks first and says how when Chrome is off.
 
+## Let Claude read the Flow Tool Kit docs (optional)
+
+Our published docs have their own docs server, so Claude can search and read them while you work. Ask Claude to "connect the Flow Tool Kit docs" and it walks you through it, or follow [the steps](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/getting-started#optional-let-claude-read-the-flow-tool-kit-docs). It is public: no sign-in, and it never touches your Salesforce org.
+
 ## The design systems
 
 The form review canvases draw with the FlowToolKit Forms design system (form components). It ships inside this plugin, in its own `design-system/` folder, at the version that matches the plugin; FlowToolKit Site Blocks (site design blocks) ships the same way in Flow Tool Kit (Sites): there is nothing to download, attach or unpack, in Claude Code or in claude.ai chat (Team and Enterprise included), and each plugin update brings the matching kit. A canvas carries the files it draws with, so drawing never installs a design system; your own copy in your claude.ai account is installed only when you ask for one, and a copy you have is updated in place, same link, never copied again. Ask Claude to "check my Flow Tool Kit design systems" to see the version this plugin ships and the one you have installed. Details: [The design systems](https://common-unite.gitbook.io/flow-tool-kit-or-form-and-table-builder/flow-tool-kit-for-claude/flow-tool-kit-for-claude#the-design-systems).

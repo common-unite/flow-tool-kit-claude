@@ -1,6 +1,6 @@
 ---
 name: ftk-start
-description: Flow Tool Kit (FTK) forms in Salesforce. Load it first, silently (no line before it or "I'll load"), whenever someone wants a form built, converted, designed or changed, even when they never say Flow Tool Kit or Form Template, or names Flow Tool Kit forms. Use for "let's add this form to Salesforce", "can we convert this form?", a PDF, Word file, screenshot or photo of a form, a FormAssembly, Jotform, Google Forms or other form link, a new form template, flow form or form component, an intake, application, registration or sign-up form, a Repeater or Table, a mockup before building, or "can you see my Salesforce org from here?". Experience Cloud site pages go to sites-start.
+description: Flow Tool Kit (FTK) forms in Salesforce. Load it first, silently (no line before it or "I'll load"), whenever someone wants a form built, converted, designed or changed, even when they never say Flow Tool Kit or Form Template, or names Flow Tool Kit forms. Use for "let's add this form to Salesforce", "can we convert this form?", a PDF, Word file or photo of a form, a FormAssembly, Jotform or other form link, a new form template, flow form or form component, an application, registration or sign-up form, a Repeater or Table, a mockup before building, "can you see my Salesforce org from here?", or "connect the Flow Tool Kit docs". Experience Cloud site pages go to sites-start.
 ---
 
 # FTK Start
@@ -97,7 +97,7 @@ Then the draft, every gap listed as an assumption, and **ask only what blocks th
 
 ## Routing
 
-Which skills a request runs, in order, and site pages: [references/routing.md](references/routing.md). Read it for a request that is not a form's first canvas, and after the first canvas for the steps that follow it; never before a first canvas.
+Which skills a request runs, in order, site pages, and connecting our docs: [references/routing.md](references/routing.md). Read it for a request that is not a form's first canvas, and after the first canvas for the steps that follow it; never before a first canvas.
 
 ## The rest of this plugin
 
