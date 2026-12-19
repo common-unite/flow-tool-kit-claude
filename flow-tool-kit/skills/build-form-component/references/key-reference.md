@@ -52,7 +52,7 @@ Identity and content: `QualifiedApiName__c`, `position__c` (number), `title__c` 
 | `lwcComponentName__c` | A custom LWC (`c:myWidget`, exposing `@api record` and `@api objectApiName`) |
 | `formComponent__c`, `hideHeaders__c` | Embed another component; hide its headers |
 | `Default_Table_Form__c`, `Default_Table_Form_bulk__c` | A table section's row form and bulk-edit form |
-| `Banner__c`, `Record_Card__c` | Settings JSON for a banner or a record card section |
+| `Banner__c`, `Record_Card__c` | Settings JSON for a banner or a record card section. A record card's `link` and each button's `url` is `/{{Id}}`, the card's This record choice, which opens the record at the right address on every host. A custom address only for an external page, or to pre-fill URL parameters; never a fixed path to the record |
 | `Custom_CSS_Style__c` | Long text |
 
 ## 3. Field

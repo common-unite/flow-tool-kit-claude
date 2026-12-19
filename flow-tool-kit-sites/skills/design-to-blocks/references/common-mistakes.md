@@ -6,7 +6,8 @@ Read this before reporting a design done. Each row is a mistake seen on a real d
 |---|---|
 | Editing the canvas and forgetting `page.json` | Change `page.json`; redraw. Pull canvas edits back before a review round |
 | A page of block defaults | Start from a numbered design card and change only words, images and colours |
-| A card button linking to `#`, or an Action Card with no deadline or progress count | The package leaves them off: give the button the record's page (`/{{Id}}`), the Action Card a deadline or a count. The generator names each one |
+| A card button linking to `#`, or an Action Card with no deadline or progress count | The package leaves them off: give the button This record (`/{{Id}}`), the Action Card a deadline or a count. The generator names each one |
+| A card button with a fixed path to its record (`/funding/{{Id}}`) | `/{{Id}}`, This record: the site's own address for that record. A fixed path is a guess at the site's route, and a wrong one opens Invalid Page |
 | Hand-written cards for records | A Repeater or record card on live records |
 | A Repeater's fields written from memory, without their prefix | Read the object first ([listings.md](listings.md)): one wrong filter name stops the whole list on the live page |
 | A filter on `TODAY` | A checkbox formula field on the object, filtered with `isTrue` |

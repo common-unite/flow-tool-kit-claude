@@ -100,7 +100,7 @@
         "buttons": [
           {
             "label": "View fund",
-            "url": "/funding/{{Id}}",
+            "url": "/{{Id}}",
             "style": "link"
           }
         ]
