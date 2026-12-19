@@ -308,6 +308,23 @@ def path_problem(path, obj, objects):
     return unknown(f"card shows {{{{{path}}}}}, the field", steps[-1], current, fields)
 
 
+RECORD_PATH = re.compile(r"/(?!sfc/)[^?#]*\{\{\s*Id\s*\}\}[^?#]*")
+
+
+def link_problems(card):
+    """A fixed address to the card's own record. "/{{Id}}" is the card's This record choice: the package turns it into the address each
+    site uses, where a fixed path breaks on a site that names the page another way (issue 603). An address with a ? pre-fills something"""
+    buttons = card.get("buttons") or []
+    if isinstance(buttons, str):
+        try:
+            buttons = json.loads(buttons)
+        except ValueError:
+            buttons = []
+    links = [("the card link", card.get("link"))] + [(f"the button {b.get('label')!r}", b.get("url")) for b in buttons if isinstance(b, dict)]
+    return [f"opens the record from {name} with a fixed address, {url}: use /{{{{Id}}}} (This record), which is right on every site"
+            for name, url in links if isinstance(url, str) and url.strip() != "/{{Id}}" and RECORD_PATH.fullmatch(url.strip())]
+
+
 def problems(item, objects=None):
     """What in one Repeater the package would refuse or leave blank. objects: {object: fields} as slim() gives, or None"""
     obj = item.get("object")
@@ -317,7 +334,7 @@ def problems(item, objects=None):
         if missing:
             return [f"needs the fields of {', '.join(missing)}, which were not read from the org"]
         fields = objects[obj]
-    found = filter_problems(item, fields) + live_problems(item, fields, objects)
+    found = filter_problems(item, fields) + live_problems(item, fields, objects) + link_problems(item.get("card") or {})
     sort = item.get("sortField")
     if sort and fields is not None and sort != "Id":
         if sort not in fields:

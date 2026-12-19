@@ -38,9 +38,11 @@ A record card is a design people change later, so it is made once, as a Form Com
 
 ```json
 "recordCards": {"funding-opportunity": {"label": "Funding Opportunity Card", "object": "Funding_Opportunity__c", "cardType": "mediaTop",
-  "card": {"title": "{{Name}}", "subtitle": "{{Award_Range__c}}", "buttons": [{"label": "View fund", "url": "/funding/{{Id}}", "style": "link"}]}}}
+  "card": {"title": "{{Name}}", "subtitle": "{{Award_Range__c}}", "buttons": [{"label": "View fund", "url": "/{{Id}}", "style": "link"}]}}}
 ```
 
-and name it on the Repeater: `{"kind": "repeater", "recordCard": "funding-opportunity", "columns": 3, "filter": ...}`, with no `card`, `cardType` or `object` of its own. Two designs for one object (open funds with photos, past ones as a strip) are two entries.
+The button opens the record with `/{{Id}}`, the card's own **This record** choice, right on every site. That is the default for every card link and button. A custom address is only for an external page, or to pre-fill URL parameters (`/apply?fundId={{Id}}`); a fixed path to the record is refused.
+
+Name the card on the Repeater: `{"kind": "repeater", "recordCard": "funding-opportunity", "columns": 3, "filter": ...}`, with no `card`, `cardType` or `object` of its own. Two designs for one object (open funds with photos, past ones as a strip) are two entries.
 
 At hand-off, say which cards will become Form Components and what that gives: one change reaches every page. build-site-pages creates each one after its own yes. If the person says no, set `"inline": true` on the entry and each page keeps its own copy.

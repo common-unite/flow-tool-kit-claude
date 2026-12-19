@@ -6,7 +6,7 @@ A list of records (programs, plots, events) is a Form (Dynamic Repeater) showing
 
 ```json
 {"kind": "repeater", "object": "Program__c", "cardType": "photoOverlay", "columns": 3, "pageSize": 6, "recordSpacingBottom": "large",
- "card": {"title": "{{Name}}", "eyebrow": "{{Season__c}}", "imageSource": "url", "imageUrl": "{{Photo__c}}", "link": "/program/{{Id}}"},
+ "card": {"title": "{{Name}}", "eyebrow": "{{Season__c}}", "imageSource": "url", "imageUrl": "{{Photo__c}}", "link": "/{{Id}}"},
  "filter": {"conditionType": "AND", "conditions": [{"position": 1, "fieldApiName": "Status__c", "operator": "eq", "value": "Open"}]},
  "sortField": "Start_Date__c", "sortDirection": "ASC", "emptyMessage": "No programs are open right now. Check back in the spring."}
 ```
@@ -14,7 +14,7 @@ A list of records (programs, plots, events) is a Form (Dynamic Repeater) showing
 - The generator writes the repeater's settings as the component stores them: an inline form on the object with one record card section, the card as a JSON string inside it, and the column counts (`columns` on desktop; 2 on a tablet and 1 on a phone unless `mediumColumns` or `smallColumns` is set).
 - **Card spacing.** `recordSpacingBottom` is the gap between rows and twice `recordSpacingHorizontal` the gap between columns. Copy the design's gaps; with none to copy, `recordSpacingBottom: "large"` makes the rows sit as far apart as the columns do by default (1.5rem).
 - **Names are checked against the org.** Pass `--target-org` (or `--objects`, the `objects.json` design-to-blocks read). A filter, sort or card field the object does not have stops the build and names the nearest one; so do an operator or value the package does not take and a relative date such as `TODAY` (a checkbox formula field, filtered with `isTrue`, does that job). One of these would stop the whole list on the live page. With neither option the build stops too.
-- Card slots take `{{Field}}` and parent paths (`{{Account.Name}}`). `link: "/{{Id}}"` style links resolve to the object's page on the site.
+- Card slots take `{{Field}}` and parent paths (`{{Account.Name}}`). **A card's link or button is `/{{Id}}`**, the card's own "This record" choice: the package turns it into the record's address on that site. A fixed path to the record (`/program/{{Id}}`) stops the build. Write a custom address only for an external page, or to pre-fill URL parameters (`/apply?programId={{Id}}`). A site with no page for the object leaves the link off: add the object's page.
 - A repeater without `object` and a `card` (or `formQualifiedApiName`, an existing Form Component) stops the build, naming its section: a listing drawn only from sample records would otherwise vanish from the page.
 - A color set on the repeater (`brandColor`, `accentColor`) reaches every card.
 - **A card photo from a rich text field.** `imageUrl` takes a link field as written, or a rich text or formula field: the card shows the first image in the value. A rich text Photo field where staff paste a picture works as the card photo, with no separate link field.

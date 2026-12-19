@@ -384,8 +384,8 @@ def undrawn(item):
         cards = [item.get("card") or {}] + ((item.get("_design") or {}).get("sampleRecords") or [])
         labels = {str(b.get("label")) for c in cards for b in c.get("buttons") or []
                   if isinstance(b, dict) and not b.get("type") and not str(b.get("url") or "").replace("#", "").strip()}
-        return [f'the card button "{label}" has no address, and the package leaves such a button off the card. Give it the record\'s page '
-                '("/{{Id}}", or the page\'s path ending in {{Id}}), another address, or take it out' for label in sorted(labels)]
+        return [f'the card button "{label}" has no address, and the package leaves such a button off the card. Give it "/{{Id}}" '
+                '(This record), another address, or take it out' for label in sorted(labels)]
     if item.get("kind") == "block" and props.get("sectionType") == "actionCard" and not props.get("deadline") \
             and (props.get("progressCurrent") in (None, "") or not props.get("progressTotal")):
         return ["the Action Card has no deadline and no progress count (progressCurrent with progressTotal), so the package draws no label "

@@ -40,7 +40,8 @@ Each of these is a miss of a rule above, and the generator names most of them:
 - Colour comes from the site's palette: the deep colour for the serious sections, one accent, and white, tint, deep and photo bands in turn. Padding is `x-large` top and bottom for full sections and `medium` for strips and paired blocks.
 - Header and footer come from the design system's sections or the site's standard theme header, menu and footer; no custom component for them.
 - Every page ends with a closing band or an Action Card. *Checked.*
-- Buttons point to `#` until their target page exists: a link to a page that does not exist fails in the preview.
+- A record card's link or button is This record, `/{{Id}}`: never a fixed path to the record. *Checked.*
+- Other buttons point to `#` until their target page exists: a link to a page that does not exist fails in the preview.
 
 ## Copy and numbers
 
