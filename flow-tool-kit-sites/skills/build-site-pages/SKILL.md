@@ -24,14 +24,14 @@ Four facts decide most of what goes wrong with an LWR site. Hold them through ev
 
 **Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
 
-Claude Code, local or on the web, with the Salesforce CLI and Node, does everything. In claude.ai chat, say plainly, in one line, that **deploying and publishing need Claude Code**, and hand over the files (`references/files.md`, Where it runs).
+Claude Code, local or on the web, with the Salesforce CLI and Node, does everything. In claude.ai chat, say in one line that **deploying and publishing need Claude Code**, and hand over the files (`references/files.md`, Where it runs).
 
-On Claude Code on the web, install what is missing first ([references/render-check.md](references/render-check.md), Claude Code on the web) and sign the CLI in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([_shared/standards/runtime.md](_shared/standards/runtime.md), Signing in to Salesforce).
+On Claude Code on the web, install what is missing first ([references/render-check.md](references/render-check.md)) and sign the CLI in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([_shared/standards/runtime.md](_shared/standards/runtime.md), Signing in to Salesforce).
 
 ## Before you start
 
 - **The design.** `_site/<slug>/site.json` and one `_site/<slug>/pages/<urlName>.json` per page, from design-to-blocks. A folder of block files (`blocks/<page>/NN-name.json`) also works. The format, and how each key reaches the site: [references/inputs.md](references/inputs.md).
-- **The project config.** Read `flow-tool-kit.json` at the project root (`_shared/standards/project-config.md`): the org's edition and its audiences. A page for guests needs Step 5; a page only for signed-in members does not. Ask only what the file lacks, and save the answer there.
+- **The project config.** Read `flow-tool-kit.json` at the project root (`_shared/standards/project-config.md`): the org's edition and its audiences. A page for guests needs Step 5; a page only for signed-in members does not. Ask only what it lacks and save it there.
 - **The brand.** `site.json` carries the palette and theme design-to-blocks drew with. When it does not, pass the brand kit's `brand-kit.json`, read from its `<Organization> brand` design system artifact into `_brand/<slug>/` (`_shared/standards/brand-kit.md`, never from the org).
 - **The site exists** in the org (Setup, All Sites), Flow Tool Kit is installed, and the person has named the org to build in. The skill builds in that org; it never chooses one (creating a site: `references/lwr-and-aura.md`).
 - **Forms on the page.** A Form Slot builds only once its Form Template exists (`flow-tool-kit:form-design`, then `flow-tool-kit:build-template`); until then the generator leaves it out and says so. A simple form or a record display needs no Form Template: `flow-tool-kit:new-record-page-form`'s pattern (`references/inputs.md`, A simple form or a record display).
@@ -43,7 +43,7 @@ sf project retrieve start --metadata "DigitalExperienceBundle:site/<Site1>" --ta
 cp -R force-app/main/default/digitalExperiences _site/<slug>/backups/<yyyy-mm-dd>/
 ```
 
-`<Site1>` is the bundle's folder name (the site's API name, usually the name with a `1`). First set `sourceApiVersion` to the org's API version (`references/lwr-and-aura.md`, The org's API version and the public address). People edit sites in Builder without source control, so the org is the only copy of their work: pull again right before the deploy and compare (`diff -rq`) the two pulls. For an Aura site the type is `ExperienceBundle:<Site1>`.
+`<Site1>` is the bundle's folder name (the site's API name, usually the name with a `1`). First set `sourceApiVersion` to the org's API version (`references/lwr-and-aura.md`). People edit sites in Builder, so the org is the only copy of their work: pull again right before the deploy and compare (`diff -rq`) the two pulls. For an Aura site the type is `ExperienceBundle:<Site1>`.
 
 ## Step 2: Generate
 
@@ -52,14 +52,14 @@ Once per page, from the project root:
 ```bash
 python3 <skill>/scripts/design_to_site.py _site/<slug>/pages/<urlName>.json \
   --bundle force-app/main/default/digitalExperiences/site/<Site1> --page <urlName> \
-  --site-config _site/<slug>/site.json [--brand-kit _brand/<brand>/brand-kit.json]
+  --site-config _site/<slug>/site.json [--brand-kit _brand/<brand>/brand-kit.json] --target-org <org-alias>
 ```
 
 Add `--entire-site` on one run (usually the home page) to write the site-wide parts: the header and footer, FlowToolKit LWR Support in the Theme Footer, the branding set, the head tokens and web font, the site's access (public only with `--public-yes`, passed after the person's yes in Step 4; without it a **Site access** line says a guest lands on the login page) and the navigation menu. Add `--footer-support c:<component>` for each support component of your own (fact 4).
 
-It builds the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field. Before writing it runs design-to-blocks' props check, and refuses those on an org below Flow Tool Kit 5.10 (read with `--target-org`).
+It builds the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field. Before writing it runs the props check, and refuses those on an org below Flow Tool Kit 5.10. `--target-org` (reads only) also checks every Repeater's fields and filter values. **A shared record card is made a Form Component first, as its own question** (`references/listings-and-record-pages.md`, A shared card).
 
-What it writes, refuses and prints, and why: [references/what-it-writes.md](references/what-it-writes.md); record pages and listings: `references/listings-and-record-pages.md`. It prints the number of Flow Tool Kit components Step 7 checks, the lines every report carries (Step 8) and each **Deviation**, something the site cannot take as drawn, for the report.
+What it writes, refuses and prints, and why: [references/what-it-writes.md](references/what-it-writes.md); record pages and listings: `references/listings-and-record-pages.md`. It prints Step 7's component count, the lines every report carries (Step 8) and each **Deviation**.
 
 ## Step 3: Photos the page needs
 

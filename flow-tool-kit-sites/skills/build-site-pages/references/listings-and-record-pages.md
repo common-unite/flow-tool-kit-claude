@@ -13,6 +13,7 @@ A list of records (programs, plots, events) is a Form (Dynamic Repeater) showing
 
 - The generator writes the repeater's settings as the component stores them: an inline form on the object with one record card section, the card as a JSON string inside it, and the column counts (`columns` on desktop; 2 on a tablet and 1 on a phone unless `mediumColumns` or `smallColumns` is set).
 - **Card spacing.** `recordSpacingBottom` is the gap between rows and twice `recordSpacingHorizontal` the gap between columns. Copy the design's gaps; with none to copy, `recordSpacingBottom: "large"` makes the rows sit as far apart as the columns do by default (1.5rem).
+- **Names are checked against the org.** Pass `--target-org` (or `--objects`, the `objects.json` design-to-blocks read). A filter, sort or card field the object does not have stops the build and names the nearest one; so do an operator or value the package does not take and a relative date such as `TODAY` (a checkbox formula field, filtered with `isTrue`, does that job). One of these would stop the whole list on the live page. With neither option the build stops too.
 - Card slots take `{{Field}}` and parent paths (`{{Account.Name}}`). `link: "/{{Id}}"` style links resolve to the object's page on the site.
 - A repeater without `object` and a `card` (or `formQualifiedApiName`, an existing Form Component) stops the build, naming its section: a listing drawn only from sample records would otherwise vanish from the page.
 - A color set on the repeater (`brandColor`, `accentColor`) reaches every card.
@@ -20,6 +21,16 @@ A list of records (programs, plots, events) is a Form (Dynamic Repeater) showing
 - **Blank numbers.** A `$number.` or `$currency.` token turns a blank into 0, so an unset price shows `$0.00`. A text formula on the object (`IF(ISBLANK(Price__c) || Price__c <= 0, "", "$" & TEXT(FLOOR(Price__c)))`) shows nothing instead.
 - On the free edition, a block or card bound to a record of any object other than Account, Contact, Case, Lead or Form Template shows a notice instead of its content. Check the edition in `flow-tool-kit.json` before designing a listing on a custom object.
 - Guests need read access to the object and every field a card shows, and a guest sharing rule that shares the records ([guest-access.md](guest-access.md)).
+
+## A shared card is one Form Component
+
+A Repeater with `recordCard` shows a card kept once in `site.json` `recordCards`. Make it a Form Component before the build:
+
+1. `python3 scripts/record_card.py choices --site _site/<slug> --out _site/<slug>/cards` writes each card not in the org yet as a choices file.
+2. Load `flow-tool-kit:build-form-component`: it builds the JSON (`component.py build`), recommends the shape and creates the component **after its own yes**, naming the org and the pages that will show it.
+3. `python3 scripts/record_card.py created --site _site/<slug> --card <key> --name <its name> --target-org <alias>` reads it back and writes its name in `site.json`. A record component's name ends in `_v0`.
+
+The Repeater then builds in Form Component mode. With `--target-org` the build checks the component is there and is for the same object; the page is not done until that read passes. On a no, set `"inline": true` on the card: each Repeater gets its own copy, and the report says a change means editing each page.
 
 ## Record pages (LWR)
 

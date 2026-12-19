@@ -55,6 +55,7 @@ design-to-blocks' `start_site.py` writes the first version from `flow-tool-kit.j
 | `brand.theme` | The theme every page gets unless the page sets its own |
 | `brand.fonts.body_css`, `brand.fonts.heading_css` | The font stacks, as the theme's `font` and `headingFont` when `brand.theme` does not set them |
 | `brand.fonts.href` | The web font stylesheet, linked once in the head. The site needs the font's hosts as Trusted URLs (style-src and font-src), or it falls back to the next font in the stack |
+| `recordCards` | The record cards Repeaters share by name (`recordCard`): `label`, `object`, `cardType`, `card`, and `formQualifiedApiName` once the card is a Form Component, or `inline: true` ([listings-and-record-pages.md](listings-and-record-pages.md)) |
 | `page` | Settings every page shares: `header`, `footerContent`, `navItems`, `theme`, `siteName`. A page's own value wins |
 | `branding` | Branding set values written as given (`ButtonBorderRadius`, `TextColor` and the rest) |
 | `headTokens` | More `--ftk-site-*` tokens for the head, such as `--ftk-site-radius-card` |

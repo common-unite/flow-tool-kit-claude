@@ -16,7 +16,7 @@ Start every page from the closest Page example card and change it, never from a 
 | The page is for | Start from | Recommended section order |
 | --- | --- | --- |
 | Getting people to apply (a grant, a benefit, a program) | `PageFundingOpportunity` | Hero, attached StatsBar, Cards of what it funds, eligibility Callout, Steps, Cards or Comparison Table, Quote, closing band |
-| Listing many things (funds, programs, opportunities) | `ExampleListingPage`, `PageRecordCards` | Short hero, filter or intro Callout, Record Cards in a Repeater, closing band |
+| Listing many things (funds, programs, opportunities) | `ExampleListingPage`, `PageRecordCards` | Short hero, Record Cards in a Repeater, closing band |
 | Recruiting volunteers | `PageVolunteer` | Mascot or photo hero, Cards of roles, Steps to a first shift, Action Card for limited spots, Quote, closing band |
 | Explaining a program | `PageProgramExamples` | Split hero with bullets, Stats, Timeline or Steps, Carousel or Gallery, Quote |
 | Selling a service or product (marketing) | `PageProgramExamples` (there is no marketing Page example yet), with the product and problem heroes (`Hero` 19 to 23) | Problem hero, Cards of the solution, Stats proof, Pricing, Quote, closing band |

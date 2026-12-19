@@ -17,7 +17,7 @@ How each step here matches `flow-tool-kit:form-design`'s: [references/page-json.
 
 `page.json` is the source of truth and the canvas is drawn from it. In a review a change goes into the JSON and only the affected artboards are redrawn; if the drawing were the source, the build would ship something nobody approved. Nobody edits the drawing by hand, and an edit made on the canvas anyway is pulled back into the JSON before the next redraw ([references/review.md](references/review.md)).
 
-The worked example is `examples/riverside-sample/` (an invented community fund): a funding listing and a fund record page drawn to every house rule, with record cards, tabs, an empty state and one HTML Editor section.
+The worked example is `examples/riverside-sample/` (an invented community fund): a listing and a record page drawn to every house rule.
 
 ## Where it runs
 
@@ -51,8 +51,10 @@ Write what you learn into `_site/<slug>/intake.md` before asking anything; the f
    ```
 
    It writes `_site/<slug>/site.json`: the site type (LWR or Aura, from the org or the person's answer: every page is drawn with that type's own stylesheet), palette, fonts, logo and photos from the brand kit (the images listed in `assets` for upload), the edition, the audiences per page, and the navigation. It prints what it took from where and what is still open, including the pages the org's platforms suggest.
-2. **A design someone gives you is rebuilt as drawn**: its arrangement, colours and gaps; improvements are only offered. Read [references/rebuild.md](references/rebuild.md) first.
+2. **A design someone gives you is rebuilt as drawn**: its arrangement, colours and gaps; nothing is added, improvements are only offered. Read [references/rebuild.md](references/rebuild.md) first.
 3. **Write one `page.json` per page** under `_site/<slug>/pages/` ([references/page-json.md](references/page-json.md)). For a new design, start each page from the closest Page example card in the design system; give every section its `_design.job` and `_design.designCard`; copy the block JSON from that design card and change only words, images and palette colours. Header and footer go in `site.json` `page`, so one comment changes them on every page.
+
+   **Before any Repeater, read [references/listings.md](references/listings.md)**: its field names come from the org, never memory, and one object's cards are one shared card.
 
    Offer the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field by name ([references/mapping.md](references/mapping.md); version gate: [references/page-json.md](references/page-json.md)).
 4. **Generate:**
@@ -61,7 +63,7 @@ Write what you learn into `_site/<slug>/intake.md` before asking anything; the f
    python3 -I scripts/build_site_review.py --site _site/<slug> [--mode chat]
    ```
 
-   It refuses, naming the section, a block key or value the package does not take, a 5.10 block in an older org, an unknown type, a column set that is not one to four adding to 12, a Repeater without its object and card, and HTML Editor or Rich Content markup that runs code or loads another document. What it draws and writes: [references/canvas.md](references/canvas.md), What the generator draws. Its one-line summary counts handoff fixes, items to collect and errors; read every indented line under it and fix the house misses before publishing. Exit 3 means only that the Site Blocks kit itself is missing (install the whole plugin, or pass `--kit`). A redraw prints only the publish calls for the files that changed; add `--published all` when every call of the last draw went through ([references/canvas.md](references/canvas.md)).
+   It refuses, naming the section, a block key or value the package does not take, a 5.10 block in an older org, an unknown type, a column set that is not one to four adding to 12, a Repeater without its object and card or with a field or filter the org would refuse, and HTML Editor or Rich Content markup that runs code or loads another document. What it draws and writes: [references/canvas.md](references/canvas.md), What the generator draws. Its one-line summary counts handoff fixes, items to collect and errors; read every indented line under it and fix the house misses before publishing. Exit 3 means only that the Site Blocks kit itself is missing (install the whole plugin, or pass `--kit`). A redraw prints only the publish calls for the files that changed; add `--published all` when every call of the last draw went through ([references/canvas.md](references/canvas.md)).
 5. **Create the canvas, upload the images, publish**: [references/canvas.md](references/canvas.md). The canvas serves an image only as an upload to it, so every image an artboard draws is uploaded first and recorded with `--record-blobs`.
 
 ## 3. Look at it before saying it is done
@@ -78,13 +80,13 @@ The approved `site.json` and `pages/*.json` go to **build-site-pages** (load `fl
 
 - every Form Slot names its Form Template (build it with `flow-tool-kit:form-design` and `flow-tool-kit:build-template` first) and its `displayType` (mapping.md);
 - a section that needs only a simple form (a Contact Us form creating a Case, a mailing-list signup creating a Lead) or a record display (Account or Campaign details) uses `flow-tool-kit:new-record-page-form`'s pattern, the package's Form (Dynamic Component) set up on the page, not a Form Template;
-- every Repeater has its object, card, filter, sort and empty message (the generator refuses one without object and card), and the guest audience can read those records (`flow-tool-kit:flow-access-fix` sets guest sharing; `flow-tool-kit:sf-guest-audit` checks the exposure);
+- every Repeater has its filter, sort and empty message, its names read from the org, its card offered as a Form Component, and the guest audience can read those records (`flow-tool-kit:flow-access-fix` sets guest sharing; `flow-tool-kit:sf-guest-audit` checks the exposure);
 - every HTML Editor has passed its check, names its reason, and holds nothing the guest audience must not see;
 - `intake.md` lists where the build will differ from the design and why (no segmented bar in a block, one photo instead of a mosaic, placeholder photos until the organization sends its own). The person sees this list with the preview.
 
 ## The HTML Editor
 
-The standard **HTML Editor** component is the escape hatch for content no block covers. Blocks come first: a page holds at most two, each names in `_design.reason` why no block does the job, and the markup is static HTML and inline styles only. No script, frame, form, event handler or outside image, ever; anything that needs code is a custom LWC (`flow-tool-kit:build-custom-lwc`), and anything site-wide belongs to the site's head markup, which its admin owns. Everything in it is public to everyone who can open the page. In full: [references/html-editor.md](references/html-editor.md).
+The standard **HTML Editor** component is the escape hatch for content no block covers. Blocks come first: a page holds at most two, each names in `_design.reason` why no block does the job, and the markup is static HTML and inline styles only. Anything that needs code is a custom LWC (`flow-tool-kit:build-custom-lwc`), and anything site-wide belongs to the site's head markup, which its admin owns. In full: [references/html-editor.md](references/html-editor.md).
 
 ## Done when
 

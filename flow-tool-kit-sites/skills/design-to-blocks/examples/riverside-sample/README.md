@@ -5,6 +5,7 @@ An invented community fund's two pages, drawn to every site house rule. Copy its
 | File | What it shows |
 |---|---|
 | `site.json` | Palette by name, the brand board, the shared navigation and footer, a guest audience, the paid edition |
+| `objects.json` | The invented org's fields, as `repeaterquery.py read` writes them; every Repeater is checked against them |
 | `pages/funding.json` | A listing: photo hero with the full range, the open funds as a Repeater of photo-overlay record cards beside an Action Card and Facts, a tag cloud, the page's one HTML Editor section (`s03b-split`, a stacked bar of the whole budget), a comparison table, a parallax quote band, steps and a closing band. An `empty` state draws the page with no open funds |
 | `pages/fund.json` | A record page on a custom object: the hero, stats, tabs with rich content in every tab (each tab after the first has its own state artboard), a carousel and the closing ask, with `_design.sampleRecord` filling the `{{Field}}` text on the canvas |
 

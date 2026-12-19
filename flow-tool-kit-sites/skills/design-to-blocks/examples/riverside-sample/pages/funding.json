@@ -131,36 +131,10 @@
             },
             {
               "kind": "repeater",
+              "recordCard": "funding-opportunity",
               "recordSpacingBottom": "large",
-              "object": "Funding_Opportunity__c",
-              "cardType": "mediaTop",
               "columns": 2,
               "pageSize": 6,
-              "card": {
-                "eyebrow": "{{Category__c}}",
-                "title": "{{Name}}",
-                "subtitle": "{{Award_Range__c}}",
-                "badge": "{{Deadline_Label__c}}",
-                "imageSource": "url",
-                "imageUrl": "{{Photo__c}}",
-                "items": [
-                  {
-                    "title": "Who",
-                    "value": "{{Who_Can_Apply__c}}"
-                  },
-                  {
-                    "title": "Decision",
-                    "value": "{{Decision_Time__c}}"
-                  }
-                ],
-                "buttons": [
-                  {
-                    "label": "View fund",
-                    "url": "/funding/{{Id}}",
-                    "style": "link"
-                  }
-                ]
-              },
               "filter": {
                 "conditionType": "AND",
                 "conditions": [
