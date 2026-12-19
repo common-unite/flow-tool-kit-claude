@@ -16,17 +16,23 @@ import pathlib
 import sys
 
 NAMESPACE = "FlowToolKit"
+BASE_PACKAGE = "Flow Tool Kit: Form and Table Builder"  # the extensions share the namespace; as builderrequest.BASE_PACKAGE
 PARTS = ("MajorVersion", "MinorVersion", "PatchVersion", "BuildNumber")
 
 
 def package(raw):
+    """The base package's row, whatever extensions are beside it; with no row of that name, the highest version"""
     from ocutil import records, val
+    found = []
     for row in records(raw, "packages"):
         if (val(row, "SubscriberPackage.NamespacePrefix") or "") == NAMESPACE:
-            parts = [val(row, f"SubscriberPackageVersion.{k}") for k in PARTS]
-            return {"namespace": NAMESPACE, "name": val(row, "SubscriberPackage.Name"),
-                    "version": ".".join(str(p) for p in parts if p is not None) or None}
-    return {"namespace": NAMESPACE, "name": None, "version": None}
+            name = val(row, "SubscriberPackage.Name")
+            parts = [p for p in (val(row, f"SubscriberPackageVersion.{k}") for k in PARTS) if p is not None]
+            found.append((name == BASE_PACKAGE, [int(p) for p in parts], name, ".".join(str(int(p)) for p in parts) or None))
+    if not found:
+        return {"namespace": NAMESPACE, "name": None, "version": None}
+    _, _, name, version = max(found, key=lambda f: f[:2])
+    return {"namespace": NAMESPACE, "name": name, "version": version}
 
 
 def from_catalog(catalog):

@@ -164,7 +164,7 @@ One package action, Flow Tool Kit: Builder Request, reads and builds forms in on
 | objectSchema | read, paged | `{"schemaVersion": 1, "objects": ["Contact", "FlowToolKit__Form_Submission__c"], "offset": 0}` |
 | ensureFormObject | change | `{"schemaVersion": 1, "objectApiName": "Contact"}` |
 | createFormComponent | change | `{"schemaVersion": 1, "component": {"QualifiedApiName": "Volunteer_Profile", ...}}` (the component's design) |
-| createFormTemplate | change | `{"schemaVersion": 1, "template": {"formTemplate": {"Name": "Volunteer Sign Up"}, "formTemplatePages": [...]}}` (a template's Export shape) |
+| createFormTemplate | change | `{"schemaVersion": 1, "template": {"formTemplate": {"Name": "Volunteer Sign Up"}, "formTemplatePages": [{"FlowToolKit__Position__c": 1, "FlowToolKit__Page_Label__c": "About you", "FlowToolKit__Form_Template_Page_Sections__r": {"records": [{"FlowToolKit__Position__c": 1, "FlowToolKit__Title__c": "About you", "FlowToolKit__Form_Component__c": "a2o000000000001AAA"}], "done": true, "totalSize": 1}}]}}` (a template's Export shape: no other key holds the sections; a section names its record component's Id) |
 | deployMetadataForm | change, alone | `{"schemaVersion": 1, "form": {"QualifiedApiName": "Volunteer_Intake", "Label": "Volunteer intake", "*__sections__r": [...]}}` |
 
 - **Pages are joined before anything uses them.** Send `offset` as the last page's `nextOffset` until it is null; formCatalog sends the first page's `asOf` on every later page; an objectSchema entry with `continued: true` joins the object of the same name (`builderrequest.pages`).
