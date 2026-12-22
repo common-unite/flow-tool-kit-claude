@@ -20,7 +20,9 @@ Section type `formComponent` is not a rung: it embeds another Form Builder form,
 
 **A component's contract is its Form Submission fields.** The rung changes who writes the fields, not whether they exist: stage the inputs the logic reads and the outputs it computes. Only card data and billing addresses are exempt.
 
-**Payments use Flow Tool Kit's own payment step** on the Form Template. Never rebuild a legacy gateway, never stage card data.
+**Payments use Flow Tool Kit's own payment step** on the Form Template. Never rebuild a legacy gateway, never stage card data. Card details leave the plan only with that step in their place (`payment` in the plan).
+
+**Drop nothing a person sees.** Only a value no person sees (a hidden prefill flag, a record id, a matching key) is dropped. A question shown only under a condition is kept, its rule carried: on the form's own question, else asked of everyone with the old rule recorded as a decision.
 
 **Self-host every image.** Deploy each as a ContentAsset that is publicly available (guests cannot see it otherwise) and file it in the Asset Library, or the image picker will not list it. Remove duplicates by content; classify banner, tile or inline, then confirm.
 

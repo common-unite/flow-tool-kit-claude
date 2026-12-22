@@ -76,7 +76,7 @@ Change `plan.json`, run `draw_plan.py` again (with `--published all` once the la
 ## Done when
 
 - `draw_plan.py` runs clean and `--check` passes: every page described, every section titled or deliberately headerless, every rule labelled, every catalog match answered, every new or extended component's shape recommended, asked and recorded.
-- Every source field is in the plan, or in `dropped` with its reason; the plan has no more show/hide rules than the source; every required flag is the source's, or the person confirmed the change in `required_change`, and each Address row is required exactly when one of its parts is (Flow Tool Kit enforces the row's flag on every part).
+- Every source field is in the plan, or in `dropped` with its reason, and nothing a person sees is dropped ([spec.md](references/spec.md)); the plan has no more show/hide rules than the source; every required flag is the source's, or the person confirmed the change in `required_change`, and each Address row is required exactly when one of its parts is (Flow Tool Kit enforces the row's flag on every part).
 - Every field has a target, a placement reason, a control with its stored variant name, widths at three sizes and a status; gaps are listed in `gaps`, not drawn as if they work.
 - The canvas and the plan agree, the canvas has been looked at, and the person has the canvas link, which carries the plan and the org's settings to a later chat. In Claude Code `plan.json` and `field-audit.csv` are in the project folder too; in chat, files only when they ask.
 - Flow Sections and custom LWCs are named for build-flow-section and build-custom-lwc; the next step is build-template (load `flow-tool-kit:build-template` with the Skill tool; in chat, read its SKILL.md).

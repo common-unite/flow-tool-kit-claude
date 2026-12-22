@@ -433,6 +433,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
                 continue
             placed[field.get("id")] = (section, q, question_opts(q, errors))
     dropped: dict = {}
+    refused: set = set()  # a drop line refused below, named once
     for ref, reason, line in spec.drops:
         group = dates.get(ref.strip().strip("\"'"))
         if group and ref.strip().strip("\"'") != group.anchor:
@@ -444,6 +445,12 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
             errors.append(f"line {line}: drop {field.get('id')} with its reason: \"drop: {field.get('id')} | <why>\"")
         elif field.get("id") in placed:
             errors.append(f"line {line}: {field.get('id')} is both dropped and listed under a section")
+        elif not planrules.ASKED_INSIDE.search(reason) and not planrules.is_card_detail(field):
+            # Drop nothing (issue 622): every question here is one a person sees, a conditional one included
+            refused.add(field.get("id"))
+            errors.append(f"line {line}: {field.get('id')} {str(field.get('label') or '').strip()!r} is a question the person sees in the "
+                          "source, so it is never dropped: list it under its section, with \"show when <q> = <value>\" when the rule's "
+                          "question is on the form, else \"always\" (the run records the old rule as a decision)")
         else:
             dropped[field.get("id")] = reason
     folded = {i: g for i, g in dates.items() if i != g.anchor}
@@ -455,6 +462,11 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     rules += [(page.get("when"), page["line"]) for page in spec.pages]
     payment, prefill = spec.payment, spec.prefill = payment_and_prefill(head, errors)
     rules.append((payment, "payment"))
+    cards = [by_id[i] for i in dropped if i in by_id and planrules.is_card_detail(by_id[i]) and not planrules.ASKED_INSIDE.search(dropped[i])]
+    if cards and not payment:
+        errors.append(f"drop: {', '.join(str(f.get('id')) for f in cards)}: card details leave the form only for the payment step, and the "
+                      "spec has none: add \"payment: always\" or \"payment: when <q> = <value>\" (drawn as a marked placeholder after "
+                      "the last page)")
     for param, ref in prefill:
         field, why = resolve(ref, asked, dates)
         if field is None or field.get("id") in dropped:
@@ -494,9 +506,9 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
                 placed[i] = (last, {"ref": i, "opts": [], "line": last["line"]}, {})
     else:
         for i in asked_ids:
-            if i not in placed and i not in dropped:
+            if i not in placed and i not in dropped and i not in refused:
                 errors.append(f"{i} {str(by_id[i].get('label') or '').strip()!r} is on no section and not dropped: list it under its "
-                              f"section, or write \"drop: {i} | <why>\"")
+                              "section" + (f", or write \"drop: {i} | <why>\" with the payment step" if planrules.is_card_detail(by_id[i]) else ""))
         for section in spec.sections():
             if not section["questions"]:
                 errors.append(f"line {section['line']}: section {section['title'] or '(no title)'!r} lists no question")
@@ -853,6 +865,17 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
     return out
 
 
+def record_reuse(plan: dict, title: str) -> None:
+    """Every component the library was checked against says so, in place of the starter's "no catalog" (issue 620: chat said
+    it used the saved library while every component still said no catalog, and build-template could not tell)."""
+    for c in plan.get("components") or []:
+        if c.get("reason") != starter_plan.NO_CATALOG:
+            continue
+        match = c.get("library_match") or {}
+        c["reason"] = (f"library: {match['name']} suggested, asked by name in the build question" if match.get("name")
+                       else f"library: checked against {title or 'the component library'}, no component holds this section")
+
+
 def match_library(plan: dict, placed: dict, library: dict) -> list:
     """Before drawing, with no line from chat: the library's existing fields for new ones, then its components for whole
     sections, as suggestions. Every match is one LIBRARY line and one entry of plan.library_matches; nothing is reused silently."""
@@ -912,7 +935,13 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
                 entry.setdefault("config", {})["recordPickerConfig__c"] = json.dumps({"filter": {"criteria": criteria}}, separators=(",", ":"))
         when = settings.get("when")
         if when == "always":
-            entry.pop("condition", None)
+            old = entry.pop("condition", None)
+            if old and not shell:  # kept and asked of everyone, never dropped (issue 622): the old rule is a decision
+                plan.setdefault("decisions", []).append(
+                    {"what": f"{entry.get('label')!r} ({i}) is asked of everyone; the source showed it only when "
+                             f"{old.get('show_when') or 'its rule held'}",
+                     "why": "The spec wrote \"always\": a question the person sees is never dropped, even when its rule cannot be "
+                            "carried (such as one on a value the old prefill set)"})
         elif when:
             rule = condition(when, entries, q["line"], errors)
             if rule:
@@ -1025,10 +1054,14 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         # The reuse check ran, matches or none: build-template's chat dry run stops a build whose design never met the
         # org's own components (issue 613: every section built with "no catalog" while the org had 21)
         index = library.get("index") or {}
-        plan["intake"]["library"] = {"title": index.get("title") or str(head.get("library") or ""),
-                                     "components": len(index.get("components") or [])}
+        title = index.get("title") or str(head.get("library") or "")
+        objects = (library.get("fields") or {}).get("objects")
+        # fields: whether its field dictionary came too, so new field counts are called checked only then (planrules)
+        plan["intake"]["library"] = {"title": title, "components": len(index.get("components") or []),
+                                     "fields": bool(objects) and isinstance(objects, dict)}
     if library is not None and not shell:
         match_library(plan, placed, library)
+        record_reuse(plan, plan["intake"]["library"]["title"])
     plan["spec"] = {"file": SPEC_FILE, "shell": shell}
     if errors:
         return None, errors

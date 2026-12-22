@@ -317,6 +317,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     errors += found[0] + titled[0]
     warnings += found[1] + titled[1]
     errors += planrules.page_structure_problems(plan, ir) + planrules.dropped_signature_problems(plan, ir)
+    errors += planrules.dropped_visible_problems(plan, ir)  # drop nothing a person sees (issue 622)
     warnings += planrules.suggestion_warnings(plan, ir)
     found = planrules.invented_problems(plan, ir)
     errors += found[0] + planrules.label_problems(plan, ir)
@@ -372,7 +373,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
 
     # Components: the reuse question, Flow and LWC sections, the mapping preference
     components = {c.get("key"): c for c in plan.get("components") or []}
-    catalog = intake.get("catalog") or (project or {}).get("catalog")
+    catalog = intake.get("catalog") or (project or {}).get("catalog") or intake.get("library")  # a library read is a reuse check too
     for key, comp in components.items():
         cw = f"component {key!r}"
         decision = comp.get("decision")

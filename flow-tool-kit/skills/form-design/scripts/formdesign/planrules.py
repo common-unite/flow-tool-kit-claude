@@ -388,7 +388,8 @@ def facts(plan: dict, ir: dict | None) -> str:
     # Proposed until the org is read: "needs 8 new fields" beside "I have not checked" was said in one reply (issue 461).
     # The org is read only after the first canvas (the component library check), and its build-time read is the checked count
     new = sum(1 for f in placed if f.get("new_field"))
-    checked = ("library_matches" in plan or "principles" in plan or bool((plan.get("intake") or {}).get("library"))
+    library = (plan.get("intake") or {}).get("library")  # a library with no field dictionary checked no field (issue 620)
+    checked = ("library_matches" in plan or "principles" in plan or bool(isinstance(library, dict) and library.get("fields"))
                or bool(plan.get("build")))  # the org's library was read
     parts.append(f"{new} new field(s)" + ("" if checked or not new else
                  " proposed, not yet checked against your org (state it once in these words, never as a count it needs)"))
@@ -1170,6 +1171,59 @@ def dropped_signature_problems(plan: dict, ir: dict | None) -> list[str]:
             problems.append(f"the source has a signature ({signed[0].get('id')} {signed[0].get('label')!r}) and the plan has no signature pad on "
                             f"{name}: a source signature is never dropped, and never a 'signed paper form received' box or an upload in its "
                             "place, whoever keys the form in")
+    return problems
+
+
+# Drop nothing (issue 622): a question a person sees in the source is on the form. Only these leave the plan's pages:
+# a value no person sees (hidden, not rendered, no label), a part asked inside another question (a date's Month, Day and
+# Year, a box that is now one choice of a multi-select, a row of a Repeater or Table, a statement a brief never asked for),
+# and card details the payment step takes in their place.
+NOT_SEEN = ("hidden", "submit", "button", "reset", "image", "password")
+ASKED_INSIDE = re.compile(r"Month, Day and Year are one date|one option of that multi-select|\bRepeater\b|\bTable\b|"
+                          r"\banother row\b|\basked (as|in|inside|with)\b|not asked for: a certification statement", re.I)
+CARD_LABEL = re.compile(r"\b(credit|debit)? ?card\b|\bcvv2?\b|\bcvc\b|\bsecurity code\b|\bexpir(y|ation|es)\b|\bcardholder\b", re.I)
+CARD_SECTION = re.compile(r"\b(billing|payment|card)\b", re.I)
+
+
+def seen_in_source(field: dict) -> bool:
+    """True when a person filling the source form sees this question: rendered, labelled and not a hidden or system value."""
+    kind = str(field.get("input_type") or field.get("tag") or "").lower()
+    return kind not in NOT_SEEN and field.get("present_in_rendered_form") is not False and bool(str(field.get("label") or "").strip())
+
+
+def is_card_detail(field: dict) -> bool:
+    """A card number, expiry, security code or name on the card, or a question in the source's billing or payment section:
+    what Flow Tool Kit's payment step takes, never a form field (conversion-rules.md, Payments)."""
+    return bool(CARD_LABEL.search(str(field.get("label") or "")) or CARD_SECTION.search(str(field.get("section_path") or "")))
+
+
+def payment_stands_in(plan: dict) -> bool:
+    """The plan has the payment step (the canvas draws it as a marked placeholder after the last page), or asks about it."""
+    if (plan.get("payment") or {}).get("required"):
+        return True
+    return any(re.search(r"\bpayment\b", str(q.get("ask") or q.get("question") or q), re.I) for q in plan.get("questions") or [])
+
+
+def dropped_visible_problems(plan: dict, ir: dict | None) -> list[str]:
+    """Each dropped entry a person saw in the source, refused: a visible question is placed, with its show rule when the
+    rule's question is on the form, else asked of everyone and the old rule recorded as a decision. Card details dropped
+    for payment need the payment step in their place."""
+    by_id = {str(f.get("id")): f for f in (ir or {}).get("fields") or []}
+    problems, cards = [], []
+    for drop in plan.get("dropped") or []:
+        field = by_id.get(str(drop.get("source_id")))
+        if field is None or not seen_in_source(field) or ASKED_INSIDE.search(str(drop.get("reason") or "")):
+            continue
+        if is_card_detail(field):
+            cards.append(field)
+            continue
+        problems.append(f"dropped {field.get('id')} {field.get('label')!r} ({drop.get('reason') or 'no reason'}): a question the person sees in "
+                        "the source is never dropped, a conditional one included. Place it: with its show rule when the rule's question is "
+                        "on the form, else asked of everyone (\"always\") or on a question the prefill fills, and the old rule recorded as a decision")
+    if cards and not payment_stands_in(plan):
+        problems.append(f"dropped {', '.join(repr(f.get('label')) for f in cards)} for the payment step, and the plan has no payment step: "
+                        "add it (\"payment: always\" or \"payment: when <question> = <value>\"), drawn as a marked placeholder after the "
+                        "last page, or ask about payment in questions")
     return problems
 
 
