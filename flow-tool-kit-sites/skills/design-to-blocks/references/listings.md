@@ -30,7 +30,7 @@ In chat, read the object through the Salesforce connector (its describe, its UI 
 | Number, currency, date, date and time | `eq`, `ne`, `lt`, `gt`, `lte`, `gte`, `BLANK`, `NOTBLANK` |
 
 - **Values** as plain text, a list for `in` and `nin`, or `{!recordId}` for the page's record.
-- **No relative date.** `TODAY`, `THIS_MONTH` and the rest are refused: the package takes only a real date, which goes stale. For open, upcoming or past records, filter on a checkbox formula field on the object (`Close_Date__c >= TODAY()`) with `isTrue`. The org has none: say so and ask for one, as its own change in the org.
+- **Today and Now, never a SOQL date literal.** On a Date or Date/Time field Flow Tool Kit 5.11 takes `TODAY()` and `NOW()`, with a day offset (`TODAY(+30)`, `NOW(-7)`) or an hour offset (`NOW(+3h)`), and works each out on the live page: open records are `EndDate` `gte` `NOW()`. A Date/Time field never takes Now with `eq` (Now is an exact moment). `THIS_MONTH`, `LAST_N_DAYS:30` and the other SOQL literals are refused; write them with an offset instead.
 
 ## One card for an object's records
 

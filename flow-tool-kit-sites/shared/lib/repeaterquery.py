@@ -38,7 +38,11 @@ TEXTS = {"STRING", "PHONE", "EMAIL", "URL"}
 BLANKS, LISTS, YES_NO = ("BLANK", "NOTBLANK"), ("in", "nin"), ("isTrue", "isFalse")
 OPERATORS = ("eq", "ne", *COMPARE, "like", *LISTS, *YES_NO, *BLANKS, "CONTAINS", "DOESNOTCONTAIN")
 LIVE_OPERATORS = ("eq", "ne", *COMPARE, "like", *LISTS, "contains", "startsWith", "endsWith")
-# SOQL's date literals: the Repeater sends a value as it is written, so none of them works
+# Today and Now, as Flow Tool Kit 5.11 resolves them in a Repeater filter on a Date or Date/Time field (flowFormHelper
+# RELATIVE_DATE_TOKEN and toRelativeDateToken, used by formGraphqlQueryBuilder): TODAY() or NOW() with an optional day offset
+# (TODAY(+30), NOW(-7)) or hour offset (NOW(+3h)), and today, now, {{today}} or {{now}} as an admin types them
+PACKAGE_RELATIVE = re.compile(r"\s*(?:(?:TODAY|NOW)\s*\(\s*(?:[+-]?\d{1,4}h?)?\s*\)|(?:\{\{\s*)?(?:TODAY|NOW)(?:\s*\}\})?)\s*", re.I)
+# SOQL's date literals: the Repeater sends any other value as it is written, so none of them works
 RELATIVE = re.compile(r"(?:TODAY|YESTERDAY|TOMORROW|NOW(?:\(\))?|TODAY\(\)|(?:LAST|THIS|NEXT)_(?:WEEK|MONTH|QUARTER|YEAR|FISCAL_QUARTER|FISCAL_YEAR|90_DAYS)"
                       r"|(?:LAST_N|NEXT_N|N)_[A-Z_]+:\d+)", re.I)
 TOKEN = re.compile(r"\{\{\s*(?:\$\w+\.)?([A-Za-z_][\w.]*)\s*\}\}")
@@ -187,7 +191,7 @@ def live_operators(kind):
     return (*offered, "contains", "startsWith", "endsWith") if "like" in offered else offered
 
 
-def value_problem(value, kind, obj):
+def value_problem(value, kind, obj, operator=None):
     """What is wrong with one filter value, or None. ``kind`` None: the field's type is not known"""
     if value is None:
         return None
@@ -196,9 +200,14 @@ def value_problem(value, kind, obj):
     text = str(value).strip()
     if not text:
         return "has no value"
+    if PACKAGE_RELATIVE.fullmatch(text) and kind in (None, "DATE", "DATETIME"):
+        # offersRelativeDate: a Date takes Today or Now with any operator, a Date/Time with any but Equals
+        if kind == "DATETIME" and operator == "eq":
+            return f"has the relative date {text} with eq: Now is an exact moment, so a Date/Time field takes it with lt, gt, lte, gte or ne"
+        return None
     if RELATIVE.fullmatch(text) and kind in (None, "DATE", "DATETIME"):
-        return (f"has the relative date {text}, which a Repeater cannot filter on. Add a checkbox formula field to {obj} that says it "
-                f"(such as Close_Date__c >= TODAY()) and filter on that field with isTrue")
+        return (f"has the SOQL date literal {text}, which a Repeater cannot filter on: write TODAY() or NOW() with a day offset "
+                f"(TODAY(-1), TODAY(+30)) or an hour offset (NOW(+3h)), which Flow Tool Kit 5.11 works out on the live page")
     if "{!recordId}" in text:
         text = text.replace("{!recordId}", "")
         return f"has the value {value!r}: the only page binding is {{!recordId}}" if re.search(r"\{[!{]", text) else None
@@ -258,7 +267,7 @@ def filter_problems(item, fields):
         elif operator not in BLANKS and operator not in YES_NO:
             value = c.get("value", "")
             values = (value if isinstance(value, list) else str(value or "").split(",")) if operator in LISTS else [value]
-            wrong = next((w for w in (value_problem(v, kind, obj) for v in values) if w), None) if values else "has no value"
+            wrong = next((w for w in (value_problem(v, kind, obj, operator) for v in values) if w), None) if values else "has no value"
             if wrong:
                 found.append(f"{where} ({name}) {wrong}")
     wrong = logic_problem(rule, len(conditions)) if conditions else None

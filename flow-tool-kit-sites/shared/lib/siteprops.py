@@ -15,6 +15,9 @@ import json
 # The props check, as the package's own design kit runs it: every key of a block's props is a block key, every enumerated value
 # one the package offers. It reads the kit's tools/schema.json (the bundled block_schema.json has no fields, so it is skipped)
 PROPS_COLLECTIONS = ("items", "bullets", "stats", "buttons", "badges", "tableColumns", "columns", "rows", "tags")
+# A Record Card's own lists and the enumerated item fields the package checks in them: the figures row (Flow Tool Kit 5.11,
+# recordCardConfig CARD_FIGURES: title, value and a full or short format, at most four)
+CARD_COLLECTIONS = {"figures": ("format",)}
 # Keys every block's JSON may hold that the schema's lists leave out: the Visibility rule, whose objectApiName is also the
 # block's object (chosen first in the editor, so every rich text field offers Insert Field)
 EVERY_BLOCK_KEYS = ("visibility",)
@@ -63,14 +66,18 @@ def props_problems(props, schema):
     for key, value in props.items():
         if key == "sectionType":
             continue
-        if key in PROPS_COLLECTIONS:
+        if key in PROPS_COLLECTIONS or (key in CARD_COLLECTIONS and props.get("sectionType") == "recordCard"):
             listed = as_list(value)
             if listed is None:
                 problems.append(f"{key} is not a JSON list")
                 continue
             collection = (kind.get("collections") or {}).get(key) or {}
-            fields = (schema.get("itemFields") or {}).get(key) if key in ("buttons", "badges", "tableColumns") else \
-                (collection.get("fields") or []) + [f for extra in (collection.get("mediaWhen") or {}).values() for f in extra]
+            if key in CARD_COLLECTIONS and props.get("sectionType") == "recordCard":
+                card_fields = (schema.get("recordCard") or {}).get("fields") or {}
+                fields = [dict(card_fields.get(name) or {}, name=name) for name in CARD_COLLECTIONS[key]]
+            else:
+                fields = (schema.get("itemFields") or {}).get(key) if key in ("buttons", "badges", "tableColumns") else \
+                    (collection.get("fields") or []) + [f for extra in (collection.get("mediaWhen") or {}).values() for f in extra]
             for index, item in enumerate(listed):
                 for field in fields or []:
                     if isinstance(item, dict) and field.get("options"):
