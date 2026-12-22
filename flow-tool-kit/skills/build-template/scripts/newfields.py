@@ -369,6 +369,14 @@ def who_fills_it_in(plan: dict) -> str:
     return " and ".join([", ".join(found[:-1]), found[-1]] if len(found) > 1 else found) or "the people who fill in the form"
 
 
+def for_whom(plan: dict) -> str:
+    """Who the plan says fills the form in, said as the plan's words before the question names the account (issue 613: "It is
+    for the site guest user." opened a question about the connected user, with nothing to say how the two meet)."""
+    who = who_fills_it_in(plan)
+    return (f"The form's plan says it is for {who}." + (" A guest user gets the set in Setup, never from chat; this question is about "
+            "signed-in people." if "guest" in who else ""))
+
+
 def permission_set_xml(label: str, entries: list[tuple[str, dict]], people: str = "the people who fill in the form") -> str:
     perms = "".join(f"    <fieldPermissions>\n        <editable>true</editable>\n        <field>{esc(obj)}.{esc(f['field'])}</field>\n"
                     "        <readable>true</readable>\n    </fieldPermissions>\n" for obj, f in sorted(entries, key=lambda e: (e[0], e[1]["field"])))
@@ -1136,7 +1144,7 @@ def chat_assign(plan: dict, org: str, check: dict, people: list[str], reader, na
     requests = [cb.read_again(f"opens:{k}", path, rows, "What the permission set opens: read again.") for k, path, rows in what[1]] + assignments(have["id"], who)
     said = ", ".join(who["said"])
     return chat_file("assign", org, check, requests, f"Give the permission set {have['Name']} in {org} to {said}? This is everything it lets them do, read from your org:\n"
-                     + "\n".join(f"- {line}" for line in what[0]) + f"\nIt is for {who_fills_it_in(plan)}. Say yes for {said}, {who['others']}, or nobody.",
+                     + "\n".join(f"- {line}" for line in what[0]) + f"\n{for_whom(plan)} Say yes for {said}, {who['others']}, or nobody.",
                      f"Shall I assign it to {', '.join(who['names'])} in {org}?", yes_to=yes_to_give([have["Name"]], who))
 
 

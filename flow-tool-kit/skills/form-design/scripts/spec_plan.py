@@ -1021,6 +1021,12 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     if library is not None and library.get("principles"):
         # The org's design principles, followed from the first draw (the shell's headers too) by consistency.py
         plan["principles"] = orgprinciples.for_plan(library["principles"], ((library.get("index") or {}).get("title")))
+    if library is not None:
+        # The reuse check ran, matches or none: build-template's chat dry run stops a build whose design never met the
+        # org's own components (issue 613: every section built with "no catalog" while the org had 21)
+        index = library.get("index") or {}
+        plan["intake"]["library"] = {"title": index.get("title") or str(head.get("library") or ""),
+                                     "components": len(index.get("components") or [])}
     if library is not None and not shell:
         match_library(plan, placed, library)
     plan["spec"] = {"file": SPEC_FILE, "shell": shell}

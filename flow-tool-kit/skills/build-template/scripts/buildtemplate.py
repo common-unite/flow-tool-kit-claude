@@ -1195,11 +1195,65 @@ def library_asks(plan: dict) -> list[dict]:
             and not c["library_match"].get("answer") and c.get("decision") != "reuse"]
 
 
+REUSE_OFFER = ("Before I build, I check your org's own form components, so this form reuses the ones you have. This org has no "
+               "component library yet. Want me to generate one from your org, so these forms reuse your existing form components "
+               "and fields?\n\nA. Yes, pull them in (recommended: a one-time read, so later forms reuse what you have)\n"
+               "B. Not now (every section is built new)")
+NOT_CHECKED_LINE = "Not checked against your org's own form components (you said not now): every section is built new."
+
+
+def reuse_checked(plan: dict, catalog) -> bool:
+    """The design met the org's own components: a component library went into the spec (intake.library, matches or none),
+    org-catalog's catalog is there, a component already reuses or matches one, or the person said not now. Issue 613: a chat
+    build with a connector built every section with "no catalog" while the org had 21 components of its own."""
+    intake = plan.get("intake") or {}
+    if catalog or intake.get("catalog") or intake.get("library") or intake.get("library_declined"):
+        return True
+    if "library_matches" in plan or "principles" in plan:
+        return True
+    return any(c.get("decision") == "reuse" or c.get("catalog_match") or c.get("library_match") for c in plan.get("components") or [])
+
+
+def reuse_stop(plan: dict) -> dict:
+    """The chat dry run's stop before any read, when nothing checked the design against the org's components."""
+    return {"stop": "reuse_not_checked", "nothing_was_written": True, "ask": REUSE_OFFER,
+            "next": "Ask it word for word, in its own message, and end the turn. On A: the library pull (ftk-design-system's "
+                    "references/org-components.md, 2. The pull), then put the library's folder in the spec's library: line, run "
+                    "spec_plan.py and draw_plan.py again (a section a component holds is drawn as a suggestion and asked by name in "
+                    "the build question), publish the canvas, and run this dry run again. The account has that library already: "
+                    "skip the question and do the same with it. On B: run this dry run again with --no-library"}
+
+
+def under_first(ask: str, lines: list[str]) -> str:
+    """Lines right under the question's first line (what it builds, and where), before its list."""
+    first, _, rest = ask.partition("\n")
+    return "\n".join([first, *lines, rest]) if lines else ask
+
+
+def conversion_lines(plan: dict) -> list[str]:
+    """The records the design says the answers reach, when this build does not set the conversion that makes them (issue 613:
+    the design and the build question said "saves to the Contact", and only after the build did chat say the Conversion Type
+    was Bypass). The conversion's values depend on the org type and the extension (new-mapping-flow's household_setup.py),
+    so the build never guesses them: the question says plainly that it is the next step."""
+    template = plan.get("template") or {}
+    if str(template.get("Conversion_Type__c") or "Bypass") != "Bypass":
+        return []
+    targets = [str(o).removeprefix(N).removesuffix("__c") for o in (plan.get("intake") or {}).get("objects") or []]
+    targets += [str(c.get("object") or "").removeprefix(N).removesuffix("__c") for c in plan.get("components") or []
+                if (c.get("form_template_mapping") or {}).get("fields")]
+    targets = [o for o in dict.fromkeys(targets) if o and o != "Form_Submission"]
+    if not targets:
+        return []
+    return [f"Not in this build: creating or updating the {', '.join(targets)} record{'s' if len(targets) > 1 else ''} from each "
+            "submission. The answers save on the Form Submission, and its Conversion Type stays Bypass until the conversion is set "
+            "up, the next step after this build."]
+
+
 def library_lines(plan: dict) -> list[str]:
     """Each match, by name, in the build's own question: the person answers them in the same yes, naming the ones to reuse."""
     asks = library_asks(plan)
     if not asks:
-        return []
+        return [NOT_CHECKED_LINE] if (plan.get("intake") or {}).get("library_declined") else []
     head = "this section" if len(asks) == 1 else f"{len(asks)} sections"
     return [f"Your component library fits {head}. Each is built new unless your yes names it:",
             *(f"- {c['library_match'].get('question') or 'Reuse your ' + c['library_match']['name'] + '?'}" for c in asks)]
@@ -1333,6 +1387,7 @@ def ask_first(plan: dict, org, settings: dict) -> dict:
     ask = with_look(f"{verb.capitalize()} this form in {where}?\n" + "\n".join(lines) + f"\n{note}\nShall I {verb} it in {where}?",
                     chatbuild.becomes_words(texts) + brand_lines(plan, row, settings) + look_lines(plan, row, info["Id"], org)
                     + list(settings.get("canvas_changes") or []) + library_lines(plan))
+    ask = under_first(ask, conversion_lines(plan))
     basis = [ask, info["Id"], {k: v for k, v in plan.items() if k != "build"}, template_id, bool(settings.get("brand_org_wide")),
              (plan.get("build") or {}).get("wrote")]
     return {"ask": ask, "texts": texts, "asked": hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()[:12]}
@@ -2268,6 +2323,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
                               run.resuming and bool(template_id), texts, dropped)
     ask = with_look(ask, (facts.get("look") or []) + header.chat_picture_lines(plan, report.get("brand_images"), run.form)
                     + list(settings.get("canvas_changes") or []) + library_lines(plan))  # never a silent change after the canvas's yes
+    ask = under_first(ask, conversion_lines(plan))
     writes, verb = sum(r["kind"] != "read" for r in requests), "finish" if run.resuming and template_id else "update" if template_id else "build"
     yes_to = {"do": {"build": ["build", "create", "make"], "update": ["update"], "finish": ["finish", "complete"]}[verb],
               "what": ["form", "form template", "template", "record" if writes == 1 else "records", "page" if len(by_page) == 1 else "pages", "whole form"], "names": [run.form], "many": True, "said": ["one at a time"]}
@@ -2699,6 +2755,8 @@ def main(argv=None):
                                            "matches; the new file carries that yes, so nothing is asked again")
     parser.add_argument("--reuse", default="", help="with --asked: comma-separated component library matches the person's yes named to reuse "
                                                     "(the component's name or label, as the question listed them); every match it does not name is built new")
+    parser.add_argument("--no-library", action="store_true", help="with --dry-run --chat: the person said not now to the reuse "
+                                                                   "question; every section is built new, and the build question says so")
     parser.add_argument("--asset-rows", help='with --dry-run (chat): a JSON file, {"assets": [<ContentAsset rows>], "namespace": <the org\'s '
                                              "NamespacePrefix or null>}, so each image name gets its own prefix")
     args = parser.parse_args(argv)
@@ -2720,6 +2778,17 @@ def main(argv=None):
     settings = {**org_settings(plan, find_config(path, args.config)), "brand_org_wide": args.brand_org_wide,
                 "asset_namespace": looked_up.get("namespace"), "catalog": newfields.find_catalog(plan, path, args.config),
                 "canvas_changes": drift}
+    if args.chat and args.no_library and not (plan.get("intake") or {}).get("library_declined"):
+        plan.setdefault("intake", {})["library_declined"] = True  # "Not now" to the reuse question: said in the build question
+        path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+    if args.chat and not args.resume and not reuse_checked(plan, settings["catalog"]):
+        stop = reuse_stop(plan)
+        if args.out:  # replace an earlier dry run's requests, so none of them can be sent
+            pathlib.Path(args.out).write_text(json.dumps(stop, indent=1, ensure_ascii=False))
+        print("Nothing was read or built: this design was never checked against your org's own form components. "
+              f"Ask the question below first (exit {NOT_ASKED}: not a failure).")
+        print(json.dumps(stop, indent=1, ensure_ascii=False))
+        return NOT_ASKED
     sforg.SAYING["on"] = not args.dry_run  # one line per stage on stderr while it reads and writes; a dry run reads no org
     org = None if args.dry_run else Org(args.org)
     if org is not None:

@@ -491,7 +491,7 @@ def validate():
         for where, item in all_items(design.get(region) if isinstance(design.get(region), list) else []):
             props = item.get("props") or {}
             wrong = siteprops.props_problems(props, schema) if item.get("kind") == "block" else \
-                siteprops.card_problems(item.get("card"), schema) if item.get("kind") == "repeater" else []
+                siteprops.card_problems(item.get("card"), schema, item.get("cardType")) if item.get("kind") == "repeater" else []
             if wrong:
                 problems.append(f"The {str(props.get('sectionType')) + ' block' if item.get('kind') == 'block' else 'repeater card'} in {'' if region == 'sections' else region + ' '}{where} has props the package "
                                 f"does not take: {'; '.join(wrong)}. Fix page.json (design-to-blocks' props check), then run again.")

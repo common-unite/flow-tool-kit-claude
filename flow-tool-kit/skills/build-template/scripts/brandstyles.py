@@ -78,8 +78,9 @@ IMPORT_FILE = "global-styles-import.json"
 ADDITIONS_FILE = "global-styles-additions.json"
 # Issue 556: the question's lines for an org with no Form Style defaults saved, and for one whose defaults could not be read
 NO_DEFAULTS = "Your org saves no Form Style defaults (Global Styles tab), so the look this canvas drew is saved on the form."
-UNREAD = ("Your org's Form Style defaults could not be read, so this form saves only the styles asked for; if your org saves "
-          "none, it shows Flow Tool Kit's own look there.")
+# Issue 613: said beside a Form Theme the build did read, it read as a contradiction; the two are named apart
+UNREAD = ("Your org's Form Style defaults (the Global Styles tab, a protected setting; not the Form Theme, which is read on its own) "
+          "could not be read, so this form saves only the styles asked for; if your org saves none, it shows Flow Tool Kit's own look there.")
 
 
 def style_field(token: str) -> str:

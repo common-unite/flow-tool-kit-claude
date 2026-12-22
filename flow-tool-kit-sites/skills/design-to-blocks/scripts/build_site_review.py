@@ -976,7 +976,7 @@ def markup_rows(site, pages):
 
 
 def needs_510(pages):
-    """{feature: ["<page> <section>", ...]} for every Flow Tool Kit 5.10 feature the pages use"""
+    """{feature: ["<page> <section>", ...]} for every Flow Tool Kit 5.10 and 5.11 feature the pages use"""
     found = {}
     for entry, page in pages:
         for name, places in siteprops.page_needs(page).items():
@@ -985,11 +985,24 @@ def needs_510(pages):
 
 
 def version_line(site, pages):
-    """Before the org's version is read (site.json ftkVersion), one line: the build needs Flow Tool Kit 5.10 or later"""
+    """Before the org's version is read (site.json ftkVersion), one line: the build needs Flow Tool Kit 5.10 or 5.11 or later"""
     found = needs_510(pages)
     if found and siteprops.supports(site.get("ftkVersion")) is None:
-        return f"The build needs Flow Tool Kit {siteprops.NEEDS} or later: {', '.join(found)}"
+        return f"The build needs Flow Tool Kit {siteprops.needed(found)} or later: {', '.join(found)}"
     return None
+
+
+# The 5.11 card settings the kit's bundled renderer (components/bundle.js) does not draw yet: the canvas shows the card without them
+UNDRAWN_511 = ("the Record Card's 5.11 settings", "the Pass, Stub, Tracker and Location cards", "the Copy Code, File Download, Call and Directions buttons")
+
+
+def undrawn_line(pages):
+    """One line naming the 5.11 card settings the review canvas leaves out (they build as designed); None when there are none"""
+    found = {name: places for name, places in needs_510(pages).items() if name in UNDRAWN_511}
+    if not found:
+        return None
+    where = "; ".join(f"{name} ({', '.join(places)})" for name, places in found.items())
+    return f"The review canvas does not draw these Flow Tool Kit 5.11 card settings yet; the build writes them as designed: {where}"
 
 
 def jobs_inner(site, pages, limits, schema=None, client=frozenset()):
@@ -1377,6 +1390,8 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
         raise SiteError(refused)
     if version_line(site, pages):
         warnings.append(version_line(site, pages))
+    if undrawn_line(pages):
+        warnings.append(undrawn_line(pages))
     palette = site.get("palette") or {}
     ds_path, asset_url = asset_resolver(site, kit)
     lwr = site_type(site) == "lwr"
