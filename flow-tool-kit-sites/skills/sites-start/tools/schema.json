@@ -1,6 +1,6 @@
 {
  "generatedFrom": "siteDesignBlockConfig + siteDesignBlockPropertyEditor",
- "optionLists": 56,
+ "optionLists": 58,
  "paneTitles": {
   "card": "Card",
   "cardContent": "Card Content",
@@ -17,7 +17,7 @@
   "cardStyle": "Card Style",
   "badges": "Badges",
   "buttons": "Buttons",
-  "styles": "Background",
+  "styles": "Styles and palettes",
   "border": "Border",
   "spacing": "Spacing",
   "motion": "Motion",
@@ -228,6 +228,26 @@
     "value": "recordForm",
     "label": "Record Form",
     "description": "Opens a record in a Form Component, in a modal, to edit or to read"
+   },
+   {
+    "value": "copyCode",
+    "label": "Copy Code",
+    "description": "Copies a code, such as a coupon or confirmation code, for the person to paste. Record Cards only"
+   },
+   {
+    "value": "fileDownload",
+    "label": "File Download",
+    "description": "Downloads a file from its Document Id, such as a file link's ContentDocumentId. Record Cards only"
+   },
+   {
+    "value": "call",
+    "label": "Call",
+    "description": "Dials the number in a phone field. Record Cards only"
+   },
+   {
+    "value": "directions",
+    "label": "Directions",
+    "description": "Opens the card's address in maps. Location cards only"
    }
   ],
   "CARD_LAYOUT_OPTIONS": [
@@ -1238,6 +1258,11 @@
   ],
   "TIMELINE_STATE_OPTIONS": [
    {
+    "value": "dynamic",
+    "label": "Dynamic",
+    "description": "Follows the record's date or date/time field in Detail: Upcoming before the day, Current on the day, Done after it. Any other Detail shows Upcoming"
+   },
+   {
     "value": "upcoming",
     "label": "Upcoming",
     "description": "Muted number, not reached yet"
@@ -1295,6 +1320,55 @@
     "value": "inset",
     "label": "Inset Band",
     "description": "Breaks out to full width but keeps a margin and rounded corners, so the background reads as a card"
+   }
+  ],
+  "FORM_CARD_STYLE_OPTIONS": [
+   {
+    "value": "clean",
+    "label": "Clean",
+    "description": ""
+   },
+   {
+    "value": "outlined",
+    "label": "Simple Border",
+    "description": ""
+   },
+   {
+    "value": "elevated",
+    "label": "Elevated",
+    "description": ""
+   },
+   {
+    "value": "flat",
+    "label": "Flat Fill",
+    "description": ""
+   },
+   {
+    "value": "ghost",
+    "label": "Ghost Outline",
+    "description": ""
+   }
+  ],
+  "PALETTE_OPTIONS": [
+   {
+    "value": "",
+    "label": "Site default",
+    "description": "Primary when the site sets its palettes, otherwise the theme's own colors"
+   },
+   {
+    "value": "primary",
+    "label": "Primary",
+    "description": "The site's main look, light"
+   },
+   {
+    "value": "secondary",
+    "label": "Secondary",
+    "description": "A soft tint, such as light grey or mint"
+   },
+   {
+    "value": "contrast",
+    "label": "Contrast",
+    "description": "Dark, with light text"
    }
   ]
  },
@@ -3123,6 +3197,49 @@
    "sources": [
     "editor.html"
    ]
+  },
+  "eyebrowColor": {
+   "labels": [
+    "Eyebrow Color"
+   ],
+   "panes": [
+    "items"
+   ],
+   "type": "color",
+   "options": null,
+   "help": "Ink for every eyebrow. An item with its own Eyebrow Color overrides this. Leave empty to derive from the background.",
+   "sources": [
+    "config.COLOR_FIELDS"
+   ]
+  },
+  "eyebrowColorOpacity": {
+   "labels": [
+    "Eyebrow Color Opacity"
+   ],
+   "panes": [
+    "items"
+   ],
+   "type": "opacity",
+   "options": null,
+   "help": "",
+   "sources": [
+    "config.COLOR_FIELDS"
+   ]
+  },
+  "palette": {
+   "labels": [
+    "Palette"
+   ],
+   "panes": [
+    "styles"
+   ],
+   "type": "combobox",
+   "options": null,
+   "help": "Which of the org's palettes this block wears. A color set on the block itself still wins over its palette. Add or edit palettes on the Palettes tab.",
+   "sources": [
+    "editor.js",
+    "editor.html"
+   ]
   }
  },
  "rendererKeys": [
@@ -3189,6 +3306,8 @@
   "deadline",
   "description",
   "entrance",
+  "eyebrowColor",
+  "eyebrowColorOpacity",
   "factsDisplay",
   "footnote",
   "footnoteAlign",
@@ -3235,6 +3354,7 @@
   "overlapBottom",
   "overlapMargin",
   "overlapTop",
+  "palette",
   "pillTicker",
   "pointCards",
   "progressCurrent",
@@ -3298,6 +3418,27 @@
     "type": "text",
     "options": null,
     "help": ""
+   },
+   {
+    "name": "documentId",
+    "label": "Document Id",
+    "type": "text",
+    "options": null,
+    "help": "The file's ContentDocument Id. On a card listing a record's files, pick ContentDocumentId."
+   },
+   {
+    "name": "phone",
+    "label": "Phone Field",
+    "type": "text",
+    "options": null,
+    "help": "The number the button dials. Pick a phone field so each record dials its own."
+   },
+   {
+    "name": "code",
+    "label": "Code",
+    "type": "text",
+    "options": null,
+    "help": "The text the button copies. Pick a field so each record copies its own code."
    },
    {
     "name": "target",
@@ -3910,6 +4051,7 @@
     "items",
     "columns",
     "textDisplay",
+    "textEyebrow",
     "motion"
    ],
    "contentFields": [
@@ -3949,6 +4091,13 @@
      "max": null,
      "fields": [
       {
+       "name": "eyebrow",
+       "label": "Eyebrow",
+       "type": "richtext",
+       "options": null,
+       "help": "Text display only. A small label above this item's title. Leave empty for none."
+      },
+      {
        "name": "title",
        "label": "Title",
        "type": "richtext",
@@ -3961,6 +4110,41 @@
        "type": "richtext",
        "options": null,
        "help": "Typed text, merge fields from Insert Field, or both. An item whose body comes out empty on the record is not shown on the live page."
+      },
+      {
+       "name": "asCard",
+       "label": "Display as Card",
+       "type": "checkbox",
+       "options": null,
+       "help": "Text display only. Puts this item in a padded box of its own, so it stands out from the text around it. Accordion and Tabs show the item as before."
+      },
+      {
+       "name": "cardStyle",
+       "label": "Card Style",
+       "type": "combobox",
+       "options": "SURFACE_STYLE_OPTIONS",
+       "help": "The box's border, shadow and fill."
+      },
+      {
+       "name": "backgroundColor",
+       "label": "Background Color",
+       "type": "color",
+       "options": null,
+       "help": "The box's fill. Text with no color of its own turns light or dark to read on it. Leave empty to keep the Card Style's fill. Brand Gradient paints its own."
+      },
+      {
+       "name": "eyebrowColor",
+       "label": "Eyebrow Color",
+       "type": "color",
+       "options": null,
+       "help": "Text display only. Overrides the eyebrow ink for this item only."
+      },
+      {
+       "name": "titleColor",
+       "label": "Title Color",
+       "type": "color",
+       "options": null,
+       "help": "Text display only. Overrides the title ink for this item only."
       },
       {
        "name": "open",
@@ -5095,6 +5279,34 @@
         "options": null
        }
       ],
+      "progress": [
+       {
+        "name": "title",
+        "label": "Label",
+        "type": "richtext",
+        "options": null
+       },
+       {
+        "name": "value",
+        "label": "Value",
+        "type": "richtext",
+        "options": null
+       }
+      ],
+      "stub": [
+       {
+        "name": "title",
+        "label": "Label",
+        "type": "richtext",
+        "options": null
+       },
+       {
+        "name": "value",
+        "label": "Value",
+        "type": "richtext",
+        "options": null
+       }
+      ],
       "profile": [
        {
         "name": "title",
@@ -5227,10 +5439,15 @@
    "iconLead",
    "profile",
    "fieldList",
-   "valueSpotlight"
+   "valueSpotlight",
+   "stub",
+   "pass",
+   "location",
+   "tracker"
   ],
   "keys": [
    "avatarColor",
+   "avatarLabel",
    "avatarType",
    "backgroundColor",
    "badge",
@@ -5240,8 +5457,18 @@
    "badgeInkOpacity",
    "badgeStyle",
    "bandColor",
+   "bandField",
+   "bandInk",
+   "bandTitle",
+   "barCurrent",
+   "barEnd",
+   "barPercent",
+   "barSource",
+   "barStart",
    "buttons",
+   "cardLayout",
    "cardType",
+   "code",
    "cornerTag",
    "cornerTagColor",
    "cornerTagColorOpacity",
@@ -5251,12 +5478,18 @@
    "date",
    "dateColor",
    "dateInk",
+   "dateLabel",
    "description",
+   "documentId",
+   "doneField",
    "endDate",
    "eyebrow",
+   "figures",
+   "figuresCountUp",
    "flowApiName",
    "formMode",
    "formQualifiedApiName",
+   "format",
    "icon",
    "iconStyle",
    "image",
@@ -5264,21 +5497,39 @@
    "imageFrame",
    "label",
    "link",
+   "locationAddress",
    "mediaHeight",
    "meta",
    "modalHeader",
    "modalWidth",
    "overlayStyle",
+   "passColor",
+   "passColorEnd",
+   "phone",
    "progressColor",
    "progressCurrent",
+   "progressStyle",
    "progressTotal",
    "recordField",
    "recordSource",
    "rows",
    "scrimColor",
+   "showBand",
+   "showDate",
+   "showFigures",
+   "showProgressBar",
+   "stageField",
+   "stageValues",
    "stripColor",
    "stripIcon",
+   "stripThumb",
    "stripTone",
+   "stubCode",
+   "stubColor",
+   "stubIcon",
+   "stubLabel",
+   "stubNumber",
+   "stubSide",
    "style",
    "subtitle",
    "tags",
@@ -5304,7 +5555,11 @@
     "options": [
      "url",
      "flow",
-     "recordForm"
+     "recordForm",
+     "copyCode",
+     "fileDownload",
+     "call",
+     "directions"
     ],
     "help": ""
    },
@@ -5313,6 +5568,24 @@
     "type": "text",
     "options": null,
     "help": ""
+   },
+   "documentId": {
+    "label": "Document Id",
+    "type": "text",
+    "options": null,
+    "help": "The file's ContentDocument Id. On a card listing a record's files, pick ContentDocumentId."
+   },
+   "phone": {
+    "label": "Phone Field",
+    "type": "text",
+    "options": null,
+    "help": "The number the button dials. Pick a phone field so each record dials its own."
+   },
+   "code": {
+    "label": "Code",
+    "type": "text",
+    "options": null,
+    "help": "The text the button copies. Pick a field so each record copies its own code."
    },
    "target": {
     "label": "Opens In",
@@ -5397,24 +5670,6 @@
     "options": null,
     "help": "Overrides the style's text ink for this button only."
    },
-   "imageAlt": {
-    "label": "Image Alt Text",
-    "type": "text",
-    "options": null,
-    "help": "Read aloud by a screen reader. Leave empty when the photo is decoration."
-   },
-   "image": {
-    "label": "Image Override Field",
-    "type": "text",
-    "options": null,
-    "help": "Optional. When the record holds an image in this field, it is shown in place of the asset. A link, a formula or a rich text field works."
-   },
-   "link": {
-    "label": "Card Link",
-    "type": "text",
-    "options": null,
-    "help": "Optional. When set, the whole card is clickable. The link is never shown on the card."
-   },
    "title": {
     "label": "Label",
     "type": "richtext",
@@ -5425,7 +5680,40 @@
     "label": "Value",
     "type": "richtext",
     "options": null,
-    "help": "Typed text, a {{Field}} merge field, or both."
+    "help": "The figure shown large above its label."
+   },
+   "format": {
+    "label": "Format",
+    "type": "radio",
+    "options": [
+     "full",
+     "short"
+    ],
+    "help": "Short reads $1.9M. Left unset, an amount of money is Short and any other figure is Full."
+   },
+   "figuresCountUp": {
+    "label": "Count Up",
+    "type": "checkbox",
+    "options": null,
+    "help": "Each figure counts up from zero once, when the card scrolls into view."
+   },
+   "imageAlt": {
+    "label": "Image Alt Text",
+    "type": "text",
+    "options": null,
+    "help": "Read aloud by a screen reader. Leave empty when the photo is decoration."
+   },
+   "image": {
+    "label": "Image Override Field",
+    "type": "text",
+    "options": null,
+    "help": "Optional. A field whose image replaces the asset."
+   },
+   "link": {
+    "label": "Card Link",
+    "type": "text",
+    "options": null,
+    "help": "Optional. When set, the whole card is clickable. The link is never shown on the card."
    },
    "badgeStyle": {
     "label": "Badge Style",
@@ -5789,6 +6077,8 @@
   "action-value",
   "actions",
   "actions-grid",
+  "addon-list",
+  "addon-row",
   "addressPadding",
   "addressPadding_form-section",
   "adjust-help-icon",
@@ -5805,6 +6095,7 @@
   "align-edge-right",
   "align-left",
   "align-right",
+  "api-name",
   "aria-describedby",
   "aria-expanded",
   "aria-hidden",
@@ -5830,6 +6121,7 @@
   "background-position",
   "background-repeat",
   "background-size",
+  "badge-colors-button",
   "badge-conditional",
   "badge-done",
   "badge-in-progress",
@@ -5851,6 +6143,7 @@
   "band-label",
   "banner-decor",
   "banner_image",
+  "bare-inverse",
   "basic-slider-controls",
   "beforeAfterInput",
   "bg-kenburns",
@@ -5867,6 +6160,7 @@
   "body-align-center",
   "body-align-left",
   "body-align-right",
+  "body-leading-scale",
   "boolean-value-control",
   "border-bottom",
   "border-color",
@@ -5974,9 +6268,13 @@
   "card-description",
   "card-eyebrow",
   "card-eyebrow_above",
+  "card-features",
+  "card-fill-dark",
+  "card-fill-light",
   "card-footer",
   "card-grid",
   "card-heading",
+  "card-heading-row",
   "card-icon",
   "card-icon-art",
   "card-link-overlay",
@@ -5990,6 +6288,8 @@
   "card_surrounding",
   "cards-banner",
   "cards-inline",
+  "cards-own-fill-dark",
+  "cards-own-fill-light",
   "carousel",
   "carousel-arrow",
   "carousel-arrow_next",
@@ -6034,6 +6334,11 @@
   "classic-frame__header",
   "classic-frame__header_above",
   "clear",
+  "clear-colors",
+  "clear-colors-cancel",
+  "clear-colors-confirm",
+  "clear-colors-message",
+  "clear-colors-warning",
   "clear-signature",
   "close",
   "code-block",
@@ -6051,6 +6356,7 @@
   "color-group-heading",
   "color-heading",
   "color-headings",
+  "color-item",
   "color-mix",
   "color-primary-active",
   "color-primary-hover",
@@ -6087,6 +6393,7 @@
   "count-final",
   "count-live",
   "count-number",
+  "count-up-toggle",
   "counter",
   "crumb-field",
   "css",
@@ -6107,6 +6414,7 @@
   "data-ftk-rich-text",
   "data-index",
   "data-object-mismatch",
+  "data-palette-missing",
   "dataTableHeader",
   "date-local",
   "date-picker-wrapper",
@@ -6117,6 +6425,7 @@
   "daysInput",
   "dc",
   "default",
+  "default-confirmation",
   "delete-action",
   "destructive-text",
   "dimension-controls",
@@ -6199,7 +6508,11 @@
   "facts-stacked",
   "facts-swatch",
   "facts-value",
+  "feature-toggle",
   "featured",
+  "features-buttons",
+  "features-group",
+  "features-row",
   "field",
   "field-control",
   "field-list",
@@ -6213,6 +6526,7 @@
   "fieldValue",
   "file-card-shadow",
   "file-upload-options",
+  "fill-hover",
   "filters",
   "first-time",
   "fix-help-text",
@@ -6275,6 +6589,7 @@
   "font-weight-heading",
   "footer-actions",
   "footer-buttons",
+  "footer-save",
   "footer-text",
   "footnote-row",
   "form-card-border-color",
@@ -6288,6 +6603,7 @@
   "form-edit-header",
   "form-field-review-text-wrap",
   "form-header-indicator_base",
+  "form-object-box",
   "form-picker",
   "form-picker-name",
   "form-scope",
@@ -6308,6 +6624,8 @@
   "frame-header",
   "frame-header_above",
   "frame-header_spread",
+  "ftk-alert",
+  "ftk-alert__body",
   "ftk-anim",
   "ftk-attestation-size-override",
   "ftk-band-divider",
@@ -6361,6 +6679,7 @@
   "ftk-file-upload-assistive-label",
   "ftk-flow-complete",
   "ftk-font-scale-override",
+  "ftk-header-toggle",
   "ftk-heading-actions",
   "ftk-heading-layout",
   "ftk-heading-leading",
@@ -6447,6 +6766,11 @@
   "grid-joined",
   "grid-template-columns",
   "grow-fits",
+  "h1-size",
+  "h1-size-narrow",
+  "h2-size",
+  "h3-size",
+  "hairline-border",
   "has-bg-effect",
   "has-block-height",
   "has-cover",
@@ -6477,11 +6801,13 @@
   "heading-border-width",
   "heading-divider",
   "heading-highlight",
+  "heading-leading-scale",
   "heading-letter-spacing",
   "heading-number",
   "heading-row",
   "heading-text-transform",
   "height-transition",
+  "help-below",
   "help-color",
   "help-font-size",
   "help-line",
@@ -6541,6 +6867,8 @@
   "image-float",
   "image-frame-toggle",
   "image-mascot",
+  "image-override-field",
+  "image-override-row",
   "image-padded",
   "image-row",
   "image-row-item",
@@ -6552,7 +6880,11 @@
   "image-tile-title",
   "image_asset",
   "import",
+  "import-button",
+  "import-cancel",
+  "import-error",
   "import-panel",
+  "import-text",
   "in-progress",
   "indicator-error-icon",
   "indicator-icon-complete",
@@ -6564,6 +6896,7 @@
   "indicator-marker-current",
   "indicator-status-marker",
   "info",
+  "ink-hover",
   "input-border-color",
   "input-color-border-focus",
   "input-header",
@@ -6656,7 +6989,10 @@
   "likert-total-number",
   "likert-total-partial",
   "likert-total-score",
+  "line-border",
   "line-height",
+  "line-inverse",
+  "line-ring",
   "linear-gradient",
   "live-label_hover",
   "live-label_rest",
@@ -6754,6 +7090,7 @@
   "nested-buttons",
   "new-name",
   "next",
+  "no-flex",
   "no-form-configured",
   "no-form-found",
   "no-image",
@@ -6767,11 +7104,22 @@
   "number-stepper-input",
   "object-card",
   "object-card-row",
+  "object-change-warning",
+  "object-list",
+  "object-option",
+  "object-warning-action",
+  "object-warning-buttons",
+  "object-warning-cancel",
+  "object-warning-confirm",
+  "object-warning-message",
   "office-hours",
   "offset-input",
   "older-overrides",
   "older-row",
+  "opacity-group",
   "opacity-heading",
+  "opacity-item",
+  "open-modal",
   "operator",
   "org",
   "outlined-section__body",
@@ -6779,6 +7127,8 @@
   "overrideFontColor",
   "overrides-accordion",
   "overrides-body",
+  "own-fill-dark",
+  "own-fill-light",
   "padding-bottom",
   "padding-left",
   "padding-top",
@@ -6789,6 +7139,26 @@
   "page-header_saved-above",
   "page-header_spread",
   "page-text",
+  "palette",
+  "palette-cards",
+  "palette-choice",
+  "palette-contrast",
+  "palette-dark",
+  "palette-description",
+  "palette-editor",
+  "palette-export",
+  "palette-field",
+  "palette-form",
+  "palette-import",
+  "palette-inks",
+  "palette-label",
+  "palette-light",
+  "palette-message",
+  "palette-named",
+  "palette-new",
+  "palette-primary",
+  "palette-secondary",
+  "palettes-tab",
   "pane",
   "pane-back",
   "pane-hint",
@@ -6798,6 +7168,8 @@
   "parallax",
   "parameter-input",
   "parentFormCMP",
+  "pass-bg",
+  "pass-ink",
   "path-scroller",
   "payment_intent",
   "percent-fixed",
@@ -6894,14 +7266,17 @@
   "quote-row",
   "quote-text",
   "radial-gradient",
+  "radius-scale",
   "rail",
   "rc",
   "rc-avatar",
   "rc-avatar-circle",
   "rc-avatar-image",
+  "rc-avatar-label",
   "rc-avatar-tile",
   "rc-badge-group",
   "rc-band",
+  "rc-band-field",
   "rc-band-label",
   "rc-band-tag",
   "rc-bar-fill",
@@ -6924,6 +7299,7 @@
   "rc-date-day",
   "rc-date-month",
   "rc-date-tile",
+  "rc-date-tile_compact",
   "rc-date-tile_on-media",
   "rc-date-weekday",
   "rc-dateTile",
@@ -6931,34 +7307,53 @@
   "rc-empty",
   "rc-empty-text",
   "rc-eyebrow",
+  "rc-figure-value",
+  "rc-figures",
   "rc-footer",
   "rc-footer-fill",
   "rc-footer-split",
   "rc-footer-value",
   "rc-framed",
   "rc-has-media",
+  "rc-has-stub",
   "rc-header-row",
   "rc-header-tag",
   "rc-heading",
+  "rc-layout-row",
   "rc-lead",
   "rc-link-overlay",
+  "rc-location",
+  "rc-location-empty",
   "rc-media",
   "rc-media-badge",
   "rc-media-image",
   "rc-media-placeholder",
   "rc-media-tag",
+  "rc-meter",
   "rc-note",
   "rc-overlay-buttons",
   "rc-overlay-copy",
+  "rc-overlay-description",
   "rc-overlay-eyebrow",
   "rc-overlay-footer",
   "rc-overlay-footer-left",
   "rc-overlay-footer-right",
+  "rc-overlay-heading",
   "rc-overlay-image",
+  "rc-overlay-lead",
   "rc-overlay-subtitle",
   "rc-overlay-suffix",
+  "rc-overlay-tile",
   "rc-overlay-title",
   "rc-overlay-value",
+  "rc-pass",
+  "rc-pass-bottom",
+  "rc-pass-foot",
+  "rc-pass-name",
+  "rc-pass-note",
+  "rc-pass-number",
+  "rc-pass-org",
+  "rc-pass-top",
   "rc-photoOverlay",
   "rc-pill",
   "rc-pill-accent",
@@ -6974,30 +7369,53 @@
   "rc-progress-values",
   "rc-row",
   "rc-row-label",
+  "rc-row-plain",
   "rc-row-value",
   "rc-rows",
   "rc-rows-grid",
   "rc-rows-inline",
   "rc-rows-stats",
   "rc-scrim",
+  "rc-segment",
+  "rc-segment_done",
+  "rc-segments",
   "rc-select-button",
+  "rc-sep",
+  "rc-stage-label",
+  "rc-step",
+  "rc-step-label",
+  "rc-step-marker",
+  "rc-step_done",
+  "rc-step_next",
   "rc-strip-band",
+  "rc-strip-band_done",
   "rc-strip-band_error",
   "rc-strip-band_success",
   "rc-strip-band_warning",
   "rc-strip-buttons",
   "rc-strip-copy",
+  "rc-strip-description",
   "rc-strip-icon",
   "rc-strip-image",
   "rc-strip-subtitle",
   "rc-strip-title",
+  "rc-stub",
+  "rc-stub-code",
+  "rc-stub-label",
+  "rc-stub-left",
+  "rc-stub-number",
   "rc-subtitle",
   "rc-surface",
   "rc-surface-elevated",
   "rc-surface-outlined",
   "rc-tags",
+  "rc-thin-bar",
+  "rc-thin-percent",
+  "rc-thin-track",
+  "rc-tile-on-media",
   "rc-title",
   "rc-title-row",
+  "rc-tracker",
   "rc-value",
   "rc-value-row",
   "rc-value-suffix",
@@ -7018,6 +7436,10 @@
   "record-tab",
   "region-label",
   "related-record-form-shown",
+  "relative-date-actions",
+  "relative-date-choice",
+  "relative-date-offset",
+  "relative-date-row",
   "relative-toggle",
   "remove",
   "remove-bottom-margin",
@@ -7100,6 +7522,8 @@
   "settings-title",
   "shade",
   "shadow",
+  "shadow-strength",
+  "shadow-tint",
   "shine-sweep",
   "showcase-buttons",
   "showcase-card",
@@ -7116,7 +7540,9 @@
   "signature_pad",
   "signature_pad_canvas",
   "signature_pad_flexbox",
+  "site-background",
   "site-design-block-cpe",
+  "site-styles",
   "size_1-of",
   "size_1-of-1",
   "size_1-of-10",
@@ -7144,6 +7570,8 @@
   "slds-accordion__summary-action",
   "slds-accordion__summary-content",
   "slds-accordion__summary-heading",
+  "slds-alert_error",
+  "slds-alert_warning",
   "slds-align-middle",
   "slds-align_absolute-center",
   "slds-assistive-text",
@@ -7168,6 +7596,8 @@
   "slds-button__icon",
   "slds-button_brand",
   "slds-button_icon",
+  "slds-button_icon-border-filled",
+  "slds-button_icon-brand",
   "slds-button_icon-inverse",
   "slds-button_neutral",
   "slds-button_reset",
@@ -7292,6 +7722,8 @@
   "slds-listbox__option-meta_entity",
   "slds-listbox__option-text",
   "slds-listbox__option-text_entity",
+  "slds-listbox__option_entity",
+  "slds-listbox__option_has-meta",
   "slds-listbox__option_plain",
   "slds-listbox_vertical",
   "slds-m-bottom",
@@ -7362,6 +7794,7 @@
   "slds-nav-vertical__section",
   "slds-nav-vertical__title",
   "slds-notify",
+  "slds-notify__close",
   "slds-notify_alert",
   "slds-nubbin",
   "slds-nubbin_bottom-left",
@@ -7469,6 +7902,7 @@
   "slds-show_large",
   "slds-show_small",
   "slds-shrink",
+  "slds-shrink-none",
   "slds-size",
   "slds-size_1-of-1",
   "slds-size_1-of-10",
@@ -7506,6 +7940,7 @@
   "slds-text-color_default",
   "slds-text-color_error",
   "slds-text-color_inverse",
+  "slds-text-color_success",
   "slds-text-color_weak",
   "slds-text-heading_large",
   "slds-text-heading_medium",
@@ -7537,6 +7972,9 @@
   "slider-thumb-color-foreground",
   "slider-thumb-color-foreground-focus",
   "slider-thumb-shadow-focus",
+  "slot-color",
+  "slot-number",
+  "slot-reset",
   "spinner-content",
   "spinner-holder",
   "spinner-overlay",
@@ -7593,7 +8031,11 @@
   "strip-fill",
   "strip-foot",
   "strip-ink",
+  "stub-bg",
+  "stub-ink",
   "style_sheet",
+  "styles-tab",
+  "styles-tabs",
   "sub-modal-active",
   "subheading",
   "substep-row",
@@ -7632,6 +8074,7 @@
   "table-badge",
   "table-cell",
   "table-head",
+  "table-line",
   "table-row",
   "table-shade",
   "table-shadow",
@@ -7657,6 +8100,8 @@
   "text-heading_medium",
   "text-item",
   "text-item-body",
+  "text-item-card",
+  "text-item-eyebrow",
   "text-item-muted",
   "text-item-title",
   "text-panel",
@@ -7676,6 +8121,7 @@
   "theme-section-padding_form-section",
   "theme-section-padding_under-header",
   "thumb",
+  "thumbnail-choice",
   "tile",
   "tile-bg",
   "tile-copy",
@@ -7770,6 +8216,7 @@
   "variant-cta",
   "variant-hero",
   "variant-statement",
+  "veil-line",
   "view-all",
   "view-all-link",
   "view-all-row",
@@ -7812,6 +8259,7 @@
   "vp-option",
   "vp-text",
   "w3",
+  "webruntime-app",
   "whats-new",
   "wide-unit",
   "width-full",
