@@ -89,7 +89,9 @@ import pathlib
 import re
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[6] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import readtext  # noqa: E402  the source's words as plain text, with no note about the read (issue 511)
 
 from ... import conditions as conditions_module

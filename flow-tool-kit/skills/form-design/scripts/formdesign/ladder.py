@@ -1,7 +1,7 @@
 """The field ladder: every question proposed as a new Form Submission field goes on the first rung that holds it.
 
 1. A packaged named field for the same thing (Preferred Days, Preferred Times, the Contact 2 block, Agree/Consent): one the
-   meaning check (_shared/lib/fieldmeaning.py) finds means the same, or a choice field whose own values hold every option
+   meaning check (../../shared/lib/fieldmeaning.py) finds means the same, or a choice field whose own values hold every option
    of the question and whose name shares a word with it. A choice question goes on one only when its values hold every option.
 2. A packaged generic slot of the question's type that this form does not use yet: Text, Long Text, Number, Yes/No,
    Boolean, Date or URL Question. An email or phone question takes a Text Question.
@@ -32,7 +32,9 @@ import sys
 
 from . import fieldfit, planrules
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import fieldmeaning as fm  # noqa: E402
 
 N = fm.N

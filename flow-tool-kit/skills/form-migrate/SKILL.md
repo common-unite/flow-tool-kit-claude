@@ -15,14 +15,14 @@ It is usually run by **ftk-start**, which asks the one question a source form ne
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 
 | Surface | What works |
 |---|---|
 | claude.ai chat, code execution off | Claude reads the source (a page, a PDF, a document, screenshots or photos) and lists every question, choice, rule and formula for correction, then writes `capture.json` and a mappings table in the reply. Follow [references/chat-extraction.md](references/chat-extraction.md) |
-| claude.ai chat, code execution on | Everything below except the Salesforce CLI. A form's link is where the conversion starts. A public FormAssembly form is fetched first by the chat's own code: `capture_public.py` on its form id, read only, which writes `ir.json` with its custom scripts' code; when the code cannot reach `tfaforms.com`, read it in Chrome and say so in one line after the read line. Any other link is opened in Claude in Chrome, checked first (off: say how to turn it on in the first reply, beside the look question when the look is not said), never fetched or given to a capture script as a link, and never a request to download, save or attach the page. The page is read in Claude in Chrome, read only and with nothing written to it, into a file the scripts run on, or for FormAssembly into `capture.json`; a part Chrome withholds is named in one line ([references/chat-extraction.md](references/chat-extraction.md), Reading a link in Claude in Chrome); the only fallback is a pasted copy of the questions and choices ([_shared/standards/asking.md](_shared/standards/asking.md), A form link in chat). Read the org through a Salesforce connector and save its describe to a file |
+| claude.ai chat, code execution on | Everything below except the Salesforce CLI. A form's link is where the conversion starts. A public FormAssembly form is fetched first by the chat's own code: `capture_public.py` on its form id, read only, which writes `ir.json` with its custom scripts' code; when the code cannot reach `tfaforms.com`, read it in Chrome and say so in one line after the read line. Any other link is opened in Claude in Chrome, checked first (off: say how to turn it on in the first reply, beside the look question when the look is not said), never fetched or given to a capture script as a link, and never a request to download, save or attach the page. The page is read in Claude in Chrome, read only and with nothing written to it, into a file the scripts run on, or for FormAssembly into `capture.json`; a part Chrome withholds is named in one line ([references/chat-extraction.md](references/chat-extraction.md), Reading a link in Claude in Chrome); the only fallback is a pasted copy of the questions and choices ([../../shared/standards/asking.md](../../shared/standards/asking.md), A form link in chat). Read the org through a Salesforce connector and save its describe to a file |
 | Claude Code, local or on the web | Everything, including reading the org and an existing Form Template through the Salesforce CLI (`sf`) |
 
 Say which runtime you are in when it limits the result (for example, "no org connected, so every Form Submission field is marked verify").
@@ -58,7 +58,7 @@ The checks skip whatever was not captured and say so, and an absent mapping coun
 
 ## Show what you extracted, then confirm
 
-Before any plan, show the person what was read, in a few lines, for correction. Do not ask them for what the source already says. **A fillable PDF's read is the one that is asked and waited for;** every other source's read is shown and the work goes on, with whatever is missing taken as its recommendation and listed under the draft as an assumption ([_shared/standards/asking.md](_shared/standards/asking.md), Draft first).
+Before any plan, show the person what was read, in a few lines, for correction. Do not ask them for what the source already says. **A fillable PDF's read is the one that is asked and waited for;** every other source's read is shown and the work goes on, with whatever is missing taken as its recommendation and listed under the draft as an assumption ([../../shared/standards/asking.md](../../shared/standards/asking.md), Draft first).
 
 **For a fillable PDF this is a stop on every surface, claude.ai chat too.** The reply that follows the read shows the counts, before any catalog, plan, field list or canvas. When the look is not said, the counts are a statement, the look question is the message's one question, and its answer confirms the read ("If a count is off, say which with your answer."); the look already said, the counts are asked: "Is that right?". One reply answers it, and nothing is asked again. "Go with your recommendations" answers the questions it was sent for: it never confirms a read the person has not been shown. `plan_form.py` prints the counts as its READ line and, for a fillable PDF, stops with a STOP line (exit 0: a wait, never a failure) until it is given the person's answer (`--read-confirmed "<their words>"`). Never pass your own words there.
 
@@ -80,7 +80,7 @@ A fillable PDF, the look not said, one message:
 >
 > If a count is off, say which with your answer.
 
-Questions follow [_shared/standards/asking.md](_shared/standards/asking.md): multiple choice, and only what blocks the build. questions.md's items are never a round: each is taken as its recommendation and listed under the draft. Every count in that message comes from the source, taken independently of the parser (each reference lists its counting commands), and every gap is named with its coverage state.
+Questions follow [../../shared/standards/asking.md](../../shared/standards/asking.md): multiple choice, and only what blocks the build. questions.md's items are never a round: each is taken as its recommendation and listed under the draft. Every count in that message comes from the source, taken independently of the parser (each reference lists its counting commands), and every gap is named with its coverage state.
 
 ## Reviewing the plan
 
@@ -90,7 +90,7 @@ The reviewer edits `mappings.csv` or `mappings.json` (first three columns: Decis
 
 Before planning any conversion and before handing over to new-mapping-flow (load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md), read [references/conversion-rules.md](references/conversion-rules.md) (Rules that govern the conversion, The relay).
 
-A source question with no field, or a choice the field lacks, is planned as an extension of the org, after the meaning check, never dropped, never moved to values that differ and never a question of its own: [_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md).
+A source question with no field, or a choice the field lacks, is planned as an extension of the org, after the meaning check, never dropped, never moved to values that differ and never a question of its own: [../../shared/standards/extending-the-org.md](../../shared/standards/extending-the-org.md).
 
 ## Common mistakes
 
@@ -99,7 +99,7 @@ A source question with no field, or a choice the field lacks, is planned as an e
 | Asking how many pages or rules the form has | Read them and show them for correction |
 | Drawing the canvas with the read never shown | Show the counts first; a fillable PDF's are confirmed (by the look's answer, else "Is that right?") and waited for, in chat too |
 | Asking the read and the look as two questions | The counts as a statement, the look the one question; its answer confirms the read |
-| A "signed paper form received" box because staff key the form in | The source signs, so plan the built-in signature ([_shared/standards/form-type-rules.md](_shared/standards/form-type-rules.md), Always rules) |
+| A "signed paper form received" box because staff key the form in | The source signs, so plan the built-in signature ([../../shared/standards/form-type-rules.md](../../shared/standards/form-type-rules.md), Always rules) |
 | A guardian writing the applicant's signature or consent fields | The guardian is Contact 2, with signature and consent fields of their own |
 | An emergency contact on generic slots, or references as numbered fields | Each source section is matched to the common sections first (`formmigrate/commonsections.py`, the design system's `patterns/`): the emergency contact is Contact 2, references are one Repeater's row; the source keeps its questions, wording and order |
 | An under-18 rule on a birthdate and a fixed date, or a new "Are you under 18?" question | Age (Calculated) less than 18 |

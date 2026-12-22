@@ -22,13 +22,13 @@ used. On Form Submission there is no inline help by default, because a responden
 the control; a field the plan's control cannot type (an Address, a Repeater) is refused with the reason.
 Check each name first with org-catalog's name-check: never create a field with the name of a packaged one.
 
-The meaning check (_shared/lib/fieldmeaning.py) runs first, against org-catalog's catalog.json: --catalog, else the one the project
+The meaning check (../../shared/lib/fieldmeaning.py) runs first, against org-catalog's catalog.json: --catalog, else the one the project
 config names. While an existing field may already mean the same and the plan does not say why it is not used, nothing is listed or
 written, so the one list holds only fields that passed. The fix is in the plan, never a question. No catalog: it was not run, and
 the list says so.
 
 The list also names the choices the plan adds to a field the org has (add_values, less the field_values read from the org), so one
-yes covers both. No file is written for them: how they are added is in _shared/standards/extending-the-org.md.
+yes covers both. No file is written for them: how they are added is in ../../shared/standards/extending-the-org.md.
 
 In claude.ai chat no Form Template is created while a question has no field. --home prints the one question about it (the generic
 Form Submission fields, recommended whenever one fits, with chat creating only the rest; chat creates them all, recommended only
@@ -58,7 +58,9 @@ import sys
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import brandimages  # noqa: E402  flow-tool-kit.json's entry for one org, one copy with brand-kit and the emails
 import fieldmeaning  # noqa: E402  the meaning check: a field that already means the same is used before a new one
 

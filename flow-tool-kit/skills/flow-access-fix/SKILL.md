@@ -10,7 +10,7 @@ One message, "You do not have the level of access necessary to perform the opera
 1. **The flow does not require permission to run.** Without that setting a flow runs only for users with Run Flows, which guests and portal users never have, and a permission set grant to it does nothing.
 2. **No permission set the running user holds grants the flow.** Once the flow is restricted, everyone who runs it needs a grant, a System Administrator included.
 
-**Changes in the org wait for a yes.** Every grant, assignment, deploy, sharing rule and activation is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every grant, assignment, deploy, sharing rule and activation is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org).
 
 This skill fixes both for each audience in the project (guest, portal, internal), then the access around the flow: the records it reads, and for guest forms, the save and resume flows.
 
@@ -18,9 +18,9 @@ This skill fixes both for each audience in the project (guest, portal, internal)
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -31,7 +31,7 @@ This skill fixes both for each audience in the project (guest, portal, internal)
 Also beside this file:
 - [references/worked-example.md](references/worked-example.md): a form fixed end to end.
 - `scripts/flowaccess.py --help`: the helper. Editing commands change nothing without `--write`. `scripts/chataccess.py --help`: the grant from chat.
-- Plugin standards: `_shared/standards/documentation.md`, `_shared/standards/project-config.md`. Where this skill and a standard disagree, the standard wins.
+- Plugin standards: `../../shared/standards/documentation.md`, `../../shared/standards/project-config.md`. Where this skill and a standard disagree, the standard wins.
 
 ## The first reply: the usual causes, then one question
 
@@ -45,7 +45,7 @@ The next step after the answer is the no-browser reproduction (section 4), never
 
 ## 1. Who runs it, and which flow
 
-1. **The audiences.** Read `flow-tool-kit.json` (`_shared/standards/project-config.md`). No audiences saved: ask ftk-start's one question ("Who fills this form in: the public without signing in, signed-in community members, staff, or a mix?") and save the answer. A handover from another skill names the audience; fix each one it names.
+1. **The audiences.** Read `flow-tool-kit.json` (`../../shared/standards/project-config.md`). No audiences saved: ask ftk-start's one question ("Who fills this form in: the public without signing in, signed-in community members, staff, or a mix?") and save the answer. A handover from another skill names the audience; fix each one it names.
 2. **The flow that really runs.** An active override replaces a packaged flow for everyone, so check the override, not the packaged flow. Which flow each symptom points at: [references/diagnosis.md](references/diagnosis.md), Which flow.
 3. **The running user.** Guest: the site's guest user (`Site.GuestUserId`). Portal: one real member, by username. Internal: one real staff user, never your own admin login.
 
@@ -70,7 +70,7 @@ The permission set needs a `<flowAccesses>` entry for the flow, enabled (the XML
 
 ### From chat: the grant and the assignment
 
-Two changes, two questions, never in one message and never together with another change. The rules, and whether each route is on, are in [_shared/standards/org-connector.md](_shared/standards/org-connector.md) (What chat builds, Chat's routes). **Only in the permission set chat made for that form in this org** (build-template's `newfields.py --chat access`), by the plan's own record of it and the org's answer. `scripts/chataccess.py` carries the grant and build-template's `newfields.py --chat assign` the assignment: each prints its reads first, then the question to ask word for word, and writes the requests; send nothing it did not print. Read [references/from-chat.md](references/from-chat.md) before the first one: the commands, the three steps (read, ask, on the yes), and what the scripts stop at.
+Two changes, two questions, never in one message and never together with another change. The rules, and whether each route is on, are in [../../shared/standards/org-connector.md](../../shared/standards/org-connector.md) (What chat builds, Chat's routes). **Only in the permission set chat made for that form in this org** (build-template's `newfields.py --chat access`), by the plan's own record of it and the org's answer. `scripts/chataccess.py` carries the grant and build-template's `newfields.py --chat assign` the assignment: each prints its reads first, then the question to ask word for word, and writes the requests; send nothing it did not print. Read [references/from-chat.md](references/from-chat.md) before the first one: the commands, the three steps (read, ask, on the yes), and what the scripts stop at.
 
 - **Ask `ask`, word for word**, alone, and end the turn. A guest user is said as **"anyone who is not signed in"**, in the question and in what you say afterwards.
 - A refusal is a stop: say what is in the org and what is missing, and delete nothing. After a no, nothing is asked again.
@@ -87,7 +87,7 @@ python3 scripts/flowaccess.py reproduce --url "https://<site domain>/<site path>
 
 It submits nothing (`references/diagnosis.md`, The reproduction). Only on a site of the person's own org. "Not reproduced" is an answer: say it, and go on to the new-session walk.
 
-**A debug log comes last, as its own question.** A trace flag on the guest user is a change in the org: ask for it alone, after the reproduction and the walk found nothing, and end the turn there ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org). On a no it is a follow-up.
+**A debug log comes last, as its own question.** A trace flag on the guest user is a change in the org: ask for it alone, after the reproduction and the walk found nothing, and end the turn there ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org). On a no it is a follow-up.
 
 A guest session keeps the access it started with: a grant or an activation never reaches a page that is already open. Test in a new private window (or sign the guest out first: `references/diagnosis.md`, The new session), as the real audience: a guest, a portal member, a staff user. An admin's test proves nothing about anyone else. In Claude Code, do the guest walk with a headless browser; otherwise give the person the steps.
 

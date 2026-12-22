@@ -1,5 +1,5 @@
 """Build catalog.json from the rows in raw.json. Pure: no org access, so the same code runs after the Salesforce CLI
-or after a connector in chat. The format is _shared/standards/catalog-format.md.
+or after a connector in chat. The format is ../../shared/standards/catalog-format.md.
 """
 from __future__ import annotations
 
@@ -8,8 +8,10 @@ import re
 import sys
 from datetime import datetime, timezone
 
-# The installed Flow Tool Kit version is read by one module every skill shares (issue 577): _shared/lib/orgreads/ftkversion.py
-sys.path.insert(1, str(pathlib.Path(__file__).resolve().parents[1] / "_shared" / "lib" / "orgreads"))
+# The installed Flow Tool Kit version is read by one module every skill shares (issue 577): ../../shared/lib/orgreads/ftkversion.py
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(1, str(_SHARED_LIB / "orgreads"))
 from ftkversion import package  # noqa: E402,F401  catalog.json's package
 from ocmatch import THRESHOLD, is_candidate, score
 from ocqueries import CONVERSION, PLATFORM_OBJECTS, PROBE, THEME_FIELDS, ftk_present, names_of, read_in_detail, use_counts

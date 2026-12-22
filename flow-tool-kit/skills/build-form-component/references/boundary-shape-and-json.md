@@ -14,7 +14,7 @@ For a whole form, a migration or any change to boundaries, follow [references/co
 
 ## Where the answers land: the edition decides
 
-Read [_shared/standards/mapping-preference.md](../_shared/standards/mapping-preference.md); it wins over anything here.
+Read [../../shared/standards/mapping-preference.md](../../../shared/standards/mapping-preference.md); it wins over anything here.
 
 **Paid edition: build on the record's own object.** A block about a Contact, an Account, an Opportunity or the org's own object is a component on that object (reuse one the catalog found first), and its **Form Template Mapping** tells each field which Form Submission field it stands for. The form then reads and writes only the Form Submission; the packaged conversion's **Apply Submission Field Maps** fills the real record afterwards, so a new field is a Form Builder change, never a flow change.
 
@@ -29,7 +29,7 @@ Read [_shared/standards/mapping-preference.md](../_shared/standards/mapping-pref
 
 ## Pick the shape: metadata, record or JSON
 
-Every component is built in one of three shapes ([_shared/standards/component-shapes.md](../_shared/standards/component-shapes.md)). The choice decides who can change the questions and how far one change reaches.
+Every component is built in one of three shapes ([../../shared/standards/component-shapes.md](../../../shared/standards/component-shapes.md)). The choice decides who can change the questions and how far one change reaches.
 
 | Shape | Use it when | Trade-off | How it is built |
 |---|---|---|---|
@@ -50,11 +50,11 @@ Metadata is not recommended for new work. **Recommend one, give the reason and n
 >
 > 'Volunteer availability' is new, and nothing else in the plan asks it. I recommend **JSON on this section**: the simplest to build and change, and no shared component can change it. A **record component** if you already know another place will use it. JSON or record?
 
-On a single first form the recommended shape is taken as the default and stated in one plan line, not asked; ask about sharing only when several related forms are coming ([_shared/standards/component-shapes.md](../_shared/standards/component-shapes.md)). Record the answer or the default taken (`shape`, `shape_asked` in `plan.json` or the composition plan). Changing an existing component's shape later is its own question.
+On a single first form the recommended shape is taken as the default and stated in one plan line, not asked; ask about sharing only when several related forms are coming ([../../shared/standards/component-shapes.md](../../../shared/standards/component-shapes.md)). Record the answer or the default taken (`shape`, `shape_asked` in `plan.json` or the composition plan). Changing an existing component's shape later is its own question.
 
 ## Build the JSON: choices, then the Python Form Builder
 
-**Never write component JSON by hand, and never paste a fragment as JSON.** You make the choices; the Python Form Builder ([_shared/lib/formbuilder.py](../_shared/lib/formbuilder.py), through [_shared/lib/formchoices.py](../_shared/lib/formchoices.py)) makes every key, name and default exactly as the Flow Tool Kit Form Builder does, action by action, and the result is checked as it is written:
+**Never write component JSON by hand, and never paste a fragment as JSON.** You make the choices; the Python Form Builder ([../../shared/lib/formbuilder.py](../../../shared/lib/formbuilder.py), through [../../shared/lib/formchoices.py](../../../shared/lib/formchoices.py)) makes every key, name and default exactly as the Flow Tool Kit Form Builder does, action by action, and the result is checked as it is written:
 
 ```bash
 python3 scripts/component.py build choices.json --out component.json [--catalog catalog.json] [--plan plan.json]
@@ -108,11 +108,11 @@ Pick the control by the option set's size and label length, not by habit:
 | A filtered lookup | `referenceFieldOverrideType__c: recordpicker` with `recordPickerConfig__c` |
 | Friendlier wording or a short explanation per option | `picklistOptionSettings__c` (label, description, score, icon per stored value) and `picklistDescriptionDisplay__c` |
 
-When one page mixes single-selects, make them all `surveybuttons`. The house rules (in [_shared/standards/form-type-rules.md](../_shared/standards/form-type-rules.md)) and [references/presentation-decisions.md](presentation-decisions.md) set widths, option columns and Boolean shapes.
+When one page mixes single-selects, make them all `surveybuttons`. The house rules (in [../../shared/standards/form-type-rules.md](../../../shared/standards/form-type-rules.md)) and [references/presentation-decisions.md](presentation-decisions.md) set widths, option columns and Boolean shapes.
 
 ### Labels and descriptions people can read
 
-Write them when the component is created, in the same step, to [_shared/standards/documentation.md](../_shared/standards/documentation.md):
+Write them when the component is created, in the same step, to [../../shared/standards/documentation.md](../../../shared/standards/documentation.md):
 
 - **Component:** `Label` the purpose in words ("Emergency Contact"); `*__Description__c` (255 characters) opens with what the block collects, then where the answers go and how to reuse it: "Collects a second person to call in an emergency: name, phone and relationship. Answers land on the Contact 2 fields of the Form Submission, which the conversion turns into a related Contact." No issue numbers, no dates, no history, no em-dashes.
 - **Sections:** every inner section has a `*__title__c` of a few plain words naming what it holds (Form Builder lists sections by it and shows "Untitled Section" when it is blank). `*__showHeader__c` stays off unless the plan asks for an inner header.

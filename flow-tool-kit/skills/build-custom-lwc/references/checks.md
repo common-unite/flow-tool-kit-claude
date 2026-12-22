@@ -4,10 +4,10 @@ Three checks run while a component is built. SKILL.md names the step each belong
 
 ## The meaning check
 
-Before you build, step 4. **The fields, reused before created.** Every field the component reads or writes goes through the meaning check, on the plan (`--plan plan.json`) or one question at a time, for each field the org does not have under that exact name ([_shared/standards/extending-the-org.md](../_shared/standards/extending-the-org.md), section 1):
+Before you build, step 4. **The fields, reused before created.** Every field the component reads or writes goes through the meaning check, on the plan (`--plan plan.json`) or one question at a time, for each field the org does not have under that exact name ([../../shared/standards/extending-the-org.md](../../../shared/standards/extending-the-org.md), section 1):
 
 ```bash
-python3 _shared/lib/fieldmeaning.py <catalog.json> --object Form_Submission__c --label "Ticket total" --type currency
+python3 ../../shared/lib/fieldmeaning.py <catalog.json> --object Form_Submission__c --label "Ticket total" --type currency
 ```
 
 It answers with the standard, packaged or org field that already means the same. Say the field chosen and why; a new field is planned only when none fits, with the reason each candidate was ruled out.

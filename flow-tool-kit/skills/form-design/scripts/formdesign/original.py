@@ -34,7 +34,9 @@ import json
 import pathlib
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the Address component's parts, one copy for every skill
 import originallook  # noqa: E402  the look's own test, shared with build-template
 
@@ -66,7 +68,7 @@ COMPONENTS = {
 # What the design system's common sections (design-system/patterns/) shape about another person, so it is used with
 # either look (issue 456, Q52). code: (the common sections, the page under design-system/patterns/ that says so, its own
 # words there, what the reply says once). Which questions are a part of each is read from the patterns file itself
-# (_shared/lib/patterns.py), never listed here.
+# (../../shared/lib/patterns.py), never listed here.
 PATTERNS = {
     "people": (("emergency_contact", "references"), "README.md",
                "A part of a common section is never a content difference",

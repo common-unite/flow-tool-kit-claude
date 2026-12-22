@@ -42,7 +42,9 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
-sys.path.insert(1, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(1, str(_SHARED_LIB))
 import brandlook  # noqa: E402  the brand styles every form saves as its own
 import header  # noqa: E402
 import headings  # noqa: E402  what is behind a heading, saved on every form

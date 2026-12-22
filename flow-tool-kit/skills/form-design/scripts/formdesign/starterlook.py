@@ -24,7 +24,9 @@ import sys
 
 from . import planrules
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import patterns  # noqa: E402  the design system's common sections (design-system/patterns/)
 
 # The common section a sure match names, as this page's kind; a pattern with no kind here falls back to the words below

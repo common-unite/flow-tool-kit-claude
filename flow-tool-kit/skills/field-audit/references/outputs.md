@@ -49,7 +49,7 @@ Only custom fields get a verdict. A field with the org's own namespace (a namesp
 
 ### Documentation checks
 
-From the plugin's documentation standard ([_shared/standards/documentation.md](../_shared/standards/documentation.md)), on custom fields the org owns:
+From the plugin's documentation standard ([../../shared/standards/documentation.md](../../../shared/standards/documentation.md)), on custom fields the org owns:
 
 | Gap | Rule |
 |---|---|
@@ -106,7 +106,7 @@ Every surface the audit reads, the shape it is stored in, and the details that t
 
 ### Mapped forms (the paid edition)
 
-On the paid edition, a question about a Contact or an Account goes on a form built on that object, and the Form Builder's **Form Template Mapping** tab pairs each of the form's fields with a Form Submission field ([_shared/standards/mapping-preference.md](../_shared/standards/mapping-preference.md)). The audit reads both sides of every pair:
+On the paid edition, a question about a Contact or an Account goes on a form built on that object, and the Form Builder's **Form Template Mapping** tab pairs each of the form's fields with a Form Submission field ([../../shared/standards/mapping-preference.md](../../../shared/standards/mapping-preference.md)). The audit reads both sides of every pair:
 
 - the Form Submission field keeps the mapped answer (role `keeps a mapped answer`, **Mapped With** names `Contact.Email (Household Contact)`);
 - the form's own field is mapped to Form Submission (role `mapped to Form Submission`, **Mapped With** names the Form Submission field);

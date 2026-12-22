@@ -15,7 +15,7 @@ Set `"rebuild": "<what was given>"` in the page's `_design`. The generator then 
 
 ## Look up the settings before calling anything a gap
 
-Every setting a block takes is in `tools/schema.json` of the sites-start skill (its folder: `python3 _shared/lib/siblings.py sites-start`): each type's `features`, the `fields` with their options, and `recordCard`. The block's card README says how to use it, and the Block card lists which layout each width and arrangement setting gives. A width, ratio, gap, colour or layout setting usually exists: the Hero's `copyWidth` and `splitRatio` set how wide its text runs.
+Every setting a block takes is in `tools/schema.json` of the sites-start skill (its folder: `python3 ../../shared/lib/siblings.py sites-start`): each type's `features`, the `fields` with their options, and `recordCard`. The block's card README says how to use it, and the Block card lists which layout each width and arrangement setting gives. A width, ratio, gap, colour or layout setting usually exists: the Hero's `copyWidth` and `splitRatio` set how wide its text runs.
 
 Only a part no setting can draw is a **gap**. Draw the closest block, and name the gap in the canvas note and the hand-off: what the source shows, and what the closest block does. Never redesign the part.
 

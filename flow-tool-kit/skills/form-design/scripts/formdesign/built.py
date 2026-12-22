@@ -18,7 +18,9 @@ import pathlib
 import sys
 
 SKILL_DIR = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(SKILL_DIR / "_shared" / "lib"))
+_SHARED_LIB = SKILL_DIR.parents[1] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import headings  # noqa: E402  how the package draws a heading
 import pagewords  # noqa: E402  the words it shows around a page's sections
 import siblings  # noqa: E402

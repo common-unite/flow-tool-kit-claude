@@ -18,21 +18,21 @@ Four facts decide most of what goes wrong with an LWR site. Hold them through ev
 3. **FlowToolKit LWR Support goes in the Theme Footer of every LWR site that shows a form, then publish.** Without it a form fails to load ("could not be loaded", LWR3008), since Flow Tool Kit loads its forms, modals and repeaters by name (`references/lwr-and-aura.md`, Why LWR needs the support components).
 4. **Your own components that a form loads by name need their own support component beside it:** a small component that imports each custom section component (`flow-tool-kit:build-custom-lwc`) goes in the Theme Footer next to LWR Support.
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([asking.md](../../shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([asking.md](../../shared/standards/asking.md), Which surface this is).
 
 Claude Code, local or on the web, with the Salesforce CLI and Node, does everything. In claude.ai chat, say in one line that **deploying and publishing need Claude Code**, and hand over the files (`references/files.md`, Where it runs).
 
-On Claude Code on the web, install what is missing first ([references/render-check.md](references/render-check.md)) and sign the CLI in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([_shared/standards/runtime.md](_shared/standards/runtime.md), Signing in to Salesforce).
+On Claude Code on the web, install what is missing first ([references/render-check.md](references/render-check.md)) and sign the CLI in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([runtime.md](../../shared/standards/runtime.md), Signing in to Salesforce).
 
 ## Before you start
 
 - **The design.** `_site/<slug>/site.json` and one `_site/<slug>/pages/<urlName>.json` per page, from design-to-blocks. A folder of block files (`blocks/<page>/NN-name.json`) also works. The format, and how each key reaches the site: [references/inputs.md](references/inputs.md).
-- **The project config.** Read `flow-tool-kit.json` at the project root (`_shared/standards/project-config.md`): the org's edition and its audiences. A page for guests needs Step 5; a page only for signed-in members does not. Ask only what it lacks and save it there.
-- **The brand.** `site.json` carries the palette and theme design-to-blocks drew with. When it does not, pass the brand kit's `brand-kit.json`, read from its `<Organization> brand` design system artifact into `_brand/<slug>/` (`_shared/standards/brand-kit.md`, never from the org).
+- **The project config.** Read `flow-tool-kit.json` at the project root (`../../shared/standards/project-config.md`): the org's edition and its audiences. A page for guests needs Step 5; a page only for signed-in members does not. Ask only what it lacks and save it there.
+- **The brand.** `site.json` carries the palette and theme design-to-blocks drew with. When it does not, pass the brand kit's `brand-kit.json`, read from its `<Organization> brand` design system artifact into `_brand/<slug>/` (`../../shared/standards/brand-kit.md`, never from the org).
 - **The site exists** in the org (Setup, All Sites), Flow Tool Kit is installed, and the person has named the org to build in. The skill builds in that org; it never chooses one (creating a site: `references/lwr-and-aura.md`).
 - **Forms on the page.** A Form Slot builds only once its Form Template exists (`flow-tool-kit:form-design`, then `flow-tool-kit:build-template`); until then the generator leaves it out and says so. A simple form or a record display needs no Form Template: `flow-tool-kit:new-record-page-form`'s pattern (`references/inputs.md`, A simple form or a record display).
 
@@ -96,14 +96,14 @@ Skip for a site only signed-in members use. Otherwise, in order:
 3. The guest user's permission sets, the guest sharing rules and the publish, in one helper:
 
 ```bash
-python3 <skill>/_shared/sf/guest_site_setup.py "<Site name>" --permsets FlowToolKit__Form_Flow_User[,<more>] \
+python3 <skill>/../../shared/sf/guest_site_setup.py "<Site name>" --permsets FlowToolKit__Form_Flow_User[,<more>] \
   [--sharing force-app/main/default/sharingRules] --target-org <org-alias>
 ```
 
 ## Step 6: Publish
 
 ```bash
-python3 <skill>/_shared/sf/site_publish.py "<Site name>" --target-org <org-alias>
+python3 <skill>/../../shared/sf/site_publish.py "<Site name>" --target-org <org-alias>
 ```
 
 It waits for the publish job and prints one line with the site's public address. `sf community publish` alone only starts the job; never treat it as done. Publish after every deploy the site shows, after every Flow Tool Kit upgrade and after any component change (fact 1). The site must also be Live (Setup, All Sites), or its address sends visitors to a login page.
@@ -111,7 +111,7 @@ It waits for the publish job and prints one line with the site's public address.
 ## Step 7: Check the published page
 
 ```bash
-node <skill>/_shared/browser/render_check.cjs https://<site domain>/<prefix>/<urlName> [more pages] --expect <n>[,<n>] --shots _site/<slug>/checks/<yyyy-mm-dd>
+node <skill>/../../shared/browser/render_check.cjs https://<site domain>/<prefix>/<urlName> [more pages] --expect <n>[,<n>] --shots _site/<slug>/checks/<yyyy-mm-dd>
 ```
 
 Point it at the public address, never the Builder or live-preview address. Each page loads logged out, at 1440 and 390 px wide, and is checked against `--expect` (the generator's number) and for LWR Support; exit 1 on any FAIL. What it reports: `references/render-check.md`.

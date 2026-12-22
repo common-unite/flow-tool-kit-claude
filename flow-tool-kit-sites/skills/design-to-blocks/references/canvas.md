@@ -26,7 +26,7 @@ Each page artboard loads the design system (`ds/sb/components/bundle.js` and its
 
 The canvas serves an image only as an upload to it (`/_blob/<id>`), never as a file copied from a design system: a package photo copied into the canvas draws as a broken image there even though a local check passes. So every image an artboard draws, the packaged photos and logo as much as the organization's own, is uploaded:
 
-1. Read `design/uploads.json`. `files` lists each image with no `blob` in `site.json` yet (`name`, `source` the kit's or the organization's copy, `file` the staged copy, already 1 MB or smaller: the shared step [_shared/lib/canvasimages.py](../_shared/lib/canvasimages.py) shrinks a larger one, and leaves out a web address or an SVG over 1 MB with its own warning, issue 492); `file_paths` holds them in batches of 25.
+1. Read `design/uploads.json`. `files` lists each image with no `blob` in `site.json` yet (`name`, `source` the kit's or the organization's copy, `file` the staged copy, already 1 MB or smaller: the shared step [../../shared/lib/canvasimages.py](../../../shared/lib/canvasimages.py) shrinks a larger one, and leaves out a web address or an SVG over 1 MB with its own warning, issue 492); `file_paths` holds them in batches of 25.
 2. Upload each batch with one Artifact call: `publish`, `url` the canvas, `asset: true`, `file_paths` the batch (the canvas declares the `assets` capability).
 3. Record what came back and redraw:
 
@@ -76,7 +76,7 @@ SKILL.md, Where it runs.
 
 Node and Playwright (`npx -y playwright@1.47.2 install chromium` once; on Claude Code on the web, allow the npm registry in the environment's network settings) run the measure and render checks; without them the generator estimates heights and says so.
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](../_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../../shared/standards/asking.md), Which surface this is).
 
 | Runtime | What works |
 |---|---|

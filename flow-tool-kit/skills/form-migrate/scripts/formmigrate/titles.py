@@ -5,7 +5,8 @@ from __future__ import annotations
 import pathlib
 import sys
 
-_LIB = pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"
+_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _LIB.parent)
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 import sectiontitles  # noqa: E402

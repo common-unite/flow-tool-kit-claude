@@ -1,6 +1,6 @@
 # The compact spec: what chat writes in place of plan.json
 
-Chat writes only what needs judgement, as short lines; `scripts/spec_plan.py` expands it with the source (`ir.json`) and its mappings into the full `plan.json` and draws it strictly. Widths, frames, styles, header settings, the Address and signature blocks, Month, Day and Year as one date, the confirmation, the emails and the field audit are derived: never write them. A spec missing a needed piece is refused, one `ERROR: spec:` line each, nothing written: fix all, then rerun.
+Chat writes only what needs judgement, as short lines; `scripts/spec_plan.py` expands it with the source (`ir.json`) and its mappings into the full `plan.json` and draws it strictly. Widths, frames, styles, header settings, the Address and signature blocks, Month, Day and Year as one date, the confirmation, the emails and the field audit are derived: never write them. A spec missing a needed piece is refused, one `ERROR: spec:` line each, nothing written: fix all, rerun.
 
 ## The lines
 
@@ -28,18 +28,18 @@ drop: tfa_99 | A spam timer
 - **`page: <title>`**, optionally `| button <label>`; original look: one per source page, in order; **`section: <title>`**, the source's printed title, never an id; none named (a brief, a source without them): a bare `section:`, never invented titles; the run groups them. Section settings: `repeater` (`min N`, `max N`, `add <label>`), `table`, `once`, `show when <q> = <value>`, `reuse <Component>`, `new` (never a library match).
 - **A question: its source id** (its printed label works when only one question has it), in the order the form asks. Add a setting only when the source does not settle it: a control (`text`, `long`, `email`, `phone`, `url`, `number`, `currency`, `date`, `select`, `radio`, `buttons`, `multi`, `checkbox`, `consent`, `file`, `image`, `signature`, or `Control/variant`), `field <ApiName>` or `new [<ApiName>]`, `req` or `opt`, `show when <q> = <value>` (`!=`; several values with `or`), `always` (no rule), `label <text>`, `options A; B; C`.
 - **`drop: <q> | <why>`** for a question the form leaves out. Every source question is listed or dropped; the Month, Day and Year of one date come with the first.
-- Matrix, payment, prefill, page rule, lookup, Flow Section or LWC: see `spec-more.md`.
+- Matrix, payment, prefill, page rule, lookup, Flow Section or LWC: `spec-more.md`.
 
 ## The calls that decide a line
 
 - The look: original keeps the source's pages, sections, order and words; optimised takes the house structure ([decisions.md](decisions.md)).
-- Repeating rows: a person typed in full is a `repeater`; a record in short cells, or a printed table with the original look, a `table` ([form-type-rules.md](../_shared/standards/form-type-rules.md)).
+- Repeating rows: a person typed in full is a `repeater`; a record in short cells, or a printed table with the original look, a `table` ([form-type-rules.md](../../../shared/standards/form-type-rules.md)).
 - Every address is the Address component: list its street, city, state and ZIP lines in the source's own section; the script builds the block and a second address takes its own fields.
 - A source signature is never dropped; a parent or guardian signs on their own fields, in their own section, shown under 18 (`signers: respondent, guardian`).
 - A follow-up sits under the question it qualifies with its own `show when`; a rule the source states only in words is written out or `always`.
 - Separate boxes of one question ("Role ...", "Available Monday") are listed one by one; the script makes one multi-select.
-- Where answers save: the mappings' field unless the person says otherwise; `new` only when no field means the same ([plan-format.md](../_shared/standards/plan-format.md)).
-- With `library:`, the run matches before drawing: a library component holding a section's questions is a suggestion (mapped first), asked by name at build, and a new field the library already has is that field. Each match prints one `LIBRARY:` line: tell the person; `| new` drops one. `reuse` names one by hand, never silently ([plan-components-emails.md](../_shared/standards/plan-components-emails.md)).
+- Where answers save: the mappings' field unless the person says otherwise; `new` only when no field means the same ([plan-format.md](../../../shared/standards/plan-format.md)).
+- With `library:`, the run matches before drawing: a library component holding a section's questions is a suggestion (mapped first), asked by name at build, and a new field the library already has is that field. Each match prints one `LIBRARY:` line: tell the person; `| new` drops one. `reuse` names one by hand, never silently ([plan-components-emails.md](../../../shared/standards/plan-components-emails.md)).
 - With `library:`, the draw also follows each clear design principle of the org ([before-drawing.md](before-drawing.md), The org's design principles), the house default elsewhere, and prints one `PRINCIPLES:` line; the canvas notes name each. A setting the spec names is never changed.
 - What nothing settles is the default, drawn and listed under the draft as an assumption ([before-drawing.md](before-drawing.md)).
 
@@ -54,7 +54,7 @@ section: Citizenship
 SPEC
 ```
 
-The shell: the head, page and section lines only, as soon as they exist. A section the source titles the same needs no question line; any other lists its first question. It draws the headers ("Building this section..."); publish it. Then the full spec, and the sections:
+The shell: the head, page and section lines only, once they exist. A section the source titles the same needs no question line; any other lists its first question. It draws the headers ("Building this section..."); publish it. Then the full spec and the sections:
 
 ```bash
 python3 scripts/spec_plan.py _forms/<slug> --spec - --published all --next <<'SPEC'
@@ -64,4 +64,4 @@ SPEC
 
 Then `draw_plan.py _forms/<slug>/plan.json --mode chat --published all --next`, as its last line says, until "All sections drawn". The spec is kept as `spec.txt` beside the plan; a later change to the drawn plan is an `--edits` list ([chat.md](chat.md), step 5), never a new spec over a plan the person has changed.
 
-A refused draw names a rule: open the full page it names ([drawing.md](drawing.md), The design checks; [plan-format.md](../_shared/standards/plan-format.md); [form-type-rules.md](../_shared/standards/form-type-rules.md)), one page per command.
+A refused draw names a rule: open the full page it names ([drawing.md](drawing.md), The design checks; [plan-format.md](../../../shared/standards/plan-format.md); [form-type-rules.md](../../../shared/standards/form-type-rules.md)), one page per command.

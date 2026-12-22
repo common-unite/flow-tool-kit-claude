@@ -25,7 +25,9 @@ import sys
 
 from . import conditions, requiredness, tokens
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
 import sectiontitles  # noqa: E402  a section's number written once, one copy for the read and the design
 import headings  # noqa: E402  how the package draws a heading, one copy for the drawing and the build
@@ -334,7 +336,7 @@ def with_time(text: str | None, plan: dict) -> str:
 
 # ---------------------------------------------------------------- the form-type rules
 def form_row(plan: dict) -> int:
-    """The row of the form-type rules table (_shared/standards/form-type-rules.md) this form follows.
+    """The row of the form-type rules table (../../shared/standards/form-type-rules.md) this form follows.
 
     1 survey, one page; 2 survey, two or more pages; 3 simple single page; 4 two pages; 5 three or more pages, not long;
     6 long: an application or grant with three or more pages, or any form with three or more pages and about 10 minutes

@@ -1,0 +1,89 @@
+# Saving and turning on a flow through the API
+
+What chat sends to save a flow as a draft and to turn a saved version on, once those routes are on (Chat's routes, both `not yet` until a chat test passes), as confirmed against the real API. Headless 360's flow skill saves a flow with Flow Builder's own save, so the connector calls the same Salesforce endpoints. [../../shared/lib/chatflow.py](../../../shared/lib/chatflow.py) prints every request below; send nothing it did not print.
+
+**Confirmed** 2026-12-06 in a Developer Edition scratch org with a namespace, on API 68.0, with the Salesforce CLI (`sf api request rest`). Test flows were drafts made for the test; one autolaunched test flow was turned on and off again. Not yet confirmed through the Headless 360 connector itself: the chat test does that (below).
+
+## From chat, step by step
+
+For new-mapping-flow and build-flow-section alike, once a route is on (until then `chatflow.py` says so, and writes nothing):
+
+1. **Save.** `python3 ../../shared/lib/chatflow.py save <Flow_Api_Name>.flow-meta.xml --connector "<name>" --out flow-save.json` prints the reads it needs (`--rows`), then the question, word for word: the org, the flow (label and API name), what it does (the flow's own description, so the file needs one), when it runs, and that it is saved as a draft in user mode. It is always user mode, whatever the file or the connector's guide suggests: a file in system mode is not from chat.
+2. **On the yes**, build-template's `chatbuild.py` gives the one save (`yes`, `next`, `sent`), with the `skillId` its `describe` names. The connector's own "approve" is only the mechanical step after that yes, given when its plan is that flow in that org and nothing more (`when_the_connector_asks`); anything else in it is a stop and a new question.
+3. **Read back.** `reads` and `check`: the draft is read back by Id and compared, whole, with the file; nothing is called saved until it passes.
+4. **Turning it on** is a route of its own, its own question, only when the person asks: `python3 ../../shared/lib/chatflow.py on <Flow_Api_Name> [--version <n>] --connector "<name>" --out flow-on.json`, the same way. A version with errors, or one not in user mode, is never turned on from chat. Until that route is on, the person turns it on in Flow Builder.
+
+## Saving: Flow Builder's own save
+
+`POST /services/data/v68.0/flowbuilder/flow/actions/save`. **Not on API 67.0** (404 NOT_FOUND there): an org that answers 404 does not have it yet, and nothing was written.
+
+```json
+{"flow": {"fullName": "<API name>", "metadata": { "<the flow's Metadata, as Tooling's Flow.Metadata holds it>" }}, "saveType": "saveAsNewDefinition"}
+```
+
+- **`flow` takes `fullName` and `metadata` only.** Anything more is refused before anything is saved: "Only the Metadata and FullName fields may be specified on Flow, or else Metadata must be excluded" (a `runInMode` beside `metadata`, for one). An unknown name inside it is refused too: "The flow property is not a valid flow definition. Details: Unrecognized field ..."
+- **`metadata`** is the flow's definition as JSON, the same shape a Tooling read of `Flow.Metadata` gives: a name the Metadata API repeats is a list even with one item (`recordCreates`, `inputAssignments`, `processMetadataValues`), and one list sent as an object is refused with its name. A number or a yes or no sent as text is taken. [../../shared/lib/flowjson.py](../../../shared/lib/flowjson.py) turns the checked `.flow-meta.xml` into it.
+- **`runInMode` goes in `metadata`**, and nowhere else. Sent without it, the flow is stored with none (Tooling `RunInMode` null, the default mode): chat always sends `UserMode`.
+- **`status` in `metadata` is not used:** `Active` there is saved as `Draft`. Saving never turns a flow on. Chat sends `Draft`.
+- **`saveType`**, a text the save does not check:
+
+| saveType | What it does |
+|---|---|
+| `saveAsNewDefinition` | A new flow, as version 1. A name the org has already is refused: "The fullName: <Name>-1 for Flow version is not unique." |
+| `saveAsNewVersion` | A new version of a flow the org has, by its stored name: in an org with a namespace, `<prefix>__<Name>` (the bare name answers 500 INTERNAL_ERROR "Failed to save and validate flow."). The version that is on stays on |
+| anything else, or none | Writes over the latest version in place, when it is a draft, under a new Id; "In field: fullName - no Flow named X found" when there is none. **Never sent** |
+
+- **A new flow in an org with a namespace** is stored under it: `Form_Volunteer_Contact` sent comes back as `<prefix>__Form_Volunteer_Contact`.
+
+### The answer
+
+Always **201**, made or not, so the status says nothing: `isSuccess` does.
+
+```json
+{"definitionId": "300...", "errors": [], "flowId": "301...", "fullName": "<prefix>__<Name>", "isSuccess": true, "status": "Draft", "versionNumber": 1, "warnings": []}
+```
+
+- `flowId` is the version's Id (what the read back reads), `definitionId` the flow's.
+- **Refused:** `isSuccess` false, every Id null, and `errors` holding `{"message": ..., "errorCode": null, "erroneousElementApiName": ..., "erroneousElementType": ..., "erroneousFields": ...}`. Nothing was written.
+- **Saved with errors:** `isSuccess` true and `status` `InvalidDraft`, with each error in `warnings` (`errorCode` FIELD_NOT_FOUND, ELEMENT_INVALID_REFERENCE): the draft is in the org, and cannot be turned on until it is fixed in Flow Builder.
+- **Saved with warnings:** `isSuccess` true, `status` `Draft`, and `warnings` such as SCREEN_MISSING_FOOTER_AND_LIGHTNING_COMPONENT (a Flow Section's review screen hides its footer on purpose). No failure.
+- **Malformed** (an empty `flow`): 400 ILLEGAL_QUERY_PARAMETER_VALUE ("Missing required property: flow." or "saveType"), or 500 INTERNAL_ERROR "Failed to save and validate flow.": read by name before anything is sent again.
+
+### The read back
+
+`GET /services/data/v67.0/tooling/query` with `SELECT Id, Status, VersionNumber, RunInMode, ProcessType, Metadata FROM Flow WHERE Id = '<flowId>'` (Tooling gives Metadata for one record a query). `GET /services/data/v68.0/flowbuilder/flow/<flowId>` answers too, with `{"flow": {"id", "definitionId", "fullName", "masterLabel", "metadata", "processType", "status", "versionNumber", ...}}`; chat uses the Tooling read, which every connector that reads Tooling has.
+
+How the org keeps what was sent: every name of the type, most of them null, empty or false; **lists of named things sorted by name** (a Create Records element's `inputAssignments` by `field`); and a screen field's own layout filled in (`styleProperties.verticalAlignment` `top`, `width` 12). `chatbuild.kept_as_sent` compares with all of that taken into account, and anything else that differs is a difference.
+
+Whether an unclear save went through: Tooling `SELECT Id FROM Flow WHERE Definition.DeveloperName = '<Name>' AND Definition.NamespacePrefix = <prefix or null>` (a new flow), or `... WHERE DefinitionId = '<Id>' AND VersionNumber > <the latest before>` (a new version).
+
+### Not used
+
+`POST /services/data/v68.0/flowbuilder/flow/actions/validate` takes `{"flow": {"fullName", "metadata"}}` and saves nothing: `{"errors": [], "isSuccess": true, "warnings": [...]}`. Its warnings do not say which stop a flow being turned on (a Flow Section's review screen warns, and is right), so chat does not use it: the save's own `status` says it.
+
+## Turning a version on
+
+No action in the `flowbuilder` family turns a flow on (`activate`, `activateVersion`, `setActive`, `status` and the others answer 404). The Tooling API does:
+
+`PATCH /services/data/v67.0/tooling/sobjects/FlowDefinition/<definitionId>` (68.0 the same):
+
+```json
+{"Metadata": {"activeVersionNumber": 2, "description": null, "masterLabel": null, "urls": null}}
+```
+
+- **204**, no body, when it is on. `activeVersionNumber` null turns the flow off.
+- **The whole definition is sent back**, as read right before (`SELECT Id, Metadata FROM FlowDefinition WHERE Id = '<Id>'`, Tooling, one record), with only the number changed.
+- **A version with errors:** 400 FLOW_EXCEPTION, one per error, with `extendedErrorDetails` (`severity` WARNING_BLOCK_ACTIVATION). Nothing changed.
+- **A version the flow does not have:** 403 INVALID_INPUT "Invalid version number: 9".
+- **Read back:** `SELECT DurableId, ActiveVersionId, IsActive FROM FlowDefinitionView WHERE DurableId = '<definitionId>'` (the standard API).
+
+The question before it reads FlowDefinitionView (`ApiName`, `NamespacePrefix`, `Label`, `Description`, `ProcessType`, `TriggerType`, `TriggerObjectOrEventLabel`, `RecordTriggerType`, `ManageableState`, `IsActive`, `ActiveVersionId`, `LatestVersionId`) and FlowVersionView (`VersionNumber`, `Status`, `RunInMode`, `Description`, by `FlowDefinitionViewId`).
+
+## What the chat test checks
+
+Through the Headless 360 connector, in a sandbox or scratch org, before either route is switched on:
+
+1. The connector's `discover` and `describe` (words: "Flow Builder save and flow activation") find a skill whose `describe` names `flowbuilder/flow/actions/save`, and one that names `tooling/sobjects/FlowDefinition`: their `sor_id` goes with each change. Either missing is a stop for that route.
+2. The connector sends the printed `url`, `method` and `body` unchanged, a large flow's whole `metadata` included, and its plan before the approve shows that one flow in that org and nothing more.
+3. The answer comes back in its envelope with the 201 and `isSuccess`, and `chatbuild.py sent` and `check` take it: a conversion flow (Form Submission to Contact and Account) and a prefill flow, each saved, read back as passed, then turned on and read back as passed.
+4. `dispatch_readonly` reads the Tooling `Flow` with its `Metadata` (one record).

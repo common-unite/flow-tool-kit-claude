@@ -1,9 +1,9 @@
 # The render check
 
-[_shared/browser/render_check.cjs](../_shared/browser/render_check.cjs) (the shared render check, the same file `flow-tool-kit:build-template` runs) loads each published page the way a visitor does and prints one table. It is the proof a page works; the Builder preview is not.
+[../../shared/browser/render_check.cjs](../../../shared/browser/render_check.cjs) (the shared render check, the same file `flow-tool-kit:build-template` runs) loads each published page the way a visitor does and prints one table. It is the proof a page works; the Builder preview is not.
 
 ```bash
-node <skill>/_shared/browser/render_check.cjs <public page url> [more urls] [--expect 9,4] [--shots <folder>]
+node <skill>/../../shared/browser/render_check.cjs <public page url> [more urls] [--expect 9,4] [--shots <folder>]
 ```
 
 - **Public addresses only**, starting `https://`: the site's own domain and path prefix, as Setup, All Sites lists it (`https://<domain>/<prefix>/<page>`). Never the Builder or live-preview address.
@@ -48,7 +48,7 @@ SKILL.md, Step 7. It reports the width the page really applied, sideways scroll,
 
 ## Claude Code on the web
 
-SKILL.md, Where it runs. On Claude Code on the web, install what is missing first: `npm install --global @salesforce/cli`, sign the CLI in as the runtime standard says (from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation: [_shared/standards/runtime.md](../_shared/standards/runtime.md), Signing in to Salesforce), and `npx -y playwright@1.47.2 install chromium` for the render check (allow the npm registry in the environment's network settings).
+SKILL.md, Where it runs. On Claude Code on the web, install what is missing first: `npm install --global @salesforce/cli`, sign the CLI in as the runtime standard says (from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation: [../../shared/standards/runtime.md](../../../shared/standards/runtime.md), Signing in to Salesforce), and `npx -y playwright@1.47.2 install chromium` for the render check (allow the npm registry in the environment's network settings).
 
 ## After the table
 

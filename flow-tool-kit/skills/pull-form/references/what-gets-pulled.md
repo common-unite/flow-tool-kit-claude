@@ -77,7 +77,7 @@ Nothing, except:
 
 The package reads `config__c`, not the separate columns, which is why a cleared value leaves both. The rest of the file keeps the CLI's formatting, so a second pull of an unchanged form changes no file.
 
-Reported but never changed: a value that looks like a record Id outside a field reference, a form with no Description (write one in Form Builder, to the plugin's [documentation standard](../_shared/standards/documentation.md)), and records marked deleted in Form Builder.
+Reported but never changed: a value that looks like a record Id outside a field reference, a form with no Description (write one in Form Builder, to the plugin's [documentation standard](../../../shared/standards/documentation.md)), and records marked deleted in Form Builder.
 
 A Record Type Id a condition compares against is looked up in the org and reported by name (record type and object), with the query that finds the same record type's Id in the target org: `SELECT Id FROM RecordType WHERE SobjectType = '<object>' AND DeveloperName = '<name>'`. Put that Id in the condition's value, in Form Builder after deploying or in the file before. Sandboxes of the same org keep the same Ids.
 

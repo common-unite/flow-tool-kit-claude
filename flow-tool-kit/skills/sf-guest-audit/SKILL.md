@@ -17,9 +17,9 @@ Nothing here writes to the org. The live pass is a visitor; it may create a test
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 
 | Runtime | Live guest pass | Flow review | Setup audit |
 |---|---|---|---|
@@ -32,7 +32,7 @@ Read on demand, beside this file:
 - [references/safe-guest-setup.md](references/safe-guest-setup.md): what a safe Flow Tool Kit guest setup has.
 - [references/outside-probe.md](references/outside-probe.md): the opt-in outside probe.
 - Scripts: `guest_pass.cjs` (Node), and `exposure.py`, `flow_review.py`, `guest_audit.py`, `probe.py` (Python 3 standard library). Each takes `--help`.
-- Plugin standards: `_shared/standards/project-config.md` (which org), `_shared/standards/documentation.md` (section 6, Naming: where files go), `_shared/standards/runtime.md` (installing Playwright, network access on the web). Where this skill and a standard disagree, the standard wins.
+- Plugin standards: `../../shared/standards/project-config.md` (which org), `../../shared/standards/documentation.md` (section 6, Naming: where files go), `../../shared/standards/runtime.md` (installing Playwright, network access on the web). Where this skill and a standard disagree, the standard wins.
 
 ## Safety rules for the live pass
 

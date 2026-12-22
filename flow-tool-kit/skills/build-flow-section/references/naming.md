@@ -1,6 +1,6 @@
 # Build Flow Section: names and descriptions
 
-Step 3. From [_shared/standards/documentation.md](../_shared/standards/documentation.md) section 2, applied to Flow Sections:
+Step 3. From [../../shared/standards/documentation.md](../../../shared/standards/documentation.md) section 2, applied to Flow Sections:
 
 - Label `Form Section | <What it does>` (Form Section | Household Contact Picker), API name `Form_Section_<What_It_Does>`. Every Flow Section then sorts together in the Flows list, beside the `Form | ` flows. Name it for its purpose, not for one form, so another template can use it.
 - Screens `Pascal_Snake` with no `_Screen` suffix; every decision labelled `Switch` with the meaning in its outcome labels; Get Records `get<WhatItReturns>`; assignments `Assign_*` or `Set_*`; your own variables `Pascal_Snake` with no type prefix.

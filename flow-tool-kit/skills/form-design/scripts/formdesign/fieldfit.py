@@ -50,7 +50,9 @@ TYPE_WORDS = {"Picklist": "a single-choice picklist", "MultiselectPicklist": "a 
 @functools.lru_cache(maxsize=1)
 def packaged_rows() -> tuple:
     """The package's Form Submission fields as form-migrate lists them (name, label, type, picklistValues), or () when it is not found."""
-    sys.path.insert(0, str(SKILL_DIR / "_shared" / "lib"))
+    _SHARED_LIB = SKILL_DIR.parents[1] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+    _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+    sys.path.insert(0, str(_SHARED_LIB))
     try:
         import siblings
         folder = pathlib.Path(siblings.find(str(SKILL_DIR), "form-migrate", markers=["/".join(PACKAGED_LIST)]))

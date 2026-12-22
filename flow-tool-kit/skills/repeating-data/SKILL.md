@@ -12,7 +12,7 @@ When a form needs several of the same thing, there are two ways to show it, and 
 - A **Repeater** (build-repeater) repeats one form component row by row, every question on the page. It is not a component: it is a page section type and a flow screen component.
 - A **Table** (build-table) is a form component that shows a few key columns, one line per row; New and Edit open a window with every question of the row.
 
-This skill decides between them with the person, settles the questions both builds need answered, writes the build spec, and hands off. It builds nothing itself. The rules both builds follow are in [_shared/standards/repeating-rows.md](_shared/standards/repeating-rows.md); read it first.
+This skill decides between them with the person, settles the questions both builds need answered, writes the build spec, and hands off. It builds nothing itself. The rules both builds follow are in [../../shared/standards/repeating-rows.md](../../shared/standards/repeating-rows.md); read it first.
 
 **Called by** form-design, form-migrate and build-template (a plan with a repeating field or section), ftk-start, and directly. **Hands off** to build-repeater or build-table, which hand the components to build-form-component and the flows to new-mapping-flow (load each with the Skill tool, `flow-tool-kit:build-repeater`, `flow-tool-kit:build-table`, `flow-tool-kit:build-form-component`, `flow-tool-kit:new-mapping-flow`; in chat, read its SKILL.md). Never write a Repeater's or Table's section keys yourself: build-template refuses a section that build-repeater's or build-table's script has not checked.
 
@@ -26,11 +26,11 @@ This skill decides between them with the person, settles the questions both buil
 
 End with one line offering the next step ("Want me to add it to your application?"). Sections 1 to 4 start when they take it. Skill names never reach the person, here or later: say "I build the section, then a flow fills it", never which skill does it.
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
 
 ## 1. Listen for the outcome
 
-Ask what the person wants to happen, not which component they want: who fills it in, what they list, how many they usually have, what each one needs, and what happens to the rows afterwards. Pull these out, and confirm them rather than asking again when the plan or the conversation already says them. **Inside a form's draft** (ftk-start, form-design or form-migrate called it) ask nothing: take the recommended option for each need below and for Repeater or Table, and list them with the draft's assumptions ([_shared/standards/asking.md](_shared/standards/asking.md), Draft first). For a Repeater or Table on its own, ask what is left multiple choice, at most 4 a round, the recommended option first, then Other and Additional information:
+Ask what the person wants to happen, not which component they want: who fills it in, what they list, how many they usually have, what each one needs, and what happens to the rows afterwards. Pull these out, and confirm them rather than asking again when the plan or the conversation already says them. **Inside a form's draft** (ftk-start, form-design or form-migrate called it) ask nothing: take the recommended option for each need below and for Repeater or Table, and list them with the draft's assumptions ([../../shared/standards/asking.md](../../shared/standards/asking.md), Draft first). For a Repeater or Table on its own, ask what is left multiple choice, at most 4 a round, the recommended option first, then Other and Additional information:
 
 | Need | Ask, in their words |
 |---|---|
@@ -51,7 +51,7 @@ The rule, from the shared standard ("Repeater or Table: the printed table first,
 
 - **Original look: a Table**, whatever the rows are, people included. If the original has a table, the original look designs a Table. Do not ask Repeater or Table: say it is a Table and why, with the Repeater named as what the optimised look gives.
 - **Optimised look:** what a row is, below.
-- **Look not answered:** decide nothing here. Ask the look (form-design does; ftk-start's first reply usually has), and do not draw until it is answered: it is the person's answer, never a default taken ([_shared/standards/asking.md](_shared/standards/asking.md)). A plan that already exists still builds as it is.
+- **Look not answered:** decide nothing here. Ask the look (form-design does; ftk-start's first reply usually has), and do not draw until it is answered: it is the person's answer, never a default taken ([../../shared/standards/asking.md](../../shared/standards/asking.md)). A plan that already exists still builds as it is.
 
 **With no source, no printed table, or the optimised look, what one row is decides:**
 
@@ -90,7 +90,7 @@ The build scripts apply the same rule as a second opinion: a spec whose kind goe
 - A **Form Template page section** (`Component_Type__c` Repeater or Table): rows are Form Submissions, children of the main submission, and the section carries every setting.
 - A **screen flow component** (Form (Repeater) or Form (Table)): rows are any object the flow passes as a record collection, and the flow saves them. Inside a Flow Section, build-flow-section owns the screen.
 
-**The row component's shape** (the shared standard, and [_shared/standards/component-shapes.md](_shared/standards/component-shapes.md)). Take the recommended shape as the default and state it in one plan line; ask only when several related forms are coming:
+**The row component's shape** (the shared standard, and [../../shared/standards/component-shapes.md](../../shared/standards/component-shapes.md)). Take the recommended shape as the default and state it in one plan line; ask only when several related forms are coming:
 - **JSON on the section** by default.
 - A **record component** when reuse is known now. Example: a Contact block asked once as "Who's your main support contact?" and again inside a Repeater for additional contacts is one component both reference.
 - **Metadata** only later, through convert-to-metadata.

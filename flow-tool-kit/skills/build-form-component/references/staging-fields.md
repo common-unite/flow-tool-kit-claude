@@ -1,6 +1,6 @@
 # Answers that land on Form Submission: reuse before you create
 
-Read this when a component is built on Form Submission: every component on the free edition, and on the paid edition the answers that belong on the submission (long answers, rich text, survey responses, fields that drive the form). On the paid edition a block about a Contact, Account or other record is built on that object instead ([_shared/standards/mapping-preference.md](../_shared/standards/mapping-preference.md)).
+Read this when a component is built on Form Submission: every component on the free edition, and on the paid edition the answers that belong on the submission (long answers, rich text, survey responses, fields that drive the form). On the paid edition a block about a Contact, Account or other record is built on that object instead ([../../shared/standards/mapping-preference.md](../../../shared/standards/mapping-preference.md)).
 
 ## Form Submission is a landing pad, not a schema per form
 
@@ -22,7 +22,7 @@ A Form Submission field holds an answer until the conversion copies it to its re
    - a single-select question with **its own options** (household size bands, program track, shirt size): a new picklist field with exactly those values. The scale families cannot take arbitrary options (below);
    - a multi-select question: there is no generic multi-select slot, so a form's own multi-selects (programs of interest, days available) get their own fields.
 
-New fields follow [_shared/standards/documentation.md](../_shared/standards/documentation.md), section 6, Naming (mirror the target field's name; shape it like its target), and carry a description from the moment they are created ([_shared/standards/documentation.md](../_shared/standards/documentation.md), section 4: a description always; inline help only when a respondent needs it, in their words).
+New fields follow [../../shared/standards/documentation.md](../../../shared/standards/documentation.md), section 6, Naming (mirror the target field's name; shape it like its target), and carry a description from the moment they are created ([../../shared/standards/documentation.md](../../../shared/standards/documentation.md), section 4: a description always; inline help only when a respondent needs it, in their words).
 
 ## How one field serves many forms
 
@@ -40,7 +40,7 @@ The per-form view is set on the component, not the field. `customLabel__c` and `
 
 When a new picklist lives on both the Form Submission and its conversion target (a Contact field and its staging twin), consider a Global Value Set so the two never drift and a yearly change is one edit. Global value sets are always restricted, which suits a twin pair. An existing inline picklist cannot be pointed at an existing Global Value Set (Setup's Promote to Global Value Set only turns its own values into a new set, and cannot be undone): either extend its values or create a differently named field on the set, and put that choice to the person, since it changes the data model.
 
-A field on Form Submission whose API name matches a packaged field without the prefix (your `Submitted_By__c` beside `FlowToolKit__Submitted_By__c`) is left out of the record the conversion hands its flow. Never name a new field after a packaged one. Before creating any field, run the meaning check (does a field that means the same already exist: [_shared/standards/extending-the-org.md](../_shared/standards/extending-the-org.md)), then org-catalog's `name-check` on the new name (it answers free, exists or twin).
+A field on Form Submission whose API name matches a packaged field without the prefix (your `Submitted_By__c` beside `FlowToolKit__Submitted_By__c`) is left out of the record the conversion hands its flow. Never name a new field after a packaged one. Before creating any field, run the meaning check (does a field that means the same already exist: [../../shared/standards/extending-the-org.md](../../../shared/standards/extending-the-org.md)), then org-catalog's `name-check` on the new name (it answers free, exists or twin).
 
 ## Confirm the inventory in the org
 

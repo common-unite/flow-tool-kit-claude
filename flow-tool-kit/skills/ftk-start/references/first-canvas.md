@@ -9,7 +9,7 @@ Read right after ftk-start's page, in chat, for a form to convert or describe (a
 - **Any other link:** Claude in Chrome, checked first (off: how to turn it on, beside the look question). Never ask for a download; the only fallback is pasting the questions.
 - **The look question**, when the look is not said: "Do you want the form to look like your original (the <source>), or optimised for Flow Tool Kit?" A. Look like your original (recommended) B. Optimised for Flow Tool Kit. No Other; the turn ends there. A fillable PDF's counts go above it, with "If a count is off, say which with your answer." (look said: "Is that right?").
 - **While it is out:** ToolSearch for the artifacts tools. Only when the org is named: read its "<Org> component library" artifact's `project/org-components.json` and `project/fields.json` in one step, saved as they came into `_library/project/` (no org read). No org known: nothing about a library.
-- **A brief:** no look question, one reply. `python3 <ftk-start>/_shared/lib/patterns.py --brief "<the description>"`, then the read. Defaults (the public fills it in, platform neither, one sitting, the respondent signs, records from the blocks) are assumptions. A guardian, a grant platform or a section the matcher lacks: read `references/brief-mode.md`.
+- **A brief:** no look question, one reply. `python3 <ftk-start>/../../shared/lib/patterns.py --brief "<the description>"`, then the read. Defaults (the public fills it in, platform neither, one sitting, the respondent signs, records from the blocks) are assumptions. A guardian, a grant platform or a section the matcher lacks: read `references/brief-mode.md`.
 
 ## The read, then the spec
 

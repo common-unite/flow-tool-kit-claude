@@ -31,7 +31,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL_DIR = os.path.dirname(HERE)
-sys.path[:0] = [os.path.join(SKILL_DIR, "_shared", "lib"), HERE]  # its own folder too: python3 -I does not look there
+_SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(SKILL_DIR)), "shared", "lib")  # the plugin's one shared folder, beside its skills/
+os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
+sys.path[:0] = [_SHARED_LIB, HERE]  # its own folder too: python3 -I does not look there
 import chatchange as cc  # noqa: E402
 import emailbuild as eb  # noqa: E402
 

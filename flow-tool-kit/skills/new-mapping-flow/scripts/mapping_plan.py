@@ -6,13 +6,13 @@
                             [--out mapping-work.json] [--json] [--allow-stale-catalog]
 
 Reads, in this order, and never asks a question one of them answers:
-  - plan.json (form-design, _shared/standards/plan-format.md): intake.edition, every component's object, decision and
+  - plan.json (form-design, ../../shared/standards/plan-format.md): intake.edition, every component's object, decision and
     form_template_mapping, every field's object, field and placement, url_parameters, and build.template_id once
     build-template has run.
-  - catalog.json (org-catalog, _shared/standards/catalog-format.md): the org's own map for a reused component, the other
+  - catalog.json (org-catalog, ../../shared/standards/catalog-format.md): the org's own map for a reused component, the other
     forms that already map the same object, the Form Submission fields that exist, and the platforms. Default: the
     plan's intake.catalog, then the config's orgs.<org id>.catalog.
-  - flow-tool-kit.json (ftk-start, _shared/standards/project-config.md): the edition and the audiences. Found beside the
+  - flow-tool-kit.json (ftk-start, ../../shared/standards/project-config.md): the edition and the audiences. Found beside the
     plan or in a folder above it. A 15- or 18-character org Id matches the same org.
   - build-template's report (--out of buildtemplate.py), optional: its edition when nothing else names one.
   - mapping-spec.json, optional, beside the plan: this skill's own answers the plan has no key for (calculated or
@@ -42,7 +42,7 @@ import wiring_check  # noqa: E402  (beside this file)
 N = "FlowToolKit__"
 SUBMISSION = "Form_Submission__c"
 PACKAGE_OBJECTS = {"Form_Submission__c", "Form_Template__c", "Form_Template_Page__c", "Form_Template_Page_Section__c", "Form_Component__c"}
-# Free edition: forms show only on these objects and the Flow Tool Kit objects (_shared/standards/mapping-preference.md)
+# Free edition: forms show only on these objects and the Flow Tool Kit objects (../../shared/standards/mapping-preference.md)
 FREE_OBJECTS = {"Account", "Contact", "Lead", "Case", "Campaign", "CampaignMember"} | PACKAGE_OBJECTS
 # Objects the packaged controller converts: (Conversion Rules value, packaged step without the prefix)
 PACKAGED_STEPS = {

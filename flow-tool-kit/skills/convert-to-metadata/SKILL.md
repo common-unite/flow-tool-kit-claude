@@ -5,7 +5,7 @@ description: Converts a Flow Tool Kit Form Template prototyped in records mode i
 
 # Convert to Metadata
 
-A Form Template prototyped in **records mode** has its new and extended components built as Form Component records (record type Record Component) and its form-only questions as JSON on the page section, so it could be designed, reviewed and changed without a deploy. When the design is final, this skill turns exactly those pieces into **metadata components** (a Form, `Form__mdt`, with its sections, fields, conditional logic rules and conditions, plus the Form Labels and translations their text uses) and points the template at them. The shapes are explained in [_shared/standards/component-shapes.md](_shared/standards/component-shapes.md).
+A Form Template prototyped in **records mode** has its new and extended components built as Form Component records (record type Record Component) and its form-only questions as JSON on the page section, so it could be designed, reviewed and changed without a deploy. When the design is final, this skill turns exactly those pieces into **metadata components** (a Form, `Form__mdt`, with its sections, fields, conditional logic rules and conditions, plus the Form Labels and translations their text uses) and points the template at them. The shapes are explained in [component-shapes.md](../../shared/standards/component-shapes.md).
 
 **What is converted, and what is not**
 
@@ -20,13 +20,13 @@ A Form Template prototyped in **records mode** has its new and extended componen
 
 **Called by** the person when the prototype is approved, usually after build-template built the template in records mode (`intake.build_mode: "records"`). **Reads** the template from the org, `plan.json` (every reuse, extend and new answer, and build-template's `built_shape` marks), build-template's build report (its `convert_later` list), org-catalog's `catalog.json` when it is fresh, and `flow-tool-kit.json` for the org's alias. **Uses** build-form-component's `scripts/component.py`, which writes the metadata record files and checks them, so a converted component is written exactly like one built as metadata from the start.
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([asking.md](../../shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([asking.md](../../shared/standards/asking.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -34,16 +34,16 @@ A Form Template prototyped in **records mode** has its new and extended componen
 | claude.ai chat with a Salesforce connector | The dry run: run the snapshot queries through the connector, then `plan` in the code sandbox, and walk the person through the list. Say in one line: "Deploying metadata needs Claude Code; open the project there with this conversion file and it carries on from the build." Hand over `conversion.json`. The form itself never waits for this: it works as records, and chat goes on building and changing it |
 | claude.ai chat, no connector | Nothing to read the template with. Say the same line and stop |
 
-On Claude Code on the web the CLI is signed in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([_shared/standards/runtime.md](_shared/standards/runtime.md), Signing in to Salesforce). Every script is Python 3 standard library only; run it by its path in this skill folder.
+On Claude Code on the web the CLI is signed in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([runtime.md](../../shared/standards/runtime.md), Signing in to Salesforce). Every script is Python 3 standard library only; run it by its path in this skill folder.
 
 The skill writes the components as source files and deploys them with the Salesforce CLI, because the package's own metadata save is not callable from an org's code; why, and how each part maps: [references/package-path.md](references/package-path.md).
 
 ## Before you start
 
-1. **The org and the project.** The org's alias comes from `flow-tool-kit.json` ([_shared/standards/project-config.md](_shared/standards/project-config.md)), else the CLI's default org. Name the org in the same message as the dry run. Work inside the Salesforce project the components should land in (a folder below `sfdx-project.json`); the files go to the folder the project already keeps custom metadata in, else `<package directory>/main/default/customMetadata`. Keep the conversion's own files in `_forms/<slug>/convert/` ([_shared/standards/documentation.md](_shared/standards/documentation.md), section 6, Naming).
+1. **The org and the project.** The org's alias comes from `flow-tool-kit.json` ([project-config.md](../../shared/standards/project-config.md)), else the CLI's default org. Name the org in the same message as the dry run. Work inside the Salesforce project the components should land in (a folder below `sfdx-project.json`); the files go to the folder the project already keeps custom metadata in, else `<package directory>/main/default/customMetadata`. Keep the conversion's own files in `_forms/<slug>/convert/` ([documentation.md](../../shared/standards/documentation.md), section 6, Naming).
 2. **The template.** Its Id, or its exact Name.
-3. **The plan and the build report.** `plan.json` for this form ([_shared/standards/plan-format.md](_shared/standards/plan-format.md)) and, when build-template saved it, its build report. In records mode build-template lists every component it built as a record in place of a planned metadata one under the report's `convert_later` and marks it `built_shape: "record"` in the plan: that list is what gets converted, and a record component the plan chose to keep as a record is left alone unless you include it by name. A component the plan only references (reuse, update, the original of an extend) is never converted, even when a list or `--include` names it. Without those marks the plan's decisions decide. Without a plan the dry run still works: a record component only this template uses is proposed for conversion and marked "confirm", and one any other template or component uses is left alone.
-4. **The catalog** (optional). org-catalog's `catalog.json`, when under 24 hours old, adds the components that place another component to the "used elsewhere" check ([_shared/standards/catalog-format.md](_shared/standards/catalog-format.md)).
+3. **The plan and the build report.** `plan.json` for this form ([plan-format.md](../../shared/standards/plan-format.md)) and, when build-template saved it, its build report. In records mode build-template lists every component it built as a record in place of a planned metadata one under the report's `convert_later` and marks it `built_shape: "record"` in the plan: that list is what gets converted, and a record component the plan chose to keep as a record is left alone unless you include it by name. A component the plan only references (reuse, update, the original of an extend) is never converted, even when a list or `--include` names it. Without those marks the plan's decisions decide. Without a plan the dry run still works: a record component only this template uses is proposed for conversion and marked "confirm", and one any other template or component uses is left alone.
+4. **The catalog** (optional). org-catalog's `catalog.json`, when under 24 hours old, adds the components that place another component to the "used elsewhere" check ([catalog-format.md](../../shared/standards/catalog-format.md)).
 
 ## 1. Read the template
 
@@ -74,13 +74,13 @@ Then the Form Labels the converted text uses, **problems** (exit 2: the conversi
 Read the three lists to the person in plain words and ask only what the run raises, each with a recommendation:
 
 - **The list itself.** *"I will convert Household Members (a record component built for this form) and the Plot preferences section into metadata components, and leave Contact Details as it is. Two sections of the template change. Go ahead?"* No yes, no build.
-- **A missing description** (problem). A metadata component needs one ([_shared/standards/documentation.md](_shared/standards/documentation.md)). Draft it (what it collects, where the answers go) and pass `--describe <Name>="<text>"`.
+- **A missing description** (problem). A metadata component needs one ([documentation.md](../../shared/standards/documentation.md)). Draft it (what it collects, where the answers go) and pass `--describe <Name>="<text>"`.
 - **Proposed without a plan.** Each record component marked "confirm": was it built for this form? `--exclude <Name>` leaves one alone; `--include <Name>` converts one the run left alone (never one the plan only references).
-- **A name.** A JSON section is named after its title (`Plot preferences` becomes `Plot_Preferences`), named for its purpose ([_shared/standards/documentation.md](_shared/standards/documentation.md), section 6, Naming); offer a better one with `--rename <section Id>=<Name>`. A record component keeps its name; when the org already has a metadata component of that name the run stops rather than overwrite it, and `--rename <Name>=<New_Name>` picks another.
+- **A name.** A JSON section is named after its title (`Plot preferences` becomes `Plot_Preferences`), named for its purpose ([documentation.md](../../shared/standards/documentation.md), section 6, Naming); offer a better one with `--rename <section Id>=<Name>`. A record component keeps its name; when the org already has a metadata component of that name the run stops rather than overwrite it, and `--rename <Name>=<New_Name>` picks another.
 - **A section placing a record component that stays a record** (problem). Metadata cannot point at a record component: convert that one too, or leave this one as it is.
 - **Form Managers and preview data** (warnings). User Ids in Form Managers mean the same people only in this org and its sandboxes; preview data is often copied from a real record. Recommend `--clear-managers` when the components will go to another org and `--clear-prefill` before the files go into any shared repository.
 
-Changing a component's shape (record or JSON to metadata) is the person's decision ([_shared/standards/component-shapes.md](_shared/standards/component-shapes.md)): the yes to this list is that decision. Rerun the dry run with the answers, read the changes back, and only on a yes:
+Changing a component's shape (record or JSON to metadata) is the person's decision ([component-shapes.md](../../shared/standards/component-shapes.md)): the yes to this list is that decision. Rerun the dry run with the answers, read the changes back, and only on a yes:
 
 ```bash
 python3 scripts/convert.py confirm _forms/<slug>/convert/conversion.json

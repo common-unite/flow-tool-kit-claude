@@ -15,17 +15,17 @@ Pick the lowest rung that does the job, and say why the rung below is not enough
 
 **Called by** form-design and form-migrate (they mark the section `decision: flow-section` with the flow's name), handed over by build-template after the template is built, and directly ("build a flow section that picks the household's primary contact"). **Hands over** to flow-access-fix for every guest or portal audience, and to build-custom-lwc when a screen needs a component no flow screen has (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([asking.md](../../shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([asking.md](../../shared/standards/asking.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
-| claude.ai chat, with or without a Salesforce connector | Design the section, write its spec, and run `scripts/flowsection.py scaffold` and `check` in the code sandbox to produce a checked flow file. With a connector: read the org (the template, its sections, the records the flow will read). **Not from chat yet: saving the flow** (Chat's routes): say so, and give the person the Flow Builder steps below. When that route is on, save that flow **as a draft** after its own yes that names the org and the flow, asked and answered first, alone in its message (the connector's "approve" is only the mechanical step after it), always in user mode, and read it back by Id against the checked file ([_shared/standards/org-connector.md](_shared/standards/org-connector.md), Chat's routes). Not from chat yet: turning it on. The person activates it in Flow Builder; then the page section is pointed at it through the plan and build-template's chat build, or by the person (step 6). Until then, with no connector, or when the save is refused: give the person the Flow Builder steps in [references/flow-builder-steps.md](references/flow-builder-steps.md) to build it by hand from the gallery template, or the files for Claude Code. |
+| claude.ai chat, with or without a Salesforce connector | Design the section, write its spec, and run `scripts/flowsection.py scaffold` and `check` in the code sandbox to produce a checked flow file. With a connector: read the org (the template, its sections, the records the flow will read). Then save that flow **as a draft** after its own yes that names the org and the flow, asked and answered first, alone in its message (the connector's "approve" is only the mechanical step after it), always in user mode, and read it back by Id against the checked file ([Chat's routes](../../shared/standards/org-connector.md)): `python3 ../../shared/lib/chatflow.py save`. Turning it on is its own yes, only when asked, or the person does it in Flow Builder (`python3 ../../shared/lib/chatflow.py on`; new-mapping-flow's flow-save-api.md); then the page section is pointed at it through the plan and build-template's chat build, or by the person (step 6). With no connector, or when the save is refused: give the person the Flow Builder steps in [references/flow-builder-steps.md](references/flow-builder-steps.md) to build it by hand from the gallery template, or the files for Claude Code. |
 | Claude Code, local or on the web, with the Salesforce CLI | Everything: scaffold, edit, check, deploy, activate, wire the section, hand over to flow-access-fix (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md), and check it in the form. |
 
 Read on demand, beside this file:
@@ -35,12 +35,12 @@ Read on demand, beside this file:
 - [references/pitfalls.md](references/pitfalls.md): the traps and their fixes.
 - [references/spec-format.md](references/spec-format.md): the section spec `scripts/flowsection.py` reads.
 - [examples/README.md](examples/README.md): worked examples.
-- [_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md): the meaning check before any new field, read in step 2.
-- Plugin standards: `_shared/standards/documentation.md` (section 2, the flow standard; section 6, Naming), `_shared/standards/project-config.md`. Where this skill and a standard disagree, the standard wins, except where this page says the contract needs otherwise and why.
+- [extending-the-org.md](../../shared/standards/extending-the-org.md): the meaning check before any new field, read in step 2.
+- Plugin standards: `../../shared/standards/documentation.md` (section 2, the flow standard; section 6, Naming), `../../shared/standards/project-config.md`. Where this skill and a standard disagree, the standard wins, except where this page says the contract needs otherwise and why.
 
 ## 1. Start from what exists
 
-1. **The project config.** Read `flow-tool-kit.json` (`_shared/standards/project-config.md`): the org, its edition and its **audiences** (guest, portal, internal). No audiences saved: ask the one question ftk-start asks ("Who fills this form in: the public without signing in, signed-in community members, staff, or a mix?") and save the answer. The audiences decide the access work in step 7.
+1. **The project config.** Read `flow-tool-kit.json` (`../../shared/standards/project-config.md`): the org, its edition and its **audiences** (guest, portal, internal). No audiences saved: ask the one question ftk-start asks ("Who fills this form in: the public without signing in, signed-in community members, staff, or a mix?") and save the answer. The audiences decide the access work in step 7.
 2. **The handover.** From build-template's report (`handoffs`, skill `build-flow-section`) or form-design's `plan.json`: the section's title, the flow's API name (`FlowApiName__c`) and `what_it_does`. Read the section's fields, questions and placement in `plan.json` too: the fields the flow sets are listed there as `submission: set by the Flow Section`.
 3. **The org.** List the org's Flow Sections before building a new one; another template may already have one that does this job:
 
@@ -59,7 +59,7 @@ A Flow Section **hands values back and never writes records itself**. The form s
 
 ## 3. Name it
 
-From `_shared/standards/documentation.md` section 2, applied to Flow Sections. Label `Form Section | <What it does>`, API name `Form_Section_<What_It_Does>`, named for its purpose, not for one form. **The contract variables keep their exact names**: the form finds them by name and type, and renaming one silently disconnects it. Everything you create gets its description in the same edit. The rules in full (elements, variables, the contract variable list, what a description says): [references/naming.md](references/naming.md), read before naming anything.
+From `../../shared/standards/documentation.md` section 2, applied to Flow Sections. Label `Form Section | <What it does>`, API name `Form_Section_<What_It_Does>`, named for its purpose, not for one form. **The contract variables keep their exact names**: the form finds them by name and type, and renaming one silently disconnects it. Everything you create gets its description in the same edit. The rules in full (elements, variables, the contract variable list, what a description says): [references/naming.md](references/naming.md), read before naming anything.
 
 ## 4. Build it
 

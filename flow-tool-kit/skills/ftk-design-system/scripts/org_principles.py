@@ -5,7 +5,7 @@
 The component library's build writes them (org_components.py build): project/design-principles.json for form-design and
 project/DESIGN-PRINCIPLES.md for people, one line per principle with its evidence (n of N and two or three examples). A
 principle under 60% agreement or with fewer than 5 cases is "no clear preference", and the FlowToolKit house default stays
-(_shared/lib/orgprinciples.py holds the list, the threshold and the house defaults).
+(../../shared/lib/orgprinciples.py holds the list, the threshold and the house defaults).
 
 On its own, over a library pull and optionally org-catalog's read (its template sections, when the library read has none):
     python3 org_principles.py measure <library raw.json> --out <folder> [--catalog <org-catalog raw.json>]
@@ -23,7 +23,9 @@ from collections import Counter
 from datetime import datetime, timezone
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+_SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import orgprinciples as op  # noqa: E402
 import siblings  # noqa: E402
 

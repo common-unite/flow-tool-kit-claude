@@ -9,10 +9,10 @@
 Writes _site/<slug>/site.json (references/page-json.md) and prints what it took from where and what is still open. It never
 writes pages/: each page starts from the closest Page example card in the design system (SKILL.md, Draw).
 
-- flow-tool-kit.json (Flow Tool Kit's ftk-start writes it, format in _shared/standards/project-config.md): the org's edition, its audiences
+- flow-tool-kit.json (Flow Tool Kit's ftk-start writes it, format in ../../shared/standards/project-config.md): the org's edition, its audiences
   (guest, portal, internal) and its platforms (flow-tool-kit:org-catalog finds them). The edition decides which objects a record page or
   repeater can use; the audiences decide what the HTML Editor may show; the platforms suggest the pages.
-- brand-kit.json (read from the kit's design system into _brand/<slug>/, format in _shared/standards/brand-kit.md): the palette,
+- brand-kit.json (read from the kit's design system into _brand/<slug>/, format in ../../shared/standards/brand-kit.md): the palette,
   fonts, button corners, logo, photos, tone and sample headings. A picture is named as this org serves it
   (flow-tool-kit.json); one the org does not have yet gets the name it would take, and is listed. Images are listed in
   site.json assets with the canvas copies (assets/manifest.json, its "canvas" files), so the review canvas uploads them. No
@@ -28,11 +28,13 @@ import os
 import pathlib
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
 import siteprops  # noqa: E402  what needs Flow Tool Kit 5.10 (issue 577)
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib" / "orgreads"))
+sys.path.insert(0, str(_SHARED_LIB / "orgreads"))
 import ftkversion  # noqa: E402  the installed Flow Tool Kit version, as flow-tool-kit:org-catalog reads it
 
 CONFIG_NAME = "flow-tool-kit.json"

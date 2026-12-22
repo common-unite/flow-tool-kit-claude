@@ -11,7 +11,7 @@ This skill is the pattern guide for that: when to reach for it, which of the two
 
 **Called by** Flow Tool Kit (Sites)' design-to-blocks and build-site-pages, when a site section needs a simple form or a record display; build-form-component, when a component it built should show on a page; ftk-start, for "put this form on the page". Also directly. **Reads** the project's `flow-tool-kit.json` and the Form Component (or its JSON). **Hands off** guest access to flow-access-fix and sf-guest-audit, building the form itself to build-form-component, site pages to Flow Tool Kit (Sites)' build-site-pages, and custom section components to build-custom-lwc (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:sf-guest-audit`, `flow-tool-kit:build-form-component`, `flow-tool-kit-sites:build-site-pages`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org).
 
 ## When to use it
 
@@ -23,9 +23,9 @@ Not this: a multi-page process with stages, a submission record or a confirmatio
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -44,7 +44,7 @@ Every setting each one takes, with what it does, is in [references/package-contr
 
 ## Step 2: Have the form
 
-The form is a Form Component in the org, built in Form Builder (or by build-form-component, which imports it). Get its name: a record component is named by its version, `<Name>_v0` (under its plain name it renders nothing); a metadata component by its plain name. With a connector that runs queries: `SELECT FlowToolKit__QualifiedApiName__c, FlowToolKit__Form_Object__c FROM FlowToolKit__Form_Component__c`. Read the audiences from the project config ([project-config](_shared/standards/project-config.md)): internal staff, portal members, site guests.
+The form is a Form Component in the org, built in Form Builder (or by build-form-component, which imports it). Get its name: a record component is named by its version, `<Name>_v0` (under its plain name it renders nothing); a metadata component by its plain name. With a connector that runs queries: `SELECT FlowToolKit__QualifiedApiName__c, FlowToolKit__Form_Object__c FROM FlowToolKit__Form_Component__c`. Read the audiences from the project config ([project-config](../../shared/standards/project-config.md)): internal staff, portal members, site guests.
 
 On the free edition, a form loaded by name works only on Account, Contact, Lead, Case, Campaign, Campaign Member and the package's own objects. All the examples above fit.
 

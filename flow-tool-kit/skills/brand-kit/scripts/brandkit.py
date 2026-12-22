@@ -14,7 +14,7 @@ contrast       each color's contrast with white, and the darkened shade that rea
 picks          picks.json from candidates.json's numbered `chatPicks`, numbers kept internal (the person picks in the picker,
                never by number): --numbers "" is every recommendation, the picker's pre-selected picks. A pick given no
                number keeps the recommendation. `names` holds each pick by its name, to say back.
-confirm        writes brand-kit.json in the plugin's shared format (_shared/standards/brand-kit.md): brand color and
+confirm        writes brand-kit.json in the plugin's shared format (../../shared/standards/brand-kit.md): brand color and
                heading color darkened to 4.5:1 on white when needed (the original kept as the accent), fonts with their
                CSS stacks, each picked picture by what it is for, the voice. --previous raises the version. --confirmed, only
                after the person said yes to the summary, dates the kit and writes confirmed.json beside it; without it the
@@ -39,7 +39,9 @@ import re
 import sys
 
 # Colour and contrast: one copy for every skill (shared lib contrast.py); form-design's plan check measures the same way
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 from contrast import HEXCOLOR, MIN_CONTRAST, darken_to, luminance, normalize_hex  # noqa: E402,F401
 from contrast import ratio as contrast  # noqa: E402
 import brandimages  # noqa: E402
@@ -409,7 +411,7 @@ def kit_copies(kit, index, link):
 
 
 def plan_style(kit, images=None, names=None):
-    """The keys form-design's plan.json takes from the kit (_shared/standards/plan-format.md). `names` are this org's Asset File
+    """The keys form-design's plan.json takes from the kit (../../shared/standards/plan-format.md). `names` are this org's Asset File
     names by role; a picture without one is drawn, and loaded before the build."""
     colors, fonts, style, pictures, voice = (kit.get(k) or {} for k in ("colors", "fonts", "style", "images", "voice"))
     names = names or {}

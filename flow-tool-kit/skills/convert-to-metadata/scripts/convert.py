@@ -982,11 +982,11 @@ def print_plan(conversion, out=None):
 def load_component_module(path=None):
     """build-form-component's scripts/component.py, which writes the custom metadata record files (emit_cmt) and checks
     them (Checker). It is the build-form-component skill of this plugin, whose folder is build-form-component or
-    <plugin name>:build-form-component (_shared/lib/siblings.py finds either)."""
+    <plugin name>:build-form-component (../../shared/lib/siblings.py finds either)."""
     candidates = [pathlib.Path(path)] if path else []
     if not path:
-        if str(HERE.parent / "_shared" / "lib") not in sys.path:
-            sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+        if str(HERE.parents[2] / "shared" / "lib") not in sys.path:
+            sys.path.insert(0, str(HERE.parents[2] / "shared" / "lib"))
         try:
             import siblings
         except ImportError:
@@ -1242,8 +1242,8 @@ DEPLOYED = "deployed.json"
 
 
 def builderrequest_module():
-    if str(HERE.parent / "_shared" / "lib") not in sys.path:
-        sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+    if str(HERE.parents[2] / "shared" / "lib") not in sys.path:
+        sys.path.insert(0, str(HERE.parents[2] / "shared" / "lib"))
     import builderrequest
     return builderrequest
 
