@@ -543,6 +543,36 @@ def edition_and_audience():
 edition_and_audience()
 
 
+ROW_TOKEN = re.compile(r"{{\s*(?:\$\w+\.)?([A-Za-z]\w*(?:\.[A-Za-z]\w*)*)\s*}}")
+
+
+def card_fields(card, obj, name):
+    """A card in a form takes its rows from its section's fields and its photo from `image` (recordCardConfig rowsFromFields and buildCard;
+    issue 606): typed rows and imageUrl show nothing on the live page. Each typed row becomes the field its value names, its label the
+    field's custom label; a value that is more than that one field (a format, a second field, words around it) is kept as the row's value
+    template. A row naming no field has nothing to show and is left off, as the package leaves off a row whose field is empty. Changes `card`"""
+    rows = card.pop("items", None)
+    rows = json.loads(rows) if isinstance(rows, str) and rows.strip() else rows or []
+    fields, templates = [], {}
+    for row in rows if isinstance(rows, list) else []:
+        value = str((row or {}).get("value") or "")
+        found = ROW_TOKEN.search(value)
+        if not found or found.group(1) in templates or any(f["FlowToolKit__fieldName__r"]["QualifiedApiName"] == found.group(1) for f in fields):
+            continue
+        field = found.group(1)
+        if value.strip() != "{{" + field + "}}":
+            templates[field] = value
+        position = len(fields) + 1
+        fields.append({"QualifiedApiName": f"{name}_FF{position:02d}", "FlowToolKit__position__c": position, "FlowToolKit__Delete__c": False,
+                       "FlowToolKit__fieldName__c": f"{obj}.{field}", "FlowToolKit__fieldName__r": {"QualifiedApiName": field},
+                       "FlowToolKit__customLabel__c": str(row.get("title") or "")})
+    if templates:
+        card["rowValues"] = {**card.get("rowValues", {}), **templates}
+    if card.get("imageUrl") and not card.get("image") and card.get("imageSource", "url") == "url":
+        card["image"] = card["imageUrl"]
+    return fields
+
+
 def repeater_properties(item):
     """Form (Dynamic Repeater) settings for a designed Repeater: an inline Record Card form on the object (or an existing Form
     Component named by formQualifiedApiName), the query, the columns, the navigation and the spacing. validate() has refused any
@@ -557,9 +587,10 @@ def repeater_properties(item):
             if isinstance(card.get(key), list): card[key] = json.dumps(card[key], ensure_ascii=False)
         for key in ("brandColor", "accentColor"):  # a colour set on the Repeater reaches every card, as the canvas draws it
             if item.get(key) and key not in card: card[key] = item[key]
+        fields = card_fields(card, obj, name)
         section = {"QualifiedApiName": name + "_S01", "FlowToolKit__position__c": 1, "FlowToolKit__sectionType__c": "recordCardSection", "FlowToolKit__showHeader__c": False,
                    "isRecordCardSection": True, "FlowToolKit__widthLarge__c": "12", "FlowToolKit__widthMedium__c": "12", "FlowToolKit__widthSmall__c": "12",
-                   "FlowToolKit__Record_Card__c": json.dumps(card, ensure_ascii=False), "FlowToolKit__fields__r": []}
+                   "FlowToolKit__Record_Card__c": json.dumps(card, ensure_ascii=False), "FlowToolKit__fields__r": fields}
         form = {"QualifiedApiName": name, "FlowToolKit__ObjectApiName__c": obj, "FlowToolKit__type__c": "form", "FlowToolKit__Version__c": 0, "FlowToolKit__sections__r": [section]}
         properties = {"object": obj, "formSelectionMode": "custom", "formJsonConfig": json.dumps(form, ensure_ascii=False)}
     columns = int(item.get("columns") or item.get("largeColumns") or 3)
