@@ -26,7 +26,7 @@ The answer is saved the same way whichever form it was sent in: the key or the s
 
 ## Steps
 
-1. **Read the org, narrowly.** Run the dry run in code execution, with the project config among the conversation's files:
+1. **Read the org, narrowly.** Run the dry run in code execution, with the project config (`reuse_not_checked`: ask it):
    ```bash
    python3 scripts/buildtemplate.py plan.json --config flow-tool-kit.json --dry-run --chat --out build-requests.json
    ```

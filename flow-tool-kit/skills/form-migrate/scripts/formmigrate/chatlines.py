@@ -54,7 +54,7 @@ def read_summary(document: dict) -> str:
     what = "fillable fields" if is_fillable_pdf(document) else "questions"
     text = (f"{parts}, {boxes} {what} ({boxes - choices - signs} text, {choices} choices, "
             f"{signs} signature{'' if signs == 1 else 's'}), {required} required, "
-            f"{len(ir.show_rules(document))} show-and-hide rules")
+            f"{len(ir.show_rules(document))} show-and-hide rule{'' if len(ir.show_rules(document)) == 1 else 's'}")
     # A fillable PDF's scripts (issue 536): a required toggle and a script not read are said in the count, never dropped
     required_when, unread = len(ir.required_rules(document)), len(ir.unread_scripts(document))
     if required_when:

@@ -3,14 +3,17 @@
 * ``props_problems(props, schema)``: what in one block's props the package would not take, a key that is not a block key
   or a value it does not offer, read from the Site Blocks kit's ``tools/schema.json`` (a port of the package kit's
   validate.cjs). design-to-blocks runs it before drawing, build-site-pages before writing anything.
-* ``needs_510(props)``, ``page_needs(page)``, ``gate(page, version)``: what a design uses that first ships in Flow Tool Kit
-  5.10 (the Text block, the Heading block, Heading Level, the Record Card and pill colours, the block's object for Insert
-  Field), and the one line a build or draw for an older org says. The version is the one org-catalog reads
-  (``orgreads/ftkversion.py``).
+* ``needs_510(props)``, ``needs_511(props)``, ``page_needs(page)``, ``gate(found, version)``: what a design uses that first
+  ships in Flow Tool Kit 5.10 (the Text block, the Heading block, Heading Level, the Record Card and pill colours, the
+  block's object for Insert Field) or 5.11 (palette, the Record Card's figures, band, date and other new settings, its new
+  types and buttons, Today and Now in a Repeater filter), and the one line a build or draw for an older org says. The
+  version is the one org-catalog reads (``orgreads/ftkversion.py``).
 
 Python 3 standard library only.
 """
 import json
+
+import repeaterquery
 
 # The props check, as the package's own design kit runs it: every key of a block's props is a block key, every enumerated value
 # one the package offers. It reads the kit's tools/schema.json (the bundled block_schema.json has no fields, so it is skipped)
@@ -31,17 +34,55 @@ def option_values(schema, options):
     return [str(option.get("value")) for option in listed]
 
 
+def button_problems(buttons, props, schema):
+    """What the package leaves off of a block's or a card's buttons (siteDesignBlockConfig CARD_ONLY_BUTTON_TYPES and
+    LOCATION_ONLY_BUTTON_TYPES, the editor's buttonFields; recordCardConfig buildButtons drops a button with no input)"""
+    rules, problems = schema.get("buttonRules") or {}, []
+    on_card = props.get("sectionType") == "recordCard"
+    card_type = props.get("cardType") or "mediaTop"
+    for index, button in enumerate(buttons):
+        kind = button.get("type") if isinstance(button, dict) else None
+        if not kind:
+            continue
+        if kind in (rules.get("cardOnly") or []) and not on_card:
+            problems.append(f"buttons[{index}] type {kind!r} is a Record Card button: a {props.get('sectionType')} block's buttons do not offer it")
+        elif kind in (rules.get("locationOnly") or []) and on_card and card_type != "location":
+            problems.append(f"buttons[{index}] type {kind!r} needs a Location card's address: a {card_type} card leaves it off")
+        need = (rules.get("required") or {}).get(kind)
+        if need and on_card and not str(button.get(need) or "").strip():
+            problems.append(f"buttons[{index}] type {kind!r} has no {need}: the live card leaves the button off. Give it {need} (a field such as "
+                            + {"code": "{{Coupon_Code__c}}", "documentId": "{{ContentDocumentId}}", "phone": "{{Phone}}"}.get(need, "{{Field}}") + ")")
+    return problems
+
+
+def figure_problems(value, schema):
+    """A Record Card's figures: a list of figure objects, at most recordCardConfig CARD_FIGURES.max (the card draws no more)"""
+    listed = json.loads(value) if isinstance(value, str) and value.strip() else value
+    if listed in (None, ""):
+        return []
+    if not isinstance(listed, list):
+        return ["figures is not a JSON list of figures ([{\"title\": ..., \"value\": ..., \"format\": \"short\"}])"]
+    problems = [f"figures[{index}] is not a figure object ({{\"title\", \"value\", \"format\"}})" for index, item in enumerate(listed) if not isinstance(item, dict)]
+    most = (schema.get("recordCard") or {}).get("figuresMax")
+    if most and len(listed) > most:
+        problems.append(f"figures has {len(listed)} figures: a card shows at most {most}, and leaves the rest off")
+    return problems
+
+
 def props_problems(props, schema):
     """What in one block's props the package would not take: a key that is not a block key, or a value it does not offer"""
     if "fields" not in schema:
         return []
     kind = (schema.get("types") or {}).get(props.get("sectionType")) or {}
     names = {field["name"] for field in kind.get("contentFields") or []}
-    # a Record Card's own settings, whose values the card checks against its own lists (iconStyle is circle or tile, never plain)
+    # a Record Card's own settings, whose values the card checks against its own lists (iconStyle is circle or tile, never plain;
+    # cardLayout is stacked or row), and a card type's own choices (Icon Lead's avatar also takes a label)
     own = {}
     if props.get("sectionType") == "recordCard":
         card = schema.get("recordCard") or {}
         own = {key: field for key, field in (card.get("fields") or {}).items() if field.get("options")}
+        for key, options in ((card.get("choices") or {}).get(props.get("cardType") or "mediaTop") or {}).items():
+            own[key] = dict(own.get(key) or {}, options=options)
         # a card colour takes its opacity beside it (dateColor, dateColorOpacity; cornerTagColor, badgeColor, badgeInk)
         names |= set(card.get("keys") or [])
         names |= {key + "Opacity" for key in list(names) if key.endswith(("Color", "Ink"))}
@@ -71,6 +112,10 @@ def props_problems(props, schema):
             if listed is None:
                 problems.append(f"{key} is not a JSON list")
                 continue
+            if key == "figures":
+                problems += figure_problems(value, schema)
+            elif key == "buttons":
+                problems += button_problems(listed, props, schema)
             collection = (kind.get("collections") or {}).get(key) or {}
             if key in CARD_COLLECTIONS and props.get("sectionType") == "recordCard":
                 card_fields = (schema.get("recordCard") or {}).get("fields") or {}
@@ -91,9 +136,12 @@ def props_problems(props, schema):
     return problems
 
 
-def card_problems(card, schema):
-    """What in a repeater's card the package would not take: the card is a Record Card, checked as a recordCard block's props"""
-    return props_problems(dict(card, sectionType="recordCard"), schema) if isinstance(card, dict) else []
+def card_problems(card, schema, card_type=None):
+    """What in a repeater's card the package would not take: the card is a Record Card, checked as a recordCard block's props.
+    ``card_type`` is the Repeater's cardType, which the card's own cardType (if any) wins over"""
+    if not isinstance(card, dict):
+        return []
+    return props_problems(dict(card, sectionType="recordCard", **({"cardType": card_type} if card_type and not card.get("cardType") else {})), schema)
 
 
 def as_list(value):
@@ -106,6 +154,8 @@ def as_list(value):
     return value if isinstance(value, list) else []
 
 
+# ---- Flow Tool Kit 5.10 and 5.11 --------------------------------------------------------------------------------------
+# What each version first ships, checked against the package's release tags (release/5.10.0.2, release/5.11.0.1)
 # ---- Flow Tool Kit 5.10 ----------------------------------------------------------------------------------------------
 
 NEEDS = "5.10"
@@ -136,6 +186,59 @@ def needs_510(props):
     return found
 
 
+NEEDS_511 = "5.11"
+# The Record Card settings 5.11 added (recordCardConfig FIELDS at release/5.11.0.1, none of them in 5.10.0.2)
+CARD_511_KEYS = ("avatarLabel", "bandField", "bandInk", "bandTitle", "barCurrent", "barEnd", "barPercent", "barSource", "barStart",
+                 "cardLayout", "dateLabel", "doneField", "figures", "figuresCountUp", "locationAddress", "passColor", "passColorEnd",
+                 "progressStyle", "showBand", "showDate", "showFigures", "showProgressBar", "stageField", "stageValues", "stripThumb",
+                 "stubCode", "stubColor", "stubIcon", "stubLabel", "stubNumber", "stubSide")
+CARD_511_TYPES = ("pass", "stub", "tracker", "location")
+BUTTON_511_TYPES = ("copyCode", "fileDownload", "call", "directions")
+FEATURES_511 = ("palette", "the eyebrow colour", "the Record Card's 5.11 settings", "the Pass, Stub, Tracker and Location cards",
+                "the Copy Code, File Download, Call and Directions buttons", "the Timeline's Dynamic state", "Today and Now in a Repeater filter")
+
+
+def needs_511(props, card_type=None):
+    """The 5.11 features one block's props (or a repeater's card, with the Repeater's cardType) use, by name"""
+    found = []
+    if not isinstance(props, dict):
+        return found
+    if props.get("palette") not in (None, ""):
+        found.append(FEATURES_511[0])
+    if props.get("eyebrowColor") not in (None, ""):
+        found.append(FEATURES_511[1])
+    is_card = card_type is not None or props.get("sectionType") == "recordCard"
+    if is_card and any(props.get(key) not in (None, "", False, "false", "[]", []) for key in CARD_511_KEYS):
+        found.append(FEATURES_511[2])
+    if is_card and (props.get("cardType") or card_type) in CARD_511_TYPES:
+        found.append(FEATURES_511[3])
+    if any(isinstance(b, dict) and b.get("type") in BUTTON_511_TYPES for b in as_list(props.get("buttons")) or []):
+        found.append(FEATURES_511[4])
+    if props.get("sectionType") == "timeline" and any(isinstance(i, dict) and i.get("state") == "dynamic" for i in as_list(props.get("items")) or []):
+        found.append(FEATURES_511[5])
+    return found
+
+
+def relative_filter(item):
+    """True when a Repeater filters on Today or Now (TODAY(), NOW(+3h), {{today}}), which Flow Tool Kit 5.11 first resolves"""
+    rule = item.get("filter") if isinstance(item, dict) else None
+    for condition in (rule.get("conditions") or [] if isinstance(rule, dict) else []):
+        value = condition.get("value") if isinstance(condition, dict) else None
+        if any(repeaterquery.PACKAGE_RELATIVE.fullmatch(str(v)) for v in (value if isinstance(value, list) else [value]) if v not in (None, "")):
+            return True
+    return False
+
+
+def version_of(name):
+    """The Flow Tool Kit version a feature name first ships in"""
+    return NEEDS_511 if name in FEATURES_511 else NEEDS
+
+
+def needed(names):
+    """The newest version a list of features needs"""
+    return max((version_of(name) for name in names), key=parse, default=NEEDS)
+
+
 def blocks(page):
     """(where, props) for every block and repeater card of a page: sections, header and footer, tab contents included"""
     for region in REGIONS:
@@ -153,13 +256,23 @@ def blocks(page):
 
 
 def page_needs(page):
-    """{feature: [where, ...]} for every 5.10 feature the page uses"""
+    """{feature: [where, ...]} for every 5.10 and 5.11 feature the page uses (version_of names the version)"""
     found = {}
+
+    def add(name, where):
+        found.setdefault(name, [])
+        if where not in found[name]:
+            found[name].append(where)
+
     for where, props in blocks(page):
-        for name in needs_510(props):
-            found.setdefault(name, [])
-            if where not in found[name]:
-                found[name].append(where)
+        for name in needs_510(props) + needs_511(props):
+            add(name, where)
+    for where, item in repeaterquery.repeaters(page):
+        if isinstance(item.get("card"), dict):
+            for name in needs_511(item["card"], item.get("cardType") or item["card"].get("cardType") or "mediaTop"):
+                add(name, where)
+        if relative_filter(item):
+            add(FEATURES_511[6], where)
     return found
 
 
@@ -180,12 +293,13 @@ def supports(version, needed=NEEDS):
 
 
 def needs_line(names):
-    return f"{', '.join(names)} need Flow Tool Kit {NEEDS} or later"
+    return f"{', '.join(names)} need Flow Tool Kit {needed(names)} or later"
 
 
 def gate(found, version):
-    """The one refusal line for an org below 5.10 that the design's 5.10 features would reach; None when nothing is in the way"""
-    if not found or supports(version) is not False:
+    """The one refusal line for an org below the version the design's features need (5.10 or 5.11); None when nothing is in the way"""
+    found = {name: places for name, places in (found or {}).items() if supports(version, version_of(name)) is False}
+    if not found:
         return None
     where = "; ".join(f"{name} ({', '.join(places)})" for name, places in found.items())
     return f"This org has Flow Tool Kit {version}: {needs_line(list(found))}. Take them out or upgrade the org first: {where}"

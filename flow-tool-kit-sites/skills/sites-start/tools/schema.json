@@ -5796,8 +5796,28 @@
      "up"
     ],
     "help": ""
+   },
+   "cardLayout": {
+    "label": "Layout",
+    "type": "radio",
+    "options": [
+     "stacked",
+     "row"
+    ],
+    "help": "Row puts the photo or the date beside the details and the button at the end. A narrow card stacks again."
    }
-  }
+  },
+  "choices": {
+   "iconLead": {
+    "avatarType": [
+     "initials",
+     "image",
+     "icon",
+     "label"
+    ]
+   }
+  },
+  "figuresMax": 4
  },
  "standard": {
   "siteforce:starterBody": [
@@ -8274,5 +8294,21 @@
   "xxx-small",
   "xxx-xxx-xxxx",
   "z-index"
- ]
+ ],
+ "buttonRules": {
+  "cardOnly": [
+   "copyCode",
+   "fileDownload",
+   "call",
+   "directions"
+  ],
+  "locationOnly": [
+   "directions"
+  ],
+  "required": {
+   "copyCode": "code",
+   "fileDownload": "documentId",
+   "call": "phone"
+  }
+ }
 }

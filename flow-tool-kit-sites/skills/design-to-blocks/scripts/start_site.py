@@ -218,8 +218,11 @@ def main(argv=None):
         site["ftkVersion"] = version
     if siteprops.supports(version) is False:
         notes.append(f"Flow Tool Kit {version} in the org: {siteprops.needs_line(['the Text and Heading blocks', 'Heading Level', 'the Record Card and pill colours', 'the object choice for Insert Field'])}; the canvas leaves them out")
+    elif siteprops.supports(version, siteprops.NEEDS_511) is False:
+        notes.append(f"Flow Tool Kit {version} in the org: {siteprops.needs_line(list(siteprops.FEATURES_511))}; leave them out of the design")
     elif not version:
-        notes.append(f"Flow Tool Kit version unknown until flow-tool-kit:org-catalog's field read: the canvas may use the {siteprops.NEEDS} blocks, and the build needs {siteprops.NEEDS} or later")
+        notes.append(f"Flow Tool Kit version unknown until flow-tool-kit:org-catalog's field read: the canvas may use the {siteprops.NEEDS} blocks, and the build needs {siteprops.NEEDS} or later "
+                     f"({siteprops.NEEDS_511} for {', '.join(siteprops.FEATURES_511)})")
     if assets:
         site["assets"] = assets
     if not args.site_type:
