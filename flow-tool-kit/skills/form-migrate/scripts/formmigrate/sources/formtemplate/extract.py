@@ -11,7 +11,7 @@ Code (local or web) with the CLI connected to the org. In chat, read the same
 records through a Salesforce connector and save them in this export's shape.
 
 It reuses the field-audit org helpers (the ``fieldaudit`` package) in place, from
-the field-audit skill of this same plugin, found by ``_shared/lib/siblings.py``
+the field-audit skill of this same plugin, found by ``../../shared/lib/siblings.py``
 whether its folder is called ``field-audit`` or ``<plugin name>:field-audit``. This
 extract runs only where the Salesforce CLI runs (Claude Code), and there the plugin
 is installed whole.
@@ -26,12 +26,11 @@ import pathlib
 import sys
 
 _SKILL = pathlib.Path(__file__).resolve().parents[4]
-if str(_SKILL / "_shared" / "lib") not in sys.path:
-    sys.path.insert(0, str(_SKILL / "_shared" / "lib"))
-try:
-    import siblings  # noqa: E402
-except ImportError:
-    raise SystemExit("This skill's _shared/lib/siblings.py is missing: install the whole Flow Tool Kit plugin.")
+_SHARED_LIB = _SKILL.parents[1] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+if str(_SHARED_LIB) not in sys.path:
+    sys.path.insert(0, str(_SHARED_LIB))
+import siblings  # noqa: E402
 try:
     _FOUND = siblings.find(str(_SKILL), "field-audit", subdir="scripts", markers=["fieldaudit"])
 except siblings.NotFound as _missing:
@@ -43,7 +42,7 @@ from fieldaudit import NAMESPACE as N  # noqa: E402
 from fieldaudit import org as org_module  # noqa: E402
 from fieldaudit import walk  # noqa: E402
 from fieldaudit.names import fold_star  # noqa: E402
-import builderrequest  # noqa: E402  _shared/lib, on the path above (issue 585)
+import builderrequest  # noqa: E402  ../../shared/lib, on the path above (issue 585)
 
 _SKIP_TYPES = {"address", "location"}
 

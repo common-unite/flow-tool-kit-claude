@@ -17,9 +17,9 @@ SKILL.md, 1. Research and intake.
 
 | Source | What it gives the design | Written by |
 |---|---|---|
-| `flow-tool-kit.json` | The Site Blocks design system link; per org the edition (paid or free), the audiences (guest, portal, internal), the platforms and the catalog's path | Flow Tool Kit's ftk-start, through sites-start (format: [_shared/standards/project-config.md](../_shared/standards/project-config.md)) |
+| `flow-tool-kit.json` | The Site Blocks design system link; per org the edition (paid or free), the audiences (guest, portal, internal), the platforms and the catalog's path | Flow Tool Kit's ftk-start, through sites-start (format: [../../shared/standards/project-config.md](../../../shared/standards/project-config.md)) |
 | `ftk-catalog/<customer>/catalog.json` | Platforms (Outbound Funds, Nonprofit Cloud, NPSP, person accounts), the Form Templates a Form Slot can name | `flow-tool-kit:org-catalog` |
-| `_brand/<slug>/brand-kit.json` and its `canvas/` images | Colours with their roles (already at 4.5:1 on white), fonts and their stacks, button corners, logo and photos by what they are for (named as this org names them, from `flow-tool-kit.json`), voice and sample headings | `flow-tool-kit:brand-kit`, or read from the kit's artifact (format: [_shared/standards/brand-kit.md](../_shared/standards/brand-kit.md)) |
+| `_brand/<slug>/brand-kit.json` and its `canvas/` images | Colours with their roles (already at 4.5:1 on white), fonts and their stacks, button corners, logo and photos by what they are for (named as this org names them, from `flow-tool-kit.json`), voice and sample headings | `flow-tool-kit:brand-kit`, or read from the kit's artifact (format: [../../shared/standards/brand-kit.md](../../../shared/standards/brand-kit.md)) |
 | `_brand/<slug>/site-copy.md` | The organization's own words, page by page | `flow-tool-kit:brand-kit` |
 
 `start_site.py` reads the first three and writes `site.json`. Anything missing is a question, asked once: run sites-start for the config (it loads Flow Tool Kit's setup), `flow-tool-kit:org-catalog` for the catalog, or ask the edition and audience questions directly and record the answers in `flow-tool-kit.json`. A missing brand kit is not: the first canvas is drawn without it, and `flow-tool-kit:brand-kit` is offered after it as its own step.

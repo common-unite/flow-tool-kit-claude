@@ -9,7 +9,7 @@ Subscriber-side only: these are custom fields added to the packaged
 subscriber org.
 
 Every field ships with its description, written for the admin who audits it in
-Setup (``_shared/standards/documentation.md``): what the question captures and,
+Setup (``../../shared/standards/documentation.md``): what the question captures and,
 when it maps somewhere, where the answer is copied. Form Submission fields are
 respondent-facing, so no inline help text is written; the label is the question
 as the respondent reads it when it fits in 40 characters.

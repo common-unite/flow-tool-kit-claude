@@ -12,20 +12,20 @@ A **Table is a form component** (root type `table`) rendered through the Table c
 **Called by** repeating-data (after the person chose a Table), build-template's report, and directly. **Hands off** the table component and the row form to build-form-component, the prefill flow and any custom row conversion to new-mapping-flow, and a Table inside a Flow Section to build-flow-section (load each with the Skill tool, `flow-tool-kit:build-form-component`, `flow-tool-kit:new-mapping-flow`, `flow-tool-kit:build-flow-section`; in chat, read its SKILL.md).
 
 Read first, beside this file:
-- [_shared/standards/repeating-rows.md](_shared/standards/repeating-rows.md): the rules both build skills follow and the spec's common keys.
+- [../../shared/standards/repeating-rows.md](../../shared/standards/repeating-rows.md): the rules both build skills follow and the spec's common keys.
 - [references/properties.md](references/properties.md): every page section field and every flow screen property a Table uses, which renderer reads it, and when to set it.
-- Plugin standards: [_shared/standards/documentation.md](_shared/standards/documentation.md) (section 6 is Naming), [_shared/standards/component-shapes.md](_shared/standards/component-shapes.md), [_shared/standards/project-config.md](_shared/standards/project-config.md).
+- Plugin standards: [../../shared/standards/documentation.md](../../shared/standards/documentation.md) (section 6 is Naming), [../../shared/standards/component-shapes.md](../../shared/standards/component-shapes.md), [../../shared/standards/project-config.md](../../shared/standards/project-config.md).
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
 | claude.ai chat, no connector | Write the spec, run `scripts/table.py check`, `section` and `flow-screen` in the code sandbox, and hand over the files |
-| claude.ai chat with a Salesforce connector | The above, plus read the org's section fields (a FieldDefinition query). A section of a planned form reaches the org through build-template's chat build, whose `chatbuild.py` carries the question, the yes and the read back. **Not from chat yet:** updating an existing page section that has no plan, and saving a flow that carries it ([_shared/standards/org-connector.md](_shared/standards/org-connector.md), Chat's routes: a route is on only when a script carries it, and none carries these). Say so plainly, in one line: Claude Code runs the section update, or the person sets the values in the section's **Customize**; the person builds the flow in Flow Builder, or Claude Code deploys the file |
+| claude.ai chat with a Salesforce connector | The above, plus read the org's section fields (a FieldDefinition query). A section of a planned form reaches the org through build-template's chat build, whose `chatbuild.py` carries the question, the yes and the read back. **Not from chat yet:** updating an existing page section that has no plan, and saving a flow that carries it ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md), Chat's routes: a route is on only when a script carries it, and none carries these). Say so plainly, in one line: Claude Code runs the section update, or the person sets the values in the section's **Customize**; the person builds the flow in Flow Builder, or Claude Code deploys the file |
 | Claude Code, local or on the web | Everything: the org's describe, `sf data update record` for an existing section, build-template's rebuild for a planned one, and deploying a flow that carries the component |
 
 ## 1. Read before building

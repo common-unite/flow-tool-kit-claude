@@ -56,7 +56,9 @@ from formdesign import boards, checks, colors, consistency, edits, kittypes, lad
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
 from formdesign import closing, correcting, original, sourcecheck  # noqa: E402  the plan against the source the person gave
 
-sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+_SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import brandlook  # noqa: E402  whose look a form has
 import siblings  # noqa: E402
 

@@ -31,5 +31,5 @@ SKILL.md, Done when, in full.
 - Every flow a guest or portal user runs, and every subflow, requires permission to run and is granted in the org's own set for that audience.
 - Every record a guest flow or form reads is shared by a read-only guest rule the person agreed to, with criteria, and nothing more.
 - A guest form with Save Progress, Stages, Autosave or resume has its active system-mode copies, each deployed, granted, assigned and activated on its own yes, and a resume walk passed in a new private window (the person's own, or Claude Code's save walk on their yes). An org whose guest forms each submit once keeps the packaged flows, and the person was told why.
-- Everything created carries a description in the shape [_shared/standards/documentation.md](../_shared/standards/documentation.md) sets: what it is for and, for system mode, why.
+- Everything created carries a description in the shape [../../shared/standards/documentation.md](../../../shared/standards/documentation.md) sets: what it is for and, for system mode, why.
 - The person has a short list of what changed and why, and of what is not from chat yet with who does it.

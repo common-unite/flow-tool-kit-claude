@@ -38,8 +38,10 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-sys.path.insert(1, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
-sys.path.insert(2, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib" / "orgreads"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(1, str(_SHARED_LIB))
+sys.path.insert(2, str(_SHARED_LIB / "orgreads"))
 import brandvalues  # noqa: E402  what each value of a brand kit may be
 import ftkversion  # noqa: E402  the installed Flow Tool Kit version, as flow-tool-kit:org-catalog reads it (issue 577)
 import repeaterquery  # noqa: E402  a Repeater's names and filter against the org, and shared cards (issue 595)
@@ -101,11 +103,11 @@ parser.add_argument("--site-config", help="site.json: design-to-blocks' palette,
 parser.add_argument("--palette", help="palette.json: named colours; any \"$name\" value in the design or the site config becomes the colour")
 parser.add_argument("--brand-kit", help="brand-kit.json from the flow-tool-kit:brand-kit skill: the palette, theme, fonts and button corners when nothing closer sets them")
 parser.add_argument("--ftk-version", help="the org's installed Flow Tool Kit version (default: site.json ftkVersion); read it with "
-                    "python3 <skill>/_shared/lib/orgreads/ftkversion.py --target-org <alias>")
+                    "python3 <skill>/../../shared/lib/orgreads/ftkversion.py --target-org <alias>")
 parser.add_argument("--target-org", help="read the installed Flow Tool Kit version, the fields of every Repeater's object and the Form "
                     "Components the page names from this org (reads, nothing written)")
 parser.add_argument("--objects", help="the org's fields for the page's Repeaters (default: objects.json beside the site config), written by "
-                    "python3 <skill>/_shared/lib/repeaterquery.py read; --target-org reads them fresh instead")
+                    "python3 <skill>/../../shared/lib/repeaterquery.py read; --target-org reads them fresh instead")
 parser.add_argument("--footer-support", action="append", default=[], metavar="c:<component>",
                     help="a support component of your own for the theme footer (one that imports the custom components a form loads by name); repeatable")
 args = parser.parse_args()
@@ -1253,7 +1255,7 @@ blocks = block_files(design["sections"]) if args.blocks else None
 
 source_paths = " ".join(f"--source-dir {path if path.endswith('.xml') else bundle / path}" for path in dict.fromkeys(written) if not path.endswith(".xml"))
 menu_paths = [path for path in dict.fromkeys(written) if path.endswith(".xml")]
-publish = SKILL_DIR / "_shared" / "sf" / "site_publish.py"
+publish = _SHARED_LIB.parent / "sf" / "site_publish.py"
 print(f"{site_name} ({'LWR' if lwr else 'Aura'}): /{args.page}, {len(design['sections'])} sections"
       + (f", {expected} Flow Tool Kit components" if expected is not None else "")
       + (f", {blocks} block files in {args.blocks}" if blocks is not None else ""))

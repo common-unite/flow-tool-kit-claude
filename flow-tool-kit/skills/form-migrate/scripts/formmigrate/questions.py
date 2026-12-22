@@ -7,7 +7,7 @@ workbook, not in a list the client has to work through.
 Each question carries a recommendation. Asking a nonprofit admin to choose
 between options with no guidance is not consultation, it is offloading.
 
-Every question is multiple choice (the asking standard, ``_shared/standards/asking.md``):
+Every question is multiple choice (the asking standard, ``../../shared/standards/asking.md``):
 2 to 4 one-line options with the recommended one first, then Other and an optional
 Additional information line. None is a round of its own: each is taken as its
 recommended option and listed under the draft as an assumption to correct.

@@ -5,17 +5,17 @@ The scripts and shared helpers this skill runs, and where its tests live.
 | File | What it is |
 |---|---|
 | `scripts/design_to_site.py`, `scripts/site_views.py` | The generator: `page.json` or a block folder to the site's metadata |
-| [_shared/browser/render_check.cjs](../_shared/browser/render_check.cjs) | The headless render check, and (at its top) how it finds Playwright and Chromium. One shared copy: `flow-tool-kit:build-template` runs the same file |
+| [../../shared/browser/render_check.cjs](../../../shared/browser/render_check.cjs) | The headless render check, and (at its top) how it finds Playwright and Chromium. One shared copy: `flow-tool-kit:build-template` runs the same file |
 | `scripts/asset_files.py` | Photos to public Asset Files |
-| [_shared/sf/site_publish.py](../_shared/sf/site_publish.py), [_shared/sf/guest_site_setup.py](../_shared/sf/guest_site_setup.py) | Publish and wait; the guest user's permission sets, sharing rules and publish |
-| [_shared/standards/](../_shared/standards/) | Naming, documentation, the project config and the brand kit keys |
+| [../../shared/sf/site_publish.py](../../../shared/sf/site_publish.py), [../../shared/sf/guest_site_setup.py](../../../shared/sf/guest_site_setup.py) | Publish and wait; the guest user's permission sets, sharing rules and publish |
+| [../../shared/standards/](../../../shared/standards/) | Naming, documentation, the project config and the brand kit keys |
 | `tests/skills/build-site-pages/` (plugin repository only) | `python3 tools/run-skill-tests.py build-site-pages` from the repository root |
 
 ## Where it runs
 
 SKILL.md, Where it runs.
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](../_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../../shared/standards/asking.md), Which surface this is).
 
 | Where | What this skill can do |
 |---|---|

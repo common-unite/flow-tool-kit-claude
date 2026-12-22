@@ -40,7 +40,9 @@ import canvas_state  # noqa: E402
 from formdesign import checks, ladder, planrules  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
 
-sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+_SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import availability  # noqa: E402  the window's rules (issue 544), one copy shared with build-template
 import orgprinciples  # noqa: E402
 
@@ -764,7 +766,9 @@ def plan_sections(plan: dict):
 
 def matcher():
     """org-catalog's section match (ocmatch: the share of fields two sections hold), found beside this skill; None without it."""
-    sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+    _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+    _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+    sys.path.insert(0, str(_SHARED_LIB))
     import siblings  # noqa: E402
     try:
         sys.path.insert(0, siblings.find(str(HERE.parent), "org-catalog", subdir="scripts", markers=["ocmatch.py"], env="ORG_CATALOG_SCRIPTS"))

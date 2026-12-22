@@ -23,7 +23,9 @@ import pathlib
 import sys
 
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(SKILL_DIR, "_shared", "lib"))
+_SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(SKILL_DIR)), "shared", "lib")  # the plugin's one shared folder, beside its skills/
+os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
+sys.path.insert(0, _SHARED_LIB)
 import chatchange as cc  # noqa: E402
 
 FLOW, CLASS, GUEST, GROUP = "Access to a flow", "Access to an Apex class", "Giving a guest user anything", "A set inside a group"
@@ -35,12 +37,6 @@ SHOWN = 20  # names in one question; past it the rest are counted, and a guest u
 def listed(words) -> str:
     words = list(words)
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
-
-
-def named(rows: list[dict], name: str, namespace: str | None) -> list[dict]:
-    """The rows this name means: a name with a prefix is that namespace's, one without is the org's own."""
-    prefix = name.rpartition("__")[0]
-    return [r for r in rows if (r.get("NamespacePrefix") == prefix if prefix else r.get("NamespacePrefix") in (None, "", namespace))]
 
 
 def its_set(plan_path: str, org) -> dict:
@@ -93,7 +89,7 @@ def who_has(people: dict) -> str:
 
 
 def the_flow(read, name: str, namespace: str | None) -> dict:
-    found = named(read("SELECT DurableId, ApiName, NamespacePrefix, Label, IsActive, ActiveVersionId, LatestVersionId, OverriddenById "
+    found = cc.named(read("SELECT DurableId, ApiName, NamespacePrefix, Label, IsActive, ActiveVersionId, LatestVersionId, OverriddenById "
                        f"FROM FlowDefinitionView WHERE ApiName = {cc.quoted([name.rpartition('__')[2]])}"), name, namespace)
     if len(found) != 1:
         raise ValueError(f"{'no flow' if not found else 'more than one flow'} named {name} is in the org: name it by its API name, and a package's with its prefix")
@@ -110,7 +106,7 @@ def the_flow(read, name: str, namespace: str | None) -> dict:
 
 
 def the_class(read, name: str, namespace: str | None) -> dict:
-    found = named(read(f"SELECT Id, Name, NamespacePrefix FROM ApexClass WHERE Name = {cc.quoted([name.rpartition('__')[2]])}"), name, namespace)
+    found = cc.named(read(f"SELECT Id, Name, NamespacePrefix FROM ApexClass WHERE Name = {cc.quoted([name.rpartition('__')[2]])}"), name, namespace)
     if len(found) != 1:
         raise ValueError(f"{'no' if not found else 'more than one'} Apex class named {name} is in the org: name a package's with its prefix")
     return {"id": found[0]["Id"], "kind": "class", "names": [name], "words": f"the Apex class {name}"}

@@ -1,13 +1,13 @@
 # The chat rule sheet: what a later chat needs to edit a drawn plan
 
-The first `plan.json` is always expanded from the compact spec, written from its guide ([spec.md](spec.md); [chat.md](chat.md), Few steps, steps 2 and 4). A later claude.ai chat that picks up a drawn plan without them reads this one page before editing it, instead of [before-drawing.md](before-drawing.md), [decisions.md](decisions.md), [plan-format.md](../_shared/standards/plan-format.md), [plan-components-emails.md](../_shared/standards/plan-components-emails.md), [form-type-rules.md](../_shared/standards/form-type-rules.md) and the design system README. They stay whole for Claude Code; open one only when the last section names it, one page per command.
+The first `plan.json` is always expanded from the compact spec, written from its guide ([spec.md](spec.md); [chat.md](chat.md), Few steps, steps 2 and 4). A later chat that picks up a drawn plan without them reads this page before editing it, instead of [before-drawing.md](before-drawing.md), [decisions.md](decisions.md), [plan-format.md](../../../shared/standards/plan-format.md), [plan-components-emails.md](../../../shared/standards/plan-components-emails.md), [form-type-rules.md](../../../shared/standards/form-type-rules.md) and the design system README. They stay whole for Claude Code; open one only when the last section names it, one per command.
 
 **Read after the first canvas is published and every section is drawn ("All sections drawn"), never before it**, and never in place of the full pages when the plan is written: every edit below is a later redraw. A later chat never overwrites a `plan.json` that exists: it holds decisions, so every change is an `--edits` list.
 
 ## The scripts already do this: never redo or restate it
 
 - **The draw writes** (and prints each change): the form-type row (banner, buttons, indicator, stages mode, Save Progress, review screen, the answers PDF), Continue on ordinary pages, page minutes, section spacing and header style, Style Editor tokens, rich text scaled to the Text size, the closed message when missing, a text area's height, a standard address's five parts, the signature as required, and the field ladder for every `new_field` (separate boxes with the same `choice_of` become one multi-select). A value you set on purpose that the run would change goes in `keep`.
-- **The checks stop the run and name the fix**, on every draw: controls, variants, widths, placement, contrast, unplaced source questions, rules the source lacks, invented text with the original look, signatures and second signers, unanswered reuse or kit questions. The whole list: [drawing.md](drawing.md), The design checks.
+- **The checks stop the run and name the fix**, on every draw: controls, variants, widths, placement, contrast, unplaced source questions, rules the source lacks, invented text with the original look, signatures and second signers, unanswered reuse or kit questions. All of them: [drawing.md](drawing.md), The design checks.
 
 ## Asking: draft first
 
@@ -32,12 +32,12 @@ The first `plan.json` is always expanded from the compact spec, written from its
 ## Where each answer saves
 
 - A question about a record of a known object (name, email, phone, organization, address) goes on a component on that object (Contact, Account; on paid, the partner's own objects), with `form_template_mapping` to the Form Submission field it stands for. A free org keeps other objects on Form Submission. Long answers, rich text, surveys and fields that drive the form stay on Form Submission.
-- On Form Submission: a packaged named field, then a packaged generic slot, then a new field (`new_field`, listed in `questions`). Before keeping a new field run `python3 _shared/lib/fieldmeaning.py <catalog.json> --plan _forms/<slug>/plan.json` and use the field that means the same; a rejected one goes in `meaning_check.rejected` with why.
+- On Form Submission: a packaged named field, then a packaged generic slot, then a new field (`new_field`, listed in `questions`). Before keeping a new field run `python3 ../../shared/lib/fieldmeaning.py <catalog.json> --plan _forms/<slug>/plan.json` and use a field meaning the same; a rejected one goes in `meaning_check.rejected` with why.
 - `placement` starts `source-object:`, `mapped:` or `submission:` with the reason. A whole name on Contact or Lead is two questions, `FirstName` and `LastName`.
 
 ## People, Accounts and households
 
-Read the catalog's `conversion` first. Regular Salesforce: Account conversion and Contact 1 Add to Account; no household, no household name question. NPSP or Nonprofit Cloud with the Flow Tool Kit extension: the household is the Account, the head Contact 1, members a Repeater converting as `Contact2`, and the extension names the household. Without the extension: recommend installing it before drawing a household; declined, the template only. One template builds one Account. The full rule: [org-types-and-households.md](../_shared/standards/org-types-and-households.md).
+Read the catalog's `conversion` first. Regular Salesforce: Account conversion and Contact 1 Add to Account; no household, no household name question. NPSP or Nonprofit Cloud with the Flow Tool Kit extension: the household is the Account, the head Contact 1, members a Repeater converting as `Contact2`, and the extension names the household. Without the extension: recommend installing it before drawing a household; declined, the template only. One template builds one Account. Full rule: [org-types-and-households.md](../../../shared/standards/org-types-and-households.md).
 
 ## Always rules, either look
 
@@ -78,8 +78,8 @@ Never from the org as a kit. A kit goes on the form only on a yes that names it 
 
 | The question | Page |
 |---|---|
-| A plan key not on this page | [plan-format.md](../_shared/standards/plan-format.md) (components and emails: [plan-components-emails.md](../_shared/standards/plan-components-emails.md)) |
-| Why the run chose a row, or a house rule for frames, widths and controls | [form-type-rules.md](../_shared/standards/form-type-rules.md) |
+| A plan key not on this page | [plan-format.md](../../../shared/standards/plan-format.md) (components and emails: [plan-components-emails.md](../../../shared/standards/plan-components-emails.md)) |
+| Why the run chose a row, or a house rule for frames, widths and controls | [form-type-rules.md](../../../shared/standards/form-type-rules.md) |
 | A decision in full: original-look layout, tables, field shape, escape hatches, the answers PDF | [decisions.md](decisions.md) |
 | The project config, a design system copy, the brand kit search, the gap list | [before-drawing.md](before-drawing.md) |
 | A variant or option this page does not list | `README.md` in the plugin's `design-system/` folder |

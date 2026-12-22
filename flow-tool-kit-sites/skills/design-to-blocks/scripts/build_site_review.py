@@ -19,7 +19,7 @@ assets) and pages/<urlName>.json (references/page-json.md). Writes, under <site>
   project/canvas.json                            the canvas index, with the Site Blocks design system installed (namespace sb)
   publish-batches.json                           the publish as `files` maps (root design/), in order, within the per-call limit:
                                                  only the files that changed since the last confirmed publish
-  publish-pending.json, publish-state.json       what the printed calls send, and what is confirmed on the canvas (_shared/lib/sentstate.py)
+  publish-pending.json, publish-state.json       what the printed calls send, and what is confirmed on the canvas (../../shared/lib/sentstate.py)
   uploads.json                                   images the artboards draw that are not uploaded to the canvas yet
   review.html                                    one self-contained page with every artboard, for when the Design type is off
 
@@ -54,7 +54,9 @@ from datetime import datetime, timezone
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import htmlcheck  # noqa: E402
-sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+_SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import siblings  # noqa: E402
 import sentstate  # noqa: E402
 import canvasimages  # noqa: E402  every canvas picture an upload of 1 MB or less (issue 492)

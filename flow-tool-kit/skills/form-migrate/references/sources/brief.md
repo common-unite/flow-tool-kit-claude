@@ -56,7 +56,7 @@ Types, `show_when` syntax and ids follow the capture format in [google-forms.md]
 
 ## Keep to the brief
 
-The always rules hold ([form-type-rules.md](../../_shared/standards/form-type-rules.md), Always rules):
+The always rules hold ([form-type-rules.md](../../../../shared/standards/form-type-rules.md), Always rules):
 
 - **The client's facts as written.** Copy dates, amounts, times and names letter for letter into `intro`, labels and help. A date that looks wrong is a `note`, kept as written and listed with the draft's assumptions, never a question and never "[start date]" in its place.
 - **A guardian who signs is on the form, as Contact 2.** Their own page section with `show_when` `"Date of Birth::under 18"`, and their own signature and consents; the plan gives them new fields named for the role, never the respondent's.

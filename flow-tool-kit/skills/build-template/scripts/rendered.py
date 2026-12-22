@@ -3,7 +3,7 @@
     python3 rendered.py <plan.json> --org <alias> [--url <the form's public address>]
 
 A real build runs it last (buildtemplate.py). No renderer of its own: sf-guest-audit's guest_pass.cjs opens and walks the
-form (rendered_pass.cjs reads each screen inside it), the shared render_check.cjs (this skill's own _shared/browser/ copy,
+form (rendered_pass.cjs reads each screen inside it), the shared render_check.cjs (this skill's own ../../shared/browser/ copy,
 the same file build-site-pages runs) opens the same address at desktop and phone width, and form-design's check_render.cjs opens the review page. Nothing is submitted, every request that would
 save is refused, and it never signs in. `passed` only when everything was seen and matched; a difference is `failed`, named;
 what could not be opened is `not verified`, with the Preview Form steps. Python 3 standard library only.
@@ -26,7 +26,9 @@ import tempfile
 
 SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SKILL_DIR / "scripts"))  # found under python3 -I too
-sys.path.insert(0, str(SKILL_DIR / "_shared" / "lib"))
+_SHARED_LIB = SKILL_DIR.parents[1] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import headings  # noqa: E402  how the package draws a heading, and the limit its words need
 import pagewords  # noqa: E402  the words it shows around a page's sections, and the footer
 import siblings  # noqa: E402
@@ -39,7 +41,7 @@ PREVIEW = ("Check it in Preview Form before you share it: open every page, check
            "controlling question both ways, and on a public form open it signed out.")
 CHECK_IT = f"{PREVIEW} Nothing here has checked what the form draws."
 GUEST_PASS = ("sf-guest-audit", "guest_pass.cjs", "SF_GUEST_AUDIT_SCRIPTS")
-WIDTHS = SKILL_DIR / "_shared" / "browser" / "render_check.cjs"  # this skill's own copy (shared/browser/, also build-site-pages')
+WIDTHS = _SHARED_LIB.parent / "browser" / "render_check.cjs"  # the plugin's shared copy (build-site-pages runs its own plugin's)
 DRAWING = ("form-design", "check_render.cjs", "FORM_DESIGN_SCRIPTS")
 SECONDS = 240  # the whole walk; what does not fit is reported as not verified
 MAX_WALKS = 8
@@ -599,7 +601,7 @@ def widths(url: str, find: Findings) -> None:
     """The same address at desktop and phone width, through render_check.cjs."""
     try:
         if not WIDTHS.is_file():
-            raise OSError("render_check.cjs is missing from this skill's _shared/browser/: reinstall the plugin")
+            raise OSError("render_check.cjs is missing from the plugin's shared/browser/ folder: reinstall the plugin")
         done = node([str(WIDTHS), url], 180)
     except (subprocess.TimeoutExpired, OSError) as why:
         find.unseen.append(f"desktop and phone width ({str(why)[:120]})")

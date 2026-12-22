@@ -157,7 +157,9 @@ EARLIER = datetime.timedelta(minutes=5)  # two clocks are never quite the same
 
 # ---------------------------------------------------------------- which routes are on
 def standard() -> pathlib.Path:
-    return pathlib.Path(__file__).resolve().parent.parent / "_shared" / "standards" / "org-connector.md"
+    shared = pathlib.Path(__file__).resolve().parents[3] / "shared"  # the plugin's one shared folder, beside its skills/
+    shared.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % shared)
+    return shared / "standards" / "org-connector.md"
 
 
 def routes(text: str | None = None) -> dict:
@@ -257,13 +259,16 @@ def made_id(answer) -> str | None:
     value = opened(answer)[1]
     if isinstance(value, list) and len(value) == 1:
         value = value[0]
-    found = {str(v) for k, v in value.items() if k.lower() in ("id", "recordid") and RECORD_ID.match(str(v))} if isinstance(value, dict) else set()
+    found = {str(v) for k, v in value.items() if k.lower() in ("id", "recordid", "flowid") and RECORD_ID.match(str(v))} if isinstance(value, dict) else set()
     return found.pop() if len(found) == 1 else None
 
 
 def failed_inside(node) -> bool:
+    """Whether an answer says, anywhere in it, that something failed. A flow's save names its warnings (a screen with no footer, a field
+    Flow Builder cannot find) in `warnings`, with error codes, on a save that was made: they are no failure. Its own `isSuccess` is."""
     if isinstance(node, dict):
-        return any(node.get(k) for k in ("errorCode", "error", "errors")) or node.get("success", True) not in (True, "true") or any(map(failed_inside, node.values()))
+        return (any(node.get(k) for k in ("errorCode", "error", "errors")) or node.get("success", True) not in (True, "true") or node.get("isSuccess", True) not in (True, "true")
+                or any(failed_inside(v) for k, v in node.items() if k != "warnings"))
     return isinstance(node, list) and any(map(failed_inside, node))
 
 
@@ -319,13 +324,16 @@ def xml_rows(value) -> list[dict]:
 
 def is_refusal(answer) -> bool:
     """Whether an answer says the change was not made. Only a Salesforce error code or a 4xx status the connector reported says so."""
-    (statuses, answer), codes, texts, made = opened(answer), set(), [], False  # the envelope's address may hold an Id: it is not the answer
+    (statuses, answer), codes, texts, made, said_no = opened(answer), set(), [], False, False  # the envelope's address may hold an Id: it is not the answer
 
     def read_in(node):
-        nonlocal made
+        nonlocal made, said_no
         if isinstance(node, dict):
             for k, v in node.items():
-                made = made or k.lower() in ("id", "recordid") and bool(v) or k.lower() == "success" and v in (True, "true")
+                if k == "warnings":  # a flow's save: what Flow Builder would show, on a save that was made
+                    continue
+                made = made or k.lower() in ("id", "recordid", "flowid") and bool(v) or k.lower() in ("success", "issuccess") and v in (True, "true")
+                said_no = said_no or k == "isSuccess" and v in (False, "false")
                 if k.lower() in ("status", "status_code", "statuscode", "httpstatus", "http_status", "httpstatuscode") and str(v).isdigit():
                     statuses.add(int(v))
                 elif k in ("errorCode", "exceptionCode") and isinstance(v, str) and re.fullmatch(r"[A-Z][A-Z0-9_]+", v):
@@ -346,7 +354,7 @@ def is_refusal(answer) -> bool:
         made = made or bool(AN_ID.search(text) or MADE_IT.search(text))  # a record that may exist: the read says
     if made or codes & UNSURE or any(s >= 500 or s in UNSURE_STATUS for s in statuses) or any(UNSURE_WORDS.search(x) for x in texts):
         return False
-    return bool(codes) or any(400 <= s < 500 for s in statuses)
+    return said_no or bool(codes) or any(400 <= s < 500 for s in statuses)  # a flow's save says it was not made with isSuccess false, on a 201
 
 
 SKILL_SENTENCE = "'skillId' is required for this API. Call discover or describe, then pass the 'sor_id' of the skill you execute as 'skillId'"
@@ -385,13 +393,16 @@ def wants_skill(answer) -> bool:
 
 
 # The words that find the connector's skill for each kind of change (run 3): words only, its Id is always the connector's own answer
-DISCOVER = {"field": "generate and validate a Salesforce custom field", "access": "permission sets", "record": "create an sObject record via headless"}
+DISCOVER = {"field": "generate and validate a Salesforce custom field", "access": "permission sets", "record": "create an sObject record via headless",
+            "flow": "Flow Builder save and flow activation"}
 
 
 def skill_kind(request: dict) -> str:
     kind = request.get("type") or (request.get("params") or {}).get("type")
     if kind == "CustomField":
         return "field"
+    if request.get("object") in ("Flow", "FlowDefinition"):
+        return "flow"
     return "access" if kind == "PermissionSet" or request.get("object") in ("FieldPermissions", "PermissionSetAssignment", "SetupEntityAccess") else "record"
 
 
@@ -1827,7 +1838,7 @@ def there(state: dict, request: dict, found: list[dict]) -> tuple[str | None, st
         row = rows[0] if len(rows) == 1 else None
         if row is None:
             return None, "the record could not be read"
-        return (state["ids"][request["step"]], None) if all(same_field(request.get("object"), k, v, row.get(k)) for k, v in fill(request["body"], state["ids"]).items()) else (None, None)
+        return (state["ids"][request["step"]], None) if as_sent(state, request, row) else (None, None)
     if request["kind"] == "replace":
         row = (rows[0].get("Metadata") or {}) if len(rows) == 1 else None
         if row is None:
@@ -2318,7 +2329,7 @@ def in_org(state: dict) -> str:
 
 def title(request: dict) -> str:
     """The record in the person's words: its line without what happened to it."""
-    return re.sub(r": (?:filled in|created|added|updated|done|compared with the design|counted|read again|read whole again)\.$", "", request["say"]).rstrip(".")
+    return re.sub(r": (?:filled in|created|added|updated|done|compared with the design|counted|read again|read whole again|saved as a draft|turned on)\.$", "", request["say"]).rstrip(".")
 
 
 def progress(state: dict) -> dict:
@@ -2563,7 +2574,11 @@ def check(state: dict, rows: dict) -> dict:
             for part in key.split("."):
                 got = got.get(part) if isinstance(got, dict) else None
             if not same_field(request.get("object"), key, value, got):
-                differ.append({"where": f"{title(request)}, {key.removeprefix(N)}", "sent": value, "in_the_org": got})
+                said = FLOW_WORDS.get(key) if request.get("object") in ("Flow", "FlowDefinition") else None
+                differ.append({"where": f"{title(request)}, {said or key.removeprefix(N)}", "sent": value, "in_the_org": got})
+        if "metadata_sent" in request:  # a flow: its whole definition as the org keeps it, against the file it came from
+            differ += [{"where": f"{title(request)}, {p}", "sent": v["before"], "in_the_org": v["after"]}
+                       for p, v in kept_as_sent(request["metadata_sent"], found[0].get("Metadata") or {}).items()]
         if step == "set":
             state["set_row"] = found[0]
     passed = not (unsent or differ or unread)
@@ -3121,6 +3136,37 @@ def unexpected(before, after, expect: list[str]) -> tuple[dict, list[str]]:
             found.pop(p)
     parents = {p for p in found if b.get(p) is None and a.get(p) == [] and any(q.startswith(p + "[") for q in b)}
     return {p: v for p, v in found.items() if p not in parents}, missing  # an empty list that got its first item
+
+
+# ---------------------------------------------------------------- a flow, as the org keeps it (issue 332)
+FLOW_WORDS = {"Status": "its state (Draft, or InvalidDraft when the org found errors that stop it being turned on: open it in Flow Builder to see them)",
+              "RunInMode": "how it runs", "ProcessType": "what kind of flow it is", "ActiveVersionId": "the version that is on", "IsActive": "whether it is on"}
+# What the org writes into a saved flow when the file says nothing of it (a test org on API 68.0, 2026-12-06): a screen field's own layout.
+# A value the org adds that is not one of these is a difference, never taken for the same.
+ORG_FILLS = {"styleProperties.verticalAlignment.stringValue": "top", "styleProperties.width.stringValue": 12.0}
+A_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def kept_form(value):
+    """A flow's definition as it is compared: what is empty, null or false is left out (the org answers with every name, most of them
+    empty, and a file names few), a number is a number whether it came as text or not, and a yes or no the same."""
+    if isinstance(value, dict):
+        out = {k: kept_form(v) for k, v in value.items()}
+        return {k: v for k, v in out.items() if v not in (None, "", [], {}) and v is not False}
+    if isinstance(value, list):
+        return [kept_form(v) for v in value]
+    if isinstance(value, str):
+        text = value.replace("\r\n", "\n").strip()
+        return text == "true" if text in ("true", "false") else float(text) if A_NUMBER.fullmatch(text) else text
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+
+
+def kept_as_sent(sent: dict, stored: dict) -> dict:
+    """{where: {before: sent, after: stored}} for every difference between a flow's definition as sent and as the org keeps it. Lists of
+    named things are matched by name (the org sorts them), and a value the org fills in on its own (ORG_FILLS) is no difference."""
+    found, _ = unexpected(kept_form(sent), kept_form(stored), [])
+    return {p: v for p, v in found.items()
+            if not (v["before"] is None and any(p.endswith("." + tail) and equal(v["after"], kept) for tail, kept in ORG_FILLS.items()))}
 
 
 def main(argv=None) -> int:

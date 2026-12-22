@@ -1,13 +1,13 @@
 # Presentation decisions before authoring a complete form
 
-The house rules (in [_shared/standards/form-type-rules.md](../_shared/standards/form-type-rules.md)) set the defaults: widths by expected answer, frames, headers, controls. This page covers the decisions behind them.
+The house rules (in [../../shared/standards/form-type-rules.md](../../../shared/standards/form-type-rules.md)) set the defaults: widths by expected answer, frames, headers, controls. This page covers the decisions behind them.
 
 The last section, [Patterns from forms built in Form Builder](#patterns-from-forms-built-in-form-builder), is a study of 229 built forms: read it for the widths, section types, rules and names that work before you choose them.
 
 Component reuse, page structure, and field layout are separate decisions. Record all three before generating the preview or metadata.
 
 - Preserve a source form's reasonable page structure. A logical question group or reusable component does not automatically become a page. Introduce a page break for a stated reason such as length, a real task transition, or an integration dependency. Keep payment as a separate step when that is the source workflow.
-- Choose indicator visibility explicitly, from the form-type rules ([_shared/standards/form-type-rules.md](../_shared/standards/form-type-rules.md)). `Form_Template__c.Hide_Stage_Indicator__c` suppresses it; the single-card layout keeps a hidden indicator from leaving empty space.
+- Choose indicator visibility explicitly, from the form-type rules ([../../shared/standards/form-type-rules.md](../../../shared/standards/form-type-rules.md)). `Form_Template__c.Hide_Stage_Indicator__c` suppresses it; the single-card layout keeps a hidden indicator from leaving empty space.
 - Record source row membership and responsive field widths (`widthSmall__c`, `widthMedium__c`, `widthLarge__c`). Use source proportions and expected answer length to choose supported twelve-column spans. Leave unused row space when appropriate. Do not default all inputs to 6/12 or replace that mistake with another universal column count.
 - Configure `picklistColumnsSize__c` independently of field width. Source arrangement, label length, container size and control variant inform the option layout. Option count alone is insufficient.
 - Prefer **Auto** (`picklistColumnsSize__c = none`) for small groups of short radio/checkbox labels. Auto uses content widths and natural wrapping; it is different from Grow and fixed columns. Do not distribute unused row space between a few choices.

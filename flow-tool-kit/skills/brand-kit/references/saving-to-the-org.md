@@ -56,7 +56,7 @@ Only PNG, JPG and SVG files appear in the Flow Tool Kit image picker. `brand_ass
 
 ### 2. Style values: the org's Form Style defaults, add-only, org-wide only
 
-Only with `--org-wide`: the person, asked for this save, said org-wide, because these values change every form that has no style of its own ([_shared/standards/brand-kit.md](../_shared/standards/brand-kit.md), What org-wide reaches: a form the plugin builds keeps its own colors, fonts and corners, and shows the default logo when it has no logo of its own). Without it nothing here runs, and build-template puts the brand on this form's Form Template. Each value maps to one field of the setting, named after its Global Styles token (`--ftk-color-primary` is `FlowToolKit__Color_Primary__c`):
+Only with `--org-wide`: the person, asked for this save, said org-wide, because these values change every form that has no style of its own ([../../shared/standards/brand-kit.md](../../../shared/standards/brand-kit.md), What org-wide reaches: a form the plugin builds keeps its own colors, fonts and corners, and shows the default logo when it has no logo of its own). Without it nothing here runs, and build-template puts the brand on this form's Form Template. Each value maps to one field of the setting, named after its Global Styles token (`--ftk-color-primary` is `FlowToolKit__Color_Primary__c`):
 
 | Kit value | Token | Field |
 |---|---|---|
@@ -84,7 +84,7 @@ Chat never uploads pictures, makes one public or files one in the library: a pic
 python3 scripts/orgsave.py chat _brand/<slug> --state org-state.json [--org-wide]
 ```
 
-Say its `say` as it is, and attach the files in `attach` so the person can download them. The words come from [_shared/lib/brandimages.py](../_shared/lib/brandimages.py) (`upload_and_assign`), the same as build-template's chat build:
+Say its `say` as it is, and attach the files in `attach` so the person can download them. The words come from [../../shared/lib/brandimages.py](../../../shared/lib/brandimages.py) (`upload_and_assign`), the same as build-template's chat build:
 
 1. **Upload each picture by hand**: in Salesforce, Files, Libraries, Asset Library, upload the file, choose Make Asset File, name it exactly as printed (in a namespaced org the words also say the name the org serves), label it, and allow guest users to access it. A picture the org has already gets only what it lacks (made public, or added to the Asset Library).
 2. **Assign it on the Form Template's Form Images tab**: the logo in **Logo Override**, the banner in **Banner/Header Image**, the tile in **Form Tile Image**, on each form that shows them. A form built after the upload finds each one by its name and assigns it itself.

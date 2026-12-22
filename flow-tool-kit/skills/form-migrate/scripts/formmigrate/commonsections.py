@@ -1,7 +1,7 @@
 """Each source section matched to the common sections before field mapping (issue 456, slice 2).
 
 ``mark(document)`` matches every source section, by its title and its questions' labels, to the design system's common
-sections (``_shared/lib/patterns.py``) and sets ``fields[].common_section`` on the questions of a sure match. It is safe
+sections (``../../shared/lib/patterns.py``) and sets ``fields[].common_section`` on the questions of a sure match. It is safe
 to run twice. ``place(proposals, document)`` then gives the questions of another person's section their common parts:
 
 - **An emergency contact is Contact 2**: First, Last, Relationship and Phone (and Email), a single "Name" line on the
@@ -18,7 +18,9 @@ import pathlib
 import re
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import patterns  # noqa: E402  the design system's common sections
 
 _ID = re.compile(r"^(tfa_\d+|[a-z]+_?\d+|\d+)$", re.I)

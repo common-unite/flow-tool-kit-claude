@@ -95,7 +95,7 @@ SKILL.md, step 4
 
 SKILL.md, Meaning check, then name check, before any new field
 
-**First, does a field that means the same already exist?** Before any skill plans or creates a field, and after the field read for its object, run `catalog.py meaning-check` with the question's words, its type and the object (or `--plan` for every field a plan proposes). It looks at the object's standard fields, the packaged fields and the org's own, and answers with the field to use and why, or the candidates to rule out. "Is this field name free?" gets this answer first: name the existing field and recommend it. Contact1 and Contact2 fields are two people, never duplicates of each other. The answers and how a plan records them: [references/name-check.md](name-check.md); the rule, and what is added to the org when nothing fits: [_shared/standards/extending-the-org.md](../_shared/standards/extending-the-org.md).
+**First, does a field that means the same already exist?** Before any skill plans or creates a field, and after the field read for its object, run `catalog.py meaning-check` with the question's words, its type and the object (or `--plan` for every field a plan proposes). It looks at the object's standard fields, the packaged fields and the org's own, and answers with the field to use and why, or the candidates to rule out. "Is this field name free?" gets this answer first: name the existing field and recommend it. Contact1 and Contact2 fields are two people, never duplicates of each other. The answers and how a plan records them: [references/name-check.md](name-check.md); the rule, and what is added to the org when nothing fits: [../../shared/standards/extending-the-org.md](../../../shared/standards/extending-the-org.md).
 
 Then the name. Before any skill creates a field on Form Submission (or any object the catalog read), check the name with `catalog.py name-check`, and never create a `twin` (a name that matches a packaged Form Submission field without its prefix): the command, its answers and why are in [references/name-check.md](name-check.md).
 
@@ -105,7 +105,7 @@ Field existence comes from FieldDefinition (Tooling API) or a metadata list of C
 
 SKILL.md, step 3
 
-The catalog also carries `conversion`: the org type (NPSP, Nonprofit Cloud, Sales Cloud or unknown) from the first read and, once the field read ran (`conversion.read`), per Flow Tool Kit extension, whether it is installed and wired in ([_shared/standards/org-types-and-households.md](../_shared/standards/org-types-and-households.md), section 1). Every skill that plans a conversion reads it first; the two extensions share the package namespace, so they are told apart by package and flow name.
+The catalog also carries `conversion`: the org type (NPSP, Nonprofit Cloud, Sales Cloud or unknown) from the first read and, once the field read ran (`conversion.read`), per Flow Tool Kit extension, whether it is installed and wired in ([../../shared/standards/org-types-and-households.md](../../../shared/standards/org-types-and-households.md), section 1). Every skill that plans a conversion reads it first; the two extensions share the package namespace, so they are told apart by package and flow name.
 
 ## No org
 

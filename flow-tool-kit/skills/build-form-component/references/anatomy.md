@@ -32,7 +32,7 @@ Plain arrays and objects throughout, never `{totalSize, done, records}` wrappers
 | `*__Version__c` / `*__VersionId__c` | `0` and `<QualifiedApiName>_v0` in hand-authored JSON. The import sets them; leave them out when importing |
 | `*__Active__c` | `true` |
 | `*__CategoryTag__c` | `Component(s)` for a reusable block, `Form(s)` for a whole form, `Template(s)` for a section of one template |
-| `*__Description__c` | Text(255). What the block collects, where the answers go, how to reuse it ([_shared/standards/documentation.md](../_shared/standards/documentation.md)) |
+| `*__Description__c` | Text(255). What the block collects, where the answers go, how to reuse it ([../../shared/standards/documentation.md](../../../shared/standards/documentation.md)) |
 | `*__Folder__c`, `*__Tags__c` | Filing in the Form Components list: a folder such as `Volunteers/Shared`; tags such as `Address, Conditional Logic` |
 | `*__Submission_Field_Map__c` | Paid edition, a component on another object: the Form Template Mapping as a JSON **string**, keyed by Form Submission field: `"{\"lookupField\":\"ALL\",\"fields\":{\"FlowToolKit__Contact1_Email__c\":\"Email\"}}"`. A Form Submission component never carries one |
 | `*__Form_Managers__c` | User Ids who may edit the component with the Manager permission set. Org-specific: leave it out of anything that travels |

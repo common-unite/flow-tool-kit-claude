@@ -331,7 +331,7 @@ def propose_sections(plan: dict, ir: dict | None = None) -> list[str]:
     if source.get("platform") not in (None, "", "brief") or not words:
         return []
     try:
-        import patterns  # the shared library beside draw_plan.py (_shared/lib)
+        import patterns  # the shared library beside draw_plan.py (../../shared/lib)
         start = patterns.brief_start(words)
     except Exception:  # the design system's patterns folder is not here: nothing to suggest
         return []

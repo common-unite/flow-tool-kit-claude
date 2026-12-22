@@ -9,23 +9,23 @@ A Flow Tool Kit form built as metadata is not one record but a tree: the Form re
 
 **Called by** build-form-component, when a metadata component changed in Form Builder should live in the project, and directly by the person. **Reads** org-catalog's `catalog.json` to find the form by its label, and `flow-tool-kit.json` for the org's alias. **Hands off** the landed files to build-form-component's `component.py check` (load `flow-tool-kit:build-form-component` with the Skill tool; in chat, read its SKILL.md).
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
 
 | Runtime | What works |
 |---|---|
 | Claude Code, local or on the web, with the Salesforce CLI signed in to the org | Everything below |
 | claude.ai chat | Nothing. Say in one line: "Pulling a form into a project needs Claude Code, because it runs the Salesforce CLI and writes files into your Salesforce project; open the project in Claude Code and ask there." |
 
-On Claude Code on the web the CLI is signed in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([_shared/standards/runtime.md](_shared/standards/runtime.md), Signing in to Salesforce). The script is Python 3 standard library only; run it by its path in this skill folder: `python3 scripts/pull_form.py ...`.
+On Claude Code on the web the CLI is signed in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([../../shared/standards/runtime.md](../../shared/standards/runtime.md), Signing in to Salesforce). The script is Python 3 standard library only; run it by its path in this skill folder: `python3 scripts/pull_form.py ...`.
 
 ## Before pulling
 
 1. **The project.** Run from inside the Salesforce project the form should land in (any folder below `sfdx-project.json`). New files go to the default package directory in `sfdx-project.json`, into the folder the project already keeps custom metadata in, or `<package directory>/main/default/customMetadata` when it has none. In a standard project that is `force-app/main/default/customMetadata`, the folder the project deploys from. `--package-dir <path>` picks another listed package directory, only when the person asks for one. A file the project already holds is updated where it is. No `sfdx-project.json`: offer to create the project with `sf project generate --name <project-name>` before anything else.
-2. **The org.** One org saved for this project in `flow-tool-kit.json` ([_shared/standards/project-config.md](_shared/standards/project-config.md)): the script uses it. Name that org in the same message as the result, with no question. **None saved: ask which org, once, before anything is read.** Run the command without `--target-org`: it reads no org, exits 7 and prints the orgs the CLI is signed in to. Ask with those as the choices, the CLI's default first and recommended, and end the turn. Never take the CLI's default as the answer, and never put it in `--target-org` yourself. With the answer, run with `--target-org <org-alias>`; the pull saves it, so it is never asked again. An org the person named in the request is the answer already.
+2. **The org.** One org saved for this project in `flow-tool-kit.json` ([../../shared/standards/project-config.md](../../shared/standards/project-config.md)): the script uses it. Name that org in the same message as the result, with no question. **None saved: ask which org, once, before anything is read.** Run the command without `--target-org`: it reads no org, exits 7 and prints the orgs the CLI is signed in to. Ask with those as the choices, the CLI's default first and recommended, and end the turn. Never take the CLI's default as the answer, and never put it in `--target-org` yourself. With the answer, run with `--target-org <org-alias>`; the pull saves it, so it is never asked again. An org the person named in the request is the answer already.
 3. **The form.** People name forms by their label ("the scholarship form"). Find the API name one of two ways:
    - org-catalog's catalog is fresh: pass it with `--catalog ftk-catalog/<customer>/catalog.json`, and the label is enough;
    - otherwise list the org's own metadata forms: `python3 scripts/pull_form.py list --target-org <org-alias> --search scholarship`.
@@ -80,10 +80,10 @@ A value that only looks like a record Id outside a field reference is reported a
 
 ## Check what landed
 
-Run build-form-component's checker on the folder the files went to. build-form-component is another skill of this plugin; its folder sits beside this one, named `build-form-component` or `<plugin name>:build-form-component` depending on where the plugin is installed, and `_shared/lib/siblings.py` prints whichever it is. From this skill's folder:
+Run build-form-component's checker on the folder the files went to. build-form-component is another skill of this plugin; its folder sits beside this one, named `build-form-component` or `<plugin name>:build-form-component` depending on where the plugin is installed, and `../../shared/lib/siblings.py` prints whichever it is. From this skill's folder:
 
 ```bash
-python3 "$(python3 _shared/lib/siblings.py build-form-component --subdir scripts)/component.py" check <destination folder> [--catalog <catalog.json>]
+python3 "$(python3 ../../shared/lib/siblings.py build-form-component --subdir scripts)/component.py" check <destination folder> [--catalog <catalog.json>]
 ```
 
 It checks every form in that folder; read the lines for this form's records.

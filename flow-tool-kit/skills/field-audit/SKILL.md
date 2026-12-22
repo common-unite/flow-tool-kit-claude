@@ -29,9 +29,9 @@ For a picklist change, the Snippet column of `template_references.csv` shows the
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 
 | Surface | How it reads the org |
 |---|---|
@@ -45,7 +45,7 @@ Python 3 standard library only; nothing to install. Run the script by its path i
 
 ### 1. Find the org and the scope
 
-In Claude Code use the org the project points at: the alias saved for this org in `flow-tool-kit.json` ([_shared/standards/project-config.md](_shared/standards/project-config.md)), otherwise the Salesforce CLI's default org. In chat, look for a Salesforce connector with a query tool.
+In Claude Code use the org the project points at: the alias saved for this org in `flow-tool-kit.json` ([../../shared/standards/project-config.md](../../shared/standards/project-config.md)), otherwise the Salesforce CLI's default org. In chat, look for a Salesforce connector with a query tool.
 
 Then settle the scope from what the person asked, without asking when it is clear:
 
@@ -130,7 +130,7 @@ Hand the list to the person; never delete or change a field from this skill.
 
 ### 6. Documentation gaps
 
-For every custom field the org owns (a package documents its own), the audit checks the plugin's documentation standard ([_shared/standards/documentation.md](_shared/standards/documentation.md)): a description on every field; on a Form Template field, help text of at least two sentences; help text of 255 characters or fewer; no issue numbers or em-dashes in either. Each gap is in the `Documentation` column.
+For every custom field the org owns (a package documents its own), the audit checks the plugin's documentation standard ([../../shared/standards/documentation.md](../../shared/standards/documentation.md)): a description on every field; on a Form Template field, help text of at least two sentences; help text of 255 characters or fewer; no issue numbers or em-dashes in either. Each gap is in the `Documentation` column.
 
 When the person wants them fixed, write the missing descriptions and help text in the standard's shape (summary first, written for the admin; help for the person filling the field, never admin instructions on a Form Submission field), cite only flows and fields the dictionary shows exist, and change them the way the project changes metadata. The audit only reports.
 

@@ -13,7 +13,7 @@ Save the answers to the project config right away. What they drive:
 
 | Answer | Drives |
 |---|---|
-| Edition | The mapping preference in form-migrate, form-design, build-form-component, build-template and new-mapping-flow. **Paid:** forms on the target object, mapped with Form Template Mapping. **Free:** forms on Form Submission fields, mapped in the conversion flow's Transform. Full standard: `../_shared/standards/mapping-preference.md` |
+| Edition | The mapping preference in form-migrate, form-design, build-form-component, build-template and new-mapping-flow. **Paid:** forms on the target object, mapped with Form Template Mapping. **Free:** forms on Form Submission fields, mapped in the conversion flow's Transform. Full standard: [../../shared/standards/mapping-preference.md](../../../shared/standards/mapping-preference.md) |
 | Audiences | Guest: flow-access-fix for the guest user (and its system-mode copies for Save Progress, Stages and resume), sf-guest-audit, and the guest form rules in references/guest-and-portal.md. Portal: flow-access-fix for the portal profile or permission set. Internal: no site steps |
 | Brand kit | Use: form-design reads it from its artifact and styles from it. Update, new or a custom design: **brand-kit** as its own step after the first canvas, restyled once the kit is published. No, the person's answer: no brand-kit run; form-design takes the source document's colors, logo and fonts when it has them, else the default style |
 
@@ -27,13 +27,13 @@ form-design draws with **FlowToolKit Forms**, this plugin's one design system. A
 
 ## Org type and the conversion extension
 
-Read `conversion` in the catalog ([../_shared/standards/org-types-and-households.md](../_shared/standards/org-types-and-households.md)): the org type (NPSP, Nonprofit Cloud, Sales Cloud) and, for the first two, whether the Flow Tool Kit extension is installed and wired in (read with the fields). Adding a Contact to an Account means something different in each, so no conversion is planned until the type is known. Unknown, with an org connected and a form that saves people: ask which one after the draft (step 8): it blocks the conversion. No org connected: assume regular Salesforce, say so, and check when one is.
+Read `conversion` in the catalog ([../../shared/standards/org-types-and-households.md](../../../shared/standards/org-types-and-households.md)): the org type (NPSP, Nonprofit Cloud, Sales Cloud) and, for the first two, whether the Flow Tool Kit extension is installed and wired in (read with the fields). Adding a Contact to an Account means something different in each, so no conversion is planned until the type is known. Unknown, with an org connected and a form that saves people: ask which one after the draft (step 8): it blocks the conversion. No org connected: assume regular Salesforce, say so, and check when one is.
 
 What each answer means for the plan is the same standard's (sections 1 to 4). Extension missing: it is strongly recommended, with the install plan's link, and asked after the draft (A. Install it first, recommended, B. Build my own conversion); installed but not wired in: say so, with the fix; declined: no people conversion is set, said once and never asked again.
 
 ## Building practices
 
-Look before building (every section is marked reuse, extend or new, and the person chooses; never reuse silently), sections local first, draw before building, and describe everything you create (`../_shared/standards/documentation.md`). Details, and the hand-off of a `flow-section` or `custom-lwc` section: `references/building-practices.md`, read when the design has such a section.
+Look before building (every section is marked reuse, extend or new, and the person chooses; never reuse silently), sections local first, draw before building, and describe everything you create ([../../shared/standards/documentation.md](../../../shared/standards/documentation.md)). Details, and the hand-off of a `flow-section` or `custom-lwc` section: `references/building-practices.md`, read when the design has such a section.
 
 ## Done when
 
@@ -45,7 +45,7 @@ Look before building (every section is marked reuse, extend or new, and the pers
 
 ## What chat builds
 
-**In chat, what chat builds.** A form's first canvas needs none of it: never read that page before one. Before a reply says what chat can build (a build, an answer, a hand-off), read What chat builds in `../_shared/standards/org-connector.md` and say the case that fits, nothing wider. Chat comes first: never send the person to Claude Code for something chat can do. A route that is not on yet is said plainly ("Not from chat yet: adding that choice."), with how it gets done. What chat does not do at all is named, with `plan.json` and the project config file, which build in Claude Code without edits.
+**In chat, what chat builds.** A form's first canvas needs none of it: never read that page before one. Before a reply says what chat can build (a build, an answer, a hand-off), read What chat builds in [../../shared/standards/org-connector.md](../../../shared/standards/org-connector.md) and say the case that fits, nothing wider. Chat comes first: never send the person to Claude Code for something chat can do. A route that is not on yet is said plainly ("Not from chat yet: adding that choice."), with how it gets done. What chat does not do at all is named, with `plan.json` and the project config file, which build in Claude Code without edits.
 
 ## The component library after the first canvas
 
@@ -62,19 +62,19 @@ Classify the request with the routing table below, then state a short plan in pl
 
 ## Draft first, then only what blocks the build
 
-Then show the draft and list every one of those as an assumption the person can correct in a line (`../_shared/standards/asking.md`, Draft first). **Ask only what blocks the build**, after the draft and only when it is real for this form; the list, with what refuses each one, is What blocks the build in the same standard: a section that matches a component in the org, an unknown org type or a missing NPSP or Nonprofit Cloud extension on a form that saves people, a shared component changed in place. New fields are the build's own yes, and a placeholder in an email is asked when the emails are built. Nothing blocks: end on the draft, its assumptions and the next step in one line. No round of questions about the gaps before the draft, none after it. The build itself is still its own yes (Changes in the org).
+Then show the draft and list every one of those as an assumption the person can correct in a line ([../../shared/standards/asking.md](../../../shared/standards/asking.md), Draft first). **Ask only what blocks the build**, after the draft and only when it is real for this form; the list, with what refuses each one, is What blocks the build in the same standard: a section that matches a component in the org, an unknown org type or a missing NPSP or Nonprofit Cloud extension on a form that saves people, a shared component changed in place. New fields are the build's own yes, and a placeholder in an email is asked when the emails are built. Nothing blocks: end on the draft, its assumptions and the next step in one line. No round of questions about the gaps before the draft, none after it. The build itself is still its own yes (Changes in the org).
 
 ## Confirm, don't ask
 
 Show what you extracted or planned for correction and go on; never ask what the source, the org or the brief shows. House standards are applied, never asked. Examples: `references/building-practices.md`.
 
-- Ask only what blocks the build (step 8). The edition, the audiences, which records the answers create, who signs and a choice between two valid designs are assumptions, shown for correction. A question that is asked is multiple choice with the recommended option first, an Other choice and an optional Additional information line (`../_shared/standards/asking.md`).
+- Ask only what blocks the build (step 8). The edition, the audiences, which records the answers create, who signs and a choice between two valid designs are assumptions, shown for correction. A question that is asked is multiple choice with the recommended option first, an Other choice and an optional Additional information line ([../../shared/standards/asking.md](../../../shared/standards/asking.md)).
 
 ## What each surface does
 
-The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../_shared/standards/asking.md](../_shared/standards/asking.md), Which surface this is).
+The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../../shared/standards/asking.md), Which surface this is).
 
 | Surface | What works |
 |---|---|
-| claude.ai chat (code execution on) | Everything up to an approved design: the org's component library (with a Salesforce connector), design system install from the plugin's own files, reading a saved source or a brief, brand kit, `plan.json` and the review canvas. Then the build, through the connector, in any org after a yes that names it: what chat builds is What chat builds in `../_shared/standards/org-connector.md` |
+| claude.ai chat (code execution on) | Everything up to an approved design: the org's component library (with a Salesforce connector), design system install from the plugin's own files, reading a saved source or a brief, brand kit, `plan.json` and the review canvas. Then the build, through the connector, in any org after a yes that names it: what chat builds is What chat builds in [../../shared/standards/org-connector.md](../../../shared/standards/org-connector.md) |
 | Claude Code (local or on the web) with the Salesforce CLI | All of the above, plus what only a deploy does: metadata form components, Form Labels, custom LWCs, Apex, site pages, and the headless checks |

@@ -7,18 +7,18 @@ description: The front door for Flow Tool Kit (Sites): Experience Cloud site pag
 
 The entry point for site pages. It settles what only the person can answer, states a short plan, and runs the site skills in order. Flow Tool Kit (Sites) works with the **Flow Tool Kit** plugin from the same marketplace: the project setup, the org connection, the brand kit, the forms and guest access are its skills, loaded by name here.
 
-**Which surface, before the first reply.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is). **Claude Code** is the terminal, an IDE, or claude.ai/code, when the session's own instructions say so.
+**Which surface, before the first reply.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is). **Claude Code** is the terminal, an IDE, or claude.ai/code, when the session's own instructions say so.
 
 Every hand-off loads the next skill with the Skill tool (in chat, read its SKILL.md): never read a skill's SKILL.md as a plain file in Claude Code, and never skip one.
 
 ## 1. The project and the org
 
-- **The project config.** Read `flow-tool-kit.json` at the project root ([_shared/standards/project-config.md](_shared/standards/project-config.md)). No config, or a new org: load `flow-tool-kit:ftk-start` with the Skill tool and run its setup step, then come back here. Flow Tool Kit not installed: say so in one line ("Install Flow Tool Kit from the same marketplace; Sites uses its setup, forms and guest access skills.") and go on with the design, which needs no org.
-- **Which org.** Use the connector or alias the config records; with more than one, never pick silently ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)). Reads come before any change, and every change in the org waits for a yes that names the org.
+- **The project config.** Read `flow-tool-kit.json` at the project root ([../../shared/standards/project-config.md](../../shared/standards/project-config.md)). No config, or a new org: load `flow-tool-kit:ftk-start` with the Skill tool and run its setup step, then come back here. Flow Tool Kit not installed: say so in one line ("Install Flow Tool Kit from the same marketplace; Sites uses its setup, forms and guest access skills.") and go on with the design, which needs no org.
+- **Which org.** Use the connector or alias the config records; with more than one, never pick silently ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)). Reads come before any change, and every change in the org waits for a yes that names the org.
 
 ## 2. The brand kit
 
-Ask once, with the first plan, whether the page uses the organization's brand kit ([_shared/standards/brand-kit.md](_shared/standards/brand-kit.md)). Use: design-to-blocks reads it. Update, new or a custom design: load `flow-tool-kit:brand-kit` with the Skill tool as its own step, after the first canvas.
+Ask once, with the first plan, whether the page uses the organization's brand kit ([../../shared/standards/brand-kit.md](../../shared/standards/brand-kit.md)). Use: design-to-blocks reads it. Update, new or a custom design: load `flow-tool-kit:brand-kit` with the Skill tool as its own step, after the first canvas.
 
 ## 3. The plan, then the skills in order
 
@@ -51,4 +51,4 @@ This folder holds the files about it:
 
 - This folder and the design system may be read-only: copy a file out before changing it.
 - The design system previews what the package renders. Production pages come from the Flow Tool Kit components in the org.
-- Every question follows [_shared/standards/asking.md](_shared/standards/asking.md).
+- Every question follows [../../shared/standards/asking.md](../../shared/standards/asking.md).

@@ -9,13 +9,13 @@ Some sections need behavior Flow Tool Kit's controls and a Flow Section cannot g
 
 **Called by** build-template for each `build-custom-lwc` entry in its `handoffs`, after the template is built; form-design, form-migrate and build-form-component name the same sections (`decision: custom-lwc`). Also directly: "build a component that shows the membership fee as they type". **Reads** `plan.json` (the section and its questions), the handoff (section title, component name, what it does) and the project's `flow-tool-kit.json`. **Hands off** the section's questions to build-form-component and guest access to flow-access-fix (load each with the Skill tool, `flow-tool-kit:build-form-component`, `flow-tool-kit:flow-access-fix`; in chat, read its SKILL.md).
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -46,14 +46,14 @@ When a lower rung is enough, say so and hand back. When this skill is right, tel
 
 ## Before you build
 
-1. **The project config** ([_shared/standards/project-config.md](_shared/standards/project-config.md)): the org Id, the **audiences** (guest, portal, internal) and the edition. Audiences decide the access the component needs.
+1. **The project config** ([../../shared/standards/project-config.md](../../shared/standards/project-config.md)): the org Id, the **audiences** (guest, portal, internal) and the edition. Audiences decide the access the component needs.
 2. **The section.** From the handoff or `plan.json`: the section's title, the component name (`lwcComponentName__c`, such as `c:feeSummarySection`), `what_it_does`, and the section's `fields`, which are the questions the admin's form asks. Without a plan, ask for the same in one message.
 3. **The surface** ([references/contract.md](references/contract.md)):
    - **Form Template page section** (the usual one, and what build-template hands over): the component renders the section's own form and adds its behavior under or around it. It can manage child rows.
    - **Form Component section**: the behavior travels with a reusable component to every template that uses it. It sits beside the component's other sections and reads their answers from the live record. No child rows.
-4. **The fields, reused before created.** Every field the component reads or writes goes through the meaning check, on the plan (`--plan plan.json`) or one question at a time, for each field the org does not have under that exact name ([_shared/standards/extending-the-org.md](_shared/standards/extending-the-org.md), section 1; the command: [references/checks.md](references/checks.md), The meaning check). Say the field chosen and why; a new field is planned only when none fits, with the reason each candidate was ruled out ("Total Amount: one price, and this form has three"). **Only fields that are actually new get a new grant**: the package's own permission sets already cover its fields. No org read: say the check was not run.
+4. **The fields, reused before created.** Every field the component reads or writes goes through the meaning check, on the plan (`--plan plan.json`) or one question at a time, for each field the org does not have under that exact name ([../../shared/standards/extending-the-org.md](../../shared/standards/extending-the-org.md), section 1; the command: [references/checks.md](references/checks.md), The meaning check). Say the field chosen and why; a new field is planned only when none fits, with the reason each candidate was ruled out ("Total Amount: one price, and this form has three"). **Only fields that are actually new get a new grant**: the package's own permission sets already cover its fields. No org read: say the check was not run.
 5. **The name**, by purpose, never by one form: `feeSummarySection`, `shiftPicker`, `rosterPicker` (lower camel case; the full name in the org is `c:<name>`, or `<namespace>:<name>` in a namespaced org).
-6. **The standards**: [documentation](_shared/standards/documentation.md) for every description, and its section 6 (Naming) for new fields.
+6. **The standards**: [documentation](../../shared/standards/documentation.md) for every description, and its section 6 (Naming) for new fields.
 
 ## What you deliver
 

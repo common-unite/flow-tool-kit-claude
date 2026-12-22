@@ -9,7 +9,7 @@ The Design canvas loads the FlowToolKit Forms design system from `project/ds/ftk
   call. Chat can copy from another artifact, but each copy asks the person for permission, so its batches and its printed
   calls never name one (CHAT_FILES).
 
-Images (issue 492), the documented way in both modes, through the shared step (_shared/lib/canvasimages.py): the Design type's
+Images (issue 492), the documented way in both modes, through the shared step (../../shared/lib/canvasimages.py): the Design type's
 SKILL.md, Creating step 3, "Every asset FILE (png/jpg/gif/webp/svg ...): upload it, then the reply's url (/_blob/<id>) goes
 VERBATIM where the file is named: <img src>, url(...) in a <helmet><style> rule (never inline style=...) ... Never a data: URI
 or filename in the html." Each picture is made 1 MB or smaller, uploaded in one call (a brand kit's pictures copied from the
@@ -36,7 +36,9 @@ import sys
 
 from . import boards, built, nodes, sentstate
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import canvasimages  # noqa: E402  pictures the documented way, 1 MB or smaller (issue 492)
 
 DS_NAMESPACE = "ftk"

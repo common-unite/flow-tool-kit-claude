@@ -1,6 +1,6 @@
 # Publishing the canvas from Claude Code
 
-The Claude Code part of [drawing.md](drawing.md). A chat follows [chat.md](chat.md) instead; which one this is: [_shared/standards/asking.md](../_shared/standards/asking.md), Which surface this is.
+The Claude Code part of [drawing.md](drawing.md). A chat follows [chat.md](chat.md) instead; which one this is: [../../shared/standards/asking.md](../../../shared/standards/asking.md), Which surface this is.
 
 ## Claude Code (`--mode code`, the default)
 
@@ -9,7 +9,7 @@ The Claude Code part of [drawing.md](drawing.md). A chat follows [chat.md](chat.
 3. Run the render check and look at every screenshot (below).
 4. Publish each batch of `publish-batches.json` in order, with `root` set to the `design/` folder. The five design system files are copied server side from the person's own design system when there is a link (`{"artifact": <link>, "path": ...}`), and are local files written from the plugin's kit when there is none; `canvas.json` goes in the last batch so the canvas opens on a complete set.
 5. Before every later publish, read the canvas first: a comment pinned on it makes a new version, and a publish must build on that version.
-6. After the last publish, the read-back check: `list_files` on the canvas, `read_file` with `paths` for `project/canvas.json` and every `.dc.html` it shows, saved under `design/readback/` at their canvas paths, then `python3 _shared/lib/canvasimages.py check design/readback --blobs design/blobs.json`. Anything but PASS is fixed and published again before the canvas is handed over.
+6. After the last publish, the read-back check: `list_files` on the canvas, `read_file` with `paths` for `project/canvas.json` and every `.dc.html` it shows, saved under `design/readback/` at their canvas paths, then `python3 ../../shared/lib/canvasimages.py check design/readback --blobs design/blobs.json`. Anything but PASS is fixed and published again before the canvas is handed over.
 
 ## The render check (Claude Code)
 

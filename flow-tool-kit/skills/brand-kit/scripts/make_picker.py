@@ -40,7 +40,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under 
 from site_styles import is_neutral  # noqa: E402
 from webfetch import POLITE  # noqa: E402
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 from contrast import MIN_CONTRAST, darken_to, normalize_hex, ratio  # noqa: E402
 import brandvalues  # noqa: E402
 

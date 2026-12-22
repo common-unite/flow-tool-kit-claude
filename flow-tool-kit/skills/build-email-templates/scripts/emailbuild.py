@@ -36,7 +36,9 @@ import urllib.request
 from xml.sax.saxutils import escape as xml_escape
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_shared", "lib"))
+_SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "shared", "lib")  # the plugin's one shared folder, beside its skills/
+os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
+sys.path.insert(0, _SHARED_LIB)
 import brandvalues  # noqa: E402  what each value of a brand kit may be
 import brandimages  # noqa: E402  this org's names for the brand kit's pictures
 import letterhead as lh  # noqa: E402
@@ -1082,7 +1084,7 @@ def cmd_test_submission(a) -> int:
 
 
 # Every change this skill makes in the org, in order. Each is asked on its own, in its own message, and a no to one is a
-# stop: the rest become follow-ups (_shared/standards/asking.md, Changes in the org).
+# stop: the rest become follow-ups (../../shared/standards/asking.md, Changes in the org).
 ORG_STEPS = ("deploy", "settings", "pdf-user", "test", "cleanup")
 
 

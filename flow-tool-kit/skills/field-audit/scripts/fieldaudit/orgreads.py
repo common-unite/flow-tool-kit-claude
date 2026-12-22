@@ -13,9 +13,9 @@ helpers rather than a second copy:
   Once shared, these move to their own module, ``ocrunner``, which is used
   when present.
 
-They are found in this skill's ``_shared/lib/orgreads/`` when the plugin ships
-them there, otherwise in the org-catalog skill of this plugin, whose folder is
-org-catalog or <plugin name>:org-catalog (``_shared/lib/siblings.py`` finds either).
+They are found in the plugin's shared folder, ``../../shared/lib/orgreads/`` from
+this skill's folder, otherwise in the org-catalog skill of this plugin, whose folder is
+org-catalog or <plugin name>:org-catalog (``../../shared/lib/siblings.py`` finds either).
 Set ``FTK_ORGREADS_DIR`` to point at another copy (tests do).
 """
 
@@ -27,13 +27,13 @@ import sys
 
 _SKILL = pathlib.Path(__file__).resolve().parents[2]
 _CANDIDATES = [os.environ.get("FTK_ORGREADS_DIR") or "",
-               str(_SKILL / "_shared" / "lib" / "orgreads")]
+               str(_SKILL.parents[1] / "shared" / "lib" / "orgreads")]
 
 
 def _org_catalog():
     """org-catalog's scripts folder beside this skill, in either install layout, or None."""
-    if str(_SKILL / "_shared" / "lib") not in sys.path:
-        sys.path.insert(0, str(_SKILL / "_shared" / "lib"))
+    if str(_SKILL.parents[1] / "shared" / "lib") not in sys.path:
+        sys.path.insert(0, str(_SKILL.parents[1] / "shared" / "lib"))
     try:
         import siblings
     except ImportError:

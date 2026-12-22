@@ -23,7 +23,7 @@ photo/<name>. build writes <dir>/publish.json: `upload` (pictures, each publishe
 (files), then `last`: finish fills in each upload's blob and writes brand.json and the index, the last call.
 
 Every picture is 1 MB or smaller before it is uploaded (issue 492, Q63: "we don't ever show an image that's more than one
-megabyte"): build shrinks a larger PNG or JPEG through the shared step (_shared/lib/canvasimages.py, with Pillow) and refuses
+megabyte"): build shrinks a larger PNG or JPEG through the shared step (../../shared/lib/canvasimages.py, with Pillow) and refuses
 an SVG over 1 MB. A canvas that shows the kit's pictures copies them from the system with copy_asset, all in one call: the
 Design type's SKILL.md, step 4, "copy_from, or asset: true with from_url and asset_ids"; never the kit's own blob url or the
 website's address, which a canvas does not load. plan-style --url writes them into the plan as images_from_kit.
@@ -44,7 +44,9 @@ from datetime import datetime, timezone
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+_SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
 import canvasimages  # noqa: E402  every picture 1 MB or smaller (issue 492)

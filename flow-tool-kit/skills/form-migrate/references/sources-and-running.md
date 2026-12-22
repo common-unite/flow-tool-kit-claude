@@ -95,7 +95,7 @@ A describe silently leaves out every field the reading user cannot see, so a hid
 
 ## Where each question is built: the mapping preference
 
-The edition decides it (full standard: [_shared/standards/mapping-preference.md](../_shared/standards/mapping-preference.md)):
+The edition decides it (full standard: [../../shared/standards/mapping-preference.md](../../../shared/standards/mapping-preference.md)):
 
 - **Paid**: contact, organization and address questions are built as a form on their own object (a Contact or Account form) placed in the page section, with Form Builder field mapping (the Form Template Mapping tab) landing each answer on an existing Form Submission field, packaged first (the Contact 1, Contact 2, address and organization blocks). The packaged conversion flows apply those maps (Apply Submission Field Maps) for Account, Contact, Lead, Case and Opportunity. Transform rows stay only for calculated or combined values, Campaign Members and record types.
 - **Free**: every question is on a Form Submission form and reaches its target through the conversion flow's Transform, as before.

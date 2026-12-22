@@ -44,7 +44,9 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "_shared" / "lib"))
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import availability  # noqa: E402  the window and format checks (issue 544), one copy shared with form-design
 import brandlook  # noqa: E402
 import brandstyles  # noqa: E402
@@ -954,7 +956,7 @@ CONVERSION_PICKLISTS = ("Conversion_Type__c", "Conversion_Rules__c", "Account_Re
 def conversion_value_gaps(org, template: dict) -> list[str]:
     """The Form Template's conversion values (Conversion Type, each Conversion Rule, the record types, the matching rules, a
     Conversion Map Flow) that the org's restricted picklists lack. The NPSP and Nonprofit Cloud extensions' install plans add
-    them on a first install (`_shared/standards/org-types-and-households.md`), so a missing one means that setup did not run
+    them on a first install (`../../shared/standards/org-types-and-households.md`), so a missing one means that setup did not run
     here. Never added in silence: a restricted picklist rejects the template's save, and a value added by hand hides the gap."""
     gaps = []
     for key, value in template.items():
@@ -1647,7 +1649,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     if gaps:
         raise BuildError("The Form Template's conversion values are not offered by this org: " + "; ".join(gaps) + ". In an NPSP or Nonprofit Cloud "
                          "org the Flow Tool Kit extension's install plan adds them (and the Conversion Rules dependencies) on a first install: install "
-                         "or re-run it, never add a value by hand (_shared/standards/org-types-and-households.md, section 2). In another org, "
+                         "or re-run it, never add a value by hand (../../shared/standards/org-types-and-households.md, section 2). In another org, "
                          "check the value's spelling and the Conversion Type that offers it.")
 
     # Section Tags: a restricted picklist sharing the Data Conversion Tag(s) value set, so each tag must be a value there
@@ -2296,7 +2298,7 @@ def remove_prefill(org, prefill_id: str) -> bool:
 
 
 # The specialist checks. A Repeater or Table section, and a new shared or extended record component, are built only with
-# the record their own skill's script leaves in plan.json (_shared/lib/checked.py), so that skill's rules run however
+# the record their own skill's script leaves in plan.json (../../shared/lib/checked.py), so that skill's rules run however
 # the route reached this build: never from keys written by hand, or from a skill read as a plain file and skipped.
 SPECIALIST_SECTIONS = {"Repeater": ("build-repeater", "repeater.py"), "Table": ("build-table", "table.py")}
 NEW_RECORD_COMPONENTS = {"shared-new": "a new shared", "extend": "an extended (new version)"}

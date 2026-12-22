@@ -186,7 +186,7 @@ def conversion_setup(plan: dict, catalog: dict, spec: dict, *, version: str | No
         out["status"] = "org-type-unknown"
         out["questions"].append("Which kind of org will the form run in: NPSP, Nonprofit Cloud, or Sales Cloud (neither)? The catalog does not say "
                                 "(run org-catalog first, or the object read failed). Conversion is not planned until this is known: adding a "
-                                "Contact to an Account means something different in each (_shared/standards/org-types-and-households.md).")
+                                "Contact to an Account means something different in each (../../shared/standards/org-types-and-households.md).")
         return out
     intent = read_intent(plan, spec)
     out["kind"] = intent["kind"]

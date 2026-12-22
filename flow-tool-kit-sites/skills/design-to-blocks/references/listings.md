@@ -7,7 +7,7 @@ In the package one wrong filter field, operator or value stops the **whole** Rep
 Before writing a Repeater, read its object:
 
 ```bash
-python3 _shared/lib/repeaterquery.py read --site _site/<slug> --target-org <alias> --object Funding_Opportunity__c
+python3 ../../shared/lib/repeaterquery.py read --site _site/<slug> --target-org <alias> --object Funding_Opportunity__c
 ```
 
 It only reads. It prints every field (API name, label, type) and keeps them in `_site/<slug>/objects.json`. Copy each API name exactly, prefix included: a packaged field is `FlowToolKit__Deadline__c`, never `Deadline__c`. Run it again without `--object` once the pages are written: it follows the parents a card shows (`{{Program__r.Name}}`).

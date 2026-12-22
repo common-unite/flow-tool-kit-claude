@@ -16,8 +16,10 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.dont_write_bytecode = True  # keep _shared/ exactly as the sync script wrote it
-sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+sys.dont_write_bytecode = True  # keep ../../shared/ exactly as the sync script wrote it
+_SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
 import repeating as rp  # noqa: E402
 
 # plain is the package's own row look: no stripes and no column borders, a blank Row Style

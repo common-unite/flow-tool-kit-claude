@@ -8,7 +8,7 @@ It works against whichever Salesforce org you connect, on the free or paid Flow 
 
 **Flow Tool Kit**, 24 skills. Start with **ftk-start**: describe the job in plain words and it runs the right skills in the right order. The others: org-catalog, form-migrate, formassembly-capture, brand-kit, form-design, build-template, build-form-component, repeating-data, build-repeater, build-table, convert-to-metadata, consolidate-sections, pull-form, field-audit, new-mapping-flow, flow-access-fix, new-invocable, build-flow-section, build-custom-lwc, sf-guest-audit, new-record-page-form and build-email-templates, plus ftk-design-system, the library of the FlowToolKit Forms design system the others draw with.
 
-**Flow Tool Kit (Sites) 1.0.21**, 3 skills: **sites-start** (its front door, which also holds the Site Blocks files), design-to-blocks and build-site-pages.
+**Flow Tool Kit (Sites) 1.0.22**, 3 skills: **sites-start** (its front door, which also holds the Site Blocks files), design-to-blocks and build-site-pages.
 
 By Common-Unite. **Support:** ask in our Slack community first, [https://common-unite.my.site.com/slack](https://common-unite.my.site.com/slack), or email support@common-unite.com.
 
@@ -83,7 +83,7 @@ Short Flow Tool Kit walkthroughs on Vimeo, showing what the skills build. Select
 
 ## Claude Code on the web
 
-Cloud sessions load the skills enabled on your claude.ai account, so install the plugins in claude.ai first. Then, in your cloud environment, allow the Salesforce, FormAssembly and Google Fonts hosts the skills use, install the Salesforce CLI in the setup script, and sign in to your org from an environment variable you keep in your own environment. The [runtime standard](flow-tool-kit/skills/sf-guest-audit/_shared/standards/runtime.md) lists every host and the sign-in steps.
+Cloud sessions load the skills enabled on your claude.ai account, so install the plugins in claude.ai first. Then, in your cloud environment, allow the Salesforce, FormAssembly and Google Fonts hosts the skills use, install the Salesforce CLI in the setup script, and sign in to your org from an environment variable you keep in your own environment. The [runtime standard](flow-tool-kit/shared/standards/runtime.md) lists every host and the sign-in steps.
 
 ## How updates reach you
 

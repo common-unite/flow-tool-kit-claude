@@ -255,7 +255,7 @@ function checkReviewPage() {
 
 // ---------- site: the canvas as it will play ----------
 // Site Blocks is the plugin's own design-system/ folder, every file it draws with included. The same rule as
-// _shared/lib/siblings.py forms_dir: $FTK_DESIGN_SYSTEM_DIR, else <skill>/../../design-system, else a sibling
+// ../../shared/lib/siblings.py forms_dir: $FTK_DESIGN_SYSTEM_DIR, else <skill>/../../design-system, else a sibling
 // <plugin>:design-system or design-system folder where claude.ai mounts each skill on its own as <plugin>:<skill>.
 function kitRoot(skill = path.dirname(__dirname)) {
   const parent = path.dirname(skill);

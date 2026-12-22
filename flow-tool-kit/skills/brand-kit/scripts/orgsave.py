@@ -52,7 +52,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import brandkit  # noqa: E402  (puts _shared/lib on the path)
+import brandkit  # noqa: E402  (puts ../../shared/lib on the path)
 import brandimages  # noqa: E402  the words to upload and assign pictures chat never uploads: one copy, build-template says them too
 import picturecheck  # noqa: E402
 

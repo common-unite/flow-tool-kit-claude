@@ -22,7 +22,7 @@ copy's own file list, one path per line) adds the files the kit no longer has, t
 Each plugin ships its one design system in its own design-system/ folder (the plugin design system Claude Desktop
 reads): FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit (Sites). Beside it, one skill holds
 kits.json, the kit's version and content checksum: ftk-design-system here, sites-start in Flow Tool Kit (Sites). Nothing
-is downloaded or attached. Both are found with _shared/lib/siblings.py: the kits.json skill as `ftk-design-system/` or
+is downloaded or attached. Both are found with ../../shared/lib/siblings.py: the kits.json skill as `ftk-design-system/` or
 `<plugin>:ftk-design-system/` (--kits-dir or $FTK_DESIGN_SYSTEMS_DIR points at another one, such as the sites-start
 skill for Site Blocks), the design-system folder from it with forms_dir ($FTK_DESIGN_SYSTEM_DIR points at another one).
 
@@ -53,7 +53,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL_DIR = os.path.dirname(HERE)
-sys.path.insert(0, os.path.join(SKILL_DIR, "_shared", "lib"))
+_SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(SKILL_DIR)), "shared", "lib")  # the plugin's one shared folder, beside its skills/
+os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
+sys.path.insert(0, _SHARED_LIB)
 import siblings  # noqa: E402
 
 LIBRARY = "ftk-design-system"

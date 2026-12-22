@@ -18,13 +18,13 @@ If a Get Records, a formula, a Transform or an existing action does the job, say
 
 **Called by** build-flow-section and new-mapping-flow when a step needs Apex, and directly. **Hands back** to the skill or person that asked, with the action's label and its inputs and outputs, ready for the Action element.
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([_shared/standards/asking.md](_shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([_shared/standards/asking.md](_shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([_shared/standards/org-connector.md](_shared/standards/org-connector.md)).
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 
 | Runtime | What works |
 |---|---|
@@ -36,7 +36,7 @@ Read on demand, beside this file:
 - [references/labels-and-descriptions.md](references/labels-and-descriptions.md): what the admin sees in Flow Builder and how to write it; class, method and variable names.
 - [references/testing.md](references/testing.md): the tests to write, the bulk test, test data that survives any org, the numbers to report.
 - [examples/account-giving-summary/](examples/account-giving-summary/): a finished action (Get Account Giving Summary) with its seam and its mock-only tests.
-- Plugin standards: `_shared/standards/documentation.md` (section 1, the writing shape for every description; section 6, Naming), `_shared/standards/project-config.md`.
+- Plugin standards: `../../shared/standards/documentation.md` (section 1, the writing shape for every description; section 6, Naming), `../../shared/standards/project-config.md`.
 
 ## 1. Look for one that exists
 

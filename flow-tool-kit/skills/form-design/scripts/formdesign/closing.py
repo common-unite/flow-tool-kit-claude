@@ -88,7 +88,7 @@ def brief_offer(plan: dict, ir: dict | None) -> tuple | None:
     if not words:
         return None
     try:
-        import patterns  # the shared library beside draw_plan.py (_shared/lib)
+        import patterns  # the shared library beside draw_plan.py (../../shared/lib)
         start = patterns.brief_start(words)
     except Exception:  # the design system's patterns folder is not here: nothing to offer
         return None

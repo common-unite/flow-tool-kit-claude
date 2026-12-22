@@ -24,7 +24,7 @@ far more expensive to unpick than an unnecessary new field.
 
 Every proposal also says WHERE the question is built and HOW its answer reaches
 the target record, which depends on the Flow Tool Kit edition (the mapping
-preference, ``_shared/standards/mapping-preference.md``):
+preference, ``../../shared/standards/mapping-preference.md``):
 
 * **Paid**: contact, organization and address questions are built as a form on
   the source object (a Contact or Account form) placed in the page section, with

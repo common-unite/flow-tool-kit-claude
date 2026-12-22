@@ -336,9 +336,9 @@ def signature(qs):
 
 def sibling(name, marker):
     """The scripts folder of another skill of this plugin that holds marker, whether its folder is <name> or
-    <plugin name>:<name> (_shared/lib/siblings.py), or None when it is not installed."""
-    if str(HERE.parent / "_shared" / "lib") not in sys.path:
-        sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+    <plugin name>:<name> (../../shared/lib/siblings.py), or None when it is not installed."""
+    if str(HERE.parents[2] / "shared" / "lib") not in sys.path:
+        sys.path.insert(0, str(HERE.parents[2] / "shared" / "lib"))
     try:
         import siblings
     except ImportError:
@@ -351,7 +351,7 @@ def sibling(name, marker):
 
 def load_org_catalog(path=None):
     """org-catalog's scripts (its repeated-sections finding and section measure), from the org-catalog skill of this
-    plugin (its folder is org-catalog or <plugin name>:org-catalog; _shared/lib/siblings.py finds either)."""
+    plugin (its folder is org-catalog or <plugin name>:org-catalog; ../../shared/lib/siblings.py finds either)."""
     if path:
         folder = pathlib.Path(path)
     else:
@@ -999,8 +999,8 @@ DEPLOYED = "deployed.json"
 
 
 def builderrequest_module():
-    if str(HERE.parent / "_shared" / "lib") not in sys.path:
-        sys.path.insert(0, str(HERE.parent / "_shared" / "lib"))
+    if str(HERE.parents[2] / "shared" / "lib") not in sys.path:
+        sys.path.insert(0, str(HERE.parents[2] / "shared" / "lib"))
     import builderrequest
     return builderrequest
 
