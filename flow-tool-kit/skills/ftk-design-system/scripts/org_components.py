@@ -715,7 +715,8 @@ def entry(c: dict, controls: list, kit, label: str, path: str) -> dict:
     """The component's index row. `mapped` marks a Form Template Mapping to Form Submission fields (the valuable ones for
     form templates), `submission_map` is that map (Form Submission field: the component's own field), `lookup_field` the
     Form Submission lookup the mapping applies to (ALL: every conversion) and `field_names` its fields as Object.Field, so a
-    form's sections are matched against it before drawing (form-design's spec_plan.py). `row_forms` are the components it
+    form's sections are matched against it before drawing (form-design's spec_plan.py), with `field_labels` the label the
+    component puts on each field. `row_forms` are the components it
     places as a Table's row form: assemble() marks those `repeats`."""
     smap = dict((c.get("submission_map") or {}).get("fields") or {})
     lookup = (c.get("submission_map") or {}).get("lookup_field") if smap else None
@@ -733,6 +734,9 @@ def entry(c: dict, controls: list, kit, label: str, path: str) -> dict:
             "mapped": bool(smap), "submission_map": smap, "lookup_field": lookup,
             "row_forms": sorted({u["component"] for u in c.get("uses") or [] if u.get("via") in ROW_FORM_VIA}),
             "field_names": sorted({f"{f['object']}.{f['field']}" for f in c.get("fields") or [] if f.get("object") and f.get("field")}),
+            # the component's own label on each field (its customLabel), so a generic Text Question still says what it asks
+            "field_labels": {f"{f['object']}.{f['field']}": plain(f["label"]) for f in c.get("fields") or []
+                             if f.get("object") and f.get("field") and f.get("label") and plain(f["label"]) != f["field"]},
             "checksum": c["checksum"], "added_by": ADDED_BY}
 
 
@@ -978,7 +982,7 @@ def project_readme(index: dict) -> str:
            f"It builds on {orgdraw.FORMS_TITLE} (linked beside it, never copied here) and holds no kit files of its own."), "",
         "## Finding a component", "",
         "- `org-components.json` is the index: each component's name, kind (record or metadata), form object, purpose folder, the org's "
-        "own folder, tags, description, last change in the org and checksum, its fields (`field_names`), and `mapped` when it has a "
+        "own folder, tags, description, last change in the org and checksum, its fields (`field_names`, with their labels in `field_labels`), and `mapped` when it has a "
         "Form Template Mapping to Form Submission fields (`submission_map`, and `lookup_field`, the Form Submission lookup it "
         "applies to): those are the ones to reuse in form templates. Read it first, never every card.",
         *mapped_lines(index),

@@ -358,7 +358,13 @@ def _address_fields(builder: FormBuilder, section: dict, wanted: list, where: st
         if field_name(part) != name:
             builder.swap_field(sname, part["QualifiedApiName"], name)
     for part in parts[len(wanted):]:
-        builder.remove_field(sname, part["QualifiedApiName"])
+        if field_name(part) in wanted:
+            # A new address section on an object with no address of its own puts every part on Id, and Form Builder's remove
+            # takes a field by its API name, so it would take the kept Address row too: only this part goes (an address with
+            # no Country, issue 632)
+            part["FlowToolKit__Delete__c"] = True
+        else:
+            builder.remove_field(sname, part["QualifiedApiName"])
 
 
 def _add_rule(builder: FormBuilder, spec: dict, where: str) -> str:

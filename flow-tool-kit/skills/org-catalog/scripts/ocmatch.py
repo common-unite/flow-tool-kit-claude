@@ -87,6 +87,88 @@ def differences(design, existing, twins=None):
     return {"design_adds": adds, "existing_only": extra, "relabelled": relabelled}
 
 
+# ---- the same questions in meaning (issue 635) ------------------------------------------------------------------------
+# A section from a PDF asks "Full Name" on a field of its own; the org's component asks First Name and Last Name on Contact 2
+# fields. score() never meets them: it compares API names. meaning() compares what each question asks, from its label and
+# its API name (fieldmeaning's words and concepts, Contact1_ and Contact2_ dropped), on the same object.
+
+# A person's name, asked whole or in parts
+FIRST, LAST, FULL = "first name", "last name", "full name"
+# The words a whole-name question may carry besides "name"
+NAME_ONLY = {"name", "full", "legal", "printed", "print", "complete", "referral", "reference", "emergency", "your"}
+# Concepts fieldmeaning has no entry for, asked of another person on a form
+EXTRA_CONCEPTS = [("relationship", [{"relationship"}, {"relation"}])]
+
+
+def _fm():
+    import fieldmeaning  # the plugin's shared folder, on the path wherever this runs (catalog.py, form-design's matcher)
+    return fieldmeaning
+
+
+def concepts(field) -> frozenset:
+    """What one question asks, as a set of concepts: a person's first, last or full name, a fieldmeaning concept (email,
+    phone, job title, organization...), relationship, or else its own words. A generic answer slot (Text Question 7)
+    says nothing by its API name, so only its label counts."""
+    fm = _fm()
+    name = bare(field.get("field") or "")
+    said = set(fm.label_words(field.get("label")))
+    if name and not GENERIC_SLOT.match(name) and name.lower() != "id":
+        said |= fm.name_words(name)
+    said.discard("c")
+    found = set()
+    if "name" in said or {"surname", "firstname", "lastname"} & said:
+        if {"first", "given", "firstname"} & said:
+            found.add(FIRST)
+        if {"last", "surname", "family", "lastname"} & said:
+            found.add(LAST)
+        if not found and not (said - NAME_ONLY):
+            found.add(FULL)
+    for concept, phrases, *_ in list(fm.CONCEPTS) + EXTRA_CONCEPTS:
+        if concept in ("status", "total", "quantity", "amount", "close date"):
+            continue  # a record's own state or money: matched only on the same field
+        if any(p <= said for p in phrases):
+            found.add(concept)
+    return frozenset(found) if found else frozenset({"words:" + " ".join(sorted(said))})
+
+
+def meaning(design, existing, twins=None) -> dict:
+    """How much of a design section a component holds in meaning. Each question of the design is held when the component has
+    the same field (score's own key), or a field on the same object that asks the same thing: a whole-name question is held by
+    a First Name and a Last Name, and a component label that asks two things ("Organization and relationship to you") holds
+    either. `score` is the smaller of the share of the design's questions held and the share of the component's fields the
+    design uses, so a component that holds everything but adds fields the source never asks scores lower."""
+    design, existing = answers(design), answers(existing)
+    out = {"score": 0.0, "asked": len(design), "held": 0, "fields": len(existing), "used": 0, "missing": [], "unused": [], "pairs": []}
+    if not design or not existing:
+        return out
+    loose = [_keys([f], twins, False)[0] for f in existing]
+    meant = [concepts(f) for f in existing]
+    obj_of = [canonical_object(f.get("object") or SUBMISSION) for f in existing]
+    used = set()
+    for d in design:
+        key = _keys([d], twins, False)[0]
+        hit = [i for i, k in enumerate(loose) if k == key]
+        if not hit:
+            want, obj = concepts(d), canonical_object(d.get("object") or SUBMISSION)
+            same = [i for i in range(len(existing)) if obj_of[i] == obj]
+            if FULL in want and not want & {FIRST, LAST}:
+                whole = [i for i in same if FULL in meant[i]]
+                parts = [next((i for i in same if part in meant[i]), None) for part in (FIRST, LAST)]
+                hit = whole[:1] or ([i for i in parts if i is not None] if None not in parts else [])
+            else:
+                hit = sorted((i for i in same if meant[i] & want), key=lambda i: i in used)[:1]
+        if not hit:
+            out["missing"].append(d.get("label") or d.get("field") or "?")
+            continue
+        used |= set(hit)
+        out["held"] += 1
+        out["pairs"].append({"design": d.get("label") or d.get("field"), "component": [existing[i].get("label") or existing[i].get("field") for i in hit]})
+    out["used"] = len(used)
+    out["unused"] = [existing[i].get("label") or existing[i].get("field") for i in range(len(existing)) if i not in used]
+    out["score"] = round(min(out["held"] / len(design), len(used) / len(existing)), 3)
+    return out
+
+
 def pct(value):
     return f"{round(value * 100)}%"
 

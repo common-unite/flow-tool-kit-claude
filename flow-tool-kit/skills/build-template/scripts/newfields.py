@@ -725,10 +725,16 @@ def chat_fields(plan: dict, org: str, check: dict, reader, only=None) -> dict | 
     it = "it" if len(rows) == 1 else "them"
     return chat_file("fields", org, check, requests, f"Create {'this field' if len(rows) == 1 else f'these {len(rows)} fields'} in {org}?\n"
                      + "\n".join(f"- {r['label']}: {r['api_name']}, {r['type']}, on {r['object']}" + short_said(r) for r in rows)
-                     + f"\nNobody sees {it} until access is given, which I ask about next, on its own.", f"Shall I create {it} in {org}?",
+                     + f"\nNobody sees {it} until access is given, which I ask about next, on its own. Then who gets it (the permission set), "
+                       "and then building the form, each with its own yes.", f"Shall I create {it} in {org}?",
                      name=names[0] if names else None, yes_to={
                          "do": ["create", "add", "make"], "what": ["field", "custom field"] if len(rows) == 1 else ["fields", "custom fields"], "count": len(rows),
-                         "names": list(dict.fromkeys([rows[0]["label"], rows[0]["field_label"], rows[0]["api_name"]])) if len(rows) == 1 else []}, stored={n: stored(n, check["namespace"]) for n in names})
+                         "names": list(dict.fromkeys([rows[0]["label"], rows[0]["field_label"], rows[0]["api_name"]])) if len(rows) == 1 else [],
+                         "later": LATER_STEPS}, stored={n: stored(n, check["namespace"]) for n in names})
+
+
+# The steps after the fields that their question announces, as a yes may name them ("then carry on with access and the form", issue 627)
+LATER_STEPS = ["access", "the access", "the permission set", "permission set", "who gets it", "the form", "building the form"]
 
 
 def holder_reads(set_id: str) -> list[str]:

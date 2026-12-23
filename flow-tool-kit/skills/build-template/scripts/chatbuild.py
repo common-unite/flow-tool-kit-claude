@@ -895,6 +895,12 @@ def open_line(name: str | None, org: str | None = None, link: str | None = None)
     return f"Open it: {link}. Or {place}" if link else f"Open it {place}"
 
 
+def page_name(n: int, label) -> str:
+    """"Page 2, Your details", or "Page 1" alone when the page's label is that (never "Page 1, Page 1")."""
+    label = " ".join(str(label or "").split()) or "untitled"
+    return f"Page {n}" if label.lower() == f"page {n}" else f"Page {n}, {label}"
+
+
 def build_ask(org: str, template: dict, pages: list, requests: list, left: list, same_name: list, reused: list, rebuild: bool,
               resume: bool = False, texts: dict | None = None, dropped: list | None = None) -> str:
     """The build's own question: the org and every record. dropped: the questions it takes off sections that are there (questions_dropped)."""
@@ -905,7 +911,7 @@ def build_ask(org: str, template: dict, pages: list, requests: list, left: list,
         return ", ".join(str(s.get(N + "Title__c") or s.get(N + "Header_Title__c") or "untitled") for s in records)
 
     lines = [f"- Form Template: {template.get('Name')}"]
-    lines += [f"- Page {n}, {page.get(N + 'Page_Label__c') or 'untitled'}: {titles(sections)}" for n, (page, sections) in enumerate(pages, 1)]
+    lines += [f"- {page_name(n, page.get(N + 'Page_Label__c'))}: {titles(sections)}" for n, (page, sections) in enumerate(pages, 1)]
     notes = [] if rebuild else ["Flow Tool Kit adds a Pre-fill Template for a new form by itself: one Form Submission record."]
     notes += [reused_line(reused)] if reused else []
     notes += [f"Your org already has a form named {template.get('Name')}: this makes another one."] if same_name and not rebuild else []
@@ -1140,15 +1146,38 @@ def yes_pattern(state: dict) -> re.Pattern:
         where = [*(to.get("where") or []), *(f"to {w}" for w in [*(to.get("who") or []), *(["them", "him", "her"] if to.get("who") else [])])]
         same = [] if {"assign", "give"} & set(to["do"]) else [s for v in to["do"] for s in SAME_ACT.get(v, ())]  # giving someone access is never "deployed"
         # the verb alone is the question's own action too ("yes, deploy", issue 442): what it acts on, when said, is still only what the question names
-        act = rf"(?:please )?(?:go ahead and )?(?:you can )?{any_of([*to['do'], *same])}(?: {who}(?:{'|'.join(forms)})" + (rf"(?: {any_of(where)})?" if where else "") + ")?"
+        # "there" is the question's own org said back ("create the 16 fields there", issue 627): the question names one org, and another is never "there"
+        act = rf"(?:please )?(?:go ahead and )?(?:you can )?{any_of([*to['do'], *same])}(?: {who}(?:{'|'.join(forms)})" + (rf"(?: {any_of(where)})?" if where else "") + "(?: there)?)?"
     text, said = as_asked(state["question"].get("text")), repeats(state)
     again = {"go on": r"(?:please )?(?:go on|carry on|continue)(?: from here)?", "once more": r"(?:please )?(?:send|try) it (?:again|once more)"}
     more = next((p for words, p in again.items() if re.search(rf"\bShall I (?:send it )?{words}(?: from here)?(?: in [^\n]+)?\?$", text)), r"(?!)")
     own = re.search(r"\bShall I ([^\n]+)\?$", text)  # its own last line said back is always a yes
     own = re.escape(without_org(plain(own[1]), org_names(state))) if own else r"(?!)"
     alone = any_of(to["alone"]) if any(plain(x) for x in to.get("alone") or []) else r"(?!)"
-    part = rf"(?:{NICE}|{HURRY}|{act}|{own}|{more}|{alone}|{any_of(said) if said else '(?!)'}|{restated(said)})"
+    part = rf"(?:{NICE}|{HURRY}|{act}|{own}|{more}|{alone}|{any_of(said) if said else '(?!)'}|{restated(said)}|{later_steps(state)})"
     return re.compile(rf"^{BEFORE}{{0,3}}(?:{act},? )?(?:{YES_WORD}|{alone})(?:,? (?:and )?{part})*$")
+
+
+# Going on to the later steps the question itself announces (issue 627): "then carry on with access and the form". Only the steps it lists
+# (`yes_to`'s "later", each while the question that is asked says it), joined by and, commas or then: the yes still covers this question's
+# change alone, and each later step asks its own question. Anything else after it (a condition, a change, another step) is not taken.
+GO_ON = r"(?:carry on|go on|continue|move on|proceed|keep going)"
+
+
+def announced(state: dict) -> list[str]:
+    """The later steps a yes may name: those the script lists, while the question that is asked says each of them."""
+    text = plain(as_asked(state["question"].get("text")))
+    return [x for x in (state.get("yes_to") or {}).get("later") or [] if plain(x) and re.sub(r"^the ", "", plain(x)) in text]
+
+
+def later_steps(state: dict) -> str:
+    """A clause that only goes on to the steps this question announces, as one pattern; one that never matches when it announces none."""
+    steps = announced(state)
+    if not steps:
+        return r"(?!)"
+    step = "(?:" + "|".join(re.escape(plain(x)) for x in sorted(set(steps), key=lambda i: -len(i))) + ")"
+    many = rf"{step}(?:(?:,| and|, and|, then| then| and then|, and then) {step})*"
+    return rf"(?:(?:and )?(?:(?:then|after that|afterwards|next),? )?(?:please )?{GO_ON}(?: (?:with|to|on to|onto))? {many}|(?:and )?then {many})"
 
 
 # A sentence that says again, in other words, what the question itself says (issue 293): only for the question's words listed here, and
@@ -1398,6 +1427,10 @@ def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
     if named:  # the build question listed them: the yes answers it, and the requests are written again with them (issue 545)
         state["reuse"] = named
         return {"yes": words, "reuse": named, "next": reuse_next(state)}
+    if announced(state) and re.search(later_steps(state), plain(words)):  # issue 627: the yes is this question's, the later steps ask their own
+        return {"yes": words, "next": "chatbuild.py next gives the first request",
+                "later": "This yes is for this change alone. The later steps it names (" + ", ".join(announced(state)) + ") each ask their own "
+                         "question when they come, and only a yes to that question starts one"}
     return {"yes": words, "next": "chatbuild.py next gives the first request"}
 
 
@@ -1825,10 +1858,19 @@ def looked(state: dict, step: str, rows) -> dict:
         state["done"].append(request["step"])
         left = len(state["requests"]) - len(state["done"])
         text = f"It did go through: {title(request)} is there. {left} {'step is' if left == 1 else 'steps are'} left. Shall I go on{in_org(state)}?"
+    elif request.get("hand_over") and SERVER_ERROR.search(str(doubt.get("error") or "")):
+        # Issue 633: a change the connector answers with a server error (a flow save: 500 "Internal error" on every create) is never sent
+        # again. What it would have made is not there; the file stops here, and the person gets the work by another way
+        hand = request["hand_over"]
+        state["stuck"] = hand["words"]
+        return {"tell_them": hand["words"], **{k: hand[k] for k in ("validate", "file") if k in hand}, "next": hand["next"]}
     else:
         text = f"It did not go through: {title(request)} is not there. Shall I send it once more{in_org(state)}?"
     text = (state.pop("listing") + " " if state.get("listing") else "") + text
     return {"tell_them": text, "question": ask_now(state, text)}
+
+
+SERVER_ERROR = re.compile(r"(?<!\d)5\d\d(?!\d)|internal.error|INTERNAL_ERROR", re.I)  # what a server error says (issue 633)
 
 
 def there(state: dict, request: dict, found: list[dict]) -> tuple[str | None, str | None]:

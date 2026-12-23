@@ -443,8 +443,8 @@ class Checker:
                 if self.path == "record":
                     self.add("error", "missing-key", where, "fields__r must be present, even as []")
                 fields = []
-            # The package draws an address only in its own address section, with its row and all five parts; a part
-            # left out draws one blank box, and an address among other fields draws as plain fields
+            # The package draws an address only in its own address section, with its row and its parts (Country only when the
+            # source asks it); a part left out draws one blank box, and an address among other fields draws as plain fields
             for problem in addressparts.section_problems(fields, stype, where, addressparts.json_variant, addressparts.json_name):
                 self.add("error", "address-parts", where, problem.split(": ", 1)[-1])
             if stype == "addressSection":

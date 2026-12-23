@@ -52,6 +52,7 @@ import brandlook  # noqa: E402
 import brandstyles  # noqa: E402
 import chatbuild  # noqa: E402  the requests claude.ai chat sends, one at a time
 import checked  # noqa: E402  the record a specialist skill's check leaves in plan.json
+import conversionwords  # noqa: E402  what submissions create, said as the canvas said it
 import fieldmap  # noqa: E402
 import formchoices  # noqa: E402  every form, section and header JSON, made by the Python Form Builder from choices
 import formlabels  # noqa: E402
@@ -556,6 +557,10 @@ class Build:
         self.labels_pending: dict = {}   # records mode: Form Labels (and translations) the org lacks, {label: [languages]}
         self.prefill_state: str | None = None  # the prefill flow in the org: active, inactive, missing or unknown
         self.picklist_gaps: list[dict] = []  # planned options the field lacks for the form's record type
+        self.picklists_read = False  # chat: every planned choice was read from the org's lists (issue 631), so nothing is "to check"
+        self.picklists_unread: list[str] = []  # chat: choice fields whose list came back with no values, named as not checked
+        self.lwc_missing: dict = {}  # chat: {section where: component name} for a custom LWC the org does not have (issue 630)
+        self.lwc_left_out: set = set()  # chat: those sections with no question the org has fields for, left out of the build
         self.long_text = True        # the org has the long twins of label, help text and placeholder (fieldmap.LONG_TEXT)
         self.cut_text: list[str] = []  # wording an org without them cut at 255 characters
         self.map_left_out: list[str] = []  # Submission Field Map entries whose question the section no longer has
@@ -790,7 +795,11 @@ class Build:
             record[N + "Component_Section_Text__c"] = section["display_text"]
             record[N + "Message_Variant__c"] = section.get("variant") or "default"
             return record
-        if record[N + "Component_Type__c"] in ("Flow", "Lightning Web Component"):
+        if self.chat and record[N + "Component_Type__c"] == "Lightning Web Component" and section_where(section) in self.lwc_missing:
+            # issue 630: the org has no such component, so the section would draw blank: it asks its questions directly until it is built
+            record[N + "Component_Type__c"] = "Field Set"
+            record.pop(N + "lwcComponentName__c", None)
+        elif record[N + "Component_Type__c"] in ("Flow", "Lightning Web Component"):
             return record  # the flow or LWC is built by its own skill; the section only names it
         component = components.get(section.get("component") or "") or {}
         decision = component.get("decision")
@@ -1243,37 +1252,35 @@ def conversion_lines(plan: dict) -> list[str]:
     """The records the design says the answers reach, when this build does not set the conversion that makes them (issue 613:
     the design and the build question said "saves to the Contact", and only after the build did chat say the Conversion Type
     was Bypass). The conversion's values depend on the org type and the extension (new-mapping-flow's household_setup.py),
-    so the build never guesses them: the question says plainly that it is the next step."""
+    so the build never guesses them: the question says plainly that it is the next step. The canvas facts say the same
+    sentence (conversionwords), so the build question never takes back what the canvas said."""
     template = plan.get("template") or {}
-    said = template.get("Conversion_Type__c")
-    if said and str(said) != "Bypass":
+    names = [] if conversionwords.set_by_plan(plan) else conversionwords.targets(plan)
+    if not names:
         return []
-    targets = [str(o).removeprefix(N).removesuffix("__c") for o in (plan.get("intake") or {}).get("objects") or []]
-    targets += [str(c.get("object") or "").removeprefix(N).removesuffix("__c") for c in plan.get("components") or []
-                if (c.get("form_template_mapping") or {}).get("fields")]
-    targets = [o for o in dict.fromkeys(targets) if o and o != "Form_Submission"]
-    if not targets:
-        return []
-    records = f"the {', '.join(targets)} record{'s' if len(targets) > 1 else ''}"
-    if not said and (plan.get("build") or {}).get("template_id"):  # an update leaves the org's value as it is (issue 620)
+    if not template.get("Conversion_Type__c") and (plan.get("build") or {}).get("template_id"):  # an update leaves the org's value as it is (issue 620)
         return [f"This build leaves the form's conversion settings (Conversion Type) as they are in your org: creating or updating "
-                f"{records} from each submission depends on them."]
-    return [f"Not in this build: creating or updating the {', '.join(targets)} record{'s' if len(targets) > 1 else ''} from each "
-            "submission. The answers save on the Form Submission, and its Conversion Type stays Bypass until the conversion is set "
-            "up, the next step after this build."]
+                f"{conversionwords.records(names)} from each submission depends on them."]
+    return [conversionwords.not_built(plan)]
 
 
 def library_lines(plan: dict) -> list[str]:
-    """Each match, by name, in the build's own question: the person answers them in the same yes, naming the ones to reuse."""
+    """Each match, by name, in the build's own question: the person answers them in the same yes, naming the ones to reuse. A
+    library saved before field labels (form-design's intake.library_stale, issue 635) is said too, so a section the old library
+    missed is never built new without the person knowing why."""
     asks = library_asks(plan)
+    stale = (plan.get("intake") or {}).get("library_stale") or {}
+    old = ([f"Your component library was saved before it kept each component's own question labels, so {len(stale['components'])} of its "
+            "components were matched on field names only and a section may have missed one. Refreshing the library first, then the "
+            "design, would check them again."] if stale.get("components") else [])
     if not asks:
         if not (plan.get("intake") or {}).get("library_declined"):
-            return []
+            return old
         reused = any(c.get("decision") == "reuse" for c in plan.get("components") or [])
         return [NOT_CHECKED_SOME if reused else NOT_CHECKED_LINE]
     head = "this section" if len(asks) == 1 else f"{len(asks)} sections"
     return [f"Your component library fits {head}. Each is built new unless your yes names it:",
-            *(f"- {c['library_match'].get('question') or 'Reuse your ' + c['library_match']['name'] + '?'}" for c in asks)]
+            *(f"- {c['library_match'].get('question') or 'Reuse your ' + c['library_match']['name'] + '?'}" for c in asks), *old]
 
 
 def take_library_answers(plan: dict, names: list[str]) -> list[str]:
@@ -1395,7 +1402,7 @@ def ask_first(plan: dict, org, settings: dict) -> dict:
     where = settings.get("org_name") or info.get("Name")
     pages = plan.get("pages") or []
     lines = [f"- Form Template: {(plan.get('template') or {}).get('Name')}"]
-    lines += [f"- Page {n}, {p.get('Page_Label__c') or 'untitled'}: " +
+    lines += [f"- {chatbuild.page_name(n, p.get('Page_Label__c'))}: " +
               ", ".join(str(s.get("Title__c") or s.get("Header_Title__c") or "untitled") for s in p.get("sections") or []) for n, p in enumerate(pages, 1)]
     verb = "update" if row else "build"
     note = ("The template and its pages are updated, every section is written again, and a page the plan no longer has is deleted." if row
@@ -1594,7 +1601,8 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
             if page.get("condition") and run.keeps_rule(page["condition"], "page", f"page {page.get('Page_Label__c')}"):
                 record[N + "Conditional_Logic__c"] = run.rule_json(page["condition"])
             pages.append(record)
-            for section_index, section in enumerate(page.get("sections") or []):
+            kept = [s for s in page.get("sections") or [] if not (run.chat and section_where(s) in run.lwc_left_out)]
+            for section_index, section in enumerate(kept):  # issue 630: a missing custom component with no questions of its own is left out
                 sections.append((page_key, run.section_record(section, components, page_key, section_index)))
         return pages, sections
 
@@ -2011,6 +2019,10 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
         wanted.setdefault(obj, set()).update(chatbuild.spellings(field["field"], namespace))
     for parameter in plan.get("url_parameters") or []:
         wanted.setdefault(chatbuild.SUBMISSION, set()).update(chatbuild.spellings(parameter.get("field") or "", namespace))
+    for section, _ in lwc_sections(plan):  # a custom LWC's own questions, asked directly when the org lacks it (issue 630)
+        for f in section.get("fields") or []:
+            if f.get("field"):
+                wanted.setdefault(ns_object(section.get("object") or "Form_Submission__c"), set()).update(chatbuild.spellings(f["field"], namespace))
     for page in plan.get("pages") or []:  # a rule's field is spelled as the org spells it, so it is read too
         for holder in [page, *(page.get("sections") or []), *(f for s in page.get("sections") or [] for f in s.get("fields") or [])]:
             rule = holder.get("condition") or {}
@@ -2064,8 +2076,15 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
         reader.query(chat_header_soql(choice["shape"]))
     facts["open_to"] = open_to(plan, namespace, reader)
     facts["guest_read"] = guestread.check(plan, namespace, reader, (settings or {}).get("audiences"))
+    chat_picklists(plan, components, run, namespace, reader)
+    chat_lwcs(plan, run, reader)
     if reader.needs:
         return facts
+    for section, _ in lwc_sections(plan):
+        obj = ns_object(section.get("object") or "Form_Submission__c")
+        asks = [f for f in section.get("fields") or [] if f.get("field")]
+        if section_where(section) in run.lwc_missing and (not asks or any(not chatbuild.spellings(f["field"], namespace) & have.get(obj, set()) for f in asks)):
+            run.lwc_left_out.add(section_where(section))
     if not facts["known"][chatbuild.TEMPLATE]:
         raise BuildError("Form Template is not visible in this org: is Flow Tool Kit installed, and can this user see it?")
     if template_id and not facts["template"]:
@@ -2098,6 +2117,132 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
                          "answer form-only; nothing was written.")
     row_form_gate(plan, run.kinds, chat=True)
     return facts
+
+
+def made_field_lines(plan: dict) -> list[str]:
+    """The canvas counted the plan's new fields (planrules.facts); by the build question chat has read every one in the org (a
+    missing one stops it before here), so the question says where they went instead of a count that differs (chat test F1/C2:
+    "3 new fields" on the canvas, then a build with none)."""
+    labels = list(dict.fromkeys(str(f.get("label") or f.get("field")) for page in plan.get("pages") or [] for section in page.get("sections") or []
+                                for f in section.get("fields") or [] if f.get("new_field")))
+    if not labels:
+        return []
+    one = len(labels) == 1
+    return [f"The {'new field' if one else f'{len(labels)} new fields'} the canvas counted ({', '.join(labels)}) {'is' if one else 'are'} in your org "
+            f"now, so this build creates no field: it puts {'that question' if one else 'those questions'} on {'it' if one else 'them'}."]
+
+
+PICKLIST_VALUES = ("SELECT EntityParticle.QualifiedApiName, Value, Label FROM PicklistValueInfo WHERE EntityParticle.EntityDefinition.QualifiedApiName = "
+                   "'{obj}' AND EntityParticle.QualifiedApiName IN ({names})")
+
+
+def chat_picklists(plan: dict, components: dict, run, namespace: str | None, reader) -> None:
+    """Issue 631: every planned choice of a field the org has, against that field's own list, read in chat before the question (one read
+    per object, PicklistValueInfo: the field's active values; a global value set's fields answer with the set's). A choice the list lacks
+    is named exactly, never "likely": the question says it, and each one can be added from here after its own yes, or in Setup. A field
+    whose read holds no values is named as not checked. A plan whose choices are none of the field's values (the form would show the
+    field's own) is a stop, as on a real build."""
+    wanted: dict = {}
+    for where, obj, f in written_fields(plan, components, Names()):
+        if picklists.is_choice(f) and not f.get("new_field") and run.kept(f):
+            wanted.setdefault(obj, []).append((where, f))
+    if not wanted:
+        run.picklists_read = True
+        return
+    gaps, unread = [], []
+    for obj, items in sorted(wanted.items()):
+        names = sorted({n for _, f in items for n in chatbuild.spellings(f["field"], namespace)})
+        rows = reader.query(PICKLIST_VALUES.format(obj=obj, names=quoted(names)))
+        if reader.needs:
+            continue
+        values: dict = {}
+        for r in rows:
+            name = (r.get("EntityParticle") or {}).get("QualifiedApiName") or r.get("EntityParticle.QualifiedApiName")
+            values.setdefault(name, []).append((html.unescape(str(r.get("Value"))), html.unescape(str(r.get("Label") or r.get("Value")))))
+        for where, f in items:
+            offered = next((values[n] for n in sorted(chatbuild.spellings(f["field"], namespace)) if n in values), None)
+            stored = next((n for n in sorted(chatbuild.spellings(f["field"], namespace)) if n in values), bare_field(f["field"]))
+            if offered is None:
+                unread.append(f"{f.get('label') or bare_field(f['field'])} ({obj}.{bare_field(f['field'])})")
+                continue
+            found = picklists.gap(picklists.planned(f), offered)
+            if found:
+                gaps.append({"where": where, "field": f"{obj}.{stored}", "label": f.get("label") or bare_field(f["field"]), "record_type": None,
+                             "offered": [v for v, _ in offered], **found})
+    if reader.needs:
+        return
+    misfits = [g for g in gaps if g["shows_all"] and g["offered"]]
+    if misfits:
+        raise BuildError("Not built: these questions' choices are none of their field's values, so the form would show the field's own:\n  " +
+                         "\n  ".join(f"{g['where']}: {g['field']} offers {', '.join(g['offered'][:6])}{' and more' if len(g['offered']) > 6 else ''}, "
+                                     f"and none of the planned {', '.join(g['missing'])}" for g in misfits) +
+                         "\nPut the question on a field whose values fit, or change its choices to the field's values. Nothing was written.")
+    run.picklist_gaps, run.picklists_unread, run.picklists_read = gaps, unread, True
+
+
+def picklist_lines(run) -> list[str]:
+    """The build question's own lines for choices the org's lists lack (issue 631): each field and exactly the values it lacks."""
+    lines = []
+    if run.picklist_gaps:
+        lines.append("Choices your org's lists do not have, so the form does not show them until each is added (from here, each after its own yes, "
+                     "or in Setup; it shows with no rebuild): " + "; ".join(f"{g['label']} ({g['field']}): {', '.join(g['missing'])}" for g in run.picklist_gaps) + ".")
+    if run.picklists_unread:
+        one = len(run.picklists_unread) == 1
+        lines.append(f"Not checked: the list{'' if one else 's'} of " + ", ".join(run.picklists_unread) + f" came back with no values, so whether "
+                     f"{'its' if one else 'their'} choices show is not known.")
+    return lines
+
+
+LWC_BUNDLES = "SELECT DeveloperName, NamespacePrefix FROM LightningComponentBundle WHERE DeveloperName IN ({names})"
+
+
+def lwc_parts(name: str) -> tuple[str | None, str]:
+    """("c" or the namespace, the bundle's name) from a section's lwcComponentName__c: c:feeSummary, c-fee-summary or ns:feeSummary."""
+    text = str(name or "").strip()
+    if ":" in text:
+        space, _, bundle = text.partition(":")
+    elif "-" in text:
+        space, _, rest = text.partition("-")
+        bundle = re.sub(r"-([a-z0-9])", lambda m: m.group(1).upper(), rest)
+    else:
+        space, bundle = "c", text
+    return (None if space in ("", "c") else space), bundle
+
+
+def lwc_sections(plan: dict) -> list[tuple[dict, str]]:
+    return [(section, str(section.get("lwcComponentName__c"))) for page in plan.get("pages") or [] for section in page.get("sections") or []
+            if section.get("Component_Type__c") == "Lightning Web Component" and section.get("lwcComponentName__c")]
+
+
+def chat_lwcs(plan: dict, run, reader) -> None:
+    """Issue 630: a custom LWC a section names is looked for in the org (Tooling, LightningComponentBundle) before the question. One the
+    org lacks would draw a blank section, and chat cannot deploy code: its section asks its own questions directly instead (or, with none,
+    is left out of the build), and the question says so in plain words."""
+    found = lwc_sections(plan)
+    if not found:
+        return
+    bundles = sorted({lwc_parts(name)[1] for _, name in found})
+    rows = reader.tooling_query(LWC_BUNDLES.format(names=quoted(bundles)))
+    if reader.needs:
+        return
+    there = {((r.get("NamespacePrefix") or None), r.get("DeveloperName")) for r in rows}
+    run.lwc_missing = {section_where(section): name for section, name in found if lwc_parts(name) not in there}
+
+
+def lwc_lines(plan: dict, run) -> list[str]:
+    """The build question's words for each custom component the org does not have (issue 630)."""
+    lines = []
+    for section, name in lwc_sections(plan):
+        if section_where(section) not in run.lwc_missing:
+            continue
+        title = section.get("Title__c") or section.get("Header_Title__c") or "untitled"
+        asks = [str(f.get("label") or bare_field(f.get("field"))) for f in section.get("fields") or [] if f.get("field")]
+        component = next((c for c in plan.get("components") or [] if c.get("key") and c.get("key") == section.get("component")), {})
+        what = str(section.get("what_it_does") or component.get("what_it_does") or "").strip().rstrip(".")
+        lines.append(f"The {title} section's custom component ({name}{': ' + what if what else ''}) is not built in this org yet, and chat cannot "
+                     "build code. " + ("Until it is, that section is left out of the form, so it never shows as a blank box." if section_where(section) in run.lwc_left_out else
+                                       f"Until it is, the form asks its questions directly: {', '.join(asks)}."))
+    return lines
 
 
 VIEW_SETUP = "SELECT PermissionsViewSetup FROM UserPermissionAccess"
@@ -2252,11 +2397,12 @@ CHAT_FOLLOW_UPS = {
                      "Not from chat yet: saving a flow. Build and turn it on before the form is opened."),
     "email templates": ("Email templates", "The template already names them; until they exist the package sends its built-in emails. Each can be built from here, after its own yes.",
                         "Not from chat yet: email templates. Until they exist the package sends its built-in emails; they are built in Claude Code."),
-    "picklist values": ("A value on a field's own list, on an object with no record types", "Check each planned option is a value of the field for the record type the form uses (on Form Submission, the one named "
-                        "Default): a value the field lacks never shows. Each missing one can be added from here, after its own yes, on a field of the org's own "
-                        "with its own list, on an object with no record types (newfields.py --chat value says when it cannot).",
-                        "Check each planned option is a value of the field for the record type the form uses (on Form Submission, the one named Default): a value the field lacks "
-                        "never shows. Not from chat yet: adding one. The person adds it in Setup, and it shows with no rebuild."),
+    "picklist values": ("A value on a field's own list, on an object with no record types", "These choices are not on their field's list in the org (read from it): "
+                        "the form does not show them until they are added. Each can be added from here, after its own yes: newfields.py --chat value --field "
+                        "<the field> --value <the value>, which says when it cannot (an object with record types, a package's or a standard field, a global "
+                        "value set); then the person adds that one in Setup. It shows with no rebuild.",
+                        "These choices are not on their field's list in the org (read from it): the form does not show them until they are added. Not from "
+                        "chat yet: adding one. The person adds each in Setup, and it shows with no rebuild."),
 }
 
 
@@ -2338,7 +2484,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     dropped = chatbuild.questions_dropped(requests, ids, facts["existing"].get("sections") or []) if template_id else []
     ask = chatbuild.build_ask(org, template_fields, by_page, requests, stay, facts["same_name"], reused, bool(template_id),
                               run.resuming and bool(template_id), texts, dropped)
-    ask = with_look(ask, (facts.get("look") or []) + header.chat_picture_lines(plan, report.get("brand_images"), run.form)
+    ask = with_look(ask, lwc_lines(plan, run) + picklist_lines(run) + made_field_lines(plan) + (facts.get("look") or []) + header.chat_picture_lines(plan, report.get("brand_images"), run.form)
                     + list(settings.get("canvas_changes") or []) + library_lines(plan))  # never a silent change after the canvas's yes
     ask = under_first(ask, conversion_lines(plan))
     writes, verb = sum(r["kind"] != "read" for r in requests), "finish" if run.resuming and template_id else "update" if template_id else "build"
@@ -2585,12 +2731,17 @@ def follow_ups(plan: dict, components: dict, run, template_fields: dict, handoff
                     "what": "The plan proposes these fields. Check each in the org (FieldDefinition through the connector) before writing any "
                             "record; if it lacks any, run the dry run again with --missing-fields naming them: it stops, and newfields.py --home "
                             "asks where their answers go. Never create a form while a field it needs has no home."})
-    if run.picklist_gaps:
+    if run.picklist_gaps and run.chat:  # issue 631: read from the org, each field with exactly the values it lacks
+        out.append({"follow_up": "picklist values", "skill": "build-template (newfields.py --chat value), or Setup",
+                    "names": [f"{g['label']} ({g['field']}): {', '.join(g['missing'])}" for g in run.picklist_gaps],
+                    "values": [{"field": g["field"], "value": v} for g in run.picklist_gaps for v in g["missing"]],
+                    "what": "These choices are not on their field's list in the org, so the form does not show them until they are added."})
+    elif run.picklist_gaps:
         out.append({"follow_up": "picklist values", "skill": "Setup, Object Manager: the field's values, then the record type's picklist values",
                     "names": [f"{g['field']}: {', '.join(g['missing'])} ({g['record_type']} record type)" for g in run.picklist_gaps],
                     "what": "The form offers only the planned values the field has for that record type, so these do not show until they "
                             "are added (a picklist value is metadata). The form already lists them, so no rebuild is needed."})
-    elif dry_run:
+    elif dry_run and not run.picklists_read:
         planned_choices = sorted({f"{obj}.{f['field']}" for _, obj, f in written_fields(plan, components, run.names)
                                   if picklists.is_choice(f) and run.kept(f)})
         if planned_choices:
@@ -2608,7 +2759,14 @@ def follow_ups(plan: dict, components: dict, run, template_fields: dict, handoff
                     "what": "The approved update changes a metadata component, which is a deploy; until then the section shows it as it is."})
     for skill, label in (("build-flow-section", "Flow Sections"), ("build-custom-lwc", "custom LWCs")):
         names = [h.get("flow") or h.get("component") for h in handoff_list if h.get("skill") == skill]
-        if names:
+        if names and skill == "build-custom-lwc" and run.chat:  # issue 630: never a deploy "from Claude Code" told to someone in chat
+            missing = set(run.lwc_missing.values())
+            out.append({"follow_up": label, "names": names, "skill": skill,
+                        "what": ("Not from chat: a custom component is code, and no connector route deploys code. " +
+                                 (f"{', '.join(sorted(missing))} {'is' if len(missing) == 1 else 'are'} not in the org yet: until a developer builds "
+                                  "and deploys it (build-custom-lwc), its section asks its questions directly, or is left out when it has none; then the "
+                                  "section is pointed at it in Form Builder." if missing else "The org has them, and the sections point at them."))})
+        elif names:
             out.append({"follow_up": label, "names": names, "skill": skill,
                         "what": f"The sections already name them; the {label} themselves are metadata, built and deployed from Claude Code."})
     emails = next((h["emails"] for h in handoff_list if h.get("skill") == "build-email-templates"), None)
