@@ -44,6 +44,26 @@ import flowjson  # noqa: E402
 SAVE, ON = "A flow, saved as a draft", "Turning a flow on"
 NOT_YET = {SAVE: "saving a flow", ON: "turning a flow on"}
 SAVE_PATH = "/services/data/v68.0/flowbuilder/flow/actions/save"  # 404 on API 67.0: the save is there from 68.0
+VALIDATE_PATH = "/services/data/v68.0/flowbuilder/flow/actions/validate"  # saves nothing: {"flow": {"fullName", "metadata"}}
+
+
+def hand_over(file: str, name: str, full: str, sent: dict, org_words: str) -> dict:
+    """Issue 633: what chat does when the connector answers the save with a server error (500 "Internal error" on every flow create, chat
+    test C1) and the read by name shows nothing was saved: it never sends the save again. It validates the same flow, which saves nothing,
+    so the person knows the file is sound, then hands over the file. Setup has no import for a flow file, so the file goes in with the
+    Salesforce CLI (Claude Code, or whoever deploys to the org), or is built in Flow Builder from it."""
+    base = os.path.basename(file)
+    return {"file": file,
+            "validate": {"method": "POST", "path": VALIDATE_PATH, "body": {"flow": {"fullName": full, "metadata": sent}}},
+            "words": (f"The connector cannot create flows yet: Salesforce answered the save of {name} with a server error, and the read shows nothing was "
+                      f"saved in {org_words}. I did not send it again, and nothing else was changed. Here is the flow as a file, {base}, ready to go in:\n"
+                      "- With the Salesforce CLI (Claude Code, or whoever deploys to your org): put it in force-app/main/default/flows/ of a Salesforce project "
+                      f"and run sf project deploy start --source-dir force-app/main/default/flows/{base} --target-org <your org>. It arrives as a draft; "
+                      "turn it on in Flow Builder.\n"
+                      "- Without the CLI: Setup has no import for a flow file, so build it in Setup, Flows, New Flow, following the file, then save and turn it on."),
+            "next": ("send `validate` once, as printed (it saves nothing), and say what it answered in one line: isSuccess true with no errors is \"Salesforce "
+                     "checked the flow and found no errors\"; otherwise each error's message. Then say `tell_them` word for word and attach `file`. "
+                     "Never send the save again, by this or any other route")}
 NEW, NEW_VERSION = "saveAsNewDefinition", "saveAsNewVersion"
 USER_MODE, SYSTEM = "UserMode", ("SystemModeWithSharing", "SystemModeWithoutSharing")
 KINDS = {"Flow": "a screen flow", "AutoLaunchedFlow": "an autolaunched flow"}
@@ -131,7 +151,8 @@ def save(args, read, org, cb) -> dict:
             "requests": [{"step": "save", "kind": "create", "object": "Flow", "method": "POST", "path": SAVE_PATH,
                           "body": {"flow": {"fullName": full, "metadata": sent}, "saveType": save_type}, "waits_for": [],
                           "say": f"The flow {label}: saved as a draft.", "look": {"by": "name", "soql": look, "tooling": True}, "read_back": read_back,
-                          "expect": {"Status": "Draft", "RunInMode": USER_MODE, "ProcessType": metadata["processType"]}, "metadata_sent": sent}],
+                          "expect": {"Status": "Draft", "RunInMode": USER_MODE, "ProcessType": metadata["processType"]}, "metadata_sent": sent,
+                          "hand_over": hand_over(args.file, name, full, sent, org.words)}],
             "yes_to": {"do": ["save", "create", "add"], "what": ["flow", "draft"], "names": [label, name],
                        "where": ["as a draft", "as draft", "in user mode", "as a draft in user mode", "as a draft, in user mode"]},
             "connector": SAVE_PLAN.format(name=name, org=org.words)}

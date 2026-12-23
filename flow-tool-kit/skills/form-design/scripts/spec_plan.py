@@ -75,9 +75,10 @@ LOOKUPS = {"lookup": "standard", "picker": "recordpicker"}
 PLACEHOLDERS = {"flow": ("Flow", "FlowApiName__c", "flow-section", "build-flow-section"),
                 "lwc": ("Lightning Web Component", "lwcComponentName__c", "custom-lwc", "build-custom-lwc")}
 SIGNERS = {"respondent": "respondent", "applicant": "respondent", "guardian": "guardian", "parent": "guardian"}
-# A library component is suggested for a section only on a strong overlap: the fields they share (labels ignored, as
-# org-catalog's match counts them) are at least AUTO_REUSE of the larger set, and every question of the section is on the
-# component, so a reused section never loses a question. 0.8 lets a component carry at most one field in five the source
+# A library component is suggested for a section only on a strong overlap in meaning (org-catalog's ocmatch.meaning: the
+# same field, or a field on the same object asking the same thing): every question of the section is held by the
+# component, so a reused section never loses a question, and the score (the smaller of the share of questions held and
+# the share of the component's fields used) is at least AUTO_REUSE. 0.8 lets a component carry at most one field in five the source
 # does not ask (named on its LIBRARY line); anything looser is not suggested. A suggestion is reused only on a yes.
 AUTO_REUSE = 0.8
 # A control's answer saves into an existing field of these types only (words of fields.json's type, lower case)
@@ -819,29 +820,33 @@ def matcher():
 
 
 def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
-    """Each section whose questions a library component holds (AUTO_REUSE) gets it as a suggestion (library_match), a mapped
-    one first; the section stays new until the person says reuse in the build question. Never a section the spec decided
-    (reuse or new), never a Repeater or Table section unless the component is a row form, and the reverse. A component is
-    suggested once per form, and never where its own fields are asked by another section (two addresses on one set of
-    Contact fields)."""
+    """Each section whose questions a library component holds in meaning (ocmatch.meaning at AUTO_REUSE, every question held)
+    gets it as a suggestion (library_match, with its score), a mapped one first; the section stays new until the person says
+    reuse in the build question. Never a section the spec decided (reuse or new), and never a Table's row form for a section
+    that does not repeat; a Repeater or Table section takes a single block as its row (issue 635). A component is suggested
+    once per form, and never where its own fields are asked by another section that is not a Repeater or Table (two
+    addresses on one set of Contact fields; a Repeater's rows are their own child submissions). Every section that is not
+    suggested one keeps its closest candidate, its score and why not (library_closest), so a no names what it looked at."""
     fields_doc = (library.get("fields") or {}).get("objects") or {}
     aims = {_object(o) for o in (plan.get("intake") or {}).get("objects") or []} | {_object(None)}
     rows = []
     for row in (library.get("index") or {}).get("components") or []:
         if not row.get("field_names") or row.get("active") is False or _object(row.get("object")) not in aims:
             continue  # an older library row lists no fields; a component on an object the form does not write is not reused
+        own = row.get("field_labels") or {}  # the component's own label on each field, when the library carries it
         fields = []
         for text in row["field_names"]:
             obj, _, name = str(text).rpartition(".")
             info = ((fields_doc.get(obj) or {}).get("fields") or {}).get(name) or {}
-            fields.append({"object": obj, "field": name, "label": info.get("label") or name})
+            fields.append({"object": obj, "field": name, "label": own.get(text) or info.get("label") or name})
         smap = row.get("submission_map") or {}
         rows.append((row, {"name": row["name"], "fields": fields, "submission_map": {"fields": smap, "lookup_field": row.get("lookup_field") or "ALL"} if smap else None}))
     components = {c.get("key"): c for c in plan.get("components") or []}
     design_of = lambda section: [{"object": f.get("object") or "Form_Submission__c", "field": None if f.get("new_field") else f.get("field"),
                                   "label": f.get("label")} for f in section["fields"]]
-    keys = {id(s): {ocmatch.field_key(f) for f in ocmatch.answers(design_of(s))} - {None} for _, s in plan_sections(plan)}
-    out, taken = [], set()
+    repeats = lambda section: (section.get("component_type") or section.get("Component_Type__c")) in ("Repeater", "Table")
+    keys = {id(s): {ocmatch.field_key(f) for f in ocmatch.answers(design_of(s))} - {None} for _, s in plan_sections(plan) if not repeats(s)}
+    out, taken = [], {}
     for _, section in plan_sections(plan):
         first = next((f.get("source_id") for f in section["fields"] if f.get("source_id") in placed), None)
         component = components.get(section.get("component"))
@@ -850,34 +855,51 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
         settings = placed[first][0]["settings"]
         if settings.get("reuse") or settings.get("new"):
             continue
-        repeat = (section.get("component_type") or section.get("Component_Type__c")) in ("Repeater", "Table")
+        repeat = repeats(section)
         design = design_of(section)
         if not ocmatch.answers(design):
             continue
-        elsewhere = set().union(*(k for i, k in keys.items() if i != id(section)))
-        best = None
-        for row, candidate in rows:
-            if bool(row.get("repeats")) != repeat or row["name"] in taken:
-                continue
-            if {ocmatch.field_key(f) for f in candidate["fields"]} & elsewhere:
-                continue
-            for view, fields in ocmatch.component_views(candidate, {}):
-                exact, loose = ocmatch.score(design, fields)
-                diff = ocmatch.differences(design, fields)
-                if loose < AUTO_REUSE or diff["design_adds"]:
-                    continue
-                rank = (bool(row.get("mapped")), loose, exact, -len(diff["existing_only"]))
-                if best is None or rank > best[0]:
-                    best = (rank, row, view, len(ocmatch.answers(fields)), diff)
-        if best is None:
-            continue
-        _, row, view, held, diff = best
-        taken.add(row["name"])
         title = str(section.get("Header_Title__c") or f"{placed[first][0]['title']} ({next(f.get('label') for f in section['fields'] if f.get('source_id') == first)})")
-        asked = len(ocmatch.answers(design))
+        elsewhere = set() if repeat else set().union(set(), *(k for i, k in keys.items() if i != id(section)))
+        best, closest = None, None
+        for row, candidate in rows:
+            for view, fields in ocmatch.component_views(candidate, {}):
+                fit = ocmatch.meaning(design, fields)
+                if not fit["held"]:
+                    continue
+                no = None
+                if row.get("repeats") and not repeat:
+                    no = "it is a Table's row form and this section does not repeat"
+                elif row["name"] in taken:
+                    no = f"it is already suggested for {taken[row['name']]}"
+                elif {ocmatch.field_key(f) for f in candidate["fields"]} & elsewhere:
+                    no = "another section of this form asks its fields"
+                elif fit["missing"]:
+                    no = f"it does not ask {', '.join(map(str, fit['missing']))}"
+                elif fit["score"] < AUTO_REUSE:
+                    no = (f"it adds {len(fit['unused'])} fields this section does not ask ({', '.join(map(str, fit['unused']))}), "
+                          f"under the {AUTO_REUSE} bar")
+                rank = (bool(row.get("mapped")), fit["score"], -len(fit["unused"]))
+                if no is None and (best is None or rank > best[0]):
+                    best = (rank, row, view, fit)
+                if no is not None and (closest is None or (fit["score"], fit["held"]) > (closest[0]["score"], closest[0]["held"])):
+                    closest = (fit, row, no)
+        if best is None:
+            if closest:
+                fit, row, no = closest
+                component["library_closest"] = {"name": row["name"], "label": row.get("label") or row["name"], "score": fit["score"],
+                                                "overlap": f"{fit['held']} of {fit['asked']} questions, {fit['used']} of its {fit['fields']} fields",
+                                                "why_not": no}
+            continue
+        _, row, view, fit = best
+        taken[row["name"]] = title
+        asked = fit["asked"]
         why = f"it holds all {asked} of this section's questions" + (" through its Form Template Mapping" if view == "mapped" else "")
-        if diff["existing_only"]:
-            why += f", and adds {', '.join(map(str, diff['existing_only']))} that the source does not ask"
+        moved = [p for p in fit["pairs"] if [str(p["design"]).casefold()] != [str(c).casefold() for c in p["component"]]]
+        if moved:
+            why += " (" + ", ".join(f"{p['design']} as {' and '.join(map(str, p['component']))}" for p in moved) + ")"
+        if fit["unused"]:
+            why += f", and adds {', '.join(map(str, fit['unused']))} that the source does not ask"
         mapped = bool(row.get("mapped"))
         label = row.get("label") or row["name"]
         # A suggestion, never a silent swap (issue 545): the section stays new, the canvas names the component, and
@@ -885,11 +907,12 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
         component["library_match"] = {
             "name": row["name"], "label": label, "object": row.get("object") or "Form_Submission__c", "shape": row.get("kind") or "record",
             "why": why, "mapped": mapped, **({"submission_map": row["submission_map"], "lookup_field": row.get("lookup_field") or "ALL"} if mapped else {}),
-            "overlap": f"{asked} of {held}", "section": title, "question": f"Reuse your {label} for {title}?", "answer": ""}
-        line = (f"LIBRARY: section {title!r} could reuse {row['name']} ({label}): {why}; "
+            "overlap": f"{asked} of {fit['fields']}", "score": fit["score"], "section": title, "question": f"Reuse your {label} for {title}?", "answer": ""}
+        line = (f"LIBRARY: section {title!r} could reuse {row['name']} ({label}), score {fit['score']}: {why}; "
                 + ("mapped to Form Submission" if mapped else "not mapped") + ". Drawn as a suggestion and asked by name in the build "
                 f"question; built new without a yes. To leave it out: \"section: {placed[first][0]['title']} | new\"")
-        out.append({"kind": "section", "auto": True, "asked": True, "section": title, "component": row["name"], "mapped": mapped, "why": why, "line": line})
+        out.append({"kind": "section", "auto": True, "asked": True, "section": title, "component": row["name"], "mapped": mapped, "why": why,
+                    "score": fit["score"], "line": line})
     return out
 
 
@@ -899,9 +922,31 @@ def record_reuse(plan: dict, title: str) -> None:
     for c in plan.get("components") or []:
         if c.get("reason") != starter_plan.NO_CATALOG:
             continue
-        match = c.get("library_match") or {}
-        c["reason"] = (f"library: {match['name']} suggested, asked by name in the build question" if match.get("name")
-                       else f"library: checked against {title or 'the component library'}, no component holds this section")
+        match, near = c.get("library_match") or {}, c.get("library_closest") or {}
+        if match.get("name"):
+            c["reason"] = f"library: {match['name']} suggested, asked by name in the build question"
+            continue
+        c["reason"] = f"library: checked against {title or 'the component library'}, no component holds this section"
+        if near.get("name"):  # what it looked at and why it said no (issue 635)
+            c["reason"] += (f"; closest: {near['label']} ({near['name']}), {near['overlap']}, score {near['score']}, "
+                            f"not used because {near['why_not']}")
+
+
+def stale_library(plan: dict, library: dict) -> list:
+    """A library saved before its components carried their own field labels (issue 635) matches on the org's field labels
+    alone ("Text Question 7"), so a section can miss a component that asks the same thing. Never silent: one LIBRARY line
+    names how many components lack them and asks for a refresh before the build question, and the plan records it."""
+    rows = [r for r in (library.get("index") or {}).get("components") or [] if r.get("field_names") and r.get("active") is not False]
+    old = sorted(str(r.get("name")) for r in rows if not r.get("field_labels"))
+    if not old:
+        return []
+    title = (library.get("index") or {}).get("title") or "the component library"
+    plan.setdefault("intake", {})["library_stale"] = {"components": old, "why": "saved before field labels"}
+    line = (f"LIBRARY: {title} is out of date: {len(old)} of its {len(rows)} components carry no field labels ({', '.join(old[:8])}"
+            f"{', ...' if len(old) > 8 else ''}), so they were matched on the org's field names alone and a section may miss one that "
+            "asks the same thing. Say so once, and offer to refresh the library (ftk-design-system org-components, \"Refresh my "
+            "component library\"), then run the spec again; never call a section unmatched on this library without saying it")
+    return [{"kind": "stale", "auto": True, "asked": False, "components": old, "line": line}]
 
 
 def match_library(plan: dict, placed: dict, library: dict, ocmatch=None) -> bool:
@@ -912,6 +957,7 @@ def match_library(plan: dict, placed: dict, library: dict, ocmatch=None) -> bool
     ocmatch = matcher() if ocmatch is None else ocmatch
     if ocmatch:
         matches += library_sections(plan, placed, library, ocmatch)
+        matches += stale_library(plan, library)
     if matches:
         plan["library_matches"] = matches
     return bool(ocmatch)

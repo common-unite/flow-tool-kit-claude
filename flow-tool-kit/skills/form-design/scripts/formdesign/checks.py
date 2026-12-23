@@ -333,6 +333,15 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         used = {f.get("source_id") for _, _, f in conditions.iter_fields(plan)}
         used |= {c.get("source_id") for _, _, f in conditions.iter_fields(plan) for c in (f.get("repeater") or {}).get("columns") or []}
         dropped = {d.get("source_id") for d in plan.get("dropped") or []}
+        # Issue 632: a field the source hides is never a visible question. It is dropped with its reason; a rule that reads it keeps
+        # reading its field (filled by a prefill or a link parameter), never the field shown as a checkbox or box to fill in
+        hidden = {f.get("id"): f.get("label") or f.get("id") for f in ir.get("fields") or []
+                  if f.get("id") and (f.get("input_type") == "hidden" or f.get("present_in_rendered_form") is False)}
+        for _, _, f in conditions.iter_fields(plan):
+            if f.get("source_id") in hidden and not f.get("ux_only"):
+                errors.append(f"source field {f['source_id']} ({hidden[f['source_id']]!r}) is hidden in the source, and the plan shows it as a question "
+                              f"({f.get('label')!r}): a hidden field stays hidden. Put it in dropped with its reason (hidden in the source), and let a rule "
+                              "that reads it read its field")
         for f in ir.get("fields") or []:
             if f.get("input_type") == "hidden" or f.get("present_in_rendered_form") is False or not f.get("label"):
                 continue

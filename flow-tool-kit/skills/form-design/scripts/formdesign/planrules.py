@@ -29,6 +29,7 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
+import conversionwords  # noqa: E402  what submissions create, in the build question's own words
 import sectiontitles  # noqa: E402  a section's number written once, one copy for the read and the design
 import headings  # noqa: E402  how the package draws a heading, one copy for the drawing and the build
 import writtenform  # noqa: E402  a page header as the build writes it, one copy for the drawing and the build
@@ -398,6 +399,12 @@ def facts(plan: dict, ir: dict | None) -> str:
         checked = "library_matches" in plan or "principles" in plan or bool(plan.get("build"))  # the org's library was read
     parts.append(f"{new} new field(s)" + ("" if checked or not new else
                  " proposed, not yet checked against your org (state it once in these words, never as a count it needs)"))
+    # What submitting does, in the build question's words: the canvas said "submitting creates a Contact" and the build question
+    # after its yes said the Conversion Type stays Bypass (chat test F1/C2). The build sets no conversion, so neither says it does
+    conversion = conversionwords.not_built(plan) if not (plan.get("build") or {}).get("template_id") else ""
+    if conversion:
+        parts.append(f"what submitting does, the build question's own words: \"{conversion}\" Never say submitting creates or updates "
+                     "a record before that step")
     # A section the canvas shows only by a rule is said as drawn: the canvas showed the guardian's section only for
     # "No, I am 16 or 17" while the reply said it showed for everyone (issue 461)
     ruled = [f"{s.get('Header_Title__c') or s.get('Title__c') or 'an untitled section'} shows only when "
@@ -494,12 +501,15 @@ def address_assumption(plan: dict) -> str:
             if f.get("control") == "Address" and (f.get("variant") or "Address") == "Address"]
     if not rows:
         return ""
+    # Country is a part only when the source asks it (issue 632): "Country included" only then
+    country = ", Country included" if any(f.get("control") == "Address" and f.get("variant") == "Country"
+                                          for _, _, _, section, _ in _sections(plan) for f in section.get("fields") or []) else ""
     if all(f.get("required") for f in rows):
-        return ("The address is required, so every part of it is, Country included: Flow Tool Kit's Address marks the whole address "
+        return (f"The address is required, so every part of it is{country}: Flow Tool Kit's Address marks the whole address "
                 "required, unless you tell me the address is optional.")
     if not any(f.get("required") for f in rows):
-        return "The address is optional, every part of it with it, Country included: Flow Tool Kit's Address takes one setting for the whole address."
-    return ("Each address is required or optional as a whole, Country included: Flow Tool Kit's Address takes one setting for the whole "
+        return f"The address is optional, every part of it with it{country}: Flow Tool Kit's Address takes one setting for the whole address."
+    return (f"Each address is required or optional as a whole{country}: Flow Tool Kit's Address takes one setting for the whole "
             "address, so a required address requires every part.")
 
 

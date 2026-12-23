@@ -124,6 +124,8 @@ def _block(block: list, fields: dict, new: bool, original: bool = False) -> list
             "placement": "submission: the Address component, its five parts on the address fields", "status": "supported",
             **({"address_heading": False} if original else {})}]
     for part, name in fields.items():
+        if part in addressparts.OPTIONAL and part not in by_part:
+            continue  # Country only when the source asks it (issue 632): the package draws the address without it
         asked = by_part.get(part) if by_part.get(part) is not street else None
         words = street["label"] if original and part == "Street" and by_part.get("Street") is street else addressparts.LABELS[part]
         out.append({**({"source_id": asked["source_id"]} if asked and asked.get("source_id") else {}),

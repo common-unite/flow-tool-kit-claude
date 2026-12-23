@@ -74,7 +74,8 @@ def _questions(plan: dict) -> list[dict]:
             for field in section.get("fields") or []:
                 out.append({"page": p, "section": _title(section), "label": _text(field.get("label")) or _text(field.get("field")),
                             "field": str(field.get("field") or ""), "control": " ".join(str(field.get(k) or "") for k in ("control", "variant")).strip(),
-                            "options": _options(field), "required": bool(field.get("required")), "columns": field.get("columns")})
+                            "options": _options(field), "required": bool(field.get("required")), "columns": field.get("columns"),
+                            "new": bool(field.get("new_field"))})
     return out
 
 
@@ -136,6 +137,27 @@ def changes(before: dict, after: dict) -> list[str]:
         if str(b["columns"]) != str(a["columns"]):
             out.append(f"{name} lays out its choices as {_columns(b['columns'])} on the canvas and {_columns(a['columns'])} when built")
     out += _texts(before, after)
+    out += _counts(before, after)
+    return out
+
+
+def _counts(before: dict, after: dict) -> list[str]:
+    """The counts the canvas reply said, when the plan to be built says others (chat test F1/C2: the canvas said 3 new fields
+    and submitting creates a Contact, the build question 0 new fields and no conversion; issue 636): each named with what changed."""
+    import conversionwords  # the shared folder is on the path: buildtemplate puts it there
+
+    out = []
+    was, now = [q for q in _questions(before) if q["new"]], [q for q in _questions(after) if q["new"]]
+    if len(was) != len(now):
+        kept = {(q["section"], q["label"]) for q in now}
+        placed = [q for q in was if (q["section"], q["label"]) not in kept]
+        out.append(f"the canvas counted {len(was)} new field{'' if len(was) == 1 else 's'}, and this build counts {len(now)}"
+                   + (f": {_names(placed)} {'is' if len(placed) == 1 else 'are'} now on {'a field' if len(placed) == 1 else 'fields'} your org has" if placed else ""))
+    said, built = conversionwords.not_built(before), conversionwords.not_built(after)
+    if conversionwords.set_by_plan(before) and not conversionwords.set_by_plan(after) and built:
+        out.append(f"the canvas had the submissions create {conversionwords.records(conversionwords.targets(before))}; this build does not: {built}")
+    elif said and not built and conversionwords.set_by_plan(after):
+        out.append(f"this build sets the conversion (Conversion Type {(after.get('template') or {}).get('Conversion_Type__c')}), which the canvas left for later")
     return out
 
 

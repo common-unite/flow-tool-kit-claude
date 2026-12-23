@@ -285,6 +285,6 @@ form-design's plan names controls as the design system does. Translate them exac
 | `option_descriptions` | `*__picklistOptionSettings__c` descriptions, keeping any label or icon already there |
 | `config` | Copied as given (`acceptedFormats__c`, `referenceFieldOverrideType__c` ...) |
 | A section's `rich_text` | Its own `richTextSection` ahead of the fields (frame `clean`), titled `<section title>: intro`, never `richText__c` on the input section, which renders out of line |
-| A section's fields | An `inputSection` titled with the section's title in a few plain words; each address its own `addressSection` (the row and all five parts, split out of a section of other fields, which `component.py check` refuses); `likertSection` when `inner_type` says so |
+| A section's fields | An `inputSection` titled with the section's title in a few plain words; each address its own `addressSection` (the row and its parts, Country only when the source asks it, split out of a section of other fields, which `component.py check` refuses); `likertSection` when `inner_type` says so |
 | A field or section `condition` | A rule in `*__conditionalLogic__r` with the plan's `label` as its `Label`, the element's `*__displayType__c` SHOW (or the plan's mode), one condition per `conditions[]` entry |
 | The component's `form_template_mapping` | `*__Submission_Field_Map__c`, inverted to be keyed by Form Submission field: `python3 scripts/component.py map plan.json --component <key>` |

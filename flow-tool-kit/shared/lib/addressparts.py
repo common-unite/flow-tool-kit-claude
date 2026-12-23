@@ -7,10 +7,11 @@ What the package draws (its address control, flowFormFieldAddress, and the form'
   components). An Address row among other fields, or in an input section, draws as a plain field: a custom address on
   `Id` shows as a "Record ID" box, a compound field as nothing.
 - The section holds one **Address row** (`addressFieldType__c` Address: the compound field, or `Id` for an address kept
-  in separate fields) and all five **parts**: Street, City, State, PostalCode and Country, each bound to a field. The
-  control shows the address only when every part is bound to a field the person can see; a part left out (most often
-  Country) leaves one blank box, with no search and no parts. Form Builder's own New Address section always makes the
-  row and the five parts.
+  in separate fields) and its **parts**: Street, City, State and PostalCode, each bound to a field, and **Country only
+  when the source asks it** (issue 632). Flow Tool Kit 5.6 and later draw an address with no Country part: its Country
+  box is locked and empty (the platform's address input cannot hide it), so nothing is asked or saved there. A street,
+  city, state or postal part left out still leaves one blank box, with no search and no parts. Form Builder's own New
+  Address section makes the row and all five parts; a design adds Country only when the source has a country question.
 - The **row decides what is required**. The control marks the whole address required (every part, Country included)
   when the row's `required__c` is true, the form requires every field, or a part's field is required in Salesforce
   itself; it never reads a part's own `required__c`. So a part the plan requires shows as optional under an optional
@@ -25,6 +26,7 @@ from __future__ import annotations
 import re
 
 PARTS = ("Street", "City", "State", "PostalCode", "Country")
+OPTIONAL = ("Country",)  # off unless the source asks it: Flow Tool Kit 5.6 and later draw an address without it (issue 632)
 ORDER = ("Address",) + PARTS
 # The part names the design system's Address component shows
 LABELS = {"Street": "Street", "City": "City", "State": "State/Province", "PostalCode": "Zip/Postal Code", "Country": "Country"}
@@ -177,17 +179,15 @@ def group_problems(run: list, where: str, variant_of=plan_variant, name_of=None)
         problems.append(f"{where}: the address parts have no Address row (variant Address: the address field, or Id for an address kept in "
                         "separate fields), so the package has nothing to draw")
     missing = [p for p in PARTS if p not in kinds]
+    if len(missing) < len(PARTS):  # Country is asked only when the source asks it (issue 632): never a problem when it is left out
+        missing = [p for p in missing if p not in OPTIONAL]
     if missing and len(missing) == len(PARTS) and row is not None and compound_parts(name_of(row)):
         parts = compound_parts(name_of(row))
         problems.append(f"{where}: the Address row on {name_of(row)} has no parts, so the package draws no address at all; add the five parts "
                         f"({', '.join(parts.values())}). form-design's draw_plan.py adds them for a standard address field")
     elif missing:
-        hint = ""
-        street = next((name_of(f) for f in run if variant_of(f) == "Street"), "")
-        if "Country" in missing and "Street" in street:
-            hint = f" (on this object perhaps {street.replace('Street', 'Country')}; check it is the country beside {street})"
-        problems.append(f"{where}: the address has no {', '.join(missing)} part. The package draws an address only with all five parts "
-                        f"(Street, City, State, PostalCode, Country), and draws one blank box otherwise: add a part for each{hint}")
+        problems.append(f"{where}: the address has no {', '.join(missing)} part. The package draws an address only with its Street, City, "
+                        f"State and PostalCode parts (Country only when the source asks it), and draws one blank box otherwise: add a part for each")
     return problems + required_problems(run, where, variant_of)
 
 

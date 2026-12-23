@@ -55,7 +55,7 @@ ADDITIONS = {
 # the reply says once). tests/skills/form-design/test_original_adds_nothing.py reads each page and fails when the words go.
 COMPONENTS = {
     "address": ("Address", "Address/README.md", "Always draw an address with this component", addressparts.PARTS,
-                "An address is asked with Flow Tool Kit's Address component: address search over Street, City, State, ZIP and Country."),
+                "An address is asked with Flow Tool Kit's Address component: address search over Street, City, State and ZIP, and Country only when the source asks it."),
     "consent": ("Checkbox", "Checkbox/README.md", "Consent and authorization belong in `attestation`", (),
                 "An agreement line is Flow Tool Kit's consent card, with your statement's exact words."),
     "signature": ("SignaturePad", "SignaturePad/README.md",

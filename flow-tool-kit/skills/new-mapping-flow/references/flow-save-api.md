@@ -47,7 +47,11 @@ Always **201**, made or not, so the status says nothing: `isSuccess` does.
 - **Refused:** `isSuccess` false, every Id null, and `errors` holding `{"message": ..., "errorCode": null, "erroneousElementApiName": ..., "erroneousElementType": ..., "erroneousFields": ...}`. Nothing was written.
 - **Saved with errors:** `isSuccess` true and `status` `InvalidDraft`, with each error in `warnings` (`errorCode` FIELD_NOT_FOUND, ELEMENT_INVALID_REFERENCE): the draft is in the org, and cannot be turned on until it is fixed in Flow Builder.
 - **Saved with warnings:** `isSuccess` true, `status` `Draft`, and `warnings` such as SCREEN_MISSING_FOOTER_AND_LIGHTNING_COMPONENT (a Flow Section's review screen hides its footer on purpose). No failure.
-- **Malformed** (an empty `flow`): 400 ILLEGAL_QUERY_PARAMETER_VALUE ("Missing required property: flow." or "saveType"), or 500 INTERNAL_ERROR "Failed to save and validate flow.": read by name before anything is sent again.
+- **Malformed** (an empty `flow`): 400 ILLEGAL_QUERY_PARAMETER_VALUE ("Missing required property: flow." or "saveType"), or 500 INTERNAL_ERROR "Failed to save and validate flow.": read by name first.
+
+### A 500 through the connector (chat test C1, issue 633)
+
+Through the Salesforce MCP connector every flow create answered 500 "Internal error" (this save and a Tooling `Flow` create alike), while `validate` answered, and `/headless/metadata` refuses Flow. So after one 500 the save is **never sent again**: `chatbuild.py unclear`, then the read by name. When the flow is not there, `chatbuild.py sent` prints `tell_them`, `validate` and `file` (`chatflow.hand_over`): send `validate` once (it saves nothing) and say in one line whether Salesforce found errors, then say `tell_them` word for word and attach the `.flow-meta.xml`. It says plainly that the connector cannot create flows yet, and gives the Salesforce CLI command (`sf project deploy start --source-dir ...`) for Claude Code or whoever deploys to the org. Setup has no import for a flow file, so without the CLI the flow is built in Flow Builder from the file. The file stops there. A 500 whose read finds the flow is a save that went through, and the build goes on.
 
 ### The read back
 
@@ -59,7 +63,7 @@ Whether an unclear save went through: Tooling `SELECT Id FROM Flow WHERE Definit
 
 ### Not used
 
-`POST /services/data/v68.0/flowbuilder/flow/actions/validate` takes `{"flow": {"fullName", "metadata"}}` and saves nothing: `{"errors": [], "isSuccess": true, "warnings": [...]}`. Its warnings do not say which stop a flow being turned on (a Flow Section's review screen warns, and is right), so chat does not use it: the save's own `status` says it.
+`POST /services/data/v68.0/flowbuilder/flow/actions/validate` takes `{"flow": {"fullName", "metadata"}}` and saves nothing: `{"errors": [], "isSuccess": true, "warnings": [...]}`. Its warnings do not say which stop a flow being turned on (a Flow Section's review screen warns, and is right), so chat uses it only after a 500 (above), to say whether Salesforce found errors: the save's own `status` says the rest.
 
 ## Turning a version on
 
