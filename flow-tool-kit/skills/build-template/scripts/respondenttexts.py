@@ -128,13 +128,43 @@ def only_merges(value) -> bool:
 PROMISE = re.compile(r"(?i)confirmation e-?mail|e-?mail(?:ed)? (?:you )?(?:a |your )?(?:confirmation|copy|receipt)|\b(?:check|watch|look in)\b[^.!?]*\b(?:inbox|e-?mail(?! address))\b"
                      r"|\b(?:look|watch) (?:out )?for\b[^.!?]*\be-?mail\b|\be-?mail from us\b|\b(?:receive|get|sent|send)\b[^.!?]*\b(?:confirmation|copy|receipt)\b[^.!?]*\b(?:by |in an? )?e-?mail\b"
                      r"|\b(?:receive|get|sent you|send you)\b[^.!?]*\be-?mail\b[^.!?]*\b(?:confirm|copy|receipt|shortly|soon|minutes)")
-STANDS = re.compile(r"(?i)(?:we|you|our|your|the|it|they|if|someone|a|please)\b")
 # What only looks like one: a sentence that says no email comes ("We will not send a confirmation email.", never "If you do not get one"),
 # and one that sends the person to their email for something else ("Please check your email for the interview date.")
 _NOT = r"(?:not|never|won't|don't|doesn't|isn't|aren't|can't|cannot|no longer)"
 SAYS_NONE = re.compile(rf"(?i)^(?!.*\b(?:if|unless|until|when|in case)\b).*(?:\b{_NOT} (?:\w+ ){{0,2}}(?:send|sent|sending|e-?mail|e-?mailed|get|receive|expect)\b|\bno (?:confirmation |automatic |automated )*(?:e-?mail|copy|receipt|confirmation)\b)")
 FOR_ELSE = re.compile(r"(?i)\b(?:check|watch|look in)\b[^.!?]*\b(?:inbox|e-?mail)\b for (?!(?:(?:a|an|the|your|our|its) )?(?:\w+ ){0,2}(?:confirm\w*|copy|receipt|e-?mail|message|link)\b)")
-CLAUSE = re.compile(r",?\s+(?:and|but|so)\s+(?=(?:we|you|our|your|the|it|they|if|someone)\b)", re.I)
+# Taking a promise out (issue 699). One rule: only what is a promise and nothing else goes, as a whole sentence or as a clause with its own subject. Every
+# word of it has to be one of the words below, so whatever else a sentence says ("Keep your receipt and ...") is never lost: it stays whole and is named.
+_BE = r"(?:will|would|can|could|should|must|may|might|is|are|was|were|has|have|had|do|does|did)\b"
+CLAUSE = re.compile(rf"(?:;\s+|,\s+so\s+|,?\s+(?:and|but)\s+)(?=(?:we|you|they|it|someone)(?:'|’|\s+)[a-z]|if\s)"  # a pronoun is a subject by itself; a noun is one after a comma, before a verb
+                    rf"|(?:;\s+|,\s+(?:and|but|so)\s+)(?=(?:our|your|the|an?)\s+(?:(?!(?:we|you|they|it|our|your|the|an?|that|which|who)\b)[\w'’-]+\s+){{1,4}}?{_BE})", re.I)
+_ANSWERS = r"(?:answers|responses|submission|application|registration|request|form|sign-?up|order|donation|entry|information|details|survey|rsvp|enrollment)"
+_NUMBER = r"(?:an?|the next|few|couple of|one|two|three|five|ten|fifteen|twenty|thirty|\d+(?:\s?(?:-|\u2013|to|or)\s?\d+)?)"
+_PLAIN = [(re.compile(pattern, flags), to) for pattern, flags, to in (  # what may go with a promise, each said as a word the promise is made of
+    (r"\bfrom (?:the |our )?(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b|(?:January|February|March|April|May|June|July|August|September|October|November|December)\b)"
+     r"[A-Z][\w&'’-]*(?: (?:(?:of|the|and|for|&) ){0,2}[A-Z][\w&'’-]*)*", 0, "soon"),
+    (r"\bfrom (?:us|our (?:team|staff|office))\b", re.I, "soon"),
+    (rf"\b(?:(?:with)?in |after )?(?:about )?(?:{_NUMBER} )+(?:business |working )?(?:moment|minute|hour|day)s?(?: or (?:two|so))?\b", re.I, "soon"),
+    (rf"\b(copy|summary|record|receipt|confirmation|e-?mail|message) (?:of|for|about|with|(?:to )?confirm(?:s|ing)?|that confirms) (?:your|the|this) (?:\w+ )?{_ANSWERS}\b", re.I, r"\1"),
+    (r"\b(?:at|to) the (?:e-?mail )?address (?:that )?you (?:gave|provided|entered|used|listed|shared)(?: us)?\b", re.I, "soon"),
+    (r"\bfor your records\b", re.I, "soon"))]
+_SOON = r"(?:please|then|also|soon|shortly|now|today|just|automatically)"
+_BAG = rf"(?:an?|the|your|our|this|for|in|by|on|at|to|via|with|of|you|e-?mails?|inbox|mailbox|message|confirmation|automatic|automated|separate|copy|receipt|spam|junk|folder|too|{_SOON})"
+_MAIL = r"\b(?:e-?mails?|inbox|mailbox|message|confirmation|copy|receipt|spam|junk)\b"
+_SAID = re.compile(rf"""(?:{_SOON}\ )*(?:
+      (?:you\ (?:can|should|may)\ |(?:don't|do\ not)\ forget\ to\ |(?:be|make)\ sure\ to\ )?(?:look(?:\ out)?|watch(?:\ out)?|check(?!\ \w+\ (?:copy|receipt|message))|expect|keep\ an\ eye(?:\ out)?(?:\ on)?)(?:\ {_BAG})+
+    | you(?:'ll|\ will|\ should|\ can\ expect(?:\ to)?)?(?:\ {_SOON})*(?:\ (?:receive|get|be\ (?:sent|emailed|receiving|getting))|(?<=\ expect))(?:\ {_BAG})+
+    | (?:we|our\ (?:team|office|system))(?:'ll|'ve|'re|\ will|\ have|\ are)?(?:\ {_SOON})*(?:\ be)?\ (?:sends?|sent|sending|e-?mail|e-?mailed|e-?mailing)(?:\ {_BAG})+
+    | (?:an?|the|your|our)(?:\ {_BAG})+?\ (?:will|should|is|has)(?:\ {_SOON})*(?:\ (?:be|been|being))?\ (?:sent|emailed|arrive|follow|come|coming|on\ (?:its|the)\ way)(?:\ {_BAG})*)""", re.I | re.X)
+_MORE = re.compile(rf"(?:an?|the|your|our|in|by|spam|junk|{_SOON})(?: {_BAG})*", re.I)  # "..., and your spam folder"
+_DANGLES = re.compile(r"(?i)\b(?:from|for|with|of|to|at|in|by|on|via|your|our|the|an?|and|or|but|if|about|within)\W*$")
+_HANGS = re.compile(r"(?i)\W*(?:if|when|once|after|before|unless|until|while|because|since|as|although|though|both|either|neither|not only|whether)\b[^,]*$")
+# What is left may not speak of what went: "You will get a confirmation email. It has your ticket number."
+_IT = r"(?:it|its|they|them|one|these|those|(?:the|this|that|your|our) (?:e-?mail(?! address)|message|link|copy|receipt|confirmation))"
+SPEAKS_OF_IT = re.compile(rf"(?i)\W*(?:{_IT}|this|that)\b|.*\b{_IT}\b")
+_NEXT_SPEAKS = re.compile(rf"(?i)\W*(?:it|its|they|these|those|(?:this|that) (?:e-?mail|message|link|copy|receipt|is|will|has|may|can|should))\b|\W*(?:if|when|once|until|unless)\b.*\b(?:it|one|them)\b"
+                          r"|.*\b(?:the|this|that|your|our) (?:confirmation )?e-?mail\b(?! address)")
+_SHORT = re.compile(r"(?i)(?:\b(?:dr|mr|mrs|ms|st|prof|rev|jr|sr|inc|ltd|co|no|vs|etc|approx|dept)|\b[a-z](?:\.[a-z])*|(?:^|\n)\W*(?:step )?\d+)\.$")
 BLOCK = re.compile(r"(?i)</?(?:p|li|ul|ol|div|h[1-6]|br)\b")
 CUT = "\x00"  # where something was taken out of a text, until what it leaves empty is gone too
 
@@ -157,24 +187,55 @@ def _units(markup: str) -> list[tuple[str, str]]:
     return out
 
 
-def _cuts(sentence: str) -> tuple[list[tuple[int, int]], int | None]:
-    """The parts of a sentence that promise an email, and where what is left of it begins when its beginning goes. "Look for a confirmation
-    email, and we will be in touch before the workshop." keeps its second half, which stands on its own."""
+def _nothing_else(text: str) -> bool:
+    """Whether a sentence or a clause is a promise of an email and says nothing else: every word is known, and each part of it is one."""
+    said = " ".join(text.replace("’", "'").split())
+    if not promises(said) or _DANGLES.search(said):
+        return False
+    for pattern, to in _PLAIN:
+        said = pattern.sub(to, said)
+    first, *more = re.split(r",? (?:and|or) |, ", re.sub(r"^((?:please|soon|shortly|then)), ", r"\1 ", said.rstrip(".!"), flags=re.I))
+    return bool(_SAID.fullmatch(first)) and all(_SAID.fullmatch(x) or _MORE.fullmatch(x) and (re.search(_MAIL, x, re.I) or re.fullmatch(_SOON, x, re.I)) for x in more)
+
+
+def _sentences(words: str) -> list[tuple[int, int, int]]:
+    """[(where a sentence begins, where it ends, where the next begins)]. A dot after "Dr", "5 p.m" or a step's number ends none, nor does one before
+    a small letter."""
+    out, start = [], 0
+    for gap in re.finditer(r"(?<=[.!?])\s+|\s*\n\s*", words):
+        if "\n" not in gap[0] and (_SHORT.search(words[start:gap.start()]) or words[gap.end():gap.end() + 1].islower()):
+            continue
+        out.append((start, gap.start(), gap.end()))
+        start = gap.end()
+    return [*out, (start, len(words), len(words))]
+
+
+def _cuts(sentence: str) -> tuple[list[tuple[int, int]], int | None] | None:
+    """The parts of a sentence that go, and where what is left begins when its beginning went; None when it stays as it is. "Look for a confirmation
+    email, and we will be in touch before the workshop." keeps its second half. The word that joined a kept clause to the ones before it stays with it."""
+    end = len(sentence.rstrip(".!? "))
     joins = [m.span() for m in CLAUSE.finditer(sentence)]
-    parts = list(zip([0, *(end for _, end in joins)], [*(start for start, _ in joins), len(sentence)]))
-    kept = [part for part in parts if not promises(sentence[slice(*part)])]
-    if kept == parts or not kept or not STANDS.match(sentence[kept[0][0]:]):
+    parts = list(zip([0, *(stop for _, stop in joins)], [*(start for start, _ in joins), end]))
+    goes = [_nothing_else(sentence[slice(*part)]) for part in parts]
+    if all(goes) or _nothing_else(sentence):
         return [(0, len(sentence))], None
-    end = len(sentence.rstrip(".!?"))
-    cuts = [(0, kept[0][0])] if kept[0][0] else []
-    cuts += [(one[1], other[0]) for one, other in zip(kept, kept[1:]) if parts.index(other) > parts.index(one) + 1]
-    cuts = [(a, b) if a == 0 else (a, b - len(re.match(r",?\s+(?:and|but|so)\s+$|", sentence[a:b][-6:])[0])) for a, b in cuts]
-    return cuts + ([(kept[-1][1], end)] if kept[-1][1] < end else []), kept[0][0] or None
+    if not any(goes) or any(promises(sentence[slice(*part)]) and not gone for part, gone in zip(parts, goes)):
+        return None
+    first = goes.index(False)
+    for n, (part, gone) in enumerate(zip(parts, goes)):
+        text = sentence[slice(*part)]
+        before, after = n and goes[n - 1], n + 1 < len(parts) and goes[n + 1]
+        if not gone and (any(goes[:n]) and SPEAKS_OF_IT.match(text) or before and re.search(r"(?i)\bso\s+$", sentence[:part[0]]) or after and (_HANGS.match(text) or _DANGLES.search(text))):
+            return None
+    cuts = [(0, parts[first][0])] if first else []
+    cuts += [(parts[n - 1][1], parts[n][1]) for n in range(first + 1, len(parts)) if goes[n]]
+    return cuts, parts[first][0] if first else None
 
 
 def cut(markup: str, theirs: str = "") -> tuple[str, list[str], list[str]]:
-    """(the text without the sentences that promise an email, those sentences, the ones that stay). Only those words go: every link, picture
-    and style around them is as it was (issue 689). One stays when it is the source's own (`theirs`), or when a link would go with it."""
+    """(the text without what promises an email, the sentences that changed, the ones that promise one and stay). Only those words go: every link,
+    picture and style around them is as it was (issue 689). A sentence stays, whole, when it is the source's own (`theirs`), when a link would go with
+    it, when it says anything else in the same clause, or when what is left would hang: half a line, a list's lead-in, a next sentence about "it"."""
     units = _units(markup)
     pieces, at = [piece for piece, _ in units], [n for n, (_, shown) in enumerate(units) for _ in shown]
     words = "".join(shown for _, shown in units)
@@ -182,28 +243,37 @@ def cut(markup: str, theirs: str = "") -> tuple[str, list[str], list[str]]:
     for n, piece in enumerate(pieces):
         inside = True if re.match(r"(?i)<a\s", piece) else False if re.match(r"(?i)</a\b", piece) else inside
         linked |= {n} if inside else set()
-    dropped, stay, start = [], [], 0
-    for gap in [*re.finditer(r"(?<=[.!?])\s+|\s*\n\s*", words), None]:
-        begin, stop, start = start, gap.start() if gap else len(words), gap.end() if gap else len(words)
-        sentence = words[begin:stop]
+    dropped, stay = [], []
+    spans, following = _sentences(words), None  # following: the next sentence that is still there, so the last one is settled first
+    for n in reversed(range(len(spans))):
+        begin, stop, start = spans[n]
+        sentence, after, following = words[begin:stop], following, (begin, stop)
         if not promises(sentence) and not any(map(promises, CLAUSE.split(sentence))):  # "no letter comes, but you will get a confirmation email"
             continue
-        cuts, first = _cuts(sentence)
+        cuts, first = _cuts(sentence) or ([], None)
+        whole, before = cuts == [(0, len(sentence))], words[:begin].rstrip()
         gone = {at[begin + i] for a, b in cuts for i in range(a, b)}
-        if theirs and " ".join(sentence.lower().split()) in theirs or gone & linked:
-            stay.append(sentence)
+        rest = words[slice(*after)] if after else ""
+        half = "\n" in words[:begin][len(before):] and before[-1:] not in tuple(".!?:") and sentence[:1].islower() or words[stop:start].startswith("\n") and sentence[-1:] not in tuple(".!?") and (
+            words[start:start + 1].islower())
+        leads = whole and before.endswith(":") and not (after and re.search(r"(?i)<li\b", between := "".join(pieces[at[stop - 1]:at[after[0]]])) and not re.search(r"(?i)</[uo]l\b", between))
+        if not cuts or theirs and " ".join(sentence.lower().split()) in theirs or gone & linked or half or leads or _NEXT_SPEAKS.match(rest):
+            stay.insert(0, sentence)
             continue
-        dropped.append(sentence)
-        if cuts == [(0, len(sentence))]:  # the space that joined it to its neighbor goes with it
-            space = range(stop, start) if gap and "\n" not in gap[0] else range(len(words[:begin].rstrip(" ")), begin)
+        dropped.insert(0, sentence)
+        if whole:  # the space that joined it to its neighbor goes with it
+            following = after
+            space = range(stop, start) if stop < start and "\n" not in words[stop:start] else range(len(words[:begin].rstrip(" ")), begin)
             gone |= {at[i] for i in space if words[i] == " "}
         if first is not None:
             pieces[at[begin + first]] = pieces[at[begin + first]].upper()
-        for n in gone:
-            pieces[n] = CUT if not pieces[n].startswith("<") or len(pieces[n]) == 1 or re.match(r"(?i)<br\b", pieces[n]) else pieces[n]
+        for i in gone:
+            pieces[i] = CUT if not pieces[i].startswith("<") or len(pieces[i]) == 1 or re.match(r"(?i)<br\b", pieces[i]) else pieces[i]
     left, before = "".join(pieces), None
     while left != before:
-        before, left = left, re.sub(rf"(?is)<(\w+)\b[^>]*>[\s{CUT}]*{CUT}[\s{CUT}]*</\1\s*>", CUT, left)
+        before, left = left, re.sub(rf"(?is)<(\w+)\b[^>]*>(?:\s|&nbsp;|{CUT})*{CUT}(?:\s|&nbsp;|{CUT})*</\1\s*>", CUT, left)
+    # The line a sentence had to itself goes with it, and leaves no empty one
+    left = re.sub(rf"(?i)<br\s*/?>[\s{CUT}]*{CUT}[\s{CUT}]*(?=<br\b)", "", re.sub(rf"(?i)(<(?:p|li|div)\b[^>]*>)[\s{CUT}]*{CUT}[\s{CUT}]*<br\s*/?>", r"\1", left))
     return left.replace(CUT, ""), dropped, stay
 
 
@@ -216,8 +286,8 @@ def without_promise(text: str) -> tuple[str, list[str]]:
 def settle_promise(plan: dict, sends: bool, source: str = "") -> list[str]:
     """The confirmation page never promises an email nobody sends (issue 674: a chat build leaves the emails off, and its page said
     "Look for a confirmation email from us"). What the draft wrote is taken out of the plan's message; the source form's own words
-    stay (`source`: everything the source says), and so do a sentence that holds a link and a message with nothing else in it. Every
-    one is a line for the build question. [] when the emails are on or nothing is promised."""
+    stay (`source`: everything the source says), and so do a sentence that says anything else beside it (see `cut`) and a message with
+    nothing else in it. Every one is a line for the build question. [] when the emails are on or nothing is promised."""
     message = given(plan, MESSAGE)
     if sends or not message:
         return []

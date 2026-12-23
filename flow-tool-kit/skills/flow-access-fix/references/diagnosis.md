@@ -54,7 +54,7 @@ A flow refused for access starts and stops at once: the log shows `FLOW_CREATE_I
 | The guest user | `SELECT Name, MasterLabel, GuestUserId, Status FROM Site WHERE Name = '<Site_Name>' OR MasterLabel = '<Site_Name>'` | `Name` is also the name guest sharing rules use for the site |
 | What the running user holds | `SELECT PermissionSetId, PermissionSet.Name, PermissionSet.IsOwnedByProfile, PermissionSet.PermissionsRunFlow FROM PermissionSetAssignment WHERE AssigneeId = '<user Id>'` | Includes the profile's own set. Step two passes when one of these grants the flow |
 | Sharing model | `SELECT QualifiedApiName, InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName IN ('Campaign')` | External Private: portal users need sharing. Guests always need a guest rule, whatever this says |
-| Object and field read | `ObjectPermissions` and `FieldPermissions` where `ParentId` is in the user's sets | Read on the object and every field the flow uses |
+| Object and field read | `ObjectPermissions` and `FieldPermissions` where `ParentId` is in the user's sets | Read on the object and every field the flow uses. The parts of an address or a name have no permission of their own: `Contact.MailingStreet` is opened by `Contact.MailingAddress`, a custom `Home__Street__s` by `Home__c`, and `FirstName` by nothing (everyone who reads the object reads the name) |
 
 Guest sharing rules are metadata and no SOQL reaches them: retrieve `SharingRules:<Object>` in Claude Code, or read Setup, Sharing Settings, the object's Sharing Rules list, in chat.
 

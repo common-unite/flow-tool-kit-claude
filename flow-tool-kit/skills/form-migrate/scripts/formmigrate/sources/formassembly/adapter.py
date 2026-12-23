@@ -33,9 +33,8 @@ That makes it the reference adapter. A new source implements the same
 
 from __future__ import annotations
 
-import re
-
 from ... import ir
+from . import prices
 
 
 def build(
@@ -105,10 +104,12 @@ def build(
     if connector_model is not None:
         document["connector"] = _build_connector(connector_model, alias_export)
 
-    mismatches = price_mismatches(document["fields"])
-    if mismatches:
-        document["form"]["price_mismatches"] = mismatches
-    document["findings"] = _collect_findings(alias_export, form_model, connector_model, mismatches)
+    # A choice whose words and number differ: asked about, or settled by the page's own script (issue 705), each part named
+    mismatches, settled = prices.compare(document["fields"], document["custom_scripts"])
+    for key, found in (("price_mismatches", mismatches), ("prices_settled", settled)):
+        if found:
+            document["form"][key] = found
+    document["findings"] = _collect_findings(alias_export, form_model, connector_model, mismatches, settled)
 
     # finalize resolves condition references and derives branch analysis against
     # the alias export, which is the only thing that can turn a tfa_ id into a
@@ -170,28 +171,8 @@ def _name_unlabelled(fields: list[dict], form_model) -> None:
 def _choice_value(form_model, option) -> dict:
     """What a choice counts as in the form's own calculations, when the page says it."""
     value = getattr(form_model.inputs.get(option.alias_id), "choice_value", None)
-    return {"calc_value": value} if value else {}
-
-
-_PRICE = re.compile(r"\$\s*(\d[\d,]*(?:\.\d+)?)")
-
-
-def price_mismatches(fields: list[dict]) -> list[dict]:
-    """Each choice whose printed price is not what the form counts it as ("Yellow ($15.00)" counted as 12.00): ``[{"source_id",
-    "label", "choice", "printed", "counted"}]``. Which one is right is the organization's to say, never copied in silence."""
-    out = []
-    for entry in fields:
-        for option in entry.get("options") or []:
-            printed = _PRICE.findall(str(option.get("label") or ""))
-            try:
-                counted = float(option["calc_value"])
-                price = float(printed[0].replace(",", "")) if len(printed) == 1 else None
-            except (KeyError, ValueError):
-                continue
-            if price is not None and price != counted:
-                out.append({"source_id": entry["id"], "label": entry["label"], "choice": option["label"],
-                            "printed": f"${price:,.2f}", "counted": f"${counted:,.2f}"})
-    return out
+    name = getattr(form_model.inputs.get(option.alias_id), "variable", None)
+    return {"calc_value": value, **({"calc_name": name} if name else {})} if value else {}
 
 
 def _seen_text(document: dict, form_model) -> list[dict]:
@@ -333,7 +314,7 @@ def _predicate_to_dict(predicate) -> dict | None:
     }
 
 
-def _collect_findings(alias_export, form_model, connector_model, mismatches=()) -> list[dict]:
+def _collect_findings(alias_export, form_model, connector_model, mismatches=(), settled=()) -> list[dict]:
     """All findings, tagged by which input produced them."""
     findings = []
     sources = [("aliases", alias_export.findings), ("form", form_model.findings)]
@@ -350,8 +331,9 @@ def _collect_findings(alias_export, form_model, connector_model, mismatches=()) 
         )
     for source, items in sources:
         findings.extend({"source": source, "message": message} for message in items)
-    findings.extend({"source": "price", "message": f"“{m['choice']}” counts as {m['counted']} in the form's calculation: ask "
-                     "which amount is charged; never copy either without asking."} for m in mismatches)
+    findings.extend({"source": "price", "message": f"“{m['choice']}”: {m['said']}. Which one is right is not settled by the page: ask; never "
+                     "copy either without asking."} for m in mismatches)
+    findings.extend({"source": "price", "message": f"“{m['choice']}”: {m['said']}. The price is {m['printed']}; nothing to ask."} for m in settled)
     return findings
 
 

@@ -13,9 +13,25 @@ from __future__ import annotations
 import copy
 import re
 
+import addressparts
+
 N = "FlowToolKit__"
 # A name Form Builder made (Form_ab12cd_ef34gh, Acco_bil2g79ff_bil2g7ba13h06o3l01GXNeAAO): it says nothing to a person
 MACHINE_NAME = re.compile(r"^(?:FlowToolKit__)?(?:Form_(?=\w*\d)[a-z0-9]{6,}_\w{6,}|[A-Z][a-z]{1,3}_[a-z0-9]{8,}_\w{12,})$")
+
+
+OWN = "submission: the reused component's own question"
+WORDS = "the reused component's own words, as the reuse question said"
+# A match this strong is the recommendation, and the build's plain yes reuses it (issue 693); a weaker one is only named
+STRONG = 0.8
+
+
+def by_default(match: dict | None) -> bool:
+    return bool((match or {}).get("name")) and float(match.get("score") or 0) >= STRONG
+
+
+def percent(match: dict) -> str:
+    return f"match {round(float(match.get('score') or 0) * 100)}%"
 
 
 def bare(name) -> str:
@@ -39,7 +55,8 @@ def called(row: dict, asked: bool = False) -> str:
 
 
 def named(names) -> str:
-    names = [str(n) for n in names]
+    """The names in one phrase, each without the period its own words end with: the sentence has its own."""
+    names = [re.sub(r"(?<!\.)\.$", "", str(n).rstrip()) for n in names]
     return f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else "".join(names)
 
 
@@ -68,6 +85,38 @@ def _follow(plan: dict, entry: dict, old: str, new: str) -> None:
         walk(plan.get(part))
 
 
+def _mark(entry: dict, required: bool) -> None:
+    """The component's own required flag. One that is not the original's is the person's answer to the reuse question, which says it."""
+    if bool(entry.get("required")) != bool(required) and not entry.get("required_change"):
+        entry["required_change"] = f"the reused component leaves it {'required' if required else 'optional'}, as the reuse question said"
+    entry["required"] = bool(required)
+
+
+def follow_row(fields: list) -> None:
+    """An address's own row decides what the form marks required (addressparts), so over a reused component's parts it follows them. The
+    original's row stayed required over parts the component leaves optional, and the canvas could not be drawn again (issue 705)."""
+    for kind, run in addressparts.groups(fields):
+        row = next((f for f in run if addressparts.plan_variant(f) == "Address"), None) if kind == "address" else None
+        parts = [f for f in run if f is not row]
+        if row is not None and parts and all("required" in f for f in parts):
+            _mark(row, any(f["required"] for f in parts))
+
+
+def mend(plan: dict) -> list[str]:
+    """A plan that reused a component before issue 705: its questions say where they are saved in words no drawing takes, its address row
+    kept the original's required flag, and its own words read as mistakes. One line per section put right."""
+    reused, lines = {c.get("key") for c in plan.get("components") or [] if isinstance(c, dict) and c.get("decision") == "reuse"}, []
+    for section in (s for p in plan.get("pages") or [] for s in p.get("sections") or [] if s.get("component") in reused):
+        old = [f for f in section.get("fields") or [] if f.get("placement") == OWN.split(": ", 1)[1]]
+        for f in old:
+            f.update(placement=OWN)
+            f.setdefault("label_change", WORDS)
+        if old:
+            follow_row(section["fields"])
+            lines.append(f"{section.get('Header_Title__c') or section.get('Title__c') or 'a section'}: drawn as the component it reuses")
+    return lines
+
+
 def take(plan: dict, component: dict, section: dict, holds: dict) -> None:
     """The section's questions become the component's own: its fields, labels and required flags, in place. A whole name the
     component asks as First and Last becomes those two. What it asks besides goes in component["adds"], named and never drawn as
@@ -89,10 +138,13 @@ def take(plan: dict, component: dict, section: dict, holds: dict) -> None:
                 entry.pop(key, None)
             if not n and old and bare(old) != bare(own["field"]):
                 _follow(plan, entry, old, own["field"])
-            entry.update(field=own["field"], label=own["label"], placement="the reused component's own question")
+            if " ".join(str(entry.get("label") or "").split()).casefold() != " ".join(str(own["label"] or "").split()).casefold():
+                entry.setdefault("label_change", WORDS)
+            entry.update(field=own["field"], label=own["label"], placement=OWN if bare(own.get("object") or "Form_Submission__c") == "Form_Submission__c" else OWN.replace("submission", "source-object", 1))
             if "required" in own:
-                entry["required"] = own["required"]
+                _mark(entry, own["required"])
     adds = [{k: a[k] for k in ("field", "label", "required") if k in a} for a in (holds or {}).get("adds") or []]
+    follow_row(fields)
     component.pop("adds", None)
     if adds:
         component["adds"] = adds

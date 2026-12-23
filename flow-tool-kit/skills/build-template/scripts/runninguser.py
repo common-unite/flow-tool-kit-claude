@@ -12,7 +12,7 @@ that records it creates show that user as creator and owner.
 Salesforce has no Setup screen that creates the config: it is deployed as metadata. This script writes the file, checks
 the user (with --org: active, and a System Administrator), and prints the remaining steps:
 
-    1. Deploy it: sf project deploy start --source-dir <project-dir>/force-app/main/default/platformEventSubscriberConfigs --target-org <org-alias>
+    1. Deploy it: sf project deploy start --source-dir <the file it wrote> --target-org <org-alias>
     2. Setup, Platform Events, Form Submission Convert, Subscriptions, Manage next to Form_Submission_Convert:
        Suspend and confirm, then Resume and confirm. Resume processes any event that arrived meanwhile.
     3. Check: the Subscriptions list shows the user in the User column, and a test submission's confirmation is logged
@@ -26,6 +26,7 @@ import argparse
 import html
 import json
 import pathlib
+import shlex
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -71,7 +72,7 @@ def main(argv=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(config_xml(args.user))
     print(json.dumps({"written": str(path), "next": [
-        f"sf project deploy start --source-dir {path.parent} --target-org <org-alias>",
+        f"sf project deploy start --source-dir {shlex.quote(str(path))} --target-org <org-alias>",
         "Setup, Platform Events, Form Submission Convert, Subscriptions, Manage: Suspend, then Resume",
         "Check the User column shows the user, then test with a fake example.org recipient (never a real mailbox) and read the "
         "confirmation back from the org: it carries the PDF"]}, indent=1))

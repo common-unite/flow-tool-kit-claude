@@ -14,7 +14,7 @@ Set it once per org:
    python3 scripts/runninguser.py --user <username> --out <project-dir> --org <org-alias>
    ```
    It writes `platformEventSubscriberConfigs/Form_Submission_Convert_Running_User.platformEventSubscriberConfig-meta.xml`, consumer `FlowToolKit__Form_Submission_Convert`. Salesforce has no Setup screen that creates one.
-3. Deploy it, once the person agrees: `sf project deploy start --source-dir <project-dir>/force-app/main/default/platformEventSubscriberConfigs --target-org <org-alias>`.
+3. Deploy it, once the person agrees: `sf project deploy start --source-dir <project-dir>/force-app/main/default/platformEventSubscriberConfigs/Form_Submission_Convert_Running_User.platformEventSubscriberConfig-meta.xml --target-org <org-alias>`.
 4. Setup, Platform Events, **Form Submission Convert**, Subscriptions, **Manage** next to `Form_Submission_Convert`: **Suspend** and confirm, then **Resume** and confirm. Without this Salesforce can take an unspecified time to use the new user; Resume processes any event that arrived meanwhile.
 5. Check: the Subscriptions list shows the user in the User column, and, when the person asks build-email-templates for a test email (it asks before creating one, to its fake test recipient, never a real mailbox), the Conversion Log shows the confirmation with the PDF attached.
 

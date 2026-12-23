@@ -5,6 +5,8 @@ Read this before reporting an email build done. Each row is a mistake seen on a 
 | Mistake | Instead |
 |---|---|
 | `{{Form_Template__r.Name}}` or any relationship merge | Direct Form Submission fields; write the form's name into the words |
+| A multi-select answer merged as it is, or "a new field would be needed" and nothing offered | The build merges a list field and the one question names it with its access; turned down, `--no-list-field` and the email says what the semicolon is |
+| "The form names this template already" and "it does not until it is named there" in one reply | The one line the question prints, read from the form |
 | A resume link built with `pv9` or `recordId` | Merge `{{FlowToolKit__Internal_Resume_Link__c}}` |
 | A Save Progress email on a stages-mode form | Stages sends the Resume Form email; Save Progress never sends there |
 | A template in a new custom folder | `unfiled$public` (Public Email Templates); a new folder can deploy Hidden and break the deploy |
@@ -16,6 +18,7 @@ Read this before reporting an email build done. Each row is a mistake seen on a 
 | The template made with anonymous Apex, or as a record, in Claude Code | The source deploy, or the follow-up that names it |
 | A second template by a developer name the org has, from chat | It could be sent in the first one's place: `chatemail.py` stops, and the new one gets another name |
 | A classic template, or one with no object, from chat | Only the record `emailbuild.py` built: a Lightning template on Form Submission. The form looks for that object, and a classic template prints the merges as braces |
+| The whole staff notification handed over from chat as files | Its template is created in chat (`chatemail.py template`); only its flow is handed over (`chatemail.py staff`) |
 | Turning on Send Confirmation Email, Recipients or Attach PDF from chat | Never: naming the template is all chat writes there. Give the person the one line |
 | One yes in chat for the template and the form's fields | Two questions: `chatemail.py template`, then `settings` |
 | A test email from chat, because they asked for one | Never. Say what was not checked; they submit the form themselves, or test in Claude Code |

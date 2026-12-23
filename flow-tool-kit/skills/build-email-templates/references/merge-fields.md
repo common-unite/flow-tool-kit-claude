@@ -20,6 +20,16 @@ Write merges in `plan.json` as `{{Field__c}}`; `emailbuild.py` writes the Lightn
 - **Blank answers** render as nothing. Write sentences that still read well when an optional answer is empty, or merge only required answers.
 - **No field names in the words a respondent reads**, no em-dashes, and no `[placeholder]` left when building: the build stops on all three.
 
+## Several choices in one answer
+
+Salesforce keeps the answer to a multi-select picklist as one text, `Composting;Seed Starting`, and the merge prints it like that: a Lightning template only puts a value in, and the package has no field that holds the list. What Salesforce documents for it is a formula field with one `INCLUDES` for each choice (Knowledge article 000381324). So for each such answer an email merges, the build:
+
+- merges `<Field>_List__c` instead, a Text formula on Form Submission that shows the choices with a comma between them (a semicolon and a space when a choice has a comma in it), and shows that in the preview. A long name is cut, and a cut name, or one two answers would share (`FlowToolKit__Topics__c` and the org's own `Topics__c`), carries six characters of its own (`Topics_7bb5b0_List__c`): one field never shows two answers;
+- writes the field and a permission set with Read on it alone, `<Form>_Email_Fields`, or `_2` and on when the org has a set by that name. Whoever the email is rendered as needs it: Salesforce leaves out a field that user cannot read. The one question about the email names both, from chat and in `ask --step deploy`;
+- uses the field again when the org has it. A choice added to the picklist later shows only once it is added to the formula: the field's description says so.
+
+**No new field wanted** (`--no-list-field`), a formula over 3,900 characters, another field by that name, or choices that were not read: the email keeps the stored text, says "(a semicolon separates each choice)" beside it, and the build warns why. `choices_note` in the email holds those words in another language. In a subject or heading there is no such note: move the merge into the body. If the org refuses the formula (its compiled size has a limit of its own), nothing after it is made: build with `--no-list-field` and ask again.
+
 ## Sample values for the preview
 
 `emails.sample_merge` maps each merge to a realistic invented value for the preview and the review canvas (`"FlowToolKit__Contact1_First_Name__c": "Jordan"`). A merge with no sample shows as its label in brackets, which tells the reviewer a value goes there.

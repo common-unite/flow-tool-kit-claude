@@ -32,6 +32,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 sys.path.insert(1, str(_SHARED_LIB / "orgreads"))
 import flowreads as fr  # noqa: E402  (beside this file)
+import flowjson  # noqa: E402  (shared/lib)
 from flowreads import N, SUBMISSION, a, bare, plain  # noqa: E402
 
 SKILL_DIR = pathlib.Path(__file__).resolve().parents[1]
@@ -55,8 +56,10 @@ MATCHED = {o: (f"{o}_Matching_Rules__c", f"Update_Most_Confident_{o}__c") for o 
 TEMPLATE = ("SELECT Id, Name, " + ", ".join(N + f for f in ("Conversion_Type__c", "Conversion_Rules__c", "FlowApiName_Controller__c", *RULE_FLOWS.values(),
                                                               *(f for pair in MATCHED.values() for f in pair))) + f" FROM {N}Form_Template__c WHERE Id = '%s'")
 SECTIONS = ("SELECT Id, Name, " + ", ".join(N + f for f in ("Title__c", "Header_Title__c", "Component_Type__c", "Conversion_Rule__c", "FlowApiName_Related__c", "Contact_Matching_Rules__c",
-                                                              "Lead_Matching_Rules__c", "Update_Most_Confident_Contact__c", "Update_Most_Confident_Lead__c"))
-            + f" FROM {N}Form_Template_Page_Section__c WHERE {N}Form_Template_Page__r.{N}Form_Template__c = '%s' AND {N}Conversion_Rule__c != null")
+                                                              "Lead_Matching_Rules__c", "Update_Most_Confident_Contact__c", "Update_Most_Confident_Lead__c", "Position__c",
+                                                              f"Form_Template_Page__r.{N}Position__c"))
+            + f" FROM {N}Form_Template_Page_Section__c WHERE {N}Form_Template_Page__r.{N}Form_Template__c = '%s' AND ({N}Conversion_Rule__c != null "
+              f"OR {N}Component_Type__c IN ('Repeater', 'Table')) ORDER BY {N}Form_Template_Page__r.{N}Position__c, {N}Position__c")
 ROWS = (None, "Repeater", "Table")  # the sections whose rows convert one by one; None when the answer left the type out
 # Flow Tool Kit's own, read from the package (5.10). Each: what it does with records, in words, and the objects it creates.
 # Anything of the package's not here is read like any other flow, so a new one is never passed over.
@@ -74,6 +77,8 @@ PACKAGED = {
 }
 STEP = re.compile(r"_Convert_(?:Process|Upsert)_(Account|Contact|Lead|Case|Opportunity|Campaign_Member)")
 SUBFLOW_ROUNDS = 6
+VERSION = 3  # of the report: 3 keeps the definition of each of the org's own flows that starts by itself, for hand_over.py to change
+ONCE = "It runs once, when the submission is created: submitting one that was saved before does not run it."
 NOT_LOOKED_AT = "Not looked at: scheduled Apex, integrations and other apps that write records by themselves."
 
 
@@ -123,6 +128,29 @@ class Cli:
 
     def settle(self) -> None:
         return None
+
+
+def same(text) -> str:
+    """A title as it is compared: any case, any spacing."""
+    return " ".join(str(text or "").split()).casefold()
+
+
+def section_names(sections: list[dict]) -> list[tuple[str, str]]:
+    """[(what a section is called here, its title)]: its title while nothing else on the form has it, else the title and where the section is, and
+    its record's own number when that says no more. Two sections of one title are never one (issue 699), nor is a section called Account the rule Account."""
+    titles = [" ".join(str(s.get(N + "Title__c") or s.get(N + "Header_Title__c") or s.get("Name")).split()) for s in sections]
+
+    def number(value) -> str:
+        return f"{value:g}" if isinstance(value, (int, float)) else str(value or "")
+
+    def where(s: dict) -> str:
+        page, at = number((s.get(N + "Form_Template_Page__r") or {}).get(N + "Position__c")), number(s.get(N + "Position__c"))
+        return f"page {page}, section {at}" if page and at else ""
+
+    placed = [f"{same(t)} ({where(s)})" for s, t in zip(sections, titles)]
+    taken = [*map(same, titles), *map(same, RULE_OBJECTS)]
+    return [(t if taken.count(same(t)) == 1 else f"{t} ({where(s) if where(s) and placed.count(p) == 1 else s.get('Name') or s.get('Id')})", t)
+            for s, t, p in zip(sections, titles, placed)]
 
 
 def names(values) -> str:
@@ -207,7 +235,7 @@ def apex(code: str) -> dict:
 # ---------------------------------------------------------------- the reads and what they say
 def collect(org, target: str | None = None, template_id: str | None = None, now: dt.datetime | None = None) -> dict:
     """Every automation a submission sets off. ``org`` answers ask(soql, tooling) and settle(). Raises Waiting while chat still has reads to run."""
-    out = {"automations_version": 1, "taken_at": (now or dt.datetime.now(dt.timezone.utc)).isoformat(timespec="seconds"), "object": target, "template": None,
+    out = {"automations_version": VERSION, "taken_at": (now or dt.datetime.now(dt.timezone.utc)).isoformat(timespec="seconds"), "object": target, "template": None,
            "automations": [], "not_read": [], "matching": [], "sections": [], "places": [], "carries": [], "scheduled": [], "problems": []}
 
     def ask(what: str, soql: str, tooling: bool = False, must: bool = True) -> list[dict]:
@@ -276,12 +304,14 @@ def collect(org, target: str | None = None, template_id: str | None = None, now:
             for rule in RULE_FLOWS:
                 if value == rule or rule == "Opportunity" and value.startswith("Opportunity"):
                     out["places"].append({"rule": rule, "value": value, "section": None, "object": RULE_OBJECTS[rule], "flow": row.get(N + RULE_FLOWS[rule]), "on": on})
-        for s in sections:
-            value, title = str(s.get(N + "Conversion_Rule__c") or ""), s.get(N + "Title__c") or s.get(N + "Header_Title__c") or s.get("Name")
+        called = section_names(sections)
+        for s, (title, own) in zip(sections, called):
+            value = str(s.get(N + "Conversion_Rule__c") or "")
             if s.get(N + "Component_Type__c") not in ROWS:
                 continue
-            out["sections"].append(title)
             rule = value.split(" ")[0]
+            # One with no rule yet (or Bypass, a new section's own value) runs nothing today, and can still be where a new step goes (issue 699)
+            out["sections"].append({"name": title, "title": own, "id": s.get("Id"), "record": s.get("Name"), "converts": rule in RULE_OBJECTS})
             if rule in RULE_OBJECTS:
                 out["places"].append({"rule": rule, "value": value, "section": title, "object": RULE_OBJECTS[rule], "flow": s.get(N + "FlowApiName_Related__c"), "on": on})
         controller = row.get(N + "FlowApiName_Controller__c")
@@ -296,9 +326,10 @@ def collect(org, target: str | None = None, template_id: str | None = None, now:
             out["automations"].append({"kind": "rule", "name": rule, "section": place["section"], "label": said[:1].upper() + said[1:], "owner": "Flow Tool Kit",
                                        "on": SUBMISSION, "flow": flow, "when": "when a submission is submitted", "read": True, "conversion": False, "changeable": True, "writes": [
                                            {"does": "creates", "object": obj, "check": "or updates the one it matches" if obj in MATCHED else None, "only": None, "fields": {}}]})
-        for scope, name in [(row, None), *((s, s.get(N + "Title__c") or s.get(N + "Header_Title__c") or s.get("Name")) for s in sections)]:
+        idle = {s["name"] for s in out["sections"] if not s["converts"]}  # its matching rules count once a step runs there: said only then
+        for scope, name in [(row, None), *((s, name) for s, (name, _) in zip(sections, called))]:
             for obj, (rules, confident) in MATCHED.items():
-                if name is None or str(scope.get(N + "Conversion_Rule__c") or "").startswith(obj) and N + rules in scope:
+                if name is None or str(scope.get(N + "Conversion_Rule__c") or "").startswith(obj) and N + rules in scope or name in idle and scope.get(N + rules):
                     out["matching"].append({"who": f"each row of {name}" if name else "the person or organization on the form itself", "section": name, "object": obj,
                                             "rules": split(scope.get(N + rules)), "most_confident": bool(scope.get(N + confident))})
         wanted = {r.split("__")[-1] for m in out["matching"] for r in m["rules"]}
@@ -490,7 +521,7 @@ def describe(org, row: dict, by: str | None, obj: str | None):
     """Ask for one flow's definition now; what comes back is read once every read of the round is in."""
     name = stored(row)
     entry = {"kind": "flow", "name": name, "label": row.get("Label") or name, "owner": owner(row), "on": obj, "when": "", "writes": [], "read": True, "conversion": False,
-             "called_by": by, "definition": row.get("DurableId"), "changeable": not row.get("NamespacePrefix"), "overridable": bool(row.get("IsOverridable"))}
+             "called_by": by, "changeable": not row.get("NamespacePrefix"), "overridable": bool(row.get("IsOverridable"))}
     known = row.get("NamespacePrefix") == N[:-2] and row["ApiName"] in PACKAGED
     if known and row.get("OverriddenById"):
         return lambda: None  # the org's override runs in its place, and is in the list by itself
@@ -515,6 +546,12 @@ def describe(org, row: dict, by: str | None, obj: str | None):
             start = f"when {a(plain(obj))} is {fr.CHANGED.get(row.get('RecordTriggerType'), 'saved')}" if obj else ""
             return {**entry, "read": False, "when": start, "why": why[0] if why else managed}
         seen = fr.read(found)
+        start = found.get("start") or {}
+        if not by and str(start.get("triggerType") or "").startswith("Record") and (obj or seen["object"]) == SUBMISSION:
+            if start.get("recordTriggerType") == "Create":
+                entry["once"] = ONCE
+            if entry["changeable"]:
+                entry["definition"] = flowjson.lean(found)
         return {**entry, "on": obj or seen["object"], "when": f"when {by} runs it" if by else seen["when"], "writes": seen["writes"], "subflows": seen["subflows"],
                 "apex": seen["apex"], "unread": seen["unread"], "conversion": seen["conversion"], "step": seen["step"]}
     return make
@@ -538,7 +575,7 @@ def line(entry: dict) -> str:
     if entry.get("said"):
         return f"{head}: {entry['said']}."
     does = "; ".join(dict.fromkeys(write_words(w, entry["on"]) for w in entry["writes"])) or ("starts the packaged conversion" if entry.get("conversion") else "writes no record")
-    return f"{head}: {entry['when']}, {does}."
+    return f"{head}: {entry['when']}, {does}." + (f" {entry['once']}" if entry.get("once") else "")
 
 
 def makers(report: dict, obj: str) -> list[dict]:
@@ -577,6 +614,8 @@ def load(path) -> dict:
     data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict) or "automations_version" not in data:
         raise ValueError(f"{path} is not submission_automations.py's report")
+    if data["automations_version"] != VERSION:
+        raise ValueError(f"{path} was written by another version of this skill: run submission_automations.py again")
     return data
 
 

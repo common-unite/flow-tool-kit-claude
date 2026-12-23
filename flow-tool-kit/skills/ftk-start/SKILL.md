@@ -21,11 +21,11 @@ It decides **what happens and in what order**; the specialist skills own the det
 
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
 
-What each surface does, up to the build: [references/after-first-canvas.md](references/after-first-canvas.md), What each surface does.
+What each surface does, up to the build: [references/after-first-canvas.md](references/after-first-canvas.md).
 
-**In chat, what chat builds.** A form's first canvas needs none of it: never read that page before one. Before a reply says what chat can build (a build, an answer, a hand-off), read What chat builds in `../../shared/standards/org-connector.md` and say the case that fits, nothing wider; the rest of this rule: [references/after-first-canvas.md](references/after-first-canvas.md), What chat builds.
+**In chat, what chat builds.** A form's first canvas needs none of it: never read that page before one. Before a reply says what chat can build (a build, an answer, a hand-off), read What chat builds in `../../shared/standards/org-connector.md` and say the case that fits, nothing wider; the rest: [references/after-first-canvas.md](references/after-first-canvas.md), What chat builds.
 
-**In chat, the reply says the run's lines, as printed** (`../../shared/standards/asking.md`, The reply says the run's lines): its first line is the printed one, and every count and ask is a printed line. **In chat, no note to yourself** ("Same fix as before"), before the first step either: it becomes the reply's first line. **No long dash** in anything the person reads: a colon, a comma or a new sentence.
+**In chat, the reply says the run's lines, as printed** (`../../shared/standards/asking.md`, The reply says the run's lines): its first line is the printed one, the first reply's second is the plugin's version, and every count and ask is a printed line. **In chat, no note to yourself** ("Same fix as before"), before the first step either: it becomes the reply's first line. **No long dash** in anything the person reads: a colon, a comma or a new sentence.
 
 **In chat, no Salesforce connector on.** The first reply says so first, in your own words, with what chat can still do and how to connect (`../../shared/standards/org-connector.md`, No Salesforce connector on in this chat). Look first: a connector is told by its tools (`discover`, `describe`, `dispatch`), never its name, and listed tools count before they are loaded. Never search the directory for, suggest or turn on a connector, and never call claude.ai's own Salesforce suggestion theirs. Then go on with the request: the design needs no org.
 

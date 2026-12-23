@@ -21,6 +21,7 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
+import writtenform  # noqa: E402  one copy with form-design: a statement that already says its question's words
 
 N = "FlowToolKit__"
 STAR = "*__"
@@ -40,19 +41,6 @@ SHORT_LIMIT = 255
 
 def _paragraph(text: str) -> str:
     return text if text.lstrip().startswith("<") else f"<p>{text}</p>"
-
-
-def _plain(markup: str) -> str:
-    """Text without tags, entities or extra spaces, lower case: what a reader sees, for comparing two pieces of copy."""
-    import html
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup or "")).split()).lower()
-
-
-def opens_with(statement: str, label: str) -> bool:
-    """True when the statement already starts with the label's words ("I certify" and "I certify that the information ..."),
-    so a bold title repeating the label would say it twice."""
-    label_words = _plain(label).rstrip(".:")
-    return bool(label_words) and _plain(statement).startswith(label_words)
 
 
 # A plan control's Salesforce data type, for the Form Builder's field option when the org's describe was not read
@@ -116,9 +104,9 @@ def package_keys(field: dict, long_text: bool = True, cut: list | None = None) -
         if statement:
             # One "I certify", never two: a label the statement already opens with is not repeated as a bold title
             # above it, and help text that only repeats the statement is not written under the card.
-            title = f"<p><strong>{field['label']}</strong></p>" if field.get("label") and not opens_with(statement, field["label"]) else ""
+            title = f"<p><strong>{field['label']}</strong></p>" if field.get("label") and not writtenform.says_label(statement, field["label"]) else ""
             keys["Label_Rich_Text__c"] = title + _paragraph(statement)
-        if field.get("attestation_text") and field.get("help") and _plain(field["help"]) != _plain(field["attestation_text"]):
+        if field.get("attestation_text") and field.get("help") and not writtenform.same_words(field["help"], field["attestation_text"]):
             keys["helpText__c"] = field["help"]
             keys["helpTextDisplay__c"] = field.get("helpTextDisplay") or "Below Field"
     elif field.get("help"):

@@ -87,7 +87,7 @@ SIGNERS = {"respondent": "respondent", "applicant": "respondent", "guardian": "g
 # component, so a reused section never loses a question, and the score (the smaller of the share of questions held and
 # the share of the component's fields used) is at least AUTO_REUSE. 0.8 lets a component carry at most one field in five the source
 # does not ask (named on its LIBRARY line); anything looser is not suggested. A suggestion is reused only on a yes.
-AUTO_REUSE = 0.8
+AUTO_REUSE = reusedcomponent.STRONG
 # A control's answer saves into an existing field of these types only (words of fields.json's type, lower case)
 FIELD_TYPES = {"TextInput": ("text", "string"), "TextArea": ("textarea", "text area", "long text", "rich text"),
                "FormattedInput": ("text", "string", "email", "phone", "url"), "NumberInput": ("number", "currency", "percent", "double", "int"),
@@ -698,7 +698,10 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
                               additions=additions or None)
     if brand:
         plan["intake"]["brand"] = brand  # what was really looked at: the draw prints the kit's question, or the offer to make one
-    return finish(plan, spec, placed, dropped, repeat_of, owner, by_id, head, library, shell)
+    done = finish(plan, spec, placed, dropped, repeat_of, owner, by_id, head, library, shell)
+    if done[0]:
+        starter_plan.note_foot_contacts(done[0], ir)  # the spec's own contact decides what the confirmation names
+    return done
 
 
 def read_library(path, folder: pathlib.Path, errors: list) -> dict | None:
@@ -1005,9 +1008,13 @@ def holds(row: dict, fit: dict, candidate: dict, asked: list) -> dict:
     label and required flag there, and the questions it adds. `required` is left out when the library never read it."""
     known = bool(row.get("labels_read")) and "required_fields" in row
 
+    # An address's row decides for all its parts (addressparts): required there is every part required on the form (issue 705)
+    whole = {n.rsplit(".", 1)[0] for n in row["required_fields"] if re.search(r"\.(?:Id|\w*Address)$", n)} if known else set()
+
     def own(field):
-        return {"object": field["object"], "field": field["field"], "label": field["label"],
-                **({"required": f"{field['object']}.{field['field']}" in row["required_fields"]} if known else {})}
+        must = f"{field['object']}.{field['field']}" in row["required_fields"] or (
+            field["object"] in whole and bool(addressparts.loose_part({"field": field["field"]}))) if known else None
+        return {"object": field["object"], "field": field["field"], "label": field["label"], **({"required": must} if known else {})}
     used = {id(f) for held in fit["on"] for f in held}
     return {"questions": [{"source_id": q.get("source_id"), "field": q.get("field"), "to": [own(f) for f in held]} for q, held in zip(asked, fit["on"])],
             "adds": [own(f) for f in candidate["fields"] if id(f) not in used and f["field"] != "Id"]}
@@ -1068,7 +1075,7 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
                 elif {ocmatch.field_key(f) for f in candidate["fields"]} & elsewhere:
                     no = "another section of this form asks its fields"
                 elif fit["missing"]:
-                    usable, no = True, f"it does not ask {', '.join(map(str, fit['missing']))}"
+                    usable, no = True, f"it does not ask {named(fit['missing'])}"
                 elif fit["score"] < floor:
                     continue  # looked at again once every close fit is placed
                 elif row.get("packaged") and (never := packaged_no(row, fit, candidate)):
@@ -1099,16 +1106,18 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
         mapped = bool(row.get("mapped"))
         label, whose = reusedcomponent.label(row), reusedcomponent.called(row, asked=True)
         # A suggestion, never a silent swap (issue 545): the section stays new, the canvas names the component, and
-        # build-template's one build question asks it by name; no answer builds the section new
+        # build-template's one build question names it: a strong one is reused on a plain yes, any other built new (issue 693)
         component["library_match"] = {
             "name": row["name"], "label": label, "object": row.get("object") or "Form_Submission__c", "shape": row.get("kind") or "record",
             "why": why, "mapped": mapped, **({"submission_map": row["submission_map"], "lookup_field": row.get("lookup_field") or "ALL"} if mapped else {}),
             "overlap": f"{asked} of {fit['fields']}", "score": fit["score"], "section": title, "question": " ".join(x for x in (f"Reuse {whose} for {title}?", "It comes with Flow Tool Kit." if row.get("packaged") else "", extras(row, fit, candidate, section["fields"])) if x), "answer": "",
             **({"packaged": True} if row.get("packaged") else {}),
             "holds": holds(row, fit, candidate, [f for f, d in zip(section["fields"], design) if ocmatch.answers([d])]) if view == "own" else {}}
-        line = (f"LIBRARY: section {title!r} could reuse {row['name']} ({label}), score {fit['score']}: {why}; "
+        line = (f"LIBRARY: section {title!r} could reuse {row['name']} ({label}), score {fit['score']} ({reusedcomponent.percent(fit)}): {why}; "
                 + ("mapped to Form Submission" if mapped else "not mapped") + ". Drawn as a suggestion and asked by name in the build "
-                f"question; built new without a yes. To leave it out: \"section: {placed[first][0]['title']} | new\"")
+                + ("question, which reuses it unless they say to build it new: recommend it, with its score. " if reusedcomponent.by_default(component["library_match"])
+                   else "question; built new without a yes: name it, with its score. ")
+                + f"To leave it out: \"section: {placed[first][0]['title']} | new\"")
         out.append({"at": order.index(id(section)), "kind": "section", "auto": True, "asked": True, "section": title, "component": row["name"], "mapped": mapped, "why": why,
                     "score": fit["score"], "line": line})
     out.sort(key=lambda m: m.pop("at"))  # in the form's order, whichever was placed first

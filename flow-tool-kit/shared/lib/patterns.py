@@ -356,7 +356,7 @@ def brief_start(description: str, person_words: str = "") -> dict:
         entries.append({"pattern": p, "title": (section(p) or {}).get("title"), "parts": kept, **({"more_parts": left} if left else {})})
         more += [f"{label} (in {(section(p) or {}).get('title') or p})" for label in left]
     offered = [str((section(p) or {}).get("title") or p) for p in suggested] + more
-    out = {"first_reply": first_reply(description), "asked": entries,
+    out = {"first_reply": first_reply(description), "version_line": siblings.version_line(), "asked": entries,
            "suggested": [{"pattern": p, "title": (section(p) or {}).get("title")} for p in suggested],
            "nearest": near[0]["title"] if near else None,
            "ask": ("Forms like this often also have: " + ", ".join(offered)

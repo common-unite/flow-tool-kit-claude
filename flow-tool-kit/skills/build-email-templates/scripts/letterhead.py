@@ -1,8 +1,5 @@
-"""One letterhead for an organization's Lightning Email Templates: the brand bar with the logo, an optional banner photo,
-a 16px body, one button and an address footer, as table markup that renders in mail clients.
-
-The same markup is drawn on form-design's review canvas, so what the person reviewed is what is deployed. Keep html()
-in step with form-design's letterhead (shared/needs/build-email-templates.md in the plugin repository proposes one shared copy).
+"""The merge fields and the contrast of an organization's Lightning Email Templates. The letterhead itself is the shared lib's
+emaillook.py, the one form-design draws on the review canvas, so what the person reviewed is what is deployed.
 
 Merge fields are written {{Field__c}} in plan.json. In the template they become Lightning merges:
     {{Field__c}}              -> {{{FlowToolKit__Form_Submission__c.Field__c}}}   (a Form Submission field, direct only)
@@ -15,16 +12,13 @@ from __future__ import annotations
 import html as _html
 import re
 
+from emaillook import DEFAULT_STYLE, html, inner_body  # noqa: F401  the shared lib (on the path through emailbuild): the one letterhead
+
 SUBMISSION = "FlowToolKit__Form_Submission__c"
 RESUME_LINK_FIELD = "FlowToolKit__Internal_Resume_Link__c"
 RESUME_LINK = "{{" + RESUME_LINK_FIELD + "}}"
 MERGE = re.compile(r"\{\{\s*([A-Za-z][A-Za-z0-9_.]*)\s*\}\}")
 GLOBAL_PREFIXES = ("Recipient.", "Organization.", "Sender.")
-BODY_P = 'style="margin: 0 0 16px; font-size: 16px; line-height: 1.6; color: #212529"'
-
-DEFAULT_STYLE = {"brand": "#0b5cab", "heading_color": "#032d60", "accent": "#fe9339", "background": "#f3f3f3",
-                 "font": "Arial", "font_css": "Arial, Helvetica, sans-serif", "heading_font_css": "Arial, Helvetica, sans-serif",
-                 "Corner radius": "8px"}
 
 
 class MergeError(ValueError):
@@ -63,61 +57,6 @@ def merge_sample(text: str, sample: dict) -> str:
             return _html.escape(str(sample[name]))
         return f"[{_html.escape(label_for(name))}]"
     return MERGE.sub(value, text or "")
-
-
-def body_html(paragraphs: list) -> str:
-    out = []
-    for p in paragraphs or []:
-        p = str(p).strip()
-        if not p:
-            continue
-        out.append(p if p.startswith("<") else f"<p {BODY_P}>{_html.escape(p)}</p>")
-    return "".join(out)
-
-
-def html(email: dict, images: dict, letterhead: dict, style: dict) -> str:
-    """The whole email. images: {"logo": url, "banner": url}; a missing image is left out, never drawn with an empty src."""
-    button = email.get("button") or {}
-    lh = {"org": "", "tagline": "", "address": "", "email": "", "site": "", "site_label": "", **(letterhead or {})}
-    style = {**DEFAULT_STYLE, **(style or {})}
-    brand, heading = style["brand"], style.get("heading_color") or style["brand"]
-    cream = style.get("background", "#f3f3f3")
-    body_font, heading_font = style["font_css"], style["heading_font_css"]
-    radius = style.get("button_radius") or style.get("Corner radius") or "4px"
-    images = images or {}
-    logo = (f'<td style="padding-right: 14px"><img src="{_html.escape(images["logo"])}" width="52" height="52" '
-            f'alt="{_html.escape(lh.get("logo_alt") or lh["org"])}" style="display: block; border-radius: 26px; background: #ffffff"/></td>'
-            ) if images.get("logo") else ""
-    banner = (f'<tr><td><img src="{_html.escape(images["banner"])}" width="600" alt="{_html.escape(lh.get("banner_alt") or "")}" '
-              f'style="display: block; width: 100%; height: 200px; object-fit: cover"/></td></tr>') if images.get("banner") else ""
-    action = (f'<tr><td style="padding: 8px 32px 32px"><a href="{_html.escape(button.get("url", ""))}" style="display: inline-block; '
-              f'padding: 12px 28px; border-radius: {radius}; background: {brand}; color: #ffffff; font-family: {body_font}; font-size: 16px; '
-              f'font-weight: 600; text-decoration: none">{_html.escape(button.get("label", ""))}</a></td></tr>') if button.get("label") else ""
-    contact = " &#160;|&#160; ".join(x for x in (
-        _html.escape(lh["address"]),
-        f'<a href="mailto:{_html.escape(lh["email"])}" style="color: #ffffff">{_html.escape(lh["email"])}</a>' if lh["email"] else "",
-        f'<a href="{_html.escape(lh["site"])}" style="color: #ffffff">{_html.escape(lh["site_label"] or lh["site"])}</a>' if lh["site"] else ""
-    ) if x)
-    return (f'<html><body style="margin: 0; padding: 0; background: {cream}">'
-            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background: {cream}"><tr>'
-            f'<td align="center" style="padding: 24px 12px">'
-            f'<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; '
-            f'background: #ffffff; border-radius: 8px; overflow: hidden">'
-            f'<tr><td style="background: {brand}; padding: 18px 32px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>{logo}'
-            f'<td style="font-family: {heading_font}; font-size: 20px; font-weight: 600; color: #ffffff">{_html.escape(lh["org"])}</td>'
-            f'</tr></table></td></tr>'
-            f'{banner}'
-            f'<tr><td style="padding: 32px 32px 8px; font-family: {body_font}">'
-            f'<h1 style="margin: 0 0 20px; font-family: {heading_font}; font-size: 24px; line-height: 1.3; font-weight: 600; '
-            f'color: {heading}">{_html.escape(email.get("heading", ""))}</h1>'
-            f'{body_html(email.get("body") or [])}</td></tr>{action}'
-            f'<tr><td style="padding: 20px 32px; background: {heading}; font-family: {body_font}; font-size: 14px; line-height: 1.6; '
-            f'color: #ffffff">{_html.escape(lh["tagline"])}{"<br/>" if lh["tagline"] and contact else ""}{contact}</td></tr>'
-            f'</table></td></tr></table></body></html>')
-
-
-def inner_body(markup: str) -> str:
-    return markup.split("<body", 1)[1].split(">", 1)[1].rsplit("</body>", 1)[0]
 
 
 # ---- contrast (WCAG 2): white text sits on the brand bar, the button and the footer ----

@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import re
 
-from . import dateparts
+from . import commonsections, dateparts  # commonsections puts the plugin's shared/lib on the path
+
+import siblings  # noqa: E402  the plugin's own version, said once in the first reply (issue 705)
 
 # A source's own id where words belong: a FormAssembly tfa_ id anywhere, or a whole Salesforce record Id. The same pattern
 # as form-design's planrules.SOURCE_ID, which stops a plan that shows one
@@ -27,8 +29,8 @@ MULTI_KINDS = ("multiselect", "checkbox-group")
 # The read line is plain words with no label: a printed "READ:" label was said to the person (issue 477). The pages still
 # call it the READ line.
 FIRST = ("Say the line above as printed, first in the reply, and the scripts sentence when one is printed below: these counts "
-         "and no other (its rule count is the one rule count for every reply; no label, no count of your own, no line about "
-         "the plugin or what runs), then the one question")
+         "and no other (its rule count is the one rule count for every reply; no label, no count of your own, no other line about "
+         "the plugin or what runs), the plugin's version line, printed last here, right under it, then the one question")
 
 
 def is_fillable_pdf(document: dict) -> bool:
@@ -83,7 +85,7 @@ def captured(document: dict, note: str) -> list[str]:
     """A capture's printed lines: the READ line, how to say it, the scripts sentence when there is one, then what was
     written, with no count of its own."""
     scripts = scripts_line(document)
-    return [read_line(document), FIRST + ".", *([scripts] if scripts else []), note]
+    return [read_line(document), FIRST + ".", *([scripts] if scripts else []), note, siblings.version_line()]
 
 
 def looks_like_id(text) -> bool:

@@ -24,6 +24,7 @@ Python 3 standard library only.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 
@@ -72,6 +73,18 @@ def find(skill_dir: str, name: str, subdir: str = "", markers: list[str] | tuple
     hint = " or set %s to its %s folder" % (env, subdir or "skill") if env else ""
     raise NotFound("The %s skill was not found beside this one (looked at: %s). Install the whole Flow Tool Kit "
                    "plugin, which ships %s with this skill%s." % (name, looked, name, hint))
+
+
+def version_line(root: str | None = None) -> str:
+    """The plugin's name and version in one short line, said once in a chat's first reply: a round nobody could tie to a release was
+    tested on the wrong one (issue 705). root: the plugin's folder; by default the one this shared folder is in."""
+    root = root or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        with open(os.path.join(root, ".claude-plugin", "plugin.json"), encoding="utf-8") as handle:
+            own = json.load(handle)
+        return "%s, version %s." % (own.get("displayName") or own["name"], own["version"])
+    except (OSError, ValueError, KeyError):
+        return "Flow Tool Kit, version not known: its plugin.json is not here."
 
 
 # ---- the plugin's design system: its own design-system/ folder, beside its skills/ ----
@@ -168,6 +181,7 @@ def main(argv=None) -> int:
     """Print the sibling's folder: a skill of the plugin whose shared/lib/ holds this file, unless --skill names the
     skill to look beside."""
     ap = argparse.ArgumentParser(description="Print the folder of another skill of the same plugin.")
+    ap.add_argument("--version", action="version", version=version_line(), help="the plugin's name and version, for a chat's first reply")
     ap.add_argument("name", help="the sibling skill, such as build-form-component, or design-system for the plugin's "
                                  "design system folder")
     ap.add_argument("--subdir", default="", help="a folder inside it, such as scripts")

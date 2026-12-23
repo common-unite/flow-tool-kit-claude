@@ -221,6 +221,7 @@ def main(argv=None):
     line, confirmed = read_gate(options.form_dir, options.read_confirmed)
     print(line)
     if not confirmed:
+        print(chatlines.siblings.version_line())  # under the read line, in the first reply only
         # One question in the message, never two (issue 452): with the look still to ask, the read is said and
         # the look's answer confirms it
         print("STOP: show the person that line first in the reply, its counts as printed and no other (a gap the findings "

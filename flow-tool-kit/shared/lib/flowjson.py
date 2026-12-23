@@ -4,6 +4,7 @@ is also what the save from chat sends (new-mapping-flow's references/flow-save-a
     import flowjson
     name, metadata = flowjson.read("Form_Section_Shift_Picker.flow-meta.xml")
     metadata = flowjson.metadata(xml_text)
+    text = flowjson.xml(metadata)      # and back: the file of what the org gave
 
 Which names hold a list, an object, a number or a yes or no is written down below (KINDS): read from a Tooling read of every flow in
 a test org on API 68.0, from the Metadata API's own types, and, for names no flow there had a value for, from what the save's own
@@ -44,6 +45,61 @@ BOOLEANS = frozenset((
     "isViewedAsPlainText", "isVisible", "isWaitUntilCompleted", "publishSegment", "sendMsgToOneContactPtPerIndv", "showFooter", "showHeader",
     "storeOutputAutomatically"))
 SUFFIX = re.compile(r"\.flow(?:-meta\.xml)?$")
+
+
+# The API version each name of a flow's definition came with, after 58.0: what a Tooling read of two flows' Metadata gives on 58.0 to 68.0, compared
+# (2026-12-23), so a name neither had can be missing. A project on an earlier version refuses a file that holds the name at all ("Property 'areMetricsLoggedToDataCloud' not
+# valid in version 62.0", issue 703), and the version is the project's sourceApiVersion: --api-version does not change it.
+SINCE = {name: version for version, names in {
+    59: ("customErrors", "entryType", "form"),
+    60: ("capabilityTypes", "conditionType", "flowRunAsUser", "publishSegment", "triggers"),
+    61: ("aggregationOperator", "experiments", "transformValueReference", "operationMultMatchingRecords", "operationOneMatchingRecord", "operationZeroMatchingRecords"),
+    62: ("doesUpsert", "doesUpsertAllOrNone", "upsertExternalIdField", "upsertStandardIdField", "dataGraph", "eventName", "eventType",
+         "sourceTemplateApiName", "sourceTemplateProviderType"),
+    63: ("areMetricsLoggedToDataCloud", "customProperties", "complexValue", "complexValueType", "triggeringDataGraph", "triggeringDataModelObjectPath"),
+    64: ("timeValue", "activation"),
+    65: ("dataSpace", "groups", "group", "collectionElements", "inputConfiguratorMode", "fanOutAction", "versionString"),
+    66: ("collectionFilterCriteria", "isReverseValueMapping", "valueMapName", "activationTemplate", "individualObjectRelatedField", "isAsync", "prioritizedContactPointsList",
+         "sendMsgToOneContactPtPerIndv"),
+    67: ("accessType", "activationDef", "listAction", "maxBatchSize"),
+    68: ("dataLookups", "ends", "contactPointDedupeWindowDays", "isContactPointDedupeEnabled", "platformDataType", "reentryMode", "relatedRecordObject",
+         "relatedRecordPrimaryField", "relatedRecordReferenceField")}.items() for name in names}
+FIRST = ("description", "name", "label", "locationX", "locationY")  # the order a retrieve writes an element's own names in; the rest by the alphabet
+_XML = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;"})
+
+
+def lean(node):
+    """The definition as a file needs it: a Tooling read gives every name of the newest version, most of them empty. A no goes only where the name
+    is newer than 58.0: an older one can mean something ("isOutput" false, a condition's false)."""
+    if isinstance(node, dict):
+        kept = {k: lean(v) for k, v in node.items()}
+        return {k: v for k, v in kept.items() if v is not None and v != [] and v != {} and not (v is False and k in SINCE)}
+    return [lean(v) for v in node] if isinstance(node, list) else node
+
+
+def needs(node) -> int | None:
+    """The API version a project has to be on to deploy this definition, or None when any will do."""
+    if isinstance(node, dict):
+        return max((v for k, inside in node.items() for v in (SINCE.get(k), needs(inside)) if v), default=None)
+    return max((v for v in map(needs, node) if v), default=None) if isinstance(node, list) else None
+
+
+def _lines(tag: str, value, depth: int) -> list[str]:
+    pad = "    " * depth
+    if isinstance(value, list):
+        return [line for item in value for line in _lines(tag, item, depth)]
+    if isinstance(value, dict):
+        order = [k for k in FIRST if k in value] + sorted(k for k in value if k not in FIRST)
+        return [f"{pad}<{tag}>", *(line for k in order for line in _lines(k, value[k], depth + 1)), f"{pad}</{tag}>"]
+    text = ("true" if value else "false") if isinstance(value, bool) else f"{float(value):.1f}" if tag == "apiVersion" else str(value).translate(_XML)
+    return [f"{pad}<{tag}>{text}</{tag}>"]
+
+
+def xml(definition: dict) -> str:
+    """The flow file of a definition the org gave (lean), as a retrieve writes it."""
+    held = lean(definition)
+    inside = [line for k in sorted(held) for line in _lines(k, held[k], 1)]
+    return "\n".join(['<?xml version="1.0" encoding="UTF-8"?>', '<Flow xmlns="http://soap.sforce.com/2006/04/metadata">', *inside, "</Flow>", ""])
 
 
 class NotAFlow(ValueError):

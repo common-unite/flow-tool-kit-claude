@@ -161,7 +161,7 @@ def unasked(new: dict, old: dict, done_lines=()) -> list[str]:
     def lines(state: dict) -> list[str]:
         text = "\n".join((state.get("whole") or {}).get("asked") or cb.as_asked(state["ask"]).split("\n"))
         text = text.replace(cb.reused_line(state["reused"]), "") if state.get("reused") else text
-        return [" ".join(x.split()) for x in text.split("\n")]
+        return [" ".join(x.split()) for x in text.split("\n") if x not in (state.get("who_can") or [])]  # who can fill it in is no act of this build's
     known = {*lines(old), *done_lines}
     return [x.removeprefix("- ") for x in lines(new) if x not in known]
 

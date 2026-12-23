@@ -369,6 +369,8 @@ def main(argv=None) -> int:
                          "A website in the request or its source is named as the kit's starting point.", brandlook.offer(plan),
                          "\"Your brand kit can be made from your website as its own step, once for your organization, and this canvas "
                          "restyled with it.\""))
+        closing_out += [f'    {closing.REUSED}: "{line}"' for line in closing.reuses(plan)]
+        closing_out += [f'    {closing.CHOICES}: "{line}"' for line in closing.choices(plan)]
         closing_out += closing.lines(asks, built=closing.in_org(plan))  # the build line, printed, until the form is in an org
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
