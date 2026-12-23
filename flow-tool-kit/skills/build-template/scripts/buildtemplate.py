@@ -60,6 +60,7 @@ import canvasdrift  # noqa: E402  what the plan changes from the approved canvas
 import header  # noqa: E402
 import headings  # noqa: E402  how the package draws a heading, and whether it can be read: one copy shared with form-design
 import newfields  # noqa: E402
+import paymentstep  # noqa: E402  the payment step, one rule shared with form-design's canvas and drop check (issue 626)
 import picklists  # noqa: E402
 import recordcomponents  # noqa: E402
 import rendered  # noqa: E402
@@ -1531,7 +1532,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     key = plan_key(plan)
     payment = plan.get("payment") or {}
     if payment:
-        template_fields[N + "Payment_Required__c"] = bool(payment.get("required", True))
+        template_fields[N + "Payment_Required__c"] = paymentstep.required(payment)
         template_fields[N + "Payment_Conditions__c"] = run.rule_json(payment["condition"]) if payment.get("condition") else None
     if plan.get("url_parameters"):
         template_fields[N + "URL_Parameter_Mapping__c"] = json.dumps([{"param": p["param"], "field": names.field(N + "Form_Submission__c", p["field"])}

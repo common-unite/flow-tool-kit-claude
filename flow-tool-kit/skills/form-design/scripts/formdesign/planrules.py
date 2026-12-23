@@ -34,6 +34,7 @@ import headings  # noqa: E402  how the package draws a heading, one copy for the
 import writtenform  # noqa: E402  a page header as the build writes it, one copy for the drawing and the build
 from originallook import fidelity, has_source_form, is_original  # noqa: E402,F401  the original-look test, shared with build-template
 import brandlook  # noqa: E402  whose look a form has, one copy for the drawing and the build
+import paymentstep  # noqa: E402  the payment step, one rule for the canvas, this check and the build (issue 626)
 
 LONG_KINDS = ("application", "grant")
 FORM_KINDS = ("survey", "application", "grant", "registration", "intake", "release", "request", "feedback", "other")
@@ -389,8 +390,12 @@ def facts(plan: dict, ir: dict | None) -> str:
     # The org is read only after the first canvas (the component library check), and its build-time read is the checked count
     new = sum(1 for f in placed if f.get("new_field"))
     library = (plan.get("intake") or {}).get("library")  # a library with no field dictionary checked no field (issue 620)
-    checked = ("library_matches" in plan or "principles" in plan or bool(isinstance(library, dict) and library.get("fields"))
-               or bool(plan.get("build")))  # the org's library was read
+    if isinstance(library, dict) and "fields" in library:
+        # Said by the spec run: only the field dictionary checks a field; component matches and design principles from the
+        # same library never do (issue 626), and only a build that met the org stands in for it
+        checked = bool(library["fields"]) or bool(plan.get("build"))
+    else:
+        checked = "library_matches" in plan or "principles" in plan or bool(plan.get("build"))  # the org's library was read
     parts.append(f"{new} new field(s)" + ("" if checked or not new else
                  " proposed, not yet checked against your org (state it once in these words, never as a count it needs)"))
     # A section the canvas shows only by a rule is said as drawn: the canvas showed the guardian's section only for
@@ -1175,14 +1180,21 @@ def dropped_signature_problems(plan: dict, ir: dict | None) -> list[str]:
 
 
 # Drop nothing (issue 622): a question a person sees in the source is on the form. Only these leave the plan's pages:
-# a value no person sees (hidden, not rendered, no label), a part asked inside another question (a date's Month, Day and
-# Year, a box that is now one choice of a multi-select, a row of a Repeater or Table, a statement a brief never asked for),
-# and card details the payment step takes in their place.
+# a value no person sees (hidden, not rendered, no label); a part asked inside another question that the plan names and
+# places (a date's Month, Day and Year, a box that is now one choice of a multi-select: "asked_in", its source id); a
+# row of a Repeater or Table the plan places ("row_of", the source id of a question in that section); a certification
+# statement a brief never asked for; and card details the payment step takes in their place. Words in a reason are never
+# the evidence (issue 626: "Asked in a later application" passed as a part asked inside another question).
 NOT_SEEN = ("hidden", "submit", "button", "reset", "image", "password")
-ASKED_INSIDE = re.compile(r"Month, Day and Year are one date|one option of that multi-select|\bRepeater\b|\bTable\b|"
-                          r"\banother row\b|\basked (as|in|inside|with)\b|not asked for: a certification statement", re.I)
-CARD_LABEL = re.compile(r"\b(credit|debit)? ?card\b|\bcvv2?\b|\bcvc\b|\bsecurity code\b|\bexpir(y|ation|es)\b|\bcardholder\b", re.I)
-CARD_SECTION = re.compile(r"\b(billing|payment|card)\b", re.I)
+# Card details only (issue 626): a membership expiry, a library card or a donation amount under Payment stays on the form.
+# Named as a card's own wherever it is asked: its number, security code, name on the card, expiry and billing ZIP
+CARD_OWN = re.compile(r"^\W*(?:(?:credit|debit|payment)\s+)?card\s*(?:number|no\b|#|expir|exp\b|billing\s+(?:zip|postal))|"
+                      r"^\W*(?:credit|debit)\s+card\b|\bcvv2?\b|\bcvc2?\b|\bcard\s+(?:security|verification)\s+(?:code|number|value)\b|"
+                      r"\bname\s+on\s+(?:the\s+)?card\b|\bcard\s*holder(?:'?s)?(?:\s+name)?\b", re.I)
+# Named only by the part, so a card's only inside the source's payment or billing section: expiry, security code, billing ZIP
+CARD_PART = re.compile(r"^\W*(?:expir(?:y|ation|es)(?:\s+date)?|exp\.?\s*date|mm\s*/\s*yy(?:yy)?|security\s+code|"
+                       r"(?:billing\s+)?(?:zip|postal)(?:\s+code)?|card\s+number|number\s+on\s+(?:the\s+)?card)\W*$", re.I)
+CARD_SECTION = re.compile(r"\b(billing|payment|credit card)\b", re.I)
 
 
 def seen_in_source(field: dict) -> bool:
@@ -1192,16 +1204,52 @@ def seen_in_source(field: dict) -> bool:
 
 
 def is_card_detail(field: dict) -> bool:
-    """A card number, expiry, security code or name on the card, or a question in the source's billing or payment section:
-    what Flow Tool Kit's payment step takes, never a form field (conversion-rules.md, Payments)."""
-    return bool(CARD_LABEL.search(str(field.get("label") or "")) or CARD_SECTION.search(str(field.get("section_path") or "")))
+    """A card's number, expiry, security code, name on the card or billing ZIP: what Flow Tool Kit's payment step takes,
+    never a form field (conversion-rules.md, Payments). A bare "Expiration Date" or "ZIP" counts only in the source's
+    payment or billing section; any other question there is the form's own."""
+    label = " ".join(str(field.get("label") or "").split())
+    if CARD_OWN.search(label):
+        return True
+    return bool(CARD_PART.search(label) and CARD_SECTION.search(str(field.get("section_path") or "")))
 
 
 def payment_stands_in(plan: dict) -> bool:
-    """The plan has the payment step (the canvas draws it as a marked placeholder after the last page), or asks about it."""
-    if (plan.get("payment") or {}).get("required"):
+    """The plan has the payment step, by the one rule the canvas and the build use (paymentstep.step: an omitted required
+    is true). A question about payment is no step: the build writes Payment Required only from plan.payment."""
+    return paymentstep.step(plan) is not None
+
+
+def _placed_in(plan: dict) -> dict:
+    """{source id: the section it is placed in}, a Repeater or Table's columns included."""
+    found = {}
+    for _, section, field in conditions.iter_fields(plan):
+        for f in [field] + list((field.get("repeater") or {}).get("columns") or []):
+            if f.get("source_id"):
+                found.setdefault(str(f["source_id"]), section)
+    for page in pages(plan):
+        for section in page.get("sections") or []:
+            for f in repeat_columns(section) or []:
+                if isinstance(f, dict) and f.get("source_id"):
+                    found.setdefault(str(f["source_id"]), section)
+    return found
+
+
+def held_by(plan: dict, drop: dict, placed: dict | None = None) -> bool:
+    """True when a dropped entry names the question that asks it, and the plan places that question: "asked_in" (a date's
+    other parts, a box now one choice of a multi-select) on the form, or "row_of" in a Repeater or Table section."""
+    placed = _placed_in(plan) if placed is None else placed
+    inside, row = drop.get("asked_in"), drop.get("row_of")
+    if inside and str(inside) != str(drop.get("source_id")) and str(inside) in placed:
         return True
-    return any(re.search(r"\bpayment\b", str(q.get("ask") or q.get("question") or q), re.I) for q in plan.get("questions") or [])
+    section = placed.get(str(row)) if row and str(row) != str(drop.get("source_id")) else None
+    return bool(section is not None and (section.get("component_type") in REPEATING or section.get("Component_Type__c") in REPEATING
+                                         or any((f.get("repeater") or {}).get("columns") for f in section.get("fields") or [])))
+
+
+def unasked_statement(plan: dict, drop: dict) -> bool:
+    """A certification statement a brief's description never asked for (suggestions.UNASKED): only on a brief."""
+    from . import suggestions  # noqa: E402  suggestions imports this module
+    return drop.get("reason") == suggestions.UNASKED and not has_source_form(plan)
 
 
 def dropped_visible_problems(plan: dict, ir: dict | None) -> list[str]:
@@ -1209,21 +1257,25 @@ def dropped_visible_problems(plan: dict, ir: dict | None) -> list[str]:
     rule's question is on the form, else asked of everyone and the old rule recorded as a decision. Card details dropped
     for payment need the payment step in their place."""
     by_id = {str(f.get("id")): f for f in (ir or {}).get("fields") or []}
+    placed = _placed_in(plan)
     problems, cards = [], []
     for drop in plan.get("dropped") or []:
+        if not isinstance(drop, dict):
+            continue
         field = by_id.get(str(drop.get("source_id")))
-        if field is None or not seen_in_source(field) or ASKED_INSIDE.search(str(drop.get("reason") or "")):
+        if field is None or not seen_in_source(field) or held_by(plan, drop, placed) or unasked_statement(plan, drop):
             continue
         if is_card_detail(field):
             cards.append(field)
             continue
         problems.append(f"dropped {field.get('id')} {field.get('label')!r} ({drop.get('reason') or 'no reason'}): a question the person sees in "
                         "the source is never dropped, a conditional one included. Place it: with its show rule when the rule's question is "
-                        "on the form, else asked of everyone (\"always\") or on a question the prefill fills, and the old rule recorded as a decision")
+                        "on the form, else asked of everyone (\"always\") or on a question the prefill fills, and the old rule recorded as a decision. "
+                        "A part asked inside another question names it (asked_in, or row_of for a Repeater or Table row)")
     if cards and not payment_stands_in(plan):
         problems.append(f"dropped {', '.join(repr(f.get('label')) for f in cards)} for the payment step, and the plan has no payment step: "
                         "add it (\"payment: always\" or \"payment: when <question> = <value>\"), drawn as a marked placeholder after the "
-                        "last page, or ask about payment in questions")
+                        "last page")
     return problems
 
 

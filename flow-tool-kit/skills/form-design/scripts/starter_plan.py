@@ -715,7 +715,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     for field in ir.get("fields") or []:
         group = dates.get(field.get("id"))
         if group and field.get("id") != group.anchor:
-            dropped.append({"source_id": field.get("id"), "reason": f"Asked with the one {group.title} question (Month, Day and Year are one date)"})
+            dropped.append({"source_id": field.get("id"), "asked_in": group.anchor,  # the date question that asks it (issue 626)
+                            "reason": f"Asked with the one {group.title} question (Month, Day and Year are one date)"})
             continue
         if group:
             field = dateparts().as_date_question(field, group)

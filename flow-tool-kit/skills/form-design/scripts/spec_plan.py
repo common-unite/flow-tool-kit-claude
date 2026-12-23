@@ -45,6 +45,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import availability  # noqa: E402  the window's rules (issue 544), one copy shared with build-template
 import orgprinciples  # noqa: E402
+import patterns  # noqa: E402  a numbered copy's question as one row asks it (row_label)
 
 SPEC_FILE = "spec.txt"
 HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization", "add", "payment", "prefill", "open")
@@ -163,6 +164,30 @@ def brand_record(head: dict, errors: list) -> dict | None:
 
 def _plain(text) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip().strip("\"'").rstrip(":").strip().casefold()
+
+
+def row_held(reason: str, field: dict, spec, placed: dict, by_id: dict, titled: dict | None = None) -> str | None:
+    """The source id of the question a Repeater or Table section of the spec asks for this dropped question's row, or None:
+    the reason names the section by its title, and the section lists the same question for its first row ("Reference 2
+    Name" is the row's "Reference 1 Name"). Issue 626: words such as "Repeater" or "asked in" were taken as the evidence.
+    `titled`: the shell's source sections by title, whose questions a title-only shell section takes later."""
+    said = f" {_plain(reason)} "
+    row = _plain(patterns.row_label(field.get("label")))
+    for section in spec.sections():
+        title = _plain(section["title"])
+        if not title or section["settings"].get("repeat") not in ("repeater", "table") or not re.search(rf"(?<!\w){re.escape(title)}(?!\w)", said):
+            continue
+        ids = [i for i, (where, _, _) in placed.items() if where is section] + list((titled or {}).get(title) or [])
+        for i in ids:
+            if i != field.get("id") and same_row(_plain(patterns.row_label((by_id.get(i) or {}).get("label"))), row):
+                return i
+    return None
+
+
+def same_row(one: str, other: str) -> bool:
+    """One row's question by its label: equal, or one the other's column header ("Relationship" under References is the
+    "Reference Relationship" of the next block, as a PDF read labels them)."""
+    return bool(one and other) and (one == other or one.endswith(" " + other) or other.endswith(" " + one))
 
 
 def asked_fields(ir: dict, dates: dict) -> list:
@@ -434,6 +459,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
             placed[field.get("id")] = (section, q, question_opts(q, errors))
     dropped: dict = {}
     refused: set = set()  # a drop line refused below, named once
+    shell_titled = source_sections(ir, asked) if shell else None  # a shell section listed by title takes these later
     for ref, reason, line in spec.drops:
         group = dates.get(ref.strip().strip("\"'"))
         if group and ref.strip().strip("\"'") != group.anchor:
@@ -445,16 +471,18 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
             errors.append(f"line {line}: drop {field.get('id')} with its reason: \"drop: {field.get('id')} | <why>\"")
         elif field.get("id") in placed:
             errors.append(f"line {line}: {field.get('id')} is both dropped and listed under a section")
-        elif not planrules.ASKED_INSIDE.search(reason) and not planrules.is_card_detail(field):
-            # Drop nothing (issue 622): every question here is one a person sees, a conditional one included
+        elif (row := row_held(reason, field, spec, placed, by_id, shell_titled)) is None and not planrules.is_card_detail(field):
+            # Drop nothing (issue 622): every question here is one a person sees, a conditional one included. A Repeater's
+            # other row names the section that asks it, checked here, never taken from the reason's words (issue 626)
             refused.add(field.get("id"))
             errors.append(f"line {line}: {field.get('id')} {str(field.get('label') or '').strip()!r} is a question the person sees in the "
                           "source, so it is never dropped: list it under its section, with \"show when <q> = <value>\" when the rule's "
-                          "question is on the form, else \"always\" (the run records the old rule as a decision)")
+                          "question is on the form, else \"always\" (the run records the old rule as a decision). Another row of a "
+                          "Repeater or Table names that section by its title, which lists the same question for its first row")
         else:
-            dropped[field.get("id")] = reason
+            dropped[field.get("id")] = {"reason": reason, **({"row_of": row} if row else {})}
     folded = {i: g for i, g in dates.items() if i != g.anchor}
-    dropped.update({i: dropped[g.anchor] for i, g in folded.items() if g.anchor in dropped})  # a date's parts go with it
+    dropped.update({i: dict(dropped[g.anchor]) for i, g in folded.items() if g.anchor in dropped})  # a date's parts go with it
 
     # Every show rule names a question on the form and one of its choices, checked now so one run lists every error
     rules = [(placed[i][2].get("when"), placed[i][1]["line"]) for i in placed]
@@ -462,7 +490,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     rules += [(page.get("when"), page["line"]) for page in spec.pages]
     payment, prefill = spec.payment, spec.prefill = payment_and_prefill(head, errors)
     rules.append((payment, "payment"))
-    cards = [by_id[i] for i in dropped if i in by_id and planrules.is_card_detail(by_id[i]) and not planrules.ASKED_INSIDE.search(dropped[i])]
+    cards = [by_id[i] for i in dropped if i in by_id and planrules.is_card_detail(by_id[i]) and not dropped[i].get("row_of")]
     if cards and not payment:
         errors.append(f"drop: {', '.join(str(f.get('id')) for f in cards)}: card details leave the form only for the payment step, and the "
                       "spec has none: add \"payment: always\" or \"payment: when <q> = <value>\" (drawn as a marked placeholder after "
@@ -876,16 +904,17 @@ def record_reuse(plan: dict, title: str) -> None:
                        else f"library: checked against {title or 'the component library'}, no component holds this section")
 
 
-def match_library(plan: dict, placed: dict, library: dict) -> list:
+def match_library(plan: dict, placed: dict, library: dict, ocmatch=None) -> bool:
     """Before drawing, with no line from chat: the library's existing fields for new ones, then its components for whole
-    sections, as suggestions. Every match is one LIBRARY line and one entry of plan.library_matches; nothing is reused silently."""
+    sections, as suggestions. Every match is one LIBRARY line and one entry of plan.library_matches; nothing is reused silently.
+    True when the components were compared (org-catalog's matcher was found); False leaves every section unchecked."""
     matches = existing_fields(plan, placed, library.get("fields") or {})
-    ocmatch = matcher()
-    if ocmatch is not None:
+    ocmatch = matcher() if ocmatch is None else ocmatch
+    if ocmatch:
         matches += library_sections(plan, placed, library, ocmatch)
     if matches:
         plan["library_matches"] = matches
-    return matches
+    return bool(ocmatch)
 
 
 def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict, owner: dict, by_id: dict, head: dict,
@@ -894,8 +923,8 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     objects, the buttons and the contact. A rule the source gives only in words is refused unless the spec says it."""
     errors: list = []
     entries = {f.get("source_id"): (s, f) for page in plan["pages"] for s in page["sections"] for f in s["fields"] if f.get("source_id")}
-    for i, reason in dropped.items():
-        plan["dropped"].append({"source_id": i, "reason": reason})
+    for i, drop in dropped.items():
+        plan["dropped"].append({"source_id": i, **drop})
     for i, (section, q, settings) in placed.items():
         _, entry = entries.get(i, (None, None))
         if entry is None:
@@ -1060,8 +1089,12 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         plan["intake"]["library"] = {"title": title, "components": len(index.get("components") or []),
                                      "fields": bool(objects) and isinstance(objects, dict)}
     if library is not None and not shell:
-        match_library(plan, placed, library)
-        record_reuse(plan, plan["intake"]["library"]["title"])
+        # Recorded as checked only when the components were compared: without org-catalog's matcher every section keeps
+        # "no catalog", so build-template's reuse stop still applies (issue 626)
+        compared = match_library(plan, placed, library)
+        plan["intake"]["library"]["components_checked"] = compared
+        if compared:
+            record_reuse(plan, plan["intake"]["library"]["title"])
     plan["spec"] = {"file": SPEC_FILE, "shell": shell}
     if errors:
         return None, errors

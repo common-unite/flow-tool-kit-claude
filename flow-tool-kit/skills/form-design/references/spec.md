@@ -21,13 +21,12 @@ tfa_980 | multi
 page: Page 2
 section: Essay Questions
 tfa_997
-drop: tfa_99 | A spam timer
 ```
 
 - **Head lines.** `look:` `original` or `optimised` (the person's answer; required for a source form). `objects:` the records the form creates or updates (required). `brand:` what this account's artifact list showed (required): `none`, `unlisted` (list not read) or `<title> | own, shared or unknown | <link>`, `;` between kits: the run prints its question or offer. `signers:` `respondent`, `guardian` or `none` (required when the source signs, and the same people; a signature the source lacks is a suggestion with the draft, never a spec line). `form:`, `kind:` (registration, application, survey, intake, consent, request, donation, feedback, other), `submit:` (a button from chat.md, step 4) and `contact:` (the confirmation's contact) are optional. `library: <folder>` links the org's component library (`org-components.json`, `fields.json`, `design-principles.json`).
 - **`page: <title>`**, optionally `| button <label>`; original look: one per source page, in order; **`section: <title>`**, the source's printed title, never an id; none named (a brief, a source without them): a bare `section:`, never invented titles; the run groups them. Section settings: `repeater` (`min N`, `max N`, `add <label>`), `table`, `once`, `show when <q> = <value>`, `reuse <Component>`, `new` (never a library match).
 - **A question: its source id** (its printed label works when only one question has it), in the order the form asks. Add a setting only when the source does not settle it: a control (`text`, `long`, `email`, `phone`, `url`, `number`, `currency`, `date`, `select`, `radio`, `buttons`, `multi`, `checkbox`, `consent`, `file`, `image`, `signature`, or `Control/variant`), `field <ApiName>` or `new [<ApiName>]`, `req` or `opt`, `show when <q> = <value>` (`!=`; several values with `or`), `always` (no rule), `label <text>`, `options A; B; C`.
-- **`drop: <q> | <why>`** only for card details `payment:` takes, or a Repeater's other row. List every other question; one shown on a hidden value takes `always`.
+- **`drop: <q> | <why>`** only for card details `payment:` takes, or a Repeater's other row, the why naming its section. List every other question; one shown on a hidden value takes `always`.
 - Matrix, payment, prefill, page rule, lookup, Flow Section or LWC: `spec-more.md`.
 
 ## The calls that decide a line

@@ -23,6 +23,7 @@ from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
 from .planrules import headings  # the shared lib: how the package draws a heading
 import availability  # noqa: E402  the shared lib (on the path through built): the window and format checks
+import paymentstep  # noqa: E402  the payment step, one rule for the canvas, the drop check and the build (issue 626)
 
 CAP = 8000
 BUDGET = CAP - 200
@@ -434,8 +435,8 @@ def placeholder_section(section: dict, ctx: Ctx) -> list:
 def payment_node(ctx: Ctx) -> dict | None:
     """The payment step as a marked placeholder after the last page's sections: the package takes payment after the form,
     so the canvas shows only that it is required, and when."""
-    payment = ctx.plan.get("payment")
-    if not isinstance(payment, dict) or payment.get("required") is False:
+    payment = paymentstep.step(ctx.plan)
+    if payment is None:
         return None
     rule = payment.get("condition")
     when = conditions.describe(rule, ctx.index).replace("Shows when", "Required when") if rule else "Required on every submission"
