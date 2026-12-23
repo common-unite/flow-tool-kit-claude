@@ -148,7 +148,7 @@ def judge(rows: list[dict], allowed: dict, needed: dict, check: dict, reader, op
                                      "one that has to be switched on in a session" if row["HasActivationRequired"] is not False or row["Type"] == "Session" else
                                      "not an ordinary permission set"))
     sid = row["Id"]
-    soql = {"people": f"SELECT AssigneeId, Assignee.Name, Assignee.UserType FROM PermissionSetAssignment WHERE PermissionSetId = '{sid}'",
+    soql = {"people": f"SELECT AssigneeId, Assignee.Name, Assignee.Username, Assignee.UserType FROM PermissionSetAssignment WHERE PermissionSetId = '{sid}'",
             "groups": f"SELECT Id FROM PermissionSetGroupComponent WHERE PermissionSetId = '{sid}'",
             "none_of": f"SELECT Id FROM PermissionSet WHERE Id = '{sid}' AND " + " AND ".join(f"{p} = false" for p in NONE_OF),
             **{k: v.replace("{id}", sid) for k, v in opens.items()}}

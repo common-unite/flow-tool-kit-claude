@@ -11,6 +11,7 @@ left out. Python 3 standard library only.
 from __future__ import annotations
 
 import re
+import urllib.parse
 
 N = "FlowToolKit__"
 SUBMISSION = N + "Form_Submission__c"
@@ -147,6 +148,16 @@ class Flow:
             queue += [(to, on, found[name]) for to, on in connectors(self.elements[name][1])]
         return found
 
+    def before(self, name: str) -> set:
+        """Every element that runs and can run before this one, on any way to it."""
+        found, queue = set(), [name]
+        while queue:
+            to = queue.pop()
+            fresh = {n for n in self.reached if n not in found and any(t == to for t, _ in connectors(self.elements[n][1]))}
+            found |= fresh
+            queue += fresh
+        return found
+
     def object_of(self, reference, seen=()) -> str | None:
         """The object of what a write is given: $Record, a record variable, a Get Records, a Transform or a loop's item."""
         head = str(reference or "").split(".")[0]
@@ -164,13 +175,14 @@ class Flow:
         return element.get("object") or element.get("objectType")
 
     def carried(self, element: dict) -> dict:
-        """{the target's field: the reference it is filled from}, from the element's own values, the assignments to its record or its Transform."""
+        """{the target's field: the reference it is filled from}, from the element's own values, and the assignments to its record or its
+        Transform that run before it: one nothing leads to, or one after the write, changes nothing that is saved."""
         rows = {i["field"]: value(i.get("value")) for i in element.get("inputAssignments") or [] if i.get("field")}
-        given = str(element.get("inputReference") or "")
-        for kind, other in self.elements.values():
+        given, earlier = str(element.get("inputReference") or ""), self.before(element["name"])
+        for kind, other in (self.elements[n] for n in self.elements if n in earlier):
             for item in other.get("assignmentItems") or [] if kind == "assignments" else []:
                 head, _, field = str(item.get("assignToReference") or "").partition(".")
-                if field and (head == given or given in self.collected(head)):
+                if field and (head == given or given in self.collected(head, earlier)):
                     rows.setdefault(field, value(item.get("value")))
             if kind == "transforms" and other.get("name") == given:
                 for part in other.get("transformValues") or []:
@@ -179,9 +191,9 @@ class Flow:
                             rows.setdefault(action["outputFieldApiName"], value(action.get("value")))
         return {k: v for k, v in rows.items() if v is not None}
 
-    def collected(self, head: str) -> set:
-        """The collections a record variable is added to, by an assignment."""
-        return {i.get("assignToReference") for kind, e in self.elements.values() if kind == "assignments" for i in e.get("assignmentItems") or []
+    def collected(self, head: str, earlier: set) -> set:
+        """The collections a record variable is added to, by one of those assignments."""
+        return {i.get("assignToReference") for kind, e in (self.elements[n] for n in earlier) if kind == "assignments" for i in e.get("assignmentItems") or []
                 if i.get("operator") == "Add" and value(i.get("value")) == head}
 
     def matches(self) -> list[dict]:
@@ -223,6 +235,12 @@ class Flow:
                 return "after a duplicate check" + (f" ({', '.join(d['rules'])})" if d["rules"] else " by the form's matching rules")
         return None
 
+    def looked_for(self, name: str, obj: str) -> list[str]:
+        """The other objects the flow looks for by what was answered before this element: what it finds there may lead to this record."""
+        earlier = self.before(name)
+        return sorted({m["object"] for m in [*self.matches(), *self.duplicate_checks()] if m["element"] in earlier and m["object"] not in (obj, None)
+                       and not m["object"].startswith(N)})
+
     def when(self) -> str:
         obj, kind = plain(self.trigger_object), self.start.get("triggerType") or ""
         if kind == "PlatformEvent":
@@ -253,7 +271,7 @@ def read(metadata: dict) -> dict:
             return
         behind = [w for _, w in way if w]
         out["writes"].append({"does": does, "object": obj, "element": element["name"], "check": check, "only": " and ".join(behind) or None,
-                              "fields": flow.carried(element) if does != "deletes" else {}})
+                              "fields": flow.carried(element) if does != "deletes" else {}, "looks": flow.looked_for(element["name"], obj)})
 
     if metadata.get("processType") == "Orchestrator":
         out["unread"].append("it is an orchestration, and the flows its steps run are not read")
@@ -296,22 +314,42 @@ def references(node) -> set:
     return set(re.findall(r"\b(?:\w+?__)?\w+__c\b", node)) if isinstance(node, str) else set()
 
 
-ID_18 = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9]{15}(?:[A-Z0-5]{3})?(?![A-Za-z0-9])")
+ID_SHAPE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9]{15}(?:[A-Z0-5]{3})?(?![A-Za-z0-9])")
+# Key prefixes of the records a flow is likeliest to name (EntityDefinition.KeyPrefix, API 68.0). A custom object's is a letter, then a digit or a capital
+KEY_PREFIXES = frozenset(("001 002 003 005 006 008 00B 00D 00E 00G 00I 00N 00O 00P 00Q 00T 00U 00X 00e 00h 00k 00l 00v 012 015 01I 01N 01Z 01m 01n 01o 01p 01q 01s 01t 01u 022 "
+                          "02c 02i 02s 03P 03g 03j 03u 04i 04v 057 058 05F 066 068 069 06A 07L 07M 081 083 087 0AT 0D2 0D5 0DB 0DM 0F9 0H4 0Hn 0PS 0TO 0WO 0Xc 300 301 "
+                          "500 501 550 551 570 701 707 709 710 800 801 802 810 811").split())
+CUSTOM_PREFIX = re.compile(r"[a-z][0-9A-Z][0-9A-Za-z]")
+MASTER_RECORD_TYPE = "012000000000000"  # the same in every org
+
+
+def is_record_id(text: str) -> bool:
+    """Whether 15 or 18 letters and digits are a record Id and not a word, a name or a number. An Id is its object's key prefix, three
+    characters for the org's instance and a nine-character record number, which starts with zeros in every org; the last three of 18 are
+    check characters for the capitals before them."""
+    body = text[:15]
+    if not re.search(r"\d", body) or body == MASTER_RECORD_TYPE or not body.strip("0"):
+        return False
+    if len(text) == 18:
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+        checks = "".join(alphabet[sum(1 << i for i, c in enumerate(body[at:at + 5]) if c.isupper())] for at in (0, 5, 10))
+        return text[15:] == checks and not body[0].isupper()
+    zeros = body[6:8] == "00"
+    if body.isdigit():
+        return body[0] == "0" and body[6:9] == "000"
+    if body[0] == "0":
+        return zeros or body[:3] in KEY_PREFIXES
+    if body[0].isdigit():  # 500DollarDonors is a name
+        return zeros and body[:3] in KEY_PREFIXES and body[3:6] != "000"
+    return zeros and bool(CUSTOM_PREFIX.match(body))
 
 
 def org_ids(node) -> set:
-    """Record Ids written into a definition: right in one org only. An 18-character one is told by its own check characters."""
+    """Record Ids written into a definition, a formula or an address in it included: right in one org only."""
     if isinstance(node, dict):
         return set().union(set(), *(org_ids(v) for v in node.values()))
     if isinstance(node, list):
         return set().union(set(), *(org_ids(v) for v in node))
-    out = set()
-    for text in ID_18.findall(node) if isinstance(node, str) else ():
-        if len(text) == 18:
-            alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
-            checks = "".join(alphabet[sum(1 << i for i, c in enumerate(text[at:at + 5]) if c.isascii() and c.isupper())] for at in (0, 5, 10))
-            if text[15:] == checks and re.search(r"\d", text[:15]):
-                out.add(text)
-        elif "0000" in text and re.search(r"[A-Za-z]", text):
-            out.add(text)
-    return out
+    if not isinstance(node, str):
+        return set()
+    return {found for text in {node, urllib.parse.unquote(node)} for found in ID_SHAPE.findall(text) if is_record_id(found)}

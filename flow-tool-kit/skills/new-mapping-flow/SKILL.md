@@ -13,8 +13,8 @@ Builds Flow Tool Kit conversion flows the way the package expects: on the platfo
 
 Read on demand, beside this file:
 - [../../shared/standards/org-types-and-households.md](../../shared/standards/org-types-and-households.md): what Add to Account and householding mean in Sales Cloud, NPSP and Nonprofit Cloud, the extensions' values, the install plan links and the traps. `scripts/household_setup.py` is its code.
-- [references/what-runs-today.md](references/what-runs-today.md): what already runs, overlaps, matching risk, the hand-over.
-- `scripts/mapping_coverage.py`: how many of a form's fields reach the record, which do not, and the follow-up list ("Completeness first").
+- [references/what-runs-today.md](references/what-runs-today.md): what runs, overlaps, matching risk, the hand-over.
+- `scripts/mapping_coverage.py`: how many of a form's fields reach the record ("Completeness first").
 - [references/work-list.md](references/work-list.md): what `scripts/mapping_plan.py` reads from the plan, the catalog and the project config, this skill's own `mapping-spec.json`, and the work list it writes.
 - [references/pipeline-architecture.md](references/pipeline-architecture.md): the event chain, the controller, the Setup and Log actions, rules and statuses, override mechanisms and the packaged flow inventory.
 - [references/exemplar-flows.md](references/exemplar-flows.md): how the packaged conversion flows are built, element by element, with excerpts of the Opportunity flow (the fullest current pattern).
@@ -22,7 +22,7 @@ Read on demand, beside this file:
 - [references/new-object-rule.md](references/new-object-rule.md): the full path when no packaged conversion flow exists for the target object, and the worked example for a Nonprofit Cloud Individual Application.
 - [references/traps.md](references/traps.md): the Flow Builder round-trip traps, the Automated Process user, namespaces, record types and duplicate rules, and the fixes a cloned flow must carry forward after an upgrade.
 - [references/form-template-discovery.md](references/form-template-discovery.md): draft a field map from a built Form Template when no mapping document exists.
-- `scripts/wiring_check.py`: checks a new flow's Conversion Map Flow values (value = the flow's API name) and the template and section settings that select them (Step 6, in references/build-deploy-and-prefill.md).
+- `scripts/wiring_check.py`: checks a new flow's Conversion Map Flow values and the template and section settings that select them (Step 6).
 - [../../shared/standards/extending-the-org.md](../../shared/standards/extending-the-org.md): the meaning check before any new field, what an org can be extended with (an override of a packaged flow is this skill's), and the Anonymous offer. **"The package does that" or "the package lacks that" is never the end of a reply**: say how the org reaches the goal, and offer it.
 - Plugin standards: `../../shared/standards/mapping-preference.md`, `../../shared/standards/documentation.md` (section 2, Flows: names, elements and descriptions; section 6, Naming), `../../shared/standards/plan-format.md`, `../../shared/standards/catalog-format.md`, `../../shared/standards/project-config.md`. Where this skill and a standard disagree, the standard wins.
 
@@ -36,7 +36,7 @@ Read on demand, beside this file:
 
 A conversion rule on the template makes the record. It does not carry the answers, so an existing rule, a form that "already converts" or a submission that already has a Contact is never the end of the work. For every request that a form should create or update a record, before anything else:
 
-1. **Count,** after Step 0, item 7. With a plan, `scripts/mapping_plan.py` (Step 0) prints it. With none, read the template's fields, maps and rules from the org ([references/form-template-discovery.md](references/form-template-discovery.md), Phase A), save them as `_forms/<slug>/template-fields.json` and run `python3 scripts/mapping_coverage.py _forms/<slug>/template-fields.json --object Contact`.
+1. **Count,** after Step 0, item 7. With a plan, `scripts/mapping_plan.py` (Step 0) prints it. With none, read the template's fields, maps and rules from the org ([references/form-template-discovery.md](references/form-template-discovery.md), Phase A), save them as `_forms/<slug>/template-fields.json` and run `python3 scripts/mapping_coverage.py _forms/<slug>/template-fields.json --object Contact --automations _forms/<slug>/automations.json`.
 2. **Report it in the first reply**, in this shape: "**10 of 23** fields on the application reach the Contact", then every field that does not, by its label, and what makes the record today, as item 7 printed it (never "nothing gets created" from the count). Never "this form already converts" in its place, and never a question before it.
 3. **Name the packaged route** before any custom flow. On a paid org: **Form Template Mapping** on the section's form, kept by the packaged conversion flow, which runs **Form Submission | Apply Submission Field Maps** after its Transform ([../../shared/standards/mapping-preference.md](../../shared/standards/mapping-preference.md)). Say both names. A custom flow only for what a map cannot express.
 4. **A follow-up is a follow-up.** When the person says to list the build, the fields or the deploy as a follow-up, or asks to change nothing in the org, the reply ends with the list `mapping_coverage.py ... --follow-up` prints (the fields to map, the fields to create, the deploy) and no question: no A, B or C, and no "shall I deploy?".
@@ -58,11 +58,11 @@ New fields a map needs are build-template's `newfields.py` to write. Read what i
 4. **A migrated form.** When form-migrate converted it, read its output and reconcile what the old form did with what the new template does, before assuming anything ([form-template-discovery.md](references/form-template-discovery.md), A migrated form).
 5. **A whole account moving off FormAssembly.** When formassembly-capture wrote a flow plan, build from it, not form by form ([form-template-discovery.md](references/form-template-discovery.md), its last section).
 6. **Anonymous donors.** Someone who wants a donor kept but not named in public is never mapped onto the packaged Anonymous field, and never onto a generic Yes/No Question without saying why: that field erases who the respondent is and the conversion makes no Contact. Say so and offer the checkbox on the donor's Contact or Opportunity, or the override, in the words of [../../shared/standards/extending-the-org.md](../../shared/standards/extending-the-org.md), section 3.
-7. **What already runs, whatever its name.** `python3 scripts/submission_automations.py --object <Object> --template <Id> --org <org-alias> --out automations.json` (chat: without `--org`, it prints the reads) lists every active flow, trigger and rule that writes a record from a submission. Until it has, **say nothing about what is or is not created today** ([what-runs-today.md](references/what-runs-today.md)).
+7. **What already runs, whatever its name.** `python3 scripts/submission_automations.py --object <Object> --template <Id> --org <org-alias> --out _forms/<slug>/automations.json` (chat: without `--org`, it prints the reads) lists every active flow, trigger and rule that writes a record from a submission. Until it has, **say nothing about what is or is not created today** ([what-runs-today.md](references/what-runs-today.md)).
 
 ## Handing over the files
 
-`python3 scripts/hand_over.py <flow file> --automations automations.json --org-alias <org-alias>`: give the files and say what it prints, word for word: what already makes the same record, with the choice (change it, turn it off, keep both; never yours to turn off), the wrong-match risk of **every** matching rule, and each step with its exact command. Never only "deploy it from Claude Code". A condition suggested for another flow tests a setting, never an Id.
+`python3 scripts/hand_over.py <flow file> --automations _forms/<slug>/automations.json --org-alias <org-alias>`: give the files and say what it prints, word for word: what already makes the same record, with the choice (change it, turn it off, keep both; never yours to turn off), the wrong-match risk of **every** matching rule, and each step with its exact command. For a conversion step add `--runs-for "<rule or section title>"`. Never only "deploy it from Claude Code". A condition suggested for another flow tests a setting, never an Id.
 
 ## The preference, the mechanism and the family contract
 

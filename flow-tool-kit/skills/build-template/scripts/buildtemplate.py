@@ -1342,9 +1342,13 @@ def take_library_answers(plan: dict, names: list[str]) -> list[str]:
     asks = library_asks(plan)
     by_name = {}
     done = [c for c in plan.get("components") or [] if (c.get("library_match") or {}).get("answer") == "reuse"]
+    own = {c["library_match"]["name"].strip().lower() for c in asks + done}
+    called = [(m["name"], str(m.get("label") or "").strip().lower()) for m in (c["library_match"] for c in asks + done)]
     for c in asks + done:  # one answered reuse already (a chat dry run run again after its reads) is the same answer
         match = c["library_match"]
-        for key in (match["name"], match.get("label")):
+        shared = str(match.get("label") or "").strip().lower()  # a label two components have, or that is another's name, says neither (issue 689)
+        unsure = shared in own - {match["name"].strip().lower()} or len({name for name, label in called if label == shared}) > 1
+        for key in (match["name"], None if unsure else match.get("label")):
             if key:  # one component may be asked for several sections: its name is all of them, "<name> for <section>" one
                 by_name.setdefault(str(key).strip().lower(), []).append(c)
                 by_name.setdefault(f"{key} for {match.get('section')}".strip().lower(), []).append(c)
@@ -1385,14 +1389,9 @@ def carry_yes(new: dict, old: dict, names: list[str], made: list[str] = ()) -> d
     keys = {str(k).strip().lower(): m["name"] for m in old.get("library") or [] for k in (m.get("name"), m.get("label")) if k}
     if sorted({keys.get(n.strip().lower(), n) for n in names}) != sorted(wanted):
         raise BuildError(f"The yes named {', '.join(wanted)} to reuse: --reuse names the same, or the question is asked again.")
-    if (old.get("namespace_check") or {}).get("org_id") != (new.get("namespace_check") or {}).get("org_id"):
-        raise BuildError("The yes was given for another org, so it starts nothing here: ask the new file's own question.")
-    if new.get("whole"):
-        then = json.loads(json.dumps(old.get("as_planned") or {}))
-        take_library_answers(then, names)  # what the yes itself changes on the plan is no change nobody was asked about
-        return wholebuild.carried(new, old, then=then)
-    new.update(question=asked, yes=old["yes"], yes_id=old.get("yes_id"), session=old.get("session"), active=chatbuild.now().isoformat())
-    return chatbuild.sealed(new)
+    then = json.loads(json.dumps(old.get("as_planned") or {}))
+    take_library_answers(then, names)  # what the yes itself changes on the plan is no change nobody was asked about
+    return wholebuild.carried(new, old, made, then, reuse=True)
 
 
 def source_words(plan: dict, folder) -> str:
@@ -2656,7 +2655,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
                     + list(settings.get("canvas_changes") or []) + library_lines(plan))  # never a silent change after the canvas's yes
     ask = under_first(ask, conversion_lines(plan))
     whole = {"whole": {"covers": make["covers"], "asked": ask.split("\n")}} if make else {}
-    planned = {"as_planned": settings["as_planned"]} if settings.get("as_planned") else {}
+    planned = {k: settings[k] for k in ("as_planned", "run_with") if settings.get(k)}
     ask = with_look(ask, make["lines"]) if make else ask
     writes, verb = sum(r["kind"] != "read" for r in requests), "finish" if run.resuming and template_id else "update" if template_id else "build"
     yes_to = {"do": {"build": ["build", "create", "make"], "update": ["update"], "finish": ["finish", "complete"]}[verb],
@@ -3123,6 +3122,10 @@ def main(argv=None):
     if args.chat and not args.dry_run:
         parser.error("--chat goes with --dry-run: the requests are sent through the connector, never by this command")
     path = pathlib.Path(args.plan)
+    try:
+        newfields.keeps_its_inputs(args.out, answered=args.answered, org_rows=args.org_rows, plan=args.plan, resume=args.resume)
+    except ValueError as error:
+        raise BuildError(str(error)) from None
     plan = json.loads(path.read_text())
     build_record(plan)
     plan = newest_library(path, plan)
@@ -3144,7 +3147,10 @@ def main(argv=None):
     looked_up = json.loads(pathlib.Path(args.asset_rows).read_text()) if args.asset_rows else {}
     settings = {**org_settings(plan, find_config(path, args.config)), "brand_org_wide": args.brand_org_wide,
                 "asset_namespace": looked_up.get("namespace"), "catalog": newfields.find_catalog(plan, path, args.config),
-                "canvas_changes": drift, "give_to": args.give_to, "create_fields": args.create_fields}
+                "canvas_changes": drift, "give_to": args.give_to, "create_fields": args.create_fields,
+                "run_with": [*(["--create-fields"] if args.create_fields else []), *(["--refresh-headers"] if args.refresh_headers else []),
+                             *(["--brand-org-wide"] if args.brand_org_wide else []),
+                             *(x for flag, value in (("--config", args.config), ("--give-to", args.give_to), ("--resume", args.resume), ("--asset-rows", args.asset_rows)) if value for x in (flag, value))]}
     if args.chat and args.no_library and not (plan.get("intake") or {}).get("library_declined"):
         plan.setdefault("intake", {})["library_declined"] = True  # "Not now" to the reuse question: said in the build question
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
@@ -3187,14 +3193,15 @@ def main(argv=None):
     if args.chat and args.answered:
         unasked = chatbuild.not_listed(plan, chatbuild.load(pathlib.Path(args.answered)))
         if unasked:
-            raise BuildError("Nothing was built: the component library was refreshed after that question, and these were not in it: " + " ".join(unasked)
+            raise BuildError("Nothing was built: the component library was refreshed after that question, and what it fits is not the same now: " + " ".join(unasked)
                              + " Run the dry run again without --reuse and --answered, and ask its question.")
     reuse = [x.strip() for x in args.reuse.split(",") if x.strip()]
     if reuse or (org is not None and library_asks(plan)):  # the answers to the library lines of the yes just given (issue 545)
         wrong = take_library_answers(plan, reuse)
         if wrong:
+            valid = ", ".join(f"{reusedcomponent.label(c['library_match'])} ({c['library_match']['name']})" for c in library_asks(plan))
             print(f"Nothing was built: {', '.join(wrong)} is not a component library match this plan asks about. "
-                  f"The matches: {', '.join(reusedcomponent.label(c['library_match']) for c in library_asks(plan)) or 'none'}.")
+                  f"The matches: {valid or 'none'}.")
             return 2
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
 
@@ -3206,7 +3213,7 @@ def main(argv=None):
     settings["as_planned"] = json.loads(json.dumps(plan)) if args.chat else None  # before the build fills anything in (issue 676)
     try:
         report = build(plan, org, args.dry_run, settings, path.parent, remember, args.refresh_headers, missing, args.leave_out_new_fields,
-                       chatbuild.answer_rows(looked_up["assets"]) if looked_up.get("assets") else looked_up.get("assets"), newfields.saved_rows(args.org_rows) if args.chat else None,
+                       chatbuild.answer_rows(looked_up["assets"]) if looked_up.get("assets") else looked_up.get("assets"), newfields.saved_rows(args.org_rows, new=True) if args.chat else None,
                        newfields.saved_rows(args.resume) if args.chat and args.resume else None,
                        None if org is None else question["texts"])
     except AskedAgain as stop:  # the question again, of the plan as it is saved and of the form as it is now
@@ -3234,10 +3241,13 @@ def main(argv=None):
             pathlib.Path(args.answered).write_text(json.dumps(whole, indent=1, ensure_ascii=False))
     if args.chat and report.get("requests"):
         report["plan"] = str(path)
+        if report.get("whole") and report.get("yes") and args.out:  # the reuse is written, and what the form needs is still to be created
+            report["next"] = wholebuild.next_steps(report, args.out)
+            chatbuild.sealed(report)
     text = json.dumps(report, indent=1, ensure_ascii=False)
     if args.out:
         pathlib.Path(args.out).write_text(text)
-    print(text if args.out is None and len(text) < 6000 else json.dumps({k: v for k, v in report.items() if k not in ("template", "pages", "sections", "components_to_create", "requests", "plan_build", "whole", "as_planned", *(("ask", "question", "yes_to") if report.get("yes") else ()))}, indent=1))
+    print(text if args.out is None and len(text) < 6000 else json.dumps({k: v for k, v in report.items() if k not in ("template", "pages", "sections", "components_to_create", "requests", "plan_build", "whole", "as_planned", "run_with", *(("ask", "question", "yes_to", "yes", "yes_id", "session") if report.get("yes") else ()))}, indent=1))
     return 1 if (report.get("rendered") or {}).get("status") == "failed" else 0
 
 

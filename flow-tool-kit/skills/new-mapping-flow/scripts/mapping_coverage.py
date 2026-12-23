@@ -101,9 +101,12 @@ def questions(fields) -> list[dict]:
 
 
 def by_automation(automations: dict | None, obj: str) -> dict:
-    """{submission field: (the object's field, the flow)} an active flow carries onto `obj`, from submission_automations.py's report."""
+    """{submission field: (the object's field, the flow)} an active flow carries onto `obj`, from submission_automations.py's report. Only a
+    flow that starts on Form Submission: another object's $Record can have a field of the same name, and it is no answer."""
     out = {}
     for entry in (automations or {}).get("automations") or []:
+        if bare(entry.get("on")) != "Form_Submission__c":
+            continue
         for w in entry["writes"]:
             for target, source in w["fields"].items() if w["object"] == obj and w["does"] != "deletes" else ():
                 if str(source).startswith("$Record."):

@@ -545,13 +545,65 @@ def for_update(design, record):
     return renamed
 
 
+def _part(node, key):
+    return next((v for k, v in node.items() if k == key or k.endswith("__" + key)), None)
+
+
+def unprefixed(name):
+    return re.sub(r"^(?:\*__|" + PREFIX + ")", "", str(name or "")).lower()
+
+
+def asked_fields(design):
+    """{(object, field)} of every question the design asks, with no package prefix."""
+    own = design_object(design)
+    return {(unprefixed(_part(field, "Object__c") or own), unprefixed(_part(field, "fieldName__c")))
+            for section in _part(design, "sections__r") or [] for field in _part(section, "fields__r") or [] if _part(field, "fieldName__c")}
+
+
+def with_retained(rows, before, design, record):
+    """(the rows of an update with the parts it left out, how many of those no earlier rows say anything about). The action removes a part only
+    when it is sent marked deleted, so one the update does not name is still in the org: its rows are the ones an earlier deploy left."""
+    form = rows["forms_mdt"][0]["QualifiedApiName"]
+    same = [r.get("QualifiedApiName") for r in before.get("forms_mdt") or []] == [form]
+    known = {r["QualifiedApiName"] for key in ("sections_mdt", "fields_mdt") for r in rows[key]} | gone_parts(design, record)
+    rows = {**rows, **{key: rows[key] + [r for r in (before.get(key) if same else None) or [] if r["QualifiedApiName"] not in known] for key in ("sections_mdt", "fields_mdt")}}
+    places = {r["QualifiedApiName"] for r in rows["sections_mdt"]}
+    rows["fields_mdt"] = [r for r in rows["fields_mdt"] if (r.get(f"{PREFIX}Form_Section__r") or {}).get("QualifiedApiName") in places]
+    if same:
+        return rows, 0
+    there = known | {r["QualifiedApiName"] for key in ("sections_mdt", "fields_mdt") for r in rows[key]} | {form, record.get("formName")} | rule_parts(design)
+    there = {unprefixed(n) for n in there}
+    return rows, len({unprefixed(n) for n in (record.get("names") or {}).values()} - there)
+
+
+def rule_parts(design):
+    """The names of a design's rules and their conditions: no part of what the library keeps."""
+    rules = _part(design, "conditionalLogic__r") or []
+    rules = rules if isinstance(rules, list) else []
+    return {r.get("QualifiedApiName") for r in rules} | {c.get("QualifiedApiName") for r in rules for c in _part(r, "conditions__r") or []}
+
+
+def gone_parts(design, record):
+    """The parts a design sends marked deleted, under the org's names."""
+    sent = sent_names(design, record)
+    sections = _part(sent, "sections__r") or []
+    return {p.get("QualifiedApiName") for s in sections for p in [s, *(_part(s, "fields__r") or [])] if _part(p, "Delete__c") or _part(s, "Delete__c")}
+
+
+def sent_names(design, record):
+    """The design under the org's names, also when it was sent under them: a name the org gave is never read as another part's old one."""
+    names = record.get("names") or {}
+    if design.get("QualifiedApiName") == record.get("qualifiedApiName"):
+        names = {k: v for k, v in names.items() if k not in set(names.values())}
+    return for_update(design, {**record, "names": names})
+
+
 def built_rows(design, record):
     """The rows a deploy left, in the shape the org's component library adds them (ftk-design-system, org_components.py add-built):
     the form, its sections and its fields under the org's own names, each with its settings, so the library keeps the component's own
     words with no read of the org (issue 679)."""
-    sent = json.loads(json.dumps(for_update(design, record)).replace("*__", PREFIX))
-    name, obj = record["qualifiedApiName"], record.get("objectApiName") or design_object(design)
-    part = lambda node, key: next((v for k, v in node.items() if k == key or k.endswith("__" + key)), None)
+    sent = json.loads(json.dumps(sent_names(design, record)).replace("*__", PREFIX))
+    name, obj, part = record["qualifiedApiName"], record.get("objectApiName") or design_object(design), _part
     settings = lambda node: json.dumps({k: v for k, v in node.items() if not isinstance(v, (list, dict))}, ensure_ascii=False)
     named = lambda value: {"QualifiedApiName": value} if value else None
     form = {"QualifiedApiName": name, "MasterLabel": sent.get("Label") or name, f"{PREFIX}Active__c": part(sent, "Active__c") is not False,
@@ -559,11 +611,15 @@ def built_rows(design, record):
             f"{PREFIX}Form_Object__r": {f"{PREFIX}Object__r": {"QualifiedApiName": obj}}, f"{PREFIX}config__c": settings(sent)}
     sections, fields = [], []
     for s, section in enumerate(part(sent, "sections__r") or [], 1):
+        if part(section, "Delete__c"):
+            continue
         sections.append({"QualifiedApiName": section.get("QualifiedApiName"), "MasterLabel": part(section, "title__c"), f"{PREFIX}Form__r": named(name),
                          f"{PREFIX}position__c": part(section, "position__c") or s, f"{PREFIX}config__c": settings(section),
                          **{f"{PREFIX}{k}__r": named(part(section, k + "__c")) for k in ("formComponent", "Default_Table_Form", "Default_Table_Form_bulk")
                             if isinstance(part(section, k + "__c"), str)}})
         for f, field in enumerate(part(section, "fields__r") or [], 1):
+            if part(field, "Delete__c"):
+                continue
             fields.append({"QualifiedApiName": field.get("QualifiedApiName"), "MasterLabel": field.get("Label"), f"{PREFIX}Form__r": named(name),
                            f"{PREFIX}Form_Section__r": named(section.get("QualifiedApiName")), f"{PREFIX}Object__r": named(part(field, "Object__c") or obj),
                            f"{PREFIX}fieldName__c": part(field, "fieldName__c"), f"{PREFIX}fieldName__r": named(part(field, "fieldName__c")),

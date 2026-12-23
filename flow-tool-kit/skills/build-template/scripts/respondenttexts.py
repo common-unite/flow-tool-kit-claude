@@ -129,46 +129,99 @@ PROMISE = re.compile(r"(?i)confirmation e-?mail|e-?mail(?:ed)? (?:you )?(?:a |yo
                      r"|\b(?:look|watch) (?:out )?for\b[^.!?]*\be-?mail\b|\be-?mail from us\b|\b(?:receive|get|sent|send)\b[^.!?]*\b(?:confirmation|copy|receipt)\b[^.!?]*\b(?:by |in an? )?e-?mail\b"
                      r"|\b(?:receive|get|sent you|send you)\b[^.!?]*\be-?mail\b[^.!?]*\b(?:confirm|copy|receipt|shortly|soon|minutes)")
 STANDS = re.compile(r"(?i)(?:we|you|our|your|the|it|they|if|someone|a|please)\b")
+# What only looks like one: a sentence that says no email comes ("We will not send a confirmation email.", never "If you do not get one"),
+# and one that sends the person to their email for something else ("Please check your email for the interview date.")
+_NOT = r"(?:not|never|won't|don't|doesn't|isn't|aren't|can't|cannot|no longer)"
+SAYS_NONE = re.compile(rf"(?i)^(?!.*\b(?:if|unless|until|when|in case)\b).*(?:\b{_NOT} (?:\w+ ){{0,2}}(?:send|sent|sending|e-?mail|e-?mailed|get|receive|expect)\b|\bno (?:confirmation |automatic |automated )*(?:e-?mail|copy|receipt|confirmation)\b)")
+FOR_ELSE = re.compile(r"(?i)\b(?:check|watch|look in)\b[^.!?]*\b(?:inbox|e-?mail)\b for (?!(?:(?:a|an|the|your|our|its) )?(?:\w+ ){0,2}(?:confirm\w*|copy|receipt|e-?mail|message|link)\b)")
+CLAUSE = re.compile(r",?\s+(?:and|but|so)\s+(?=(?:we|you|our|your|the|it|they|if|someone)\b)", re.I)
+BLOCK = re.compile(r"(?i)</?(?:p|li|ul|ol|div|h[1-6]|br)\b")
+CUT = "\x00"  # where something was taken out of a text, until what it leaves empty is gone too
+
+
+def promises(sentence: str) -> bool:
+    said = sentence.replace("\u2019", "'")
+    return bool(PROMISE.search(said)) and not SAYS_NONE.search(said) and not (FOR_ELSE.search(said) and not re.search(r"(?i)confirmation e-?mail|\b(?:receive|get|sent?)\b", said))
+
+
+def _units(markup: str) -> list[tuple[str, str]]:
+    """[(a piece of the markup, the words it shows)]: a tag shows none, and the end of a paragraph or a line is a line's end."""
+    out, last = [], "\n"
+    for piece in re.findall(r"(?is)<!--.*?-->|<(?:style|script)\b.*?</(?:style|script)\s*>|<[^>]+>|&#?\w+;|.", markup):
+        shown = ("\n" if BLOCK.match(piece) else "") if piece.startswith("<") and len(piece) > 1 else html.unescape(piece).translate(INVISIBLE).replace("\xa0", " ")
+        if shown.isspace():
+            shown = "\n" if BLOCK.match(piece) else " "
+            shown = "" if last == "\n" or shown == last else shown
+        last = shown or last
+        out.append((piece, shown))
+    return out
+
+
+def _cuts(sentence: str) -> tuple[list[tuple[int, int]], int | None]:
+    """The parts of a sentence that promise an email, and where what is left of it begins when its beginning goes. "Look for a confirmation
+    email, and we will be in touch before the workshop." keeps its second half, which stands on its own."""
+    joins = [m.span() for m in CLAUSE.finditer(sentence)]
+    parts = list(zip([0, *(end for _, end in joins)], [*(start for start, _ in joins), len(sentence)]))
+    kept = [part for part in parts if not promises(sentence[slice(*part)])]
+    if kept == parts or not kept or not STANDS.match(sentence[kept[0][0]:]):
+        return [(0, len(sentence))], None
+    end = len(sentence.rstrip(".!?"))
+    cuts = [(0, kept[0][0])] if kept[0][0] else []
+    cuts += [(one[1], other[0]) for one, other in zip(kept, kept[1:]) if parts.index(other) > parts.index(one) + 1]
+    cuts = [(a, b) if a == 0 else (a, b - len(re.match(r",?\s+(?:and|but|so)\s+$|", sentence[a:b][-6:])[0])) for a, b in cuts]
+    return cuts + ([(kept[-1][1], end)] if kept[-1][1] < end else []), kept[0][0] or None
+
+
+def cut(markup: str, theirs: str = "") -> tuple[str, list[str], list[str]]:
+    """(the text without the sentences that promise an email, those sentences, the ones that stay). Only those words go: every link, picture
+    and style around them is as it was (issue 689). One stays when it is the source's own (`theirs`), or when a link would go with it."""
+    units = _units(markup)
+    pieces, at = [piece for piece, _ in units], [n for n, (_, shown) in enumerate(units) for _ in shown]
+    words = "".join(shown for _, shown in units)
+    linked, inside = set(), False
+    for n, piece in enumerate(pieces):
+        inside = True if re.match(r"(?i)<a\s", piece) else False if re.match(r"(?i)</a\b", piece) else inside
+        linked |= {n} if inside else set()
+    dropped, stay, start = [], [], 0
+    for gap in [*re.finditer(r"(?<=[.!?])\s+|\s*\n\s*", words), None]:
+        begin, stop, start = start, gap.start() if gap else len(words), gap.end() if gap else len(words)
+        sentence = words[begin:stop]
+        if not promises(sentence) and not any(map(promises, CLAUSE.split(sentence))):  # "no letter comes, but you will get a confirmation email"
+            continue
+        cuts, first = _cuts(sentence)
+        gone = {at[begin + i] for a, b in cuts for i in range(a, b)}
+        if theirs and " ".join(sentence.lower().split()) in theirs or gone & linked:
+            stay.append(sentence)
+            continue
+        dropped.append(sentence)
+        if cuts == [(0, len(sentence))]:  # the space that joined it to its neighbor goes with it
+            space = range(stop, start) if gap and "\n" not in gap[0] else range(len(words[:begin].rstrip(" ")), begin)
+            gone |= {at[i] for i in space if words[i] == " "}
+        if first is not None:
+            pieces[at[begin + first]] = pieces[at[begin + first]].upper()
+        for n in gone:
+            pieces[n] = CUT if not pieces[n].startswith("<") or len(pieces[n]) == 1 or re.match(r"(?i)<br\b", pieces[n]) else pieces[n]
+    left, before = "".join(pieces), None
+    while left != before:
+        before, left = left, re.sub(rf"(?is)<(\w+)\b[^>]*>[\s{CUT}]*{CUT}[\s{CUT}]*</\1\s*>", CUT, left)
+    return left.replace(CUT, ""), dropped, stay
 
 
 def without_promise(text: str) -> tuple[str, list[str]]:
-    """(the words without what promises an email, the sentences changed). "Look for a confirmation email, and we will be in touch
-    before the workshop." keeps its second half, which stands on its own."""
-    kept, changed = [], []
-    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
-        if not PROMISE.search(sentence):
-            kept.append(sentence)
-            continue
-        changed.append(sentence)
-        rest = [c for c in re.split(r",?\s+(?:and|but|so)\s+(?=(?:we|you|our|your|the|it|they|if|someone)\b)", sentence, flags=re.I) if not PROMISE.search(c)]
-        if rest and STANDS.match(rest[0]):
-            said = " and ".join(rest).rstrip(".!? ")
-            kept.append(said[0].upper() + said[1:] + sentence[len(sentence.rstrip(".!?")):])
-    return " ".join(k for k in kept if k), changed
+    """(the words without what promises an email, the sentences changed), for a text with no markup."""
+    left, changed, _ = cut(html.escape(text.strip(), quote=False))
+    return html.unescape(left), changed
 
 
 def settle_promise(plan: dict, sends: bool, source: str = "") -> list[str]:
     """The confirmation page never promises an email nobody sends (issue 674: a chat build leaves the emails off, and its page said
     "Look for a confirmation email from us"). What the draft wrote is taken out of the plan's message; the source form's own words
-    stay (`source`: everything the source says), and so does a message with nothing else in it. Every one is a line for the
-    build question. [] when the emails are on or nothing is promised."""
+    stay (`source`: everything the source says), and so do a sentence that holds a link and a message with nothing else in it. Every
+    one is a line for the build question. [] when the emails are on or nothing is promised."""
     message = given(plan, MESSAGE)
-    if sends or not message or not PROMISE.search(plain(message)):
+    if sends or not message:
         return []
-    theirs, out, dropped, stay = " ".join(plain(source).lower().split()), [], [], []
-    for part in re.split(r"(?i)(<(?:p|li|div|h[1-6])\b[^>]*>.*?</(?:p|li|div|h[1-6])>)", str(message), flags=re.S):
-        block = re.fullmatch(r"(?is)(<(\w+)[^>]*>)(.*)(</\2>)", part)
-        words = plain(part)
-        rest, changed = without_promise(words)
-        own = [c for c in changed if theirs and " ".join(c.lower().split()) in theirs]
-        if not changed or own:
-            stay += own
-            out.append(part)
-            continue
-        dropped += changed
-        if rest:
-            out.append(f"{block[1]}{html.escape(rest, quote=False)}{block[4]}" if block else html.escape(rest, quote=False))
-    left = "".join(out)
+    left, dropped, stay = cut(str(message), " ".join(plain(source).lower().split()))
     if dropped and has_words(plain(left)):
         template = plan["template"]
         template[MESSAGE if template.get(MESSAGE) is not None else "FlowToolKit__" + MESSAGE] = left

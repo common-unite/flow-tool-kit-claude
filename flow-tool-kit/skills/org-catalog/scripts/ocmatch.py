@@ -303,7 +303,7 @@ def library_components(index, fields_doc):
 def on_same_words(design, fields):
     """A question with no field yet that a component asks in the very same words, put on that component's field: the field's API name
     may say more ("Which garden?" on Which_Rent_A_Plot_Garden__c), and the question is the same one."""
-    by_words = {(canonical_object(f.get("object") or SUBMISSION), norm_label(f.get("label"))): f["field"] for f in reversed(fields) if f.get("field") and f.get("label")}
+    by_words = {(canonical_object(f.get("object") or SUBMISSION), norm_label(f.get("label"))): f["field"] for f in reversed(fields) if f.get("field") and norm_label(f.get("label"))}  # a label with no letter in it says nothing
     return [f if f.get("field") else {**f, "field": by_words.get((canonical_object(f.get("object") or SUBMISSION), norm_label(f.get("label"))))} for f in design]
 
 

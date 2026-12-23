@@ -767,7 +767,7 @@ LATER_STEPS = ["access", "the access", "the permission set", "permission set", "
 
 
 def holder_reads(set_id: str) -> list[str]:
-    return [f"SELECT Assignee.Name, Assignee.UserType FROM PermissionSetAssignment WHERE PermissionSetId = '{set_id}'",
+    return [f"SELECT AssigneeId, Assignee.Name, Assignee.Username, Assignee.UserType FROM PermissionSetAssignment WHERE PermissionSetId = '{set_id}'",
             f"SELECT Id FROM PermissionSetGroupComponent WHERE PermissionSetId = '{set_id}'"]
 
 
@@ -835,7 +835,21 @@ def holders(set_id: str, reader) -> list[dict] | None:
         raise NotYet("adding to a permission set that someone who is not signed in has")
     if groups and not cb.route_on(ROUTE["group"]):
         raise NotYet("adding to a permission set that is inside a group")
+    held_by(people)
     return people
+
+
+def held_by(people: list[dict] | None) -> list[list[str]]:
+    """Who has a set, one user record each: [[the user's Id, name, username]]. A yes is held to these, never to a name alone: two people
+    can have the same one (issue 689)."""
+    rows = [[str(p.get("AssigneeId") or "")[:15], *(str((p.get("Assignee") or {}).get(k) or "") for k in ("Name", "Username"))] for p in people or []]
+    if not all(all(r) for r in rows):
+        raise ValueError("who has the permission set could not be read whole, so nothing is asked and nothing is written. Read it again")
+    return sorted(rows, key=lambda r: (r[1], r[2], r[0]))
+
+
+def said_held(rows: list[list[str]]) -> str:
+    return ", ".join(f"{name} ({username})" for _, name, username in rows)
 
 
 def made_before(plan: dict, check: dict, reader) -> list[tuple] | None:
@@ -1038,8 +1052,8 @@ def chat_access(plan: dict, org: str, check: dict, made_file: dict | None, reade
     start = f"Add {these} to the permission set {name}, which I made in {org}" if have else f"Create the permission set {label} (API name {name}) in {org}"
     other = [orgsets.title(r) for r in taken if orgsets.answers_to(r, pairs[0])]
     beside = [f"Your org has {' and '.join(other)} already, which I did not make here and do not touch, so this one has its own name and label."] if other and not have else []
-    who = sorted({str((p.get("Assignee") or {}).get("Name")) for p in people or []})
-    given = f"? {', '.join(who)} {'has' if len(who) == 1 else 'have'} it, and will see and fill in" if who else ", given to nobody? It opens"
+    who = held_by(people)
+    given = f"? {said_held(who)} {'has' if len(who) == 1 else 'have'} it, and will see and fill in" if who else ", given to nobody? It opens"
     yes_to = {"do": ["add"], "what": ["field", "access"] if len(made) == 1 else ["fields", "access"], "count": len(made),
               "names": [made[0][0]["label"], made[0][1].split(".", 1)[-1]] if len(made) == 1 else [],
               "where": [f"to {the}{n}" for the in ("the permission set", "the set", "") for n in ("", f" {name}" if the else name) if the or n]} if have else \
@@ -1067,15 +1081,27 @@ def grants(made: list[tuple[dict, str]]) -> list[dict]:
 
 
 def person_named(name: str, reader) -> str | None:
-    """The user of that name. None while the read is missing; nobody and more than one are both a stop."""
+    """The Id of the one user of that name, or of that username, which no two users share. None while the read is missing; nobody and
+    more than one are both a stop."""
     import chatbuild as cb
-    rows = reader.query(f"SELECT Id, Name, Username FROM User WHERE Name = {cb.quoted([name])}")
+    rows = reader.query(f"SELECT Id, Name, Username FROM User WHERE Name = {cb.quoted([name])}" + (f" OR Username = {cb.quoted([name])}" if "@" in name else ""))
     if reader.needs:
         return None
     if len(rows) != 1:
         raise ValueError(f"no user in this org is named {name}: ask for the name as Setup, Users shows it" if not rows else
-                         f"{len(rows)} users are named {name} ({', '.join(str(r.get('Username')) for r in rows)}): ask which one, and give that one's Id (--person)")
+                         f"{len(rows)} users are named {name} ({', '.join(str(r.get('Username')) for r in rows)}): ask which one, and run it again with that one's username in place of the name")
     return rows[0]["Id"]
+
+
+def users_soql(people: list[str]) -> str:
+    import chatbuild as cb
+    return f"SELECT Id, Name, Username, UserType, IsActive FROM User WHERE Id IN ({cb.quoted(sorted(people))})"
+
+
+def users_again(who: dict) -> dict:
+    """The very users the question named, read again after the yes: a name, a username or an account that changed since is a stop."""
+    import chatbuild as cb
+    return cb.read_again("again:users", cb.get(users_soql(who["people"])), who["users"], "Who gets it: read again.")
 
 
 def chat_reuse(plan: dict, org: str, check: dict, people: list[str], reader, named: list[str] = (), permission_set: str | None = None) -> dict | None:
@@ -1107,15 +1133,16 @@ def chat_reuse(plan: dict, org: str, check: dict, people: list[str], reader, nam
         raise ValueError(f"{', '.join(has)} {'has' if len(has) == 1 else 'have'} the permission set {orgsets.title(row)} already, so there is nothing to give. Ask who else gets it")
     requests = [{**cb.read_again(f"again:{k}", path, found, "What the permission set is and opens: read again."), **({"until": "person:1"} if k == "people" else {})}
                 for k, path, found in [("set", cb.get(soql), rows), *good["reads"]]]
+    requests.append(users_again(who))
     requests.append({"step": "again:whole", "kind": "read", "method": "GET", "path": METADATA_PATH, "params": {"type": "PermissionSet", "fullName": orgsets.full_name(row)},
                      "gives": "again:whole", "waits_for": [], "expects_xml": good["xml"], "say": "The whole permission set: read again."})
     asked = asked_fields(plan, check["namespace"])
     left = [] if check["namespace"] == N.removesuffix("__") else sorted(label for f, label in asked.items() if f not in good["opens"])
-    had = sorted({str((p.get("Assignee") or {}).get("Name")) for p in good["people"]})
+    had = held_by(good["people"])
     text = [f"Give the permission set {orgsets.title(row)} in {org} to {', '.join(who['said'])}? Your org has it already: I did not make it in this conversation, and I change nothing "
             "in it. I read all of it, and this is everything it lets them do:", *(f"- {line}" for line in good["lines"]), "Every one is a field this form asks, and it opens nothing else."]
     text += [f"It does not open these fields of yours that the form also asks: {', '.join(left)}. People need access to those from somewhere else."] if left else []
-    text += [f"{', '.join(had)} {'has' if len(had) == 1 else 'have'} it now." if had else "Nobody has it now.",
+    text += [f"{said_held(had)} {'has' if len(had) == 1 else 'have'} it now." if had else "Nobody has it now.",
              f"This form's plan says who fills it in: {who_fills_it_in(plan)}. Those are the plan's words, not the permission set's, and who gets it is yours to say. Chat gives it to "
              f"nobody who is not signed in. Say yes for {', '.join(who['said'])}, {who['others']}, or nobody."]
     return chat_file("reuse", org, check, requests + assignments(row["Id"], who), "\n".join(text), f"Shall I assign it to {', '.join(who['names'])} in {org}?",
@@ -1142,7 +1169,7 @@ def who_gets(set_id: str, account: str, which: str, people: list[str], named: li
     people = list(dict.fromkeys(people)) or ([account] if cb.RECORD_ID.match(account) else [])
     if not people:
         raise ValueError("the account this chat is connected with could not be read, so ask who gets the set by name (--named \"<name>\")")
-    users = reader.query(f"SELECT Id, Name, UserType, IsActive FROM User WHERE Id IN ({cb.quoted(sorted(people))})")
+    users = reader.query(users_soql(people))
     if reader.needs:
         return None
     return known_people(people, users, account, which)
@@ -1171,28 +1198,33 @@ def chat_assign(plan: dict, org: str, check: dict, people: list[str], reader, na
     people = list(dict.fromkeys(people)) or ([account] if cb.RECORD_ID.match(account) else [])
     if not people:
         raise ValueError("the account this chat is connected with could not be read, so ask who gets the set by name (--named \"<name>\")")
-    users = reader.query(f"SELECT Id, Name, UserType, IsActive FROM User WHERE Id IN ({cb.quoted(sorted(people))})")
+    users = reader.query(users_soql(people))
     what = opens(have["id"], reader) if have else None
     if reader.needs or what is None:
         return None
     # whose account it is: known when this very chat made the set with it, else only that the set was made with it
     which = "the account this chat is connected with" if have.get("session") == cb.here() else "the account the permission set was made with"
     who = known_people(people, users, account, which)
-    requests = [cb.read_again(f"opens:{k}", path, rows, "What the permission set opens: read again.") for k, path, rows in what[1]] + assignments(have["id"], who)
+    requests = [cb.read_again(f"opens:{k}", path, rows, "What the permission set opens: read again.") for k, path, rows in what[1]] + [users_again(who)] + assignments(have["id"], who)
     said = ", ".join(who["said"])
     opened = {orgsets.local(str(r.get("Field")), check["namespace"]) for k, _, rows in what[1] if k == "fields" for r in rows}
     return chat_file("assign", org, check, requests, f"Give the permission set {have['Name']} in {org} to {said}? This is everything it lets them do, read from your org:\n"
                      + "\n".join(f"- {line}" for line in what[0]) + "".join(f"\n{x}" for x in left_out(plan, check["namespace"], opened)) + f"\n{for_whom(plan)} Say yes for {said}, {who['others']}, or nobody.",
                      f"Shall I assign it to {', '.join(who['names'])} in {org}?", yes_to=yes_to_give([have["Name"]], who),
-                     gives={"set": have["Name"], "people": who["people"], "names": who["names"], "opens": what[0],  # what a yes to the whole build is held to (issue 676)
-                            "own": have.get("session") == cb.here() and who["people"] == [account] and who["said"] == [f"{who['names'][0]} ({which})"]})
+                     gives={"set": have["Name"], "people": who["people"], "names": who["said"], "users": identities(who["users"]), "opens": what[0],  # what a yes to the whole build is held to (issue 676)
+                            "own": have.get("session") == cb.here() and who["people"] == [account] and str(who["users"][0]["IsActive"]).lower() == "true"})
+
+
+def identities(users: list[dict]) -> dict:
+    """{the user's Id: [name, username, whether active]}: what a yes that names people is held to."""
+    return {str(u["Id"])[:15]: [u["Name"], u["Username"], str(u["IsActive"]).lower() == "true"] for u in users}
 
 
 def known_people(people: list[str], users: list[dict], account: str, which: str) -> dict:
     """Each person as the org has them, and how the question says them. A guest, and anyone it cannot read, is a stop."""
     import chatbuild as cb
     known = {str(u.get("Id"))[:15]: u for u in users}
-    if set(known) != {p[:15] for p in people} or not all(u.get("Name") and u.get("UserType") and str(u.get("IsActive")).lower() in ("true", "false") for u in users):
+    if set(known) != {p[:15] for p in people} or not all(u.get("Name") and u.get("Username") and u.get("UserType") and str(u.get("IsActive")).lower() in ("true", "false") for u in users):
         raise ValueError("not everyone named is a user in this org, so nothing is written")
     if any(u["UserType"] == "Guest" for u in users) and not cb.route_on(ROUTE["guest"]):
         raise NotYet("giving something to anyone who is not signed in (a guest user)", "The person does it in Setup")
@@ -1200,11 +1232,12 @@ def known_people(people: list[str], users: list[dict], account: str, which: str)
     own = [n for n, user in zip(names, people) if user[:15] == account[:15]]
     said = []
     for n, user in zip(names, people):
-        about = [which] if user[:15] == account[:15] else []
+        about = [] if n != known[user[:15]]["Name"] else [known[user[:15]]["Username"]]  # two people can have one name, never one username
+        about += [which] if user[:15] == account[:15] else []
         about += ["not active in the org"] if str(known[user[:15]]["IsActive"]).lower() == "false" else []
         said.append(n + (f" ({', '.join(about)})" if about else ""))
     others = "another person's name" if own or not account else f"another person's name, {which}"
-    return {"people": people, "names": names, "said": said, "others": others, "own": own, "which": which}
+    return {"people": people, "names": names, "said": said, "others": others, "own": own, "which": which, "users": users}
 
 
 def assignments(set_id: str, who: dict) -> list[dict]:
@@ -1222,8 +1255,9 @@ def yes_to_give(sets: list[str], who: dict) -> dict:
     """What a yes to giving a set may say. The question names each person; when it names one, "that user" or "that person" can only
     be them, so it is a yes too (a rehearsal's "yes, assign it to that user" was refused). With two or more, only their names."""
     names = who["names"]
+    one = [*who["said"], *(f"{name} ({u['Username']})" for name, u in zip(names, who["users"])), *(u["Username"] for u in who["users"])] if len(names) == 1 else []
     return {"do": ["assign", "give", "add", "make"], "what": ["permission set", "set", "assignment", "access"], "names": sets,
-            "who": [", ".join(names), *(THE_ONE if len(names) == 1 else []),
+            "who": [", ".join(names), *one, *(THE_ONE if len(names) == 1 else []),
                     *([who["which"], "that account", "this account"] if who["own"] and len(names) == 1 else []),
                     *([", ".join(names[:-1]) + f" and {names[-1]}", f"{names[0]} and {names[1]}"] if len(names) == 2 else [])]}
 
@@ -1287,8 +1321,16 @@ def chat_value(plan: dict, org: str, check: dict, field: str, value: str, reader
     return cb.sealed(out)
 
 
-def saved_rows(path: str | None) -> dict:
-    return json.loads(pathlib.Path(path).read_text(encoding="utf-8")) if path else {}
+def saved_rows(path: str | None, new: bool = False) -> dict:
+    """What a file holds. `new`: a file of rows, which is not there yet the first time its command is run."""
+    return {} if not path or new and not pathlib.Path(path).exists() else json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+
+
+def keeps_its_inputs(out: str | None, **inputs) -> None:
+    """A command never writes over a file it reads: the one that holds the yes is read again by every later step (issue 689)."""
+    for what, path in inputs.items():
+        if out and path and pathlib.Path(out).resolve() == pathlib.Path(path).resolve():
+            raise ValueError(f"--out {out} is the file given with --{what.replace('_', '-')}, which would be written over. Nothing was done: give --out another name")
 
 
 def chat_main(args, plan: dict, only) -> int:
@@ -1299,7 +1341,8 @@ def chat_main(args, plan: dict, only) -> int:
         if args.chat:
             if args.chat != "fields" and not cb.route_on(ROUTE[args.chat]) or args.chat == "fields" and not any(chat_creates(f) for _, f in chosen(plan, only)):
                 raise NotYet(NOT_YET[args.chat])
-            made, reader = saved_rows(args.made), cb.RowsOrg(saved_rows(args.rows))
+            keeps_its_inputs(args.out, answered=args.answered, **{"from": args.made}, rows=args.rows, plan=args.plan)
+            made, reader = saved_rows(args.made), cb.RowsOrg(saved_rows(args.rows, new=True))
             row = cb.organization(reader)
             if row is None:
                 print(json.dumps({"reads": reader.needs, "next": "run it through the connector, save what came back under its key in one JSON file, and run this "
@@ -1339,7 +1382,7 @@ def chat_main(args, plan: dict, only) -> int:
             if left:
                 out["not_from_chat_yet"] = left
         else:
-            org = cb.RowsOrg(saved_rows(args.rows))
+            org = cb.RowsOrg(saved_rows(args.rows, new=True))
             row = cb.organization(org)
             fits = generic_fits(plan, org, only)
             if org.needs:

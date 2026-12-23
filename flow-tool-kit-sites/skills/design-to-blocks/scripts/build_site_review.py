@@ -966,7 +966,16 @@ def house_checks(page, schema, client=frozenset(), record_page=False):
 
 # Where a page names a picture besides IMAGE_KEYS: an item's or a card's own, and a site component's
 PICTURE_KEYS = {"iconImage", "image", "imageInfo", "imageInfoMobile"}
-MARKUP_PICTURE = re.compile(r"""<img\b[^>]*?\bsrc\s*=\s*["']?([^"'\s>]+)|url\(([^)]*)\)""", re.I)
+MARKUP_IMAGE = re.compile(r"""<img\b[^>]*?(?<![\w-])src\s*=\s*["']?([^"'\s>]+)""", re.I)
+MARKUP_STYLE = re.compile(r"""<[a-z][^>]*?(?<![\w-])style\s*=\s*(?:"([^"]*)"|'([^']*)')|<style\b[^>]*>(.*?)</style""", re.I | re.S)
+
+
+def markup_pictures(markup):
+    """The addresses a rich text draws: its images, and url(...) where it is a style, never where it is one of its words"""
+    markup = re.sub(r"<!--.*?-->", "", str(markup), flags=re.S)
+    yield from MARKUP_IMAGE.findall(markup)
+    for found in MARKUP_STYLE.findall(markup):
+        yield from re.findall(r"url\(([^)]*)\)", html.unescape("".join(found)), re.I)
 
 
 def pictures(node):
@@ -983,7 +992,7 @@ def pictures(node):
         if key in PICTURE_KEYS and isinstance(value, str):
             yield value
         elif key == "richTextValue":
-            yield from (a or b for a, b in MARKUP_PICTURE.findall(str(value)))
+            yield from markup_pictures(value)
         elif key != "_design":
             yield from pictures(value)
 

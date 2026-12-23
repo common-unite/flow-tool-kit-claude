@@ -62,9 +62,14 @@ def read(folder) -> dict | None:
 
 
 def mark(folder, out) -> None:
-    """Note beside the library in `folder` that its newest files are in `out`."""
+    """Note beside the library in `folder` that its newest files are in `out`. The note takes the place of the one before it, so the fields
+    an earlier refresh found go with it when this one wrote none (issue 689)."""
     base, out = base_of(folder), pathlib.Path(out).resolve()
     if out != base.resolve():
+        now = read(base)
+        if now and now["fields"] and not (out / FIELDS).exists() and now["fields"] != _load(base / FIELDS):
+            (out / FIELDS).parent.mkdir(parents=True, exist_ok=True)
+            (out / FIELDS).write_text(json.dumps(now["fields"], indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         (base / NOTE).write_text(json.dumps({"files": str(out)}) + "\n", encoding="utf-8")
 
 

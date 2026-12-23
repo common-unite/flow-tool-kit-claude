@@ -1321,11 +1321,16 @@ def _words(name) -> str:
 
 
 def not_listed(plan: dict, state: dict) -> list[str]:
-    """The library matches a plan asks that this file's question did not list: found when the library was refreshed after it was asked."""
-    listed = {m.get("question") for m in state.get("library") or []}
-    found = [c["library_match"] for c in plan.get("components") or [] if (c.get("library_match") or {}).get("name")
-             and not c["library_match"].get("answer") and c.get("decision") != "reuse"]
-    return [m.get("question") or m["name"] for m in found if m.get("question") not in listed]
+    """How the library matches a plan asks differ from the ones this file's question listed, a sentence each: the library was refreshed after
+    it was asked. A match is its component, its section and its words, so one that came, one that went and another component under the same
+    words are each a difference."""
+    def one(m: dict) -> tuple:
+        return m.get("name"), m.get("section"), m.get("question")
+    matches = [(c, c["library_match"]) for c in plan.get("components") or [] if (c.get("library_match") or {}).get("name")]
+    listed, there = {one(m) for m in state.get("library") or []}, {one(m) for _, m in matches}
+    new = [m for c, m in matches if not m.get("answer") and c.get("decision") != "reuse" and one(m) not in listed]
+    return [m.get("question") or m["name"] for m in new] + [f"{m.get('label') or m['name']} is not offered for {m.get('section') or 'its section'} any more."
+                                                           for m in state.get("library") or [] if one(m) not in there]
 
 
 def offered(state: dict) -> dict:
@@ -1333,9 +1338,9 @@ def offered(state: dict) -> dict:
     and its section's title ("reuse our References") while only one match is for a section called that."""
     keys, titles = {}, collections.Counter(_words(m.get("section")) for m in state.get("library") or [])
     for match in state.get("library") or []:
-        for key in (match.get("name"), match.get("label")):
-            if _words(key):
-                keys[_words(key)] = (match["name"], None)
+        if _words(match.get("label")) and len({m["name"] for m in state["library"] if _words(m.get("label")) == _words(match["label"])}) == 1:
+            keys[_words(match["label"])] = (match["name"], None)  # two components with one label: only their own names say which (issue 689)
+    keys.update({_words(match["name"]): (match["name"], None) for match in state.get("library") or [] if _words(match.get("name"))})
     for match in state.get("library") or []:
         title = _words(match.get("section"))
         if title and titles[title] == 1:
@@ -1401,10 +1406,22 @@ def _joined(rest: str) -> str:
     return plain(re.sub(r"^\s*(?:and|plus)\s", "", re.sub(r"(,\s*)(?:and|plus) (?=,)", r"\1", rest)))
 
 
-def reuse_next(state: dict) -> str:
-    return (f"The yes names {', '.join(state['reuse'])} to reuse: run buildtemplate.py <plan.json> --dry-run --chat --reuse "
-            f"{shlex.quote(','.join(state['reuse']))} --answered <this file> --out <a new file>, then chatbuild.py next on the new file. "
-            "The yes goes with it: nothing is asked again")
+def another_file(name: str, file: str) -> str:
+    """A file name a printed command writes, never the name of the file that holds the yes: that one is still read by every later step."""
+    return name if pathlib.Path(file).name.casefold() != name.casefold() else name.removesuffix(".json") + "-2.json"
+
+
+def run_with(state: dict) -> str:
+    """The options the question was written with, as the commands after its yes have to repeat them."""
+    return "".join(f" {shlex.quote(str(x))}" for x in state.get("run_with") or [])
+
+
+def reuse_next(state: dict, file: str = "<this file>") -> str:
+    rows = f"rows-reuse-{str(state.get('yes_id') or 'new')[:6]}.json"
+    return (f"The yes names {', '.join(state['reuse'])} to reuse: run python3 scripts/buildtemplate.py {shlex.quote(str(state.get('plan') or 'plan.json'))} --dry-run --chat"
+            f"{run_with(state)} --org-rows {rows} --reuse {shlex.quote(','.join(state['reuse']))} --answered {shlex.quote(file) if file != '<this file>' else file} "
+            f"--out {another_file('reuse-requests.json', file)}, as printed (save the answers of the reads it prints in {rows}), then chatbuild.py next on the new file. "
+            "The yes goes with it: nothing is asked again, unless the plan or the org changed since")
 
 
 def why_not(state: dict, words: str) -> str | None:
@@ -1459,7 +1476,7 @@ class NotTaken(BuildError):
 
 
 @kept
-def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
+def say_yes(state: dict, words: str, question_id: str | None = None, file: str = "<this file>") -> dict:
     asked = state["question"]
 
     def close(how: str):
@@ -1483,9 +1500,9 @@ def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
     if asked.get("answered"):
         raise BuildError("That question has had its answer already. Nothing more is sent on it. If they ask for it later, chatbuild.py resume reads what is there and asks anew.")
     plan = json.loads(pathlib.Path(state["plan"]).read_text(encoding="utf-8")) if state.get("plan") and pathlib.Path(state["plan"]).is_file() else {}
-    missed = not_listed(plan, state)
+    missed = not_listed(plan, state) if plan else []
     if missed:  # the plan was matched again after this question (issue 668), so its yes answers less than there is to answer
-        raise BuildError(f"The component library was refreshed after that question, and it now fits more: {' '.join(missed)} So nothing is sent. Run "
+        raise BuildError(f"The component library was refreshed after that question, and what it fits is not the same now: {' '.join(missed)} So nothing is sent. Run "
                          "buildtemplate.py's dry run again and ask its question.")
     words, before = str(words or ""), heard()
     if NO.match(words.strip().replace("\u2019", "'")):
@@ -1522,10 +1539,10 @@ def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
     named = library_named(state, words)[0]
     if state.get("whole") and not named:
         import wholebuild
-        return {"yes": words, "next": wholebuild.next_steps(state)}
+        return {"yes": words, "next": wholebuild.next_steps(state, file)}
     if named:  # the build question listed them: the yes answers it, and the requests are written again with them (issue 545)
         state["reuse"] = named
-        return {"yes": words, "reuse": named, "next": reuse_next(state)}
+        return {"yes": words, "reuse": named, "next": reuse_next(state, file)}
     if announced(state) and re.search(later_steps(state), plain(words)):  # issue 627: the yes is this question's, the later steps ask their own
         return {"yes": words, "next": "chatbuild.py next gives the first request",
                 "later": "This yes is for this change alone. The later steps it names (" + ", ".join(announced(state)) + ") each ask their own "
@@ -1550,14 +1567,14 @@ def upcoming(state: dict) -> dict | None:
 
 
 @kept
-def give(state: dict) -> dict:
+def give(state: dict, file: str = "<this file>") -> dict:
     if state.get("stuck"):
         raise BuildError(state["stuck"])
     if state.get("reuse"):
-        raise BuildError(reuse_next(state))
+        raise BuildError(reuse_next(state, file))
     if state.get("whole") and state.get("yes"):
         import wholebuild
-        raise BuildError(wholebuild.next_steps(state))
+        raise BuildError(wholebuild.next_steps(state, file))
     if state.get("yes") and not stale(state):
         state["active"] = now().isoformat()
     elif state.get("yes") and (upcoming(state) or state.get("unclear")) and not state.get("resume"):
@@ -2957,8 +2974,17 @@ def parts_of(node, found: dict, rest: list, at: tuple = ()):
         rest.append((at, node))
 
 
-def said_of(kind: str, part: dict) -> str:
-    """A question by its label, a rule by its name, as the design has them."""
+def as_stored(value) -> dict:
+    """{the key parts_of gives a part: the part as it is stored}. A form opened to be compared leaves out what the package reads nowhere, a
+    question's own Label with it (issue 671), and that may be the only words an older build gave it."""
+    found: dict = {}
+    parts_of(value, found, [])
+    return found
+
+
+def said_of(kind: str, part: dict, stored: dict | None = None) -> str:
+    """A question by its label, a rule by its name, as the design has them, or as the org stores them."""
+    part = {**{k: v for k, v in (stored or {}).items() if bare_key(k) == "Label"}, **part}
     by = {bare_key(k): v for k, v in part.items()}
     name = next((str(by[k]) for k in ("customLabelLong", "customLabel", "Label") if by.get(k)), "")
     name = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", name))).strip()
@@ -2973,21 +2999,21 @@ def questions_dropped(requests: list, ids: dict, sections: list) -> list[str]:
         old, new = row_of(held, ids[r["step"]]).get(N + "FormConfigJSON__c"), (r.get("body") or {}).get(N + "FormConfigJSON__c")
         if not old or new is None:
             continue
-        was, now = {}, {}
+        was, now, stored = {}, {}, as_stored(old)
         parts_of(whole_form(old), was, [])
         parts_of(whole_form(new), now, [])
         kept = {filled_in(x).casefold() for k, x in now.items() if k[0] == "question"}
         for k, x in was.items():
             field = filled_in(x)
             if k[0] == "question" and field and field.casefold() not in kept:
-                said = said_of("question", x)
+                said = said_of("question", x, stored.get(k))
                 out.append(f"{title(r)}: {said if not said.startswith('a question with no label') else f'the question for {field}'}")
     return out
 
 
 def form_in_words(sent_value, got) -> list[str]:
     """What differs in a section's form, by its questions' labels and its rules' names: no key and no stored value."""
-    a, b, rest_a, rest_b = {}, {}, [], []
+    a, b, rest_a, rest_b, stored = {}, {}, [], [], as_stored(got)
     sent_value, got = whole_form(sent_value), whole_form(got)
     parts_of(sent_value, a, rest_a)
     parts_of(got, b, rest_b)
@@ -3008,7 +3034,7 @@ def form_in_words(sent_value, got) -> list[str]:
         if key not in b:
             out.append(f"{named(key)} is not there")
         elif key not in a:
-            out.append(f"{said_of(key[0], b[key])} is there, and the design does not have it")
+            out.append(f"{said_of(key[0], b[key], stored.get(key))} is there, and the design does not have it")
         elif not same_json(a[key], b[key]):
             what = list(dict.fromkeys(SETTING.get(bare_key(at[0]), "another setting") if at else "another setting" for at, _, _ in json_changes(a[key], b[key])))
             out.append(f"{named(key)} is not the same" + (f" ({', '.join(what[:4])})" if key[0] == "question" else ""))
@@ -3385,9 +3411,9 @@ def main(argv=None) -> int:
             return 1 if extra or missing else 0
         state = load(path)
         if args.action == "yes":
-            out = say_yes(state, args.words, args.question)
+            out = say_yes(state, args.words, args.question, str(path))
         elif args.action == "next":
-            out = give(state)
+            out = give(state, str(path))
         elif args.action == "sent":
             out = sent(state, args.step, args.id, answered(args.rows))
         elif args.action == "refused":
