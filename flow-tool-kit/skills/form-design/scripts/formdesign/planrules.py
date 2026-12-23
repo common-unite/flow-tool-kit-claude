@@ -38,6 +38,7 @@ import reusedcomponent  # noqa: E402  a reused component's questions as the plan
 import writtenform  # noqa: E402  a page header as the build writes it, one copy for the drawing and the build
 from originallook import fidelity, has_source_form, is_original  # noqa: E402,F401  the original-look test, shared with build-template
 import brandlook  # noqa: E402  whose look a form has, one copy for the drawing and the build
+import patterns  # noqa: E402  the common sections, with where each part goes on its record (issue 719)
 import otherparty  # noqa: E402  whose answer a question asks for (issue 666)
 import paymentstep  # noqa: E402  the payment step, one rule for the canvas, this check and the build (issue 626)
 
@@ -1619,15 +1620,10 @@ def address_section_problems(plan: dict) -> list[str]:
 # The packaged Form Submission field each answer stands for, and the field it is on the record's own object (the map target
 # and the field the section is built on). Demographics, long answers and the form's own fields are not here: they stay on
 # Form Submission by the mapping preference, and the object has no field of its own for most of them.
-OWN_FIELDS = {
-    "Contact": {"Contact1_First_Name__c": "FirstName", "Contact1_Last_Name__c": "LastName", "Contact1_Middle_Name__c": "MiddleName",
-                "Contact1_Salutation__c": "Salutation", "Contact1_Title__c": "Title", "Contact1_Email__c": "Email",
-                "Contact1_Phone__c": "Phone", "Contact1_MobilePhone__c": "MobilePhone", "Contact1_Birthdate__c": "Birthdate",
-                "Contact1_HasOptedOutOfEmail__c": "HasOptedOutOfEmail", "Contact1_DoNotCall__c": "DoNotCall",
-                "Mailing_Street__c": "MailingStreet", "Mailing_City__c": "MailingCity", "Mailing_State_Province__c": "MailingState",
-                "Mailing_Postal_Code__c": "MailingPostalCode", "Mailing_Country__c": "MailingCountry"},
-    "Account": {"Company__c": "Name", "Company_Phone__c": "Phone"},
-}
+# The targets are the catalog's own, on each part of a common section (patterns.targets), never listed here. The
+# Account's Website is left out here, as before: a website asked on Form Submission stays there.
+OWN_FIELDS = {"Contact": {k: v for k, v in patterns.targets("Contact").items() if not k.startswith("Contact2_")},
+              "Account": {k: v for k, v in patterns.targets("Account").items() if k != "Website__c"}}
 # Read by the packaged field, never by the label: on 86 stored plans every "Phone" or "Email" asked on a generic slot or a
 # field of its own was another person's (an emergency contact, a reference), never the respondent's.
 # Words that name a person other than the respondent. "Parent" and "guardian" are not here: on a youth form the parent who

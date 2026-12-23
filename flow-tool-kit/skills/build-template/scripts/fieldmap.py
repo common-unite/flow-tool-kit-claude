@@ -48,6 +48,7 @@ def _paragraph(text: str) -> str:
 CONTROL_TYPES = {"Checkbox": "boolean", "Picklist": "picklist", "MultiPicklist": "multipicklist", "NumberInput": "double",
                  "DateInput": "date", "TextArea": "textarea", "Lookup": "reference", "TextInput": "string",
                  "FileUpload": "textarea", "ImageUpload": "textarea", "SignaturePad": "textarea", "Address": "string"}
+NUMBER_TYPES = ("currency", "percent")
 FORMATTED_TYPES = {"email": "email", "phone": "phone", "url": "url", "datetime": "datetime", "time": "time"}
 
 
@@ -60,6 +61,8 @@ def data_type(field: dict) -> str:
         return "address"
     if field.get("control") in ("FormattedInput", "DateInput") and variant in FORMATTED_TYPES:
         return FORMATTED_TYPES[variant]
+    if field.get("control") == "NumberInput" and variant in NUMBER_TYPES:
+        return variant
     return CONTROL_TYPES.get(field.get("control") or "", "string")
 
 
@@ -92,7 +95,8 @@ def package_keys(field: dict, long_text: bool = True, cut: list | None = None) -
         keys["customLabel__c"] = field["label"]
     key = VARIANT_KEY.get(control)
     # A Lookup's customSearch variant exists only in Flow screens; on a Form Template the standard lookup draws.
-    if key and variant and variant != "standard" and control not in TYPE_VARIANTS and not (control == "Lookup" and variant == "customSearch"):
+    # Currency and percent are the field's own type, never a numberType__c value (standard, stepper, slider, presetamounts)
+    if key and variant and variant not in ("standard", *NUMBER_TYPES) and control not in TYPE_VARIANTS and not (control == "Lookup" and variant == "customSearch"):
         keys[key] = variant
     if variant == "attestation":
         # The design draws the statement inside the card and no label above it. Help text is capped at 255 characters

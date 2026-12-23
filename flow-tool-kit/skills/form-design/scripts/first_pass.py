@@ -30,6 +30,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from formdesign import firstdraw  # noqa: E402  what the first canvas is drawn from, and its clock (issue 717)
 
+_SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
+import patterns  # noqa: E402  a page said by its common section's name (issue 719)
+
 MIGRATE = HERE.parent.parent / "form-migrate" / "scripts"  # form-migrate, beside this skill
 
 SHARED = ("--edition", "--org-id")  # the options passed on to plan_form.py
@@ -75,6 +80,38 @@ def mappings(folder: pathlib.Path, confirmed: str | None, shared: list) -> int:
     return code
 
 
+# A catalog question's control, as a capture says it
+TYPES = {"FormattedInput": None, "TextInput": "text", "TextArea": "textarea", "NumberInput": "number", "DateInput": "date", "Picklist": "select",
+         "MultiPicklist": "checkboxes", "Checkbox": "boolean", "SignaturePad": "signature", "FileUpload": "file", "Address": "text"}
+
+
+def common_pages(capture: dict) -> int:
+    """A brief's page said by its common section's name (issue 719), {"common": "emergency_contact", "without": [parts], "labels":
+    {part: words}}, gets the catalog's questions; its own "fields" are the added ones, after them. How many pages were."""
+    from formdesign import fieldfit  # noqa: E402
+    count = 0
+    for page in capture.get("pages") or [] if isinstance(capture, dict) else []:
+        words = str(page.pop("common", "") or "").split() if isinstance(page, dict) else []
+        if not words:
+            continue
+        differs = {k: page.pop(k) for k in ("without", "labels") if page.get(k)}
+        whole = patterns.expand({"common_section": words[0], **({"common_variant": " ".join(words[1:])} if words[1:] else {}),
+                                 **({"differences": differs} if differs else {})}, packaged=fieldfit.packaged())
+        fields = []
+        for f in whole["fields"]:
+            if f["field"] == "Id":
+                continue  # the block itself: its parts are its questions
+            kind = TYPES.get(f["control"], "text") or {"email": "email", "phone": "phone", "url": "url"}.get(f["variant"], "text")
+            fields.append({"label": f["label"], "type": kind, "required": bool(f.get("required")),
+                           **({"options": [o["label"] for o in f["options"]]} if f.get("options") else {})})
+        page["name"] = page.get("name") or whole["Header_Title__c"]
+        if whole.get("component_type") == "Repeater":
+            page.setdefault("repeat", True)
+        page["fields"] = fields + list(page.get("fields") or [])
+        count += 1
+    return count
+
+
 def read_capture(folder: pathlib.Path, capture: str) -> int:
     """A hand-written capture.json (a brief's, issue 538): saved in the folder, then form-migrate's manual adapter writes ir.json."""
     sys.path.insert(0, str(MIGRATE))
@@ -82,9 +119,15 @@ def read_capture(folder: pathlib.Path, capture: str) -> int:
     from formmigrate.sources.manual import adapter  # noqa: E402
     text = sys.stdin.read() if capture == "-" else pathlib.Path(capture).read_text()
     try:
-        json.loads(text)
+        said = json.loads(text)
     except ValueError as e:
         print(f"STOP: the capture is not JSON ({e}): fix it and run the same command again.")
+        return 2
+    try:
+        if common_pages(said):
+            text = json.dumps(said, indent=1, ensure_ascii=False)
+    except ValueError as e:
+        print(f"STOP: the capture names a common section that does not fit: {e}")
         return 2
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "capture.json").write_text(text if text.endswith("\n") else text + "\n")

@@ -3,6 +3,10 @@
 1. A packaged named field for the same thing (Preferred Days, Preferred Times, the Contact 2 block, Agree/Consent): one the
    meaning check (../../shared/lib/fieldmeaning.py) finds means the same, or a choice field whose own values hold every option
    of the question and whose name shares a word with it. A choice question goes on one only when its values hold every option.
+   In a section that is a common section (its `common_section` mark) the parts are settled before anything else: a question
+   whose own words say it is a part takes the catalog's field for it (patterns.claims; File Upload 1, then the next of the
+   family) when its type and values hold it, and no other question takes that field ("Date of event" beside the signature
+   date, "Work phone" beside "Phone": issue 719).
 2. A packaged generic slot of the question's type that this form does not use yet: Text, Long Text, Number, Yes/No,
    Boolean, Date or URL Question. An email or phone question takes a Text Question.
 3. Only then a new field. A new field for every question fills an org's 500-field limit within a few forms.
@@ -39,6 +43,7 @@ sys.path.insert(0, str(_SHARED_LIB))
 import apiname  # noqa: E402
 import fieldmeaning as fm  # noqa: E402
 import otherparty  # noqa: E402
+import patterns  # noqa: E402  the common sections and the packaged field of each part
 
 N = fm.N
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -225,6 +230,44 @@ def named(field: dict, cat: dict, used: set, refused: set, before: list = (), ti
     return None
 
 
+# The type of packaged field each control saves on
+PART_TYPES = {"Checkbox": {"Checkbox"}, "FileUpload": {"LongTextArea"}, "Picklist": {"Picklist"}, "MultiPicklist": {"MultiselectPicklist"},
+              "TextInput": {"Text"}, "FormattedInput": {"Phone", "Email", "Url"}, "DateInput": {"Date"}, "SignaturePad": {"Html"}, "NumberInput": {"Number", "Currency"}}
+LISTS_PEOPLE = ("household_members", "optional_identity")  # settled last: their first and last name are also the respondent's
+
+
+def catalog_parts(plan: dict, components: dict, used: set) -> tuple[dict, dict]:
+    """({question: (packaged field, why)}, {packaged field: the question it is held for}) over every common section of the plan:
+    each part goes to the question whose own words say it is that part (patterns.claims), and is held for it even when that
+    question is saved elsewhere or its type does not fit, so a look-alike never takes it."""
+    rows = {fm.bare(r["name"]): r for r in fieldfit.packaged_rows()}
+    marked = [s for page in plan.get("pages") or [] for s in page.get("sections") or [] if s.get("common_section")
+              and not (s["common_section"] == "signature" and s.get("common_variant") == "guardian")]
+    own, held = {}, {}
+    for section in sorted(marked, key=lambda s: s["common_section"] in LISTS_PEOPLE):
+        pattern, title = section["common_section"], str(section.get("Header_Title__c") or "")
+        fields = section.get("fields") or []
+        for i, names in patterns.claims(pattern, fields, title).items():
+            field = fields[i]
+            if not on_submission(field, section, components):
+                continue
+            # A reference's phone is never the main submission's second contact: only its row's (commonshape.ROW_PLACEMENT)
+            free = [n for n in names if n not in used and n not in held and n in rows and not (pattern == "references" and fm.PERSON.match(n))]
+            fit = next((n for n in free if n not in rejected(field) and fits_part(field, rows[n])), None)
+            if fit or free:
+                held[fit or free[0]] = id(field)
+            if fit:
+                own[id(field)] = (N + fit, f"the {(patterns.section(pattern) or {}).get('title')} common section's own field")
+    return own, held
+
+
+def fits_part(field: dict, row: dict) -> bool:
+    """Whether the packaged field saves this question's answer: its type, and every choice it offers."""
+    kind = {"phone": {"Phone"}, "email": {"Email"}, "url": {"Url"}}.get(field.get("variant")) if field.get("control") == "FormattedInput" else None
+    offered = {str(v).casefold() for v in row.get("picklistValues") or []}
+    return row.get("type") in (kind or PART_TYPES.get(field.get("control"), ())) and all(o.casefold() in offered for o in options(field))
+
+
 def slot(field: dict, used: set, refused: set) -> tuple[str, str] | None:
     """Rung 2: (generic slot, why) for the first free packaged slot of the question's type, or None."""
     kind = fm.plan_kind(field)
@@ -279,11 +322,19 @@ def place(plan: dict) -> list[str]:
     if not cat["fields_index"][fm.SUBMISSION]["read"] or plan.get("build"):  # handed to build-template: its fields may exist already
         return ch
     merge_runs(plan, ch)
+    from . import commonshape  # noqa: E402  it reads the plan the way the starter leaves it
+    commonshape.mark(plan)
     components = {c.get("key"): c for c in plan.get("components") or []}
     used = used_names(plan)
     others = otherparty.of_plan(plan)
     drafted = not planrules.has_source_form(plan)
     types = {name: info["type"] for name, info in cat["fields_index"][fm.SUBMISSION]["fields"].items()}
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            for field in section.get("fields") or []:
+                if id(field) in others and field.get("new_field"):
+                    otherparty.reject(field, others[id(field)])
+    own, held = catalog_parts(plan, components, used)
     for p, page in enumerate(plan.get("pages") or []):
         for s, section in enumerate(page.get("sections") or []):
             for i, field in enumerate(section.get("fields") or []):
@@ -291,11 +342,12 @@ def place(plan: dict) -> list[str]:
                     continue
                 if fm.bare(field["field"]) in planrules.ROLE_FIELDS:  # the guardian's own field, named for the role: never moved
                     continue
-                if id(field) in others:
-                    otherparty.reject(field, others[id(field)])
                 refused = rejected(field)
-                found = (named(field, cat, used, refused, section["fields"][:i], str(section.get("Header_Title__c") or ""), drafted)
-                         or slot(field, used, refused))
+                taken = used | {name for name, who in held.items() if who != id(field)}  # another question's part
+                meant = named(field, cat, taken, refused, section["fields"][:i], str(section.get("Header_Title__c") or ""), drafted)
+                mine = own.get(id(field))
+                # A consent's packaged field of its own (the liability waiver's) says more than "I agree" does
+                found = (meant or mine if section.get("common_section") == "consents" else mine or meant) or slot(field, taken, refused)
                 if not found:
                     continue
                 old, (new, why) = field["field"], found
@@ -311,4 +363,6 @@ def place(plan: dict) -> list[str]:
                     rename(plan.get(part), old, new)
                 forget(plan, old)
                 ch.append(f"pages[{p}].sections[{s}].fields[{i}].field: {json.dumps(old)} -> {json.dumps(new)} ({why})")
+    if drafted:
+        commonshape.rules(plan, ch)
     return ch

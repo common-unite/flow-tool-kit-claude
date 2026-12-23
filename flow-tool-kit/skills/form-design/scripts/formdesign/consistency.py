@@ -719,8 +719,10 @@ def subtitle_for(section: dict, kind: str | None = None) -> str:
     else:
         asked = [f for f in fields if not f.get("ux_only")]
         labels = [{"label": c.get("label")} for f in asked for c in (f.get("repeater") or {}).get("columns") or []] or asked
-        best = patterns.best_section({"Header_Title__c": title, "fields": labels})
-        found = [asked_subtitle(best, [str(f.get("label") or "") for f in labels], kind)] if best else []
+        asks = {"Header_Title__c": title, "fields": labels, "component_type": section.get("component_type")}
+        best = patterns.best_section(asks)
+        fits = best and patterns.subtitle_fits(best, asks)
+        found = [asked_subtitle(best, [str(f.get("label") or "") for f in labels], kind)] if fits else []
     # A section that is only a statement and its box: its title repeats the question, so no line came and the draw was refused (issue 717)
     statement = STATEMENT_LINE if fields and all(f.get("variant") == "attestation" for f in fields) else ""
     for line in [*found, questions_line(fields, title), statement]:

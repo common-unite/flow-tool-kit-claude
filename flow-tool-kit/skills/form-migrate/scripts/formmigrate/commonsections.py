@@ -51,7 +51,9 @@ def mark(document: dict) -> dict[str, str]:
         for entry in fields:
             entry.pop("common_section", None)
         title = _title(document, path)
-        pattern = patterns.best_section({"title": title, "fields": [{"label": f.get("label")} for f in fields]})
+        node = next((n for n in document.get("structure") or [] if n.get("id") == path), None) or {}
+        pattern = patterns.best_section({"title": title, "repeat": bool(node.get("repeat")), "fields": [
+            {k: f.get(k) for k in ("label", "input_type", "options")} for f in fields if f.get("input_type") != "hidden"]})
         # Another person's section only when its title says so: a respondent's own Name and Phone are never Contact 2
         if pattern in patterns.OTHER_PEOPLE and not any(patterns._has(title.lower(), w)
                                                         for w in (patterns.section(pattern) or {}).get("title_words") or []):

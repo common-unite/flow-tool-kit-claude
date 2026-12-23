@@ -187,7 +187,11 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "FirstName",
+      "Lead": "FirstName"
+     }
     },
     {
      "field": "Contact1_Last_Name__c",
@@ -199,7 +203,11 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "LastName",
+      "Lead": "LastName"
+     }
     },
     {
      "field": "Contact1_Email__c",
@@ -211,7 +219,11 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "Email",
+      "Lead": "Email"
+     }
     },
     {
      "field": "Contact1_Phone__c",
@@ -223,7 +235,11 @@
       5,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "Phone",
+      "Lead": "Phone"
+     }
     }
    ],
    "subtitle": "Who you are and how we can reach you.",
@@ -300,7 +316,10 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "FirstName"
+     }
     },
     {
      "field": "Contact2_Last_Name__c",
@@ -312,7 +331,10 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "LastName"
+     }
     },
     {
      "field": "Contact2_Relationship_to_Contact1__c",
@@ -336,7 +358,10 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "Phone"
+     }
     },
     {
      "field": "Contact2_Email__c",
@@ -348,7 +373,10 @@
       12,
       12
      ],
-     "required": false
+     "required": false,
+     "maps_to": {
+      "Contact": "Email"
+     }
     }
    ],
    "subtitle": "Someone we can call if something happens while you are with us.",
@@ -398,7 +426,10 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "FirstName"
+     }
     },
     {
      "field": "Contact2_Last_Name__c",
@@ -410,7 +441,10 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "LastName"
+     }
     },
     {
      "field": "Contact2_Relationship_to_Contact1__c",
@@ -434,7 +468,10 @@
       12,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "Email"
+     }
     },
     {
      "field": "Contact2_Phone__c",
@@ -446,7 +483,10 @@
       12,
       12
      ],
-     "required": false
+     "required": false,
+     "maps_to": {
+      "Contact": "Phone"
+     }
     }
    ],
    "subtitle": "The parent or guardian we contact about this form.",
@@ -522,7 +562,10 @@
       12,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Lead": "Street"
+     }
     },
     {
      "field": "City__c",
@@ -534,7 +577,10 @@
       12,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Lead": "City"
+     }
     },
     {
      "field": "State_Province__c",
@@ -546,7 +592,10 @@
       12,
       12
      ],
-     "required": false
+     "required": false,
+     "maps_to": {
+      "Lead": "State"
+     }
     },
     {
      "field": "Postal_Code__c",
@@ -558,7 +607,10 @@
       12,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Lead": "PostalCode"
+     }
     },
     {
      "field": "Country__c",
@@ -570,7 +622,10 @@
       12,
       12
      ],
-     "required": false
+     "required": false,
+     "maps_to": {
+      "Lead": "Country"
+     }
     }
    ],
    "subtitle": "Start typing to find the address, or fill in each part.",
@@ -582,23 +637,43 @@
      "fields": [
       {
        "field": "Mailing_Street__c",
-       "label": "Street"
+       "label": "Street",
+       "maps_to": {
+        "Contact": "MailingStreet"
+       },
+       "map_only": true
       },
       {
        "field": "Mailing_City__c",
-       "label": "City"
+       "label": "City",
+       "maps_to": {
+        "Contact": "MailingCity"
+       },
+       "map_only": true
       },
       {
        "field": "Mailing_State_Province__c",
-       "label": "State/Province"
+       "label": "State/Province",
+       "maps_to": {
+        "Contact": "MailingState"
+       },
+       "map_only": true
       },
       {
        "field": "Mailing_Postal_Code__c",
-       "label": "Zip/Postal Code"
+       "label": "Zip/Postal Code",
+       "maps_to": {
+        "Contact": "MailingPostalCode"
+       },
+       "map_only": true
       },
       {
        "field": "Mailing_Country__c",
-       "label": "Country"
+       "label": "Country",
+       "maps_to": {
+        "Contact": "MailingCountry"
+       },
+       "map_only": true
       }
      ],
      "subtitle": "Only when it is not the same as the address above.",
@@ -807,7 +882,10 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "Phone"
+     }
     },
     {
      "field": "Contact2_Email__c",
@@ -819,7 +897,10 @@
       6,
       12
      ],
-     "required": false
+     "required": false,
+     "maps_to": {
+      "Contact": "Email"
+     }
     }
    ],
    "repeat": {
@@ -870,7 +951,11 @@
       5,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "FirstName",
+      "Lead": "FirstName"
+     }
     },
     {
      "field": "Contact2_First_Name__c",
@@ -882,7 +967,10 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "FirstName"
+     }
     },
     {
      "field": "Contact2_Last_Name__c",
@@ -894,7 +982,10 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "LastName"
+     }
     },
     {
      "field": "Contact1_Last_Name__c",
@@ -906,7 +997,11 @@
       7,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "LastName",
+      "Lead": "LastName"
+     }
     },
     {
      "field": "Contact2_Relationship_to_Contact1__c",
@@ -942,7 +1037,10 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Contact": "Birthdate"
+     }
     }
    ],
    "repeat": {
@@ -1005,7 +1103,23 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "condition": {
+      "label": "Not anonymous",
+      "object": "Form_Submission__c",
+      "conditions": [
+       {
+        "field": "Anonymous__c",
+        "operator": "FALSE"
+       }
+      ],
+      "mode": "showWhen",
+      "type": "AND"
+     },
+     "maps_to": {
+      "Contact": "FirstName",
+      "Lead": "FirstName"
+     }
     },
     {
      "field": "Contact1_Last_Name__c",
@@ -1017,7 +1131,23 @@
       6,
       12
      ],
-     "required": true
+     "required": true,
+     "condition": {
+      "label": "Not anonymous",
+      "object": "Form_Submission__c",
+      "conditions": [
+       {
+        "field": "Anonymous__c",
+        "operator": "FALSE"
+       }
+      ],
+      "mode": "showWhen",
+      "type": "AND"
+     },
+     "maps_to": {
+      "Contact": "LastName",
+      "Lead": "LastName"
+     }
     },
     {
      "field": "Contact1_Email__c",
@@ -1029,7 +1159,23 @@
       12,
       12
      ],
-     "required": false
+     "required": false,
+     "condition": {
+      "label": "Not anonymous",
+      "object": "Form_Submission__c",
+      "conditions": [
+       {
+        "field": "Anonymous__c",
+        "operator": "FALSE"
+       }
+      ],
+      "mode": "showWhen",
+      "type": "AND"
+     },
+     "maps_to": {
+      "Contact": "Email",
+      "Lead": "Email"
+     }
     }
    ],
    "subtitle": "Leave your name out to stay anonymous; add it if you want a reply.",
@@ -1099,7 +1245,7 @@
       12,
       12
      ],
-     "required": true
+     "required": false
     },
     {
      "field": "Dietary_Restrictions_Other__c",
@@ -1111,7 +1257,20 @@
       12,
       12
      ],
-     "required": true
+     "required": true,
+     "condition": {
+      "label": "Other diet chosen",
+      "object": "Form_Submission__c",
+      "conditions": [
+       {
+        "field": "Dietary_Restrictions__c",
+        "operator": "CONTAINS",
+        "value": "Other"
+       }
+      ],
+      "mode": "showWhen",
+      "type": "AND"
+     }
     }
    ],
    "subtitle": "Anything we should know so that everyone is welcome.",
@@ -1236,7 +1395,11 @@
       12,
       12
      ],
-     "required": true
+     "required": true,
+     "maps_to": {
+      "Account": "Name",
+      "Lead": "Company"
+     }
     },
     {
      "field": "Industry__c",
@@ -1272,7 +1435,11 @@
       6,
       12
      ],
-     "required": false
+     "required": false,
+     "maps_to": {
+      "Account": "Website",
+      "Lead": "Website"
+     }
     },
     {
      "field": "Annual_Revenue__c",
@@ -1487,6 +1654,73 @@
     "SU10",
     "SU15"
    ]
+  }
+ ],
+ "other_fields": [
+  {
+   "field": "Contact1_MobilePhone__c",
+   "maps_to": {
+    "Contact": "MobilePhone"
+   }
+  },
+  {
+   "field": "Contact1_Title__c",
+   "maps_to": {
+    "Contact": "Title",
+    "Lead": "Title"
+   }
+  },
+  {
+   "field": "Contact2_MobilePhone__c",
+   "maps_to": {
+    "Contact": "MobilePhone"
+   }
+  },
+  {
+   "field": "Contact2_Title__c",
+   "maps_to": {
+    "Contact": "Title"
+   }
+  },
+  {
+   "field": "Contact2_Birthdate__c",
+   "maps_to": {
+    "Contact": "Birthdate"
+   }
+  },
+  {
+   "field": "Company_Phone__c",
+   "maps_to": {
+    "Account": "Phone"
+   }
+  },
+  {
+   "field": "Contact1_Middle_Name__c",
+   "maps_to": {
+    "Contact": "MiddleName"
+   },
+   "map_only": true
+  },
+  {
+   "field": "Contact1_Salutation__c",
+   "maps_to": {
+    "Contact": "Salutation"
+   },
+   "map_only": true
+  },
+  {
+   "field": "Contact1_HasOptedOutOfEmail__c",
+   "maps_to": {
+    "Contact": "HasOptedOutOfEmail"
+   },
+   "map_only": true
+  },
+  {
+   "field": "Contact1_DoNotCall__c",
+   "maps_to": {
+    "Contact": "DoNotCall"
+   },
+   "map_only": true
   }
  ]
 }

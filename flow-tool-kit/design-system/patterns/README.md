@@ -5,7 +5,7 @@ repository's `tools/gen_common_patterns.py`. Never edit these files by hand.
 
 | File | What it holds |
 | :- | :- |
-| `common-sections.json` | 14 common section shapes: id, title words, the parts in order (field, control, variant, widths, required), repeat limits, variants (a parent or guardian, a second address) and the common forms that use each |
+| `common-sections.json` | 14 common section shapes: id, title words, the parts in order (field, control, variant, widths, required, `condition` and `required_when`: the rule a part never goes without, and `maps_to`: the Contact, Account or Lead field it stands for), repeat limits, variants (a parent or guardian, a second address) and the common forms that use each |
 | `common-forms.json` | 50 common forms: id, generic title, card group, form type, tags and pages, each section as its pattern ids plus its own fields |
 
 ## The rule
