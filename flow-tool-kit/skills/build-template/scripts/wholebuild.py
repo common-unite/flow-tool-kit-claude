@@ -80,17 +80,17 @@ def prepare(plan: dict, missing: set, org: str, check: dict, reader, give_to: st
     except ValueError as error:
         raise BuildError(str(error)) from None
     creates = [r for r in made["requests"] if r["kind"] == "create"]
-    held = sorted({str((p.get("Assignee") or {}).get("Name")) for p in people or []})
+    held = newfields.held_by(people)
     covers = {"fields": {r["body"]["fullName"]: digest(r["body"]) for r in creates},
               "set": {"name": name, "label": label, **({"id": have["id"], "held": held} if have else {})},
-              "people": None if have else who["people"]}
+              "people": None if have else who["people"], "users": {} if have else who["users"]}
     these = "this field" if len(creates) == 1 else f"these {len(creates)} fields"
     rows = newfields.summary(plan, only)
     lines = ["Before the form, it creates what the form needs and your org does not have:"]
     lines += [f"- The new field {r['label']}: {r['api_name']}, {r['type']}, on {r['object']}" + newfields.short_said(r) for r in rows]
     if have:
         lines += [f"- Read and Edit on {these} and nothing else, added to the permission set {name}, which I made for this form before"
-                  + (f". {', '.join(held)} {'has' if len(held) == 1 else 'have'} it, and will see and fill in {these}" if held else ". Nobody has it yet")]
+                  + (f". {newfields.said_held(held)} {'has' if len(held) == 1 else 'have'} it, and will see and fill in {these}" if held else ". Nobody has it yet")]
     else:
         lines += [f"- The permission set {label} (API name {name}), with Read and Edit on {these} and nothing else",
                   f"- That permission set given to {who['said']}" + ("" if who["people"] else f": nobody sees {these} until somebody has it"),
@@ -102,17 +102,20 @@ def prepare(plan: dict, missing: set, org: str, check: dict, reader, give_to: st
 
 def person(give_to: str | None, reader) -> dict:
     """Who the question names: the account this chat is connected with (the org says whose it is only once that account made the set),
-    somebody by the name Setup shows, or nobody."""
+    the one active user of the name Setup shows (or of that username), or nobody. The yes is to that user's record: its Id, name and
+    username are kept, and each is compared again before anything is given."""
     if not give_to or give_to.casefold() == NOBODY:
-        return {"people": [] if give_to else OWN, "said": NOBODY if give_to else OWN}
+        return {"people": [] if give_to else OWN, "said": NOBODY if give_to else OWN, "users": {}}
     user = newfields.person_named(give_to, reader)
-    users = reader.query(f"SELECT Id, Name, UserType, IsActive FROM User WHERE Id = '{user}'") if user else []
+    users = reader.query(newfields.users_soql([user])) if user else []
     if reader.needs:
-        return {"people": [], "said": ""}
+        return {"people": [], "said": "", "users": {}}
     if any(u.get("UserType") == "Guest" for u in users):
         raise newfields.NotYet("giving something to anyone who is not signed in (a guest user)", "The person does it in Setup")
     found = newfields.known_people([user], users, "", OWN)
-    return {"people": found["people"], "said": ", ".join(found["said"])}
+    if not all(active for *_, active in newfields.identities(users).values()):
+        raise ValueError(f"{found['said'][0].replace(', not active in the org', '')} is not active in this org, so nothing is asked and nothing is given. Ask who else gets it")
+    return {"people": found["people"], "said": ", ".join(found["said"]), "users": newfields.identities(users)}
 
 
 # ---------------------------------------------------------------- each step, against what the yes named
@@ -132,7 +135,9 @@ def unnamed(state: dict, covers: dict, asked_lines=(), done_lines=()) -> list[st
     if state.get("change") == "assign":
         gives, people = state.get("gives") or {}, covers["people"]
         out = [] if gives.get("set") == covers["set"]["name"] and "id" not in covers["set"] else [f"the permission set {gives.get('set') or 'your org has'}"]
-        if people is None or not (gives.get("own") if people == OWN else set(gives.get("people") or ["?"]) <= set(people)):
+        # the very user records the question named, each as it was then: never a name alone (issue 689)
+        if people is None or not (gives.get("own") if people == OWN else gives.get("users") and gives["users"] == covers.get("users")
+                                  and {p[:15] for p in gives.get("people") or []} == set(gives["users"])):
             out.append(f"giving it to {', '.join(gives.get('names') or ['them'])}")
         return out + [f"that it lets them {x}" for x in gives.get("opens") or ["do anything"] if x not in {f"see and change {f}" for f in covers["fields"]}]
     if "build_mode" in state:
@@ -146,28 +151,41 @@ def fewer(new: dict, old: dict) -> list[str]:
     now, then = new["whole"]["covers"], old["whole"]["covers"]
     out = [f"the field {f.split('.', 1)[1]}" for f, of in now["fields"].items() if then["fields"].get(f) != of]
     out += [f"the permission set {now['set']['label']} as it is now"] if now["set"] != then["set"] else []
-    return out + ([f"giving that permission set to {now['people'] or 'nobody'}"] if now["people"] != then["people"] else [])
+    whom = ", ".join(f"{name} ({username})" for name, username, _ in now["users"].values()) or now["people"] or NOBODY
+    return out + ([f"giving that permission set to {whom}"] if (now["people"], now["users"]) != (then["people"], then.get("users")) else [])
 
 
-def usable(old: dict, new: dict) -> str | None:
+def unasked(new: dict, old: dict, done_lines=()) -> list[str]:
+    """The lines of the form's own question, written again with the reuse its yes named, that the person was not shown. What the build only
+    points at is that reuse itself, so that sentence is no news."""
+    def lines(state: dict) -> list[str]:
+        text = "\n".join((state.get("whole") or {}).get("asked") or cb.as_asked(state["ask"]).split("\n"))
+        text = text.replace(cb.reused_line(state["reused"]), "") if state.get("reused") else text
+        return [" ".join(x.split()) for x in text.split("\n")]
+    known = {*lines(old), *done_lines}
+    return [x.removeprefix("- ") for x in lines(new) if x not in known]
+
+
+def usable(old: dict, new: dict, reuse: bool = False) -> str | None:
     """Why the yes in that file starts nothing here, or None. What is no yes to a whole build at all is an error, never a question."""
     asked = old.get("question") or {}
-    if not old.get("whole") or not old.get("yes") or not asked.get("answered"):
+    if not (old.get("whole") or reuse) or not old.get("yes") or not asked.get("answered"):
         raise BuildError("--answered takes the file whose question named the whole build and had its yes (chatbuild.py yes); this one has none. Ask its question first.")
     if (old.get("namespace_check") or {}).get("org_id") != (new.get("namespace_check") or {}).get("org_id"):
         raise BuildError("The yes was given for another org, so it starts nothing here.")
     return "that yes was given in another chat, or more than two hours ago" if cb.stale(old) else None
 
 
-def carried(new: dict, old: dict, done_lines=(), then: dict | None = None) -> dict:
+def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, reuse: bool = False) -> dict:
     """The step's file with the whole build's yes, when that question named all it does. Else its own question, which says first what was not named.
-    `then`, for the form: the plan that question was about, with the reuse its yes named."""
-    old_yes = usable(old, new)
-    left = [] if old_yes else fewer(new, old) if new.get("whole") else unnamed(new, old["whole"]["covers"], old["whole"]["asked"], done_lines)
+    `then`, for the form: the plan that question was about, with the reuse its yes named. `reuse`: this is that same question written again
+    with the reuse, whether or not a field is still missing, so its age, its plan and its words are checked all the same (issue 689)."""
+    old_yes = usable(old, new, reuse)
+    left = [] if old_yes else [*(fewer(new, old) if new.get("whole") else []), *unasked(new, old, done_lines)] if reuse else unnamed(new, old["whole"]["covers"], old["whole"]["asked"], done_lines)
     if not old_yes and "build_mode" in new:  # the form itself: its question names pages and sections, so each question on them is held to the plan
         left += redrawn(new.get("as_planned") or {}, then or {}, (new.get("namespace_check") or {}).get("namespace"))
     if not old_yes and not left:
-        new.update(question={**new["question"], "answered": True}, yes=old["yes"], yes_id=cb.uuid.uuid4().hex, session=old["session"], active=cb.now().isoformat(),
+        new.update(question=old["question"] if reuse else {**new["question"], "answered": True}, yes=old["yes"], yes_id=cb.uuid.uuid4().hex, session=old["session"], active=cb.now().isoformat(),
                    next=COVERED)
         old["active"] = cb.now().isoformat()  # the build goes on, so its yes is not one left for hours
         cb.sealed(old)
@@ -179,13 +197,17 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None) -> di
 
 
 def next_steps(state: dict, file: str = "<this file>") -> str:
-    """What the yes starts, in order. The form's own requests wait: they are written again once the fields are there."""
-    plan, answered = shlex.quote(str(state.get("plan") or "plan.json")), f"--answered {file}"
-    people = state["whole"]["covers"]["people"]
-    steps = [f"newfields.py {plan} --chat fields --only {','.join(sorted(f.split('.', 1)[1] for f in state['whole']['covers']['fields']))} --rows <rows> {answered} --out fields.json",
-             f"newfields.py {plan} --chat access --from fields.json --rows <rows> {answered} --out access.json"]
-    steps += [f"newfields.py {plan} --chat assign{'' if people == OWN else ''.join(f' --person {p}' for p in people)} --rows <rows> {answered} --out assign.json"] if people else []
-    steps += [f"buildtemplate.py {plan} --dry-run --chat --org-rows <rows> {answered} --out build-requests.json"]
-    return ("That yes covers all of it, and no step asks again unless it prints a question. Run these in order, each through chatbuild.py next, sent, reads and check "
-            "before the one after it, and give each a new, empty file of rows, since every step changes what the org answers: "
+    """What the yes starts, in order, each command whole: it runs as it is printed, and none writes over the file that holds the yes
+    (issue 689). The form's own requests wait: they are written again once the fields are there."""
+    plan, answered = shlex.quote(str(state.get("plan") or "plan.json")), f"--answered {shlex.quote(file) if file != '<this file>' else file}"
+    people, fields = state["whole"]["covers"]["people"], ",".join(sorted(f.split(".", 1)[1] for f in state["whole"]["covers"]["fields"]))
+    out = {step: cb.another_file(f"{step}.json", file) for step in ("fields", "access", "assign", "form-requests")}
+    rows = {step: f"rows-{step}-{str(state.get('yes_id') or 'new')[:6]}.json" for step in out}  # of this yes alone: an earlier round's answers are never read again
+    newer = f"python3 scripts/newfields.py {plan} --chat"
+    steps = [f"{newer} fields --only {fields} --rows {rows['fields']} {answered} --out {out['fields']}",
+             f"{newer} access --from {out['fields']} --rows {rows['access']} {answered} --out {out['access']}"]
+    steps += [f"{newer} assign{'' if people == OWN else ''.join(f' --person {p}' for p in people)} --rows {rows['assign']} {answered} --out {out['assign']}"] if people else []
+    steps += [f"python3 scripts/buildtemplate.py {plan} --dry-run --chat{cb.run_with(state)} --org-rows {rows['form-requests']} {answered} --out {out['form-requests']}"]
+    return ("That yes covers all of it, and no step asks again unless it prints a question. Run these in order, as printed, each file it writes through chatbuild.py "
+            "next, sent, reads and check before the one after it. Each has its own new file of rows (save the answers of the reads it prints there), since every step changes what the org answers: "
             + "; ".join(f"{n}. {x}" for n, x in enumerate(steps, 1)))

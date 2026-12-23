@@ -90,8 +90,8 @@ def plain(text):
 
 
 def norm_label(text):
-    """A label as compared: lower case, letters and digits only."""
-    return re.sub(r"[^a-z0-9]+", " ", plain(text).lower()).strip()
+    """A label as compared: lower case, letters and digits only, of any alphabet (issue 689: two Cyrillic questions were both "")."""
+    return re.sub(r"[\W_]+", " ", plain(text).lower()).strip()
 
 
 def soql_list(values):

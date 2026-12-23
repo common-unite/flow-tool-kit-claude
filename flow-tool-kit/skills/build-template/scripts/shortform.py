@@ -34,6 +34,7 @@ import copy
 import json
 
 from formbuilder import FormBuilder
+from formchoices import with_namespace
 
 NS, STAR = "FlowToolKit__", "*__"
 SECTIONS, FIELDS, RULES, CONDITIONS = (NS + k for k in ("sections__r", "fields__r", "conditionalLogic__r", "conditions__r"))
@@ -62,13 +63,6 @@ JSON_TEXT = {NS + k for k in ("Submission_Field_Map__c", "Banner__c", "Record_Ca
 def packed(value) -> str:
     """JSON with no spaces between its parts, and each letter as itself."""
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-
-
-def _keys(node):
-    """Every key as the open Form Builder writes it: *__ is the same key."""
-    if isinstance(node, dict):
-        return {NS + k[len(STAR):] if k.startswith(STAR) else k: _keys(v) for k, v in node.items()}
-    return [_keys(x) for x in node] if isinstance(node, list) else node
 
 
 def _tight(value):
@@ -146,7 +140,7 @@ def _each(form: dict, change) -> dict:
 
 def shorten(form: dict) -> dict:
     """The form as it is written: nothing in it that the package puts back. Its keys are *__, as Form Builder's own save has them."""
-    form = _keys(copy.deepcopy(form))
+    form = with_namespace(copy.deepcopy(form))
     obj = _object_of(form)
     return json.loads(packed(_each(form, lambda kind, node: _shorter(kind, node, obj))).replace(NS, STAR))
 

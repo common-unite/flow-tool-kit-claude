@@ -11,7 +11,7 @@ through the Salesforce connector, save what came back under its key in one JSON 
 run it again with --rows, until it prints the report. Every read is a query. Nothing here changes an org.
 
 What it reads: every active flow that starts by itself, whatever its name, on Form Submission, on the objects that look up to it, on its
-conversion event, and on an object one of those flows creates; process builders; Apex triggers on the same objects, with the classes they
+conversion event, and on an object one of those flows, or the Apex one of them runs, creates; process builders; Apex triggers on the same objects, with the classes they
 call; the template's conversion rules and matching rules. Flow Tool Kit's own flows and triggers are described from PACKAGED below. What
 cannot be read (a managed flow or class, a refused read) is named under "Not read", and then nothing is said to be complete.
 
@@ -54,9 +54,10 @@ RULE_OBJECTS = {"Contact1": "Contact", "Contact2": "Contact", "Lead1": "Lead", "
 MATCHED = {o: (f"{o}_Matching_Rules__c", f"Update_Most_Confident_{o}__c") for o in ("Account", "Contact", "Lead")}
 TEMPLATE = ("SELECT Id, Name, " + ", ".join(N + f for f in ("Conversion_Type__c", "Conversion_Rules__c", "FlowApiName_Controller__c", *RULE_FLOWS.values(),
                                                               *(f for pair in MATCHED.values() for f in pair))) + f" FROM {N}Form_Template__c WHERE Id = '%s'")
-SECTIONS = ("SELECT Id, Name, " + ", ".join(N + f for f in ("Title__c", "Header_Title__c", "Conversion_Rule__c", "FlowApiName_Related__c", "Contact_Matching_Rules__c",
+SECTIONS = ("SELECT Id, Name, " + ", ".join(N + f for f in ("Title__c", "Header_Title__c", "Component_Type__c", "Conversion_Rule__c", "FlowApiName_Related__c", "Contact_Matching_Rules__c",
                                                               "Lead_Matching_Rules__c", "Update_Most_Confident_Contact__c", "Update_Most_Confident_Lead__c"))
             + f" FROM {N}Form_Template_Page_Section__c WHERE {N}Form_Template_Page__r.{N}Form_Template__c = '%s' AND {N}Conversion_Rule__c != null")
+ROWS = (None, "Repeater", "Table")  # the sections whose rows convert one by one; None when the answer left the type out
 # Flow Tool Kit's own, read from the package (5.10). Each: what it does with records, in words, and the objects it creates.
 # Anything of the package's not here is read like any other flow, so a new one is never passed over.
 PACKAGED = {
@@ -111,10 +112,11 @@ class Cli:
 
     def __init__(self, alias: str, run=None):
         import ocrunner
-        self.alias, self.run = alias, run or ocrunner.run_query
+        self.alias, self.run, self.dropped = alias, run or ocrunner.run_query, []
 
     def ask(self, soql: str, tooling: bool = False) -> list[dict]:
         found = self.run({"soql": soql, "tooling": tooling}, self.alias)
+        self.dropped = found.get("dropped_columns") or []  # what the runner left out to get an answer
         if found.get("error"):
             raise Failed(str(found["error"]))
         return found["records"]
@@ -139,10 +141,43 @@ def split(text) -> list[str]:
 # ---------------------------------------------------------------- Apex, as far as text can say
 DML = re.compile(r"\b(insert|upsert|update|delete|merge)\s+(?:as\s+(?:user|system)\s+)?(new\s+)?(?:(?:List|Set)\s*<\s*)?([A-Za-z_][\w.]*)", re.I)
 DATABASE = re.compile(r"\bDatabase\s*\.\s*(insert|upsert|update|delete|merge)(?:Immediate|Async)?\s*\(\s*(new\s+)?(?:List\s*<\s*)?([A-Za-z_][\w.]*)", re.I)
+PUBLISH = re.compile(r"\bEventBus\s*\.\s*(publish)\s*\(\s*(new\s+)?(?:List\s*<\s*)?([A-Za-z_][\w.]*)", re.I)
 CALLS = re.compile(r"(?:\bnew\s+([A-Z]\w*)\s*\(|\b([A-Z]\w*)\s*\.\s*\w+\s*\()")
-APEX_WORDS = {"insert": "creates", "upsert": "creates", "update": "updates", "delete": "deletes", "merge": "deletes"}
+APEX_WORDS = {"insert": "creates", "upsert": "creates", "publish": "creates", "update": "updates", "delete": "deletes", "merge": "deletes"}
 SYSTEM = {"Trigger", "System", "Database", "String", "List", "Map", "Set", "Integer", "Decimal", "Date", "Datetime", "DateTime", "JSON", "Math", "Schema", "Test",
           "UserInfo", "Id", "Boolean", "EventBus", "Limits", "Long", "Double", "Time", "Type", "Object", "SObject", "Assert", "Blob", "Exception"}
+NOT_TYPES = {"return", "new", "insert", "update", "upsert", "delete", "in", "merge", "class", "else", "throw"}
+
+
+def declared(text: str, name: str, at: int) -> str | None:
+    """The type a variable has where a line uses it: the nearest declaration whose block holds that line. Two methods can each have
+    their own `rows`. None when it is not declared there."""
+    blocks, opened = {}, []
+    for m in re.finditer(r"[{}]", text):
+        if m[0] == "{":
+            opened.append(m.start())
+        elif opened:
+            blocks[opened.pop()] = m.start()
+    best = (-1, None)
+    for m in re.finditer(rf"(?:(?:List|Set|Map)\s*<\s*(?:\w+\s*,\s*)?([\w.]+)\s*>|\b([A-Za-z_]\w*)(?:\s*\[\s*\])?)\s+{re.escape(name)}\s*(?=[=;:,)])", text, re.I):
+        kind = m[1] or m[2]
+        if kind.lower() in NOT_TYPES:
+            continue
+        start = max((b for b, e in blocks.items() if b < m.start() < e), default=0)
+        end = blocks.get(start, len(text))
+        inside = text[start:m.start()]
+        if inside.count("(") > inside.count(")"):  # a parameter, or a loop's variable: for the block or the one line that follows
+            depth, i = 1, m.end()
+            while i < len(text) and depth:
+                depth += {"(": 1, ")": -1}.get(text[i], 0)
+                i += 1
+            after = re.match(r"\s*\{", text[i:])
+            start, end = m.start(), blocks.get(i + after.end() - 1, len(text)) if after else text.find(";", i) % (len(text) + 1)
+        elif not re.search(r"\bclass\s+\w[^{};]*$", text[:start]):  # a class's own variable counts wherever it stands in the class
+            start = m.start()
+        if start <= at <= end and start > best[0]:
+            best = (start, kind)
+    return best[1]
 
 
 def apex(code: str) -> dict:
@@ -150,18 +185,17 @@ def apex(code: str) -> dict:
     text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", code, flags=re.S)
     text = re.sub(r"'(?:\\.|[^'\\])*'", "''", text)
     out = {"writes": [], "calls": [], "unread": []}
-    for verb, made, name in DML.findall(text) + DATABASE.findall(text):
-        head, declared = name.split(".")[0], None
+    for m in [*DML.finditer(text), *DATABASE.finditer(text), *PUBLISH.finditer(text)]:
+        verb, made, name = m.groups()
+        head, *rest = re.sub(r"^this\.", "", name, flags=re.I).split(".")
         if made:
-            declared = name
+            kind = name
         elif head.lower() == "trigger":
-            declared = "$trigger"
-        else:
-            found = re.findall(rf"(?:(?:List|Set|Map)\s*<\s*(?:\w+\s*,\s*)?([\w.]+)\s*>|\b([A-Za-z_]\w*)(?:\s*\[\s*\])?)\s+{re.escape(head)}\s*(?=[=;:,)])", text)
-            types = [x or y for x, y in found if (x or y).lower() not in ("return", "new", "insert", "update", "upsert", "delete", "in", "merge")]
-            declared = types[0] if types and types[0].lower() not in ("sobject", "id") else None
-        if declared:
-            out["writes"].append({"does": APEX_WORDS[verb.lower()], "object": declared, "check": None, "only": None, "fields": {}})
+            kind = "$trigger"
+        else:  # what a variable's own property holds is not said by the variable's type
+            kind = None if rest and rest[0].lower() not in ("values", "clone", "deepclone") else declared(text, head, m.start())
+        if kind and kind.lower() not in ("sobject", "id"):
+            out["writes"].append({"does": APEX_WORDS[verb.lower()], "object": kind, "check": None, "only": None, "fields": {}})
         else:
             out["unread"].append(f"it runs {verb.lower()} on {name}, and the code does not say which object that is")
     objects = {bare(w["object"]) for w in out["writes"]}
@@ -174,11 +208,15 @@ def apex(code: str) -> dict:
 def collect(org, target: str | None = None, template_id: str | None = None, now: dt.datetime | None = None) -> dict:
     """Every automation a submission sets off. ``org`` answers ask(soql, tooling) and settle(). Raises Waiting while chat still has reads to run."""
     out = {"automations_version": 1, "taken_at": (now or dt.datetime.now(dt.timezone.utc)).isoformat(timespec="seconds"), "object": target, "template": None,
-           "automations": [], "not_read": [], "matching": [], "carries": [], "scheduled": [], "problems": []}
+           "automations": [], "not_read": [], "matching": [], "sections": [], "places": [], "carries": [], "scheduled": [], "problems": []}
 
     def ask(what: str, soql: str, tooling: bool = False, must: bool = True) -> list[dict]:
         try:
-            return org.ask(soql, tooling)
+            rows = org.ask(soql, tooling)
+            if missing := getattr(org, "dropped", None):
+                out["not_read"].append({"name": what, "why": f"read without {', '.join(missing)}, which this org does not have or this user cannot see, so what "
+                                        "that says is not known"})
+            return rows
         except Failed as error:
             if must:
                 out["problems"].append(f"{what} could not be read: {error}")
@@ -199,7 +237,8 @@ def collect(org, target: str | None = None, template_id: str | None = None, now:
         out["problems"].append(f"The Form Template {template_id} was not found in this org.")
 
     # Which object each flow and trigger starts on: a view gives a custom object by Id and a standard one by name
-    known = {r["DurableId"][:15]: r["QualifiedApiName"] for r in form_objects if r.get("DurableId")}
+    # An object's share, history and change event come back beside it as <its Id>.Share and so on: they are not the object
+    known = {r["DurableId"][:15]: r["QualifiedApiName"] for r in form_objects if r.get("DurableId") and "." not in r["DurableId"]}
     ids = {i[:15] for i in [*(f.get("TriggerObjectOrEventId") or "" for f in flows), *(t.get("TableEnumOrId") or "" for t in triggers)] if i.startswith("01I")}
     if ids - set(known):
         rows = ask("The objects the org's flows start on", f"SELECT DurableId, QualifiedApiName FROM EntityDefinition WHERE DurableId IN ({names(ids - set(known))})")
@@ -231,23 +270,31 @@ def collect(org, target: str | None = None, template_id: str | None = None, now:
         row = template[0]
         out["template"] = {"id": row["Id"], "name": row.get("Name"), "conversion_type": row.get(N + "Conversion_Type__c"), "rules": split(row.get(N + "Conversion_Rules__c"))}
         on = out["template"]["conversion_type"] not in (None, "", "Bypass")
-        starts = [(rule, row.get(N + RULE_FLOWS[rule]), f"the form's conversion rule {rule}") for value in out["template"]["rules"]
-                  for rule in RULE_FLOWS if value == rule or rule == "Opportunity" and value.startswith("Opportunity")] if on else []
-        for s in sections if on and "Related Records" in out["template"]["rules"] else []:  # the rule that converts rows
-            rule = str(s.get(N + "Conversion_Rule__c") or "").split(" ")[0]
+        # Every place on this form that runs a conversion flow: a rule of its own, or a section whose rows convert. A section needs no value in
+        # Conversion Rules (the package has none for it): its own Conversion Rule is enough on a form that converts
+        for value in out["template"]["rules"]:
+            for rule in RULE_FLOWS:
+                if value == rule or rule == "Opportunity" and value.startswith("Opportunity"):
+                    out["places"].append({"rule": rule, "value": value, "section": None, "object": RULE_OBJECTS[rule], "flow": row.get(N + RULE_FLOWS[rule]), "on": on})
+        for s in sections:
+            value, title = str(s.get(N + "Conversion_Rule__c") or ""), s.get(N + "Title__c") or s.get(N + "Header_Title__c") or s.get("Name")
+            if s.get(N + "Component_Type__c") not in ROWS:
+                continue
+            out["sections"].append(title)
+            rule = value.split(" ")[0]
             if rule in RULE_OBJECTS:
-                title = s.get(N + "Title__c") or s.get(N + "Header_Title__c") or s.get("Name")
-                starts.append((rule, s.get(N + "FlowApiName_Related__c"), f"the conversion rule {rule} on each row of {title}"))
+                out["places"].append({"rule": rule, "value": value, "section": title, "object": RULE_OBJECTS[rule], "flow": s.get(N + "FlowApiName_Related__c"), "on": on})
         controller = row.get(N + "FlowApiName_Controller__c")
         if on and controller and not controller.startswith(N):
             rule_flows.append((controller, "the form's own conversion controller"))
-        for rule, flow, said in starts:
-            obj = RULE_OBJECTS[rule]
+        for place in out["places"] if on else []:
+            rule, flow, obj = place["rule"], place["flow"], place["object"]
+            said = f"the conversion rule {rule} on each row of {place['section']}" if place["section"] else f"the form's conversion rule {rule}"
             if flow and not flow.startswith(N):
                 rule_flows.append((flow, said))
                 continue
-            out["automations"].append({"kind": "rule", "name": rule, "label": said[:1].upper() + said[1:], "owner": "Flow Tool Kit", "on": SUBMISSION, "flow": flow,
-                                       "when": "when a submission is submitted", "read": True, "conversion": False, "changeable": True, "writes": [
+            out["automations"].append({"kind": "rule", "name": rule, "section": place["section"], "label": said[:1].upper() + said[1:], "owner": "Flow Tool Kit",
+                                       "on": SUBMISSION, "flow": flow, "when": "when a submission is submitted", "read": True, "conversion": False, "changeable": True, "writes": [
                                            {"does": "creates", "object": obj, "check": "or updates the one it matches" if obj in MATCHED else None, "only": None, "fields": {}}]})
         for scope, name in [(row, None), *((s, s.get(N + "Title__c") or s.get(N + "Header_Title__c") or s.get("Name")) for s in sections)]:
             for obj, (rules, confident) in MATCHED.items():
@@ -262,86 +309,109 @@ def collect(org, target: str | None = None, template_id: str | None = None, now:
             for r in rows:
                 out["matching_fields"].setdefault((r.get("MatchingRule") or {}).get("DeveloperName"), []).append({"field": r.get("Field"), "how": r.get("MatchingMethod")})
 
-    # Each flow on those objects, then the flows it calls and the flows on what it creates, until nothing new turns up
-    done, called, code_wanted = set(), {}, {}
+    # Each flow on those objects, then the flows it calls, the triggers and the classes, and the flows and triggers on what any of them creates,
+    # until nothing new turns up
+    done, called, code_wanted, code, held = set(), set(), {}, {}, []
     rows_by_name = {stored(f): f for f in flows}
     unknown_object = [f for f in flows if f.get("ProcessType") == "Workflow" and not object_of(f)]
     waiting = [(f, None) for f in flows if object_of(f) in related] + [(f, None) for f in unknown_object]
     lookups = dict(rule_flows)
-    for _ in range(SUBFLOW_ROUNDS):
-        fresh = {n for n in lookups if n not in rows_by_name and n not in called}
-        if fresh:
-            for row in ask("The flows those flows call", f"SELECT {FLOW_COLUMNS} FROM FlowDefinitionView WHERE IsActive = true AND ApiName IN "
-                           f"({names(n.split('__')[-1] if '__' in n else n for n in fresh)})"):
-                rows_by_name.setdefault(stored(row), row)
-        reads = []
-        for row, by in [*waiting, *((rows_by_name[n], lookups[n]) for n in lookups if n in rows_by_name)]:
-            name = stored(row)
-            if name in done:
-                continue
-            done.add(name)
-            reads.append((row, by, describe(org, row, by, object_of(row))))
-        org.settle()
-        for name in fresh:
-            called[name] = True
-            if name not in rows_by_name:
-                out["not_read"].append({"name": name, "why": f"it is called by {lookups[name]}, and the org shows no active flow of that name to this user"})
-        if not reads:
-            break
-        waiting, lookups = [], {}
-        for row, by, make in reads:
-            entry = make()
-            if entry is None:
-                continue
-            if row in unknown_object and entry["on"] not in related:
-                if not entry["read"]:
-                    out["not_read"].append({"name": entry["label"], "why": entry["why"]})
-                elif not entry["on"]:
-                    out["not_read"].append({"name": entry["label"], "why": "it is a process builder, and which object it starts on could not be told"})
-                continue
-            out["automations"].append(entry)
-            if not entry["read"]:
-                out["not_read"].append({"name": entry["label"], "why": entry["why"]})
-            out["not_read"] += [{"name": entry["label"], "why": u} for u in entry.get("unread") or []]
-            for s in entry.get("subflows") or []:
-                step = packaged_step(s)
-                if step:
-                    entry["writes"].append({"does": "creates", "object": step, "check": "or updates the one it matches" if step in MATCHED else None, "only": None, "fields": {}})
-                elif step is None and s not in done:
-                    lookups[s] = entry["label"]
-            for c in entry.get("apex") or []:
-                code_wanted.setdefault(str(c).split("__")[-1] if str(c).count("__") else str(c), []).append(entry)
-            for obj in sorted({w["object"] for w in entry["writes"] if w["does"] == "creates"} - related - {target}) if entry["owner"] != "Flow Tool Kit" else ():
-                related.add(obj)
-                next_up = [f for f in flows if object_of(f) == obj and stored(f) not in done]
-                if obj.endswith(("__c", "__e")):
-                    waiting += [(f, None) for f in next_up]
-                elif next_up:  # a standard object's flows run for every record of it, not only the form's: named, not followed
-                    out["not_read"].append({"name": f"the active flows on {plain(obj)}", "why": f"{entry['label']} creates {a(plain(obj))}, which sets them off: "
-                                            + ", ".join(f.get("Label") or stored(f) for f in next_up)})
+    # Apex takes an object's name in any case; the org's own spelling is what everything else here uses
+    spelled = {o.lower(): o for o in [*known.values(), *(o for o in map(object_of, [*flows, *triggers]) if o), *RULE_OBJECTS.values(), *([target] if target else [])]}
 
-    else:
+    def follow(entry: dict, writes: list[dict]) -> None:
+        """What an automation creates sets off the flows, processes and triggers on that object: they are next."""
+        for obj in sorted({w["object"] for w in writes if w["does"] == "creates"} - related - {target}) if entry["owner"] != "Flow Tool Kit" else ():
+            related.add(obj)
+            next_up = [f for f in flows if object_of(f) == obj and stored(f) not in done]
+            processes = [e for e in held if e["on"] == obj]
+            if obj.endswith(("__c", "__e")):
+                waiting.extend((f, None) for f in next_up)
+                for e in processes:
+                    held.remove(e)
+                    take(e)
+            elif next_up or processes:  # a standard object's flows run for every record of it, not only the form's: named, not followed
+                out["not_read"].append({"name": f"the active flows on {plain(obj)}", "why": f"{entry['label']} creates {a(plain(obj))}, which sets them off: "
+                                        + ", ".join([*(f.get("Label") or stored(f) for f in next_up), *(e["label"] for e in processes)])})
+
+    def take(entry: dict) -> None:
+        out["automations"].append(entry)
+        if not entry["read"]:
+            out["not_read"].append({"name": entry["label"], "why": entry["why"]})
+        out["not_read"] += [{"name": entry["label"], "why": u} for u in entry.get("unread") or []]
+        for s in entry.get("subflows") or []:
+            step = packaged_step(s)
+            if step:
+                entry["writes"].append({"does": "creates", "object": step, "check": "or updates the one it matches" if step in MATCHED else None, "only": None, "fields": {}})
+            elif step is None and s not in done:
+                lookups[s] = entry["label"]
+        for c in entry.get("apex") or []:
+            code_wanted.setdefault(str(c).split("__")[-1] if str(c).count("__") else str(c), []).append(entry)
+        follow(entry, entry["writes"])
+
+    def write(entry: dict, seen: dict) -> None:
+        """What a trigger's or class's text says it writes, put on the automation that runs it."""
+        found = [{**w, "object": entry["on"] if w["object"] == "$trigger" else spelled.get(w["object"].lower(), w["object"])} for w in seen["writes"]]
+        found = [w for w in found if w["object"]]
+        entry["writes"] += found
+        follow(entry, found)
+
+    def read_flows() -> None:
+        for _ in range(SUBFLOW_ROUNDS):
+            fresh = {n for n in lookups if n not in rows_by_name and n not in called}
+            if fresh:
+                for row in ask("The flows those flows call", f"SELECT {FLOW_COLUMNS} FROM FlowDefinitionView WHERE IsActive = true AND ApiName IN "
+                               f"({names(n.split('__')[-1] if '__' in n else n for n in fresh)})"):
+                    rows_by_name.setdefault(stored(row), row)
+            reads = []
+            for row, by in [*waiting, *((rows_by_name[n], lookups[n]) for n in lookups if n in rows_by_name)]:
+                name = stored(row)
+                if name in done:
+                    continue
+                done.add(name)
+                reads.append((row, describe(org, row, by, object_of(row))))
+            org.settle()
+            called.update(fresh)
+            for name in fresh - set(rows_by_name):
+                out["not_read"].append({"name": name, "why": f"it is called by {lookups[name]}, and the org shows no active flow of that name to this user"})
+            waiting.clear()
+            lookups.clear()
+            if not reads:
+                return
+            for row, make in reads:
+                entry = make()
+                if entry is None:
+                    continue
+                if row in unknown_object and entry["on"] not in related:
+                    if not entry["read"]:
+                        out["not_read"].append({"name": entry["label"], "why": entry["why"]})
+                    elif not entry["on"]:
+                        out["not_read"].append({"name": entry["label"], "why": "it is a process builder, and which object it starts on could not be told"})
+                    else:
+                        held.append(entry)
+                    continue
+                take(entry)
         if waiting or lookups:
             out["not_read"].append({"name": "flows called further down", "why": f"followed {SUBFLOW_ROUNDS} calls deep and no further: "
                                     + ", ".join([*map(stored, (f for f, _ in waiting)), *lookups])})
+            waiting.clear()
+            lookups.clear()
 
-    # Apex triggers on the same objects, then the classes they and the flows name, one call deep
-    bodies = []
-    for t in triggers:
-        obj = object_of(t)
-        if obj not in related:
-            continue
-        name, events = stored(t), [e for e in EVENTS if t.get("Usage" + e)]
-        when = f"when {a(plain(obj))} is " + " or ".join(dict.fromkeys({"Insert": "created", "Update": "updated", "Delete": "deleted", "Undelete": "restored"}[
-            re.sub("^(Before|After)", "", e).capitalize()] for e in events)) if events else f"on {plain(obj)}"
-        entry = {"kind": "trigger", "name": name, "label": f"the Apex trigger {name}", "owner": owner(t), "on": obj, "when": when, "writes": [], "read": True,
-                 "conversion": False, "changeable": not t.get("NamespacePrefix")}
-        out["automations"].append(entry)
-        if t.get("NamespacePrefix") == N[:-2] and "trigger " + t["Name"] in PACKAGED:
-            entry.update(packaged("trigger " + t["Name"]))
-            continue
-        bodies.append((entry, t["Id"]))
-    if bodies:
+    def read_triggers(fresh: list[dict]) -> None:
+        bodies = []
+        for t in fresh:
+            obj, name, events = object_of(t), stored(t), [e for e in EVENTS if t.get("Usage" + e)]
+            when = f"when {a(plain(obj))} is " + " or ".join(dict.fromkeys({"Insert": "created", "Update": "updated", "Delete": "deleted", "Undelete": "restored"}[
+                re.sub("^(Before|After)", "", e).capitalize()] for e in events)) if events else f"on {plain(obj)}"
+            entry = {"kind": "trigger", "name": name, "label": f"the Apex trigger {name}", "owner": owner(t), "on": obj, "when": when, "writes": [], "read": True,
+                     "conversion": False, "changeable": not t.get("NamespacePrefix")}
+            out["automations"].append(entry)
+            if t.get("NamespacePrefix") == N[:-2] and "trigger " + t["Name"] in PACKAGED:
+                entry.update(packaged("trigger " + t["Name"]))
+                continue
+            bodies.append((entry, t["Id"]))
+        if not bodies:
+            return
         try:
             found = {r["Id"][:15]: r.get("Body") for r in org.ask(f"SELECT Id, Body FROM ApexTrigger WHERE Id IN ({names(i for _, i in bodies)})", True)}
         except Failed as error:
@@ -355,26 +425,42 @@ def collect(org, target: str | None = None, template_id: str | None = None, now:
                 out["not_read"].append({"name": entry["label"], "why": entry["why"]})
                 continue
             seen = apex(body)
-            entry["writes"] += [{**w, "object": entry["on"] if w["object"] == "$trigger" else w["object"]} for w in seen["writes"]]
+            write(entry, seen)
             out["not_read"] += [{"name": entry["label"], "why": u} for u in seen["unread"]]
             for c in seen["calls"]:
                 code_wanted.setdefault(c, []).append(entry)
-    if code_wanted:
-        rows = ask("The Apex classes they call", f"SELECT Name, NamespacePrefix, Body FROM ApexClass WHERE Name IN ({names(code_wanted)})", True, must=False)
-        org.settle()
-        classes = {r["Name"]: r.get("Body") for r in rows}
-        for name, entries in sorted(code_wanted.items()):
-            body, by = classes.get(name), ", ".join(dict.fromkeys(e["label"] for e in entries))
-            if not body or body == "(hidden)":
+
+    def read_classes(wanted: dict[str, list[dict]]) -> None:
+        fresh = set(wanted) - set(code)
+        if fresh:
+            rows = ask("The Apex classes they call", f"SELECT Name, NamespacePrefix, Body FROM ApexClass WHERE Name IN ({names(fresh)})", True, must=False)
+            org.settle()
+            bodies = {r["Name"]: r.get("Body") for r in rows}
+            code.update({name: apex(bodies[name]) if bodies.get(name) not in (None, "", "(hidden)") else None for name in fresh})
+        for name, entries in sorted(wanted.items()):
+            if code[name] is None:
+                by = ", ".join(dict.fromkeys(e["label"] for e in entries))
                 out["not_read"].append({"name": f"the Apex class {name}", "why": f"{by} calls it, and its code is not shown to this user"})
                 continue
-            seen = apex(body)
             for entry in entries:
-                entry["writes"] += [{**w, "object": entry["on"] if w["object"] == "$trigger" else w["object"]} for w in seen["writes"]]
-            out["not_read"] += [{"name": f"the Apex class {name}", "why": u} for u in seen["unread"]]
-            deeper = [c for c in seen["calls"] if c not in code_wanted]
-            if deeper:
-                out["not_read"].append({"name": f"what the Apex class {name} calls", "why": "not followed further: " + ", ".join(deeper)})
+                write(entry, code[name])
+            out["not_read"] += [{"name": f"the Apex class {name}", "why": u} for u in code[name]["unread"]]
+
+    read = set()
+    while True:  # each pass takes flows, triggers or classes not taken before, so it ends
+        read_flows()
+        fresh = [t for t in triggers if t["Id"] not in read and object_of(t) in related]
+        read |= {t["Id"] for t in fresh}
+        read_triggers(fresh)
+        wanted = dict(code_wanted)
+        code_wanted.clear()
+        read_classes(wanted)
+        if not (fresh or wanted or waiting or lookups):
+            break
+    for name, seen in sorted(code.items()):  # a class is read one call deep
+        deeper = [c for c in seen["calls"] if c not in code] if seen else []
+        if deeper:
+            out["not_read"].append({"name": f"what the Apex class {name} calls", "why": "not followed further: " + ", ".join(deeper)})
     org.settle()
     out["not_read"] = [n for i, n in enumerate(out["not_read"]) if n not in out["not_read"][:i]]
     out["complete"] = not out["problems"] and not out["not_read"]
@@ -494,6 +580,15 @@ def load(path) -> dict:
     return data
 
 
+def read_since(saved: dict, path) -> dt.datetime:
+    """When the first of the saved rows was read: the time printed with the reads and saved with them, or the file's own when it was left out.
+    Running this again over rows from yesterday does not make them today's."""
+    if saved.get("taken_at"):
+        since = dt.datetime.fromisoformat(str(saved["taken_at"]).replace("Z", "+00:00"))
+        return since if since.tzinfo else since.replace(tzinfo=dt.timezone.utc)
+    return dt.datetime.fromtimestamp(pathlib.Path(path).stat().st_mtime, dt.timezone.utc) if path else dt.datetime.now(dt.timezone.utc)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Everything that runs in the org when a form is submitted, and what it creates or updates")
     parser.add_argument("--object", help="the record the form should create or update, such as Contact")
@@ -504,12 +599,13 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.template and not re.fullmatch(r"[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?", args.template):
         parser.error("--template takes the Form Template's record Id")
-    org = Cli(args.org) if args.org else Chat(json.loads(pathlib.Path(args.rows).read_text(encoding="utf-8")) if args.rows else {})
+    saved = json.loads(pathlib.Path(args.rows).read_text(encoding="utf-8")) if args.rows and not args.org else {}
+    org, since = Cli(args.org) if args.org else Chat(saved), None if args.org else read_since(saved, args.rows)
     try:
-        report = collect(org, args.object, args.template)
+        report = collect(org, args.object, args.template, since)
     except Waiting:
-        print(json.dumps({"reads": org.needs(), "next": "run each through the connector, save what came back under its key in one JSON file (null and empty names may be "
-                          "left out), and run this again with --rows <that file>. Say nothing about what converts today until it prints the report"}, indent=1))
+        print(json.dumps({"taken_at": since.isoformat(timespec="seconds"), "reads": org.needs(), "next": "run each through the connector, save what came back under its key in "
+                          "one JSON file, with taken_at as printed here (null and empty names may be left out), and run this again with --rows <that file>. Say nothing about what converts today until it prints the report"}, indent=1))
         return 0
     pathlib.Path(args.out).write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     print(text(report))

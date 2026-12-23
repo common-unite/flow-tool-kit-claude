@@ -129,11 +129,14 @@ def form_change(args, design: dict, read, org, cb) -> dict:
         if len(there) != 1:
             raise ValueError(f"the form {record['qualifiedApiName']} that {record_file} names is not in this org, so nothing is updated. Deploy it as a new "
                              "form only by moving that file away first")
-    sent = br.for_update(design, record) if record else design
+    sent, before = br.for_update(design, record) if record else design, None
+    if record and br.keeps_version(design):  # the newest version record there is now, so only a newer one is said to be this deploy's
+        found = read(version_soql(n, record["qualifiedApiName"]))
+        before = found[0].get(f"{n}Version__c") if found else None
     label, (sections, fields) = labelled(design), counted(design)
     request = action_request(cb, "form", namespace, "deployMetadataForm", br.deploy_request(sent, None if br.design_object(design, namespace) else obj),
                              f"The metadata form {label}: {'updated' if record else 'deployed'}.")
-    request["stored"] = {"Label": label, "update": record["qualifiedApiName"] if record else None, "version": br.keeps_version(design)}
+    request["stored"] = {"Label": label, "update": record["qualifiedApiName"] if record else None, "version": br.keeps_version(design), "version_before": before}
     lines = [f"- Form: {label}" + (f" (stored as {record['formName']})" if record else "") + f", on {obj}",
              f"- {sections} section{'s' if sections != 1 else ''} and {fields} field{'s' if fields != 1 else ''}, as the checked JSON has them",
              ("- An update: every Form Template, flow and record page that uses it shows the change. " + CACHE) if record else
@@ -233,17 +236,22 @@ def version_read(cb, state: dict, request: dict, namespace: str) -> dict | None:
     name = state["ids"].get("form/name")
     if request["step"] != "form" or not name or not request["stored"].get("version"):
         return None
-    n = f"{namespace}__" if namespace else ""
-    return {"step": VERSION, "method": "GET", **cb.apart(cb.get(f"SELECT Id, Name, {n}Version__c FROM {n}Form_Component__c WHERE {n}QualifiedApiName__c = "
-                                                                f"{cc.quoted([name])} ORDER BY {n}Version__c DESC LIMIT 1"))}
+    return {"step": VERSION, "method": "GET", **cb.apart(cb.get(version_soql(f"{namespace}__" if namespace else "", name)))}
 
 
-def version_line(cb, rows: dict) -> str:
-    """What the reply says of that record. It is saved a little after the deploy, and by the package, so none yet is no failure."""
+def version_soql(n: str, name: str) -> str:
+    return f"SELECT Id, Name, {n}Version__c FROM {n}Form_Component__c WHERE {n}QualifiedApiName__c = {cc.quoted([name])} ORDER BY {n}Version__c DESC LIMIT 1"
+
+
+def version_line(cb, rows: dict, before=None) -> str:
+    """What the reply says of that record. It is saved a little after the deploy, and by the package, so none yet is no failure; one that
+    was there before an update (`before`, its version) is not this deploy's."""
     try:
         found = cb.answer_rows(rows.get(VERSION))
     except cb.BuildError:
         found = []
+    number = next((v for k, v in (found[0] if found else {}).items() if k.endswith("Version__c")), None)
+    found = [] if before is not None and (number is None or float(number) <= float(before)) else found
     return br.VERSION_RECORD + (f" It is there now: {found[0].get('Name')}." if found else " I have not seen it yet: it comes a little after the deploy.")
 
 
@@ -252,10 +260,10 @@ def new_fields(cb, state: dict, design: dict) -> dict:
     if not state.get("plan_file") or not pathlib.Path(state["plan_file"]).is_file():
         return {}
     import newfields  # build-template's, on the path with chatbuild
-    asked, out = json.dumps(design).replace("*__", br.PREFIX), {}
+    asked, out = br.asked_fields(design), {}  # by object too: another object's field can have the same name (issue 689)
     for obj, field in newfields.new_fields(load_json(state["plan_file"], "plan")):
         name = field["field"].replace("*__", br.PREFIX)
-        if f'"{name}"' in asked:
+        if (br.unprefixed(obj), br.unprefixed(name)) in asked:
             out.setdefault(obj, []).append({"name": name, "label": newfields.field_label(field), "type": newfields.field_type(field)[0], "help": field.get("help_text"),
                                             "values": [o.get("value", o.get("label")) if isinstance(o, dict) else o for o in field.get("options") or []]})
     return out
@@ -268,10 +276,18 @@ def for_the_library(cb, state: dict) -> dict | None:
     design_file, record_file = state["built_from"]
     if not all(pathlib.Path(p).is_file() for p in (design_file, record_file)):
         return None
-    design = load_json(design_file, "component JSON")
-    rows = {**br.built_rows(design, load_json(record_file, "deployed record")), "fields": new_fields(cb, state, design)}
-    br._write(br.built_path(design_file), rows)
-    return {"built": br.built_path(design_file), "next": br.LIBRARY_NEXT}
+    request = json.loads(the_step(state)["body"]["inputs"][0]["requestJson"])  # what was deployed, never the JSON as it is by now
+    record, built = load_json(record_file, "deployed record"), br.built_path(design_file)
+    rows = br.built_rows(request["form"], record)
+    if record.get("updated"):  # a part an update leaves out stays in the org, so it stays in the library
+        rows, unknown = br.with_retained(rows, load_json(built, "library rows") if pathlib.Path(built).is_file() else {}, request["form"], record)
+        if unknown:
+            return {"next": f"This update left {unknown} part{'s' if unknown != 1 else ''} of the component as {'they were' if unknown != 1 else 'it was'} in the org, and nothing here says what "
+                            f"{'they ask' if unknown != 1 else 'it asks'}, so the component is not added to the library from this deploy: say in one line that the library is refreshed "
+                            "from the org instead (ftk-design-system's references/org-components.md)"}
+    rows["fields"] = new_fields(cb, state, request["form"])
+    br._write(built, rows)
+    return {"built": built, "next": br.LIBRARY_NEXT}
 
 
 def check(args) -> int:
@@ -312,7 +328,7 @@ def check(args) -> int:
         if not out["passed"]:
             out["next"] = "Do not say it is built. Say each difference plainly."
     if out["passed"] and request["step"] == "form":
-        out["say_with_it"] = [f"Stored as {state['ids'].get('form/name')}: a page section names it by that name.", *([version_line(cb, rows)] if request["stored"].get("version") else []),
+        out["say_with_it"] = [f"Stored as {state['ids'].get('form/name')}: a page section names it by that name.", *([version_line(cb, rows, request["stored"].get("version_before"))] if request["stored"].get("version") else []),
                               *([CACHE] if request["stored"].get("update") else [])]
         library = for_the_library(cb, state)
         if library:
