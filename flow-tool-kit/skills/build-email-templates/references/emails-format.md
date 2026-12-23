@@ -44,7 +44,7 @@ The build reads form-design's `plan.json` as it is. It uses these keys and ignor
 | `choices_note` | Optional: the words beside an answer with several choices when no list field is made ([merge-fields.md](merge-fields.md)); default "a semicolon separates each choice". Plain words only: a merge field, HTML or a placeholder in it stops the build |
 | `no_email_reason` | Why a form has no confirmation (it collects no email, or it is anonymous) |
 
-**Sharing a template.** The same `name` in several plans (or in `saved` and `resume`) builds one template when the emails are identical, and sets it on every Form Template that names it. Different emails under one name stop the build. One shared Save Progress and resume template per organization is the usual choice.
+**Sharing a template.** The same `name` in several plans (or in `saved` and `resume`) builds one template when the emails are identical, and sets it on every Form Template that names it. Different emails under one name stop the build. One shared Save Progress and resume template per organization is the usual choice: `"shared": true` in that email keeps the first form's name out of its description, so another form's build makes the very same one.
 
 ## Input: org context (`--org org.json`)
 
@@ -62,8 +62,10 @@ The build reads form-design's `plan.json` as it is. It uses these keys and ignor
 - `org_id`: `SELECT Id FROM Organization`, 18 characters.
 - `instance_url`: the My Domain URL (references/brand-and-images.md).
 - `assets`: the ContentAsset rows, as the query returns them.
+- **The order of the choices** is the form's: the `options` of that question in the plan's `pages`. With no `pages` the build warns that the order may not be the form's (PicklistValueInfo keeps none): add the question with its options. In chat the order also comes from the form, or from the field's own definition.
 - In chat, `chatemail.py all` (or `context`) writes this file from narrow reads. The list of every field is for Claude Code only.
 - `submission_fields`: `SELECT QualifiedApiName, DataType, Label, Description FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = 'FlowToolKit__Form_Submission__c'` (a Tooling or data query). Plain names do too, but then an answer with several choices is not known as one and prints with semicolons.
+- A list field the org has already: put its formula on its row as `"formula"` (`SELECT Metadata FROM CustomField WHERE EntityDefinition.QualifiedApiName = 'FlowToolKit__Form_Submission__c' AND DeveloperName = '<Name without __c>'`, a Tooling query: `Metadata.formula`). The preview then has its order; without it the build warns that the order is not verified.
 - `picklist_values`, when an email merges a multi-select: `SELECT EntityParticle.QualifiedApiName, Value, Label FROM PicklistValueInfo WHERE EntityParticle.EntityDefinition.QualifiedApiName = 'FlowToolKit__Form_Submission__c' AND EntityParticle.QualifiedApiName IN ('<Field>')` (a data query, never Tooling). org-catalog's catalog (`--catalog`) carries the field list and the brand kit, and knows which answers are multi-selects, but never their choices: without these rows the email keeps the stored text and says what the semicolon is.
 - `permission_sets`, in Claude Code when the build makes a list field: `SELECT Name, Label FROM PermissionSet WHERE Name LIKE '%Email_Fields%' OR Label LIKE '%Email Fields%'` (a data query; an empty list when it finds none). The build takes a name none of them has, and `ask --step deploy` asks nothing until this was read: a set the org has already is never changed or given to anyone. The question and its command are for the org in `org_id` alone: both read which org the alias is, and its sets again, and stop when it is another org or the name is taken. In chat, `chatemail.py` reads it itself.
 

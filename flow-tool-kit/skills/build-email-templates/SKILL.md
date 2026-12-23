@@ -5,6 +5,8 @@ description: Builds the emails a Flow Tool Kit (FTK) Form Template sends (confir
 
 # Build Email Templates
 
+**In claude.ai chat, stop reading here**, read [references/from-chat.md](references/from-chat.md): the whole path there, every query and request printed. Read no other page and look up nothing in the org first.
+
 Every real form needs a confirmation, and most need a way back to a saved draft. This skill turns the emails form-design drew (or a short brief) into Lightning Email Templates on Form Submission, so each email merges the respondent's own answers, wraps them in the organization's letterhead, names them on the Form Template, and sends one test to prove it.
 
 | Email | Form Template field | Sent when |
@@ -41,16 +43,16 @@ Every one offers **A. do it now, or B. list it as a follow-up**. A yes covers on
 | claude.ai chat, with a Salesforce connector | `chatemail.py all` builds and previews in code execution and asks. Then, while the `Email templates` route is on (What chat builds, Chat's routes, [../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)), `chatemail.py go` makes what its one question named: the templates (a staff notification's too), a list field with its access, and the names on the Form Template. While that route says `not yet`, say one line and hand over `build.json` and the template files: "Not from chat yet: putting the email in your org. Its files are ready for Claude Code, or for someone in Setup." Never a test email from chat, whoever asks |
 | claude.ai chat, no connector | Build and preview in code execution, then hand the person `build.json` and the template files |
 
-Say before starting what stays out of chat: a staff notification's flow (handed over), the answers PDF's running user, and the test.
+Say first what stays out of chat: a staff notification's flow (handed over), the answers PDF's running user, the test.
 
-**In chat, the whole path is two commands**, `chatemail.py all` and `chatemail.py go`: read [references/from-chat.md](references/from-chat.md) next, and write nothing in the org with requests of your own. The first reply opens with the plugin's version line, then has the preview and the question.
+**In chat, the whole path is two commands**, `chatemail.py all` and `chatemail.py go`: write nothing in the org with requests of your own.
 
 ## Before building
 
 1. **The project config**, `flow-tool-kit.json` (format: `../../shared/standards/project-config.md`): the org, its edition and whether the person chose a brand kit. Read `../../shared/standards/documentation.md` (section 6 is Naming): descriptions and names on templates and flows follow it.
 2. **The plan.** form-design's `plan.json` for the form, with its `emails`, `template`, `style` and `assets`. Emails form-design drew were reviewed on its canvas; build them as drawn and do not rewrite approved words. **An email for a form that exists has no review canvas of its own:** the person sees `preview.html` in the reply. No plan (an existing form): read the Form Template from the org (Name, Stages Mode, Allow Save Progress, Send Save Progress Email, Attach PDF, Recipients, Web Form URL, and its pages' fields), then write the emails into `_forms/<slug>/emails.json` with the same keys. Format: [references/emails-format.md](references/emails-format.md).
 3. **The brand**, only if the person chose one: the plan's `style` and `assets`, else the brand kit, read from its `<Organization> brand` design system artifact (`project/brand-kit.json`, [../../shared/standards/brand-kit.md](../../shared/standards/brand-kit.md)) into `_brand/<slug>/brand-kit.json`, never from the org. None is fine: the letterhead falls back to Flow Tool Kit's neutral palette, and brand-kit is never run inside this build (its own step). Images must be Public Asset Files; how and why: [references/brand-and-images.md](references/brand-and-images.md).
-4. **The org context**, `org.json`: org Id, My Domain URL, the Asset Files and the Form Submission field names (queries in references/emails-format.md). In Claude Code run them with `sf data query`; in chat, `chatemail.py all` writes it. With no org yet, build without it to review the words: the images are left out and the merges are not checked against the org. Build again once it is connected, before anything is deployed.
+4. **The org context**, `org.json`: org Id, My Domain URL, the Asset Files and the Form Submission field names (queries in references/emails-format.md). In Claude Code run them with `sf data query`; in chat, `chatemail.py all` writes it. With no org yet, build without it to review the words (no images, merges not checked), and again once it is connected, before anything is deployed.
 
 ## Writing the words
 
@@ -72,7 +74,7 @@ Show the person the subject and words of each email, and confirm them in one mes
    ```
 
    It writes nothing until every check passes: developer names, every merge against the org's fields, no relationship merges, the resume link where it belongs (and only there), the confirmation's next step (none asked for with the original look, where a stated promise is a warning) and contact, the email that fits the form's mode (Save Progress for ordinary pages, Resume Form for stages), public images and contrast. Each message names its fix in the plan. Several plans at once share templates with the same name. Outputs: the templates under `force-app/main/default/email/unfiled$public/`, any staff flow under `force-app/main/default/flows/`, and `build.json` and `preview.html` beside the plan.
-2. **Look at it.** Open `preview.html` yourself and check every email: the letterhead, the merges' sample values, the button. Say any line about a picture on a website. In Claude Code also run `python3 scripts/emailbuild.py check-images _forms/<slug>/emails/build.json`. Give the person the preview (as an artifact if they want a link).
+2. **Look at it.** Open `preview.html` and check every email: the letterhead, the merges' sample values, the button. Say any line about a picture on a website. In Claude Code also run `python3 scripts/emailbuild.py check-images _forms/<slug>/emails/build.json`. Give the person the preview (as an artifact if they want a link).
 3. **Put the templates in the org.**
    - **Claude Code:** ask (`ask --step deploy`) and end the turn. On a yes, run the command it prints, whole (it stops in any other org): `sf project deploy start` with each file of this build by name, never a folder. Never create a template another way in Claude Code: no anonymous Apex, and never as a record. Metadata keeps them in the project, for the next org after a build with its context.
    - **Chat:** [references/from-chat.md](references/from-chat.md), `chatemail.py go`, every template of the build in one message, on the one yes. The route off: the one line above, and the files.
