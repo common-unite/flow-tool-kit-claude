@@ -342,6 +342,63 @@ def question_opts(q: dict, errors: list) -> dict:
     return out
 
 
+def from_catalog(spec, ir: dict, asked: list, dates: dict) -> None:
+    """A section line that says `common <name> [<variant>]` lists its questions by that one word (issue 719): the source's section
+    of its title, else the one section of the source that is that common section, else (a source with no headings) what
+    follows the first question listed under it, up to the next one the spec lists. Only what differs is a line under it; a question
+    listed or dropped anywhere else in the spec stays there. The source decides the questions, their words and their order."""
+    named = [(s, o.split()[1:]) for s in spec.sections() for o in s["opts"] if o.lower().split()[:1] == ["common"]]
+    if not named:
+        return
+    nodes = {n.get("id"): n for n in ir.get("structure") or [] if n.get("id") is not None}
+    brief = ((ir.get("source") or {}).get("platform") or "") == "brief"
+    groups: dict = {}  # the source's own sections: {key: [question]}
+    for f in asked:
+        groups.setdefault(starter_plan.place_of(f, nodes)[0], []).append(f)
+    title_of = {key: str(starter_plan.title_of(nodes.get(key)) or "").strip() for key in groups}
+    said = [q["ref"] for s in spec.sections() for q in s["questions"]] + [ref for ref, _, _ in spec.drops]
+    taken = {f.get("id") for f in (resolve(ref, asked, dates)[0] for ref in said) if f}
+    used: set = set()
+    for section, words in named:
+        known = patterns.section(words[0].lower()) if words else None
+        variants = [v["id"] for v in (known or {}).get("variants") or []]
+        if known is None or len(words) > 2 or words[1:] and words[1].lower() not in variants:
+            spec.errors.append(f"line {section['line']}: common {' '.join(words)!r} is not a common section" + (
+                f" with that variant ({', '.join(variants) or 'it has none'})" if known else f": {', '.join(s['id'] for s in patterns.sections())}"))
+            continue
+        want = (known["id"], words[1].lower() if words[1:] else None)
+
+        def is_it(key) -> bool:
+            asks = {"Header_Title__c": title_of[key], "fields": groups[key], "component_type": "Repeater" if (nodes.get(key) or {}).get("repeat") else None}
+            return patterns.best_section(asks) == want[0] and (want[1] in (None, "second_address") or patterns.variant_of(want[0], asks) == want[1])
+        free = [key for key in groups if key not in used]
+        hits = [key for key in free if section["title"] and _plain(_unnumbered(title_of[key])) == _plain(_unnumbered(section["title"]))]
+        # a whole page of a source is never taken for one section on its questions alone: a described form's pages are its sections
+        hits = hits or [key for key in free if (brief or (nodes.get(key) or {}).get("tag") != "page") and is_it(key)]
+        lines = [(resolve(q["ref"], asked, dates)[0], q) for q in section["questions"]]
+        first, fill = next((f for f, _ in lines if f), None), None
+        if not hits and first:  # a source with no section headings (a PDF's pages): from the first question listed to the next one listed
+            mine = {f.get("id") for f, _ in lines if f}
+            place = starter_plan.place_of(first, nodes)[0]
+            hits, fill = [""], []
+            for f in asked[asked.index(first):]:
+                if f.get("id") in taken and f.get("id") not in mine or starter_plan.place_of(f, nodes)[0] != place:
+                    break
+                fill.append(f)
+        if len(hits) != 1:
+            which = f"{len(hits)} sections of the source are that ({', '.join(repr(title_of[k]) for k in hits)})" if hits else "no section of the source is that"
+            spec.errors.append(f"line {section['line']}: common {' '.join(words)}: {which}: write its title as the source prints it, or its first question under it")
+            continue
+        key = hits[0]
+        if fill is None:
+            used.add(key)
+        section["title"] = section["title"] or title_of.get(key) or known["title"]
+        order = [f.get("id") for f in asked]
+        lines += [(f, {"ref": str(f.get("id")), "opts": [], "line": section["line"]}) for f in (fill if fill is not None else groups[key]) if f.get("id") not in taken]
+        lines.sort(key=lambda x: order.index(x[0].get("id")) if x[0] else len(order))
+        section["questions"] = [q for _, q in lines]
+
+
 def section_opts(section: dict, errors: list) -> dict:
     out: dict = {}
     for word in section["opts"]:
@@ -356,6 +413,8 @@ def section_opts(section: dict, errors: list) -> dict:
                 out["add"] = add.group(1).strip()
         elif low == "once":
             out["repeat"] = "once"
+        elif first == "common":
+            pass  # read before the questions are placed (from_catalog)
         elif low.startswith("show when"):
             out["when"] = parse_when(word, section["line"], errors)
         elif low.startswith("reuse "):
@@ -402,6 +461,9 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
            org_id: str | None = None, config: dict | None = None) -> tuple[dict | None, list]:
     """(plan, errors). The plan is None when any error is found. config: the project's settings, for a kit saved as this org's choice."""
     spec = parse(text)
+    dates = starter_plan.date_groups(ir)
+    asked = asked_fields(ir, dates)
+    from_catalog(spec, ir, asked, dates)
     errors = list(spec.errors)
     head = spec.head
     brief = ((ir.get("source") or {}).get("platform") or "") == "brief"
@@ -453,8 +515,6 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
             elif planrules.looks_like_id(section["title"]):
                 errors.append(f"line {section['line']}: {section['title']!r} is an id, not a title: write the title the source prints")
 
-    dates = starter_plan.date_groups(ir)
-    asked = asked_fields(ir, dates)
     asked_ids = [f.get("id") for f in asked]
     by_id = {f.get("id"): f for f in ir.get("fields") or []}
 
@@ -696,7 +756,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     work["structure"] = structure
     work["source_headings"] = bool(printed)  # whether the source prints section headings: the spec's own titles are not the source's
     # The spec's order; a shell keeps the source's order inside each section
-    order = sorted(placed, key=lambda i: (list(owner).index(id(placed[i][0])), 0 if shell else placed[i][1]["line"], asked_ids.index(i)))
+    order = sorted(placed, key=lambda i: (list(owner).index(id(placed[i][0])), 0 if shell else [id(q) for q in placed[i][0]["questions"]].index(id(placed[i][1])),
+                                          asked_ids.index(i)))
     fields = []
     for i in order:
         f = dict(by_id[i], section_id=where[i], section_path=where[i])  # the source given is never changed
@@ -721,6 +782,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         plan["intake"]["brand"] = brand  # what was really looked at: the draw prints the kit's question, or the offer to make one
     done = finish(plan, spec, placed, dropped, repeat_of, owner, by_id, head, library, shell)
     if done[0]:
+        starter_plan.commonshape.mark(done[0])  # read again: the spec's own controls and rows are on the sections now (issue 719)
         build_in = firstdraw.build_in((library or {}).get("index"), config, org_id)
         if org_kind:
             done[0]["intake"]["org_kind"] = org_kind

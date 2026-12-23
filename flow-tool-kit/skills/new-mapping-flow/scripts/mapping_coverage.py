@@ -34,19 +34,22 @@ import pathlib
 import re
 import sys
 
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
+import patterns  # noqa: E402  the design system's common sections, with where each part goes on its record
+
 N = "FlowToolKit__"
 HAND = "\U0001f449"
 # What the packaged conversion steps' Transforms read, by Conversion Rules value: {staging field: target field}
-PERSON = {"First_Name__c": "FirstName", "Last_Name__c": "LastName", "Email__c": "Email", "Phone__c": "Phone",
-          "MobilePhone__c": "MobilePhone", "Title__c": "Title", "Birthdate__c": "Birthdate"}
-ADDRESS = {"Street__c": "Street", "City__c": "City", "State_Province__c": "State", "Postal_Code__c": "PostalCode", "Country__c": "Country"}
-PACKAGED = {
-    "Contact1": ("Contact", {"Contact1_" + k: v for k, v in PERSON.items()}),
-    "Contact2": ("Contact", {"Contact2_" + k: v for k, v in PERSON.items()}),
-    "Account": ("Account", {"Company__c": "Name", "Company_Phone__c": "Phone", "Website__c": "Website"}),
-    "Lead1": ("Lead", {**{"Contact1_" + k: PERSON[k] for k in ("First_Name__c", "Last_Name__c", "Email__c", "Phone__c", "Title__c")},
-                       "Company__c": "Company", "Website__c": "Website", **ADDRESS}),
-}
+# (the catalog's own targets, on each part of a common section: patterns.targets, never listed here)
+def _read(obj: str, start: str = "") -> dict:
+    return {k: v for k, v in patterns.targets(obj, by_conversion=True).items() if k.startswith(start)}
+
+
+ADDRESS = {p["field"]: p["maps_to"]["Lead"] for p in patterns.parts("address") if p.get("maps_to")}
+PACKAGED = {"Contact1": ("Contact", _read("Contact", "Contact1_")), "Contact2": ("Contact", _read("Contact", "Contact2_")),
+            "Account": ("Account", _read("Account")), "Lead1": ("Lead", _read("Lead"))}
 ADDRESS_RULES = {"Contact1": ("Mailing", "Other"), "Contact2": ("Mailing", "Other"), "Account": ("Billing", "Shipping")}
 ROUTE = ("Packaged route (paid edition): map each field on its form's Form Template Mapping tab in Form Builder, and keep the packaged conversion "
          "flow. It runs Form Submission | Apply Submission Field Maps after its Transform, which fills every field the Transform left empty. "

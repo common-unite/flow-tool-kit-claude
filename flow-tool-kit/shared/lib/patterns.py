@@ -28,6 +28,7 @@ Python 3 standard library only.
 """
 from __future__ import annotations
 
+import copy
 import functools
 import json
 import os
@@ -41,6 +42,8 @@ FOLDER = "patterns"
 ENV = "FTK_PATTERNS_DIR"
 # A section match at or above this is the section's shape; below it, only a hint
 SURE = 0.6
+# A common form this close to what the description is about is near; under it, no form is
+NEAR = 1.2
 WORD = re.compile(r"[a-z0-9]+")
 STOP = {"a", "an", "and", "the", "of", "for", "to", "our", "your", "with", "they", "their", "at", "in", "on", "or", "if",
         "is", "are", "be", "this", "that", "it", "we", "us", "can", "who", "what", "which", "end", "form", "details",
@@ -112,6 +115,45 @@ def subtitle(pattern_id: str, variant: str | None = None, kind: str | None = Non
     return str(own or shape.get("subtitle") or "")
 
 
+def targets(obj: str, by_conversion: bool = False) -> dict:
+    """{packaged Form Submission field: the field it stands for on this object} (Contact, Account or Lead), from the catalog:
+    each part's `maps_to`, then `other_fields`. `by_conversion`: only those the packaged conversion steps read themselves; the
+    rest (`map_only`) are carried by a Form Template Mapping."""
+    every = [p for s in sections() for shape in (s, *(s.get("variants") or [])) for p in shape.get("fields") or []]
+    return {p["field"]: p["maps_to"][obj] for p in [*every, *(_load("common-sections.json").get("other_fields") or [])]
+            if obj in (p.get("maps_to") or {}) and not (by_conversion and p.get("map_only"))}
+
+
+def whole_parts(pattern_id: str, variant: str | None = None) -> list[dict]:
+    """The parts as one block asks them, each once: a row that lists people keeps one person's name, the row's own (Contact 1);
+    an address is required, or not, as one, because the package takes every part's flag from its row (addressparts.py). A variant
+    with no questions of its own (another person or place, asked the same way) has its common section's."""
+    own = parts(pattern_id, variant)
+    out: dict = {}
+    for part in own if own and all(p.get("control") for p in own) else parts(pattern_id):
+        held = out.get(part["label"])
+        if held is None or not held["field"].startswith("Contact1_") and part["field"].startswith("Contact1_"):
+            out[part["label"]] = dict(part)
+    found = list(out.values())
+    if pattern_id == "address":
+        needed = any(p.get("required") for p in found)
+        for part in found:
+            part["required"] = needed
+    return found
+
+
+RULE_KEYS = ("condition", "required_when")  # a part's rules: when it shows, or when it must be answered
+
+
+# The guardian's own signature: the package has no field for it, so it is new by design (planrules.ROLE_FIELDS)
+_NOT_PACKAGED = re.compile(r"^Guardian_")
+
+
+def api_name(field: str) -> str:
+    """A part's field as the org names it: the package's under its namespace, a guardian's own signature plain, Id as it is."""
+    return field if field == "Id" or _NOT_PACKAGED.match(field) else "FlowToolKit__" + field
+
+
 def field_names(pattern_id: str, variant: str | None = None) -> dict:
     """{part: field} for a signature's parts ("print", "date", "pad"), in the pattern's order; {} when not there."""
     names = {}
@@ -131,36 +173,336 @@ def _has(text: str, phrase: str) -> bool:
     return re.search(r"\b" + re.escape(phrase.lower()), text) is not None
 
 
-def _field_hit(shape: dict, field: dict) -> bool:
-    name = re.sub(r"^FlowToolKit__", "", str(field.get("field") or ""))
-    return bool(name) and any(name == p.get("field") for p in shape.get("fields") or [])
+# --- What makes a section a common section (issue 719): the evidence of its shape, never one shared word -----------------
+# "Household Size and Income", "Your Membership Type" and "Household Phone" were all sure Household members, from one word.
+# A question is a part of a shape when its label, its packaged field's own name or its control says so. A section is the
+# shape when its title names the shape as a whole phrase and enough of its questions are parts (`named`: how many, what
+# share), or on a stronger match of parts alone (`alone`). `core`: one of these parts must be there. `exact`: a section
+# titled only the shape's name, every question a part of it, needs one part. `full`: this many different parts are the whole
+# shape, whatever else the section asks beside them.
+_ORG = r"(organi[sz]ation|company|business|agency|non-?profit|employer)"
+_NOT_A_PERSON = re.compile(r"\b(school|project|event|programs?|product|team|church|pet|dog|cat|animal|street|file|user|course|class|"
+                           + _ORG[1:-1] + r")\b", re.I)
+_PERSON = {"first": r"\b(first|given)\b.*\bname\b", "last": r"\b(last|sur|family)\s*name\b", "name": r"\bname\b",
+           "how": r"\bhow\b.*\bknow|\bcapacity\b", "relationship": r"\brelation(ship)?\b",
+           "phone": r"\b(phone|cell|mobile|telephone)\b", "email": r"\be-?mail\b",
+           "age": r"\b(age|age range|birth\w*|date of birth|dob)\b(?!.*\b(or older|or over)\b)"}
+_NAMES = ("first", "last", "name")
+# The package's own scale questions (Usefulness Question 1), a rating whatever their words
+_SCALES = (r"(agreement|satisfaction|frequency|importance|likelihood|confidence|ease|usefulness|familiarity|expectations|change|scale)")
+_STATEMENT = (r"^\s*(i|we)\s+(have\s+read|hereby|agree|understand|consent|acknowledge|accept|give|grant|"
+              r"authori[sz]e|allow|release|permit)\b")
+_PLACE_END = r"(\s*(/|or|,|\()\s*[\w /)]*)?\s*[*:]?\s*$"
+EVIDENCE = {
+    "signature": {"title": r"\bsignatures?\b|^sign$|\bsign (here|below|and date)\b",
+                  "parts": {"date": r"\bdate\b", "pad": r"\bsignatures?\b|\bsign here\b", "print": r"\bname\b"},
+                  "core": ("pad",), "named": (1, 0.5), "alone": (2, 0.5), "full": (3, 0.25)},
+    "contact": {"title": r"\babout (you|yourself|me)\b|\byour (details|info\w*)\b|\bcontact (details|info\w*)\b|^((main|primary|your) )?contacts?$|"
+                         r"\b(applicant|participant|registrant)\b|\bpersonal (details|info\w*)\b|\bwho you are\b",
+                "parts": {**{k: v for k, v in _PERSON.items() if k not in ("how", "relationship")}, "pronouns": r"\bpronouns\b"},
+                "core": _NAMES, "named": (2, 0.5), "alone": (2, 0.6), "full": (4, 0.4)},
+    "emergency_contact": {"title": r"\bemergency contacts?\b|\bin an emergency\b|\bin case of emergency\b|^emergency( and \w+)?$", "exact": True,
+                          "parts": {k: v for k, v in _PERSON.items() if k not in ("how", "age")},
+                          "core": _NAMES, "named": (2, 0.34), "alone": (2, 0.6), "about": r"\bemergency\b"},
+    "second_person": {"title": r"\b(parents?|guardians?|spouse|caregivers?|second (person|adult)|(your|approving) (manager|supervisor|partner))\b",
+                      "parts": {k: v for k, v in _PERSON.items() if k not in ("how", "age")},
+                      "core": _NAMES, "named": (2, 0.5), "alone": (2, 0.6), "full": (3, 0.4), "about": r"\b(parent|guardian|spouse|contact2)\b|^their\b"},
+    "address": {"title": r"\baddress(es)?\b|\bwhere you live\b|^location$", "exact": True,
+                "parts": {"street": r"^(?!.*\b(e-?mail|web|ip|same|different)\b).*\b(street|address|address line)\b",
+                          "city": r"\b(city|town)\b" + _PLACE_END, "state": r"\b(state|province)\b" + _PLACE_END,
+                          "postal": r"\b(zip|postal|post ?code)\b", "country": r"\bcountry\b" + _PLACE_END, "county": r"\bcounty\b" + _PLACE_END},
+                "core": ("street", "city"), "named": (2, 0.5), "alone": (3, 0.6)},
+    "consents": {"title": r"\b(consents?|waivers?|permissions?|releases?|polic(y|ies)|terms|agreements?|rules)\b",
+                 "parts": {"statement": _STATEMENT, "topic": r"\b(consent|waiver|release|permission|acknowledge\w*|terms (of|and))\b|"
+                                                             r"\bpolic(y|ies)\b(?!\s*(number|holder|no\b))",
+                           # the shape's own rule: "a Yes/No question where the answer can be No" ("May we use photos of you?")
+                           "asks": r"\bmay (we|our \w+|the \w+) \w+|\bagreed that\b"},
+                 "each": True, "named": (1, 0.5), "alone": (2, 0.5)},
+    "references": {"title": r"\b(references?|referees?)\b(?!\s*(number|code|id)\b)", "exact": True,
+                   "parts": {k: v for k, v in _PERSON.items() if k != "age"},
+                   "core": _NAMES, "named": (2, 0.5), "alone": (2, 0.6), "about": r"\brefer(ence|ee|ral)\b"},
+    "household_members": {"title": r"\b(household|famil(y|ies)|who lives|members|others in|guests|attendees|children|dependents)\b|\bwho is (coming|joining)\b",
+                          "parts": {k: _PERSON[k] for k in ("first", "last", "name", "relationship", "age", "phone", "email")},
+                          "core": _NAMES, "named": (2, 0.5), "alone": (2, 0.5)},
+    "optional_identity": {"title": r"\banonym\w*|\bwant (a reply|us to follow up)\b|\bshare your name\b|\bhear back\b", "exact": True,
+                          "parts": {"anonymous": r"\banonym\w*", **{k: _PERSON[k] for k in ("first", "last", "name", "phone", "email")}},
+                          "named": (2, 0.5), "alone": (2, 0.6)},
+    "food_and_access": {"title": r"\b(dietary|food (and|needs|allerg\w*)|accessibility|(and|your) access|access needs)\b",
+                        "parts": {"diet": r"\b(diet\w*|allerg\w*|food (needs|preferences?|restrictions?))\b",
+                                  "access": r"\baccessib\w*|\baccess (needs|detail)\b|\bwheelchair\b|\bmobility needs\b|\baccommodations?\b"},
+                        "each": True, "named": (1, 0.5), "alone": (2, 0.6)},
+    "availability": {"title": r"\bavailab\w*|\bwhen (can you|you can)\b|\bdays and times\b|\b(your|weekly) schedule\b|\bshifts\b", "exact": True,
+                     "parts": {"days": r"\b(which|what|preferred|best) days?\b|\bdays? (available|you|that|work)|\bdays$|"
+                                       r"^(mon|tues|wednes|thurs|fri|satur|sun)day\b|\bweek(day|end)s?\b|"
+                                       r"^(jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]* \d{1,2}( (to|and) [\w ]*\d{1,2})?$",
+                               "times": r"\btimes? of (the )?day\b|\b(mornings?|afternoons?|evenings?)\b|\bavailab\w*|\bhours (a|per) week\b|"
+                                        r"\b(preferred|what|which|best) (times?|shifts?)\b"},
+                     "each": True, "named": (1, 0.5), "alone": (2, 0.6)},
+    "organization": {"title": r"\b(organi[sz]ation|company|business|agency)\b",
+                     "parts": {"org": r"\b" + _ORG + r"\b.*\bname\b|\bname of\b.*\b" + _ORG + r"\b|^" + _ORG + r"\s*\*?$|^legal name$",
+                               "website": r"\bweb ?site\b", "revenue": r"\b(revenue|annual budget|operating budget)\b",
+                               "employees": r"\bemployees\b|\bstaff size\b", "industry": r"\b(industry|sector)\b", "ein": r"\b(ein|tax id)\b",
+                               "reach": r"\b" + _ORG + r"\b.*\b(phone|e-?mail|type|mission|size)\b"},
+                     "core": ("org",), "named": (2, 0.5), "alone": (2, 0.75)},
+    "files": {"title": r"\b(documents?|files|uploads?|attachments?|receipts)\b",
+              "parts": {"file": r"\b(upload\w*|attach\w*)\b", "document": r"\b(documents?|files?|resume|transcript|receipts?|certificate|letter)\b"},
+              "each": True, "named": (1, 0.5), "alone": (2, 0.6)},
+    "survey_ratings": {"title": r"\bratings?\b|\brate\b|\bsatisfaction\b|\brecommend\b|\bhow did we do\b|\bfeedback\b",
+                       "parts": {"rating": r"^\s*rate\b|\bwould you rate\b|\bratings?\b|\bsatisfi\w+|\bhow likely\b|"
+                                           r"\brecommend (us|it|this|our|to)\b|\b0 to 10\b|\b1 to 5\b|\b" + _SCALES + r" question\b"},
+                       "each": True, "named": (1, 0.5), "alone": (2, 0.6)},
+}
+EVIDENCE = {pid: {**e, "title": re.compile(e["title"], re.I), "parts": {k: re.compile(v, re.I) for k, v in e["parts"].items()},
+                  "about": re.compile(e["about"], re.I) if e.get("about") else None} for pid, e in EVIDENCE.items()}
+# Someone who is not the person filling in the form: their name and phone are never About you
+_SOMEONE_ELSE = re.compile(r"\b(emergency|references?|referees?|parents?|guardians?|spouse|manager|supervisor|recommender|physician|doctor|"
+                           r"dentist|veterinarian|landlord|teacher|employer|caregivers?|contact2)\b", re.I)
+_THEIRS = re.compile(r"^(their|contact2)\b", re.I)
+_NUMBER = re.compile(r"^\s*(?:(?:section|part|step)\s+)?\d+[.):]?\s+", re.I)
+_PACKAGED = re.compile(r"^(FlowToolKit__|\*__)")
+_CONSENT_FIELD = re.compile(r"^(FlowToolKit__|\*__)\w*(Consent|Waiver|Agreement)__c$")
+# A statement answered on a scale is a rating, whatever its words ("The materials were clear": Strongly agree to Strongly disagree)
+_SCALE = re.compile(r"\b(strongly (dis)?agree|(very|somewhat) (dis)?satisfied|very (un)?likely)\b", re.I)
+# A group of people who do not share a home: "Everyone who lives in your home" is never said over it
+_HOME = re.compile(r"\b(household|famil(y|ies)|who lives|home|dependents|children)\b", re.I)
+
+
+def _title_of(sec: dict) -> str:
+    """The section's title without the number the starter prints before it ("5 Emergency Contact")."""
+    return _NUMBER.sub("", str(sec.get("Header_Title__c") or sec.get("Title__c") or sec.get("title") or "")).strip()
+
+
+def _questions(sec: dict) -> tuple[list[dict], bool]:
+    """(the section's questions, a table's columns as questions; whether the section asks them once per row)."""
+    out, repeats = [], str(sec.get("component_type") or sec.get("Component_Type__c") or "") in ("Repeater", "Table") or bool(sec.get("repeat"))
+    for f in sec.get("fields") or []:
+        columns = (f.get("repeater") or {}).get("columns") if isinstance(f.get("repeater"), dict) else None
+        repeats = repeats or bool(columns)
+        out += [c for c in columns if isinstance(c, dict)] if columns else [] if f.get("ux_only") else [f]
+    blocks = [len(c) for c in copies([f.get("label") for f in out])]  # "Member 1 Name, Member 1 Age, Member 2 Name, ..."
+    return out, repeats or len(blocks) > 1 and min(blocks) > 1 and len(set(blocks)) == 1
+
+
+def _said_by(field: dict) -> list[str]:
+    """What names a question's part: its label, and its packaged field's own name in words ("Contact1_First_Name__c")."""
+    name = str(field.get("field") or "")
+    said = [str(field.get("label") or "")]
+    if _PACKAGED.match(name):
+        said.append(re.sub(r"\s+", " ", re.sub(r"__c$", "", _PACKAGED.sub("", name)).replace("_", " ")).strip())
+    return said
+
+
+def _part(pid: str, field: dict) -> str | None:
+    """The part of this common section one question is, or None."""
+    control, kind = str(field.get("control") or ""), str(field.get("input_type") or "").lower()
+    if pid == "signature" and (control == "SignaturePad" or kind == "signature"):
+        return "pad"
+    if pid == "files" and (control in ("FileUpload", "ImageUpload") or kind == "file"):
+        return "file"
+    if control == "Address" and pid != "address":
+        return None
+    options = [str(o.get("label") or o.get("value") or "") if isinstance(o, dict) else str(o) for o in field.get("options") or []]
+    scale = bool(_SCALE.search(" | ".join(options)))
+    if pid == "consents" and (scale or control in ("MultiPicklist", "NumberInput") or len(options) > 3):
+        return None  # "I agree that my shifts start on time" on a scale is a rating, never a consent
+    if pid == "survey_ratings" and scale:
+        return "rating"
+    if pid == "contact" and any(_THEIRS.search(text) for text in _said_by(field)):
+        return None  # a question about the other person beside the respondent's own
+    for text in _said_by(field):
+        for part, words in EVIDENCE[pid]["parts"].items():
+            if words.search(text) and not (part in _PERSON and _NOT_A_PERSON.search(text)):
+                return part
+    return "street" if control == "Address" else None  # an address row, whatever its words
+
+
+# --- Which question is which part (issue 719): the section's match is never permission to place a question on a packaged field.
+# A question is a part only when its own words say so and nothing in them says something else: "Work phone", "County", "Date of
+# event" and "Billing city" hold a part's word and are another question. `need` names the part; every other word must be one of
+# its `words`, the section's own person or place, or a word that means nothing here. Two questions for one part: the better
+# evidence wins, then the first asked, and the other is no part at all.
+_FILLER = STOP | set("you do does is are have has any my me what which please enter provide type give optional required mm dd yyyy yy "
+                     "xxx xxxx 000 0000 s".split())
+_WHO = set("applicant participant registrant respondent volunteer member student camper client attendee parent guardian caregiver spouse "
+           "partner manager supervisor child guest signer person donor employee resident".split())
+_WHERE = set("home mailing billing shipping residential current permanent office organization company business school".split())
+_PLAIN = {"applicant", "participant", "registrant", "respondent", "person", "signer", "home", "mailing", "residential", "current", "permanent"}
+_AROUND = {"contact": "contact primary main personal", "optional_identity": "contact", "emergency_contact": "emergency contact contacts person",
+           "second_person": "their them they contact person", "references": "reference references referee referees their person",
+           "household_members": "household family member members person guest attendee child dependent their", "signature": "signature signed"}
+_ASKS = {k: (re.compile(need, re.I), set(words.split())) for k, (need, words) in {
+    "first": (r"\b(first|given)\b", "first given name legal"), "last": (r"\b(last|surname|family name)\b", "last surname family name legal"),
+    "name": (r"\bnames?\b", "name names full first last legal"),
+    "how": (r"\bhow\b.*\bknow|\bcapacity\b|\brelation(ship)?\b", "how they know known relationship relation to person this capacity"),
+    "relationship": (r"\brelation(ship)?\b", "relationship relation to participant applicant child camper student minor member person"),
+    "phone": (r"\b(tele)?phone\b|\btel\b", "phone telephone tel number no"), "email": (r"\be-?mail\b", "email e mail address"),
+    "age": (r"\bage\b", "age range group"), "birth": (r"\bbirth(date|day)?\b|\bdob\b", "date birth birthdate birthday dob"),
+    "street": (r"\bstreet\b|\baddress( line)?\b", "street address line"), "city": (r"\b(city|town)\b", "city town"),
+    "state": (r"\b(state|province)\b", "state province region"), "postal": (r"\b(zip|postal|post ?code)\b", "zip postal post code postcode"),
+    "country": (r"\bcountry\b", "country"),
+    "print": (r"\bname\b", "print printed name full legal"), "date": (r"\bdate\b", "date signed signature today todays"),
+    "pad": (r"\bsign(ature)?\b", "signature sign here electronic draw"),
+    "anonymous": (r"\banonym", "keep answers answer response responses report anonymous anonymously stay remain submit i want would like prefer wish be make this name"),
+    "diet": (r"\b(diet\w*|food|allerg\w*)\b", "dietary diet food needs need restrictions restriction requirements requirement preferences special allergies allergy"),
+    "diet_other": (r"(?=.*\b(other|specify|describe)\b).*\b(diet\w*|food|allerg\w*)\b",
+                   "other specify describe dietary diet food needs need restrictions restriction requirements preferences allergies allergy"),
+    "access": (r"\baccess(ibility)?\b|\baccommodations?\b", "access accessibility needs need detail details accommodation accommodations requirements requirement mobility describe"),
+    "days": (r"\bdays?\b", "days day available availability preferred best can could volunteer help work works come attend join week"),
+    "times": (r"\btimes?\b", "times time day best preferred available availability can could volunteer help work works come attend join"),
+    "org": (r"\bname\b|^" + _ORG + r"$", "legal name organization organisation company business agency nonprofit non profit"),
+    "industry": (r"\b(industry|sector)\b", "industry sector"), "employees": (r"\bemployees\b|\bstaff\b", "employees employee staff number how many size total"),
+    "website": (r"\bweb ?site\b", "website web site url address"), "revenue": (r"\brevenue\b", "annual revenue total yearly"),
+}.items()}
+# The packaged field each part of a common section saves on
+_PART_OF_FIELD = (("Contact._First_Name", "first"), ("Contact._Last_Name", "last"), ("Referral_Name", "name"), ("Text_Question_3", "how"),
+                  ("Relationship", "relationship"), ("Contact._Phone", "phone"), ("Contact._Email", "email"), ("Age_Range", "age"), ("Birthdate", "birth"),
+                  ("Street", "street"), ("City", "city"), ("State_Province", "state"), ("Postal_Code", "postal"), ("Country", "country"),
+                  ("Signature_Print", "print"), ("Signature_Date", "date"), ("Electronic_Signature__c", "pad"), ("Anonymous", "anonymous"),
+                  ("Restrictions_Other", "diet_other"), ("Dietary_Restrictions", "diet"), ("Accessibility_Detail", "access"),
+                  ("Preferred_Days", "days"), ("Preferred_Times", "times"), ("Company", "org"), ("Industry", "industry"),
+                  ("Number_of_Employees", "employees"), ("Website", "website"), ("Annual_Revenue", "revenue"), ("Photo_Video", "photo"),
+                  ("Agree_Consent", "agree"), ("File_Upload", "file"), ("Rating_", "rating"), ("Scale_Question", "scale"))
+# A consent to be in pictures: never a photo ID, and never a word about something else in the same form
+_PICTURES = re.compile(r"\b(photo(s|graph\w*)?(?!\s?-?id\b)(?! identification)|videos?|images?|pictures?|(?<!social )media)\b", re.I)
+_LIABILITY = re.compile(r"\b(releases?|waivers?) (of|from) (all )?liability\b|\bliability\b(\W+(waiver|release|consent|agreement|form)s?)*", re.I)
+_FEE_WAIVER = re.compile(r"\b(fee|tuition|cost|charge|application)s? waivers?\b", re.I)  # money, never a consent
+_ASKED_ABOUT = re.compile(r"^\s*(is|are|was|were|do|does|did|have you|has)\b", re.I)
+FAMILIES = {"file": [f"File_Upload_{n}__c" for n in range(1, 6)], "rating": [f"Rating_{n}__c" for n in range(1, 6)]}
+
+
+# The packaged field each kind of consent saves on: one decision for a question on a form and for a reusable block (issue 719)
+CONSENT_FIELDS = {"agree": "Agree_Consent__c", "photo": "Photo_Video_Consent__c", "waiver": "Liability_Waiver_Agreement__c"}
+WAIVER_PART = {"field": CONSENT_FIELDS["waiver"], "label": "Liability waiver", "control": "Checkbox", "variant": "attestation",
+               "widths": [12, 12, 12], "required": True}
+
+
+def _consent_of(field: dict) -> tuple[str, int] | None:
+    """("photo" or "agree", how plainly it says so) for a box that records a consent, or None."""
+    label = str(field.get("label") or "")
+    if field.get("control") != "Checkbox" or _ASKED_ABOUT.search(label) or not _part("consents", field):
+        return None
+    if _PICTURES.search(label):
+        return None if re.search(r"\bpolic(y|ies)\b", label, re.I) or _LIABILITY.search(label) else ("photo", 2)
+    if _LIABILITY.search(label):
+        return "waiver", 2
+    if _FEE_WAIVER.search(label):
+        return None
+    return "agree", 3 if label.strip().lower() == "i agree" else 2 if re.search(r"\bi (hereby )?(agree|consent|accept)\b", label, re.I) else 1
+
+
+def evidence(pattern_id: str, part: str, field: dict, title: str = "") -> int:
+    """How plainly a question says it is this part of the common section: 0 not at all, 1 with its person or place named
+    ("Emergency contact phone"), 2 in the part's own words, 3 the catalog's own label."""
+    label = str(field.get("label") or "")
+    if part in CONSENT_FIELDS:
+        found = _consent_of(field)
+        return found[1] if found and found[0] == part else 0
+    if part == "file":
+        return 2 if field.get("control") == "FileUpload" else 0
+    if part in ("rating", "scale"):
+        likely = bool(re.search(r"\bhow likely\b|\brecommend\b", label, re.I))
+        return (3 if likely == (part == "scale") else 1) if _part("survey_ratings", field) else 0
+    need, words = _ASKS[part]
+    said = [w for w in WORD.findall(re.sub(r"['\u2019]s\b", "", label.lower())) if not w.isdigit()]
+    if not need.search(" ".join(said)) and not need.search(label):
+        return 0
+    if part == "diet" and _ASKS["diet_other"][0].search(label):
+        return 0
+    own = words | _FILLER - ({"my", "me"} if pattern_id in ("emergency_contact", "second_person", "references") else set())
+    rest = [w for w in said if w not in own]
+    named = set(WORD.findall(title.lower())) & (_WHO | _WHERE)
+    around = set(_AROUND.get(pattern_id, "").split()) | (named or _PLAIN & (_WHERE if pattern_id == "address" else _WHO))
+    if any(w not in around for w in rest):
+        return 0
+    return 1 if rest else 3 if any(label.strip().lower() == str(p.get("label") or "").lower() for p in parts(pattern_id)) else 2
+
+
+def _best(scores: list) -> dict:
+    """{question's index: part} from (score, index, part): the better evidence first, then the first asked; each once."""
+    out: dict = {}
+    for score, i, part in sorted(scores, key=lambda s: (-s[0], s[1])):
+        if score > 0 and i not in out and (part in FAMILIES or part not in out.values()):
+            out[i] = part
+    return out
+
+
+def claims(pattern_id: str, fields: list, title: str = "") -> dict:
+    """{question's index: the packaged fields of the part it is, the first to try first} for the questions of one common
+    section, each on its own evidence. A question that is not here is no part, however well its section matches, and may not take
+    a field that is."""
+    by_part: dict = {}
+    for p in parts(pattern_id):
+        part = next((part for name, part in _PART_OF_FIELD if re.search(name, p["field"])), None)
+        if part:
+            by_part.setdefault(part, []).append(p["field"])
+    if pattern_id == "consents":
+        by_part = {part: [name] for part, name in CONSENT_FIELDS.items()}
+    found = _best([(evidence(pattern_id, part, f, title), i, part) for i, f in enumerate(fields) for part in by_part])
+    return {i: FAMILIES.get(part) or sorted(by_part[part]) for i, part in found.items()}
+
+
+def _match(pid: str, title: str, fields: list, repeats: bool) -> tuple[bool, float]:
+    """(whether the section surely is this common section, its confidence)."""
+    shape = EVIDENCE[pid]
+    asked = [_part(pid, f) for f in fields]
+    if pid != "address":  # an address asked among a person's questions is one question of theirs, never five
+        where = [i for i, f in enumerate(fields) if _part("address", f)]
+        asked = [p for i, p in enumerate(asked) if i not in where[1:]] if len(where) > 2 else asked
+    hits = [p for p in asked if p]
+    share = len(hits) / len(asked) if asked else 0.0
+    count = len(hits) if shape.get("each") else len(set(hits))
+    named = bool(shape["title"].search(title))
+    hint = round(min(SURE - 0.05, (0.3 if named else 0.0) + 0.25 * share), 2)
+    said = [" ".join(_said_by(f)) for f, p in zip(fields, (_part(pid, f) for f in fields)) if p]
+    if not hits or shape.get("core") and not set(hits) & set(shape["core"]):
+        return False, hint
+    alone = True
+    theirs = sum(bool(_THEIRS.search(s)) for f in fields for s in _said_by(f)[1:])
+    health = bool(re.search(r"\b(health|safety|medical)\b", title, re.I)) and theirs >= 2  # "Health and safety", on Contact 2
+    if pid == "emergency_contact" and health:
+        named = True
+    elif pid == "second_person" and (health or re.search(r"\bemergency\b", title, re.I)):
+        return False, hint
+    if pid == "contact":
+        if repeats or _SOMEONE_ELSE.search(title) or 2 * sum(bool(_SOMEONE_ELSE.search(s)) for s in said) >= len(said) \
+                or any(re.search(r"\banonym", str(f.get("label") or ""), re.I) for f in fields):
+            return False, hint
+        alone = bool({"phone", "email"} & set(hits))  # a name alone, under no title, is anybody's
+    elif pid == "household_members":  # people, one row each: a name and how old they are or who they are
+        if not {"relationship", "age"} & set(hits) or _SOMEONE_ELSE.search(title) or not (
+                repeats or named and not {"phone", "email"} & set(hits)):
+            return False, hint
+    elif pid == "optional_identity":
+        alone = "anonymous" in hits
+    elif pid in ("organization", "second_person") and repeats:
+        return False, hint
+    elif pid == "consents" and ("statement" in hits or any(_CONSENT_FIELD.search(str(f.get("field") or "")) for f in fields)):
+        count += 1  # "I agree to the rules", or a packaged consent field, is a whole consent, not a word of one
+    elif pid in ("signature", "files") and any(f.get("control") in ("SignaturePad", "FileUpload") for f in fields):
+        count += 1  # the control is the shape itself
+    if shape["about"] is not None:  # another person, under no title that says so: the questions themselves must
+        alone = sum(bool(shape["about"].search(s)) for s in said) >= 2
+    whole = shape.get("exact") and named and share == 1.0 and len(_words(title)) <= 2
+    sure = named and (count >= shape["named"][0] or bool(whole)) and share >= shape["named"][1] \
+        or alone and count >= shape["alone"][0] and share >= shape["alone"][1] \
+        or alone and "full" in shape and len(set(hits)) >= shape["full"][0] and share >= shape["full"][1]
+    return sure, round(SURE + 0.2 * share + (0.2 if named else 0.0), 2) if sure else hint
 
 
 def match_section(sec: dict) -> list[dict]:
-    """Candidate common sections for one section (its Header_Title__c or title, and its fields' labels), best first:
-    [{"pattern", "confidence" 0 to 1, "parts": the pattern's parts in order, "title"}]. The title counts most; then how
-    many questions use the pattern's words or are its own fields. Never rewrites the section: the caller decides."""
-    title = str(sec.get("Header_Title__c") or sec.get("title") or "").lower()
-    fields = sec.get("fields") or []
-    labels = [str(f.get("label") or "").lower() for f in fields]
+    """Candidate common sections for one section (its Header_Title__c or title, its fields, whether it repeats), best first:
+    [{"pattern", "confidence" 0 to 1, "parts": the pattern's parts in order, "title"}]. At SURE or above the section is the
+    shape, on the evidence of EVIDENCE; below it is only a hint. Never rewrites the section: the caller decides."""
+    title = _title_of(sec)
+    fields, repeats = _questions(sec)
     out = []
     for shape in sections():
-        said = [w for w in shape.get("title_words") or [] if _has(title, w)]
-        title_hit = bool(said) or any(title.strip() == t.lower() for t in shape.get("seen_titles") or [])
-        hits = sum(1 for f, label in zip(fields, labels)
-                   if _field_hit(shape, f) or any(_has(label, w) for w in shape.get("label_words") or []))
-        share = hits / len(fields) if fields else 0.0
-        score = (0.55 if title_hit else 0.0) + 0.45 * share
-        if not title_hit and fields:
-            score = 0.8 * share if hits >= 2 else 0.3 * share
-        if score > 0:  # on a tie, the more particular title word wins ("Emergency contacts": emergency, not contact)
-            out.append({"pattern": shape["id"], "confidence": round(min(1.0, score), 2), "title": shape.get("title"),
-                        "parts": [p.get("label") for p in shape.get("fields") or []],
-                        "_said": max((len(w) for w in said), default=0)})
+        score = _match(shape["id"], title, fields, repeats)[1] if shape["id"] in EVIDENCE else 0.0
+        if score > 0:
+            out.append({"pattern": shape["id"], "confidence": score, "title": shape.get("title"),
+                        "parts": [p.get("label") for p in shape.get("fields") or []]})
     order = [s["id"] for s in sections()]
-    out.sort(key=lambda c: (-c["confidence"], -c["_said"], order.index(c["pattern"])))
-    for c in out:
-        del c["_said"]
+    out.sort(key=lambda c: (-c["confidence"], order.index(c["pattern"])))
     return out
 
 
@@ -170,48 +512,130 @@ def best_section(sec: dict, at_least: float = SURE) -> str | None:
     return found[0]["pattern"] if found and found[0]["confidence"] >= at_least else None
 
 
+def variant_of(pattern_id: str, sec: dict, before: tuple | list = ()) -> str | None:
+    """The variant of its common section this section is: the guardian's signature or details, the second address of a form
+    (`before`: the common sections already found on it); None: the plain shape."""
+    fields, _ = _questions(sec)
+    said = " ".join([_title_of(sec), *(s for f in fields for s in _said_by(f))])
+    found = {"signature": "guardian" if re.search(r"\b(parent|guardian)\b", said, re.I) else None,
+             "second_person": "guardian" if re.search(r"\b(parent|guardian)\b", said, re.I) else None,
+             "address": "second_address" if "address" in before else None}.get(pattern_id)
+    return found if found and any(v.get("id") == found for v in (section(pattern_id) or {}).get("variants") or []) else None
+
+
+def subtitle_fits(pattern_id: str, sec: dict) -> bool:
+    """Whether the common section's own subtitle is true of this section: "Everyone who lives in your home" is not over a
+    list of guests, nor "The parent or guardian" over a manager (a wrong subtitle is worse than none, issue 497)."""
+    if pattern_id == "household_members":
+        return bool(_HOME.search(" ".join([_title_of(sec), *(str(f.get("label") or "") for f in _questions(sec)[0])])))
+    return pattern_id != "second_person" or variant_of(pattern_id, sec) == "guardian"
+
+
+# How a person names each common section in a description or as a block: a phrase of its own, never one shared word ("our
+# team" is no list of people, "household income" no Household members; issue 719). The first that fits names a block.
+ASKED_AS = tuple((pid, re.compile(words, re.I)) for pid, words in (
+    ("signature", r"\bsignatures?\b|\bsign[- ]?off\b|\b(they|to|must|and|then|please) sign\b(?![- ]?(up|in|on)\b)|\bsigned\b(?![- ]?(up|in|on)\b)|\bsigns? (at|it|the|here|below)\b"),
+    ("emergency_contact", r"\bemergency (contacts?|details|info\w*)\b|\b(in an|in case of) emergency\b"),
+    ("references", r"\breferences?\b(?! (number|code|id)\b)|\breferees?\b"),
+    ("household_members", r"\b(household|family|group|team) members?\b(?! (survey|feedback|form)\b)|\bmembers of (the|their|your|a) (household|family|group|team)\b|"
+                          r"\b(people|everyone|who lives|who else is|others) (in|with) (the|your|their|a|them|you|our)\b( (household|home|family|group|party))?|"
+                          r"\bthe household\b(?! (income|size|phone|address)\b)|\b(each|every|their|any|bringing) guests?\b|\btheir (family|children|kids)\b"),
+    ("optional_identity", r"\banonym\w+\b|\bwant a reply\b"),
+    ("second_person", r"\b(parents?|guardians?)\b(?! (signature|teacher)\b)|\bsecond person\b|\b(their|a|the) (spouse|partner|manager)\b(?! (organi|agenc))"),
+    ("consents", r"\bconsents?\b|\bwaivers?\b|\bpermissions?\b|\b(photo|video|image|liability|media|medical) release\b|\bpolicy agreements?\b|"
+                 r"\bagree(ing|s)? to (the|our|a)\b|\b(our|the|safety|company) polic(y|ies)\b"),
+    ("food_and_access", r"\b(dietary|food) (and access|needs|requirements|restrictions|allerg\w*)\b|\baccess(ibility)? needs\b|\baccessibility\b|\bfood and access\b|\ballerg(y|ies)\b|\bdietary\b"),
+    ("availability", r"\bavailab(le|ility)\b|\bdays and times\b|\b(which|what) (days|shifts|times)\b|\bwhen (they|you) can\b"),
+    ("files", r"\b(file|document) uploads?\b|\b(supporting )?(documents|files|attachments)\b|\buploads?\b|\bupload(ing)?\b"),
+    ("survey_ratings", r"\bratings?\b|\brating questions?\b|\bfeedback\b|\bsatisfaction\b|\brate (the|our|their|your|us|each)\b|\bhow likely\b"),
+    ("address", r"\b(?<!email )(?<!web )(?<!ip )address(es)?\b|\bwhere (they|you) live\b"),
+    ("organization", r"^\W*(an? |the |our |your )?(organi[sz]ation|company|business)( (details|info\w*|block|section|profile))?\W*$|"
+                     r"\b(organi[sz]ation|company|business|agency)('s)? (details|info\w*|profile|name)\b"),
+    ("contact", r"\bcontact (details|info\w*|block)\b|\babout (you|them|the applicant)\b|^\W*(an? |the )?(personal|applicant|participant|camper|client|their|your)('s)? (details|info\w*)\W*$|"
+                r"\b(their|your|the applicant's)? ?name[, ]+(and )?(email|phone)\b"),
+))
+
+
 def asked_sections(description: str) -> list[str]:
     """The common sections a plain description names ("an emergency contact", "a signature"), in the order it names them.
     When it lists them after a colon ("A food pantry intake: the client, the household, dietary needs"), a section the
     list names takes its place in the list, not the place of a word in the form's own name before it."""
-    text = " " + str(description or "").lower() + " "
+    text = str(description or "")
     head = text.find(":")
     found = []
-    for shape in sections():
-        words = list(shape.get("title_words") or []) + [shape.get("title") or ""]
-        places = [m.start() for w in words if w and len(w) > 3 for m in re.finditer(r"\b" + re.escape(w.lower()), text)]
-        if places:
+    for pid, said in ASKED_AS:
+        places = [m.start() for m in said.finditer(text)]
+        if places and section(pid):
             listed = [p for p in places if head >= 0 and p > head]
-            found.append((min(listed or places), shape["id"]))
+            found.append((min(listed or places), pid))
     return [pid for _, pid in sorted(found)]
+
+
+# What a description is about, against what a common form is about (issue 719): a garden workshop registration landed first on
+# New Hire Onboarding because both named the same sections. A form's kind (a registration, a survey) and the words for how a
+# template is built (its tags Stages, Upload, Photo) never make it near on their own; what it is for does.
+KINDS = {"registration": "join", "register": "join", "application": "join", "apply": "join", "signup": "join", "enrollment": "join",
+         "enroll": "join", "request": "ask", "survey": "say", "feedback": "say", "questionnaire": "say", "evaluation": "say"}
+BUILT_WITH = {"repeater", "stage", "upload", "conditional", "analytic", "card", "photo", "signature", "campaign", "lead", "account",
+              "case", "contact", "internal", "public", "review", "branching", "url", "prefill", "toggle", "preset", "slider", "stepper",
+              "address", "visual", "picker", "amount", "my", "detail", "new", "form", "general", "update", "customer", "people"}
+# Words many requests share: they count, less than a form's own subject
+FAINT = {"program", "group", "team", "product", "support", "data", "space", "portal", "service", "guardian", "household"}
+# A description's word for a subject the common forms name another way
+MEANS = {"workshop": ("event",), "class": ("event",), "seminar": ("event",), "conference": ("event",), "gala": ("event",), "retreat": ("event",),
+         "camp": ("event", "youth"), "festival": ("event",), "hike": ("event",), "tour": ("event",), "webinar": ("event",), "attendee": ("event",),
+         "camper": ("youth",), "teen": ("youth",), "volunteering": ("volunteer",), "hiring": ("job",), "employment": ("job",),
+         "donor": ("donation",), "gift": ("donation",), "member": ("membership",), "rsvps": ("rsvp",), "nominate": ("nomination",),
+         "supplier": ("vendor",), "client": ("intake",), "onboard": ("onboarding",), "funding": ("grant",), "employee": ("employee",)}
+_HEAD = re.compile(r"[:;.?!]|,|\b(with|asks?|asking|includ\w+|collect\w*|where|that|plus)\b", re.I)
+
+
+def _about(text) -> list[str]:
+    """The words of a text in order, stemmed; "sign-up" and "sign up" are signup, "contact us" and "contact form" contactus."""
+    plain = re.sub(r"\bsign(ing)?[- ]?ups?\b", "signup", str(text or "").lower())
+    plain = re.sub(r"\bcontact us\b|\bcontact form\b|\bget in touch\b", "contactus", plain)
+    return [_stem(w) for w in WORD.findall(plain) if w not in STOP and not w.isdigit()]
 
 
 def nearest_forms(description: str, limit: int = 3) -> list[dict]:
     """The common forms nearest a plain description, best first: [{"form", "title", "confidence", "asked": the common
     sections the description names, "suggested": the form's other common sections, offered to the person, never added
-    silently}]. A reference to learn from, never a form to copy."""
-    words = _words(description)
+    silently}]. Ranked by what the description says the form is for (its words before the list of what it asks) against the
+    form's title, tags and card group; [] when none is about the same thing, so nothing is suggested. A reference to learn
+    from, never a form to copy."""
     asked = asked_sections(description)
+    text = str(description or "").strip()
+    cut = next((m.start() for m in _HEAD.finditer(text) if set(_about(text[:m.start()])) - set(KINDS)), len(text))
+    head = _about(text[:cut])
+    kinds = {w for w in head if w in KINDS} or {w for w in _about(text) if w in KINDS}
+    subjects = {w: 1.0 for w in head if w not in KINDS}
+    for w in list(subjects):
+        for other in MEANS.get(w, ()):
+            subjects.setdefault(other, 0.8)
     scored = []
     for form in forms():
-        title = _words(form.get("title")) | {w.rstrip("s") for w in _words(form.get("title"))}
-        tags = set()
-        for tag in form.get("tags") or []:
-            tags |= _words(tag)
-        has = []
-        for page in form.get("pages") or []:
-            for sec in page.get("sections") or []:
-                for pid in sec.get("patterns") or []:
-                    if pid not in has:
-                        has.append(pid)
-        plain = words | {w.rstrip("s") for w in words}
-        score = 3 * len(plain & title) + 1.5 * len(plain & tags)
-        score += 2 * len(set(asked) & set(has)) - 0.5 * len(set(asked) - set(has))
-        if score > 0:
+        named = _about(form.get("title"))
+        title = [w for w in named if w not in KINDS and w not in BUILT_WITH]
+        tags = {w for tag in form.get("tags") or [] for w in _about(tag)} - set(KINDS) - BUILT_WITH - set(title)
+        group = set(_about(form.get("card_group"))) - set(KINDS) - BUILT_WITH - set(title) - tags
+        kind = next((w for w in named if w in KINDS), None)
+
+        def worth(w):
+            return subjects.get(w, 0.0) * (0.3 if w in FAINT else 1.0)
+        subject = 3 * sum(map(worth, set(title))) + 1.5 * sum(map(worth, tags)) + 0.5 * sum(map(worth, group))
+        if kinds and kind and KINDS[kind] not in {KINDS[k] for k in kinds}:
+            if "say" in {KINDS[kind], *(KINDS[k] for k in kinds)}:
+                continue  # a survey about an event is not a registration for one, nor the other way round
+            subject -= 1
+        if subject < NEAR:
+            continue
+        has = list(dict.fromkeys(p for page in form.get("pages") or [] for sec in page.get("sections") or [] for p in sec.get("patterns") or []))
+        score = subject + (2 if kind in kinds else 1 if kind and kinds else 0) - 0.5 * sum(1 for w in set(title) if w not in subjects)
+        score += 0.1 * len(set(asked) & set(has))
+        if score >= NEAR:
             scored.append((score, form, has))
     scored.sort(key=lambda x: (-x[0], x[1]["id"]))
-    top = scored[0][0] if scored else 1
-    return [{"form": form["id"], "title": form.get("title"), "confidence": round(score / max(top, 1) * min(1.0, top / 10), 2),
+    return [{"form": form["id"], "title": form.get("title"), "confidence": round(min(1.0, score / 6), 2),
              "asked": asked, "suggested": [p for p in has if p not in asked]}
             for score, form, has in scored[:limit]]
 
@@ -253,6 +677,74 @@ def starter_template(description: str) -> dict | None:
     return best[1] if best else None
 
 
+_PICTURE_CONSENT = re.compile(_PICTURES.pattern + r"(\W+\w+){0,3}\W+(consents?|releases?|permissions?|waivers?)\b|"
+                              r"\b(consents?|releases?|permissions?|waivers?|agree\w*)\b(\W+\w+){0,6}?\W+" + _PICTURES.pattern, re.I)
+_OTHER_CONSENT = re.compile(r"\b(medical|liability|health|treatment|information|data|privacy|safety|terms|rules|polic(y|ies)|conduct|general|background)\b"
+                            r"(\W+\w+){0,4}\W+(consents?|releases?|permissions?|waivers?|agreements?)\b|\bwaivers?\b|"
+                            r"\b(consents?|agree\w*)\b\W+(to|with|for)\W+(\w+\W+){0,3}(medical|treatment|share|rules|terms|polic(y|ies)|safety|liability|data)\b", re.I)
+
+
+def _with_gates(shape: list, kept: list) -> tuple[list[str], list[str]]:
+    """(the kept parts and each part a kept one's rule reads, in order; the others): names that hide when someone stays anonymous
+    are never asked without that question."""
+    read = {c["field"] for f in shape if f.get("label") in kept for key in RULE_KEYS for c in (f.get(key) or {}).get("conditions") or []}
+    asked = [str(f.get("label") or "") for f in shape if f.get("label") in kept or f["field"] in read]
+    return asked, [str(f.get("label") or "") for f in shape if str(f.get("label") or "") not in asked]
+
+
+def consents_asked(description: str) -> set:
+    """Which consents the words ask for: "photo" and "waiver" by their own words, "agree" for any other."""
+    text = str(description or "")
+    photo, waiver = bool(_PICTURE_CONSENT.search(text)), bool(_LIABILITY.search(text))
+    other = not (photo or waiver) or bool(_OTHER_CONSENT.search(_LIABILITY.sub(" ", text)))
+    return {kind for kind, said in (("photo", photo), ("waiver", waiver), ("agree", other)) if said}
+
+
+PEOPLE = ("contact", "emergency_contact", "second_person", "references", "household_members", "optional_identity")  # sections about a person
+
+
+def is_title(pattern_id: str, words: str) -> bool:
+    """Whether the words are the common section's own title, "the" and "block" aside: the whole section is meant."""
+    said = re.sub(r"^\W*(an?|the|our|your)\s+|\s+(block|section|component)\W*$|[^\w\s]", "", str(words or "").strip().lower()).strip()
+    return bool(said) and said == re.sub(r"[^\w\s]", "", str((section(pattern_id) or {}).get("title") or "").lower())
+
+
+# Someone the block's answers are about who is not the person filling in the form, and the sections that have fields for them
+_OWNER = re.compile(_SOMEONE_ELSE.pattern + r"|\b(partners?|witness(es)?)\b", re.I)
+_OF_THEIR_OWN = ("second_person", "emergency_contact", "references")
+
+
+def asked_block(words: str) -> tuple[str | None, str | None]:
+    """(the one common section a request for a block names, its variant), or (None, None) when it names none, names two, or asks
+    for someone else's answers where the section only has the respondent's fields ("a guardian address"). The block is read apart
+    from whose it is, and never settled by which phrase comes first."""
+    text = str(words or "")
+    whole = next((s["id"] for s in sections() if is_title(s["id"], text)), None)
+    found = [whole] if whole else [pid for pid, said in ASKED_AS if said.search(text)]
+    if len(found) > 1 and "contact" in found:  # "guardian contact details": whose they are says which section
+        found.remove("contact")
+    owner = _OWNER.search(text)
+    if len(found) == 2 and "second_person" in found and owner:  # "a parent signature": the person is the owner, the other the block
+        found.remove("second_person")
+    if len(found) != 1:
+        return None, None
+    block = found[0]
+    if block == "signature" and owner:
+        only = re.search(r"\b(parents?|guardians?)\b", text, re.I) and not _OWNER.search(re.sub(r"\b(parents?|guardians?)\b", " ", text, flags=re.I))
+        return (block, "guardian") if only else (None, None)
+    if owner and block not in _OF_THEIR_OWN:
+        return None, None
+    if block == "address" and _different(text):
+        return block, "second_address"
+    return block, None
+
+
+def _different(text: str) -> bool:
+    """Whether the words ask for the address used only when it is not the same as the first."""
+    rule = next((v.get("if_different") for v in (section("address") or {}).get("variants") or [] if v.get("if_different")), None) or {}
+    return any(w in text.lower() for w in rule.get("words") or [])
+
+
 def asked_parts(pattern_id: str, description: str) -> tuple[list[str], list[str]]:
     """(the parts the description asks, the parts it leaves to a suggestion) of one asked common section. The request decides
     content (issue 465: "which days they can come" drew "Times of day" too): when the description names some of a
@@ -268,17 +760,172 @@ def asked_parts(pattern_id: str, description: str) -> tuple[list[str], list[str]
     def names(label: str) -> bool:
         return bool({w for w in _words(label) if len(w) > 2 and w not in GENERIC} & said)
 
+    if is_title(pattern_id, description) and pattern_id not in PEOPLE:
+        return labels, []  # "Food and access" is the whole section, though "access" is also a part's word
+    if pattern_id == "consents":  # the word "consent" is in both labels and names neither: the pictures are asked by their own words
+        kinds = consents_asked(description)
+        kept = [str(f.get("label") or "") for f in shape
+                if ("photo" in kinds if f["field"] == CONSENT_FIELDS["photo"] else kinds & {"agree", "waiver"})]
+        return kept, [label for label in labels if label not in kept]
     if any(f.get("control") == "Address" for f in shape):
         return labels, []  # an address block: one whole, its parts never asked one by one
     if any(part_of(label) in ("first", "last", "name") for label in labels):  # a person: the whole of them
         if (section(pattern_id) or {}).get("repeat"):
             return labels, []
         kept = [str(f.get("label") or "") for f in shape if f.get("required") or names(str(f.get("label") or ""))]
-        return kept, [label for label in labels if label not in kept]
+        return _with_gates(shape, kept)
     named = [label for label in labels if names(label)]
     if not named:
         return labels, []
-    return named, [label for label in labels if label not in named]
+    return _with_gates(shape, named)
+
+
+# --- A section said by its common section's name (issue 719): the short form a chat types, and the full one drawn and built ---
+#
+#   {"common_section": "emergency_contact", "Header_Title__c": "Who to call",
+#    "differences": {"labels": {"Phone": "Best phone"}, "without": ["Email"], "add": [{"at": 4, "question": {...}}]}}
+#
+# `labels`, `without` and every name under `changes` name a part by the catalog's own label. `changes` is {property: {part:
+# value}} for anything else of a part that differs (its source_id, its required mark); `lacks` is {property: [parts]} for a
+# property the part does not have here; `order` is the parts' order when it is not the catalog's; `omit` is a default of the section
+# it goes without. Every other key of the section is said as it is.
+PLACED = "submission: the common section's packaged field"
+
+
+def _whole(pattern_id: str, variant: str | None, original: bool, packaged: dict | None) -> tuple[dict, dict]:
+    """(the section's own defaults, {part's label: its question}) as the draw and the build use them. The original look gets
+    no title or subtitle of the run's own: its words are the source's."""
+    shape = section(pattern_id)
+    if shape is None:
+        raise ValueError(f"{pattern_id!r} is not a common section: {', '.join(s['id'] for s in sections())}")
+    own = next((v for v in shape.get("variants") or [] if v.get("id") == variant), None) if variant else {}
+    if own is None:
+        raise ValueError(f"{pattern_id} has no variant {variant!r}")
+    head = {"common_section": pattern_id, **({"common_variant": variant} if variant else {})}
+    if not original:
+        head["Header_Title__c"] = own.get("title") or shape.get("title")
+        line = subtitle(pattern_id, variant)
+        if line:
+            head["Header_Subtitle__c"] = line
+    if shape.get("repeat"):
+        head["component_type"] = "Repeater"
+    if own.get("if_different"):
+        head["condition"] = {"label": f"{own['title']} is the same", "object": "Form_Submission__c", "type": "AND", **_named(own["if_different"]["section_rule"])}
+    questions = {}
+    for p in whole_parts(pattern_id, variant):
+        name = p["field"]
+        if variant == "second_address" and name != "Id":
+            name = "Mailing_" + name
+        q = {"label": p["label"], "object": "Form_Submission__c", "field": api_name(name), "control": p["control"], "variant": p["variant"],
+             "widths": list(p["widths"]), "required": bool(p.get("required")), "status": "supported", "placement": PLACED}
+        if _NOT_PACKAGED.match(name):
+            q.update(new_field=True, status="verify", placement="submission: the guardian's own field, new by design")
+        values = (packaged or {}).get(name.lower(), {}).get("values") if p["control"] in ("Picklist", "MultiPicklist") else None
+        if values:
+            q["options"] = [{"label": v, "value": v} for v in values]
+        q.update({key: _named(p[key]) for key in RULE_KEYS if p.get(key)})
+        questions[p["label"]] = q
+    return head, questions
+
+
+def _named(rule: dict) -> dict:
+    """A catalog rule with its fields as the org names them."""
+    return {**rule, "conditions": [{**c, "field": api_name(c["field"])} for c in rule["conditions"]]}
+
+
+def ungated(fields: list) -> None:
+    """A question whose rule reads a part this section does not ask shows always, and is not required: the mark was the rule's."""
+    held = {f.get("field") for f in fields}
+    for f in fields:
+        for key in RULE_KEYS:
+            if any(c["field"] not in held for c in (f.get(key) or {}).get("conditions") or []):
+                f.pop(key)
+                f["required"] = False
+
+
+def switch_question(pattern_id: str, variant: str | None) -> dict | None:
+    """The question a variant's own section rule reads ("Mailing address is the same as ..."), asked just before the section
+    (issue 476, Q54); None when the section needs none. Its label's <Second> and <first> are the two addresses' names."""
+    own = next((v for v in (section(pattern_id) or {}).get("variants") or [] if v.get("id") == variant), {})
+    asked = (own.get("if_different") or {}).get("question")
+    return {**asked, "object": "Form_Submission__c", "field": api_name(asked["field"]), "widths": [12, 12, 12]} if asked else None
+
+
+def expand(short: dict, original: bool = False, packaged: dict | None = None) -> dict:
+    """The full section a short one stands for. A section that lists its own fields, or names no common section, comes back as
+    it is. Every show rule of the pattern comes with it; the question a section's own rule reads is the caller's to ask just
+    before it (switch_question). `original`: the look (originallook.is_original). `packaged`: the package's fields with their values
+    (form-design's fieldfit.packaged()), so a packaged picklist brings its choices. ValueError names what does not fit."""
+    if not short.get("common_section") or "fields" in short:
+        return copy.deepcopy(short)
+    said = short.get("differences") or {}
+    unknown = set(said) - {"labels", "without", "changes", "lacks", "order", "add", "omit"}
+    if unknown:
+        raise ValueError(f"differences: {', '.join(sorted(unknown))} is not one of labels, without, changes, lacks, order, add, omit")
+    head, questions = _whole(short["common_section"], short.get("common_variant"), original, packaged)
+
+    dropped = said.get("without") or []
+    ungated([q for label, q in questions.items() if label not in dropped])
+
+    def part(label: str) -> dict:
+        if label not in questions:
+            raise ValueError(f"{short['common_section']} has no part {label!r}; its parts: {', '.join(questions)}")
+        return questions[label]
+    for label, words in (said.get("labels") or {}).items():
+        part(label)["label"] = words
+    for key, values in (said.get("changes") or {}).items():
+        for label, value in values.items():
+            part(label)[key] = copy.deepcopy(value)
+    for key, labels in (said.get("lacks") or {}).items():
+        for label in labels:
+            part(label).pop(key, None)
+    gone = said.get("without") or []
+    for label in [*gone, *(said.get("order") or [])]:
+        part(label)
+    kept = [label for label in said.get("order") or questions if label not in gone]
+    fields = [questions[label] for label in kept]
+    for more in sorted(said.get("add") or [], key=lambda m: m.get("at", len(fields) + 999)):
+        fields.insert(more.get("at", len(fields)), copy.deepcopy(more["question"]))
+    full = {**head, **{k: copy.deepcopy(v) for k, v in short.items() if k != "differences"}, "fields": fields}
+    for key in said.get("omit") or []:
+        full.pop(key, None)
+    return full
+
+
+def reduce(full: dict, original: bool = False, packaged: dict | None = None) -> dict:
+    """The short form of a full section that is a common section, so that expand(reduce(section)) is the section, field for
+    field; the section as it is when it carries no mark (commonshape.mark) or shares no field with its common section.
+    Give expand the same `original` and `packaged`."""
+    if not full.get("common_section") or not full.get("fields"):
+        return copy.deepcopy(full)
+    head, questions = _whole(full["common_section"], full.get("common_variant"), original, packaged)
+    by_field = {q["field"]: label for label, q in questions.items()}
+    order, labels, changes, lacks, add = [], {}, {}, {}, []
+    here = {f.get("field") for f in full["fields"]}
+    ungated([q for q in questions.values() if q["field"] in here])  # as expand reads the parts it is told to leave out
+    for at, field in enumerate(full["fields"]):
+        label = by_field.get(field.get("field"))
+        if label is None or label in order:
+            add.append({"at": at, "question": copy.deepcopy(field)})
+            continue
+        order.append(label)
+        base = questions[label]
+        for key, value in field.items():
+            if key == "label" and value != base["label"]:
+                labels[label] = value
+            elif key not in base or json.dumps(base[key], sort_keys=True) != json.dumps(value, sort_keys=True):
+                changes.setdefault(key, {})[label] = copy.deepcopy(value)
+        for key in base:
+            if key not in field:
+                lacks.setdefault(key, []).append(label)
+    if not order:
+        return copy.deepcopy(full)
+    without = [label for label in questions if label not in order]
+    said = {"labels": labels, "without": without, "changes": changes, "lacks": lacks, "add": add,
+            "order": order if order != [label for label in questions if label in order] else [], "omit": [k for k in head if k not in full]}
+    short = {k: copy.deepcopy(v) for k, v in full.items() if k != "fields" and (k in ("common_section", "common_variant") or k not in head or head[k] != v)}
+    said = {k: v for k, v in said.items() if v}
+    return {**short, **({"differences": said} if said else {})}
 
 
 # What the form is for, said in a description: a kind of form a person fills in on their own (ftk-start open-approach.md,
@@ -399,17 +1046,30 @@ def assign_parts(pattern_id: str, labels: list) -> list[list[dict]]:
     if "how" in by_part:  # references: "relationship" is how they know you
         by_part.setdefault("relationship", by_part["how"])
     used: set = set()
-    out = []
-    for label in labels:
+    out: list = [[] for _ in labels]
+    ranked = []
+    for i, label in enumerate(labels):  # the plainest words for a part first, then the first asked (issue 719)
         part = part_of(label)
+        plain = evidence(pattern_id, part, {"label": label}) if part in _ASKS else 0
+        if part and (plain or not _another(pattern_id, label)):
+            ranked.append((-plain, i, part))
+    for _, i, part in sorted(ranked):
         if part == "name" and "name" not in by_part and {"first", "last"} <= set(by_part):
             chosen = [by_part["first"], by_part["last"]]
         else:
             chosen = [by_part[part]] if part in by_part else []
-        chosen = [f for f in chosen if f["field"] not in used]
-        used |= {f["field"] for f in chosen}
-        out.append(chosen)
+        out[i] = [f for f in chosen if f["field"] not in used]
+        used |= {f["field"] for f in out[i]}
     return out
+
+
+_ANOTHER_NAME = re.compile(r"\b(maiden|preferred|nick\w*|former|birth)\b", re.I)
+
+
+def _another(pattern_id: str, label) -> bool:
+    """Whether a question's words name someone or something other than this section's person ("Doctor's phone")."""
+    rest = EVIDENCE[pattern_id]["about"].sub(" ", str(label or "")) if EVIDENCE[pattern_id].get("about") else str(label or "")
+    return bool(_SOMEONE_ELSE.search(rest) or _NOT_A_PERSON.search(rest) or _ANOTHER_NAME.search(rest))
 
 
 def copies(labels: list) -> list[list[int]]:

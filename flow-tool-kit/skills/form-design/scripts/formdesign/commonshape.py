@@ -148,6 +148,77 @@ def references(section: dict, later: list | tuple = (), words: str = "") -> tupl
     return folded, changes
 
 
+def _holds(pattern: str, section: dict) -> bool:
+    """Whether a section `apply` marked as another person's is still theirs: a question of it is on one of that person's packaged
+    fields, or its title still names them, and it is not surely another common section by now (issue 719)."""
+    title = section.get("Header_Title__c") or section.get("Title__c")
+    fields = section.get("fields") or []
+    theirs = {f"FlowToolKit__{p['field']}" for p in patterns.parts(pattern)}
+    on_theirs = any(str(f.get("field") or "").replace("*__", "FlowToolKit__") in theirs for f in fields)
+    asks = any(any(chosen) for chosen in patterns.assign_parts(pattern, [f.get("label") for f in fields]))
+    if not asks or not (on_theirs or _titled(title, pattern)):
+        return False
+    return _titled(title, pattern) or patterns.best_section(section) in (None, pattern, "contact", "second_person") and on_theirs
+
+
+def mark(plan: dict) -> None:
+    """Every section that surely is a common section says so, in both looks: `common_section`, and `common_variant` when it is
+    one of its variants (a guardian's signature, the form's second address, a group of guests). Issue 719: only an emergency
+    contact and references carried it, and the other matches were thrown away. The mark is all that is written: the source
+    decides the questions, their words and their order. Safe to run again: a section that changed is read again, and the
+    two shapes `apply` gives keep their own mark while the section is still that person's (_holds)."""
+    before: list = []
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            pattern = section.get("common_section")
+            if pattern not in patterns.OTHER_PEOPLE or not _holds(pattern, section):
+                if pattern == "references":
+                    section.pop("common_rows", None)  # the row limits were the References Repeater's
+                pattern = patterns.best_section(section)
+                # Another person's section is only one whose title says so, and `apply` has marked those (_pattern)
+                if pattern in patterns.OTHER_PEOPLE and not _titled(section.get("Header_Title__c") or section.get("Title__c"), pattern):
+                    pattern = None
+            variant = patterns.variant_of(pattern, section, before) if pattern else None
+            for key, value in (("common_section", pattern), ("common_variant", variant)):
+                if value:
+                    section[key] = value
+                else:
+                    section.pop(key, None)
+            before += [pattern] if pattern else []
+
+
+def rules(plan: dict, ch: list) -> None:
+    """A drafted form's common section keeps its pattern's own show rules (names hidden when "anonymous" is ticked, the Other box
+    only for Other): without them a required part is asked of everyone. Only where the section asks the question the rule reads and
+    nobody gave the part a rule. A form with a source keeps the source's own rules: never called for one."""
+    for p, page in enumerate(plan.get("pages") or []):
+        for s, section in enumerate(page.get("sections") or []):
+            if not section.get("common_section") or section.get("condition"):
+                continue
+            asked = {str(f.get("field") or "").replace("*__", "FlowToolKit__"): f for f in section.get("fields") or []}
+            for part in patterns.expand({"common_section": section["common_section"]})["fields"]:
+                field, rule = asked.get(part["field"]), part.get("condition")
+                if not field or not rule or field.get("condition") or field.get("required_when"):
+                    continue
+                reads = [(c, asked.get(c["field"])) for c in rule["conditions"]]
+                offered = [{str(o.get("value", o.get("label")) if isinstance(o, dict) else o) for o in (gate or {}).get("options") or []} for _, gate in reads]
+                if all(gate and ("value" not in c or c["value"] in has) for (c, gate), has in zip(reads, offered)):
+                    field["condition"] = rule
+                    ch.append(f"pages[{p}].sections[{s}]: {field.get('label')!r} shows when {rule['label']!r}, the common section's own rule")
+
+
+def own_rules(plan: dict) -> int:
+    """How many show rules of the plan are their common section's own, as `rules` writes them."""
+    count = 0
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            if section.get("common_section"):
+                theirs = {f["field"]: f.get("condition") for f in patterns.expand({"common_section": section["common_section"]})["fields"]}
+                count += sum(bool(f.get("condition")) and f["condition"] == theirs.get(str(f.get("field") or "").replace("*__", "FlowToolKit__"))
+                             for f in section.get("fields") or [])
+    return count
+
+
 def apply(pages: list, words: str = "") -> tuple[list[str], list[dict], list[dict]]:
     """Every emergency contact and references section on the pages, in its common shape. `words`: a brief's description.
     Returns (the common sections found, the questions folded into a Repeater's rows, the changes from the source)."""

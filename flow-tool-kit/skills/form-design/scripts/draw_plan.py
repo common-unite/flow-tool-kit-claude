@@ -54,13 +54,14 @@ sys.path.insert(0, str(HERE))
 
 from formdesign import boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
-from formdesign import built, closing, correcting, firstdraw, hiddenrules, original, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
+from formdesign import built, closing, correcting, fieldfit, firstdraw, hiddenrules, original, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import reusedcomponent  # noqa: E402  a section drawn as the component the build reuses for it
 import brandlook  # noqa: E402  whose look a form has
+import patterns  # noqa: E402  a section said by its common section's name (issue 719)
 import siblings  # noqa: E402
 import source_brief  # noqa: E402  the read's own line
 
@@ -138,6 +139,17 @@ def kit_file(rel: str, kit: pathlib.Path | None) -> pathlib.Path | None:
     return None
 
 
+def whole_sections(plan: dict) -> int:
+    """Every section said only by its common section's name (patterns.expand's short form), written out in place; how many were."""
+    count = 0
+    for page in plan.get("pages") or []:
+        for at, section in enumerate(page.get("sections") or []):
+            if section.get("common_section") and "fields" not in section:
+                page["sections"][at] = patterns.expand(section, planrules.is_original(plan), fieldfit.packaged())
+                count += 1
+    return count
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("plans", nargs="+", help="plan.json files; one canvas holds them all")
@@ -171,6 +183,15 @@ def main(argv=None) -> int:
 
     paths = [pathlib.Path(p).resolve() for p in args.plans]
     plans = [(p, json.loads(p.read_text())) for p in paths]
+    for path, plan in plans:
+        try:
+            short = whole_sections(plan)
+        except ValueError as exc:
+            print(f"Stopped: {path}: {exc}. Nothing was changed.")
+            return 1
+        if short and not args.check:
+            path.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
+            print(f"{path}: {short} section(s) written out from the catalog")
     out = pathlib.Path(args.out).resolve() if args.out else paths[0].parent / "design"
     canvas_url = plans[0][1].get("canvas_url")
     if args.record_blobs:

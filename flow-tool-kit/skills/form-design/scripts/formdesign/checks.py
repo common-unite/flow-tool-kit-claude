@@ -9,7 +9,7 @@ import html
 import json
 import re
 
-from . import built, conditions, consistency, fieldfit, planrules, requiredness, sensitive
+from . import built, commonshape, conditions, consistency, fieldfit, planrules, requiredness, sensitive
 import availability  # noqa: E402  the shared lib: the window and format checks (issue 544)
 import readtext  # noqa: E402  the shared lib (on the path through built): a source's words, plain and with no note about the read
 
@@ -341,6 +341,8 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         coverage = ((ir.get("source") or {}).get("coverage") or {}).get("conditions")
         # A rule the source states in words (source_stated, its own words) is the source's, as one it writes as a rule
         source_rules = len(ir.get("conditions") or []) + planrules.stated_rules(plan, ir)
+        if not planrules.has_source_form(plan):
+            count -= commonshape.own_rules(plan)  # a drafted form's common section brings its pattern's own rules (commonshape.rules)
         if coverage not in ("not_captured", "unknown") and count > source_rules:
             errors.append(f"{count} show/hide rules in the plan, {source_rules} in the source: never add a rule the source does not have")
         elif coverage not in ("not_captured", "unknown") and count < source_rules:

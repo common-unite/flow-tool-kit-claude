@@ -1178,6 +1178,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     # rule. Then separate boxes of one question become one multi-select, so the first draw shows the question as built
     consistency.apply(plan, ir, split=True)
     ladder.merge_runs(plan, [])
+    commonshape.mark(plan)  # each section that surely is a common section says so (issue 719); the front door's ledger reads it
     for line in adds:
         plan["decisions"].append({"what": line, "why": "The packaged field has the question's other choices. The form shows a missing one only once the field has it: from chat it goes in through Setup, or the question gets a new field or a text answer; Claude Code can add it to the field after its own yes"})
     for title, node in repeats:

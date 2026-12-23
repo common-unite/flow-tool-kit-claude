@@ -52,6 +52,16 @@ Metadata is not recommended for new work. **Recommend one, give the reason and n
 
 On a single first form the recommended shape is taken as the default and stated in one plan line, not asked; ask about sharing only when several related forms are coming ([../../shared/standards/component-shapes.md](../../../shared/standards/component-shapes.md)). Record the answer or the default taken (`shape`, `shape_asked` in `plan.json` or the composition plan). Changing an existing component's shape later is its own question.
 
+## A common section: one command
+
+The design system's pattern already holds the questions, controls, widths, required marks and packaged Form Submission fields of 14 common sections: contact details, an emergency contact, a parent or guardian, references, household members, an address, a signature, consents, an anonymous choice, food and access, availability, an organization, files and ratings. `scripts/commonblock.py` builds one from the person's words:
+
+```bash
+python3 scripts/commonblock.py "an emergency contact" --out block.json --with "Email" --label "Phone=Best phone" --optional "Relationship"
+```
+
+`--title`, `--name`, `--with`, `--without`, `--label PART=WORDS`, `--required`, `--optional` and `--statement PART=WORDS` (a consent's own words, always given) each change one thing, and repeat. It names any part it left out. A signature keeps its three parts and an address all but Country. It writes `block.choices.json`, builds the component and checks it; an added question goes in that choices file, then `component.py build`. The section's own rules come built in: names hide when someone stays anonymous, the Other box shows and is required only for Other, a second address hides when it is the same as the first. A request that names two sections, or someone else's answers the catalog has no fields for ("a guardian address"), builds nothing (exit 3): choose its questions as usual. The fields are Form Submission's: a block on Contact or another object is made from choices, below.
+
 ## Build the JSON: choices, then the Python Form Builder
 
 **Never write component JSON by hand, and never paste a fragment as JSON.** You make the choices; the Python Form Builder ([../../shared/lib/formbuilder.py](../../../shared/lib/formbuilder.py), through [../../shared/lib/formchoices.py](../../../shared/lib/formchoices.py)) makes every key, name and default exactly as the Flow Tool Kit Form Builder does, action by action, and the result is checked as it is written:
