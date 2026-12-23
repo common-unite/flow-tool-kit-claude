@@ -18,7 +18,7 @@ Four facts decide most of what goes wrong with an LWR site. Hold them through ev
 3. **FlowToolKit LWR Support goes in the Theme Footer of every LWR site that shows a form, then publish.** Without it a form fails to load ("could not be loaded", LWR3008), since Flow Tool Kit loads its forms, modals and repeaters by name (`references/lwr-and-aura.md`, Why LWR needs the support components).
 4. **Your own components that a form loads by name need their own support component beside it:** a small component that imports each custom section component (`flow-tool-kit:build-custom-lwc`) goes in the Theme Footer next to LWR Support.
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([asking.md](../../shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Each is asked in its own message, and the turn ends there. **A page's deploy and publish are one question, one yes** (Step 4); what changes who can see data (public or guest access, photos) is always its own. A refused or failed change is a stop, never retried another way ([asking.md](../../shared/standards/asking.md), Changes in the org).
 
 ## Where it runs
 
@@ -26,11 +26,11 @@ Four facts decide most of what goes wrong with an LWR site. Hold them through ev
 
 Claude Code, local or on the web, with the Salesforce CLI and Node, does everything. In claude.ai chat, say in one line that **deploying and publishing need Claude Code**, and hand over the files (`references/files.md`, Where it runs).
 
-On Claude Code on the web, install what is missing first ([references/render-check.md](references/render-check.md)) and sign the CLI in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([runtime.md](../../shared/standards/runtime.md), Signing in to Salesforce).
+On Claude Code on the web, install what is missing first ([references/render-check.md](references/render-check.md)); the CLI signs in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([runtime.md](../../shared/standards/runtime.md)).
 
 ## Before you start
 
-- **The design.** `_site/<slug>/site.json` and one `_site/<slug>/pages/<urlName>.json` per page, from design-to-blocks. A folder of block files (`blocks/<page>/NN-name.json`) also works. The format, and how each key reaches the site: [references/inputs.md](references/inputs.md).
+- **The design, never rebuilt by hand.** `_site/<slug>/site.json` and one `pages/<urlName>.json` per page, from design-to-blocks. For a canvas made in chat, read them from the canvas (the format, and From the review canvas: [references/inputs.md](references/inputs.md)). A missing or incomplete page.json stops the build and names what is missing: take it back to the design, never fill it in from the picture.
 - **The project config.** Read `flow-tool-kit.json` at the project root (`../../shared/standards/project-config.md`): the org's edition and its audiences. A page for guests needs Step 5; a page only for signed-in members does not. Ask only what it lacks and save it there.
 - **The brand.** `site.json` carries the palette and theme design-to-blocks drew with. When it does not, pass the brand kit's `brand-kit.json`, read from its `<Organization> brand` design system artifact into `_brand/<slug>/` (`../../shared/standards/brand-kit.md`, never from the org).
 - **The site exists** in the org (Setup, All Sites), Flow Tool Kit is installed, and the person has named the org to build in. The skill builds in that org; it never chooses one (creating a site: `references/lwr-and-aura.md`).
@@ -57,7 +57,7 @@ python3 <skill>/scripts/design_to_site.py _site/<slug>/pages/<urlName>.json \
 
 **`--page-brand`** (LWR) puts the brand's fonts and corners on this page alone: pass it for a page in their brand when no `--entire-site` run is agreed.
 
-Add `--entire-site` on one run (usually the home page) to write the site-wide parts: the header and footer, FlowToolKit LWR Support in the Theme Footer, the branding set, the head tokens and web font, the site's access (public only with `--public-yes`, passed after the person's yes in Step 4; without it a **Site access** line says a guest lands on the login page) and the navigation menu. Add `--footer-support c:<component>` for each support component of your own (fact 4).
+Add `--entire-site` on one run (usually the home page) for the header and footer, FlowToolKit LWR Support in the Theme Footer, the branding set, the head tokens and web font, the site's access (public only with `--public-yes`, after the yes in Step 4) and the navigation menu. Add `--footer-support c:<component>` for each support component of your own (fact 4).
 
 It builds the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field; its props check refuses them on an org below Flow Tool Kit 5.10. `--target-org` (reads only) also checks every Repeater's fields and filter values. **A shared record card is made a Form Component first, as its own question** (`references/listings-and-record-pages.md`, A shared card).
 
@@ -73,18 +73,18 @@ A name only another org has, or never uploaded, shows guests a broken picture, s
 python3 <skill>/scripts/asset_files.py --manifest _site/<slug>/photos.json --assets-dir force-app/main/default/contentassets convert <photo folder>
 ```
 
-The manifest's shape, and what each photo becomes: `references/inputs.md`, The photo manifest. `convert` writes files in the project only: nothing is in the org, and nothing is public, until Step 4. Record who owns each photo and where it came from.
+The manifest's shape, and what each photo becomes: `references/inputs.md`, The photo manifest. `convert` writes files in the project only: nothing is in the org, and nothing is public, until Step 4.
 
 **No photo reaches the org before its own yes.** A deployed or uploaded photo is public: anyone on the internet who has its address can load it, signed in or not. So the photos are their own question in Step 4, and no deploy, `upload` or `finish` runs before the person's yes to it.
 
 ## Step 4: Deploy
 
-0. **The photos first, when Step 3 made any, as their own question.** Show the photo folder: each photo's name and label, and the Asset Library folder they are filed in. Name the org, and say in these words that the photos become public: anyone who has a photo's address can load it without signing in. Ask whether to put them in that org, and end the turn there; a request to build the page is not that yes, and a yes to the page in step 2 is not one either. On the yes, once: `sf project deploy start --source-dir force-app/main/default/contentassets --target-org <org-alias>`, then `asset_files.py ... finish --target-org <org-alias>`. For an org you do not deploy source to, `asset_files.py ... upload --target-org <org-alias> --public-yes` does both; the script refuses without `--public-yes`, which is passed only after that yes. On a no, no photo goes in, and the pages that name them show a broken picture until one does: say so.
+0. **The photos first, when Step 3 made any, as their own question.** Show the photo folder: each photo's name and label, and the Asset Library folder they are filed in. Name the org, and say in these words that the photos become public: anyone who has a photo's address can load it without signing in. Ask whether to put them in that org, and end the turn there; a request to build the page is not that yes, and a yes to the page in step 2 is not one either. On the yes, once: `sf project deploy start --source-dir force-app/main/default/contentassets --target-org <org-alias>`, then `asset_files.py ... finish --target-org <org-alias>`. For an org you do not deploy source to, `asset_files.py ... upload --target-org <org-alias> --public-yes` does both (the flag only after that yes). On a no, no photo goes in, and the pages that name them show a broken picture until one does: say so.
 
 **The site's public access is its own question too, asked before step 1 when the generator's Site access line says the site is not public.** Name the site and the org, and say in these words what the yes does: once the site is public, anyone on the internet can open every page that follows the site's default access, without signing in. Ask whether to make the site public, and end the turn there; a request to build a guest page is not that yes. On the yes, run the `--entire-site` run again with `--public-yes`. On a no, nothing is written: a guest lands on the login page, and the report says so. A pulled folder without the setting: [references/guest-access.md](references/guest-access.md), The site and the guest user.
 
 1. Compare the fresh pull with your copy (Step 1); merge a change someone made in between into the bundle before going on. Then read which of the organization's own pictures the pages name are in this org, visible to external users (the query: `references/inputs.md`, Images): say which are not, and what puts them there (Step 3), with step 2's question.
-2. Show the person what changes: `diff -rq _site/<slug>/backups/<date>/digitalExperiences force-app/main/default/digitalExperiences`, usually the page's view and route, plus the site-wide folders for an `--entire-site` run. Say every **Deviation** (a font left off, a form button that does nothing for guests), confirm the org, ask whether to deploy, and end the turn there: the request to put the page on the site is not the yes.
+2. Show the person what changes: `diff -rq _site/<slug>/backups/<date>/digitalExperiences force-app/main/default/digitalExperiences`. Say every **Deviation** (a font left off, a form button that does nothing for guests) and every open design check, then ask once for both: "Deploy /<page> to <site> in <org> and publish the site?" End the turn there: asking for the page is not the yes. A publish also puts live every other change saved on the site: say so.
 3. Deploy with the command the generator printed, once, after the person's yes to step 2. It never carries the photo folder (step 0). No validate-only deploy first. If the deploy is refused or fails, report its exact message, list the deploy as a follow-up and stop; never try another command or tool. A deploy that stops on "conflicts detected" in an org with source tracking: [references/lwr-and-aura.md](references/lwr-and-aura.md), Conflicts detected.
 
 On LWR a page deploys on its own. Never deploy an incomplete whole-site folder (`DigitalExperienceBundle:site/<Site1>` or the site folder as a source dir): that sends every file, so every file must be there. Aura, and the navigation menu: `references/lwr-and-aura.md`, What a deploy sends.
@@ -108,7 +108,7 @@ python3 <skill>/../../shared/sf/guest_site_setup.py "<Site name>" --permsets Flo
 python3 <skill>/../../shared/sf/site_publish.py "<Site name>" --target-org <org-alias>
 ```
 
-It waits for the publish job and prints one line with the site's public address. `sf community publish` alone only starts the job; never treat it as done. Publish after every deploy the site shows, after every Flow Tool Kit upgrade and after any component change (fact 1). The site must also be Live (Setup, All Sites), or its address sends visitors to a login page.
+The yes to Step 4's question covers this publish: never ask again. It waits for the publish job and prints one line with the site's public address. `sf community publish` alone only starts the job; never treat it as done. Publish after every deploy the site shows, after every Flow Tool Kit upgrade and after any component change (fact 1). A site Under Construction may serve guests already: check the page (Step 7) before asking anyone to activate it.
 
 ## Step 7: Check the published page
 
@@ -116,16 +116,16 @@ It waits for the publish job and prints one line with the site's public address.
 node <skill>/../../shared/browser/render_check.cjs https://<site domain>/<prefix>/<urlName> [more pages] --expect <n>[,<n>] --shots _site/<slug>/checks/<yyyy-mm-dd>
 ```
 
-Point it at the public address, never the Builder or live-preview address. Each page loads logged out, at 1440 and 390 px wide, and is checked against `--expect` (the generator's number) and for LWR Support; exit 1 on any FAIL. Details: `references/render-check.md`.
+Each page loads logged out, at 1440 and 390 px wide, and is checked against `--expect` (the generator's number) and for LWR Support; exit 1 on any FAIL. Details: `references/render-check.md`.
 
-Then look at every screenshot, top to bottom (that page, After the table). A FAIL row is fixed (and the site published again) or named as a deviation. Say "checked as a guest" only with this table. Checking a page behind a login as a member needs a person to sign in as a test member, so ask before doing that.
+Then look at every screenshot, top to bottom (that page, After the table). A FAIL row is fixed (and the site published again) or named as a deviation; a "note" line is no failure. Say "checked as a guest" only with this table.
 
 ## Step 8: Report
 
 - The pages built, with their public addresses, and the render check table.
 - Each deviation the generator printed, and each FAIL left open with its reason.
 - **The lines the generator prints under "Say in the report and in every follow-up list"**, word for word. They are in every report and every list of next steps, whether the site was deployed, declined or only generated, and whether or not the page has a form. What each line says: `references/what-it-writes.md`, The lines every report carries.
-- What the person still owns: content to collect (photos, copy marked `[CONFIRM: ...]`), Trusted URLs for a web font, and that every later change needs a publish.
+- What the person still owns: content to collect (photos, copy marked `[CONFIRM: ...]`), a Trusted URL only when Step 7 shows the web font did not load, and that every later change needs a publish.
 - Anything new learned about the site (a value a block refused, a step done by hand twice) in `_site/<slug>/notes.md`, so the next build does not rediscover it.
 
 ## LWR, Aura and the files

@@ -11,13 +11,22 @@ from __future__ import annotations
 
 import re
 
-from . import planrules
+from . import built, conditions, planrules
 
 JOINS = re.compile(r"\s+(?:or|and)\s+", re.I)
+OPPOSITE = {"!=": "==", "EXCLUDES": "INCLUDES"}  # told in one line with the parts that show on the same answer
 
 
 def _conditions(rule) -> list[dict]:
     return [c for c in (rule or {}).get("conditions") or [] if isinstance(c, dict)]
+
+
+def _effective(rule, level: str) -> list[dict]:
+    """A rule's conditions, each with "hides": whether the part is hidden, not shown, while it holds. Read from the rule as the build writes
+    it, the one conditions.describe says on the canvas: a question's rule only ever shows it, a section's or a page's can hide."""
+    held = _conditions(rule)
+    hides = bool(held) and built.rule({**rule, "conditions": held}, level)["mode"] == "hideWhen"
+    return [{**c, "hides": hides} for c in held]
 
 
 def _clip(text, limit: int) -> str:
@@ -43,7 +52,7 @@ def found(plan: dict, ir: dict) -> list[dict]:
     rules = [r for r in ir.get("conditions") or [] if r.get("action") != "require"]
     owners = {id(r): [str(by_option.get(ref, (ref,))[0]) for ref in r.get("references") or []] for r in rules}
     governs = {id(r): set(source.governed(r.get("element_id"))) for r in rules}
-    stands_in, left_out = {}, {}
+    stands_in, left_out, index = {}, {}, conditions.field_index(plan)
     for rule in rules:
         hidden = [o for o in owners[id(rule)] if not planrules.seen_in_source(every.get(o) or {})]
         if not hidden:
@@ -53,26 +62,33 @@ def found(plan: dict, ir: dict) -> list[dict]:
         for sid in [i for i in source.ids if i in governs[id(rule)] and i in form.placed]:
             section, field = form.placed[sid]
             read = set().union(*(owners[id(r)] for r in rules if sid in governs[id(r)]))
-            held = [c for at in (field, section, form.page.get(id(section)) or {}) for c in _conditions(at.get("condition"))]
+            asked = _effective(field.get("condition"), "field")
+            held = asked + [c for at in (section, form.page.get(id(section)) or {}) for c in _effective(at.get("condition"), "section")]
             others = [c for c in held if c.get("source_id") and str(c["source_id"]) not in read and c.get("value") not in (None, "")]
-            own = any(c in others for c in _conditions(field.get("condition")))  # the question's own rule, or its section's or page's
+            own = any(c in others for c in asked)  # the question's own rule, or its section's or page's
             title = _clip(field.get("label") if own else sourcecheck.title_of(section) or field.get("label"), 60)
             if any(str(c.get("source_id")) in owners[id(rule)] for c in held):  # the part people see is here, the hidden part is not
                 left_out.setdefault(str(rule.get("element_id")), {"title": _clip(field.get("label"), 60), "words": words})
                 continue
             for c in others:
-                at = stands_in.setdefault((str(c["source_id"]), str(c["value"])), {"shown": [], "other": [], "words": words})
-                into = at["shown" if c.get("operator") in ("==", "INCLUDES", "CONTAINS") else "other"]
+                op = str(c.get("operator") or "==")
+                at = stands_in.setdefault((str(c["source_id"]), OPPOSITE.get(op, op), str(c["value"])), {"shown": [], "other": [], "words": words})
+                into = at["other" if (op in OPPOSITE) != c["hides"] else "shown"]
+                at["said"] = conditions.said({**c, "operator": OPPOSITE.get(op, op)}, index)
                 if title not in into:
                     into.append(title)
     out = []
-    for (sid, value), at in stands_in.items():
+    for (sid, op, value), at in stands_in.items():
         names, also = at["shown"] or at["other"], at["other"] if at["shown"] else []
         more = f" (and {len(names) - 1} more)" if len(names) > 1 else ""
-        rest = f", {len(also)} other part{'s' if len(also) > 1 else ''} only when it is not" if also else ""
+        rest = f", {len(also)} other part{'s' if len(also) > 1 else ''} only when it {'does' if op in ('INCLUDES', 'CONTAINS') else 'is'} not" if also else ""
+        # only an equality needs the exact wording; the other operators are said as the canvas's own tag says them (issue 716)
+        said = f"is exactly “{_clip(value, 40)}”" if op == "==" else at["said"]
+        so = f", so any other wording counts as not “{_clip(value, 40)}”" if op == "==" else ", whatever else is chosen with it" if op == "INCLUDES" else ""
         label = _clip((every.get(sid) or {}).get("label") or "another answer", 50)
-        out.append({"key": f"{sid}={value}", "change": f"“{names[0]}”{more} {'shows' if at['shown'] else 'hides'} only when “{label}” is exactly “{_clip(value, 40)}”{rest}, "
-                    f"so any other wording counts as not “{_clip(value, 40)}”. Your original decides it by a value people never see " f"({at['words']})",
+        out.append({"key": f"{sid}={value}" if op == "==" else f"{sid} {op} {value}",
+                    "change": f"“{names[0]}”{more} {'shows' if at['shown'] else 'hides'} only when “{label}” {said}{rest}{so}. "
+                              f"Your original decides it by a value people never see ({at['words']})",
                     "why": "this form does not hold that hidden value, so the nearest answer it has decides"})
     out += [{"key": sid, "change": f"“{at['title']}” shows by the answers on this form alone. Your original also shows it by a value people never see ({at['words']})",
              "why": "this form does not hold that hidden value"} for sid, at in left_out.items()]

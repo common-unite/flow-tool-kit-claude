@@ -229,6 +229,8 @@ def main(argv=None):
     if not args.site_type:
         notes.append("Site type not given: drawn as LWR. Ask whether the site is LWR or Aura (Setup, All Sites, or flow-tool-kit:org-catalog's site list) and set "
                      "siteType in site.json, since the canvas loads that type's stylesheet")
+    if site["siteType"] == "lwr" and "guest" in audiences:
+        notes.append("Before drawing, for these visitors who are not signed in: " + siteprops.GUEST_BUTTON_FIX)
     if org.get("edition_source") == "assumed":
         notes.append("The edition was assumed paid; ask once which edition the org has before designing record pages")
     if not audiences:

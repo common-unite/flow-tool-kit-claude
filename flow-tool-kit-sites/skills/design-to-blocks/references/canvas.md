@@ -6,6 +6,7 @@
 |---|---|
 | `design/project/*.dc.html`, `design/project/canvas.json` | The artboards and the canvas layout |
 | `design/project/sb-tokens.css`, `sb-site.js`, `sb-1280.js`, `sb-390.js` | The design system's tokens as CSS, the image map, and the two preview widths |
+| `design/project/site.json`, `objects.json`, `pages/*.json` | The design itself, copied from the site folder on every draw and published with the artboards, so build-site-pages starts from the canvas link and rebuilds nothing by hand (`canvas_pages.py read`). Anyone the canvas is shared with can read them |
 | `design/publish-batches.json` | The publish, in order, as `files` maps with `root` the `design/` folder, each within the per-call limit |
 | `design/uploads.json`, `design/uploads/` | The images still to upload, staged in one folder so one call sends 25. Keep `uploads/` out of version control |
 | `design/review.html` | The self-contained fallback page with every artboard |

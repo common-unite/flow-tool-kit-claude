@@ -11,11 +11,11 @@ SKILL.md, Before drawing and Done when; `sites-start`, The brand kit. What carri
 | Part | LWR, this page only | Aura, this page only | The whole site |
 |---|---|---|---|
 | Colors | Yes: on each block, and with `--page-brand` | Yes: on each block (`brandColor`, `accentColor`) | LWR: the branding set and head tokens. Aura: the theme |
-| Fonts | Yes, with `--page-brand`: a CSS class on this page's Flow Tool Kit components. No block has a font setting of its own | No: fonts come from the site's theme | LWR: head tokens. Aura: the theme, by hand in Builder |
+| Fonts | Yes, with `--page-brand`: a CSS class on this page's Flow Tool Kit components, which sets the heading font and the body font. No block has a font setting of its own | No: fonts come from the site's theme | LWR: head tokens. Aura: the theme, by hand in Builder |
 | Corners (cards and buttons) | Yes, with `--page-brand` | No | LWR: head tokens and the branding set. Aura: the theme |
 | Logo | Yes: the page's own first section holds it | Yes: the same | The site's header (LWR `site.json` `page.header`; Aura's Company Logo) |
 
-`--page-brand` is build-site-pages' option. The class rule and the font link sit in the site's head markup, which is one file for the site, so say so; no other page uses the class, so no other page changes. The rule reaches the Flow Tool Kit components. The site's own components on the page (Rich Content, the HTML Editor) keep the site's fonts, and the generator names them. A CSS class on an LWR component is a documented Builder setting (the Style tab); the first build on a site checks on the published page that the fonts show.
+`--page-brand` is build-site-pages' option. The class rule and the font link sit in the site's head markup, which is one file for the site, so say so; no other page uses the class, so no other page changes. The rule reaches the Flow Tool Kit components. The site's own components on the page (Rich Content, the HTML Editor) keep the site's fonts, and the generator names them. A CSS class on an LWR component is a documented Builder setting (the Style tab); seen working on a published LWR site (colors, corners, heading font). Look at the body text too: a hero's words, figures, card text and card buttons.
 
 ## The logo on the page
 
@@ -58,8 +58,8 @@ A yes asked with an unmentioned Fix row is not a yes to that row.
 
 **Known limit (LWR, seen on Flow Tool Kit 5.11):** a button on a hero that opens a Form Template does nothing for a logged-out visitor. Every block but the Record Card draws its buttons the same way, so treat them all as affected. **Publishing does not fix it**, nor does guest access: it is a Flow Tool Kit problem, and only a package release ends it.
 
-- **Say it before the build**, with the canvas or the yes, never after the person finds it: "On this site the hero's Sign up button would do nothing for visitors who aren't signed in, a known Flow Tool Kit problem. I've put the button on a card, where it works."
-- **Use a Record Card's button**, which opens the form for guests on the same page: a card on a Repeater, or one card pinned to a record. Or put the form on the page itself (a Form Slot, `displayType: component`), and give the hero a link to that section.
-- A Form Slot shown as a button has not been tried logged out on LWR: click it on the published page, logged out, before calling it working.
+- **Say it at the design**, before drawing one, or with the canvas, never after the person finds it: "On this site the hero's Sign up button would do nothing for visitors who aren't signed in, a known Flow Tool Kit problem. I've put the button on a card, where it works."
+- **Use a Record Card's button**, which opens the form for guests on the same page: a card on a Repeater, or one card pinned to a record. Or put the form on the page itself (a Form Slot, `displayType: component`). No block has an anchor setting, so never promise a button that jumps to a section of the same page.
+- **A Form Slot shown as a button** (`displayType: button`) opens the form for logged-out visitors too (seen on a published LWR site). It does not look like the brand: a default blue button on a white strip, whatever `backgroundColor` says. Offer it only with that said.
 
 The generator marks such a button Fix on a guest page, and build-site-pages prints it as a Deviation.

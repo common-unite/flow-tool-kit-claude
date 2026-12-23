@@ -926,11 +926,7 @@ def section_tag(section: dict) -> str | None:
     return str(tag).strip() if tag else None
 
 
-def prefill_flow(plan: dict) -> str | None:
-    """The template's prefill flow: prefill.flow, unless the plan sets Prefill_Flow_Api_Name__c on the template itself."""
-    template = plan.get("template") or {}
-    named = template.get("Prefill_Flow_Api_Name__c") or (plan.get("prefill") or {}).get("flow")
-    return str(named).strip() if named else None
+prefill_flow = paymentstep.prefill_flow
 
 
 def check_prefill(plan: dict) -> tuple[list[str], list[str]]:
@@ -980,7 +976,7 @@ def prefill_flow_state(org, name: str) -> str:
 
 
 def payment_waits(plan: dict, run, org) -> dict | None:
-    """The flow or custom component that works out the payment's amount, when this org does not have it turned on (paymentstep.waits_for);
+    """The flow or custom component that gives the payment's amount, when this org does not have it turned on (paymentstep.waits_for);
     None when it does, or no org was read (a dry run by Claude Code says what the canvas says). A read that fails counts as not there."""
     waits = paymentstep.waits_for(plan)
     if not waits or waits["kind"] == "nothing":  # nothing in the plan fills the amount in: no org can change that
@@ -989,7 +985,7 @@ def payment_waits(plan: dict, run, org) -> dict | None:
         return waits if waits["place"] in run.parts_missing else None
     if org is None:
         return None
-    if waits["kind"] == "flow":
+    if "flow" in waits["kind"]:
         return None if prefill_flow_state(org, waits["name"]) == "active" else waits
     try:
         return None if org.tooling_query(LWC_BUNDLES.format(names=quoted([lwc_parts(waits["name"])[1]]))) else waits
@@ -2318,7 +2314,9 @@ def chat_parts(plan: dict, run, reader) -> None:
     turned on counts as not there, since the section cannot run it."""
     found = part_sections(plan)
     bundles = sorted({lwc_parts(name)[1] for _, s, name in found if not is_flow(s)})
-    flows = sorted({flow_parts(name)[1] for _, s, name in found if is_flow(s)})
+    waits = paymentstep.waits_for(plan)
+    fills = waits["name"] if waits and waits["kind"] == paymentstep.PREFILL else None  # the prefill flow the payment's amount comes from (issue 716)
+    flows = sorted({flow_parts(name)[1] for _, s, name in found if is_flow(s)} | ({flow_parts(fills)[1]} if fills else set()))
     rows = reader.tooling_query(LWC_BUNDLES.format(names=quoted(bundles))) if bundles else []
     running = reader.query(FLOWS_THERE.format(names=quoted(flows))) if flows else []
     if reader.needs:
@@ -2330,6 +2328,8 @@ def chat_parts(plan: dict, run, reader) -> None:
     there = {own(((r.get("NamespacePrefix") or None), r.get("DeveloperName"))) for r in rows}
     on = {own(((r.get("NamespacePrefix") or None), flow_parts(r.get("ApiName") or "")[1])) for r in running if r.get("IsActive")}
     run.parts_missing = {place: name for place, s, name in found if (own(flow_parts(name)) not in on if is_flow(s) else own(lwc_parts(name)) not in there)}
+    if fills and own(flow_parts(fills)) not in on:
+        run.parts_missing[waits["place"]] = fills
 
 
 def part_lines(plan: dict, run) -> list[str]:
@@ -2923,7 +2923,7 @@ def follow_ups(plan: dict, components: dict, run, template_fields: dict, handoff
             out.append({"follow_up": label, "names": names, "skill": skill,
                         "what": f"The sections already name them; the {label} themselves are metadata, built and deployed from Claude Code."})
     if run.payment_waits:
-        out.append({"follow_up": "payment", "names": [run.payment_waits["name"] or run.payment_waits["label"]], "skill": "form-design" if run.payment_waits["kind"] == "nothing" else "build-custom-lwc" if run.payment_waits["kind"] != "flow" else "build-flow-section",
+        out.append({"follow_up": "payment", "names": [run.payment_waits["name"] or run.payment_waits["label"]], "skill": paymentstep.SKILLS.get(run.payment_waits["kind"], "build-custom-lwc"),
                     "what": paymentstep.left_off(run.payment_waits)})
     elif dry_run and not run.chat and (waits := paymentstep.waits_for(plan)):
         out.append({"follow_up": "payment", "names": [waits["name"] or waits["label"]], "skill": "build-template", "what": paymentstep.waiting(waits) + "."})

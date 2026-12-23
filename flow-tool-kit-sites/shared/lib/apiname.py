@@ -46,19 +46,36 @@ EMAIL_KEYS = {"confirmation": "Email_Template_Name_Confirmation__c", "saved": "E
 
 
 def _whole(name) -> str:
-    """A name with or without its package's prefix, mended: FlowToolKit__Receipt is one Salesforce takes."""
+    """A name with or without its package's prefix, mended: FlowToolKit__Receipt is one Salesforce takes. The name's own part holds 80
+    characters, the prefix not counted; one cut to fit keeps its last word ("_Confirmation"), which says what it is for (issue 716)."""
     space, _, own = str(name).rpartition("__")
-    return str(name) if valid(own) and (not space or valid(space)) else mend(name)
+    if not valid(own) or space and not valid(space):
+        space, own = "", make(name, limit=10 ** 4)
+    if len(own) > LIMIT:
+        words_, _, last = own.rpartition("_")
+        own = make(words_, ending=f"_{last}") if words_ and len(last) < LIMIT // 2 else make(own)
+    return f"{space}__{own}" if space else own
 
 
 def plan_names(plan: dict) -> list[tuple[dict, str, str, str]]:
     """The names a plan holds that Salesforce would refuse: (where, key, the name it takes, the place in words). Its emails', the ones the
-    form itself is saved with, and its flows'. The design settles them, and so does the build: the plan may be older than its design check."""
+    form itself is saved with, and its flows'. The design settles them, and so does the build: the plan may be older than its design check.
+    Two flows whose names are the same once cut stay two: the later one takes a number."""
     template, emails = plan.get("template") or {}, plan.get("emails") or {}
     held = [(e, "name", f"emails.{kind}.name") for kind, e in emails.items() if isinstance(e, dict)]
     held += [(template, key, f"template.{key}") for key in EMAIL_KEYS.values()]
-    held += [(s, "FlowApiName__c", "a section's FlowApiName__c") for page in plan.get("pages") or [] for s in page.get("sections") or []]
-    return [(where, key, _whole(where[key]), place) for where, key, place in held if where.get(key) and _whole(where[key]) != where[key]]
+    flows = [(s, "FlowApiName__c", "a section's FlowApiName__c") for page in plan.get("pages") or [] for s in page.get("sections") or [] if s.get("FlowApiName__c")]
+    asked = dict.fromkeys(str(s[key]) for s, key, _ in flows)
+    takes = {name: name for name in asked if _whole(name) == name}
+    for name in asked:
+        whole, n = _whole(name), 1
+        while name not in takes and whole in takes.values():
+            n += 1
+            whole = _whole(name)
+            whole = (whole if len(whole) + len(f"_{n}") <= LIMIT else whole[:-len(f"_{n}")].rstrip("_")) + f"_{n}"
+        takes.setdefault(name, whole)
+    return [(where, key, _whole(where[key]), place) for where, key, place in held if where.get(key) and _whole(where[key]) != where[key]] + \
+           [(where, key, takes[str(where[key])], place) for where, key, place in flows if takes[str(where[key])] != where[key]]
 
 
 def mend_plan(plan: dict) -> bool:

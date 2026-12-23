@@ -75,7 +75,7 @@ Comments pinned on the canvas are the review. Each round: pull any edits made on
 
 ## 5. Hand off
 
-The approved `site.json` and `pages/*.json` go to **build-site-pages** (load `flow-tool-kit-sites:build-site-pages` with the Skill tool; in chat, read its SKILL.md), which converts each page for the org's site type (LWR first, Aura too), writes the views and block files, applies the palette through the site's branding and head tokens, deploys with the person's yes and checks every section on the live preview. Before handing off:
+The approved `site.json` and `pages/*.json` go to **build-site-pages** (load `flow-tool-kit-sites:build-site-pages` with the Skill tool; in chat, read its SKILL.md), which writes each page for the org's site type, deploys it with the person's yes and checks it live. **The canvas carries both**, so Claude Code starts from its link alone: publish the last draw first. Before handing off:
 
 - every Form Slot names its Form Template (build it with `flow-tool-kit:form-design` and `flow-tool-kit:build-template` first) and its `displayType` (mapping.md);
 - a section that needs only a simple form (a Contact Us form creating a Case, a mailing-list signup creating a Lead) or a record display (Account or Campaign details) uses `flow-tool-kit:new-record-page-form`'s pattern, the package's Form (Dynamic Component) set up on the page, not a Form Template;

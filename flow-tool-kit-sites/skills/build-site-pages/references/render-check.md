@@ -7,6 +7,7 @@ node <skill>/../../shared/browser/render_check.cjs <public page url> [more urls]
 ```
 
 - **Public addresses only**, starting `https://`: the site's own domain and path prefix, as Setup, All Sites lists it (`https://<domain>/<prefix>/<page>`). Never the Builder or live-preview address.
+- **A page behind a login, as a member,** needs a person to sign in as a test member: ask before doing that.
 - `--expect` gives, per page in order, the Flow Tool Kit component count the generator printed for it. Leave a place empty (`9,,4`) to skip a page.
 - `--shots` saves a full-page screenshot per page and width (`1-<page>-1440.png`, `1-<page>-390.png`). Read them: a page can pass every number and still look wrong.
 
@@ -21,7 +22,7 @@ Each page and width gets a fresh browser context with no cookies, so it is a log
 | Column | Fails when |
 |---|---|
 | width applied | The page's own `innerWidth` differs from the width asked: the measurement is not of a real phone layout |
-| status | Not 200. "(login page)" means the visitor was sent to log in: the site is not public, not active, or the page is members-only |
+| status | Not 200. "(login page)" means the visitor was sent to log in: the site is not public, or the page is members-only (with both ruled out, see whether the site is still Under Construction) |
 | sideways scroll | The page is wider than the screen by more than 1 px: something does not fit at that width |
 | broken images | An image that loaded with no pixels: a private file, a wrong asset name, or a file address a guest cannot reach |
 | console errors | Any console error or uncaught page error. "(load failure)" marks LWR3008 or "could not be loaded": a component the publisher did not bundle |
@@ -31,6 +32,8 @@ Each page and width gets a fresh browser context with no cookies, so it is a log
 | LWR Support | Whether FlowToolKit LWR Support is on the page. On an LWR site, a page with Flow Tool Kit components and no LWR Support fails. An Aura page never fails for it and reads "not needed (Aura)": an Aura site loads components at run time and has no LWR Support to place ([lwr-and-aura.md](lwr-and-aura.md)). The check tells the two apart from the page itself: an Aura site page carries the Aura framework (`$A`), an LWR site page does not |
 
 Under the table, each error, broken image, failed request and empty component is listed with its width. Exit 0 when every row passes, 1 on any FAIL, 2 when the check could not run (no Playwright, a bad address).
+
+A line that starts **note, not a failure** is one request the page does not need: a listing draws each card inside a form element, which asks for the object's new-record defaults, and a visitor who may not create that object gets a 403 (`ui-api/record-defaults/create/<Object>`). The cards draw all the same. Never grant Create for it. For an object no listing on the page shows, or with a form on the page (even one that drew nothing), the same 403 stays a FAIL, and so does every other refused request.
 
 ## Reading a FAIL
 

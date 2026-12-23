@@ -188,6 +188,11 @@ def _said(condition: dict, controller: dict | None) -> str:
     return f"{WORDS.get(op) or ('is not' if op == '!=' else 'is')} “{_short(_value_label(controller, value), 40)}”"
 
 
+def said(condition: dict, index: dict) -> str:
+    """One condition of the plan in the tag's own words: 'includes “Gardening”', 'is at least 18'."""
+    return _said(condition, _controller(condition, index))
+
+
 def describe(rule: dict | None, index: dict, level: str = "section") -> str:
     """'Shows when "Interest" is "Volunteering" or "Mentoring"', the tag the canvas puts above a governed field or section.
     Its operators, values, logic and mode are the ones build-template writes (built.rule), not a second reading of the plan."""

@@ -29,3 +29,4 @@ Read this before reporting an email build done. Each row is a mistake seen on a 
 | Calling it done after the deploy | A test email read back is the proof |
 | Using the person's, the admin's or any real address as the test recipient | `ftk.test.recipient@example.org`, from `emailbuild.py test-submission`. The person sees it in an inbox by submitting the form themselves |
 | Attach PDF on, no running user | Deploy the subscriber config, then Suspend and Resume the trigger |
+| A staff notification's flow copied or deployed to a second org | It finds the form by its record, and the record differs in each org, so there it does nothing. Make it again for that org, with the Id of its form |

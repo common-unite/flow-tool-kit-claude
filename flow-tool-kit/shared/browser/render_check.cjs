@@ -68,6 +68,9 @@ function inspect() {
   const empty = top.filter((element) => element.getBoundingClientRect().height < 1).map((element) => element.tagName.toLowerCase());
   const text = all.filter((element) => !element.children.length).map((element) => element.textContent || '').join(' ');
   const images = all.filter((element) => element.tagName === 'IMG');
+  const isListing = (node) => node.tagName.toLowerCase() === 'flowtoolkit-form-dynamic-repeater';
+  const inListing = (element) => { for (let node = parentOf(element); node; node = parentOf(node)) if (isFtk(node) && isListing(node)) return true; return false; };
+  const listed = (element) => { try { return JSON.parse(element.properties).object || ''; } catch { return ''; } };
   return {
     inner: window.innerWidth,
     sideways: document.documentElement.scrollWidth - window.innerWidth,
@@ -77,8 +80,25 @@ function inspect() {
     components: top.length,
     empty,
     support: support.length > 0,
+    // The object each listing shows, from its own settings; one that cannot be read excuses nothing
+    listings: ftk.filter(isListing).map(listed).filter(Boolean),
+    forms: ftk.filter((element) => /^flowtoolkit-(form-template|lightning-record-form|custom-flow-dynamic-display)/i.test(element.tagName) && !inListing(element)).length,
     // The Aura framework's own globals: an Aura site page has them, an LWR site page never does
     aura: typeof window.$A !== 'undefined' || typeof window.Aura !== 'undefined',
+  };
+}
+
+// A listing draws each card inside a form element that asks Salesforce for the object's new-record defaults, though the card only shows a
+// record. A visitor who may not create that object gets a 403 for it and every card still draws. That one request, for an object a listing
+// on the page shows and with no form on the page (drawn or not), is a note. Any other refused request stays a console error and FAILs, and so does this one where a form is on the page
+const CREATE_DEFAULTS = /\/ui-api\/record-defaults\/create\/([A-Za-z]\w*)/;
+function sortOut(measured, errors, failed) {
+  const harmless = (entry) => entry.status === 403 && !measured.forms && measured.listings.includes((CREATE_DEFAULTS.exec(entry.url || '') || [])[1]);
+  const objects = new Set([...errors, ...failed].filter(harmless).map((entry) => CREATE_DEFAULTS.exec(entry.url)[1]));
+  return {
+    errors: errors.filter((entry) => !harmless(entry)).map((entry) => entry.text),
+    failed: failed.filter((entry) => !harmless(entry)).map((entry) => entry.text),
+    notes: [...objects].map((object) => `HTTP 403 for the new-record defaults of ${object}: this visitor may not create one, and the page only lists them. The listing does not need it; grant nothing for it`),
   };
 }
 
@@ -110,6 +130,7 @@ function detailLines(row) {
   for (const text of row.errors) lines.push(`- ${row.width}px console: ${text}`);
   for (const text of row.broken) lines.push(`- ${row.width}px broken image: ${text}`);
   for (const text of row.failed) lines.push(`- ${row.width}px failed request: ${text}`);
+  for (const text of row.notes || []) lines.push(`- ${row.width}px note, not a failure: ${text}`);
   for (const text of row.empty) lines.push(`- ${row.width}px empty component: ${text}`);
   if (supportMissing(row)) lines.push(`- ${row.width}px FlowToolKit LWR Support is not on the page: put it in the Theme Footer and publish`);
   return lines;
@@ -138,25 +159,25 @@ async function main() {
       const page = await context.newPage();
       const errors = [];
       const failed = [];
-      page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text().slice(0, 160)); });
-      page.on('pageerror', (error) => errors.push(String(error.message || error).slice(0, 160)));
-      page.on('requestfailed', (request) => failed.push(request.url().slice(0, 120)));
-      page.on('response', (response) => { if (response.status() >= 400) failed.push(`HTTP ${response.status()} ${response.url().slice(0, 120)}`); });
+      page.on('console', (message) => { if (message.type() === 'error') errors.push({ text: message.text().slice(0, 160), url: message.location().url, status: Number((/status of (\d+)/.exec(message.text()) || [])[1]) }); });
+      page.on('pageerror', (error) => errors.push({ text: String(error.message || error).slice(0, 160) }));
+      page.on('requestfailed', (request) => failed.push({ text: request.url().slice(0, 120), url: request.url() }));
+      page.on('response', (response) => { if (response.status() >= 400) failed.push({ text: `HTTP ${response.status()} ${response.url().slice(0, 120)}`, url: response.url(), status: response.status() }); });
       let status = 0;
-      try { status = (await page.goto(url, { waitUntil: 'load', timeout: 60000 })).status(); } catch (error) { errors.push('goto: ' + error.message.slice(0, 120)); }
+      try { status = (await page.goto(url, { waitUntil: 'load', timeout: 60000 })).status(); } catch (error) { errors.push({ text: 'goto: ' + error.message.slice(0, 120) }); }
       await page.waitForTimeout(3000);
       await page.evaluate(async () => {
         for (let y = 0; y < document.body.scrollHeight; y += 500) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 200)); }
         window.scrollTo(0, 0);
       }).catch(() => {});
       await page.waitForTimeout(2000);
-      const measured = await page.evaluate(inspect).catch(() => ({ inner: 0, sideways: 0, broken: [], login: false, loadFailure: false, components: 0, empty: [], support: false, aura: false }));
+      const measured = await page.evaluate(inspect).catch(() => ({ inner: 0, sideways: 0, broken: [], login: false, loadFailure: false, components: 0, empty: [], support: false, aura: false, listings: [], forms: 0 }));
       if (shots) {
         const name = (new URL(url).pathname.replace(/\/+$/, '').split('/').pop() || 'home').replace(/[^\w-]/g, '_');
         await page.screenshot({ path: path.join(shots, `${index + 1}-${name}-${width}.png`), fullPage: true }).catch(() => {});
       }
-      const loadFailure = measured.loadFailure || errors.some((text) => LOAD_FAILURE.test(text));
-      rows.push({ url, width, status, ...measured, loadFailure, errors, failed, expected: expect[index] ?? null });
+      const loadFailure = measured.loadFailure || errors.some((entry) => LOAD_FAILURE.test(entry.text));
+      rows.push({ url, width, status, ...measured, loadFailure, ...sortOut(measured, errors, failed), expected: expect[index] ?? null });
       await context.close();
     }
   }
@@ -173,5 +194,5 @@ async function main() {
   process.exit(bad ? 1 : 0);
 }
 
-module.exports = { inspect, verdict, tableRow, detailLines, launch };
+module.exports = { inspect, sortOut, verdict, tableRow, detailLines, launch };
 if (require.main === module) main().catch((error) => { console.error(String(error.message || error)); process.exit(2); });

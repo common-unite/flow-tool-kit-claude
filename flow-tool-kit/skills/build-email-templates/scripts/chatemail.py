@@ -14,7 +14,7 @@ The same in parts, for one template alone or for the form's fields alone:
 
     python3 chatemail.py context <plan.json> [more plans] [--rows reads.json] [--instance-url <My Domain URL>] [--catalog ...] [--brand ...] --out org.json
     python3 chatemail.py template <build.json> --template <DeveloperName> [--rows reads.json] [--connector "<name>"] --out email.json
-    python3 chatemail.py staff    <build.json> [--form "<Form Template>"] [--alias <org alias>] --out staff-flow.zip
+    python3 chatemail.py staff    <build.json> [--form "<Form Template>"] [--form-id <Id in that org>] [--alias <org alias>] --out staff-flow.zip
     python3 chatemail.py settings <build.json> [--form "<Form Template>"] [--rows reads.json] [--connector "<name>"] --out settings.json
     python3 chatemail.py check <email.json or settings.json> --rows back.json [--out fix.json]
 
@@ -24,7 +24,8 @@ template   creates the one email template named, as emailbuild.py built it: the 
            Submission), so the form finds it and its merges fill. A developer name that is taken stops it: never a second one. With an
            answer of several choices in it, the same question names the formula field that shows them as a list, and who can read it.
 staff      the staff notification's flow, which is not made from chat: a ZIP of it alone, and the commands that put it in the org. Its email
-           template is created with `template`, as any other.
+           template is created with `template`, as any other. It finds the form by its record, which differs in each org: for another org,
+           --form-id is the Id of the form there.
 settings   names the templates on the Form Template, when each is in the org once, and of that kind. Only the four fields that name
            a template are written from chat. What turns sending on (Send, Recipients, Attach PDF) is one line for the person, and
            anything else in the build's settings is refused.
@@ -230,12 +231,11 @@ def hand_over(flow: dict, out: pathlib.Path, alias: str, form_id: str | None, ma
         z.writestr(f"{folder}/{path}/{flow['name']}.flow-meta.xml", eb.staff_flow_xml(flow["form"], flow["template"], flow["to"], form_id))
     return {"file": str(out), "commands": [f"unzip {out.name}", f"cd {folder}", f"sf org login web --alias {alias}",
                                            f"sf project deploy start --source-dir {path}/{flow['name']}.flow-meta.xml --target-org {alias}"],
-            "say": [f"The staff email's template is created here, in chat. Its flow, {flow['name']}, is not: the connector has answered new flows with a server error, so it comes as this file.",
+            "say": [f"The staff email's template is made in chat. Its flow, {flow['name']}, is not: the connector has answered new flows with a server error, so it comes as this file.",
                     f"It needs the email template {flow['template']}, which is in your org now: the flow finds it by that name." if made else
                     f"Create the template {flow['template']} first: the flow finds it by that name, and without it staff get nothing and the submission's Conversion Log says why.",
                     f"The flow is on as soon as it is deployed: from then on every {flow['form']} submission emails {', '.join(flow['to'])}.",
-                    "The flow finds the form by its record, so renaming the form does not stop the alert. Renaming the email template does." if form_id else
-                    f"{eb.name_only(flow['form'])} Renaming the email template stops it too.",
+                    f"{eb.by_record(flow['form']) if form_id else eb.name_only(flow['form'])} Renaming the email template stops {'it' if form_id else 'it too'}.",
                     "The last command sends that one file and nothing else of a project.",
                     "For a sandbox, add --instance-url https://test.salesforce.com to the login command."],
             "next": "give them the file and the commands as they are, with each line of say"}
@@ -248,7 +248,9 @@ def staff(args) -> int:
     if len(flows) != 1:
         raise ValueError("this build has no staff notification" + (f" for {args.form}" if args.form else "") if not flows else
                          f"this build has several staff notifications: pass --form with one of {', '.join(f['form'] for f in flows)}")
-    print(json.dumps(hand_over(flows[0], pathlib.Path(args.out), args.alias, flows[0].get("form_id")), indent=1, ensure_ascii=False))
+    if args.form_id and not eb.AN_ID.match(args.form_id):
+        raise ValueError(f"--form-id {args.form_id} is not a record Id: it is the Id of the Form Template in the org the flow goes to")
+    print(json.dumps(hand_over(flows[0], pathlib.Path(args.out), args.alias, args.form_id or flows[0].get("form_id")), indent=1, ensure_ascii=False))
     return 0
 
 
@@ -397,6 +399,13 @@ def compare(cb, state: dict, rows: dict, out_file, again: str) -> dict:
     `again` is how the person's next step is said for a form whose fields differ."""
     sent_steps = [r["step"] for r in state["requests"] if r["kind"] != "read" and r.get("object") in ("EmailTemplate", FORM_TEMPLATE)]
     out = cb.check(state, rows)
+    if still := state.get("still_differs"):  # a correction: what the read back before it found, and this one does not put right (issue 716)
+        right = out["passed"]
+        out.update(passed=False, still_differs=still)
+        if right:
+            return {**out, "next": f"Say that the email is right now, then each line of still_differs: it was found before this correction, which did not touch it. Never say that every value "
+                                   f"reads back. For the form's fields run {again} again: it reads the form, and asks only for what differs. A field, or the access to it, the person looks at "
+                                   "in Setup."}
     if out["passed"]:
         return {**out, "say_with_it": [*(state.get("then_say") or []), UNCHECKED, UNSHOWN], **({"hand_over": state["hand_over"]} if state.get("hand_over") else {})}
     if out["not_sent"] or out["not_read_back"]:
@@ -433,11 +442,13 @@ def compare(cb, state: dict, rows: dict, out_file, again: str) -> dict:
             requests.append({"step": step, "kind": "update", "object": "EmailTemplate", "method": "PATCH", "path": f"{cb.API}/sobjects/EmailTemplate/{template_id}", "body": wrong,
                              "waits_for": [], "say": f"{title}: updated."})
             lines += [f"{title} was created in {state['org']}, and what your org holds differs from what I sent:", *(shown(k, v, row.get(k)) for k, v in wrong.items())]
+        others = [shown(d["where"], d["sent"], d["in_the_org"]) for d in out["differences"] if not any(d["where"].startswith(cb.title(r) + ", ") for r, _, _ in emails)]
+        lines += ["This differs too, and this change does not put it right:", *others] if others else []
         one = len(emails) == 1
         asked = cb.question("\n".join([*lines, f"Nothing else in {'it' if one else 'them'} changes, and no email is sent.", f"Shall I put {'it' if one else 'them'} right in {state['org']}?"]))
         made = cb.sealed({"change": "email fix", "org": state["org"], "namespace_check": state["namespace_check"], "requests": requests, "ids": ids, "done": [], "ask": asked["text"],
                           "question": asked, "yes_to": {"do": ["put", "correct", "fix"], "what": ["email template", "template", *([] if one else ["email templates", "templates"])], "count": len(emails)},
-                          **{k: state[k] for k in ("then_say", "hand_over") if k in state}})
+                          **{k: state[k] for k in ("then_say", "hand_over") if k in state}, **({"still_differs": others} if others else {})})
         cc.write(out_file, made)
         out.update(ask=made["ask"], question=made["question"]["id"], next=cc.NEXT + ". After it, chatemail.py check on this new file")
     return out
@@ -518,6 +529,7 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
     before, field_lines = lf.chat(new, forms[0]["form_template"], read, org, cb) if new else ([], [])
     field_lines = [x.removeprefix("One yes covers all of it. ") for x in field_lines]  # said once, at the top
     creates, lines, ready = [], [], []
+    away = [f for f in flows if f.get("form_id") and not any(str(x["Id"])[:15] == f["form_id"][:15] for x in held)]  # the plan's form is another org's
     for t in templates:
         record = own_names(read, to_send(t, org), org.namespace, spelled_here(lists, org), found["stored"])
         record["HtmlValue"] = as_stored(record["HtmlValue"])
@@ -529,7 +541,8 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
         creates.append({**cc.create(cb, step, "EmailTemplate", record, f"The email template {t['label']}: created.", taken_soql([t["name"]])), "wave": "emails"})
         lines.append(f"- New email template: {title}, in Public Email Templates, for the form {', '.join(t['forms'])}. Subject: {subject(t)}")
         if "staff" in t["uses"]:
-            lines.append("  No form names this one: its notification flow sends it. That flow is not made from chat: you get its file and its commands after this.")
+            lines.append("  No form names this one: its notification flow sends it. That flow is not made from chat" +
+                         (": you get its file and its commands after this." if any(f["template"] == t["name"] for f in flows if f not in away) else "."))
     updates, form_lines, needed, start = [], [], [], []
     rows_of = {}
     for form in forms:
@@ -551,11 +564,15 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
             form_lines += [f"On the form {row['Name']}, and nothing else on it:", *said]
         else:
             form_lines += [f"The form {row['Name']} names {'this template' if len(wanted) == 1 else 'these templates'} already, so nothing on it is changed.", *said]
+    needed += [f"The staff alert's flow for {f['form']} is not made yet: it finds the form by its record, which differs in each org, and this org has no form with the plan's Id, "
+               f"{f['form_id']}. Once the form is here (its Id in the plan, template.Id), I make the flow for this org." for f in away]
     after = list(dict.fromkeys(filter(None, [*start, *needed])))
-    if not creates and not updates:
-        return {"nothing_to_do": " ".join([*ready, *form_lines, *after])}
-    hand = [hand_over(f, pathlib.Path(args.out).with_name("staff-flow" + (f"-{n}" if n > 1 else "") + ".zip"), "my-org", (rows_of.get(f["form"]) or {}).get("Id") or f.get("form_id"), True)
-            for n, f in enumerate(flows, 1)]
+    hand = [hand_over(f, pathlib.Path(args.out).with_name("staff-flow" + (f"-{n}" if n > 1 else "") + ".zip"), "my-org", f.get("form_id") or (rows_of.get(f["form"]) or {}).get("Id"), True)
+            for n, f in enumerate([f for f in flows if f not in away], 1)]
+    if not creates and not updates:  # the flow is not seen from here: whoever still needs it gets it (issue 716)
+        return {"nothing_to_do": " ".join([*ready, *form_lines, *after]),
+                **({"hand_over": hand, "next": "say nothing_to_do, then each hand_over, for a staff alert that is not in the org yet: attach its file and give its commands and its say "
+                                               "lines as printed. Write no command of your own"} if hand else {})}
     there_now = list(filter(None, map(lf.already, lists)))
     after += [BREAKS] if any(f.get("way") == lf.LINES for f in lists) else []
     pictures = list(dict.fromkeys(filter(None, (eb.website_line(t.get("pictures") or {}) for t in templates))))
@@ -760,6 +777,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("staff")
     p.add_argument("build", help="emailbuild.py's build.json")
     p.add_argument("--form", help="the Form Template's Name, when the build covers several")
+    p.add_argument("--form-id", help="the Form Template's Id in the org the flow goes to, when that is not the org of this build")
     p.add_argument("--alias", default="my-org", help="the name the commands give the org")
     p.add_argument("--out", required=True, help="the ZIP to write")
     p = sub.add_parser("check")

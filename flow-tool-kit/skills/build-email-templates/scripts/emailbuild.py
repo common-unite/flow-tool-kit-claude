@@ -489,12 +489,13 @@ def staff_flow_xml(form: str, template: str, to: list, form_id: str | None = Non
     """A record-triggered flow on Form Submission: after a submission is received (Status becomes Submitted with a Submission
     Date, not a child row) for this Form Template, it renders the template with the package's Render Email Template action and
     sends it to the staff addresses. It runs after the respondent's save is committed, so a failed email never fails a submit.
-    With the Form Template's Id the form is found by its record, so renaming it stops nothing (issue 714), and by its name too: in an
-    org the flow is moved to, the same form has another Id. Fifteen characters are compared, the part both spellings of an Id share."""
+    With the Form Template's Id the form is found by its record alone, so renaming it stops nothing (issue 714) and another form that takes
+    its old name sends nothing here (issue 716). In another org the form has another Id, so the flow is made again for that org. Fifteen
+    characters are compared, the part both spellings of an Id share. Without the Id, the name is all there is (name_only says so)."""
     label = f"Form Submission (After Save --> Notify Staff, {form})"[:80]
     addresses = ", ".join(to)
-    named = f"{{!$Record.FlowToolKit__Form_Template__r.Name}} = '{soql_text(form)}'"
-    this_form = f"OR(\n        LEFT({{!$Record.FlowToolKit__Form_Template__c}}, 15) = '{form_id[:15]}',\n        {named}\n    )" if form_id else named
+    this_form = (f"LEFT({{!$Record.FlowToolKit__Form_Template__c}}, 15) = '{form_id[:15]}'" if form_id else
+                 f"{{!$Record.FlowToolKit__Form_Template__r.Name}} = '{soql_text(form)}'")
     entry = ("AND(\n    ISPICKVAL({!$Record.FlowToolKit__Status__c}, 'Submitted'),\n"
              "    NOT(ISBLANK({!$Record.FlowToolKit__Submission_Date__c})),\n"
              "    ISBLANK({!$Record.FlowToolKit__Parent_Form_Submission__c}),\n"
@@ -503,7 +504,8 @@ def staff_flow_xml(form: str, template: str, to: list, form_id: str | None = Non
             "against the submission. Runs after the save is committed, so the respondent's submit never waits on or fails with the "
             "email. A failed render or send is logged on the submission's Conversion Log. To change who is told, edit the "
             "addresses in Send Staff Notification."
-            + (" The form is found by its record, so it can be renamed; in another org it is found by its name." if form_id else ""))
+            + (f" The form is found by its record ({form_id}), so it can be renamed. For another org, make this flow again: the form's record differs there."
+               if form_id else ""))
     e = xml_escape
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Flow xmlns="http://soap.sforce.com/2006/04/metadata">
@@ -1293,6 +1295,12 @@ def name_only(form: str) -> str:
             "by its record.")
 
 
+def by_record(form: str) -> str:
+    """Said when the form's record is known: what that means in this org, and in another one (issue 716)."""
+    return (f"The staff alert finds the form {form} by its record in this org, so renaming the form does not stop the alert, and another form with that name does not set it off. In "
+            "another org the form has another record, and this flow does nothing there: make it again for that org, with the Id of its form.")
+
+
 def step_parts(summary: dict, step: str, alias: str, form: str | None, submission: str | None, contact: str | None,
                plans=(), config=None) -> dict:
     """What a step changes, its question and its follow-up line. One org change each, never two."""
@@ -1326,7 +1334,7 @@ def step_parts(summary: dict, step: str, alias: str, form: str | None, submissio
                    f"opens. Run this query there, put its rows in org.json as permission_sets, and build again: {lf.SETS_SOQL}")
             return {"question": None, "yes": None, "blocked": [why], "follow_up": f"Deploy {what}. First: {why}"}
         declined += "".join(f" {line}" for line in dict.fromkeys(filter(None, map(lf.already, fields))))
-        declined += "".join(f" {name_only(f['form'])}" for f in summary.get("flows") or [] if not f.get("form_id"))
+        declined += "".join(f" {by_record(f['form']) if f.get('form_id') else name_only(f['form'])}" for f in summary.get("flows") or [])
         return {"question": f"Deploy {what} to {alias} (org {org_id})? Nothing else in the org changes, and no email is sent.{declined}",
                 "yes": "Deploy now", "follow_up": f"Deploy {what}: `{command}`", "command": command, "files": files}
     if step == "settings":

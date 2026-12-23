@@ -11,6 +11,7 @@
 
 * ``corner_tokens(style)``, ``guest_dead_buttons(page)``: the brand's corners as the tokens the blocks read, and the
   buttons that open nothing for a logged-out visitor on LWR (issue 661).
+* ``unfinished(page)``: what page.json leaves the build to guess (issue 720). The design lists it, the build refuses it.
 
 Python 3 standard library only.
 """
@@ -301,8 +302,9 @@ MODAL_BUTTONS = ("formTemplate", "formSubmission", "flow", "recordForm")
 # Seen on a published LWR site, logged out, on Flow Tool Kit 5.11 with a Form Template button in a hero (the package's own issue 1847);
 # every block but the Record Card draws its buttons with the same component. Delete this check when the package release that fixes it is out
 GUEST_BUTTON_FIX = ("a block's button that opens a form does nothing for a logged-out visitor on an LWR site, a known Flow Tool Kit problem that "
-                    "publishing does not fix. Say so before the build, and open the form from a Record Card's button (on a Repeater, or one pinned "
-                    "record), or put the form on the page (a Form Slot), until Flow Tool Kit fixes it")
+                    "publishing does not fix. Say so at the design, and open the form from a Record Card's button (on a Repeater, or one pinned "
+                    "record), or put the form on the page (a Form Slot shown inline). A Form Slot shown as a button opens the form too, but as a "
+                    "default blue button on a white strip: it ignores the background colour")
 
 
 def guest_dead_buttons(page):
@@ -314,6 +316,30 @@ def guest_dead_buttons(page):
                 continue
             found += [f'{where} "{button.get("label") or "no label"}"' for button in as_list(props.get("buttons")) or []
                       if isinstance(button, dict) and button.get("type") in MODAL_BUTTONS]
+    return found
+
+
+# What a listing's page.json must say for itself, and how to say "none" on purpose
+LISTING_KEYS = {"filter": "which records it lists (null for every record)", "sortField": "what it is sorted by (null for no order)",
+                "emptyMessage": "what it says when there are none"}
+BUTTON_TARGETS = {"flow": "flowApiName", "formTemplate": "templateId"}
+
+
+def unfinished(page):
+    """What page.json leaves open, one line each: a listing's filter, sort and empty message, and the flow or Form Template a button
+    opens. The canvas draws none of them, so a page.json without them sent the build to work them out again (issue 720)"""
+    found = []
+    for where, item in repeaterquery.repeaters(page):
+        if where.startswith("state "):
+            continue
+        missing = [f"{key}, {why}" for key, why in LISTING_KEYS.items() if key not in item]
+        if missing:
+            found.append(f"{where}: the Repeater on {item.get('object') or 'no object'} does not say {'; '.join(missing)}")
+    for where, props in blocks(page):
+        for button in as_list(props.get("buttons")) or []:
+            key = BUTTON_TARGETS.get(button.get("type")) if isinstance(button, dict) else None
+            if key and not str(button.get(key) or "").strip():
+                found.append(f"{where}: the button \"{button.get('label') or 'no label'}\" opens a {'flow' if key == 'flowApiName' else 'Form Template'} and does not say which ({key})")
     return found
 
 
