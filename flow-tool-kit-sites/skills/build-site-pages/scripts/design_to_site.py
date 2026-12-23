@@ -88,6 +88,8 @@ FONT_LINK = re.compile(re.escape(FONT_MARK) + r"\n?<link[^>]*>\n?")
 # --page-brand's own style and font link, one of each a page, replaced when that page is built again
 PAGE_MARK = "<!-- site-blocks page brand: {page} -->"
 LWR_SUPPORT = "FlowToolKit:flowToolKitLwrSupport"
+# The Flow Tool Kit components that show page text, as the published LWR page names their elements
+SITE_BLOCKS = "flowtoolkit-site-design-block, flowtoolkit-form-dynamic-repeater"
 # An LWR site's access (sfdc_cms__site content.json, authenticationType). An Aura site says the same with isAvailableToGuests
 PUBLIC, MEMBERS = "AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED", "AUTHENTICATED"
 SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
@@ -119,6 +121,10 @@ parser.add_argument("--footer-support", action="append", default=[], metavar="c:
 args = parser.parse_args()
 
 
+NO_DESIGN = (". The build starts from the page.json the design step saved, never from one rebuilt from the canvas picture or the org: read it "
+             "from the review canvas (design-to-blocks' canvas_pages.py read), or have the design drawn again so its canvas carries it")
+
+
 def fail(message):
     sys.exit(f"design_to_site.py: {message}")
 
@@ -127,7 +133,7 @@ def read_json(path):
     try:
         return json.loads(pathlib.Path(path).read_text())
     except FileNotFoundError:
-        fail(f"{path} not found")
+        fail(f"{path} not found" + (NO_DESIGN if str(path) == args.design else ""))
     except json.JSONDecodeError as error:
         fail(f"{path} is not valid JSON: {error}")
 
@@ -549,6 +555,10 @@ def validate():
     for component in args.footer_support:
         if not re.fullmatch(r"[A-Za-z][\w]*:[a-z]\w*", component):
             problems.append(f"--footer-support {component!r} is not a component name such as c:customSectionsLwrSupport.")
+    unfinished = siteprops.unfinished(design)
+    if unfinished:
+        problems.append("page.json is not complete, so the build would have to guess. Settle each in the design (the person's answer or the org's "
+                        "names), save it in page.json, then run again:\n  " + "\n  ".join(unfinished))
     if problems: fail("\n".join(problems))
 
 
@@ -1076,7 +1086,13 @@ def inner_layout_file():
         layout_id = next((layout["layoutId"] for layout in layouts if layout.get("layoutType") == "Inner"), None)
         if layout_id and (bundle / "sfdc_cms__themeLayout" / layout_id / "content.json").exists():
             return bundle / "sfdc_cms__themeLayout" / layout_id / "content.json"
-    return next(path for path in (bundle / "sfdc_cms__themeLayout").glob("*/content.json") if "scopedHeaderAndFooter" in path.read_text())
+    return next(path for path in (bundle / "sfdc_cms__themeLayout").glob("*/content.json")
+                if json.loads(path.read_text())["contentBody"]["component"].get("definition") == "community_byo:scopedHeaderAndFooter")
+
+
+def footer_nodes(regions):
+    """Every component in the theme layout's footer region: the one place LWR Support counts, for the report and for adding it"""
+    return all_components((regions.get("footer") or {}).get("children") or [])
 
 
 def footer_support(regions):
@@ -1089,8 +1105,8 @@ def footer_support(regions):
         return
     sections = footer.setdefault("children", [])
     wanted = [LWR_SUPPORT] + list(dict.fromkeys(args.footer_support))
-    present = json.dumps(sections)
-    missing = [name for name in wanted if f'"definition": "{name}"' not in present]
+    present = {node.get("definition") for node in footer_nodes(regions)}
+    missing = [name for name in wanted if name not in present]
     if not missing: return
     if not sections or not sections[-1].get("children"):
         # A footer with no Section yet (a new Build Your Own (LWR) site): give it one full-width Section to hold them
@@ -1113,7 +1129,8 @@ def report_lines():
     if not lwr: return [check + ".", *counting]
     form = any(has_form(item) for region in ("sections", "header", "footerContent") for _, item in all_items(design.get(region) or []))
     try:
-        in_footer = f'"definition": "{LWR_SUPPORT}"' in inner_layout_file().read_text()
+        layout = json.loads(inner_layout_file().read_text())["contentBody"]["component"]
+        in_footer = any(node.get("definition") == LWR_SUPPORT for node in footer_nodes({region["name"]: region for region in layout["children"]}))
     except (StopIteration, KeyError, OSError, ValueError):
         in_footer = False
     if in_footer:
@@ -1132,9 +1149,17 @@ def brand_tokens():
     return {**{token: theme[key] for key, token in THEME_TOKENS.items() if theme.get(key)}, **corners}
 
 
+def body_font():
+    """The blocks and record cards name the heading font themselves but leave body text (a hero's words, figures, card text and card buttons)
+    to inherit the page's font: no --ftk-site-* token reaches it, so the brand's body font is also set as a plain font-family (issue 720)"""
+    font = (design.get("theme") or {}).get("font")
+    return f" font-family: {font};" if font else ""
+
+
 def trusted_url():
     host = re.match(r"https?://[^/]+", font_href)
-    deviations.append(f"Web font from {host.group(0) if host else font_href}: add it (and the host it loads font files from) as a Trusted URL for this site with style-src and font-src, or the site falls back to the next font in the stack.")
+    notes.append(f"Web font from {host.group(0) if host else font_href}: look at the published page first, since many sites already allow it. Only if the font does not show, add that "
+                 "address (and the one it loads font files from) as a Trusted URL for this site with style-src and font-src")
 
 
 def flow_tool_kit_nodes(nodes):
@@ -1156,7 +1181,7 @@ def page_brand(content):
     if font_href:
         link = f'<link rel="stylesheet" href="{font_href}"/>\n'
         trusted_url()
-    rule = "".join(f" {token}: {value};" for token, value in brand_tokens().items())
+    rule = "".join(f" {token}: {value};" for token, value in brand_tokens().items()) + body_font()
     app_page["contentBody"]["headMarkup"] = f"{markup}\n{mark}\n{link}<style data-site-blocks-page>.{name} {{{rule} }}</style>\n".lstrip("\n")
     write(path, app_page)
     notes.append(f"Brand on this page only: {len(brand_tokens())} tokens on the CSS class {name}" + (", web font link" if font_href else "")
@@ -1204,7 +1229,7 @@ def head_markup():
         markup += f'\n{FONT_MARK}\n<link rel="stylesheet" href="{font_href}"/>'
         trusted_url()
     if tokens:
-        markup += "\n<style data-site-blocks-tokens>:root {" + "".join(f" {name}: {value};" for name, value in tokens.items()) + " }</style>"
+        markup += "\n<style data-site-blocks-tokens>:root {" + "".join(f" {name}: {value};" for name, value in tokens.items()) + " }" + (f" {SITE_BLOCKS} {{{body_font()} }}" if body_font() else "") + "</style>"
     markup += "\n"
     notes.append(f"Head: {len(tokens)} --ftk-site-* tokens" + (", web font link" if font_href else ""))
     app_page["contentBody"]["headMarkup"] = markup

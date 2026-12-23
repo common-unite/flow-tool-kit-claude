@@ -151,9 +151,9 @@ A Record Card draws one record; a `Repeater` draws one card per record. Pick the
 
 | `cardType` | Fits | Draws | Watch for |
 | --- | --- | --- | --- |
-| `mediaTop` | Listings with a photo: programs, jobs, articles, products | Photo on top, badge and corner tag on it, eyebrow, title, subtitle, up to 6 detail rows, tags, a value or footer note | Every sample record needs a photo |
+| `mediaTop` | Listings with a photo: programs, jobs, articles, products | Photo on top, badge and corner tag on it, eyebrow, title, subtitle, up to 6 detail rows, tags, a value, a note | Every sample record needs a photo |
 | `photoOverlay` | Events, places, properties where the photo sells it | Copy over a full photo, a badge, a large value, a footer line on each side | Needs a strong photo per record; set the scrim |
-| `dateTile` | Events, shifts, deadlines where the date matters most | A calendar tile read from one date field, optional photo, eyebrow, title, footer note | Reads month, day and weekday from one date or date and time value |
+| `dateTile` | Events, shifts, deadlines where the date matters most | A calendar tile read from one date field, optional photo, eyebrow, title, note | Reads month, day and weekday from one date or date and time value |
 | `countdown` | Deadlines, launches, campaigns | Days, hours, minutes (seconds optional) that tick to a date, or up from it; an ended message | Set `countdownEnded`, or the tiles just go when the date passes |
 | `strip` | Notices, next steps, to-do rows, status lines, alerts | One band: an icon or thumbnail, a badge, a line of copy and a button, tone Info, Warning, Success or Error | Tone is one choice per card; a `{{$due.Field__c}}` subtitle words a deadline |
 | `progress` | Fundraisers, capacity, courses, goals | A current value, its goal and a bar, optional photo, a corner tag counting the days left | Needs a numeric current and goal; a stage name has no home here |

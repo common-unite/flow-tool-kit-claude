@@ -16,6 +16,18 @@ _site/<slug>/
 
 `<slug>` is the site's name in lowercase with hyphens (`riverside-garden`).
 
+## From the review canvas
+
+A canvas made in chat carries its design: every draw saves `project/site.json`, one `project/pages/<urlName>.json` per page and, when the org's fields were read, `project/objects.json`. With the canvas link and the Artifact tool, read `project/site.json` first, then each page it names in `pages` and `project/objects.json`, all into one folder (`out_dir`), then from the project root:
+
+```bash
+python3 -I <skill>/../design-to-blocks/scripts/canvas_pages.py read <that folder>
+```
+
+It writes them to `_site/<slug>/` and lists every check still open on the design, to say with the question in SKILL.md, Step 4. It keeps a file here that differs from the canvas's and names it (`--use-canvas` takes the canvas's, on the person's word). A canvas drawn before this holds no page.json: ask for one more draw in the chat that made it. **Never rebuild page.json from the picture or the org**: the canvas shows sample cards, and draws no filter, sort or flow name.
+
+**What the build refuses to guess**, each named with its section: a Repeater that does not say its `filter`, `sortField` or `emptyMessage` (write `"filter": null` for every record and `"sortField": null` for no order), and a button of type `flow` with no `flowApiName` or `formTemplate` with no `templateId`.
+
 ## page.json
 
 | Key | What the build does with it |
@@ -54,7 +66,7 @@ design-to-blocks' `start_site.py` writes the first version from `flow-tool-kit.j
 | `palette` | Named colors: `"$name"` anywhere in a page or in `site.json` becomes the color |
 | `brand.theme` | The theme every page gets unless the page sets its own |
 | `brand.fonts.body_css`, `brand.fonts.heading_css` | The font stacks, as the theme's `font` and `headingFont` when `brand.theme` does not set them |
-| `brand.fonts.href` | The web font stylesheet, linked once in the head. The site needs the font's hosts as Trusted URLs (style-src and font-src), or it falls back to the next font in the stack |
+| `brand.fonts.href` | The web font stylesheet, linked once in the head. Many sites already allow it. Only if the font does not show on the published page, add the font's hosts as Trusted URLs (style-src and font-src) |
 | `recordCards` | The record cards Repeaters share by name (`recordCard`): `label`, `object`, `cardType`, `card`, and `formQualifiedApiName` once the card is a Form Component, or `inline: true` ([listings-and-record-pages.md](listings-and-record-pages.md)) |
 | `page` | Settings every page shares: `header`, `footerContent`, `navItems`, `theme`, `siteName`. A page's own value wins |
 | `branding` | Branding set values written as given (`ButtonBorderRadius`, `TextColor` and the rest) |
@@ -110,7 +122,7 @@ A key the build does not know is ignored, so check a new key reaches the site be
 
 ## The photo manifest
 
-SKILL.md, Step 3. The manifest is `{"folder": "<Asset Library folder>", "photos": [{"name", "label", "description", "source", "width"}]}`. Each photo becomes a progressive JPEG under 700 KB at its width, with metadata that makes it public once it is in the org. After the deploy (SKILL.md, Step 4, step 0), `asset_files.py ... finish` sets titles and descriptions and files them in the Asset Library folder, where the Flow Tool Kit image picker lists them.
+SKILL.md, Step 3. Record who owns each photo and where it came from. The manifest is `{"folder": "<Asset Library folder>", "photos": [{"name", "label", "description", "source", "width"}]}`. Each photo becomes a progressive JPEG under 700 KB at its width, with metadata that makes it public once it is in the org. After the deploy (SKILL.md, Step 4, step 0), `asset_files.py ... finish` sets titles and descriptions and files them in the Asset Library folder, where the Flow Tool Kit image picker lists them.
 
 ## A simple form or a record display
 

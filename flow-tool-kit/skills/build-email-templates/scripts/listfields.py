@@ -292,7 +292,8 @@ def by_hand(new: list[dict], namespace: str | None) -> str:
     import newfields
     fields = "\n".join(f"- {f['label']}: Field Name {f['name'].removesuffix('__c')}, type Formula, returns Text\n  Formula: {f['formula']}\n  Description: {f['description']}" for f in new)
     called, those = " and ".join(f"{f['label']} ({newfields.stored(f['name'], namespace)})" for f in new), "it" if len(new) == 1 else "them"
-    return (f"making {called}, which shows {' and '.join(f"{f['source_label']} {how(f)}" for f in new)}. {KEPT} Offer both, in one message, and end the turn:\n"
+    shows = " and ".join(f"{f['source_label']} {how(f)}" for f in new)
+    return (f"making {called}, which shows {shows}. {KEPT} Offer both, in one message, and end the turn:\n"
             f"A. The person adds {those} in Setup, Object Manager, Form Submission, Fields & Relationships, with exactly these values, and gives Read on {those} to the account this chat "
             f"is connected with, and to the user the conversion runs as when the org names one. Then run context and the build again, and this step.\n{fields}\n"
             f"B. No new field: build again with emailbuild.py build --no-list-field, and this step. The email then says that {NOTE}")

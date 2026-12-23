@@ -9,11 +9,12 @@ empty one, is no payment step; form-design's plan check (checks.py) reports a ma
     import paymentstep
     payment = paymentstep.step(plan)          # the payment dictionary, or None when the plan has no payment step
     paymentstep.required(payment)             # Payment Required as build-template writes it
-    paymentstep.waits_for(plan)               # the flow or custom component that works out the amount, or None
+    paymentstep.waits_for(plan)               # the flow, custom component or prefill flow that gives the amount, or None
 
 A payment is never required while nothing on the form can give its amount (issue 712: three questions and the amount sat in a Flow
 Section "built after the template", and payment was required from the first build), nor while nothing does. The build leaves Payment Required off until that flow
-or component is in the org and turned on; the canvas and the build question say so in the same words.
+or component is in the org and turned on; the canvas and the build question say so in the same words. A prefill flow gives the amount only
+when the plan says it does (``prefill.fills`` names the amount's question or field), and waits for the org the same way (issue 716).
 
 Python 3 standard library only.
 """
@@ -38,16 +39,34 @@ FILLS = ("To turn it on: choices with their prices or a flow that works the amou
          "and turns the payment on.")
 PARTS = {"Flow": ("FlowApiName__c", "flow"), "Lightning Web Component": ("lwcComponentName__c", "custom component")}
 AMOUNT = "Amount__c"
+PREFILL = "prefill flow"
+SKILLS = {"nothing": "form-design", "flow": "build-flow-section", PREFILL: "Flow Builder (Claude Code for a deploy)"}  # who makes what the amount waits for
 
 
 def _bare(name) -> str:
     return str(name or "").replace("*__", "").removeprefix("FlowToolKit__")
 
 
+def prefill_flow(plan: dict) -> str | None:
+    """The template's prefill flow: prefill.flow, unless the plan sets Prefill_Flow_Api_Name__c on the template itself."""
+    prefill = plan.get("prefill")
+    named = (plan.get("template") or {}).get("Prefill_Flow_Api_Name__c") or (prefill.get("flow") if isinstance(prefill, dict) else None)
+    return str(named).strip() or None if named else None
+
+
+def _prefilled(plan: dict, f: dict) -> bool:
+    """Whether the plan says its prefill flow gives this question's answer: prefill.fills names its source id or its field."""
+    prefill = plan.get("prefill")
+    fills = prefill.get("fills") if isinstance(prefill, dict) else None
+    given = {_bare(x) for x in ([fills] if isinstance(fills, str) else fills if isinstance(fills, list) else [])} - {""}
+    return bool(given & {_bare(f.get("source_id")), _bare(f.get("field"))})
+
+
 def waits_for(plan: dict) -> dict | None:
-    """The section whose flow or custom component works out the amount this payment charges: {"place" (p2.s1), "kind", "name", "title",
-    "label" (the amount's question)}. Kind "nothing": the amount is shown and never typed, and nothing in the plan fills it in. None with no
-    payment step, or an amount a person or a prefill gives."""
+    """What gives the amount this payment charges and may not be in the org: {"place" (p2.s1, or "prefill"), "kind", "name", "title",
+    "label" (the amount's question)}. Kind "flow" or "custom component": the section's. Kind "prefill flow": the plan says the prefill gives it.
+    Kind "nothing": the amount is shown and never typed, and nothing in the plan fills it in ("prefill" then names a prefill flow the plan
+    does not say gives it, and "declared" another one the plan says does). None with no payment step, or an amount a person or a link gives."""
     payment = step(plan)
     if payment is None:
         return None
@@ -63,31 +82,56 @@ def waits_for(plan: dict) -> dict | None:
                              "label": str(amount.get("label") or f.get("label") or "the amount").strip(" :*")}
                     if kind != "nothing":
                         return found
-                    shown = found if f.get("read_only") and not _filled(plan, f) else None
+                    shown = _unfilled(plan, f, found) if f.get("read_only") and not _filled(plan, f) else None
     return shown
 
 
+def _unfilled(plan: dict, f: dict, found: dict) -> dict:
+    """An amount only a prefill flow can give, or nothing. What the plan says a prefill gives holds for the flow the form will use: when the
+    plan's two places for its name disagree, nobody knows which of them gives it, so neither counts."""
+    prefill, flow = plan.get("prefill"), prefill_flow(plan)
+    declared = str((prefill.get("flow") if isinstance(prefill, dict) else None) or flow or "").strip()
+    if flow and declared != flow and _prefilled(plan, f):
+        return {**found, "prefill": flow, "declared": declared}
+    flow = None if flow == "Bypass" else flow  # "Bypass" is no flow: it turns the prefill off
+    if flow and _prefilled(plan, f):
+        return {**found, "place": "prefill", "kind": PREFILL, "name": flow}
+    return {**found, "prefill": flow}
+
+
 def _filled(plan: dict, f: dict) -> bool:
-    """Whether a link, a prefill or a value of its own fills in a question nobody types."""
-    links = {_bare(p.get("field")) for p in plan.get("url_parameters") or []}
-    return bool((plan.get("prefill") or {}).get("flow") or (plan.get("template") or {}).get("Prefill_Flow_Api_Name__c") or _bare(f.get("field")) in links
-                or any("default" in str(k).lower() or "formula" in str(k).lower() for k in {**f, **(f.get("config") or {})}))
+    """Whether a link fills in a question nobody types. A default or a formula written on the question is no amount: the package has no such
+    setting on a question, so the built form never shows it (issue 716)."""
+    return _bare(f.get("field")) in {_bare(p.get("field")) for p in plan.get("url_parameters") or []}
+
+
+def _named_prefill(waits: dict, names: bool = False) -> str:
+    """The missing half when the form has a prefill flow that does not count. The canvas shows no API name, the build's question does."""
+    flow, declared = waits.get("prefill"), waits.get("declared")
+    if declared:
+        said = f": {declared} is said to give “{waits['label']}”, and {flow} is the one the form would run" if names else ""
+        return f" The design names two different prefill flows, and the two names disagree{said}. Say which one it is, and the payment waits for that one alone."
+    if not flow:
+        return ""
+    return (f" The form's prefill flow{f', {flow},' if names else ''} does not count: the design does not say it gives “{waits['label']}”. If it does, say so and it goes into the "
+            "design; the payment is then turned on once that flow is in your org and turned on.")
 
 
 def waiting(waits: dict) -> str:
     """The rule, true before anybody knows what is in the org: what the canvas says."""
     if waits["kind"] == "nothing":
-        return (f"Nothing on this form fills in “{waits['label']}”, the amount to charge, and people cannot type it, so the build leaves the payment off. {FILLS} "
+        return (f"Nothing on this form fills in “{waits['label']}”, the amount to charge, and people cannot type it, so the build leaves the payment off. {FILLS}{_named_prefill(waits)} "
                 "Until then people can send the form without paying, so do not share it yet")
-    return (f"The {waits['kind']} in “{waits['title']}” works out “{waits['label']}”, the amount to charge, so the build turns the payment on only once "
-            f"that {waits['kind']} is in your org{' and turned on' if waits['kind'] == 'flow' else ''}. Until then people can send the form without paying, so do not share it yet")
+    gives = "This form's prefill flow gives" if waits["kind"] == PREFILL else f"The {waits['kind']} in “{waits['title']}” works out"
+    return (f"{gives} “{waits['label']}”, the amount to charge, so the build turns the payment on only once "
+            f"that {waits['kind']} is in your org{' and turned on' if 'flow' in waits['kind'] else ''}. Until then people can send the form without paying, so do not share it yet")
 
 
 def left_off(waits: dict) -> str:
     """What this build does, in its question and its follow-ups, when that flow or component is not there."""
     if waits["kind"] == "nothing":
         return (f"Payment is not required yet: nothing on this form fills in “{waits['label']}”, the amount to charge, and people cannot type it. A required payment with no amount "
-                f"would stop everyone, so this build leaves Payment Required off, and people could send the form without paying. {FILLS} Do not share the form before that.")
-    return (f"Payment is not required yet: “{waits['label']}”, the amount to charge, is worked out by the {waits['kind']} {waits['name']}, which is not in this "
-            f"org{', turned on,' if waits['kind'] == 'flow' else ''} yet. A required payment with no amount would stop everyone, so this build leaves Payment Required off, and people could send "
+                f"would stop everyone, so this build leaves Payment Required off, and people could send the form without paying. {FILLS}{_named_prefill(waits, True)} Do not share the form before that.")
+    return (f"Payment is not required yet: “{waits['label']}”, the amount to charge, is {'given' if waits['kind'] == PREFILL else 'worked out'} by the {waits['kind']} {waits['name']}, which is not in this "
+            f"org{', turned on,' if 'flow' in waits['kind'] else ''} yet. A required payment with no amount would stop everyone, so this build leaves Payment Required off, and people could send "
             f"the form without paying. Do not share the form until the {waits['kind']} is there and this build has run again: that turns the payment on.")

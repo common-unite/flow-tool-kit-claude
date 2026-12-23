@@ -142,7 +142,7 @@ def run(tool: str, skill_dir, on, what: str, args, make) -> int:
     except (cb.BuildError, OSError, ValueError, KeyError) as error:
         sys.exit(f"{tool}: {error}")
     if change.get("nothing_to_do"):
-        print(json.dumps({"nothing_to_do": change["nothing_to_do"]}, indent=1, ensure_ascii=False))
+        print(json.dumps({k: change[k] for k in ("nothing_to_do", "hand_over", "next") if change.get(k)}, indent=1, ensure_ascii=False))
         return 0
     ask = change["question"]["text"]
     state = cb.sealed({"change": change["change"], "org": cb.org_words(row, args.connector), "namespace_check": check,

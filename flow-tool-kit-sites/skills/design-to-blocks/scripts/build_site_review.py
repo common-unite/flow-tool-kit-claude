@@ -16,6 +16,7 @@ assets) and pages/<urlName>.json (references/page-json.md). Writes, under <site>
   project/<page>-popup-<form>.dc.html            the page under each Form Slot that opens as a pop-up on load (displayType modal)
   project/SectionJobs.dc.html                    every section's job and design card, and the handoff checklist
   project/ContentToCollect.dc.html               photos, copy and numbers still owed, every [CONFIRM: ...], sample records
+  project/site.json, objects.json, pages/*.json  the design itself, so the build starts from the canvas (canvas_pages.py)
   project/canvas.json                            the canvas index, with the Site Blocks design system installed (namespace sb)
   publish-batches.json                           the publish as `files` maps (root design/), in order, within the per-call limit:
                                                  only the files that changed since the last confirmed publish
@@ -53,6 +54,7 @@ from datetime import datetime, timezone
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import canvas_pages  # noqa: E402  the design saved in the canvas, which the build starts from (issue 720)
 import htmlcheck  # noqa: E402
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -1031,16 +1033,25 @@ def page_checks(site, pages, limits, schema, client, lwr):
         accepted = (page.get("_design") or {}).get("accepted") or {}
         if not isinstance(accepted, dict):
             raise SiteError(f"{entry['urlName']}: _design.accepted is an object: {{\"<the check's name>\": \"<what the person said, and when>\"}}")
-        rows = handoff(page, limits) + house_checks(page, schema or {}, client, bool(entry.get("recordObject"))) + brand_rows(site, entry, page, lwr) + [card_row, markup_row]
+        rows = handoff(page, limits) + house_checks(page, schema or {}, client, bool(entry.get("recordObject"))) + brand_rows(site, entry, page, lwr) + [card_row, markup_row, complete_row(page)]
         unknown = sorted(set(accepted) - {row[0] for row in rows})
         if unknown:
             raise SiteError(f"{entry['urlName']}: _design.accepted names no check: {', '.join(unknown)}. Use a check's name as the checklist writes it")
         for name, ok, note in rows:
             said = str(accepted.get(name) or "").strip()
-            if ok is False and said:
+            if ok is False and said and name != COMPLETE:  # a setting the build needs is given, never accepted away
                 ok, note = "Accepted", f"{said} ({note})" if note else said
             found.append((entry, name, ok, note))
     return found
+
+
+COMPLETE = "page.json says everything the build needs"
+
+
+def complete_row(page):
+    """page.json goes to the build as it is, saved in the canvas: what it leaves open is refused there, never guessed (issue 720)"""
+    found = siteprops.unfinished(page)
+    return COMPLETE, not found, "; ".join(found)
 
 
 def markup_rows(site, pages):
@@ -1599,7 +1610,10 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
 
     # the drawn trees too: a record-field photo is drawn with a package stand-in the pages never name
     uploads, missing = used_images(site, [p for _, p in pages] + [b[3] for b in boards_src], ds_path, kit, site_dir)
+    kept_design, gone = canvas_pages.write(site_dir, project)
+    stale += gone
     files = [f"project/{p.name}" for p in sorted(project.iterdir()) if p.is_file() and p.name != "canvas.json"]
+    files += [f"project/{name}" for name in kept_design if "/" in name]
     publish = publish_batches(design, files, stale, mode, ds.get("url"), kit, lwr,
                               sentstate.sent(design, site.get("canvasUrl"), full), site.get("canvasUrl"))
     refused = []
@@ -1622,9 +1636,10 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
     if size > 15_000_000:
         warnings.append(f"review.html is {size // 1_000_000} MB, near the 16 MB page limit; fewer photos keep it smaller")
     failing = [c for c in checks if c[0][2] == "Fix"]
+    kit_from = "copied from " + ds["url"] if mode == "code" and ds.get("url") else "files from the plugin's kit"
     print(f"pages {len(pages)} artboards {len(boards)} sections {sum(len(p.get('sections') or []) for _, p in pages)} "
           f"to-collect {collect} handoff-fixes {len(failing)} errors {len(errors)} measured {'yes' if heights else 'no'} "
-          f"drawn as {'LWR' if lwr else 'Aura'} publish {len(publish['batches'])} batch(es), {mode} mode, design system {'copied from ' + ds['url'] if mode == 'code' and ds.get('url') else "files from the plugin's kit"}, "
+          f"drawn as {'LWR' if lwr else 'Aura'} publish {len(publish['batches'])} batch(es), {mode} mode, design system {kit_from}, "
           f"{len(publish['unchanged'])} file(s) unchanged on the canvas not sent again")
     for line in warnings + errors:
         print("  " + line)

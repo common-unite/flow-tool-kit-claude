@@ -754,7 +754,8 @@ def page_chunks(ctx: Ctx, page: dict) -> list:
         60 if page.get("condition") else 0) + (30 if hidden_description(ctx, page) else 0) + sum(
         8 + words_height(text) for _, text in pagewords.around(page, pagewords.ABOVE)) + (50 * len(pagewords.notes(ctx.plan, ctx.tokens)) if page is ctx.pages[0] else 0) + 40 * len(
         picture_asides(ctx))
-    cont_h, foot_h = 124, 140 + sum(8 + words_height(text) for _, text in pagewords.around(page, pagewords.BELOW)) + footer_height(ctx) + (80 if paymentstep.waits_for(ctx.plan) else 0)
+    cont_h, foot_h = 124, 140 + sum(8 + words_height(text) for _, text in pagewords.around(page, pagewords.BELOW)) + footer_height(ctx) + (
+        max(80, words_height(paymentstep.waiting(waits))) if (waits := paymentstep.waits_for(ctx.plan)) else 0)
     scale = height_scale(ctx)
     limit = BUDGET / scale
     pieces = []
