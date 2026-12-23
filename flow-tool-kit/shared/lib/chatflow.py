@@ -34,6 +34,7 @@ import os
 import pathlib
 import sys
 import urllib.parse
+import uuid
 import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,10 +53,11 @@ VALIDATE_PATH = "/services/data/v68.0/flowbuilder/flow/actions/validate"  # save
 def draft_file(source: str, out: str) -> tuple[str, dict]:
     """(the path, the Metadata) of the flow file handed over after a server error: the source file with its own status Draft and runInMode
     UserMode, the two things the save changed (critic round 1 on 2.2.72: the file handed over was the source, Active or DefaultMode as it
-    came, while the question promised a draft in user mode). Written beside the requests file, under handover/<requests file's name>/, with
-    the source's name, so a deploy makes the flow the question described; its Metadata is what the validate sends, so the file checked is the
-    file handed over. Each requests file has a folder of its own (critic round 1 on 2.2.73): preparing another draft of the same flow into the
-    same folder never replaces the file an earlier request hands over, and the source itself is never the file written."""
+    came, while the question promised a draft in user mode). Written beside the requests file, under handover/<requests file's name>-<a new
+    random id>/, with the source's name, so a deploy makes the flow the question described; its Metadata is what the validate sends, so the
+    file checked is the file handed over. Every save request gets a folder of its own, made new and never reused (critic rounds 1 on 2.2.73
+    and 2.2.74): another draft of the same flow, even into the same --out, never replaces the file an earlier request hands over, and the
+    source itself is never the file written."""
     ET.register_namespace("", flowjson.NS.strip("{}"))
     tree = ET.parse(source)
     root = tree.getroot()
@@ -68,10 +70,15 @@ def draft_file(source: str, out: str) -> tuple[str, dict]:
             found.tail, found.text = "\n    ", None
         found.text = value
     requests = pathlib.Path(out).resolve()
-    path = requests.parent / "handover" / requests.name / os.path.basename(source)
-    if path.resolve() == pathlib.Path(source).resolve():
-        raise ValueError(f"the hand-over copy of the flow would be written over its source, {source}: give --out a folder away from the flow file")
-    path.parent.mkdir(parents=True, exist_ok=True)
+    (requests.parent / "handover").mkdir(parents=True, exist_ok=True)
+    while True:
+        folder = requests.parent / "handover" / f"{requests.name}-{uuid.uuid4().hex[:12]}"
+        try:
+            folder.mkdir()  # exist_ok False: a folder that is there already is never written into
+            break
+        except FileExistsError:
+            continue
+    path = folder / os.path.basename(source)
     tree.write(path, encoding="UTF-8", xml_declaration=True)
     return str(path), flowjson.metadata(path.read_text(encoding="utf-8"))
 

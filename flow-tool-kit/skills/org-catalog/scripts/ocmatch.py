@@ -123,6 +123,9 @@ def concepts(field) -> frozenset:
             found.add(LAST)
         if not found and not (said - NAME_ONLY):
             found.add(FULL)
+        elif {FIRST, LAST} <= found:
+            found -= {FIRST, LAST}  # one field that asks first and last name together asks the whole name (critic round 1 on 2.2.74)
+            found.add(FULL)
     for concept, phrases, *_ in list(fm.CONCEPTS) + EXTRA_CONCEPTS:
         if concept in ("status", "total", "quantity", "amount", "close date"):
             continue  # a record's own state or money: matched only on the same field
@@ -131,79 +134,131 @@ def concepts(field) -> frozenset:
     return frozenset(found) if found else frozenset({"words:" + " ".join(sorted(said))})
 
 
-def _assign(wants, free):
-    """One field per question, as many questions held as can be: `wants[q]` is the fields question q could take, in order.
-    A later question with fewer choices takes a field back from an earlier one that has another (augmenting paths), so
-    what is held never depends on the order of the questions or of the component's fields (critic round 1 on 2.2.73)."""
-    owner = {}
+# The assignment: one field per question (two, a First and a Last, for a whole name asked on one field), as many questions
+# held as can be, the same field preferred to a field that only means the same. Critic rounds on 2.2.72, 2.2.73 and 2.2.74
+# each found a greedy pass that gave a field to one question for good and lost a complete component in another order, so
+# there is no pass order any more: one maximum bipartite matching (a minimum-cost flow), solved on the questions and fields
+# sorted by what they are, so the same section and component give the same answer in any order.
+SPLIT_LIMIT = 8  # whole-name questions in one section that may be split into First and Last: 2^n matchings, and no form asks more
 
-    def place(q, seen):
-        for i in wants[q]:
-            if i in free and i not in seen:
-                seen.add(i)
-                if i not in owner or place(owner[i], seen):
-                    owner[i] = q
-                    return True
-        return False
 
-    for q in wants:
-        place(q, set())
-    return {q: i for i, q in owner.items()}
+def _matching(slots, n_fields):
+    """The cheapest set of (slot, field) edges, one field per slot and one slot per field: `slots[s]` is (weight, {field: cost}),
+    a slot held is worth `weight` less the edge's cost and an empty one nothing. Successive shortest paths (Bellman-Ford, the
+    residual graph has negative edges), stopped when no path gains: the result is the best of every matching, never of one
+    pass order. Returns {slot: field}."""
+    source, sink = 0, 1 + len(slots) + n_fields
+    slot_node = lambda s: 1 + s
+    field_node = lambda i: 1 + len(slots) + i
+    graph = [[] for _ in range(sink + 1)]  # edge: [to, capacity, cost, index of the reverse edge]
+
+    def edge(a, b, cost):
+        graph[a].append([b, 1, cost, len(graph[b])])
+        graph[b].append([a, 0, -cost, len(graph[a]) - 1])
+
+    for s, (weight, edges) in enumerate(slots):
+        edge(source, slot_node(s), -weight)
+        for i, cost in sorted(edges.items()):
+            edge(slot_node(s), field_node(i), cost)
+    for i in range(n_fields):
+        edge(field_node(i), sink, 0)
+    while True:
+        dist, back = [None] * (sink + 1), [None] * (sink + 1)
+        dist[source] = 0
+        for _ in range(sink):
+            moved = False
+            for a in range(sink + 1):
+                if dist[a] is None:
+                    continue
+                for k, (b, cap, cost, _) in enumerate(graph[a]):
+                    if cap and (dist[b] is None or dist[a] + cost < dist[b]):
+                        dist[b], back[b], moved = dist[a] + cost, (a, k), True
+            if not moved:
+                break
+        if dist[sink] is None or dist[sink] >= 0:
+            break
+        b = sink
+        while b != source:
+            a, k = back[b]
+            graph[a][k][1] -= 1
+            graph[b][graph[a][k][3]][1] += 1
+            b = a
+    out = {}
+    for s in range(len(slots)):
+        for b, cap, cost, _ in graph[slot_node(s)]:
+            if not cap and cost >= 0 and b != source:
+                out[s] = b - 1 - len(slots)
+    return out
+
+
+def _identity(field):
+    return (canonical_object(field.get("object") or SUBMISSION).lower(), (field.get("field") or "").lower(), norm_label(field.get("label")))
 
 
 def meaning(design, existing, twins=None) -> dict:
     """How much of a design section a component holds in meaning. Each question of the design is held when the component has
     the same field (score's own key), or a field on the same object that asks the same thing: a whole-name question is held by
-    a First Name and a Last Name, and a component label that asks two things ("Organization and relationship to you") holds
-    either, never both. Every field holds one design question at most, on every path: the same field first, then meaning,
-    as a one-to-one assignment, so two questions (Home phone, Work phone) never share one answer field and the result is the
-    same in any question order. `score` is the smaller of the share of the design's questions held and the share of the
-    component's fields the design uses, so a component that holds everything but adds fields the source never asks scores lower."""
+    one field that asks the whole name, or by a First Name and a Last Name (two distinct fields), and a component label that
+    asks two things ("Organization and relationship to you") holds either, never both. Every field holds one design question
+    at most: one assignment over every path (_matching), the most questions held first, then the most held on the same field,
+    then the fewest names split, so the result is the same in any question or field order. `score` is the smaller of the share
+    of the design's questions held and the share of the component's fields the design uses, so a component that holds
+    everything but adds fields the source never asks scores lower."""
     design, existing = answers(design), answers(existing)
     out = {"score": 0.0, "asked": len(design), "held": 0, "fields": len(existing), "used": 0, "missing": [], "unused": [], "pairs": []}
     if not design or not existing:
         return out
-    loose = [_keys([f], twins, False)[0] for f in existing]
-    meant = [concepts(f) for f in existing]
-    obj_of = [canonical_object(f.get("object") or SUBMISSION) for f in existing]
-    held, used = {}, set()
-    # 1. the same field: reserved before any match in meaning, one question each
-    for q, d in enumerate(design):
-        key = _keys([d], twins, False)[0]
-        i = next((i for i, k in enumerate(loose) if k == key and i not in used), None)
-        if i is not None:
-            held[q] = [i]
-            used.add(i)
-    # 2. meaning, one field to one question, over the fields still free
-    wants, whole_name = {}, []
-    for q, d in enumerate(design):
-        if q in held:
-            continue
-        want, obj = concepts(d), canonical_object(d.get("object") or SUBMISSION)
-        same = [i for i in range(len(existing)) if obj_of[i] == obj]
-        if FULL in want and not want & {FIRST, LAST}:
-            whole_name.append((q, same))
-            wants[q] = [i for i in same if FULL in meant[i]]
-        else:
-            wants[q] = [i for i in same if meant[i] & want]
-    free = set(range(len(existing))) - used
-    for q, i in _assign(wants, free).items():
-        held[q] = [i]
-        used.add(i)
-    # 3. a whole name no whole-name field holds: a First Name and a Last Name still free
-    for q, same in whole_name:
-        if q in held:
-            continue
-        parts = [next((i for i in same if part in meant[i] and i not in used), None) for part in (FIRST, LAST)]
-        if None not in parts:
-            held[q] = parts
-            used |= set(parts)
+    q_order = sorted(range(len(design)), key=lambda q: _identity(design[q]))
+    f_order = sorted(range(len(existing)), key=lambda i: _identity(existing[i]))
+    loose = [_keys([existing[i]], twins, False)[0] for i in f_order]
+    meant = [concepts(existing[i]) for i in f_order]
+    obj_of = [canonical_object(existing[i].get("object") or SUBMISSION) for i in f_order]
+    single, split = [], {}  # single[n]: {field rank: cost} for the n-th question in q_order; split[n]: (first, last) candidates
+    for q in q_order:
+        d = design[q]
+        key, want, obj = _keys([d], twins, False)[0], concepts(d), canonical_object(d.get("object") or SUBMISSION)
+        whole = FULL in want
+        edges = {}
+        for r in range(len(f_order)):
+            if loose[r] == key:
+                edges[r] = 0  # the same field
+            elif obj_of[r] == obj and (FULL in meant[r] if whole else meant[r] & want):
+                edges[r] = 1  # a field that asks the same thing
+        single.append(edges)
+        if whole:
+            parts = [{r: 1 for r in range(len(f_order)) if obj_of[r] == obj and part in meant[r]} for part in (FIRST, LAST)]
+            if all(parts):
+                split[len(single) - 1] = parts
+    splittable = sorted(split)[:SPLIT_LIMIT]
+    best = None
+    for mask in range(1 << len(splittable)):
+        halves = {n for b, n in enumerate(splittable) if mask >> b & 1}
+        owners, slots = [], []
+        big = 10 * (len(single) + 1)
+        for n, edges in enumerate(single):
+            for edges_ in (split[n] if n in halves else [edges]):
+                owners.append(n)
+                slots.append((big * big if n in halves else big, edges_))
+        got = _matching(slots, len(f_order))
+        fields_of = {}
+        for s, r in got.items():
+            fields_of.setdefault(owners[s], []).append(r)
+        if any(len(fields_of.get(n, [])) != 2 for n in halves):
+            continue  # a split name holds only with both its parts
+        same = sum(1 for s, r in got.items() if slots[s][1][r] == 0)
+        rank = (len(fields_of), same, -len(halves), len(got))
+        if best is None or rank > best[0]:
+            best = (rank, fields_of)
+    fields_of = best[1] if best else {}
+    held = {q_order[n]: rs for n, rs in fields_of.items()}  # a split name's fields in slot order: First, then Last
+    used = {f_order[r] for rs in held.values() for r in rs}
     for q, d in enumerate(design):
         if q not in held:
             out["missing"].append(d.get("label") or d.get("field") or "?")
             continue
         out["held"] += 1
-        out["pairs"].append({"design": d.get("label") or d.get("field"), "component": [existing[i].get("label") or existing[i].get("field") for i in held[q]]})
+        out["pairs"].append({"design": d.get("label") or d.get("field"),
+                             "component": [existing[f_order[r]].get("label") or existing[f_order[r]].get("field") for r in held[q]]})
     out["used"] = len(used)
     out["unused"] = [existing[i].get("label") or existing[i].get("field") for i in range(len(existing)) if i not in used]
     out["score"] = round(min(out["held"] / len(design), len(used) / len(existing)), 3)
