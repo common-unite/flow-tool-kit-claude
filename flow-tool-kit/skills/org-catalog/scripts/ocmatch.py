@@ -135,7 +135,8 @@ def meaning(design, existing, twins=None) -> dict:
     """How much of a design section a component holds in meaning. Each question of the design is held when the component has
     the same field (score's own key), or a field on the same object that asks the same thing: a whole-name question is held by
     a First Name and a Last Name, and a component label that asks two things ("Organization and relationship to you") holds
-    either. `score` is the smaller of the share of the design's questions held and the share of the component's fields the
+    either, never both: a field matched in meaning holds one design question, so two questions (Home phone, Work phone) never
+    share one answer field. `score` is the smaller of the share of the design's questions held and the share of the component's fields the
     design uses, so a component that holds everything but adds fields the source never asks scores lower."""
     design, existing = answers(design), answers(existing)
     out = {"score": 0.0, "asked": len(design), "held": 0, "fields": len(existing), "used": 0, "missing": [], "unused": [], "pairs": []}
@@ -150,13 +151,14 @@ def meaning(design, existing, twins=None) -> dict:
         hit = [i for i, k in enumerate(loose) if k == key]
         if not hit:
             want, obj = concepts(d), canonical_object(d.get("object") or SUBMISSION)
-            same = [i for i in range(len(existing)) if obj_of[i] == obj]
+            # a field another question already holds is never offered again: two questions on one answer field lose an answer
+            same = [i for i in range(len(existing)) if obj_of[i] == obj and i not in used]
             if FULL in want and not want & {FIRST, LAST}:
                 whole = [i for i in same if FULL in meant[i]]
                 parts = [next((i for i in same if part in meant[i]), None) for part in (FIRST, LAST)]
                 hit = whole[:1] or ([i for i in parts if i is not None] if None not in parts else [])
             else:
-                hit = sorted((i for i in same if meant[i] & want), key=lambda i: i in used)[:1]
+                hit = [i for i in same if meant[i] & want][:1]
         if not hit:
             out["missing"].append(d.get("label") or d.get("field") or "?")
             continue

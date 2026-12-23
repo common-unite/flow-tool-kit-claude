@@ -56,6 +56,7 @@ _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared fold
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import builderrequest  # noqa: E402
+import picklistvalues  # noqa: E402  the PicklistValueInfo query and its URL budget, one copy shared with build-template
 import orgdraw  # noqa: E402
 import org_principles  # noqa: E402
 import orgprinciples  # noqa: E402
@@ -73,7 +74,7 @@ INDEX, FIELDS, DS, README = "project/org-components.json", "project/fields.json"
 REFRESH_QUESTION = "Do you want to refresh your component library?"
 JSON_CHUNK = 5
 # A GET carries its URL and headers in at most 16,384 bytes: a choices query's encoded SOQL stays under this, room left
-URL_BUDGET = 12000
+URL_BUDGET = picklistvalues.URL_BUDGET
 # The publish tool refused "components/<Purpose>/<long API name>/README.md" ("Couldn't save README.md"): every path the
 # library writes stays at most PATH_MAX characters, a component's folder at most FOLDER_MAX, letters, digits and _ only
 PATH_MAX, FOLDER_MAX = 64, 32
@@ -298,13 +299,11 @@ def field_query(obj: str) -> dict:
 
 
 def values_soql(obj: str, names: list) -> str:
-    # PicklistValueInfo returns only active values, so IsActive is not read
-    return (f"SELECT EntityParticle.QualifiedApiName, Value, Label FROM PicklistValueInfo "
-            f"WHERE EntityParticle.EntityDefinition.QualifiedApiName = '{obj}' AND EntityParticle.QualifiedApiName IN ({soql_list(names)})")
+    return picklistvalues.soql(obj, names)  # PicklistValueInfo returns only active values, so IsActive is not read
 
 
 def url_fits(soql: str) -> bool:
-    return len(urllib.parse.quote(soql, safe="")) <= URL_BUDGET
+    return picklistvalues.fits(soql, URL_BUDGET)
 
 
 def value_queries(raw: dict, obj: str) -> list:

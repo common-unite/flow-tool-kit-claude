@@ -31,8 +31,10 @@ from __future__ import annotations
 import argparse
 import copy
 import os
+import pathlib
 import sys
 import urllib.parse
+import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # This file is <plugin>/shared/lib/chatflow.py: any name inside <plugin>/skills/ stands for a skill of this plugin
@@ -47,11 +49,34 @@ SAVE_PATH = "/services/data/v68.0/flowbuilder/flow/actions/save"  # 404 on API 6
 VALIDATE_PATH = "/services/data/v68.0/flowbuilder/flow/actions/validate"  # saves nothing: {"flow": {"fullName", "metadata"}}
 
 
+def draft_file(source: str, out: str) -> tuple[str, dict]:
+    """(the path, the Metadata) of the flow file handed over after a server error: the source file with its own status Draft and runInMode
+    UserMode, the two things the save changed (critic round 1 on 2.2.72: the file handed over was the source, Active or DefaultMode as it
+    came, while the question promised a draft in user mode). Written beside the requests file, under handover/, with the source's name, so
+    a deploy makes the flow the question described; its Metadata is what the validate sends, so the file checked is the file handed over."""
+    ET.register_namespace("", flowjson.NS.strip("{}"))
+    tree = ET.parse(source)
+    root = tree.getroot()
+    for tag, value in (("runInMode", USER_MODE), ("status", "Draft")):
+        found = root.find(flowjson.NS + tag)
+        if found is None:  # placed where Salesforce writes it, in name order among the flow's own elements
+            found = ET.Element(flowjson.NS + tag)
+            later = next((i for i, child in enumerate(root) if str(child.tag).removeprefix(flowjson.NS) > tag), len(root))
+            root.insert(later, found)
+            found.tail, found.text = "\n    ", None
+        found.text = value
+    path = pathlib.Path(out).resolve().parent / "handover" / os.path.basename(source)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tree.write(path, encoding="UTF-8", xml_declaration=True)
+    return str(path), flowjson.metadata(path.read_text(encoding="utf-8"))
+
+
 def hand_over(file: str, name: str, full: str, sent: dict, org_words: str) -> dict:
     """Issue 633: what chat does when the connector answers the save with a server error (500 "Internal error" on every flow create, chat
     test C1) and the read by name shows nothing was saved: it never sends the save again. It validates the same flow, which saves nothing,
     so the person knows the file is sound, then hands over the file. Setup has no import for a flow file, so the file goes in with the
-    Salesforce CLI (Claude Code, or whoever deploys to the org), or is built in Flow Builder from it."""
+    Salesforce CLI (Claude Code, or whoever deploys to the org), or is built in Flow Builder from it. `file` is draft_file's, and `sent`
+    its Metadata: the file validated is the file handed over."""
     base = os.path.basename(file)
     return {"file": file,
             "validate": {"method": "POST", "path": VALIDATE_PATH, "body": {"flow": {"fullName": full, "metadata": sent}}},
@@ -145,6 +170,9 @@ def save(args, read, org, cb) -> dict:
                                     "It is saved as a draft that runs in user mode, never system mode. A draft does not run, and saving it turns nothing on: "
                                     "turning it on is a question of its own. Nothing else is changed, and nothing is deleted."]),
                          f"Shall I save it as a draft in {org.words}?", names)
+    handed, kept = draft_file(args.file, args.out)
+    if kept != sent:
+        raise ValueError(f"the draft copy of {name} for a hand-over reads differently from what the save sends, so nothing is asked")
     made = cb.whole_id("save")  # the version's Id, filled in once the save answers: kept as it is in the address, for chatbuild to fill
     read_back = cb.get(f"SELECT Id, Status, VersionNumber, RunInMode, ProcessType, Metadata FROM Flow WHERE Id = '{made}'", True).replace(urllib.parse.quote_plus(made), made)
     return {"change": "flow_save", "question": question,
@@ -152,7 +180,7 @@ def save(args, read, org, cb) -> dict:
                           "body": {"flow": {"fullName": full, "metadata": sent}, "saveType": save_type}, "waits_for": [],
                           "say": f"The flow {label}: saved as a draft.", "look": {"by": "name", "soql": look, "tooling": True}, "read_back": read_back,
                           "expect": {"Status": "Draft", "RunInMode": USER_MODE, "ProcessType": metadata["processType"]}, "metadata_sent": sent,
-                          "hand_over": hand_over(args.file, name, full, sent, org.words)}],
+                          "hand_over": hand_over(handed, name, full, kept, org.words)}],
             "yes_to": {"do": ["save", "create", "add"], "what": ["flow", "draft"], "names": [label, name],
                        "where": ["as a draft", "as draft", "in user mode", "as a draft in user mode", "as a draft, in user mode"]},
             "connector": SAVE_PLAN.format(name=name, org=org.words)}
