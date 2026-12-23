@@ -28,7 +28,7 @@ To pick metadata or records mode, read [references/build-modes.md](references/bu
 | Surface | What it does |
 |---|---|
 | Claude Code (local or on the web) with the Salesforce CLI | Everything: the records, the record components (through anonymous Apex), metadata components bound by name once build-form-component has deployed them, the add-only brand styles, new fields and the PDF running user (metadata, deployed with the person's go-ahead), the round trip. In records mode, everything but the deploys, which stay follow-ups, except the new fields: they are created after one yes, so the draft is complete |
-| claude.ai chat with a Salesforce connector | The whole draft, as records, in any org, after a yes that names it: level by level (the form, every page, every section), a level's records saved together and read back and compared before the next, each section's form as JSON ([references/chat-build.md](references/chat-build.md)). No template is created while a field it needs has no home: chat creates the fields, and the access to them, each after its own yes. A new reusable component is not created from chat: its questions go on the section, and it is offered afterwards. Nothing is deleted |
+| claude.ai chat with a Salesforce connector | The whole draft, as records, in any org, after a yes that names it: level by level (the form, every page, every section), a level's records saved together and read back and compared before the next, each section's form as JSON ([references/chat-build.md](references/chat-build.md)). No template is created while a field it needs has no home: chat creates the fields and the access to them, named in the one question about the whole build. A new reusable component is not created from chat: its questions go on the section, and it is offered afterwards. Nothing is deleted |
 | No org connected | A dry run: every record and component the build would write, to review or build later |
 
 ## Before you build
@@ -71,7 +71,7 @@ What a run writes and keeps: [references/the-run.md](references/the-run.md), rea
 - **A slow org is never a silent one.** The build prints one line per stage, and every call to the org has a time limit. When it stops on one, say its words as they are; on a write, read the org before building again.
 - The first run writes `build.template_id`, `build.key`, `build.prefix` and `build.form_ids` back into `plan.json`, so every rebuild updates the same template. A rebuild that fails says so, and the fix is to correct the plan and run it again, never to patch the template by hand.
 - **A drawn plan is checked and redrawn first.** Say the report's `review_page` line in the reply. **What the canvas showed is what is built:** a change the build needs goes in the design and is drawn before the question, never made after the yes to the canvas.
-- After a create, the org's component library takes what was built: ftk-design-system's `org_components.py add-built` (its `references/org-components.md`; the reference, Then the component library).
+- After a create, the org's component library takes what was built, with no question: ftk-design-system's `org_components.py add-built` (its `references/org-components.md`; the reference, Then the component library).
 - The report lists what was created, updated and deleted, the **setup** the org still needs and the **handoffs** to other skills; in records mode also `complete` with the `missing_questions`, each named in the reply.
 
 ## What it builds, the brand and the handoffs

@@ -8,8 +8,9 @@ none of them saves nothing on the form, and the round trip reports a saved style
 Issue 556: that rule is for an org that saves Form Style defaults. The question's reads include one of the setting's org-level
 row (defaults_query; the package itself reads only that row, FormStyleSettings_Controller.defaultsJson, and leaves blank tokens
 out). The answer goes in the plan's build.org_style: "set", "none" (no row, or a row with only blanks or the logo, which is
-not a style token) or "unknown" (refused). With "none" the form keeps the look its canvas drew, saved as before issue 540, since
-nothing of the org's would show in its place but the package's own look.
+not a style token) or "unknown" (refused). With "none" the form keeps the look its canvas drew, since nothing of the org's would
+show in its place but the package's own look. Issue 664: what the canvas drew at the package's own default (PACKAGE_DEFAULTS) is
+not saved, because the form shows it either way.
 
 Issue 652: the setting is protected, so an org that installed the package always refuses the read. "unknown" saves only what was
 asked, as "set" does (issue 323: a form nobody asked a brand for gets no style of its own), and the question says that the
@@ -82,7 +83,14 @@ TEMPLATE_LOGO = {"logo": "Logo_Override__c", "logoAlt": "Logo_Alt_Text_Override_
 IMPORT_FILE = "global-styles-import.json"
 ADDITIONS_FILE = "global-styles-additions.json"
 # Issue 556: the question's lines for an org with no Form Style defaults saved, and for one whose defaults could not be read
-NO_DEFAULTS = "Your org saves no Form Style defaults (Global Styles tab), so the look this canvas drew is saved on the form."
+NO_DEFAULTS = ("Your org saves no Form Style defaults (Global Styles tab), so what this canvas drew differently from Flow Tool Kit's own defaults is "
+               "saved on the form.")
+# What the canvas draws at the package's own default (its form-style-tokens.json, and the packaged Form Default's label color). The
+# brand and its section colors are never drawn unasked (form-design planrules.style_tokens), and the label weight is not a
+# default: a page inside Salesforce has its own (headings.LABEL)
+PACKAGE_DEFAULTS = {"--ftk-color-on-primary": "#ffffff", "--ftk-color-label": headings.THEME_WORDS, "--ftk-border-scale": "1", "--ftk-font-scale": "1",
+                    "--ftk-spacing-scale": "1", "--ftk-control-scale": "1", headings.BAND: "transparent", headings.SURFACE: "transparent",
+                    headings.CARD: "#ffffff"}
 # Issue 613: said beside a Form Theme the build did read, it read as a contradiction; the two are named apart
 UNREAD = ("For every style not asked for here, this form takes your org's own Form Style (the Global Styles tab, a protected setting; not the Form "
           "Theme, which is read on its own). It could not be read, so colors, text size and borders may differ from the canvas.")
@@ -106,7 +114,7 @@ def inherited_tokens(plan: dict) -> dict:
     """The drawn values the form takes from the org's Form Style defaults and never saves (style.inherited, org-catalog's
     look): the brand color, fonts and, with an inherited brand, the section colors drawn from it. A plan's own value wins:
     its style.brand or font is saved as before."""
-    style = plan.get("style") or {}
+    style = brandlook.given(plan)
     inherited = style.get("inherited") if isinstance(style.get("inherited"), dict) else {}
     drawn = plan.get("styleTokens") or {}
     out = {token: drawn.get(token) or inherited[key] for key, token in INHERITED_TOKENS.items() if inherited.get(key) and not style.get(key)}
@@ -136,10 +144,8 @@ def asked_names(plan: dict) -> set:
     """The tokens someone asked for on this form (issue 540): a brand value the plan's style names (a kit's, the person's own
     colors, or the original look's), the original look's section band, and a value set in the review (style.advanced). The
     house look the drawing fills in by itself (DEFAULT_STYLE, the Style Editor's form_style defaults) and the pins are none."""
-    style = plan.get("style") or {}
-    which = brandlook.case(plan)  # own: no kit, not the original's look, no colors; the plugin's blue is nobody's ask
-    taken = which == "colors" and brandlook.asks(plan) and brandlook.record(plan).get("yes") != "named"  # only read off a source it need not look like
-    names = set() if which == "own" or taken else {t for key, tokens in ASKED.items() if style.get(key) for t in tokens}
+    style = brandlook.given(plan)  # without what was only read off a source it need not look like: the drawing leaves it out too
+    names = set() if brandlook.case(plan) == "own" else {t for key, tokens in ASKED.items() if style.get(key) for t in tokens}
     if isinstance(style.get("section_band"), dict) and style["section_band"]:
         names.update(BAND_TOKENS)
     names.update("--ftk-" + k.removeprefix("--ftk-").lstrip("-") for k in style.get("advanced") or {})
@@ -181,15 +187,27 @@ def org_style(plan: dict) -> str | None:
     return (plan.get("build") or {}).get("org_style")
 
 
+def _packages_own(token: str, value, drawn: dict, plan: dict) -> bool:
+    """Whether a drawn value nobody asked for is what the form shows with nothing saved (issue 664)."""
+    if str(value) == "initial":  # CSS for "as if it were never set"
+        return True
+    worn = headings.theme(plan)
+    if (token == "--ftk-color-label" and worn["own"]  # another Form Theme has its own label color
+            or token == headings.SURFACE and worn.get("sectionBackgroundColor__c")  # unsaved, the theme's section color would show
+            or token == headings.CARD and drawn.get(headings.UNDER)):  # and the card would take the surface color
+        return False
+    return str(value).strip().lower() == PACKAGE_DEFAULTS.get(token)
+
+
 def form_tokens(plan: dict) -> dict:
     """What the build saves on this form's Style Overrides (issue 540): only the values asked for, each alone. With none, nothing:
     the form takes the org's Form Style defaults (Global Styles tab), and where the org saves none, the package's own. The
     plan's own template.Style_Overrides__c is asked too and is added where the build writes it. A section color the drawing
     gives the asked brand (BRAND_DERIVED) goes with it. Issue 556: an org that saves no defaults (build.org_style "none")
-    gets every drawn value, as before issue 540; one whose defaults cannot be read ("unknown") only what was asked."""
+    gets every drawn value that is not the package's own default; one whose defaults cannot be read ("unknown") only what was asked."""
     drawn, names = plan_tokens(plan), asked_names(plan)
     if org_style(plan) == "none":
-        return drawn
+        return {t: v for t, v in drawn.items() if t in names or not _packages_own(t, v, drawn, plan)}
     if headings.band(drawn):  # a heading band the design draws (the source's, or set in review) is a choice, never the house look
         names.update(BAND_TOKENS)
     brand = str(drawn.get(PRIMARY) or "").lower() if PRIMARY in names else ""

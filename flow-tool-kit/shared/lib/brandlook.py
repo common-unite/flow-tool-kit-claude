@@ -5,7 +5,8 @@ with none takes the org's Form Style defaults (INHERITS). What follows about `pi
 longer saves them.
 
 A form the plugin builds always carries a look of its own, the one its canvas drew: a brand kit's, the colors its plan gives,
-its source form's, or, with none of them, the plugin's own blue and Arial. An org's Form Style defaults never show on it
+its source form's, or, with none of them, the brand color of the Form Theme it wears (the packaged Form Default's green)
+and Arial, which the form shows with nothing saved (issue 664). An org's Form Style defaults never show on it
 (`pins`), so a brand saved org-wide is not half on the form, with one exception: a plan that inherits them (`style.inherited`,
 from org-catalog's look, when no kit and not the original's look) draws the org's brand color and fonts and saves none of
 them, so the form follows the org's defaults. The org's default logo is the one thing that
@@ -39,10 +40,11 @@ import hashlib
 import json
 import re
 
+import contrast
 import headings
 import originallook
 
-OWN_BRAND, OWN_FONT = "#0b5cab", "Arial"  # form-design's planrules.DEFAULT_STYLE, held to it by a test
+OWN_FONT = "Arial"  # form-design's planrules.DEFAULT_STYLE, held to it by a test
 PRIMARY = "--ftk-color-primary"
 # The brand styles brand-kit's org-wide save writes that a drawing does not always set. `initial` is CSS for "as if it were
 # never set", so each falls back to what the package shows by itself, which is what the canvas draws.
@@ -149,9 +151,46 @@ def whose(plan: dict) -> str:
     return str(record(plan).get("organization") or "").strip()
 
 
-def color(plan: dict) -> str:
-    """The brand color the plan itself gives: in its style, the Style Editor's Brand, or an override. "" for none."""
+SOURCE_LOOK = ("brand", "heading_color", "accent", "background", "font", "font_css", "heading_font", "heading_font_css", "Corner radius",
+               "button_radius", "heading_weight")
+
+
+def left_out(plan: dict) -> dict:
+    """The look a plan took from a source form the form does not have to look like, while nobody asked for it: neither drawn nor
+    saved (issue 664). Asked for, by the request or on seeing the canvas, is intake.brand's yes "named"."""
     style = plan.get("style") or {}
+    if not originallook.has_source_form(plan) or originallook.is_original(plan) or style.get("brand_kit") or record(plan).get("yes") == "named":
+        return {}
+    found = {k: style[k] for k in SOURCE_LOOK if style.get(k)}
+    editor = (style.get("form_style") or {}).get("Brand")
+    return {**({"brand": editor} if editor else {}), **found}
+
+
+def given(plan: dict) -> dict:
+    """The plan's style without what is left out of it: what the drawing and the build both take a look from."""
+    style, out = plan.get("style") or {}, left_out(plan)
+    if not out:
+        return style
+    kept = {k: v for k, v in style.items() if k not in out}
+    if "form_style" in kept:
+        kept["form_style"] = {k: v for k, v in (kept["form_style"] or {}).items() if k != "Brand"}
+    return kept
+
+
+def left_out_line(plan: dict) -> str:
+    """What the person reads of a source's look that is not on the form; "" when nothing they could name is left out."""
+    out = left_out(plan)
+    parts = [(word, list(dict.fromkeys(_line(out[k]) for k in keys if _line(out.get(k))))) for word, keys in (
+        ("color", ("brand", "heading_color")), ("font", ("font", "heading_font")))]
+    parts = [f"{word}{'s' if len(values) > 1 else ''} ({', '.join(values)})" for word, values in parts if values]
+    return (f" The source form's own {_listed(parts)} {'is' if len(parts) == 1 and 's (' not in parts[0] else 'are'} left out, because nobody asked for that look: "
+            "ask for it and it is drawn here and saved on the form.") if parts else ""
+
+
+def color(plan: dict) -> str:
+    """The brand color the plan itself gives: in its style, the Style Editor's Brand, or an override. "" for none, and for one
+    only read off a source form (`left_out`)."""
+    style = given(plan)
     own = (plan.get("template") or {}).get("Style_Overrides__c") or {}
     if isinstance(own, str):
         try:
@@ -159,23 +198,37 @@ def color(plan: dict) -> str:
         except ValueError:
             own = {}
     advanced = {"--ftk-" + str(k).removeprefix("--ftk-").lstrip("-"): v for k, v in (style.get("advanced") or {}).items()}
-    given = [(own if isinstance(own, dict) else {}).get(PRIMARY), advanced.get(PRIMARY), (style.get("form_style") or {}).get("Brand"), style.get("brand")]
-    return next((_line(v) for v in given if _line(v)), "")
+    values = [(own if isinstance(own, dict) else {}).get(PRIMARY), advanced.get(PRIMARY), (style.get("form_style") or {}).get("Brand"), style.get("brand")]
+    return next((_line(v) for v in values if _line(v)), "")
+
+
+def worn_brand(plan: dict) -> str:
+    """The brand color a form shows with none of its own and none in the org's Form Style defaults: its Form Theme's, which for
+    a new form is the packaged Form Default's (formTemplate.js templateThemeStyle)."""
+    return headings.divider_brand(headings.theme(plan), {})
+
+
+def faint(plan: dict) -> str:
+    """What to say of a theme's brand color white text is hard to read on: it is drawn as the form shows it, never changed."""
+    worn = worn_brand(plan)
+    measured = contrast.ratio("#ffffff", worn) if contrast.is_color(worn) else contrast.BODY_TEXT
+    return "" if measured >= contrast.BODY_TEXT else (
+        f" White text on that color, as on its buttons, is hard to read ({measured:.1f}:1; the guideline is {contrast.BODY_TEXT}:1), and a brand color of your own changes it.")
 
 
 def case(plan: dict) -> str:
     """kit: the plan carries one. original: the person said it looks like its source form. colors: the plan gives its own.
-    own: none of them, so the plugin's own look (its blue written in the plan is that too)."""
+    own: none of them, so the look of the Form Theme it wears (`worn_brand`)."""
     if (plan.get("style") or {}).get("brand_kit"):
         return "kit"
     if originallook.is_original(plan):
         return "original"
-    return "own" if color(plan).lower() in ("", OWN_BRAND) else "colors"
+    return "colors" if color(plan) else "own"
 
 
 def asks(plan: dict) -> bool:
-    """Whether a kit that was found is asked about: no brand is named, or the form's colors were only taken from a source form it
-    does not have to look like (optimised for Flow Tool Kit)."""
+    """Whether a kit that was found is asked about: no brand is named, or the form does not have to look like its source
+    (optimised for Flow Tool Kit)."""
     return case(plan) == "own" or case(plan) == "colors" and originallook.has_source_form(plan)
 
 
@@ -196,16 +249,16 @@ def look(plan: dict) -> str:
     if which == "original":
         # Never "your original has no color or logo": a reader that takes none from a PDF said so of one with both (issue 461)
         return "This form looks like your original." if color(plan) else (
-            f"This form looks like your original, from which no color was taken, so its buttons and lines are the plugin's own blue ({OWN_BRAND}).")
+            f"This form looks like your original, from which no color was taken, so its brand color is its Form Theme's ({worn_brand(plan)})." + faint(plan))
     if which == "colors":
         return f"This form has colors of its own ({color(plan)})."
-    font = _line((plan.get("style") or {}).get("font")) or OWN_FONT
+    font = _line(given(plan).get("font")) or OWN_FONT
     inherited = inherits(plan)
     if inherited:
         parts = [f"brand {_line(inherited['brand'])}" if inherited.get("brand") else "", _line(inherited.get("font"))]
         return (f"This form has your org's own look ({' and '.join(p for p in parts if p)}, from its Form Style defaults); it follows "
-                "them and saves no brand color or font of its own.")
-    return f"This form has the plugin's own look (blue {OWN_BRAND} and {font})."
+                "them and saves no brand color or font of its own." + left_out_line(plan))
+    return f"This form has Flow Tool Kit's default look (its Form Theme's brand color {worn_brand(plan)}, and {font})." + faint(plan) + left_out_line(plan)
 
 
 def origin(plan: dict) -> str:

@@ -35,6 +35,7 @@ import headings  # noqa: E402  how the package draws a heading, one copy for the
 import writtenform  # noqa: E402  a page header as the build writes it, one copy for the drawing and the build
 from originallook import fidelity, has_source_form, is_original  # noqa: E402,F401  the original-look test, shared with build-template
 import brandlook  # noqa: E402  whose look a form has, one copy for the drawing and the build
+import otherparty  # noqa: E402  whose answer a question asks for (issue 666)
 import paymentstep  # noqa: E402  the payment step, one rule for the canvas, this check and the build (issue 626)
 
 LONG_KINDS = ("application", "grant")
@@ -42,7 +43,8 @@ FORM_KINDS = ("survey", "application", "grant", "registration", "intake", "relea
 PAGE_MARGIN_TOP = "slds-m-top_xx-large"   # 48px outside the frame plus its own 20px: frames sit 68px apart
 FIRST_MARGIN_TOP = "slds-m-top_none"     # the first section of a page sits right under the banner or page header
 PAGE_MARGIN_BOTTOM = "slds-m-bottom_none"  # a bottom margin lands inside a framed section, under its last field
-DEFAULT_STYLE = {"brand": "#0b5cab", "heading_color": "#032d60", "accent": "#fe9339", "background": "#f3f3f3",
+# The brand is the packaged Form Default theme's, which a form with no brand of its own shows (issue 664)
+DEFAULT_STYLE = {"brand": headings.THEME_BRAND, "heading_color": "#032d60", "accent": "#fe9339", "background": "#f3f3f3",
                  "font": "Arial", "font_css": "Arial, Helvetica, sans-serif", "heading_font_css": "Arial, Helvetica, sans-serif",
                  "Corner radius": "8px"}
 FONT_SIZE = re.compile(r"font-size:\s*(\d+(?:\.\d+)?)px")
@@ -70,17 +72,28 @@ def inherited(plan: dict) -> dict:
 def style(plan: dict) -> dict:
     """The plan's style with defaults: a plan from a brief with no brand kit still draws in a neutral palette, or in the org's
     own defaults when the plan inherits them."""
-    given = {**inherited(plan), **{k: v for k, v in (plan.get("style") or {}).items() if k != "inherited"}}
-    s = {**DEFAULT_STYLE, **given}
+    given = {**inherited(plan), **{k: v for k, v in brandlook.given(plan).items() if k != "inherited"}}
+    s = {**DEFAULT_STYLE, "brand": brandlook.color(plan) or brandlook.worn_brand(plan), **{k: v for k, v in given.items() if k != "brand" or v}}
     if given.get("font") and not given.get("font_css"):
         s["font_css"] = f"'{s['font']}', Arial, sans-serif"
     if given.get("heading_font") and not given.get("heading_font_css"):
         s["heading_font_css"] = f"'{s['heading_font']}', Georgia, serif"
     s["form_style"] = {**tokens.DEFAULT_FORM_STYLE, **(s.get("form_style") or {})}
-    s.setdefault("advanced", {"font-family-heading": s["heading_font_css"], "line-height": "1.875"})
+    s.setdefault("advanced", {"font-family-heading": s["heading_font_css"]})
     kit = {k.removeprefix("--ftk-"): v for k, v in brand_kit_tokens(plan).items() if k != "--ftk-header-title-color"}
     s["advanced"] = {**band_heading(plan), **kit, **s["advanced"]}  # drawn and saved; the title color is on each header
     return s
+
+
+def section_brand(plan: dict) -> str:
+    """The brand color the plan's style gives, or inherits from the org: it colors the section frames and titles too. "" for
+    none, and then those are the Form Theme's own colors (headings.py), as on the form."""
+    return str(brandlook.given(plan).get("brand") or inherited(plan).get("brand") or "")
+
+
+def brand_asked(plan: dict) -> bool:
+    """Whether the form's brand color is anybody's choice: the plan's, or one the org's Form Style defaults hold."""
+    return bool(section_brand(plan) or brandlook.color(plan))
 
 
 def brand_kit_tokens(plan: dict) -> dict:
@@ -578,8 +591,9 @@ def section_band(plan: dict) -> dict | None:
     band = (plan.get("style") or {}).get("section_band")
     if not band or fidelity(plan) not in BANDED:
         return None
-    band = band if isinstance(band, dict) else {"background": style(plan)["brand"]}
-    return {"background": band.get("background") or style(plan)["brand"], "text": band.get("text") or "#ffffff"}
+    band = band if isinstance(band, dict) else {}
+    # With no color given for it, the band is the brand asked for; the theme's own is too light for a band's white words
+    return {"background": band.get("background") or (style(plan)["brand"] if brand_asked(plan) else DEFAULT_STYLE["heading_color"]), "text": band.get("text") or "#ffffff"}
 
 
 def saved_tokens(plan: dict) -> dict:
@@ -590,10 +604,11 @@ def saved_tokens(plan: dict) -> dict:
 
 def style_tokens(plan: dict) -> dict:
     """plan.styleTokens, worked out from the plan's style."""
-    s = style(plan)
-    form_style = {"Brand": s["brand"], "Field labels": tokens.FIELD_LABELS, "Input text": "#181818", "Corner radius": s["Corner radius"],
+    s, brand = style(plan), section_brand(plan)
+    # With no brand given, none is written: the form shows its Form Theme's colors, and so does the canvas (issue 664)
+    form_style = {**({"Brand": brand} if brand else {}), "Field labels": tokens.FIELD_LABELS, "Input text": "#181818", "Corner radius": s["Corner radius"],
                   "Font": s["font_css"], **s["form_style"]}
-    out = {**tokens.style_tokens(form_style, s["advanced"]), **tokens.section_tokens(s["brand"])}
+    out = {**tokens.style_tokens(form_style, s["advanced"]), **(tokens.section_tokens(brand) if brand else {})}
     out.update(brand_kit_tokens(plan))
     band = section_band(plan)
     if band:
@@ -867,7 +882,7 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
             elif ran:
                 ch.set(page, "header", restacked(own, page, len(pages(plan)), chosen["pattern"] == "stages"), f"{where}.header")
         look = headings.page({"Header_Title__c": (page.get("header") or {}).get("title"), "Header_Style__c": (page.get("header") or {}).get("style"),
-                              "Header_Icon_Name__c": (page.get("header") or {}).get("icon")}, saved_tokens(plan))
+                              "Header_Icon_Name__c": (page.get("header") or {}).get("icon")}, saved_tokens(plan), headings.theme(plan))
         if look and look["icon"] and headings.hides_icon(look) and not kept(plan, "Header_Icon_Name__c"):
             ch.drop(page["header"], "icon", f"{where}.header.icon")
         repeated = repeated_title(plan, p)
@@ -1609,6 +1624,14 @@ OTHER_PERSON = re.compile(r"\b(?:emergency|references?|referee|second|alternate|
                           r"additional contact)\b", re.I)
 
 
+def other_person(section: dict, hits: list, others: dict) -> bool:
+    """Whether these questions, on the applicant's own fields, ask about somebody else: the section's title or their own
+    labels say so, or the questions beside them do (`others`, otherparty.of_plan). Another person's question elsewhere in
+    the section says nothing about them: a "Reference Phone" at the end of About You stopped the draw on First Name (issue 666)."""
+    words = [str(section.get("Header_Title__c") or section.get("Title__c") or "")] + [str(f.get("label") or "") for f in hits]
+    return bool(OTHER_PERSON.search(" ".join(words))) or any(id(f) in others for f in hits)
+
+
 def placement_problems(plan: dict) -> tuple[list[str], list[str]]:
     """The mapping preference, both editions: a question about a record of a known object (intake.objects) is asked on a
     form built on that object, with Form Template Mapping to the packaged Form Submission field it stands for, so the
@@ -1630,12 +1653,12 @@ def placement_problems(plan: dict) -> tuple[list[str], list[str]]:
     # The Contact block fields already placed: on Form Submission, or as map targets of a form on Contact
     placed = {str(t).removeprefix("FlowToolKit__") for c in components.values() if c.get("object") == "Contact"
               for t in ((c.get("form_template_mapping") or {}).get("fields") or {}).values()}
-    found, others = [], []
+    found, others, elsewhere, others_asked = [], [], [], otherparty.of_plan(plan)
     for _, _, _, section, where in _sections(plan):
         if section.get("Component_Type__c") in ("Repeater", "Table"):
             continue  # each row is a record of its own (household members convert as Contact 2), not the respondent
         for obj in objects:
-            hits, names = [], []
+            hits, names, asked = [], [], []
             for field in section.get("fields") or []:
                 # A packaged block field is a Form Submission field whatever object the row names: Contact has no
                 # Contact1_Email__c, so a row "object Contact, field Contact1_Email__c" still asks it on Form Submission
@@ -1644,17 +1667,18 @@ def placement_problems(plan: dict) -> tuple[list[str], list[str]]:
                 if target:
                     hits.append(f"{field.get('label')!r} ({name}, {obj}.{target})")
                     names.append(name)
+                    asked.append(field)
             if not hits:
                 continue
-            words = " ".join([str(section.get("Header_Title__c") or section.get("Title__c") or "")]
-                             + [str(f.get("label") or "") for f in section.get("fields") or []])
-            if obj == "Contact" and (OTHER_PERSON.search(words) or placed & set(names)):
+            if obj == "Contact" and (other_person(section, asked, others_asked) or placed & set(names)):
                 others.append((where, hits))
+            elif obj == "Account" and other_person(section, asked, others_asked):
+                elsewhere.append((where, hits))
             else:
                 found.append((where, obj, hits))
             if obj == "Contact":
                 placed |= set(names)
-    if not found and not others:
+    if not found and not others and not elsewhere:
         return [], []
     errors, warnings = [], []
     template_id = (plan.get("build") or {}).get("template_id")
@@ -1663,6 +1687,10 @@ def placement_problems(plan: dict) -> tuple[list[str], list[str]]:
             f"{where}: {', '.join(hits)} ask about another person on the Contact 1 fields, which are the form's own Contact: the "
             "conversion would write this person over that Contact. Put them on the Contact 2 block (the Contact2_ fields), or on a "
             "second form on Contact whose Form Template Mapping applies to its own Form Submission lookup; never on the first Contact")
+    for where, hits in elsewhere:  # another organization written over the applicant's own
+        (warnings if template_id else errors).append(
+            f"{where}: {', '.join(hits)} ask about another organization on the applicant's own Company fields: the conversion would "
+            "save it as their Account. Use the org's field for that organization, or a new one named for it")
     if found and template_id:
         asked = sum(len(h) for _, _, h in found)
         warnings.append(f"This form is built (build.template_id {template_id}): {asked} question(s) about "
@@ -1704,11 +1732,13 @@ def mixed_object_problems(plan: dict) -> tuple[list[str], list[str]]:
         if comp.get("decision") in ("reuse", "update", "flow-section", "custom-lwc"):
             continue
         asked = [f for f in section.get("fields") or [] if f.get("object") and f.get("field") and not addressparts.plan_variant(f)]
-        if len({str(f["object"]).removeprefix("FlowToolKit__") for f in asked}) < 2:
-            continue
         own = str(comp.get("object") or section.get("object") or "Form_Submission__c").removeprefix("FlowToolKit__")
         other = [f for f in asked if str(f["object"]).removeprefix("FlowToolKit__") != own]
-        if other:
+        if len(other) == len(section.get("fields") or []) and len({f["object"] for f in other}) == 1:
+            (warnings if built else errors).append(
+                f"{where}: every question saves to {str(other[0]['object']).removeprefix('FlowToolKit__')}, and this section saves to {own}: "
+                "write the questions' object as the section's component's own `object`. Do it before the canvas is drawn")
+        elif other:
             (warnings if built else errors).append(
                 f"{where}: {', '.join(repr(f.get('label') or f['field']) for f in other)} {'save' if len(other) > 1 else 'saves'} to "
                 f"{' and '.join(sorted({str(f['object']).removeprefix('FlowToolKit__') for f in other}))}, and this section saves to {own}. One "

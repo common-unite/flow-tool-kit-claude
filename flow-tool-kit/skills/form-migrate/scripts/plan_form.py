@@ -107,10 +107,12 @@ def plan(form_dir: str, edition: str | None = None, org: str | None = None, use_
     edition = edition or projectconfig.edition(settings)
     ir_path = os.path.join(form_dir, "ir.json")
     document = ir.load(ir_path)
-    before = [(f.get("sensitive"), f.get("common_section")) for f in document["fields"]]
+    marks = lambda: [(f.get("sensitive"), f.get("common_section"), f.get("other_party")) for f in document["fields"]]  # noqa: E731
+    before = marks()
     sensitive.mark(document)
     commonsections.mark(document)  # each source section matched to the common sections before any field is mapped
-    if [(f.get("sensitive"), f.get("common_section")) for f in document["fields"]] != before:
+    fieldplan.other_parties(document)  # the questions about another person or organization, never the applicant's fields
+    if marks() != before:
         # An ir.json captured before the checks existed gets its marks, so form-design reads them too.
         with open(ir_path, "w", encoding="utf-8") as handle:
             handle.write(ir.to_json(document))

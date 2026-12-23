@@ -13,7 +13,7 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(1, str(_SHARED_LIB / "orgreads"))
 from ftkversion import package  # noqa: E402,F401  catalog.json's package
-from ocmatch import THRESHOLD, is_candidate, score
+from ocmatch import GENERIC_SLOT, THRESHOLD, is_candidate, score
 from ocqueries import CONVERSION, PLATFORM_OBJECTS, PROBE, THEME_FIELDS, ftk_present, names_of, read_in_detail, use_counts
 from ocutil import NS, SUBMISSION, bare, canonical_object, failed, ns, parse_json, plain, ran, records, val
 
@@ -117,9 +117,20 @@ def resolve_durable(value, obj, durable):
     return obj, None
 
 
+def own_words(node):
+    """The words a component gives one of its fields. Form Builder saves them in customLabelLong__c and leaves customLabel__c empty
+    (issue 679: a component deployed on 5.11 read "Yes/No Question 10"); an older one has only customLabel__c, and an attestation
+    or check box keeps its words in Label_Rich_Text__c (issue 668)."""
+    return val(node, "customLabelLong__c") or val(node, "customLabel__c") or val(node, "Label_Rich_Text__c")
+
+
 def labelled(obj, name, custom, index, fallback=None):
+    """A component's field with what it asks: the component's own words, else the org's label on the field. On a numbered field the
+    name its author gave the row (`fallback`) comes before the org's "Boolean Question 4", unless it is that same kind of name."""
     info = (index.get(obj) or {}).get(name) or {}
-    return {"object": obj, "field": name, "label": plain(custom) or info.get("label") or fallback or name, "type": info.get("type")}
+    said = str(fallback or "")
+    named = said if GENERIC_SLOT.match(bare(name)) and not re.search(r"(?:\bquestion|\bfield)\s*\d+$|^\W*\d*$|__c$", said, re.I) else None
+    return {"object": obj, "field": name, "label": plain(custom) or named or info.get("label") or fallback or name, "type": info.get("type")}
 
 
 # ---- components ------------------------------------------------------------------------------------------------------
@@ -237,7 +248,7 @@ def metadata_components(raw, index, durable, problems):
                         problems.append(f"Component {name}: a field points to a field this catalog could not resolve "
                                         f"({stored}); it may be deleted or unreadable")
                     continue
-            item = labelled(field_obj, field_name, val(f_config, "customLabel__c"), index, val(field, "MasterLabel"))
+            item = labelled(field_obj, field_name, own_words(f_config), index, val(field, "MasterLabel"))
             if unresolved:
                 item["unresolved"] = True
             if any(val(x, f"{NS}required__c") or val(x, "required__c") for x in (field, f_config, field_config.get(val(field, "QualifiedApiName")))):
@@ -278,7 +289,7 @@ def json_fields(root, obj, index):
             if not isinstance(name, str) or not name:
                 continue
             field_obj = canonical_object(val(field, "Object__r.QualifiedApiName") or val(field, "Object__c") or obj)
-            item = labelled(field_obj, ns(name), val(field, "customLabel__c") or val(field, "Label_Rich_Text__c"), index)
+            item = labelled(field_obj, ns(name), own_words(field), index)
             item["section"] = title
             if val(field, "required__c"):
                 item["required"] = True
@@ -334,7 +345,7 @@ def record_components(raw, index, metadata_names, problems):
             fields, sections, uses, rules = [], [], [], None
             for child in sorted(child_fields.get(row.get("Id"), []), key=lambda f: (val(f, f"{NS}Form_Component_Section__r.{NS}position__c") or 0, val(f, f"{NS}position__c") or 0)):
                 if val(child, f"{NS}fieldName__c"):
-                    item = labelled(canonical_object(val(child, f"{NS}Object__c") or obj), ns(val(child, f"{NS}fieldName__c")), val(child, f"{NS}customLabel__c"), index)
+                    item = labelled(canonical_object(val(child, f"{NS}Object__c") or obj), ns(val(child, f"{NS}fieldName__c")), own_words(child), index)
                     item["section"] = plain(val(child, f"{NS}Form_Component_Section__r.{NS}title__c"))
                     fields.append(item)
                 if val(child, f"{NS}referenceFormComponent__c"):

@@ -45,7 +45,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field as dataclass_field
 
-from . import commonsections, dateparts, signers
+from . import commonsections, dateparts, signers  # commonsections puts the plugin's shared/lib on the path
+
+import otherparty  # noqa: E402  whose answer a question asks for: the applicant's own or another party's
 
 # Which role a connector node implies. Node order decides slot 1 vs slot 2 when
 # a form collects two people.
@@ -318,6 +320,8 @@ class FieldProposal:
     collided_with: str = ""
     # What kind of sensitive information the question collects (sensitive.py), or "".
     sensitive: str = ""
+    # The words a new field is named by when the label alone does not say whose it is ("Referrer Email"), or "".
+    named_for: str = ""
 
 
 # Words that mean the same thing on a form and in the packaged field labels.
@@ -404,7 +408,20 @@ _PERSON_NAME = re.compile(r"\b(first|last|given|family|sur)\s*name\b", re.I)
 _ORG_NAME = re.compile(r"\b(organi[sz]ation|company|business|agency|employer)\b", re.I)
 
 
-def section_roles(document: dict) -> dict[str, str]:
+def other_parties(document: dict) -> dict[str, str]:
+    """{field id: party} for the questions about a referrer, a reference, an emergency contact or another organization
+    (shared/lib/otherparty.py), marked on the field (``other_party``) for form-design. Safe to run twice. A parent's or
+    guardian's questions are signers.py's."""
+    guardians = signers.guardian_ids(document)
+    found = {i: who for i, who in otherparty.of_document(document).items() if i not in guardians}
+    for entry in document["fields"]:
+        entry.pop("other_party", None)
+        if entry["id"] in found:
+            entry["other_party"] = found[entry["id"]]
+    return found
+
+
+def section_roles(document: dict, others: dict[str, str] | None = None) -> dict[str, str]:
     """Which packaged role each section reads as, for forms with no connector.
 
     With no object graph, "Email" matches Contact1_Email and Company_Email
@@ -412,6 +429,9 @@ def section_roles(document: dict) -> dict[str, str]:
     first and last name is a person (the first such section Contact1, the next
     Contact2); one asking for an organization's name, and no person's, is the
     Company. The role stays a guess, so the row is still a question.
+
+    Another party's questions (``others``) never make a section the applicant's: a referrer asked before the applicant
+    took Contact 1 (issue 666). A referrer's own section with a first and last name is Contact 2 when nobody else is.
     """
     roles: dict[str, str] = {}
     people = 0
@@ -419,7 +439,7 @@ def section_roles(document: dict) -> dict[str, str]:
     guardians = signers.guardian_ids(document)
     for entry in document["fields"]:
         # A parent or guardian beside another person is Contact 2 wherever they come on the form (guardian_roles).
-        if entry.get("id") not in guardians:
+        if entry.get("id") not in guardians and entry.get("id") not in (others or {}):
             by_section.setdefault(entry.get("section_path") or "", []).append(entry.get("label") or "")
     for section, labels in by_section.items():
         if any(_PERSON_NAME.search(label) for label in labels):
@@ -428,6 +448,10 @@ def section_roles(document: dict) -> dict[str, str]:
                 roles[section] = f"Contact{people}"
         elif any(_ORG_NAME.search(label) for label in labels):
             roles[section] = "Company"
+    named = {e.get("section_path") or "" for e in document["fields"] if (others or {}).get(e.get("id")) in ("referrer", "other organization")
+             and _PERSON_NAME.search(e.get("label") or "")} - set(roles)
+    if len(named) == 1 and people < 2 and not guardians and "emergency contact" not in (others or {}).values():
+        roles[named.pop()] = "Contact2"
     # A nested section ("Your Information/tfa_936": gender, phone, email) shares the role of its sibling that asks
     # the name, through their common parent; a page (a one-segment path) never takes a role this way.
     for section, role in list(roles.items()):
@@ -662,7 +686,10 @@ def build(document: dict, schema, computed_ids: set[str] | None = None,
     addresses = {} if compound_address else _address_assignments(document)
     condition_drivers = _condition_driver_ids(document)
     shape_cache: dict = {}
-    roles_by_section = {} if connector_is_authoritative else section_roles(document)
+    others = other_parties(document)
+    if connector_is_authoritative:
+        others = {}  # the connector says which record each answer goes to
+    roles_by_section = {} if connector_is_authoritative else section_roles(document, others)
     match_labels = _match_labels(document)
     org_roles = {} if connector_is_authoritative else organization_followers(document)
     second_person = {} if connector_is_authoritative else guardian_roles(document)
@@ -694,11 +721,14 @@ def build(document: dict, schema, computed_ids: set[str] | None = None,
             proposals.append(_propose_address(entry, hits, addresses, schema))
             continue
         asked = dateparts.as_date_question(entry, group) if group else entry
+        section_role = role_of(entry.get("section_path") or "", roles_by_section)
         proposal = _propose(
             asked, hits, schema, person_slots, label_to_ids, computed_ids,
             connector_is_authoritative,
-            second_person.get(entry["id"]) or org_roles.get(entry["id"]) or role_of(entry.get("section_path") or "", roles_by_section),
+            ("Contact2" if section_role == "Contact2" else None) if entry["id"] in others
+            else second_person.get(entry["id"]) or org_roles.get(entry["id"]) or section_role,
             None if group else match_labels.get(entry["id"]),
+            others.get(entry["id"]),
         )
         _apply_target_shape(proposal, hits, force_app, shape_cache, org)
         if group:
@@ -1057,7 +1087,8 @@ def _propose_address(entry, hits, addresses, schema) -> FieldProposal:
 def _propose(entry, hits, schema, person_slots, label_to_ids, computed_ids,
              connector_is_authoritative: bool = True,
              section_role: str | None = None,
-             match_label: str | None = None) -> FieldProposal:
+             match_label: str | None = None,
+             other: str | None = None) -> FieldProposal:
     label = (entry["label"] or "").strip()
     targets = [f"{n['sobject']}.{m['target_field_label']}" for n, m in hits]
     notes: list[str] = []
@@ -1113,7 +1144,7 @@ def _propose(entry, hits, schema, person_slots, label_to_ids, computed_ids,
         # all of them and make the client confirm the slot - matching "First
         # Name" against nothing is worse than matching it against Contact1 and
         # asking.
-        pool = [f for f in schema.mappable() if not f.is_generic_slot]
+        pool = [f for f in schema.mappable() if not f.is_generic_slot and _same_party(f, label, other, section_role)]
         notes.append(
             "No connector exists for this source, so the person/role slot could "
             "not be derived from an object graph. Confirm the slot (Contact 1 vs "
@@ -1131,12 +1162,15 @@ def _propose(entry, hits, schema, person_slots, label_to_ids, computed_ids,
         if section_role == "Contact2":
             # "Parent or guardian email" outside a section of its own: the words that say whose, not what.
             asked = (asked - _GUARDIAN_WORDS) or asked
+    if other:
+        asked = (asked - otherparty.WHOSE) or asked
+        notes.append(f"It asks about the {other}, never the applicant, so the applicant's own packaged fields are not offered.")
     if match_label:
         notes.append(f'Matched as "{match_label}": the label alone says too little.')
 
     ranked = []
     for candidate in pool:
-        score = _score(asked, _tokens(candidate.label))
+        score = _score(asked, _tokens(candidate.label) - (otherparty.WHOSE if other else set()))
         # A question that says what it is about ("Other Languages") never matches on a bare word alone ("Other")
         if asked - _KIND_WORDS and not (asked & _tokens(candidate.label)) - _KIND_WORDS:
             score = 0.0
@@ -1197,11 +1231,12 @@ def _propose(entry, hits, schema, person_slots, label_to_ids, computed_ids,
         return _ranked(proposal, ranked, best_score)
 
     disposition = "create_org_canonical" if role else "create_form_specific"
+    own_name = otherparty.named(other, label) if other else ""
     proposal = FieldProposal(
         field_id=entry["id"], label=label, section_path=entry["section_path"],
         origin=_origin(entry, computed_ids),
-        disposition=disposition, staging_field=_suggest_name(match_label or label, role),
-        staging_label=_short_label(label), confidence="medium" if role else "high",
+        disposition=disposition, staging_field=_suggest_name(own_name or match_label or label, role),
+        staging_label=_short_label(own_name or label), named_for=own_name, confidence="medium" if role else "high",
         evidence=(
             f"No packaged {role} field covers this; it is role-shaped, so name it "
             "for the role and every later form reuses it."
@@ -1211,6 +1246,16 @@ def _propose(entry, hits, schema, person_slots, label_to_ids, computed_ids,
         targets=sorted(set(targets)), candidates=candidates, notes=notes,
     )
     return _ranked(proposal, ranked, best_score)
+
+
+def _same_party(candidate, label: str, other: str | None, section_role: str | None) -> bool:
+    """Whether a field can hold this question's answer by whose it is. Another party's question goes on a field that names
+    that party, or on the Contact 2 block when its section is the second person; the applicant's name, email, phone or
+    organization never goes on a field named for another party (issue 666)."""
+    theirs = otherparty.party(f"{candidate.label} {candidate.local_name.replace('_', ' ')}")
+    if other:
+        return theirs == other or (candidate.role == "Contact2" and section_role == "Contact2")
+    return not (theirs and otherparty.kind(label)) or otherparty.party(label) == theirs
 
 
 def _ranked(proposal: FieldProposal, ranked: list, score: float) -> FieldProposal:
@@ -1265,15 +1310,17 @@ def resolve_collisions(proposals, schema=None) -> list[str]:
                 loser.staging_field, loser.staging_label = free.api_name, free.label
                 where = f"the next closest packaged field, {free.label} ({free.api_name})"
             else:
-                name = _suggest_name(loser.label or loser.field_id, None)
+                words = loser.named_for or loser.label or loser.field_id
+                name = _suggest_name(words, None)
                 suffix = 2
                 while name in taken:
-                    name = f"{_suggest_name(loser.label or loser.field_id, None)[:-3]}_{suffix}__c"
+                    name = f"{_suggest_name(words, None)[:-3]}_{suffix}__c"
                     suffix += 1
                 loser.staging_field, loser.staging_label = name, _short_label(loser.label or loser.field_id)
                 where = f"a new field, {name}"
             taken.add(loser.staging_field)
-            loser.disposition = "ask_client"
+            # Another party's question on a new field of its own is that field, never a decision that waits (issue 666)
+            loser.disposition = "create_form_specific" if loser.named_for and free is None else "ask_client"
             loser.confidence = "low"
             loser.collided_with = keeper.field_id
             loser.notes.append(
@@ -1326,7 +1373,7 @@ def deduplicate_names(proposals, schema=None) -> list[str]:
                 break
 
         for word_limit in range(6, 13):
-            longer = _suggest_name(proposal.label, role, word_limit)
+            longer = _suggest_name(proposal.named_for or proposal.label, role, word_limit)
             if longer not in taken:
                 name = longer
                 break

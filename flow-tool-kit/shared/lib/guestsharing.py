@@ -88,7 +88,8 @@ def answer_rules(path):
 
 
 def in_a_package(path):
-    """True when the file sits in a package folder: any force-app, or a packageDirectories folder of the project above it."""
+    """True when the file sits in a package folder: any force-app, or a packageDirectories folder of any project above it (a
+    project inside another one's package folder never hides the outer package)."""
     path = os.path.realpath(path)
     if "force-app" in path.split(os.sep):
         return True
@@ -101,7 +102,8 @@ def in_a_package(path):
                     packages = [os.path.realpath(os.path.join(folder, p["path"])) for p in json.load(f)["packageDirectories"]]
             except (OSError, ValueError, KeyError, TypeError):
                 return True  # a project file that cannot be read never proves the folder is outside a package
-            return any(path.startswith(p.rstrip(os.sep) + os.sep) for p in packages)
+            if any(path.startswith(p.rstrip(os.sep) + os.sep) for p in packages):
+                return True
         folder = os.path.dirname(folder)
     return False
 

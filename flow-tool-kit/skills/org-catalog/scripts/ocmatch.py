@@ -98,11 +98,26 @@ FIRST, LAST, FULL = "first name", "last name", "full name"
 NAME_ONLY = {"name", "full", "legal", "printed", "print", "complete", "referral", "reference", "emergency", "your"}
 # Concepts fieldmeaning has no entry for, asked of another person on a form
 EXTRA_CONCEPTS = [("relationship", [{"relationship"}, {"relation"}])]
+# The words an address part's label may use; any other word (a country of birth) makes it another question
+ADDRESS_WORDS = set("address street line 1 2 city town state province region county zip postal post code postcode country mailing home "
+                    "current residential billing shipping other apt unit apartment suite".split())
 
 
 def _fm():
     import fieldmeaning  # the plugin's shared folder, on the path wherever this runs (catalog.py, form-design's matcher)
     return fieldmeaning
+
+
+def address_part(field) -> str | None:
+    """The part of an address a field holds ("address:PostalCode"), so a form's ZIP Code on Mailing_Postal_Code__c is the packaged
+    Address component's Postal Code on Postal_Code__c (issue 674). A billing, shipping or other address stays its own; a mailing
+    address is the person's one address, as the package's conversion reads the plain fields."""
+    import addressparts
+    part = addressparts.loose_part({"field": field.get("field")})
+    if not part or set(_fm().label_words(field.get("label"))) - ADDRESS_WORDS:
+        return None
+    whose = re.match(r"(?:Person)?(Billing|Shipping|Other)", bare(field.get("field") or ""))
+    return f"address:{whose[1] + ' ' if whose else ''}{part}"
 
 
 def concepts(field) -> frozenset:
@@ -115,7 +130,8 @@ def concepts(field) -> frozenset:
     if name and not GENERIC_SLOT.match(name) and name.lower() != "id":
         said |= fm.name_words(name)
     said.discard("c")
-    found = set()
+    part = address_part(field)
+    found = {part} if part else set()
     if "name" in said or {"surname", "firstname", "lastname"} & said:
         if {"first", "given", "firstname"} & said:
             found.add(FIRST)
@@ -205,7 +221,7 @@ def meaning(design, existing, twins=None) -> dict:
     of the design's questions held and the share of the component's fields the design uses, so a component that holds
     everything but adds fields the source never asks scores lower."""
     design, existing = answers(design), answers(existing)
-    out = {"score": 0.0, "asked": len(design), "held": 0, "fields": len(existing), "used": 0, "missing": [], "unused": [], "pairs": []}
+    out = {"score": 0.0, "asked": len(design), "held": 0, "fields": len(existing), "used": 0, "missing": [], "unused": [], "pairs": [], "on": []}
     if not design or not existing:
         return out
     q_order = sorted(range(len(design)), key=lambda q: _identity(design[q]))
@@ -255,14 +271,53 @@ def meaning(design, existing, twins=None) -> dict:
     for q, d in enumerate(design):
         if q not in held:
             out["missing"].append(d.get("label") or d.get("field") or "?")
+            out["on"].append([])
             continue
         out["held"] += 1
+        out["on"].append([existing[f_order[r]] for r in held[q]])  # per question of the design, in its order: the component's own fields that hold it
         out["pairs"].append({"design": d.get("label") or d.get("field"),
                              "component": [existing[f_order[r]].get("label") or existing[f_order[r]].get("field") for r in held[q]]})
     out["used"] = len(used)
     out["unused"] = [existing[i].get("label") or existing[i].get("field") for i in range(len(existing)) if i not in used]
     out["score"] = round(min(out["held"] / len(design), len(used) / len(existing)), 3)
     return out
+
+
+def library_candidate(row, fields_doc):
+    """A component library row as meaning() reads a component: its fields, each with the component's own label when the library
+    carries it, else the org's."""
+    objects, own, fields = (fields_doc or {}).get("objects") or {}, row.get("field_labels") or {}, []
+    for text in row.get("field_names") or []:
+        obj, _, name = str(text).rpartition(".")
+        info = ((objects.get(obj) or {}).get("fields") or {}).get(name) or {}
+        fields.append({"object": obj, "field": name, "label": own.get(text) or info.get("label") or name})
+    smap = row.get("submission_map") or {}
+    return {"name": row["name"], "fields": fields, "submission_map": {"fields": smap, "lookup_field": row.get("lookup_field") or "ALL"} if smap else None}
+
+
+def library_components(index, fields_doc):
+    """(row, candidate) for every active component the org's component library lists with its fields; an older row lists none."""
+    return [(row, library_candidate(row, fields_doc)) for row in (index or {}).get("components") or [] if row.get("field_names") and row.get("active") is not False]
+
+
+def on_same_words(design, fields):
+    """A question with no field yet that a component asks in the very same words, put on that component's field: the field's API name
+    may say more ("Which garden?" on Which_Rent_A_Plot_Garden__c), and the question is the same one."""
+    by_words = {(canonical_object(f.get("object") or SUBMISSION), norm_label(f.get("label"))): f["field"] for f in reversed(fields) if f.get("field") and f.get("label")}
+    return [f if f.get("field") else {**f, "field": by_words.get((canonical_object(f.get("object") or SUBMISSION), norm_label(f.get("label"))))} for f in design]
+
+
+def closest(design, candidates, limit=3):
+    """[(row, meaning)] of the components nearest to a block's questions, the best score first, whatever the score: a block nothing
+    fits still has a nearest one, and saying it with its score is what lets a person disagree (issue 679). Among equal scores the
+    one that shares more words with the questions comes first."""
+    said = lambda text: set(re.findall(r"[a-z]{4,}", str(text or "").lower()))
+    asked, ranked = set().union(set(), *(said(f.get("label")) for f in design)), []
+    for row, candidate in candidates:
+        fit = max((meaning(on_same_words(design, fields), fields) for _, fields in component_views(candidate, {})), key=lambda m: (m["score"], m["held"]))
+        words = said(" ".join([str(row.get("label") or ""), str(row.get("description") or ""), *(str(f["label"]) for f in candidate["fields"])]))
+        ranked.append(((-fit["score"], -fit["held"], -len(asked & words), str(row.get("label") or row["name"])), row, fit))
+    return [(row, fit) for _, row, fit in sorted(ranked, key=lambda r: r[0])[:limit]]
 
 
 def pct(value):

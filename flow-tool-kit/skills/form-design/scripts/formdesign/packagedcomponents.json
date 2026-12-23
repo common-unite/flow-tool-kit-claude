@@ -1,0 +1,154 @@
+{
+ "about": "The Form Submission components the Flow Tool Kit package itself ships, as an org with the package has them (read 2026-12-23 from Form__mdt and Form_Field__mdt). An org's saved component library lists only the org's own. The packaged Table Item is a Table's row form, chosen on the Table, so it is not listed.",
+ "components": [
+  {
+   "name": "FlowToolKit__Form_b76cg7fi8_b76cg7hcj3h06o3l0C7CtdIAF",
+   "label": "Address",
+   "kind": "metadata",
+   "object": "FlowToolKit__Form_Submission__c",
+   "active": true,
+   "packaged": true,
+   "mapped": false,
+   "submission_map": {},
+   "labels_read": true,
+   "field_names": [
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Street__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__City__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__State_Province__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Postal_Code__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Country__c"
+   ],
+   "field_labels": {
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Street__c": "Street",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__City__c": "City",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__State_Province__c": "State/Province",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Postal_Code__c": "Postal Code",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Country__c": "Country"
+   },
+   "required_fields": []
+  },
+  {
+   "name": "FlowToolKit__Primary_Contact_Default",
+   "label": "Primary Contact",
+   "kind": "metadata",
+   "object": "FlowToolKit__Form_Submission__c",
+   "active": true,
+   "packaged": true,
+   "mapped": false,
+   "submission_map": {},
+   "labels_read": true,
+   "field_names": [
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_First_Name__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Last_Name__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Title__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Email__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Email_Type__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Phone__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Phone_Type__c"
+   ],
+   "field_labels": {
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_First_Name__c": "First Name",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Last_Name__c": "Last Name",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Title__c": "Title",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Email__c": "Email",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Email_Type__c": "Email Type",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Phone__c": "Phone",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Phone_Type__c": "Phone Type"
+   },
+   "required_fields": [
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_First_Name__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Last_Name__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Email__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact1_Email_Type__c"
+   ]
+  },
+  {
+   "name": "FlowToolKit__Form_b6hl1ekf3_b6hl1em9e3h06o3l071d89YAA",
+   "label": "Alternate Contact",
+   "kind": "metadata",
+   "object": "FlowToolKit__Form_Submission__c",
+   "active": true,
+   "packaged": true,
+   "mapped": false,
+   "submission_map": {},
+   "labels_read": true,
+   "field_names": [
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_First_Name__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Last_Name__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Title__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Email__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Email_Type__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Phone__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Phone_Type__c"
+   ],
+   "field_labels": {
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_First_Name__c": "First Name",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Last_Name__c": "Last Name",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Title__c": "Title",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Email__c": "Email",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Email_Type__c": "Email Type",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Phone__c": "Phone",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Phone_Type__c": "Phone Type"
+   },
+   "required_fields": [
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_First_Name__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Last_Name__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Email__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Contact2_Email_Type__c"
+   ]
+  },
+  {
+   "name": "FlowToolKit__Form_Organization_Details_Template",
+   "label": "Organization Details",
+   "kind": "metadata",
+   "object": "FlowToolKit__Form_Submission__c",
+   "active": true,
+   "packaged": true,
+   "mapped": false,
+   "submission_map": {},
+   "labels_read": true,
+   "field_names": [
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Company__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Company_Phone__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Website__c"
+   ],
+   "field_labels": {
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Company__c": "Company",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Company_Phone__c": "Phone",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Website__c": "Website"
+   },
+   "required_fields": [
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Company__c"
+   ]
+  },
+  {
+   "name": "FlowToolKit__Form_b7g2lafhb_b7g2lahbm3h06o3l09HYzNYAW",
+   "label": "Support/Help Request",
+   "kind": "metadata",
+   "object": "FlowToolKit__Form_Submission__c",
+   "active": true,
+   "packaged": true,
+   "mapped": false,
+   "submission_map": {},
+   "labels_read": true,
+   "field_names": [
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Type__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Subject__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Priority__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Description__c"
+   ],
+   "field_labels": {
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Type__c": "Type",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Subject__c": "Subject",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Priority__c": "Priority",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Description__c": "Description"
+   },
+   "required_fields": [
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Type__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Subject__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Priority__c",
+    "FlowToolKit__Form_Submission__c.FlowToolKit__Description__c"
+   ]
+  }
+ ]
+}

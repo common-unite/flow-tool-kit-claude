@@ -803,14 +803,20 @@ def analyze_objects(snap, aud, findings, baseline, inventory):
             if base == "Form_Submission__c":
                 prefill = count_of(rows(snap, "prefill_templates")) if "prefill_templates" in snap["results"] else None
                 bad = [r for r in obj_rules if not is_prefill_rule(r)]
-                if (rules_known and obj_rules and not bad) or (not rules_known and prefill is not None and shared <= prefill):
+                if rules_known and obj_rules and not bad:
                     findings.add("MEDIUM", "Form answers", site,
                                  "Anyone on the internet can read the default answers in %d Pre-fill Template%s" % (shared, "" if shared == 1 else "s"),
                                  ["A Pre-fill Template is a Form Submission record that holds a form's default answers. Guests never need one shared: "
                                   "a form opens without them."]
-                                 + (["Rule %s: %s" % (r["label"] or r["name"], rule_text(r)) for r in obj_rules] if rules_known else
-                                    ["%d Form Submissions are shared, no more than the %d Pre-fill Templates. The rule's criteria were not read, so "
-                                     "people's own answers may be among them: read them in Setup." % (shared, prefill)]), PREFILL_FIX, obj=obj)
+                                 + ["Rule %s: %s" % (r["label"] or r["name"], rule_text(r)) for r in obj_rules], PREFILL_FIX, obj=obj)
+                    continue
+                if not rules_known and (prefill is None or shared <= prefill):  # the counts alone never say which records are shared
+                    findings.add("HIGH", "Form answers", site,
+                                 "Anyone on the internet can read %d Form Submission record%s, which may hold people's answers" % (shared, "" if shared == 1 else "s"),
+                                 ["The rule's criteria were not read, so whether these are people's own answers or a form's default answers (Pre-fill "
+                                  "Templates) is not known." + ("" if prefill is None else " The org has %d Pre-fill Template%s." % (prefill, "" if prefill == 1 else "s"))],
+                                 ["Read the rule's criteria (Setup, Sharing Settings, Form Submission Sharing Rules) to see which records it shares. Guests need none of them."]
+                                 + PREFILL_FIX, obj=obj)
                     continue
                 evidence = ["%d Form Submission records are shared with the guest%s." % (shared, "" if prefill is None else ", and only %d are Pre-fill Templates" % prefill)]
                 evidence += ["Rule %s: %s" % (r["label"] or r["name"], rule_text(r)) for r in bad]

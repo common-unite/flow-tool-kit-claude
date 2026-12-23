@@ -172,8 +172,12 @@ def _heading(plan: dict) -> dict:
     look = planrules.headings.section({"Header_Title__c": "x", "Section_Frame__c": "box",
                                        "Header_Style__c": "classic" if planrules.headings.band(saved) else "outlined"}, saved, worn)
     band, title = look["band"], look["title_color"]
-    color = BRAND if title.lower() == planrules.style(plan)["brand"].lower() else title
-    return {"headerStyle": "classic" if band else "outlined", "headerBackground": band, "titleColor": color}
+    return {"headerStyle": "classic" if band else "outlined", "headerBackground": band, "titleColor": _bound(title, plan)}
+
+
+def _bound(color: str, plan: dict):
+    """The brand follows the canvas's brand control; any other color is fixed (boards.on_brand)."""
+    return BRAND if color.lower() == planrules.style(plan)["brand"].lower() else color
 
 
 def card(plan: dict, kind: str) -> dict:
@@ -184,7 +188,8 @@ def card(plan: dict, kind: str) -> dict:
                f'<p><strong>Approve:</strong> {esc(effect)}.<br><strong>Decline:</strong> it is not added, and your form stays as you have it.</p>'
                '<p>Nothing is added until you approve it. Answer in a comment on this box, or in your reply.</p></div>')
     look = {"title": name(kind), **_heading(plan)} if kind != "certify" else {"showHeader": False}
-    section = el("FTK.Section", {**look, "frame": "box", "borderColor": BRAND, "borderSize": 1}, _controls(kind))
+    frame = _bound(planrules.headings.frame_color(planrules.headings.theme(plan), planrules.saved_tokens(plan)), plan)
+    section = el("FTK.Section", {**look, "frame": "box", "borderColor": frame, "borderSize": 1}, _controls(kind))
     return {**el("div", {"class": "fd-suggestion"}, head, section), "suggestion": kind}
 
 

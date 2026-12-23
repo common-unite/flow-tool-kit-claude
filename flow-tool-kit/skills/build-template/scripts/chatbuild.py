@@ -82,6 +82,7 @@ import html.parser
 import json
 import pathlib
 import re
+import shlex
 import sys
 import tempfile
 import urllib.parse
@@ -89,6 +90,7 @@ import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 from sforg import BuildError, quoted  # noqa: E402
+import shortform  # noqa: E402  a section's form, short as it is written and whole as it is compared (issue 671)
 
 N = "FlowToolKit__"
 API = "/services/data/v67.0"
@@ -126,7 +128,11 @@ NICE = (r"(?:please|thanks|thank you|now|correct|confirmed|i confirm|i agree|i d
 HURRY = r"(?:hurry(?: up)?|quick(?:ly)?|fast|right (?:now|away)|straight away|asap|let's go|let's do it|do it now)"
 # A verb that means the question's own action (issue 442): "deploy" is a create, a build or an add said in a developer's words. Only these;
 # a verb for another action (assign, delete, publish, send) is never one.
-SAME_ACT = {"create": ("deploy",), "build": ("deploy",), "make": ("deploy",), "add": ("deploy",)}
+# "Build it" is what the person came for, so it is a yes to every question about creating what the build needs (issue 676), and never to
+# giving somebody access. "Build the form" names another step, so only the question about the whole build takes it (BUILD_IT, EVERYTHING).
+SAME_ACT = {"create": ("deploy", "build"), "build": ("deploy",), "make": ("deploy", "build"), "add": ("deploy", "build")}
+BUILD_IT = r"(?:please )?(?:go ahead and )?(?:you can )?build (?:it all|all of it|everything|the (?:whole )?form)"
+EVERYTHING = r"(?:to )?(?:all of (?:it|this|that)|everything(?: named here)?|it all|the whole (?:thing|build)|the lot)"
 BEFORE = r"(?:(?:ok|okay|sure|great|perfect|please|thanks|thank you|that works(?: for me)?|(?:sounds|looks) good(?: to me)?),? )"
 TWICE = re.compile(r"\b(yeah|yep|yup|sure|great|ok|okay|perfect|that works|(?:sounds|looks) good)(?:,? \1)+\b|\bnow that\b")  # "yeah, yeah", "yes, now that works"
 DOTS = re.compile(r"\.\s*\.")
@@ -1148,6 +1154,8 @@ def yes_pattern(state: dict) -> re.Pattern:
         # the verb alone is the question's own action too ("yes, deploy", issue 442): what it acts on, when said, is still only what the question names
         # "there" is the question's own org said back ("create the 16 fields there", issue 627): the question names one org, and another is never "there"
         act = rf"(?:please )?(?:go ahead and )?(?:you can )?{any_of([*to['do'], *same])}(?: {who}(?:{'|'.join(forms)})" + (rf"(?: {any_of(where)})?" if where else "") + "(?: there)?)?"
+        act = rf"(?:{act}|{BUILD_IT})" if state.get("whole") else act
+        act = rf"(?:{act}|(?:(?:please )?{any_of([*to['do'], 'do'])} )?{EVERYTHING})" if state.get("whole") else act
     text, said = as_asked(state["question"].get("text")), repeats(state)
     again = {"go on": r"(?:please )?(?:go on|carry on|continue)(?: from here)?", "once more": r"(?:please )?(?:send|try) it (?:again|once more)"}
     more = next((p for words, p in again.items() if re.search(rf"\bShall I (?:send it )?{words}(?: from here)?(?: in [^\n]+)?\?$", text)), r"(?!)")
@@ -1281,38 +1289,121 @@ def odd(state: dict, words: str) -> str | None:
 def bare(state: dict, words: str) -> str:
     """The words less every name the question gives: in a name, and around one, quotes and dots are nothing to look at."""
     to = state.get("yes_to") or {}
-    for name in sorted({str(n) for n in (*org_names(state), *(to.get("names") or []), *(to.get("who") or [])) if n}, key=len, reverse=True):
+    matches = [m.get(k) for m in state.get("library") or [] for k in ("name", "label", "section")]
+    for name in sorted({str(n) for n in (*org_names(state), *(to.get("names") or []), *(to.get("who") or []), *matches) if n}, key=len, reverse=True):
         words = re.sub(rf"(?<!\w)[\"\u201c]?{re.escape(name)}[\"\u201d]?(?!\w)", " x ", words, flags=re.I)
     return words.strip()
 
 
-REUSE_SAID = re.compile(r"(?:^|, )(?:and )?reuse (?:your |the |my )?(.+?)(?=, |$)")
+# How a yes names a component the build question offered (issue 668: "reuse our Emergency Contact" was refused, only "your", "the" and
+# "my" being known). The offered name is found first, wherever it stands, and the ordinary words that take it are read around it: a verb, whose
+# it is, what it is, for which section. What is left has to be a plain yes by itself (yes_pattern), so a no, a doubt, a condition, a
+# question, a change or a component nobody offered always leaves a word that is not one, and the answer is refused.
+_PICK = "\ue000"  # a name of the question's own, in the words as they are compared: in no keyboard's text
+_WHOSE = r"(?:(?:our|your|the|my|this|that|its|their|org's|existing|own|current|same|saved|shared|suggested|matching|of|one|you|found|we|already|have) )*"
+_WHAT = (r"(?: (?:form |library )?(?:component|components|block|blocks|section|sections|form|one|piece))?"
+         r"(?: (?:that )?(?:we|you|i)(?: already)? (?:have|found|suggested|offered)(?: already)?)?(?: (?:from|in) (?:our|your|the|my) (?:component )?(?:library|org))?")
+_SOFT = r"(?:(?:i'd like to|i would like to|we'd like to|we would like to|i want to|we want to|you can|let's|please|also|just|and|to|do) )*"
+_VERB = (_SOFT + r"(?:re-?using|re-?use|using|use|keeping|keep|including|include|going with|go with|bringing in|bring in|pulling in|pull in|taking|take|picking|pick|with|"
+         r"yes to|yes for|yes on)")
+# With no name: "reuse it" when one was offered, "reuse both" or "use all of them" when several were
+_ONE = (_SOFT + r"(?:re-?(?:use|using) (?:it|that|this|ours|yours|mine|" + _WHOSE + r"(?:component|block|one))|"
+        r"(?:use|using|keep|keeping|go with|with|yes to) (?:ours|(?:our|your|the) " + _WHOSE + r"(?:component|block)))")
+_ALL = (_SOFT + r"(?:re-?(?:use|using) (?:them|these|those|" + _WHOSE + r"(?:components|blocks|ones))|"
+        r"(?:re-?use|re-?using|use|using|keep|keeping|go with|with|yes to) (?:BOTH|all)(?: (?:of )?(?:them|these|those|" + _WHOSE + r"(?:components|blocks|ones)))?)")
+_TAIL = (r"(?:,? (?:too|as well|also|please|as it is|as is|there|again|for (?:it|that|this|that one|that section|this section|the section|that part)|"
+         r"instead of (?:a new one|making a new one|building a new one|building it new|building new|making it new)|rather than (?:a new one|building a new one|building it new)))*")
+
+
+def _words(name) -> str:
+    """A component's name as a person types it: "Grant | References" and "Grant_References" are both "grant references"."""
+    return re.sub(r"[\s|_/&()\[\]-]+", " ", plain(name).replace(",", " ")).strip()
+
+
+def not_listed(plan: dict, state: dict) -> list[str]:
+    """The library matches a plan asks that this file's question did not list: found when the library was refreshed after it was asked."""
+    listed = {m.get("question") for m in state.get("library") or []}
+    found = [c["library_match"] for c in plan.get("components") or [] if (c.get("library_match") or {}).get("name")
+             and not c["library_match"].get("answer") and c.get("decision") != "reuse"]
+    return [m.get("question") or m["name"] for m in found if m.get("question") not in listed]
+
+
+def offered(state: dict) -> dict:
+    """{the words that name it: (the component, its section or None)} for every library match the question lists: its name, its label,
+    and its section's title ("reuse our References") while only one match is for a section called that."""
+    keys, titles = {}, collections.Counter(_words(m.get("section")) for m in state.get("library") or [])
+    for match in state.get("library") or []:
+        for key in (match.get("name"), match.get("label")):
+            if _words(key):
+                keys[_words(key)] = (match["name"], None)
+    for match in state.get("library") or []:
+        title = _words(match.get("section"))
+        if title and titles[title] == 1:
+            keys.setdefault(title, (match["name"], match["section"]))
+    return keys
 
 
 def library_named(state: dict, words: str) -> tuple[list[str], list[str], str]:
-    """A yes to a build question that listed component library matches (issue 545) may name the ones to reuse ("Yes, build it,
-    reuse your Home address"): (the match names said, the names said that are no match, the words without those clauses)."""
-    keys = {}
-    for match in state.get("library") or []:
-        for key in (match.get("name"), match.get("label"), str(match.get("name") or "").replace("_", " ")):
-            if plain(key):
-                keys[plain(key)] = match["name"]
+    """A yes to a build question that listed component library matches (issue 545) may name the ones to reuse ("Yes, build it, and
+    reuse our Emergency Contact"): (the match names said, the names said that are no match, the words without those clauses). One offered
+    for several sections is every one of them, or "<name> for <section>" when the yes says which."""
+    keys = offered(state)
     if not keys:
         return [], [], words
-    named, unknown = [], []
+    said, order = plain(words), []
+    sections = {}
+    for match in state.get("library") or []:
+        sections.setdefault(match["name"], {})[_words(match.get("section"))] = match.get("section")
+    for key in sorted(keys, key=len, reverse=True):
+        pattern = r"[\s|_/&()\[\]-]+".join(re.escape(w) for w in key.split())
+
+        def mark(found, name=keys[key]) -> str:
+            order.append([*name, _words(found[0])])
+            return f"{_PICK}{len(order) - 1}{_PICK}"
+        said = re.sub(rf"(?<![\w{_PICK}]){pattern}(?![\w{_PICK}])", mark, said)
+
+    def beside(found) -> str:  # "our Emergency Contact for the Emergency Contact section": its own section, said beside it
+        first, second = order[int(found[2])], order[int(found[3])]
+        if first[0] != second[0] or second[2] not in sections[first[0]]:
+            return found[0]
+        first[1] = sections[first[0]][second[2]]
+        return found[1]
+    said = re.sub(rf"({_PICK}(\d+){_PICK}{_WHAT}) (?:for|in|as) {_WHOSE}{_PICK}(\d+){_PICK}(?: section)?", beside, said)
+    every = list(dict.fromkeys(name for name, _ in keys.values()))
+    if not order:  # no name, and a word for what was offered: one match, or all of them
+        clause = _ONE if len(every) == 1 else _ALL.replace("BOTH", "both" if len(every) == 2 else "all")
+        rest = re.sub(rf"(?:^|(?<=[\s,]))(?:and )?{clause}{_TAIL}(?=,|$| and )", lambda found: "yes" if found[0].startswith("yes ") else "", said)
+        return (sorted(every), [], _joined(rest)) if rest != said else ([], _unknown(said), _joined(said))
+    pick = rf"{_WHOSE}{_PICK}\d+{_PICK}{_WHAT}"
+    several = rf"{pick}(?:(?:,? and |, )(?:also )?{pick})*"
+    taken: set = set()
 
     def take(found) -> str:
-        for part in re.split(r" and |, ", found[1]):
-            part = re.sub(r" for .+$", "", re.sub(r" (?:component|block)$", "", part.strip()))
-            (named if part in keys else unknown).append(keys.get(part, part))
-        return ""
-    rest = REUSE_SAID.sub(take, plain(words)).strip(" ,")
-    return sorted(set(named)), unknown, rest
+        for name, section, _ in (order[int(n)] for n in re.findall(rf"{_PICK}(\d+){_PICK}", found[0])):
+            taken.add(f"{name} for {section}" if section and len(sections[name]) > 1 else name)
+        return "yes" if found[0].startswith("yes ") else ""  # "yes to our Emergency Contact" is a yes as well
+    rest = re.sub(rf"(?:^|(?<=[\s,]))(?:and )?{_VERB} {several}(?: re-?used)?{_TAIL}(?=,|$| and )", take, said)
+    rest = re.sub(rf"(?:^|(?<=, )|(?<=\band )|(?<=\bplus ))(?:also )?{several}{_TAIL}(?=,|$| and )", take, rest)  # the question's own rule: a yes that names it
+    unknown = _unknown(rest)
+    rest = re.sub(rf"{_PICK}(\d+){_PICK}", lambda m: order[int(m[1])][2], rest)
+    return sorted(taken), unknown, _joined(rest)
+
+
+def _unknown(said: str) -> list[str]:
+    """What the words ask to reuse that the question never offered."""
+    found = re.findall(rf"(?:^|, |\band |\byes )re-?use ([^,{_PICK}]+?)(?=,|$| and )", said)
+    return [x for y in found if (x := re.sub(rf"^{_WHOSE}|{_WHAT}$", "", y).strip())]
+
+
+def _joined(rest: str) -> str:
+    """What is left of the words once a clause is taken out of them: the comma or the "and" that only joined it goes too."""
+    rest = re.sub(r"(?:^|(?<=,))\s*(?:and|plus)(?=\s*(?:,|$))|(?:\s(?:and|plus))(?=\s*(?:,|$))", "", re.sub(r"\s+", " ", rest))
+    return plain(re.sub(r"^\s*(?:and|plus)\s", "", re.sub(r"(,\s*)(?:and|plus) (?=,)", r"\1", rest)))
 
 
 def reuse_next(state: dict) -> str:
     return (f"The yes names {', '.join(state['reuse'])} to reuse: run buildtemplate.py <plan.json> --dry-run --chat --reuse "
-            f"{','.join(state['reuse'])} --answered <this file> --out <a new file>, then chatbuild.py next on the new file. "
+            f"{shlex.quote(','.join(state['reuse']))} --answered <this file> --out <a new file>, then chatbuild.py next on the new file. "
             "The yes goes with it: nothing is asked again")
 
 
@@ -1391,6 +1482,11 @@ def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
         raise BuildError("That question was asked in another chat, so its answer starts nothing here: chatbuild.py resume reads what exists, then asks again.")
     if asked.get("answered"):
         raise BuildError("That question has had its answer already. Nothing more is sent on it. If they ask for it later, chatbuild.py resume reads what is there and asks anew.")
+    plan = json.loads(pathlib.Path(state["plan"]).read_text(encoding="utf-8")) if state.get("plan") and pathlib.Path(state["plan"]).is_file() else {}
+    missed = not_listed(plan, state)
+    if missed:  # the plan was matched again after this question (issue 668), so its yes answers less than there is to answer
+        raise BuildError(f"The component library was refreshed after that question, and it now fits more: {' '.join(missed)} So nothing is sent. Run "
+                         "buildtemplate.py's dry run again and ask its question.")
     words, before = str(words or ""), heard()
     if NO.match(words.strip().replace("\u2019", "'")):
         close("no")
@@ -1424,6 +1520,9 @@ def say_yes(state: dict, words: str, question_id: str | None = None) -> dict:
         again = {r["step"] for r in state["requests"] if {"expects_rows", "expects_whole", "expects_xml"} & set(r) and r.get("until") not in state["done"]}
         state["done"] = [s for s in state["done"] if s not in again]  # what a question rests on is read after its own yes, every time
     named = library_named(state, words)[0]
+    if state.get("whole") and not named:
+        import wholebuild
+        return {"yes": words, "next": wholebuild.next_steps(state)}
     if named:  # the build question listed them: the yes answers it, and the requests are written again with them (issue 545)
         state["reuse"] = named
         return {"yes": words, "reuse": named, "next": reuse_next(state)}
@@ -1456,6 +1555,9 @@ def give(state: dict) -> dict:
         raise BuildError(state["stuck"])
     if state.get("reuse"):
         raise BuildError(reuse_next(state))
+    if state.get("whole") and state.get("yes"):
+        import wholebuild
+        raise BuildError(wholebuild.next_steps(state))
     if state.get("yes") and not stale(state):
         state["active"] = now().isoformat()
     elif state.get("yes") and (upcoming(state) or state.get("unclear")) and not state.get("resume"):
@@ -1660,6 +1762,8 @@ def org_read(state: dict, rows) -> dict:
 @kept
 def resume(state: dict) -> dict:
     """A file from another chat, or left for a while: the yes in it starts nothing. What is there is read, shown, and asked about."""
+    if state.get("whole"):
+        raise BuildError("This file asks about the whole build, and nothing is sent from it. Run the dry run again: it reads what is there and asks about what is left.")
     if state.get("batch"):  # fields handed out with no answer recorded are looked for by name before any is sent again
         b = batch_of(state)
         for step in b["out"]:
@@ -2106,7 +2210,8 @@ def batch_looked(state: dict, look: dict, answer) -> dict:
 # ---------------------------------------------------------------- records saved together, in one collection call (issue 361)
 TOGETHER_PATH = f"{API}/composite/sobjects"  # up to MOST records of any objects in one call; allOrNone false answers for each record
 MOST = 200  # Salesforce's own limit for one collection call
-WRITE_SIZE = 60000  # what one collection call carries, as sent: a long form's sections go in more than one
+WRITE_SIZE = 60000  # what one collection call carries, as sent
+SECTIONS_SIZE = 20000  # and one of sections, whose forms the model writes letter by letter: a call that fails costs about a minute, not three (issue 671)
 TOGETHER_NEXT = ("send it as printed, in one call (Headless 360: dispatch with url = path, method and body; no skillId is printed for it). Save the whole answer, "
                  "the list with one result for each record, and record it with chatbuild.py sent --step <its step> --rows <that file>, then chatbuild.py next. "
                  "Say the say line, and nothing else")
@@ -2193,7 +2298,7 @@ def give_together(state: dict, request: dict) -> dict:
     group = together_group(state, request)
     if len(group) == 1:
         return {}  # one record goes by itself, as any other
-    to_send = chunked(group, WRITE_SIZE)
+    to_send = chunked(group, SECTIONS_SIZE if request.get("object") == SECTION else WRITE_SIZE)
     at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     t["calls"] += 1
     t["out"], t["step"] = [r["step"] for r in to_send], f"{request['together']}/{request['kind']}:{t['calls']}"
@@ -2547,8 +2652,16 @@ def same_html(a, b) -> bool:
 
 
 def same_field(obj: str | None, key: str, a, b) -> bool:
-    """One field of a record, as Salesforce keeps it: its rich text by what it says, everything else exactly."""
-    return same(a, b) or key.removeprefix(N) in RICH.get(obj, ()) and same_html(a, b)
+    """One field of a record, as Salesforce keeps it: its rich text by what it says, a section's form as the package holds it, everything else exactly."""
+    return same(a, b) or key.removeprefix(N) in RICH.get(obj, ()) and same_html(a, b) or \
+        key == N + "FormConfigJSON__c" and same_json(whole_form(a), whole_form(b)) and isinstance(whole_form(a), dict)
+
+
+def whole_form(value):
+    """A section's FormConfigJSON__c with its own form opened and every value left out of it said, so the full design is compared whatever
+    shape either side is stored in; any other value as it is."""
+    found = shortform.opened(value)
+    return value if found is None else found
 
 
 def same_json(a, b) -> bool:
@@ -2805,7 +2918,7 @@ def json_changes(a, b, at: tuple = ()) -> list[tuple]:
 
 def json_below(sent_value, got) -> str:
     """The same, with the keys and the values as they are stored, for the end of the reply."""
-    changes = json_changes(sent_value, got)
+    changes = json_changes(whole_form(sent_value), whole_form(got))
     value = lambda v: "nothing" if v is NOTHING else shown(v, 120)
     return "; ".join(f"{' > '.join(map(str, at)) or 'all of it'}: designed {value(a)}, in the org {value(b)}" for at, a, b in changes[:20]) + (
         f"; and {len(changes) - 20} more" if len(changes) > 20 else "")
@@ -2861,8 +2974,8 @@ def questions_dropped(requests: list, ids: dict, sections: list) -> list[str]:
         if not old or new is None:
             continue
         was, now = {}, {}
-        parts_of(old, was, [])
-        parts_of(new, now, [])
+        parts_of(whole_form(old), was, [])
+        parts_of(whole_form(new), now, [])
         kept = {filled_in(x).casefold() for k, x in now.items() if k[0] == "question"}
         for k, x in was.items():
             field = filled_in(x)
@@ -2875,6 +2988,7 @@ def questions_dropped(requests: list, ids: dict, sections: list) -> list[str]:
 def form_in_words(sent_value, got) -> list[str]:
     """What differs in a section's form, by its questions' labels and its rules' names: no key and no stored value."""
     a, b, rest_a, rest_b = {}, {}, [], []
+    sent_value, got = whole_form(sent_value), whole_form(got)
     parts_of(sent_value, a, rest_a)
     parts_of(got, b, rest_b)
     for key in [k for k in a if k not in b and k[0] == "question" and filled_in(a[k])]:  # its own name is gone there: it is the one that fills in the same field
@@ -2995,6 +3109,17 @@ def pictures_not_set(later: list) -> str | None:
             f"{'it' if one else 'them'} are at the end of this reply.")
 
 
+def as_designed(later: list) -> str:
+    """How the opening's own sentence ends. A section that reuses a component holds only its name, so its read back says nothing of what the
+    component asks: that comparison is the follow-up's (buildtemplate.py reused_follow_up), and "designed" is said only when it found nothing."""
+    row = next((r for r in later if "not_as_designed" in r), {})
+    differ, unseen = row.get("not_as_designed") or [], row.get("not_compared") or []
+    if not differ and not unseen:
+        return "designed, field by field."
+    return ("sent, field by field." + ("\nNot as designed, because a reused component shows its own questions:\n" + "\n".join(f"- {d}" for d in differ) if differ else "")
+            + (f"\nNot compared with the design: what the reused component asks in {', '.join(unseen)}." if unseen else ""))
+
+
 def closing(state: dict) -> dict:
     """The words a reply about this build opens with, from what the comparison found and from nothing else."""
     found, org = found_out(state), state.get("org") or state["namespace_check"].get("name")
@@ -3006,7 +3131,7 @@ def closing(state: dict) -> dict:
         now = "the form is not compared with the design yet" if found["not_sent"] or found["not_read_back"] else "the form is not as designed"
         later = [{**row, "form": now, "what": f"Not yet: {now}. Once it is built as designed: {row.get('what') or ''}"} for row in later]
     if found["passed"]:
-        first = [state.get("before_you_share_it"), f"Built in {org}, and compared with the design: {whole} read back as they were designed, field by field.",
+        first = [state.get("before_you_share_it"), f"Built in {org}, and compared with the design: {whole} read back as they were " + as_designed(later),
                  pictures_not_set(later)]
         then = "open the reply with say_first, word for word, then what was built, open_it, the follow_ups, and the next step"
     elif found["not_sent"] or found["not_read_back"]:
@@ -3289,6 +3414,8 @@ def main(argv=None) -> int:
             if out["passed"] and plan_path and pathlib.Path(plan_path).is_file():
                 keep(state, pathlib.Path(plan_path))
                 out["plan"] = f"{plan_path} now holds what was made, so the next build uses it"
+        if isinstance(out.get("next"), str):
+            out["next"] = out["next"].replace("<this file>", shlex.quote(str(path)))
         if compares(state):
             plan_path = args.plan or state.get("plan")
             if state["ids"].get("template"):
@@ -3306,7 +3433,7 @@ def main(argv=None) -> int:
         path.write_text(json.dumps(sealed(state), indent=1, ensure_ascii=False), encoding="utf-8")
         sys.exit(f"chatbuild: {error}")
     except BuildError as error:
-        sys.exit(f"chatbuild: {error}")
+        sys.exit(f"chatbuild: {error}".replace("<this file>", shlex.quote(str(path))))
     path.write_text(json.dumps(sealed(state), indent=1, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(out, indent=1, ensure_ascii=False))
     return 1 if args.action == "check" and not out["passed"] else 0

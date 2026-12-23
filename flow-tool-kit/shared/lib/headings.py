@@ -55,6 +55,9 @@ THEME_FIELDS = (*BACKDROP, "headingFontColor__c", "headingSubtitleFontColor__c",
                 "labelSize__c")
 # What a heading falls back to when no style is saved: the SLDS neutrals, and the packaged default theme's border color
 TITLE_DEFAULT, BORDER_TITLE_DEFAULT, BRAND_DEFAULT, THEME_RULE = "#444444", "#3e3e3c", "#0176d3", "#2e8616"
+# The packaged Form Default's icon color (headingIconColor__c). Like its words and its border, a section shows it while the
+# form saves no color of its own (header.js themed, sectionFrameOptions.js yieldingThemeValue)
+THEME_ICON = "#3ba91d"
 # A divider's own (header.js 334 to 341): the packaged default theme's brand color, which fills its shapes and never yields,
 # that theme's words, and the styles that put their title on a shape in the brand color. Its line is pagewords.line
 THEME_BRAND, THEME_WORDS, DIVIDER_LINE_TWO, FILLED = "#52b552", "#032d60", "#706e6b", ("bookmark", "pill")
@@ -237,8 +240,9 @@ def _number(value, default: float) -> float:
 
 
 def _look(tokens: dict, style: str, title, subtitle, icon, own: bool = False, size: int = CLASSIC, theme: dict | None = None,
-          inside: bool = False) -> dict:
-    """inside: drawn by the component itself (an address, a part of a section), so the theme's form background is behind it."""
+          inside: bool = False, worn_brand: str | None = None) -> dict:
+    """worn_brand: the brand color of the form's theme, for a page heading, which takes nothing else of it. inside:
+    drawn by the component itself (an address, a part of a section), so the theme's form background is behind it."""
     given = theme or {}
     first = given if given.get("own") else {}  # a theme's own colors, before the form's; the packaged default's come after
     banded = style in BANDED
@@ -261,12 +265,16 @@ def _look(tokens: dict, style: str, title, subtitle, icon, own: bool = False, si
     subtitle_color = first.get("headingSubtitleFontColor__c") or (first.get("headingFontColor__c") if banded else None) or (
         "#ffffff" if gradient and not (font or line) else None)
     behind = fill or surface or form or tokens.get(CARD) or tokens.get("--ftk-color-surface") or "#ffffff"
-    brand = tokens.get(PRIMARY) or BRAND_DEFAULT
+    brand = tokens.get(PRIMARY) or worn_brand or divider_brand(theme, {})
+    themed = {"title": font, "subtitle": line or font, "icon": given.get("headingIconColor__c")} if own else {}
+    if own and not (given.get("own") or given.get("held")):  # nobody read another theme: the packaged default's own
+        themed = {"title": THEME_WORDS, "subtitle": THEME_WORDS, "icon": THEME_ICON}
     set_size = None if style == "divider" else _px(tokens.get("--ftk-font-size-heading"))
     return {"style": style, "title": title or "", "subtitle": subtitle or "", "icon": icon or None, "band": fill,
-            "title_color": title_color or tokens.get(TITLE) or (BORDER_TITLE_DEFAULT if style == "outlined" else TITLE_DEFAULT),
-            "subtitle_color": subtitle_color or tokens.get(SUBTITLE) or tokens.get("--ftk-color-text-muted") or TITLE_DEFAULT,
-            "icon_color": first.get("headingIconColor__c") or ("#ffffff" if gradient and not given.get("headingIconColor__c") else brand),
+            "title_color": title_color or tokens.get(TITLE) or themed.get("title") or (BORDER_TITLE_DEFAULT if style == "outlined" else TITLE_DEFAULT),
+            "subtitle_color": subtitle_color or tokens.get(SUBTITLE) or tokens.get("--ftk-color-text-muted") or themed.get("subtitle") or TITLE_DEFAULT,
+            "icon_color": first.get("headingIconColor__c") or ("#ffffff" if gradient and not given.get("headingIconColor__c") else
+                                                                  tokens.get(PRIMARY) or themed.get("icon") or brand),
             "rule_color": first.get("borderColor__c") or tokens.get(RULE) or (THEME_RULE if own else brand),
             "gradient": ends, "picture": picture,
             "behind": behind, "dark_end": darkened(fill) if ends and contrast.is_color(fill) else None,
@@ -279,6 +287,12 @@ def divider_brand(theme: dict | None, tokens: dict) -> str:
     It yields to nothing, not even the packaged default's, so it is the form's own only under a theme that has none."""
     worn = theme or {}
     return worn.get("brandColor__c") or (tokens.get(PRIMARY) or BRAND_DEFAULT if worn.get("own") or worn.get("held") else THEME_BRAND)
+
+
+def frame_color(theme: dict | None, tokens: dict) -> str:
+    """A section frame's border: the form's section border color, else its Borders color, else the theme's border color
+    (sectionFrameOptions.js frameBorderStyle). Never the brand by itself: only a form that saves it there has it."""
+    return tokens.get("--ftk-section-border-color") or tokens.get("--ftk-color-border") or (theme or {}).get("borderColor__c") or THEME_RULE
 
 
 def divider(title, subtitle, icon, variant, tokens: dict, theme: dict | None = None, inside: bool = False) -> dict:
@@ -322,15 +336,16 @@ def section(record: dict, tokens: dict, theme: dict | None = None, inside: bool 
             "frame": "box" if style == "outlined" and frame == "clean" else frame}
 
 
-def page(record: dict, tokens: dict) -> dict | None:
+def page(record: dict, tokens: dict, theme: dict | None = None) -> dict | None:
     """A page's own heading, from its fields as the build writes them (writtenform.page_header). A Stacked header (hero) carries
     its other parts too, as stored (merge fields unresolved): kicker (pretitle), lead (body), tags (badges, "; " between them),
-    tags_position and footer."""
+    tags_position and footer. theme: the form's, whose brand color is on every page (formTemplate.js templateThemeStyle) and
+    colors the icon and the line of a form that saves no brand; its other colors never reach a page heading."""
     if not record.get("Header_Title__c"):
         return None
     style = record.get("Header_Style__c") if record.get("Header_Style__c") in ("classicSpread", "hero") else "classic"
     look = _look(tokens, style, record["Header_Title__c"], record.get("Header_Subtitle__c"), record.get("Header_Icon_Name__c"),
-                 size=HERO if style == "hero" else CLASSIC)
+                 size=HERO if style == "hero" else CLASSIC, worn_brand=divider_brand(theme, {}))
     stacked = style == "hero"
     look.update(kicker=(record.get("Header_Kicker__c") or "") if stacked else "", lead=(record.get("Header_Lead__c") or "") if stacked else "",
                 tags=[t.strip() for t in str(record.get("Header_Tags__c") or "").split(";") if t.strip()],
@@ -372,7 +387,7 @@ def every(plan: dict, tokens: dict, parts=None) -> list[tuple[str, dict, bool]]:
     out, worn = [], theme(plan)
     for n, entry in enumerate(plan.get("pages") or [], 1):
         where = f"page {n} ({entry.get('Page_Label__c') or 'untitled'})"
-        head = page({**entry, **writtenform.page_header(entry)}, tokens)
+        head = page({**entry, **writtenform.page_header(entry)}, tokens, worn)
         if head:  # named by the page's own label where the title is its merge field
             out.append((f"{where}, the page heading {head['title'].replace(writtenform.PAGE_LABEL, entry.get('Page_Label__c') or '')!r}", head, False))
         for s in entry.get("sections") or []:

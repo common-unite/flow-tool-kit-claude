@@ -17,7 +17,8 @@ A parent or guardian's own field (Guardian_Signature__c and the rest, planrules.
 design, so the guardian never writes a slot another question or the respondent uses. A field the question's
 `meaning_check.rejected` names is never used for it, so the designer's stated reason wins (any slot
 named there keeps it off the slots). A question on a person who is neither the respondent nor the second contact (a
-reference, a doctor, an employer) never goes on a Contact 1 or Contact 2 field. The fields come from the package's own list
+reference, a doctor, an employer) never goes on a Contact 1 or Contact 2 field, and one about a referrer, a reference or
+another organization never on the applicant's own name, email, phone or Company (shared/lib/otherparty.py). The fields come from the package's own list
 (form-migrate's form-submission-fields.json); without it nothing moves. draw_plan.py runs this before its other rules, so
 plan.json always holds the result. It is a design step: a plan with a `build` record (fields written or created, a template
 built) and build-template's own redraw (draw_plan.py --keep-fields) move nothing, because those fields may exist already. Python 3 standard library only.
@@ -36,6 +37,7 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import fieldmeaning as fm  # noqa: E402
+import otherparty  # noqa: E402
 
 N = fm.N
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -176,10 +178,11 @@ def other_field(field: dict, about: str | None, cat: dict, fits) -> tuple[str, s
     return None
 
 
-def named(field: dict, cat: dict, used: set, refused: set, before: list = (), title: str = "") -> tuple[str, str] | None:
+def named(field: dict, cat: dict, used: set, refused: set, before: list = (), title: str = "", drafted: bool = False) -> tuple[str, str] | None:
     """Rung 1: (packaged field, why) for a packaged named field that holds this question, or None. `before` is the questions
     above it in its section, which a bare "Other" box belongs to. `title` is its section's: a plain "Phone" under
-    "Emergency Contact" is the second contact's (the Contact 2 block, form-type-rules), never the respondent's (#382)."""
+    "Emergency Contact" is the second contact's (the Contact 2 block, form-type-rules), never the respondent's (#382).
+    `drafted`: no source form asks this, so a long box the draft chose may be the short text its own field holds (issue 674)."""
     label, kind = str(field.get("label") or ""), fm.plan_kind(field)
     third = bool(THIRD_PARTY.search(label) or (THIRD_PARTY.search(title) and not fm.PERSON_TWO.search(label)))
     person = "2" if fm.PERSON_TWO.search(label) or (not third and fm.PERSON_TWO.search(title)) else None
@@ -200,6 +203,10 @@ def named(field: dict, cat: dict, used: set, refused: set, before: list = (), ti
         choice_ = next((e for e in found["choice"] if e["origin"] == "packaged" and fits(e["field"])), None)
         if choice_:
             return choice_["field"], f"the packaged {choice_['label']} field means the same"
+    if drafted and kind == "longtext" and field.get("control") == "TextArea":  # the one control change: a Text field holds 255 characters
+        short = named({**field, "control": "TextInput", "variant": "standard"}, cat, used, refused, before, title)
+        if short:
+            return short[0], f"{short[1]}, in one line of up to 255 characters"
     wanted = CHOICE_TYPES.get(field.get("control"))
     if not wanted or len(asked) < 2 or {o.casefold() for o in asked} == {"yes", "no"}:
         return None
@@ -269,6 +276,9 @@ def place(plan: dict) -> list[str]:
     merge_runs(plan, ch)
     components = {c.get("key"): c for c in plan.get("components") or []}
     used = used_names(plan)
+    others = otherparty.of_plan(plan)
+    drafted = not planrules.has_source_form(plan)
+    types = {name: info["type"] for name, info in cat["fields_index"][fm.SUBMISSION]["fields"].items()}
     for p, page in enumerate(plan.get("pages") or []):
         for s, section in enumerate(page.get("sections") or []):
             for i, field in enumerate(section.get("fields") or []):
@@ -276,8 +286,10 @@ def place(plan: dict) -> list[str]:
                     continue
                 if fm.bare(field["field"]) in planrules.ROLE_FIELDS:  # the guardian's own field, named for the role: never moved
                     continue
+                if id(field) in others:
+                    otherparty.reject(field, others[id(field)])
                 refused = rejected(field)
-                found = (named(field, cat, used, refused, section["fields"][:i], str(section.get("Header_Title__c") or ""))
+                found = (named(field, cat, used, refused, section["fields"][:i], str(section.get("Header_Title__c") or ""), drafted)
                          or slot(field, used, refused))
                 if not found:
                     continue
@@ -286,6 +298,8 @@ def place(plan: dict) -> list[str]:
                 for key in ("new_field", "meaning_check", "length"):
                     field.pop(key, None)
                 field.update(field=new, placement=f"submission: {why}")
+                if field.get("control") == "TextArea" and types.get(new) == "Text":
+                    field.update(control="TextInput", variant="standard")
                 if field.get("status") == "verify":
                     field["status"] = "supported"
                 for part in ("pages", "payment", "url_parameters"):

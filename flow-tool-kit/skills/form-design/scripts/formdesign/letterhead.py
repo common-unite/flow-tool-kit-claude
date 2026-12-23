@@ -68,6 +68,11 @@ def context_sample(text: str, page: dict | None = None, template: dict | None = 
     return TEMPLATE_MERGE.sub(lambda m: str((template or {}).get(m.group(1)) or f"[{m.group(1).removesuffix('__c').replace('_', ' ')}]"), out)
 
 
+# An email has no Form Theme: with no brand asked, build-email-templates builds it in its own default (its letterhead.DEFAULT_STYLE,
+# held to this by a test)
+DEFAULT_BRAND = "#0b5cab"
+
+
 def body_html(paragraphs: list) -> str:
     out = []
     for p in paragraphs:

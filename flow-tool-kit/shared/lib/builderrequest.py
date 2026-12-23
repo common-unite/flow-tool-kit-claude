@@ -346,6 +346,7 @@ def template_rows(data, namespace):
 # ---- the gate in Claude Code ----------------------------------------------------------------------------------------
 
 PACKAGE_NAMESPACE = "FlowToolKit"
+PREFIX = PACKAGE_NAMESPACE + "__"
 # The extensions (Duplicate Checker, V4S, Surveys and the rest) share the namespace; only this one is Flow Tool Kit itself
 BASE_PACKAGE = "Flow Tool Kit: Form and Table Builder"
 # org-catalog's packages read (ocqueries.CONVERSION "packages"), for a skill that has no catalog to take the version from
@@ -544,6 +545,45 @@ def for_update(design, record):
     return renamed
 
 
+def built_rows(design, record):
+    """The rows a deploy left, in the shape the org's component library adds them (ftk-design-system, org_components.py add-built):
+    the form, its sections and its fields under the org's own names, each with its settings, so the library keeps the component's own
+    words with no read of the org (issue 679)."""
+    sent = json.loads(json.dumps(for_update(design, record)).replace("*__", PREFIX))
+    name, obj = record["qualifiedApiName"], record.get("objectApiName") or design_object(design)
+    part = lambda node, key: next((v for k, v in node.items() if k == key or k.endswith("__" + key)), None)
+    settings = lambda node: json.dumps({k: v for k, v in node.items() if not isinstance(v, (list, dict))}, ensure_ascii=False)
+    named = lambda value: {"QualifiedApiName": value} if value else None
+    form = {"QualifiedApiName": name, "MasterLabel": sent.get("Label") or name, f"{PREFIX}Active__c": part(sent, "Active__c") is not False,
+            f"{PREFIX}type__c": part(sent, "type__c") or "form", f"{PREFIX}Description__c": part(sent, "Description__c"),
+            f"{PREFIX}Form_Object__r": {f"{PREFIX}Object__r": {"QualifiedApiName": obj}}, f"{PREFIX}config__c": settings(sent)}
+    sections, fields = [], []
+    for s, section in enumerate(part(sent, "sections__r") or [], 1):
+        sections.append({"QualifiedApiName": section.get("QualifiedApiName"), "MasterLabel": part(section, "title__c"), f"{PREFIX}Form__r": named(name),
+                         f"{PREFIX}position__c": part(section, "position__c") or s, f"{PREFIX}config__c": settings(section),
+                         **{f"{PREFIX}{k}__r": named(part(section, k + "__c")) for k in ("formComponent", "Default_Table_Form", "Default_Table_Form_bulk")
+                            if isinstance(part(section, k + "__c"), str)}})
+        for f, field in enumerate(part(section, "fields__r") or [], 1):
+            fields.append({"QualifiedApiName": field.get("QualifiedApiName"), "MasterLabel": field.get("Label"), f"{PREFIX}Form__r": named(name),
+                           f"{PREFIX}Form_Section__r": named(section.get("QualifiedApiName")), f"{PREFIX}Object__r": named(part(field, "Object__c") or obj),
+                           f"{PREFIX}fieldName__c": part(field, "fieldName__c"), f"{PREFIX}fieldName__r": named(part(field, "fieldName__c")),
+                           f"{PREFIX}position__c": part(field, "position__c") or f, f"{PREFIX}required__c": bool(part(field, "required__c")),
+                           f"{PREFIX}config__c": settings(field),
+                           **({f"{PREFIX}referenceFormComponent__r": named(part(field, "referenceFormComponent__c"))} if part(field, "referenceFormComponent__c") else {})})
+    return {"forms_mdt": [form], "sections_mdt": sections, "fields_mdt": fields}
+
+
+# Saving what was just built to the person's own library is part of the build, never a question (issue 679)
+LIBRARY_NEXT = ("now, in this same reply and with no question: ftk-design-system's scripts/org_components.py add-built <built> --library <the org's component "
+                "library> --out <folder>, publish the files it lists to that library, and say it in one line. The org has no component library: nothing to add, "
+                "and nothing to say")
+
+
+def built_path(design_path):
+    """Where the library's rows go: <Name>.built.json beside the component's JSON"""
+    return re.sub(r"\.json$", "", str(design_path)) + ".built.json"
+
+
 def deployment_soql(ids):
     """The deployments' status by Id: a Tooling API query (DeployRequest)"""
     quoted = ", ".join("'" + re.sub(r"[^A-Za-z0-9]", "", str(i)) + "'" for i in ids)
@@ -563,6 +603,16 @@ def deployment_states(rows, ids):
     return states, all(s in DEPLOY_DONE for s in states.values()), failures
 
 
+# What the package does by itself after every form deploy that succeeds (issue 679): MetaDataUtils.handleResult saves the form's new version
+# (Utilities.SaveFormWrapper.saveVersion) as one Form_Component__c record, record type Metadata_Component, and none for an inactive form
+VERSION_RECORD = ("Flow Tool Kit then adds one Form Component record by itself, its saved version of the form, as it does after every save in Form Builder.")
+
+
+def keeps_version(design):
+    """Whether the package saves a version record after this deploy: it does for every form that is active"""
+    return next((v for k, v in (design or {}).items() if k.endswith("Active__c")), None) is not False
+
+
 def deploy_ask(design, org_name, record=None, form_object=None, object_api_name=None):
     """The yes a deploy waits for, in one message: the org, the form, its object, new or update, and a Form Object added"""
     label = design.get("Label") or design.get("QualifiedApiName")
@@ -573,7 +623,7 @@ def deploy_ask(design, org_name, record=None, form_object=None, object_api_name=
     words = f"May I {what}: {len(sections)} section{'s' if len(sections) != 1 else ''}, {fields} field{'s' if fields != 1 else ''}, on {object_api_name}?"
     if not form_object:
         words += f" {object_api_name} has no Form Object yet, so it is set up for forms first (one Form Object added)."
-    return words + " Every template that uses the form shows the change."
+    return words + " Every template that uses the form shows the change." + (f" {VERSION_RECORD}" if keeps_version(design) else "")
 
 
 def wait_deployments(org, ids, seconds=WAIT_SECONDS, every=WAIT_EVERY, query=None, sleep=None, clock=None):
@@ -736,6 +786,10 @@ def command_deploy_form(args):
         report["record"] = record_file
         if args.plan and args.key and not record_in_plan(args.plan, args.key, record):
             report["plan"] = f"no component {args.key} in {args.plan}"
+        if report.get("deployed"):
+            _write(built_path(args.design), built_rows(design, record))
+            report["library"] = {"built": built_path(args.design), "next": LIBRARY_NEXT}
+            report["say_with_it"] = [VERSION_RECORD] if keeps_version(design) else []
     print(json.dumps(report, indent=2))
     return 0 if record and (args.no_wait or report.get("deployed")) else 1
 

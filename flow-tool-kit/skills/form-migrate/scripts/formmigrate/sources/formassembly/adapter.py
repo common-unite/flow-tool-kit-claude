@@ -137,7 +137,8 @@ def _build_fields(alias_export, form_model) -> list[dict]:
                 "calculation": rendered.calculation if rendered else None,
                 "variable": rendered.variable if rendered else None,
                 "options": [
-                    {"id": option.alias_id, "label": option.label, **_choice_value(form_model, option)}
+                    {"id": option.alias_id, "label": option.label, **_choice_value(form_model, option),
+                     **({"links": form_model.label_links[option.alias_id]} if form_model.label_links.get(option.alias_id) else {})}
                     for option in field.options
                 ],
                 **({"read_only": True} if rendered and rendered.read_only and not rendered.hidden else {}),
@@ -206,7 +207,8 @@ def _seen_text(document: dict, form_model) -> list[dict]:
             continue
         if len(entry["options"]) == 1 and entry["tag"] != "select" and entry["options"][0]["label"]:
             out.append({"kind": "choice", "id": entry["id"], "text": entry["options"][0]["label"]})
-        out += [{"kind": "link", "id": entry["id"], "text": link["text"], "url": link["url"]} for link in entry.get("links") or []]
+        for words in (entry, *entry["options"]):  # a link in a choice's own words too (issue 670)
+            out += [{"kind": "link", "id": entry["id"], "text": link["text"], "url": link["url"]} for link in words.get("links") or []]
     return out
 
 

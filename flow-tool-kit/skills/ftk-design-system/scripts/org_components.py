@@ -30,6 +30,7 @@ Using the library:
     python3 org_components.py probe-queries --library <folder>             # the change probe, one round
     python3 org_components.py probe --library <folder> --result components=c.json --result fields:Contact=f.json
     python3 org_components.py find --library <folder> ["address"] [--object Contact] [--limit 12]
+    python3 org_components.py closest --library <folder> --ask "<question>" --ask "<question>" [--object Contact]   # or --block <component.json>
     python3 org_components.py as-catalog-raw --library <folder> --raw <org-catalog raw.json>   # fields.json for the field read
     python3 org_components.py link-canvas <canvas.json> --library <folder> [--url <library link>]
 
@@ -60,11 +61,13 @@ import picklistvalues  # noqa: E402  the PicklistValueInfo query and its URL bud
 import orgdraw  # noqa: E402
 import org_principles  # noqa: E402
 import orgprinciples  # noqa: E402
+import savedlibrary  # noqa: E402  the library as the working folder holds it now, and the plans matched against an older one
 import siblings  # noqa: E402
 
 sys.path.insert(0, siblings.find(str(HERE.parent), "org-catalog", subdir="scripts", markers=["ocbuild.py"], env="ORG_CATALOG_SCRIPTS"))
 import ocbuild  # noqa: E402
 import occustomer  # noqa: E402
+import ocmatch  # noqa: E402
 import ocqueries  # noqa: E402
 from ocutil import NS, SUBMISSION, canonical_object, ns, parse_json, plain, records, soql_list, val  # noqa: E402
 
@@ -792,12 +795,18 @@ def library_name(org_name: str) -> str:
     return f"{org_name or 'Your org'} component library"
 
 
-def read_library(folder) -> dict:
-    """The library as it is now: {index, fields, ds}, from a folder holding project/ or being it."""
+def read_library(folder, newest: bool = False) -> dict:
+    """The library as it is now: {index, fields, ds}, from a folder holding project/ or being it. newest: with the files of a refresh
+    this chat already wrote over it (savedlibrary.py); a refresh itself reads the folder alone, so it can run and publish again."""
     if not folder:
         return {"index": None, "fields": {}, "ds": {}, "principles": None}
     base = pathlib.Path(folder)
     base = base.parent if base.name == "project" else base
+    found = savedlibrary.read(base) if newest else None
+    if found:
+        return {"index": found["index"], "fields": found["fields"],
+                "ds": next((ds for f in found["folders"] if (ds := load(f / DS))), {}),
+                "principles": next((p for f in found["folders"] if (p := orgprinciples.load(f))), None)}
     return {"index": load(base / INDEX), "fields": load(base / FIELDS, {}) or {}, "ds": load(base / DS, {}) or {},
             "principles": orgprinciples.load(base)}
 
@@ -855,7 +864,9 @@ def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: p
         if old and old.get("path") != e["path"] and old.get("added_by") == ADDED_BY:
             remove += [f"{old['path']}/README.md", f"{old['path']}/preview.html"]
         # A card from before the lookup field is drawn once more, so a mapped one says so on its card
-        if not old or old.get("checksum") != e["checksum"] or touched or old.get("path") != e["path"] or "lookup_field" not in old:
+        # so is one whose questions are read with other words now, with nothing changed in the org (issue 668)
+        reworded = old and (old.get("field_labels") or {}) != e["field_labels"]
+        if not old or old.get("checksum") != e["checksum"] or touched or old.get("path") != e["path"] or "lookup_field" not in old or reworded:
             card = {**c, **{k: v for k, v in e.items() if k not in ("fields", "submission_map", "uses")},
                     "lookup_field": e["lookup_field"]}  # the card keeps the parsed lists
             for name, text in (("README.md", orgdraw.readme(card, fields_doc)), ("preview.html", orgdraw.preview_html(card, tree, height, kit, copied))):
@@ -1027,6 +1038,29 @@ def which_customer(raw: dict, index: dict | None, my_domain=None, customer=None)
     return {"same": 0, "new environment": 0, "other": 3, "ask": 4}[verdict], line, env
 
 
+def matched_again(library, out: pathlib.Path) -> list[str]:
+    """A refresh reaches the forms being designed in the same command (issue 668: its match was run again in a throwaway copy, and the
+    real plan kept what the old library knew): every plan in the working folder that was matched against an older copy of this library
+    is matched again in place, and every older copy of it there says where its newest files are. What was said, one line each."""
+    savedlibrary.mark(library, out)
+    title, said, base = (load(out / INDEX) or {}).get("title"), [], savedlibrary.base_of(library).resolve()
+    plans = [p.resolve() for root in (base, base.parent, base.parent.parent, pathlib.Path.cwd()) for p in sorted(root.glob("_forms/*/plan.json"))]
+    for path in dict.fromkeys(plans):
+        plan = load(path)
+        if not isinstance(plan, dict):
+            continue
+        for place in savedlibrary.places(path, plan):
+            if place != out.resolve() and (load(place / INDEX) or {}).get("title") == title:
+                savedlibrary.mark(place, out)
+        saved = savedlibrary.newer(path, plan)
+        if saved is None:
+            continue
+        done, words = savedlibrary.match_again(HERE.parent, path, saved["folder"])
+        said.append(words + ("\nA build question asked before this refresh is asked again: run its dry run again." if (plan.get("build") or {}) else "")
+                    if done else f"NOT matched again: {path}, which still holds what the older library knew: {words}")
+    return said
+
+
 def cmd_build(args) -> int:
     raw = load(args.raw, {})
     lib = read_library(args.library)
@@ -1078,12 +1112,14 @@ def cmd_build(args) -> int:
     print(json.dumps({k: result[k] for k in ("library", "last_refresh", "components", "problems")}, indent=1))
     moved = f" and remove {len(result['remove'])} moved card file(s)" if result["remove"] else ""
     print(f"Publish {len(result['write'])} file(s){moved}: {pathlib.Path(args.out) / 'publish.json'}")
+    for line in matched_again(args.library, pathlib.Path(args.out)) if args.library else []:
+        print(line)
     return 0
 
 
 def cmd_add_built(args) -> int:
     """Components and fields a build just created, added to the library as it is: no org read, no removal."""
-    lib = read_library(args.library)
+    lib = read_library(args.library, newest=True)
     if lib["index"] is None:
         print("No component library for this org yet: nothing to add. Offer the first pull instead (references/org-components.md).")
         return 2
@@ -1113,6 +1149,7 @@ def cmd_add_built(args) -> int:
     result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), False, None, args.kit_version, problems, args.forms_files)
     print(f"Added {len(components)} component(s) and the fields of {len(fdoc)} object(s). Publish {len(result['write'])} file(s): "
           f"{pathlib.Path(args.out) / 'publish.json'}")
+    savedlibrary.mark(args.library, args.out)
     return 0
 
 
@@ -1186,7 +1223,7 @@ def main(argv=None) -> int:
     for p in (sub.choices["customer"], sub.choices["build"]):
         p.add_argument("--my-domain", help=customer_help["my_domain"])
         p.add_argument("--customer", help=customer_help["customer"])
-    for name in ("age", "probe-queries", "probe", "find", "as-catalog-raw", "link-canvas"):
+    for name in ("age", "probe-queries", "probe", "find", "closest", "as-catalog-raw", "link-canvas"):
         p = sub.add_parser(name)
         if name == "link-canvas":
             p.add_argument("canvas")
@@ -1194,6 +1231,10 @@ def main(argv=None) -> int:
         p.add_argument("--library", required=True)
         if name == "probe":
             p.add_argument("--result", action="append", default=[], help="key=rows.json, one per probe query")
+        if name == "closest":
+            p.add_argument("--ask", action="append", default=[], help="one question of the block, once for each")
+            p.add_argument("--block", help="the block's component JSON, instead of --ask")
+            p.add_argument("--object", help="the object the answers are saved on (default Form Submission)")
         if name == "find":
             p.add_argument("words", nargs="?", default="")
             p.add_argument("--object")
@@ -1220,7 +1261,7 @@ def main(argv=None) -> int:
         return cmd_build(args)
     if args.cmd == "add-built":
         return cmd_add_built(args)
-    lib = read_library(args.library)
+    lib = read_library(args.library, newest=True)
     index = lib["index"]
     if index is None:
         print("No component library found in that folder (project/org-components.json).")
@@ -1245,7 +1286,10 @@ def main(argv=None) -> int:
             print(f"{c['folder']}/{c['name']} ({c['kind']}, {c.get('object')}): {c['label']}; {c['fields']} fields; tags {', '.join(c['tags'])}"
                   + ("; mapped to Form Submission" + (f" (lookup {c['lookup_field']})" if c.get("lookup_field") not in (None, "ALL") else "")
                      if c.get("mapped") else ""))
-        print(f"{len(hits)} of {len(index.get('components') or [])} components match.")
+        print(f"{len(hits)} of {len(index.get('components') or [])} components match."
+              + ("" if hits or not words else " That is these words only, never an answer about a block of questions: closest names the nearest components, with their scores."))
+    elif args.cmd == "closest":
+        return closest(index, lib["fields"], args)
     elif args.cmd == "as-catalog-raw":
         raw = load(args.raw, {"queries": {}})
         for obj, d in ((lib["fields"] or {}).get("objects") or {}).items():
@@ -1255,6 +1299,32 @@ def main(argv=None) -> int:
         print(f"Put the fields of {len((lib['fields'] or {}).get('objects') or {})} object(s) into {args.raw}: org-catalog skips their field read.")
     elif args.cmd == "link-canvas":
         return link_canvas(pathlib.Path(args.canvas), index, args.url)
+    return 0
+
+
+def closest(index: dict, fields: dict | None, args) -> int:
+    """The nearest components to a block about to be built, by label and score, whatever the score (issue 679: chat said none of the
+    org's 20 components asks these questions, and named none of them)."""
+    if args.block:
+        block = load(args.block, {})
+        root = ns(json.dumps(block))
+        obj = canonical_object(args.object or val(block, "ObjectApiName__c") or SUBMISSION)
+        design, _, _ = ocbuild.json_fields(json.loads(root), obj, {})
+    else:
+        obj = canonical_object(args.object or SUBMISSION)
+        design = [{"object": obj, "field": None, "label": q} for q in args.ask]
+    if not design:
+        print("Give the block's questions: --ask \"<question>\" once for each, or --block <the component's JSON>.")
+        return 2
+    found = ocmatch.closest(design, ocmatch.library_components(index, fields))
+    if not found:
+        print("The component library lists no component with its fields, so there is nothing to compare.")
+        return 0
+    print(f"The closest of the org's {len(index.get('components') or [])} components to these {len(design)} question(s), by score (1.0 asks exactly these):")
+    for row, fit in found:
+        print(f"- {row['label']} ({row['name']}, {row['kind']}), score {fit['score']}: asks {fit['held']} of the {fit['asked']}"
+              + (f" ({', '.join(str(p['design']) for p in fit['pairs'])})" if fit["pairs"] else "") + f"; {len(fit['unused'])} of its {fit['fields']} fields are not asked here")
+    print("Say these by label and score before the block is designed, with your recommendation: reuse, extend or new.")
     return 0
 
 

@@ -1,7 +1,7 @@
 {
   "name": "flow-tool-kit-sites",
   "displayName": "Flow Tool Kit (Sites)",
-  "version": "1.0.33",
+  "version": "1.0.34",
   "description": "Design Experience Cloud site pages with the FlowToolKit Site Blocks design system and build them in Salesforce. Install it with Flow Tool Kit.",
   "author": {
     "name": "Common-Unite"

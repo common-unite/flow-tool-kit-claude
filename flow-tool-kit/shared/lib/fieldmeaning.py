@@ -89,7 +89,11 @@ ABOUT = {"status": set("shift application enrollment request case registration s
          "total": set("adult child senior general admission event order price live running".split()),
          "quantity": set("adult child senior general admission event order many".split()),
          "close date": set("grant gift opportunity decision".split()), "organization": set("name business".split()),
-         "preferred days": set("preferred available volunteer best".split()), "email": set("address".split()), "phone": set("number".split())}
+         "preferred days": set("preferred available volunteer best".split()),
+         # the words a photo release or an accessibility question is asked in, none of them another question (issue 674)
+         "photo consent": set("i agree give grant permission consent release photo photograph picture image video media likeness use take taken may".split()),
+         "accessibility": set("need accommodation require requirement request special disability any anyone group party have there anything".split()),
+         "email": set("address".split()), "phone": set("number".split())}
 # (concept, the words that name it, {object: fields, in order}). Every other label is matched word for word.
 CONCEPTS = [
     ("status", [{"status"}, {"stage"}], {"Opportunity": ["StageName"], "Case": ["Status"], "Lead": ["Status"], "Campaign": ["Status"],
@@ -107,6 +111,10 @@ CONCEPTS = [
     ("phone", [{"phone"}, {"telephone"}], {"Contact": ["Phone"], "Lead": ["Phone"], "Account": ["Phone"], SUBMISSION: ["Contact{p}_Phone__c"]}),
     ("language", [{"language"}], {SUBMISSION: ["Contact{p}_Preferred_Language__c"]}),
     ("organization", [{"organization"}, {"company"}, {"employer"}], {"Account": ["Name"], "Lead": ["Company"], SUBMISSION: ["Company__c"]}),
+    ("photo consent", [{a, b} for a in ("photo", "photograph", "picture", "image", "video", "media", "likeness")
+                       for b in ("release", "consent", "permission", "agree", "waiver")], {SUBMISSION: ["Photo_Video_Consent__c"]}),
+    ("accessibility", [{"accessibility"}, {"disability", "accommodation"}, {"accessible", "need"}],
+     {SUBMISSION: ["Accessibility_Needs__c", "Accessibility_Detail__c"]}),  # a checkbox, and the words: the type decides which
     ("preferred days", [{"day", "available"}, {"day", "preferred"}, {"day", "volunteer"}], {SUBMISSION: ["Preferred_Days__c"]}),
     ("total", [{"ticket", "total"}, {"order", "total"}, {"total", "cost"}, {"total", "due"}, {"total", "price"}, {"total", "amount"}],
      {SUBMISSION: ["Quantity__c", "Total_Amount__c"]}),
