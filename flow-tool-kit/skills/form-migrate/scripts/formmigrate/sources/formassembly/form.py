@@ -54,6 +54,10 @@ _PAYMENT_FIELD_HINTS = (
 # A custom validation's regular expression rides in the class too, after validate-custom ("validate-custom /^\d{5}$/ required");
 # it may hold spaces, so it is read from the whole attribute, never from the split class names.
 _CUSTOM_FORMAT_RE = re.compile(r"\bvalidate-custom\s+(/.*?/[a-z]*)(?=\s+(?:readonly|calc-[\w-]+|validate-[\w-]+|required)\b|\s*$)", re.S)
+# What one choice counts as in the form's calculations, on its own input ("calc-level calcval-12.00")
+_CHOICE_VALUE_RE = re.compile(r"\bcalcval-(\S+)")
+# A section, question or block FormAssembly hides from everyone filling in the form
+_HIDDEN_CLASS = "wf-acl-hidden"
 _FORMULA_CLASS_RE = re.compile(r"formula=(.*?)(?=\s+(?:readonly|calc-[\w-]+|validate-[\w-]+|required)\b|\s*$)")
 
 
@@ -76,6 +80,8 @@ class FormSection:
     label: str | None = None
     # A page of a multi-page form: the "pageSection" inside each wfPage.
     page: bool = False
+    # Hidden from everyone filling in the form, by its own class or the section it sits in.
+    hidden: bool = False
 
 
 @dataclass
@@ -97,6 +103,9 @@ class FormInput:
     calculation: str | None = None
     variable: str | None = None
     format: dict | None = None  # fieldformat's {pattern, message, source}: the field's custom validation
+    read_only: bool = False  # shown with a value nobody types over (issue 656)
+    hidden: bool = False
+    choice_value: str | None = None  # an option's own value in the calculations ("12.00")
 
 
 @dataclass
@@ -126,8 +135,12 @@ class FormModel:
     images: list[str] = dataclass_field(default_factory=list)
     custom_scripts: list[str] = dataclass_field(default_factory=list)
     findings: list[str] = dataclass_field(default_factory=list)
-    # Each htmlSection text block, in page order: {"id", "section", "text"}.
+    # Each htmlSection text block a person sees, in page order: {"id", "section", "text"}, and "links" when it has any.
     text_blocks: list[dict] = dataclass_field(default_factory=list)
+    # {field or option id: [{"text", "url"}]}: the links inside a question's own words (issue 656)
+    label_links: dict[str, list[dict]] = dataclass_field(default_factory=dict)
+    # The words of a code block beside the form (a payment seal's link): seen, and no part of a question or a section
+    outside_text: list[str] = dataclass_field(default_factory=list)
     # The page offers FormAssembly's save and resume ("Save my progress and resume later"): the rebuilt form keeps it.
     save_and_resume: bool = False
     # Each matrix (a table of statements, one radio row each, under one row of answer columns), in page order:
@@ -181,6 +194,13 @@ class _FormParser(HTMLParser):
         # The section whose <legend> is being read, and the words read so far.
         self.legend_for: str | None = None
         self.legend_buffer: list[str] = []
+        self.legend_tag = "legend"
+        # The stack depth of the outermost hidden element, the label being read, the open link, and the code block beside the form
+        self.hidden_at: int | None = None
+        self.label_for: str | None = None
+        self.link: dict | None = None
+        self.code_at: int | None = None
+        self.code_buffer: list[str] = []
         # The open tables, innermost last: each a matrix candidate, and the column heading being read (issue 562)
         self.tables: list[dict] = []
         self.heading: list[str] | None = None
@@ -201,6 +221,11 @@ class _FormParser(HTMLParser):
             self.element_stack.append((tag, None))
             return
 
+        if tag == "a" and re.match(r"https?://|mailto:", attributes.get("href", "").strip(), re.I):
+            self.link = {"text": "", "url": attributes["href"].strip()}
+        if tag == "label":
+            self.label_for = attributes.get("for") or attributes.get("data-tfa-check-label-for") or attributes.get("id", "").removesuffix("-L") or None
+
         if tag == "img":
             source = attributes.get("src", "").strip()
             if source:
@@ -216,6 +241,11 @@ class _FormParser(HTMLParser):
         if "data-condition" in attributes:
             self._record_condition(tag, element_id, classes, attributes)
 
+        if tag not in _VOID_TAGS and self.hidden_at is None and _HIDDEN_CLASS in classes:
+            self.hidden_at = len(self.element_stack)
+        if tag == "div" and "codesection" in classes and self.code_at is None:
+            self.code_at, self.code_buffer = len(self.element_stack), []
+
         # A question that repeats on its own carries "repeat" on its oneField wrapper
         # (id tfa_N-D, data-repeatlabel): a one-question Repeater, kept as its own section.
         is_section = bool(element_id) and ("section" in classes or ("repeat" in classes and "oneField" in classes))
@@ -226,7 +256,11 @@ class _FormParser(HTMLParser):
             self.text_depth = len(self.element_stack)
             self.text_buffer = []
         if tag == "legend" and self.section_stack and self.model.sections[self.section_stack[-1]].label is None:
-            self.legend_for, self.legend_buffer = self.section_stack[-1], []
+            self.legend_for, self.legend_buffer, self.legend_tag = self.section_stack[-1], [], tag
+        if re.fullmatch(r"h[1-6]", tag) and element_id.endswith("-T") and self.section_stack \
+                and element_id[:-2] == self.section_stack[-1] and self.model.sections[element_id[:-2]].label is None:
+            # A page's own title is a heading, never a legend ("<h4 id="tfa_12-T">"): it was read nowhere (issue 656)
+            self.legend_for, self.legend_buffer, self.legend_tag = element_id[:-2], [], tag
         self._matrix_start(tag, element_id, classes, attributes)
         if is_section:
             self._start_section(tag, element_id, classes, attributes)
@@ -251,7 +285,11 @@ class _FormParser(HTMLParser):
             self.heading = None
         if tag == "table" and self.tables:
             self._matrix_end()
-        if tag == "legend" and self.legend_for:
+        if tag == "a" and self.link is not None:
+            self._finish_link()
+        if tag == "label":
+            self.label_for = None
+        if tag == self.legend_tag and self.legend_for:
             words = " ".join("".join(self.legend_buffer).split())
             if words:
                 self.model.sections[self.legend_for].label = words
@@ -266,6 +304,13 @@ class _FormParser(HTMLParser):
                 break
         if self.text_block is not None and len(self.element_stack) <= self.text_depth:
             self._finish_text_block()
+        if self.code_at is not None and len(self.element_stack) <= self.code_at:
+            words = " ".join("".join(self.code_buffer).split())
+            if words:
+                self.model.outside_text.append(words)
+            self.code_at = None
+        if self.hidden_at is not None and len(self.element_stack) <= self.hidden_at:
+            self.hidden_at = None
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = {key: (value or "") for key, value in attrs}
@@ -290,12 +335,26 @@ class _FormParser(HTMLParser):
             self.legend_buffer.append(data)
         if self.heading is not None:
             self.heading.append(data)
+        if self.link is not None:
+            self.link["text"] += data
+        if self.code_at is not None and self.hidden_at is None and not any(t in ("style", "noscript") for t, _ in self.element_stack):
+            self.code_buffer.append(data)
         if self.text_block is not None:
             self.text_buffer.append(data)
 
+    def _finish_link(self) -> None:
+        """A link inside a text block or a question's words, kept with its address: its words alone read as plain text."""
+        link, self.link = {**self.link, "text": " ".join(self.link["text"].split())}, None
+        if not link["text"]:
+            return
+        if self.text_block is not None:
+            self.text_block.setdefault("links", []).append(link)
+        elif self.label_for:
+            self.model.label_links.setdefault(self.label_for, []).append(link)
+
     def _finish_text_block(self) -> None:
         text = " ".join("".join(self.text_buffer).split())
-        if text:
+        if text and self.hidden_at is None:
             self.model.text_blocks.append({**self.text_block, "text": text})
         self.text_block = None
         self.text_buffer = []
@@ -352,6 +411,7 @@ class _FormParser(HTMLParser):
             repeat_label=attributes.get("data-repeatlabel", "").strip() or None if "repeat" in classes else None,
             repeats_field=element_id[:-2] if "oneField" in classes and element_id.endswith("-D") else None,
             page="pageSection" in classes,
+            hidden=self.hidden_at is not None,
         )
         self.model.sections[element_id] = section
 
@@ -390,6 +450,9 @@ class _FormParser(HTMLParser):
             calculation=formula.group(1).strip() if formula else None,
             variable=variable,
             format=fieldformat.from_regex(custom.group(1)) if custom else None,
+            read_only="readonly" in attributes or "readonly" in classes,
+            hidden=self.hidden_at is not None,
+            choice_value=value.group(1) if (value := _CHOICE_VALUE_RE.search(attributes.get("class", ""))) else None,
         )
 
     def _record_condition(

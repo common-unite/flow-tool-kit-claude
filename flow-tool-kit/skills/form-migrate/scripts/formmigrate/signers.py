@@ -260,6 +260,11 @@ def is_application(document: dict) -> bool:
     return not _NOT_APPLICATION.search(name) and bool(application_signals(document))
 
 
+def _box_words(fields: list[dict]) -> list[str]:
+    """The words beside each single box: "Form Disclosure" with one box "I certify that ..." asks it (issue 656)."""
+    return [str(f["options"][0].get("label") or "") for f in fields if len(f.get("options") or []) == 1]
+
+
 def suggestions(document: dict) -> list[dict]:
     """What to ask about an application that signs nowhere: ``[{"kind", "message"}]``, never added (Q59, issue 487). A
     certification statement or a signature goes on a form only when the source has it or the person asked for it. An
@@ -273,7 +278,7 @@ def suggestions(document: dict) -> list[dict]:
         return []
     attested = any((f.get("input_type") == "checkbox" or len(f.get("options") or []) == 1) and _TRUE.search(f.get("label") or "")
                    and not _RELEASE.search(f.get("label") or "") for f in fields) \
-        or any(_CERTIFY.search(text) for text in _texts(document))
+        or any(_CERTIFY.search(text) for text in [*_texts(document), *_box_words(fields)])
     ask = ("Not in the source: ask once, plainly, with the draft (For you to decide board and the closing lines), "
            "\"Do you want to add a certification statement and signature?\" Never drawn on a page; added only on a yes, "
            "then as the built-in signature (Printed Name, Date and the signature pad)")

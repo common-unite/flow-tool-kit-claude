@@ -58,7 +58,7 @@ design-to-blocks' `start_site.py` writes the first version from `flow-tool-kit.j
 | `recordCards` | The record cards Repeaters share by name (`recordCard`): `label`, `object`, `cardType`, `card`, and `formQualifiedApiName` once the card is a Form Component, or `inline: true` ([listings-and-record-pages.md](listings-and-record-pages.md)) |
 | `page` | Settings every page shares: `header`, `footerContent`, `navItems`, `theme`, `siteName`. A page's own value wins |
 | `branding` | Branding set values written as given (`ButtonBorderRadius`, `TextColor` and the rest) |
-| `headTokens` | More `--ftk-site-*` tokens for the head, such as `--ftk-site-radius-card` |
+| `headTokens` | More `--ftk-site-*` tokens for the head, such as `--ftk-site-radius-shell` (inset bands). The cards' and buttons' corners come from the brand |
 | `authenticationType` | Optional. `AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED` opens the site to guests; `AUTHENTICATED` keeps it to signed-in members. Without the key, the pages' audience decides: a page for guests asks for a public site. Either way the site is opened only by the `--entire-site` run with `--public-yes`, after the person's yes (SKILL.md, Step 4); on an Aura site the same answer is written as `isAvailableToGuests` in the site's config file |
 | `pages[]` | Per page, matched by `urlName` to `--page`: `title` (when the page has none), `recordObject` (builds the object's record page, as `--record-object` would; the command line wins), `audience` (`guest`, `portal`, `internal`: who sees it). `route` and `currentUrl` are for the canvas |
 | `edition` | `paid` or `free`, from `flow-tool-kit.json`. On `free`, a record page or repeater on any object other than Account, Contact, Case, Lead or Form Template is named as a deviation: it shows a notice instead of its content |
@@ -76,7 +76,10 @@ With `--brand-kit`, the brand kit fills only what `site.json` and the page leave
 | `colors.heading`, `colors.background` | Palette `$heading`, `$background` |
 | `fonts.bodyStack`, `fonts.headingStack` | `--ftk-site-font-override`, `--ftk-site-heading-font-override` (the family name when no stack is saved) |
 | `fonts.href` | The web font link |
-| `style.buttonRadius` | The branding set's `ButtonBorderRadius` |
+| `style.buttonRadius` | The branding set's `ButtonBorderRadius`, and `--ftk-site-radius-sm` and `--ftk-site-radius-md`, which the blocks' buttons read |
+| `style.cornerRadius` | `--ftk-site-radius`, which the cards and record cards read |
+
+`site.json` `brand` takes the same two as `cornerRadius` and `buttonRadius`. All of it goes on every page with `--entire-site`, or on one page of an LWR site with `--page-brand`; a run with neither prints what it left off. On Aura only the brand color and logo are written.
 
 The kit's primary and heading colors already pass 4.5:1 against white, so text in them stays readable on white.
 

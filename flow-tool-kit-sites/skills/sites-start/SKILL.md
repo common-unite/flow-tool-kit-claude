@@ -15,10 +15,13 @@ Every hand-off loads the next skill with the Skill tool (in chat, read its SKILL
 
 - **The project config.** Read `flow-tool-kit.json` at the project root ([../../shared/standards/project-config.md](../../shared/standards/project-config.md)). No config, or a new org: load `flow-tool-kit:ftk-start` with the Skill tool and run its setup step, then come back here. Flow Tool Kit not installed: say so in one line ("Install Flow Tool Kit from the same marketplace; Sites uses its setup, forms and guest access skills.") and go on with the design, which needs no org.
 - **Which org.** Use the connector or alias the config records; with more than one, never pick silently ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)). Reads come before any change, and every change in the org waits for a yes that names the org.
+- **The sign-in, before the canvas or the first yes.** Check each way this round will reach the org, now: one read through the connector; `sf org list` for the CLI alias (connected or not); and, when the round will use the person's Chrome in the org (Builder, Setup, a publish by hand), the org's Setup page in a new Chrome tab, where a login page means signed out. Signed out: say it in one line with what to do ("Chrome is signed out of <org>. Sign in there, then tell me."), and draw the canvas meanwhile. **Never ask for a password or a code, and never enter one**, even one the browser offers to fill in.
 
 ## 2. The brand kit
 
 Ask once, with the first plan, whether the page uses the organization's brand kit ([../../shared/standards/brand-kit.md](../../shared/standards/brand-kit.md)). Use: design-to-blocks reads it. Update, new or a custom design: load `flow-tool-kit:brand-kit` with the Skill tool as its own step, after the first canvas.
+
+**Asked for their brand, the page carries it, fonts and logo included.** Never advise leaving them off because they are site-wide settings: on an LWR site the fonts, corners and logo can go on this page alone. What can only change the whole site is its own question: it says it changes every page of that site, gives a recommendation that fits what was asked, and says what the page looks like without it ([brand-on-the-page.md](../design-to-blocks/references/brand-on-the-page.md)).
 
 ## 3. The plan, then the skills in order
 
@@ -52,5 +55,7 @@ This folder holds the files about it:
 - This folder and the design system may be read-only: copy a file out before changing it.
 - The design system previews what the package renders. Production pages come from the Flow Tool Kit components in the org.
 - Every question follows [../../shared/standards/asking.md](../../shared/standards/asking.md).
+- **No yes is asked over an open check.** Every Fix row on the canvas's checklist is fixed, or told to the person in the same message ([brand-on-the-page.md](../design-to-blocks/references/brand-on-the-page.md), Checks still open).
+- **A form button for logged-out visitors on LWR goes on a Record Card.** On a hero or any other block it does nothing for them, a known Flow Tool Kit problem that publishing does not fix: say so before the build (that page, Buttons that open a form).
 - **A guest setting wider than the page is its own question.** Turning off Block GraphQL for Guest Users is org-wide, and turning on public API access covers the whole site: name the scope and what it exposes, try the narrowest route first, and never bundle it into another yes ([guest-access.md](../build-site-pages/references/guest-access.md), Guest settings that are their own question).
 - **Never offer guest read access or a sharing rule on a form's Pre-fill Template** (its default answers). Say what the warning means, and use a pre-fill source the guest may read, or no pre-fill on guest forms (that page, The pre-fill warning on a guest form).

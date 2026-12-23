@@ -54,7 +54,7 @@ sys.path.insert(0, str(HERE))
 
 from formdesign import boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
-from formdesign import closing, correcting, original, sourcecheck  # noqa: E402  the plan against the source the person gave
+from formdesign import closing, correcting, original, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -216,6 +216,7 @@ def main(argv=None) -> int:
                    + ([] if args.check else suggestions.propose_sections(trial, planrules.load_ir(trial, base))))
         # Last, so nothing above can put it back: the original look adds no content (original.py, the one enforcement point)
         changes += original.enforce(trial, planrules.load_ir(trial, base), lambda: planrules.normalize(trial, base))
+        changes += sourcetext.apply(trial, planrules.load_ir(trial, base))  # each text the form no longer shows is named (issue 656)
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
             failed = True

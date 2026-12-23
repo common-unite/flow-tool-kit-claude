@@ -157,6 +157,9 @@ def respondent_text(plan: dict):
                     yield f"pages[{p}].sections[{s}] field {field.get('label', '')!r}.{key}", field.get(key) or ""
 
 
+SAYS_RULE = re.compile(r"\s*(this (section|part|page) (is|shows?|appears?)\s+)?(shown|shows?|appears?|displayed|visible)?\s*only\s+(shown\s+|shows?\s+)?(when|if)\b", re.I)
+
+
 def check(plan: dict, base=None, project: dict | None = None, types=None) -> tuple[list[str], list[str]]:
     """types: the kit's index.d.ts (kittypes.KitTypes). A control the kit does not have is then reported by kittypes,
     with the closest name, instead of here."""
@@ -283,6 +286,13 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
                 warnings.append(f"{sw}: every section that holds fields has a frame (box)")
             if not titled and not fields and not section.get("rich_text") and section.get("Component_Type__c") not in ("Flow", "Lightning Web Component"):
                 errors.append(f"{sw}: an empty section with no title, text or fields")
+            # Words that promise a rule the section does not have: it always shows (issue 656)
+            says = next((t for t in (section.get("Header_Subtitle__c"), section.get("rich_text")) if t and t not in
+                         (section.get("subtitle_source"), section.get("rich_text_source")) and SAYS_RULE.match(re.sub(r"<[^>]+>", " ", str(t)))), None)
+            if says and not section.get("condition") and not page.get("condition"):
+                errors.append(f"{sw}: it says {re.sub(r'<[^>]+>', ' ', str(says)).strip()[:80]!r} and has no rule, so it always shows. Give it its "
+                              "condition, or, when the form cannot know (the original read a hidden value), take the words out and say so in "
+                              "changes_from_source")
             icon = section.get("Header_Icon_Name__c")
             if icon and not icon.startswith("utility:"):
                 errors.append(f"{sw}: icon {icon!r}: icons are always utility: icons")
@@ -370,6 +380,10 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
                 errors.append("payment.required is true or false")
             if payment.get("condition"):
                 errors += conditions.rule_problems("payment condition", payment["condition"])
+            if payment.get("required") and not payment.get("amount") and not any("payment" in str((q or {}).get("ask") if isinstance(q, dict) else q).lower()
+                                                                                 for q in plan.get("questions") or []):
+                warnings.append("payment: nothing says what is charged. Name the question that holds the amount in payment.amount "
+                                "({\"source_id\", \"label\", \"field\"}), or ask it in questions")
     seen = set()
     for i, p in enumerate(plan.get("url_parameters") or [], 1):
         param = p.get("param")

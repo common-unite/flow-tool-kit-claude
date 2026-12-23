@@ -97,8 +97,11 @@ def unasked(plan: dict) -> bool:
 
 
 def early(plan: dict, section: dict) -> list[str]:
-    """The kinds nobody has answered that this section of the form already asks."""
-    return [k for k in proposed(plan) if _asking(section, k)]
+    """The kinds nobody has answered that this section of the form already asks, unless the source asks them itself: a
+    source's own statement was drawn as a suggestion saying "Your form does not ask for this" (issue 656)."""
+    source = planrules.has_source_form(plan)
+    asking = {k: _asking(section, k) for k in proposed(plan)}
+    return [k for k, fields in asking.items() if fields and not (source and all(f.get("source_id") for f in fields))]
 
 
 def unanswered(plan: dict) -> set[int]:

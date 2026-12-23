@@ -73,7 +73,8 @@
     "copy": [
       "Riverside Community Fund makes unrestricted grants to the groups that keep the valley running.",
       "[CONFIRM: office hours and contact address]"
-    ]
+    ],
+    "cornerRadius": "8px"
   },
   "recordCards": {
     "funding-opportunity": {
@@ -132,6 +133,39 @@
       "Apply",
       "Contact"
     ],
-    "footer": "<p style=\"text-align: center;\">Riverside Community Fund · 418 Mill Race Road · grants@riverside.example.org</p>"
+    "footer": "<p style=\"text-align: center;\">Riverside Community Fund · 418 Mill Race Road · grants@riverside.example.org</p>",
+    "header": [
+      {
+        "columns": [
+          {
+            "width": "2",
+            "items": [
+              {
+                "kind": "block",
+                "props": {
+                  "sectionType": "image",
+                  "imageSource": "asset",
+                  "imageAsset": "FlowToolKit__FlowToolKit_Gray",
+                  "imageAlt": "Riverside Community Fund",
+                  "imageFit": "fit",
+                  "imageStyle": "clean",
+                  "imageCaption": "none",
+                  "paddingTop": "xx-small",
+                  "paddingBottom": "xx-small"
+                }
+              }
+            ]
+          },
+          {
+            "width": "10",
+            "items": []
+          }
+        ],
+        "_design": {
+          "id": "header-logo",
+          "job": "The organization's logo"
+        }
+      }
+    ]
   }
 }

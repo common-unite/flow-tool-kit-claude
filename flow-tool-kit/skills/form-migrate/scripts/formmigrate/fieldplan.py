@@ -358,6 +358,9 @@ def _similarity(left: str, right: str) -> float:
 
 # A label this bare says what kind of answer, not about what: "Date" under a signature, "Other:" after a choice.
 _BARE_WORDS = {"date", "other", "specify", "signed", "explain", "describe", "details", "if", "please", "yes", "no"}
+# What kind of thing a field holds, never of what: "Membership Type" is not the package's Type, a case's Mechanical or
+# Electrical, and shares nothing with it but the word (issue 656). A question that asks only "Type" still matches.
+_KIND_WORDS = _BARE_WORDS | {"type", "status", "priority", "origin", "reason", "category", "level", "kind"}
 _GUARDIAN_WORDS = {"parent", "guardian"}
 _ID_SEGMENT = re.compile(r"^(tfa_\d+|page \d+)$", re.I)
 
@@ -1135,7 +1138,7 @@ def _propose(entry, hits, schema, person_slots, label_to_ids, computed_ids,
     for candidate in pool:
         score = _score(asked, _tokens(candidate.label))
         # A question that says what it is about ("Other Languages") never matches on a bare word alone ("Other")
-        if asked - _BARE_WORDS and not (asked & _tokens(candidate.label)) - _BARE_WORDS:
+        if asked - _KIND_WORDS and not (asked & _tokens(candidate.label)) - _KIND_WORDS:
             score = 0.0
         # A mapped target field name is often a better clue than the question text.
         for _, mapping in hits:
@@ -1152,7 +1155,7 @@ def _propose(entry, hits, schema, person_slots, label_to_ids, computed_ids,
     best, best_score = (ranked[0][2], ranked[0][0]) if ranked else (None, 0.0)
 
     candidates = sorted(
-        (c.local_name for c in pool if _score(asked, _tokens(c.label)) >= _MEDIUM)
+        (c.local_name for _, _, c in ranked if _score(asked, _tokens(c.label)) >= _MEDIUM)
     )[:5]
 
     if best and best_score >= _HIGH:

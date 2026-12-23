@@ -151,7 +151,7 @@ One design system each. ftk-start asks which when more than one fits the organiz
 
 | Skill | Keys it reads |
 |---|---|
-| build-site-pages (`--brand-kit brand-kit.json`) | `colors.primary` (also the palette name `brand`), `colors.accent`, `colors.heading`, `colors.background` as palette names; `fonts.bodyStack` or else `fonts.body`, `fonts.headingStack` or else `fonts.heading` for the site's head tokens; `fonts.href` for the font link; `style.buttonRadius` for the site's button corners |
+| build-site-pages (`--brand-kit brand-kit.json`) | `colors.primary` (also the palette name `brand`), `colors.accent`, `colors.heading`, `colors.background` as palette names; `fonts.bodyStack` or else `fonts.body`, `fonts.headingStack` or else `fonts.heading` for the site's head tokens; `fonts.href` for the font link; `style.buttonRadius` and `style.cornerRadius` for the button and card corners |
 | design-to-blocks (`start_site.py`) | Colors, fonts, style, voice, and each picture under this org's name for it |
 | build-email-templates | `colors`, `fonts`, `images.logo.alt` and `brandName`; the logo and banner by the plan's `assets`, or this org's names in `flow-tool-kit.json`; the org's Form Style defaults fill what the kit leaves out |
 | build-template | From the plan's `style` and `assets` (`brandkit.py plan-style`): the Form Style fields above, with the same token names, on this Form Template, or add-only in the org's defaults when the person says org-wide for that build |

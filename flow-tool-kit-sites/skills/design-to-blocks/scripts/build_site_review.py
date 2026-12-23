@@ -840,8 +840,8 @@ def handoff(page, limits):
         ("No two neighbours share a background unless attached", not neighbours or asked, ", ".join(neighbours)),
         ("At most one entrance", sum(1 for p in blocks if p.get("entrance")) <= 1, f"{sum(1 for p in blocks if p.get('entrance'))} entrances"),
         ("Records come from record cards, not hand-written cards", True, "check by eye"),
-        ("Ends with a closing band, Callout or Action Card", closing or asked, ""),
-        ("Column widths vary somewhere", len(widths) > 1 or asked, ""),
+        ("Ends with a closing band, Callout or Action Card", closing or asked, "" if closing else "the last section is none of them: add one, or say the page ends without it"),
+        ("Column widths vary somewhere", len(widths) > 1 or asked, "" if len(widths) > 1 else "every section has the same columns: put copy beside media (7/5, 8/4), or say the page keeps one width"),
         ("No design in a column narrower than its Column limits", not narrow, ", ".join(narrow)),
         ("Each HTML Editor says why no block does the job", not no_reason, f"add _design.reason to {', '.join(no_reason)}" if no_reason else ""),
         ("Blocks first: at most two HTML Editors on a page", len(html_items) <= 2, f"{len(html_items)} HTML Editors"),
@@ -964,6 +964,52 @@ def house_checks(page, schema, client=frozenset(), record_page=False):
     ]
 
 
+def drawn_logo(site, page, lwr):
+    """(the logo's name, whether this page's board draws it). SB.Page draws `logo` in the Aura Customer Service header only: on LWR,
+    and in an Aura Build Your Own layout, a logo shows only when a header or page section holds it"""
+    name = page.get("logo") or (site.get("brand") or {}).get("logo")
+    if not name:
+        return None, False
+    if not lwr and page.get("layout") == "customerService" and page.get("logo"):
+        return name, True
+    bare = lambda value: re.sub(r"^FlowToolKit__", "", value)
+    held = [json.dumps(page.get(region) or []) for region in ("header", "sections")]
+    return name, any(re.search(rf'(?<![A-Za-z0-9_])(?:FlowToolKit__)?{re.escape(bare(name))}(?![A-Za-z0-9_])', text) for text in held)
+
+
+def brand_rows(site, entry, page, lwr):
+    """The organization's logo on the page itself, and the buttons that open nothing for a logged-out visitor on LWR"""
+    name, drawn = drawn_logo(site, page, lwr)
+    rows = [("The organization's logo is on the page", None if not name else drawn or (None if rebuilt(page) else False),
+             "no logo is known for this site: ask for one" if not name else "" if drawn else
+             f"{name} is on the brand board only: put it in the page's own first section, or in the shared header when every page of the site "
+             "should change (references/brand-on-the-page.md)")]
+    if lwr and "guest" in audiences(site, entry):
+        dead = siteprops.guest_dead_buttons(page)
+        rows.append(("Buttons that open a form work for logged-out visitors", not dead, f"{', '.join(dead)}: {siteprops.GUEST_BUTTON_FIX}" if dead else ""))
+    return rows
+
+
+def page_checks(site, pages, limits, schema, client, lwr):
+    """[(entry, check, passes, note)] for every page: the handoff checklist, the house checks, the brand on the page, the shared card
+    and the markup. passes is None for a Note, and "Accepted" for a miss the person answered (the page's _design.accepted)"""
+    found = []
+    for (entry, page), markup_row, card_row in zip(pages, markup_rows(site, pages), card_rows(pages)):
+        accepted = (page.get("_design") or {}).get("accepted") or {}
+        if not isinstance(accepted, dict):
+            raise SiteError(f"{entry['urlName']}: _design.accepted is an object: {{\"<the check's name>\": \"<what the person said, and when>\"}}")
+        rows = handoff(page, limits) + house_checks(page, schema or {}, client, bool(entry.get("recordObject"))) + brand_rows(site, entry, page, lwr) + [card_row, markup_row]
+        unknown = sorted(set(accepted) - {row[0] for row in rows})
+        if unknown:
+            raise SiteError(f"{entry['urlName']}: _design.accepted names no check: {', '.join(unknown)}. Use a check's name as the checklist writes it")
+        for name, ok, note in rows:
+            said = str(accepted.get(name) or "").strip()
+            if ok is False and said:
+                ok, note = "Accepted", f"{said} ({note})" if note else said
+            found.append((entry, name, ok, note))
+    return found
+
+
 def markup_rows(site, pages):
     """The HTML Editor and Rich Content warnings, one checklist row per page"""
     rows = []
@@ -1005,7 +1051,12 @@ def undrawn_line(pages):
     return f"The review canvas does not draw these Flow Tool Kit 5.11 card settings yet; the build writes them as designed: {where}"
 
 
-def jobs_inner(site, pages, limits, schema=None, client=frozenset()):
+# Printed under every run that leaves a Fix row on the canvas's checklist: SKILL.md says what to do with it
+OPEN_CHECKS = "Before asking for a yes, {count} open check(s): fix each, or tell the person in the same message and record the answer in _design.accepted"
+RESULTS = {None: ("Note", "#fff8c4"), "Accepted": ("Accepted", "#fff8c4"), True: ("Pass", "#ffffff"), False: ("Fix", "#fde2e2")}
+
+
+def jobs_inner(site, pages, found):
     rows = []
     for entry, page in pages:
         for n, s in enumerate(page.get("sections") or [], 1):
@@ -1018,10 +1069,9 @@ def jobs_inner(site, pages, limits, schema=None, client=frozenset()):
             for s in page.get(region) or []:
                 rows.append(([esc(entry.get("title") or entry["urlName"]), region, esc((s.get("_design") or {}).get("job") or "Shared"), "", "", "", ""], "#f3f3f3"))
     checks = []
-    for (entry, page), markup_row, card_row in zip(pages, markup_rows(site, pages), card_rows(pages)):
-        for name, ok, note in handoff(page, limits) + house_checks(page, schema or {}, client, bool(entry.get("recordObject"))) + [card_row, markup_row]:
-            result, fill = ("Note", "#fff8c4") if ok is None else ("Pass", "#ffffff") if ok else ("Fix", "#fde2e2")
-            checks.append(([esc(entry.get("title") or entry["urlName"]), esc(name), result, esc(note)], fill))
+    for entry, name, ok, note in found:
+        result, fill = RESULTS[ok if ok in (None, "Accepted") else bool(ok)]
+        checks.append(([esc(entry.get("title") or entry["urlName"]), esc(name), result, esc(note)], fill))
     if version_line(site, pages):
         checks.append((["Site", "Flow Tool Kit version", "Note", esc(version_line(site, pages))], "#fff8c4"))
     inner = (f'<h1 style="margin: 0; font-size: 44px">Section jobs and the handoff checklist</h1>'
@@ -1201,11 +1251,26 @@ def estimate(page, width):
 
 # ---------- Support files, publish batches and the fallback page ----------
 
-def tokens_css(kit):
+def brand_tokens(site):
+    """The design system's tokens this site's brand sets, by name, and the package's own corner tokens, which the blocks read: without
+    them every card is drawn at the package's 16px whatever the brand says"""
+    brand = site.get("brand") or {}
+    theme = swap_palette(brand.get("theme") or {}, site.get("palette") or {})
+    try:
+        corners = siteprops.corner_tokens(brand)
+    except ValueError as wrong:
+        raise SiteError(f"site.json brand {wrong}")
+    own = {"site-brand": theme.get("brand"), "site-accent": theme.get("accent"), "site-text": theme.get("text"), "radius-card": brand.get("cornerRadius")}
+    return {name: value for name, value in own.items() if value}, corners
+
+
+def tokens_css(kit, site):
     tokens = json.loads(kit.file("tokens.json").read_text())
-    lines = [f"--{t['name']}: {t['value']['light'] if isinstance(t['value'], dict) else t['value']};" for t in (tokens.get("color") or {}).get("tokens") or []]
+    own, corners = brand_tokens(site)
+    lines = [f"--{t['name']}: {own.get(t['name']) or (t['value']['light'] if isinstance(t['value'], dict) else t['value'])};" for t in (tokens.get("color") or {}).get("tokens") or []]
     for family in ("spacing", "radius", "sizing", "shadow"):
-        lines += [f"--{t['name']}: {t['value']};" for t in (tokens.get(family) or {}).get("tokens") or []]
+        lines += [f"--{t['name']}: {own.get(t['name']) or t['value']};" for t in (tokens.get(family) or {}).get("tokens") or []]
+    lines += [f"{name}: {value};" for name, value in corners.items()]
     return re.sub(r"\{([A-Za-z0-9_.-]+)\}", r"var(--\1)", ":root{" + "".join(lines) + "}")
 
 
@@ -1358,7 +1423,7 @@ def write_standalone(path, site, page_boards, static_boards, kit, site_dir, ds_p
     page = STANDALONE.format(
         title=esc(site.get("canvasTitle") or f"{site.get('title', 'Site')} site review"), title_text=esc(site.get("title", "Site review")),
         fonts=f'<link rel="stylesheet" href="{esc(fonts_href)}">\n' if fonts_href else "",
-        tokens=tokens_css(kit), sheet_id=f' id="{LWR_SHEET_ID}"' if lwr else "", bundle_css=kit.file(stylesheet(lwr)).read_text().replace("</style", "<\\/style"),
+        tokens=tokens_css(kit, site), sheet_id=f' id="{LWR_SHEET_ID}"' if lwr else "", bundle_css=kit.file(stylesheet(lwr)).read_text().replace("</style", "<\\/style"),
         react=safe(kit.file(REACT_FILES[0]).read_text()), react_dom=safe(kit.file(REACT_FILES[1]).read_text()),
         icons=safe(icon_subset(kit, [b["tree"] for b in page_boards])), illustrations=safe(kit.file("components/lib/ftk-illustrations.js").read_text()),
         bundle_js=safe(kit.file("components/bundle.js").read_text()), site_js=safe(site_js(images, json.dumps("./"), lwr)),
@@ -1461,11 +1526,9 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
         y += row_h + 120 + 300
 
     client = frozenset(site.get("assets") or {})
-    for entry, page in pages:
-        warnings += [f"{entry['urlName']}: {name}: {note}" for name, ok, note in house_checks(page, schema, client, bool(entry.get("recordObject"))) if ok is False]
-    warnings += [f"{entry['urlName']}: {name}: {note}" for (entry, _), (name, ok, note) in zip(pages, card_rows(pages)) if ok is False]
-    warnings += [f"{entry['urlName']}: {note}" for (entry, _), (_, ok, note) in zip(pages, markup_rows(site, pages)) if not ok]
-    jinner, jh, checks = jobs_inner(site, pages, limits, schema, client)
+    found = page_checks(site, pages, limits, schema, client, lwr)
+    warnings += [f"{entry['urlName']}: {name}: {note}" for entry, name, ok, note in found if ok is not None and not ok]
+    jinner, jh, checks = jobs_inner(site, pages, found)
     (project / "SectionJobs.dc.html").write_text(static_artboard("Section jobs", 1800, jh, jinner))
     boards["SectionJobs.dc.html"] = {"x": 0, "y": y, "w": 1800, "h": min(jh, CAP), "title": "Section jobs and handoff checklist"}
     cinner, ch, collect = collect_inner(pages, objects)
@@ -1475,7 +1538,7 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
     notes["t_end"] = {"x": 0, "y": y - 300, "text": "Section jobs and content to collect", "kind": "title1", "maxW": 3280}
 
     # Support files: the design system's tokens as CSS, the site's image map, the preview widths
-    (project / "sb-tokens.css").write_text(tokens_css(kit) + "\n")
+    (project / "sb-tokens.css").write_text(tokens_css(kit, site) + "\n")
     blobs = {k: v["blob"] for k, v in (site.get("assets") or {}).items() if v.get("blob")}
     (project / "sb-site.js").write_text(site_js(blobs, f"new URL('ds/{NS}/', document.baseURI).href", lwr))
     for w in (DESKTOP, PHONE):
@@ -1532,6 +1595,8 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
           f"{len(publish['unchanged'])} file(s) unchanged on the canvas not sent again")
     for line in warnings + errors:
         print("  " + line)
+    if failing:
+        print(f"  {OPEN_CHECKS.format(count=len(failing))}: " + "; ".join(f"{html.unescape(c[0][0])}, {html.unescape(c[0][1])}" for c in failing))
     for line in assumptions:
         print("  Assumed: " + line)
     for line in asks:

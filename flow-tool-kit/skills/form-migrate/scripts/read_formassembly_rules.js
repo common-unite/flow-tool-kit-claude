@@ -3,7 +3,7 @@
 (() => {
   const TAGS = /^(div|fieldset|legend|label|span|select|option|input|textarea|table|thead|tbody|tr|th|td|h2|h3|p|ul|ol|li)$/;
   const SKIP = /^(script|style|noscript|svg|iframe|img|button|template|link|meta|object|canvas|br)$/;
-  const CLASSES = /^(section|pageSection|repeat|oneField|choices|htmlSection|group|inline|column|validate-[\w-]+|calc-[\w-]+)$/;
+  const CLASSES = /^(section|pageSection|repeat|oneField|choices|htmlSection|group|inline|column|validate-[\w-]+|calc-[\w-]+|calcval-\S+|readonly|wf-acl-hidden)$/;
   const OTHER = ['data-repeatlabel', 'data-tfa-check-label-for', 'data-filter-control', 'data-filter-dependent', 'data-default-value'];
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\|/g, '&#124;').replace(/\*/g, '&#42;');
   const words = (el) => el.textContent.replace(/\s+/g, ' ').trim();
@@ -15,10 +15,11 @@
     tfa('@', 'for');
     if (at('aria-required') === 'true') t.push('!');
     if (el.hasAttribute('required')) t.push('required');
+    if (el.hasAttribute('readonly')) t.push('readonly');
     if (at('type')) t.push(':' + at('type'));
     const kept = cls.split(/\s+/).filter((c) => CLASSES.test(c) || c === 'required' && tag === 'span');
     // A formula and a custom validation's regular expression (issue 544) ride in the class, spaces and all: kept whole
-    if (cls.indexOf('formula=') >= 0 || cls.indexOf('validate-custom') >= 0) t.push('class="' + esc(cls) + '"'); else if (kept.length) t.push('.' + kept.join('.'));
+    if (cls.indexOf('formula=') >= 0 || cls.indexOf('validate-custom') >= 0) t.push('class="' + esc(cls) + '"'); else if (kept.length) t.push(kept.some((c) => c.indexOf('.') >= 0) ? 'class="' + esc(kept.join(' ')) + '"' : '.' + kept.join('.'));
     const cond = at('data-condition');
     if (cond) t.push(/^`#tfa_\d+`$/.test(cond) ? '?' + cond.slice(6, -1) : 'data-condition="' + esc(cond) + '"');
     tfa('^', 'data-tfa-parent-id');
@@ -57,7 +58,15 @@
     // Save my progress is the Save Progress feature, never a rule: one marker, its data-condition left out (issue 517)
     if (/\bsaveAndResume\b/.test(cls)) { if (out.indexOf('<div .saveAndResume></div>') < 0) out.push('<div .saveAndResume></div>'); return; }
     if (tag === 'input' && !/^tfa_\d+$/.test(node.id)) return;
-    const named = node.hasAttribute('data-condition') || /\b(section|repeat|choices|htmlSection)\b/.test(cls);
+    const named = node.hasAttribute('data-condition') || /\b(section|repeat|choices|htmlSection|wf-acl-hidden)\b/.test(cls);
+    // A page's own title, and a link inside a question's or a text's words (issue 656)
+    const title = /^h[1-6]$/.test(tag) && /-T$/.test(node.id), href = tag === 'a' ? node.getAttribute('href') || '' : '';
+    if (title || /^(https?:|mailto:)/i.test(href) && node.closest('label,.htmlSection')) {
+      out.push('<' + tag + (title ? ' id="' + node.id + '"' : ' href="' + esc(href) + '"') + '>');
+      Array.prototype.forEach.call(node.childNodes, walk);
+      out.push('</' + tag + '>');
+      return;
+    }
     if (!TAGS.test(tag) || tag === 'option' || (tag === 'div' || tag === 'span') && !named) {
       out.push(' ');
       if (tag !== 'option') Array.prototype.forEach.call(node.childNodes, walk);
@@ -80,6 +89,6 @@
   if (title) out.push('<!-- T ' + esc(title) + ' -->');
   // A javascript_tool result is cut at about 1,000 characters, so the read stays in the page variable and its length N is
   // returned; the same browser_batch reads it on in parts of 900 (issue 557), and capture_public.py checks the parts add up to N
-  window.__ftkRules = '<form>' + out.join('').replace(/ {2,}/g, ' ').replace(/> </g, '><').replace(/> /g, '>').replace(/ </g, '<') + '</form>';
+  window.__ftkRules = '<form>' + out.join('').replace(/ {2,}/g, ' ').replace(/ <a /g, '&#32;<a ').replace(/<\/a> /g, '</a>&#32;').replace(/> </g, '><').replace(/> /g, '>').replace(/ </g, '<') + '</form>';
   return window.__ftkRules.length;
 })();

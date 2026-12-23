@@ -1202,7 +1202,7 @@ CARD_OWN = re.compile(r"^\W*(?:(?:credit|debit|payment)\s+)?card\s*(?:number|no\
                       r"^\W*(?:credit|debit)\s+card\b|\bcvv2?\b|\bcvc2?\b|\bcard\s+(?:security|verification)\s+(?:code|number|value)\b|"
                       r"\bname\s+on\s+(?:the\s+)?card\b|\bcard\s*holder(?:'?s)?(?:\s+name)?\b", re.I)
 # Named only by the part, so a card's only inside the source's payment or billing section: expiry, security code, billing ZIP
-CARD_PART = re.compile(r"^\W*(?:expir(?:y|ation|es)(?:\s+date)?|exp\.?\s*date|mm\s*/\s*yy(?:yy)?|security\s+code|"
+CARD_PART = re.compile(r"^\W*(?:expir(?:y|ation|es)(?:\s+date)?|exp\.?\s*date|mm(?:\s*/\s*yy(?:yy)?)?|yy(?:yy)?|(?:security\s+)?code|"
                        r"(?:billing\s+)?(?:zip|postal)(?:\s+code)?|card\s+number|number\s+on\s+(?:the\s+)?card)\W*$", re.I)
 CARD_SECTION = re.compile(r"\b(billing|payment|credit card)\b", re.I)
 

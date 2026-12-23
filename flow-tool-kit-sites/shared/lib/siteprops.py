@@ -9,10 +9,14 @@
   types and buttons, Today and Now in a Repeater filter), and the one line a build or draw for an older org says. The
   version is the one org-catalog reads (``orgreads/ftkversion.py``).
 
+* ``corner_tokens(style)``, ``guest_dead_buttons(page)``: the brand's corners as the tokens the blocks read, and the
+  buttons that open nothing for a logged-out visitor on LWR (issue 661).
+
 Python 3 standard library only.
 """
 import json
 
+import brandvalues
 import repeaterquery
 
 # The props check, as the package's own design kit runs it: every key of a block's props is a block key, every enumerated value
@@ -239,8 +243,8 @@ def needed(names):
     return max((version_of(name) for name in names), key=parse, default=NEEDS)
 
 
-def blocks(page):
-    """(where, props) for every block and repeater card of a page: sections, header and footer, tab contents included"""
+def blocks(page, cards=True):
+    """(where, props) for every block and (with cards) repeater card of a page: sections, header and footer, tab contents included"""
     for region in REGIONS:
         for s, section in enumerate(page.get(region) or [], 1):
             where = (section.get("_design") or {}).get("id") or (f"section {s}" if region == "sections" else f"{region} {s}")
@@ -249,7 +253,7 @@ def blocks(page):
                 item = stack.pop(0)
                 if item.get("kind") == "block":
                     yield where, item.get("props") or {}
-                elif item.get("kind") == "repeater":
+                elif cards and item.get("kind") == "repeater":
                     yield where, item.get("card") or {}
                 for tab in item.get("tabs") or []:
                     stack += tab.get("items") or []
@@ -273,6 +277,43 @@ def page_needs(page):
                 add(name, where)
         if relative_filter(item):
             add(FEATURES_511[6], where)
+    return found
+
+
+# ---- The brand on a page, and what a logged-out visitor cannot open (issue 661) -----------------------------------------
+
+def corner_tokens(style):
+    """The brand's corners as the tokens the package's blocks read: cornerRadius draws the cards (and the record cards), buttonRadius
+    the buttons. style: a brand kit's style, or site.json brand. Raises ValueError naming a value no page can hold"""
+    tokens = {}
+    for key, names in (("cornerRadius", ("--ftk-site-radius",)), ("buttonRadius", ("--ftk-site-radius-sm", "--ftk-site-radius-md"))):
+        value = (style or {}).get(key)
+        if value in (None, ""):
+            continue
+        if not isinstance(value, str) or not brandvalues.LENGTH.fullmatch(value):
+            raise ValueError(f"{key} {value!r} must be a length such as 8px, 0.5rem or 999px")
+        tokens.update(dict.fromkeys(names, value))
+    return tokens
+
+
+# The button types that open a form, a record or a flow over the page
+MODAL_BUTTONS = ("formTemplate", "formSubmission", "flow", "recordForm")
+# Seen on a published LWR site, logged out, on Flow Tool Kit 5.11 with a Form Template button in a hero (the package's own issue 1847);
+# every block but the Record Card draws its buttons with the same component. Delete this check when the package release that fixes it is out
+GUEST_BUTTON_FIX = ("a block's button that opens a form does nothing for a logged-out visitor on an LWR site, a known Flow Tool Kit problem that "
+                    "publishing does not fix. Say so before the build, and open the form from a Record Card's button (on a Repeater, or one pinned "
+                    "record), or put the form on the page (a Form Slot), until Flow Tool Kit fixes it")
+
+
+def guest_dead_buttons(page):
+    """'<section> "<label>"' for every block button that opens a form, record or flow, except a Record Card's own"""
+    found = []
+    for region in REGIONS:
+        for where, props in blocks({region: page.get(region)}, cards=False):
+            if props.get("sectionType") == "recordCard":
+                continue
+            found += [f'{where} "{button.get("label") or "no label"}"' for button in as_list(props.get("buttons")) or []
+                      if isinstance(button, dict) and button.get("type") in MODAL_BUTTONS]
     return found
 
 

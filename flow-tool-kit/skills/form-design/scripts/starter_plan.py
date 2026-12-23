@@ -37,7 +37,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import commonshape, consistency, ladder, original as originalrule, planrules, starterlook, suggestions  # noqa: E402
+from formdesign import commonshape, consistency, fieldfit, ladder, original as originalrule, planrules, starterlook, suggestions  # noqa: E402
 import canvas_state  # noqa: E402  this org's entry in the project config
 import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
@@ -233,7 +233,7 @@ def suggested_objects(ir: dict) -> tuple[list[str], str]:
     return out, " and ".join(why)
 
 
-def condition_for(field: dict, rules: dict, by_option: dict, placed: dict) -> dict | None:
+def condition_for(field: dict, rules: dict, by_option: dict, placed: dict, entries: dict | None = None) -> dict | None:
     """The source's show/hide rule on this question, as the plan writes one, when it reads a single choice of a question
     already placed; anything else stays in the rule's words for Claude to finish (show_when) and is listed."""
     rule = rules.get(field.get("id"))
@@ -246,10 +246,23 @@ def condition_for(field: dict, rules: dict, by_option: dict, placed: dict) -> di
     words = rule.get("reads_as") or rule.get("expression") or ""
     if len(refs) == 1 and refs[0] in by_option and by_option[refs[0]][0] in placed:
         owner, value = by_option[refs[0]]
-        target = placed[owner]
-        return {"label": f"{value} chosen", "show_when": f"{owner} = {value}", "object": "Form_Submission__c", "mode": "showWhen",
-                "type": "AND", "conditions": [{"field": target, "operator": "==", "value": value, "source_id": owner}]}
+        operator, saved = compared((entries or {}).get(owner) or {}, value)
+        return {"label": short_rule(f"{value} chosen"), "show_when": f"{owner} = {value}", "object": "Form_Submission__c", "mode": "showWhen",
+                "type": "AND", "conditions": [{"field": placed[owner], "operator": operator, "value": saved, "source_id": owner}]}
     return {"label": "Shown by the source's rule", "show_when": words or json.dumps(rule.get("tree") or refs)}
+
+
+def compared(controller: dict, value: str, equal: bool = True) -> tuple[str, str]:
+    """(operator, value) for one choice of a question, as the question saves it: a question of several choices holds the
+    choice among others (INCLUDES), never only that one; a single box saves true, whatever words stand beside it (issue 656)."""
+    if controller.get("control") == "MultiPicklist":
+        return "INCLUDES" if equal else "EXCLUDES", value
+    return "==" if equal else "!=", "true" if controller.get("control") == "Checkbox" else value
+
+
+def short_rule(label: str) -> str:
+    """A rule's name in the 40 characters the package holds."""
+    return label if len(label) <= 40 else "Shown by the answer chosen"
 
 
 def when_condition(rule: dict, placed: dict) -> dict | None:
@@ -307,9 +320,8 @@ def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
     conditions = []
     for negated, owner, value in found:
         controller = entries[owner]
-        many = controller.get("control") == "MultiPicklist"
-        operator = ("EXCLUDES" if many else "!=") if negated else ("INCLUDES" if many else "==")
-        conditions.append({"field": controller["field"], "operator": operator, "value": value, "source_id": owner})
+        operator, saved = compared(controller, value, not negated)
+        conditions.append({"field": controller["field"], "operator": operator, "value": saved, "source_id": owner})
     joiner = " and " if op == "and" else " or "
     label = f"{joiner.join(value for _, _, value in found)} {'not chosen' if found[0][0] else 'chosen'}"
     return {"label": label if len(label) <= 40 else "Shown by the answers that lead here",
@@ -384,30 +396,127 @@ def date_groups(ir: dict) -> dict:
     return {i: group for group in (module.groups(ir) if module else []) for i in group.ids}
 
 
+def text_rule(block: dict, ir: dict, nodes: dict) -> dict | None:
+    """The source's show rule on a text of its own: the nearest rule around it (its own, or its group's) that covers no
+    question a person sees. None when the text follows its questions' rule or has none. Read on the source's own
+    structure (spec_plan.expand stamps it before it moves the text), so a text shown for one answer never always shows
+    (issue 656)."""
+    rules = {r.get("element_id"): r for r in ir.get("conditions") or [] if r.get("action") != "require"}
+    node_id, seen = block.get("id") if block.get("id") in rules else block.get("section"), set()
+    while node_id is not None and node_id not in seen:
+        seen.add(node_id)
+        if node_id in rules:
+            return None if any(planrules.seen_in_source(f) and node_id in above(f, nodes) for f in ir.get("fields") or []) else rules[node_id]
+        node_id = block.get("section") if node_id == block.get("id") else (nodes.get(node_id) or {}).get("parent_id")
+    return None
+
+
+def above(field: dict, nodes: dict) -> list:
+    """The structure ids a question sits in, nearest first."""
+    node_id = field.get("section_id") if field.get("section_id") in nodes else field.get("section_path")
+    out = []
+    while node_id in nodes and node_id not in out:
+        out.append(node_id)
+        node_id = nodes[node_id].get("parent_id")
+    return out
+
+
+def ruled_texts(ir: dict, nodes: dict, pages: list, pages_by_id: dict, by_option: dict, entries: dict) -> None:
+    """Each text with a rule of its own as its own section right after the one it stands in, with that rule: the package
+    shows and hides a section, never a line in it. A rule this form cannot read (a hidden value) leaves the text out, and
+    sourcetext.py names it with the reason."""
+    for block in (ir.get("form") or {}).get("content_blocks") or []:
+        rule = block.get("rule") or text_rule(block, ir, nodes)
+        coded = page_condition(rule, by_option, entries) if rule else None
+        if not coded or not str(block.get("text") or "").strip():
+            continue
+        key, _ = place_of({"section_id": block.get("section")}, nodes)
+        words = block_html(block)
+        section = {"_key": (key, block.get("id") or "text"), "Header_Title__c": "", "rich_text": words, "rich_text_source": words,
+                   "condition": coded, "fields": []}
+        spot = next(((page, s + 1) for page in pages for s in reversed(range(len(page["sections"]))) if page["sections"][s]["_key"][0] == key), None)
+        page, at = spot or (next((p for p in pages if p["_key"] in (key, pages_by_id.get(key))), pages[-1]), 0)
+        page["sections"].insert(at, section)
+
+
+def block_html(block: dict) -> str:
+    """One text block as rich text, its links kept as links: read as plain words, a policy's link was lost (issue 656)."""
+    return f"<p>{linked(str(block.get('text') or '').strip(), block.get('links'))}</p>"
+
+
+def linked(text: str, links: list | None) -> str:
+    """The text escaped for HTML, with each of the source's links around its own words."""
+    out = html.escape(text, quote=False)
+    for link in links or []:
+        words = html.escape(str(link.get("text") or ""), quote=False)
+        if words and words in out:
+            out = out.replace(words, f'<a href="{html.escape(str(link.get("url") or ""))}" target="_blank">{words}</a>', 1)
+    return out
+
+
+# The words beside one box that say only yes: the box says that itself. Any other words are part of the question
+ONLY_YES = re.compile(r"^\W*(yes|on|true|ok|x|check(ed)?|tick(ed)?|select(ed)?)?\W*$", re.I)
+
+
+def box_words(field: dict, entry: dict, original: bool) -> None:
+    """The words a source prints beside a single box, kept (issue 656: "Check to copy address" and "I certify that ..." were
+    lost, a yes or no question having no choice list). A statement the person agrees to is the consent's statement; other
+    words are the question's help. A link in the question's own words stays a link in a consent's statement."""
+    if entry.get("control") != "Checkbox":
+        return
+    words = (option_labels(field) or [""])[0]
+    statement = len(words.split()) > 5 and starterlook.CONSENT.search(words)
+    if statement:
+        entry.update(variant="attestation", attestation_text=html.escape(words, quote=False))
+    elif not ONLY_YES.match(words) and words.casefold() != str(entry.get("label") or "").casefold() and not entry.get("help"):
+        entry["help"] = words
+        if original:
+            entry["help_source"] = words
+    if field.get("links") and not statement and starterlook.CONSENT.search(str(entry.get("label") or "")):
+        entry.update(variant="attestation", attestation_text=linked(str(entry["label"]), field["links"]))
+
+
+def list_changes(ir: dict, fields: list) -> list:
+    """The pick lists an address's parts had in the source, named: the Address component asks each part as typed words or
+    its own state list, so a list of the cities served no longer limits the answer (issue 656)."""
+    of = {f.get("id"): f for f in ir.get("fields") or []}
+    lists: dict = {}
+    for f in fields:
+        source = of.get(f.get("source_id")) or {}
+        if f.get("control") == "Address" and len(source.get("options") or []) > 1:
+            lists.setdefault(str(source.get("label") or "").strip(" :*"), []).append(len(source["options"]))
+    if not lists:
+        return []
+    said = ", ".join(f"{label} ({max(counts)} choices)" for label, counts in lists.items())
+    return [{"change": f"The address pick lists are gone: {said}",
+             "why": "the Address component finds the address by search, so an address outside those lists can be entered too", "kind": "web"}]
+
+
 def section_words(ir: dict, nodes: dict, skip: set) -> dict:
     """{section key: [the source's text blocks in it]}: a text block in a section, or in a group inside it, stays with that
     section. `skip` holds the words already used (a date's own heading, "Date of Birth:")."""
     out = {}
     for block in (ir.get("form") or {}).get("content_blocks") or []:
         text = str(block.get("text") or "").strip()
-        if not text or text.strip(" :") in skip:
-            continue
+        if not text or text.strip(" :") in skip or block.get("rule") or text_rule(block, ir, nodes):
+            continue  # a text with a rule of its own is its own section, or named as left out (ruled_texts)
         key, _ = place_of({"section_id": block.get("section")}, nodes)
         if (nodes.get(key) or {}).get("tag") != "page":  # a page's own words are its intro (Details__c), never a section's
-            out.setdefault(key, []).append(text)
+            out.setdefault(key, []).append(block)
     return out
 
 
-def put_words(section: dict, texts: list, original: bool) -> None:
-    """The source's own words in a section: one short line is its subtitle, anything longer the section's text."""
-    if not texts:
+def put_words(section: dict, blocks: list, original: bool) -> None:
+    """The source's own words in a section: one short line is its subtitle, anything longer, or with a link, its text."""
+    if not blocks:
         return
-    if len(texts) == 1 and len(texts[0]) <= 140 and len(re.findall(r"[.!?](\s|$)", texts[0])) <= 1:
+    texts = [str(b["text"]).strip() for b in blocks]
+    if len(texts) == 1 and not blocks[0].get("links") and len(texts[0]) <= 140 and len(re.findall(r"[.!?](\s|$)", texts[0])) <= 1:
         section["Header_Subtitle__c"] = texts[0]
         if original:
             section["subtitle_source"] = texts[0]
         return
-    section["rich_text"] = "".join(f"<p>{html.escape(t)}</p>" for t in texts)
+    section["rich_text"] = "".join(map(block_html, blocks))
 
 
 def info_pages(ir: dict, pages: list, page_titles: dict, pages_by_id: dict, seen: set) -> list:
@@ -766,6 +875,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         printed = str(field.get("label_as_printed") or "").strip().rstrip(":").strip()
         entry = {"source_id": field.get("id"), "label": printed if original and printed else field["label"].strip(),
                  "object": "Form_Submission__c"}
+        if target and not target[1] and fieldfit.misfit(control, target[0]):
+            target = None  # words typed freely never save on a picklist or a lookup: a new field, or the org's own (issue 656)
         if target and not target[1]:
             entry.update(field=target[0], placement="submission: the field form-migrate proposed", status="supported")
         elif target:
@@ -784,6 +895,10 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                 entry["help_source"] = entry["help"]
         if (field.get("format") or {}).get("pattern"):  # the source's format check comes across as it is (availability.py)
             entry["format_check"] = {"pattern": field["format"]["pattern"], "message": field["format"].get("message"), "from": "source"}
+        if field.get("read_only"):  # shown, never typed into: the build writes the question's Read Only (issue 656)
+            entry["read_only"] = True
+        if field.get("label_source") != "choice":
+            box_words(field, entry, original)
         if field.get("sensitive"):  # form-migrate's mark goes with the question to the build (sensitive.py)
             entry["sensitive"] = {"category": field["sensitive"].get("category")}
         row = field.get("source_row", field.get("row"))  # the line the source prints it on, from the reader's positions
@@ -791,7 +906,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             entry["source_row"] = row
         if group:
             entry["label_change"] = f"The source asks {group.question}; a date picker asks it once"
-        rule = condition_for(field, rules, by_option, placed)
+        rule = condition_for(field, rules, by_option, placed, entries)
         if rule:
             entry["condition"] = rule
             if "conditions" not in rule:
@@ -878,6 +993,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     # Page names, numbered sections with icons, short choices side by side, consents, the address section
     # With the original look a page is named by the source's own words only: a page the read gives no label has none
     printed = {n.get("id"): n.get("label") for n in structure if n.get("tag") == "page"} if original else page_titles
+    ruled_texts(ir, nodes, pages, pages_by_id, by_option, entries)
     starterlook.finish(pages, [printed.get(page["_key"]) for page in pages], form_name, kind, original, may_add)
     # A row of boxes the source names only by its section's heading: the heading is printed once, so the question under it
     # shows no label that says it again (the PDF reader's label_source; issue 452)
@@ -894,15 +1010,17 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     head, banner = starterlook.header_words(ir, form_name)
     if not pages:
         raise ValueError("the source has no question a respondent answers, so there is nothing to draw")
-    intros = {b.get("section"): str(b.get("text") or "").strip() for b in (ir.get("form") or {}).get("content_blocks") or []
-              if b.get("section") in page_titles and str(b.get("text") or "").strip()}
+    intros: dict = {}
+    for b in (ir.get("form") or {}).get("content_blocks") or []:
+        if b.get("section") in page_titles and str(b.get("text") or "").strip() and not (b.get("rule") or text_rule(b, ir, nodes)):
+            intros.setdefault(b["section"], []).append(b)
     components = []
     for p, page in enumerate(pages):
         key = page.pop("_key")
         intro = None if page.pop("info", False) else intros.get(key)  # an information page's words are its section's text
         if intro:  # the source's own words above the page's questions: on the page itself and in the stages overview
-            page["Description__c"] = page["description_source"] = intro
-            page["Details__c"] = f"<p>{html.escape(intro)}</p>"
+            page["Description__c"] = page["description_source"] = " ".join(str(b["text"]).strip() for b in intro)
+            page["Details__c"] = "".join(map(block_html, intro))
         # No intro of the run's own: the generic line it wrote on every page added nothing (issue 481, the class of the
         # section filler, Q56); a page shows the source's or the person's words, or none (consistency.PAGE_FILLER)
         page["Button_Label__c"] = "Continue"
@@ -936,6 +1054,10 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     if shown_by_words:
         questions.append({"ask": f"Show/hide rules kept in the source's words on {', '.join(map(str, shown_by_words))}; check each on the canvas.",
                           "why": "A rule on more than one choice is finished by hand"})
+    for wrong in (ir.get("form") or {}).get("price_mismatches") or []:  # never copied in silence (issue 656)
+        questions.append({"ask": f"Which price is right for {wrong['choice']!r}? The original prints {wrong['printed']} and its own "
+                                 f"calculation counts {wrong['counted']}.",
+                          "why": "The original's words and its calculation give two amounts"})
     known, said_by = target_objects(ir, folder)
     decisions = []
     if known:
@@ -1015,6 +1137,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             plan.setdefault("changes_from_source", []).append(
                 {"change": "The address is Flow Tool Kit's Address component: one address with its five parts",
                  "why": "every address is the Address component, with search, the original look included", "kind": "web"})
+            plan["changes_from_source"] += list_changes(ir, fields)
         if any(f.get("control") == "SignaturePad" for f in fields):
             plan.setdefault("changes_from_source", []).append(
                 {"change": "Each signature line is the built-in signature: a signature pad, a printed name and a date",
