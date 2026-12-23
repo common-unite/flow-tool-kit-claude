@@ -266,7 +266,7 @@ def choices(field: dict) -> None:
         field["columns"] = "auto"
     if field.get("control") == "Checkbox" and CONSENT.search(str(field.get("label") or "")):
         field["variant"] = "attestation"
-        field["attestation_text"] = field["label"]
+        field.setdefault("attestation_text", field["label"])  # a statement the source prints beside the box is kept
 
 
 def header_words(ir: dict, form_name: str) -> tuple[dict, dict]:

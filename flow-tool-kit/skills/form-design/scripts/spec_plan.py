@@ -37,7 +37,7 @@ sys.path.insert(0, str(HERE))
 import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
-from formdesign import checks, ladder, planrules  # noqa: E402
+from formdesign import checks, ladder, payamount, planrules  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
@@ -88,6 +88,7 @@ GENERIC_FIELD = re.compile(r"^(?:Text|Long_Text|Number|Yes_No|Boolean|Date|Pickl
 FIELD_TYPES = {"TextInput": ("text", "string"), "TextArea": ("textarea", "text area", "long text", "rich text"),
                "FormattedInput": ("text", "string", "email", "phone", "url"), "NumberInput": ("number", "currency", "percent", "double", "int"),
                "DateInput": ("date",), "Checkbox": ("checkbox", "boolean"), "Picklist": ("picklist",), "MultiPicklist": ("multi",),
+               "Address": ("text", "string"),  # each part of an address is a field of its own (Billing_City__c)
                "SignaturePad": ("textarea", "long text")}  # a drawn signature is far longer than 255 characters
 WHEN = re.compile(r"^show when\s+(.+?)\s*(!=|=)\s*(.+)$", re.I)
 
@@ -640,6 +641,9 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         return mapped(parent) if parent in nodes else None
 
     for block in (work.get("form") or {}).get("content_blocks") or []:
+        rule = starter_plan.text_rule(block, ir, nodes)  # read before the text moves: the spec's sections hold no rule of the source's
+        if rule:
+            block["rule"] = rule
         if block.get("section") in nodes:
             block["section"] = mapped(block["section"])
     # A rule on a whole source page (a Google Form's page branching, issue 463) follows it to the one spec page that holds
@@ -727,6 +731,65 @@ def reuse(component: dict, known: dict, why: str, question: str) -> None:
                      asked={"question": question, "recommended": "reuse", "answer": ""})
 
 
+def _same_question(entry: dict, settings: dict, info: dict, name: str) -> str | None:
+    """Why an org field asks this question: its label is the question's words, the chat's or the source's, or those words
+    as a field's 40-character label cuts them ("Is any member of your household a"). None when it does not."""
+    label = _plain(info.get("label"))
+    if len(label.split()) < 2:
+        return None
+    asked = [str(w) for w in (entry.get("label"), settings.get("asked")) if w]
+    if any(_plain(w) == label for w in asked):
+        return "the same label"
+    if starter_plan.dateparts() is None:
+        return None
+    from formmigrate.fieldplan import _short_label  # the one rule that cut the org's label
+
+    return "the same question, its label cut short" if any(_plain(_short_label(w.strip(" :*"))) == label for w in asked) else None
+
+
+# A value the form shows and nobody types takes the control of the field it reads
+SHOWN_AS = (("currency", ("NumberInput", "currency")), ("percent", ("NumberInput", "percent")), ("double", ("NumberInput", "standard")),
+            ("number", ("NumberInput", "standard")), ("int", ("NumberInput", "standard")), ("date", ("DateInput", "standard")))
+
+
+def _shown_as(entry: dict, info: dict) -> tuple | None:
+    kind = str(info.get("type") or "").lower()
+    if not entry.get("read_only") or entry.get("control") != "TextInput":
+        return None
+    return next((control for word, control in SHOWN_AS if kind.startswith(word) and kind != "datetime"), None)
+
+
+def _follow_type(entry: dict, info: dict) -> None:
+    control = _shown_as(entry, info)
+    if control:
+        entry.update(control=control[0], variant=control[1])
+
+
+def _own_name(plan: dict, entry: dict, held: str, known: dict, used: set, obj: str, sid) -> dict:
+    """A question whose name the org has, on a field another question here saves on, takes the next free name."""
+    taken = {n.lower() for n in known} | {f for o, f in used if o == obj} | {
+        str(f.get("field") or "").lower() for _, s in plan_sections(plan) for f in s["fields"] if f is not entry}
+    n = 2
+    while f"{held[:-3]}_{n}__c".lower() in taken:
+        n += 1
+    old, name = entry["field"], f"{held[:-3]}_{n}__c"
+    entry["field"] = name
+    for part in ("pages", "payment", "url_parameters"):
+        for rule in _reads(plan.get(part), sid):
+            rule["field"] = name
+    why = "another question here saves on it"
+    return {"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": why,
+            "line": f"LIBRARY: {sid or 'the added line'} {entry.get('label')!r} needs a new field, {name}: the org's {old} is there, but {why}"}
+
+
+def _reads(node, sid) -> list:
+    """Every rule condition, amount or link parameter that names this question by its source id."""
+    if isinstance(node, dict):
+        own = [node] if sid and node.get("source_id") == sid and "field" in node and "control" not in node else []
+        return own + [r for v in node.values() for r in _reads(v, sid)]
+    return [r for v in node for r in _reads(v, sid)] if isinstance(node, list) else []
+
+
 def _object(name) -> str:
     return str(name or "Form_Submission__c").removeprefix("FlowToolKit__").lower()
 
@@ -735,6 +798,8 @@ def _fits(entry: dict, info: dict) -> bool:
     """An existing field takes the question's answer: a type the control saves into, and every choice among its values."""
     kind = str(info.get("type") or "").lower()
     control = entry.get("control")
+    if _shown_as(entry, info):
+        return True
     if control not in FIELD_TYPES or not any(w in kind for w in FIELD_TYPES[control]):
         return False
     if control == "Picklist" and "multi" in kind:
@@ -753,26 +818,36 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
     """A new field the plan proposes that the library's fields.json already has on that object (the same API name, else
     the same label of two words or more, one field only), and that fits the question, is used instead of a new one. A field
     the plan adds itself (a signature's printed name) has no source question and is found by its API name alone. This is the
-    check the build makes, made before the canvas, so no canvas calls a field new that the build finds (issue 652)."""
+    check the build makes, made before the canvas, so no canvas calls a field new that the build finds (issue 652).
+    `new <Name>` on the question line is checked too, its name and its question: the org had 15 of the 18 fields a chat
+    named that way (issue 656). A bare `new` is the person's own no to a match, so only a name the org has is used then."""
     objects = {_object(o): d.get("fields") or {} for o, d in (fields_doc.get("objects") or {}).items()}
-    used = {(_object(f.get("object")), str(f.get("field") or "").lower()) for _, s in plan_sections(plan) for f in s["fields"]}
+    used = {(_object(f.get("object")), str(f.get("field") or "").lower()) for _, s in plan_sections(plan) for f in s["fields"]
+            if not f.get("new_field")}
     out = []
     for _, section in plan_sections(plan):
         for entry in section["fields"]:
             sid = entry.get("source_id")
-            if not entry.get("new_field") or (sid and (sid not in placed or "new" in placed[sid][2])):
-                continue  # an explicit "new" on the question line is the spec's own pick
+            if not entry.get("new_field") or (sid and sid not in placed):
+                continue
+            settings = placed[sid][2] if sid else {}
+            refused = settings.get("new") == ""  # a bare "new": the spec's own pick, whatever asks the same
             obj = _object(entry.get("object"))
             known = objects.get(obj) or {}
             name = next((n for n in known if n.lower() == str(entry.get("field") or "").lower()), None)
             why = "the same API name"
-            if name is None and sid and len(_plain(entry.get("label")).split()) >= 2:
-                hits = [n for n, info in known.items() if _plain(info.get("label")) == _plain(entry.get("label"))]
-                name, why = (hits[0], "the same label") if len(hits) == 1 else (None, "")
-            taken = (obj, name.lower()) in used and name.lower() != str(entry.get("field") or "").lower() if name else True
-            if name is None or taken or not _fits(entry, known[name]):
+            held = name
+            if name and ((obj, name.lower()) in used or not _fits(entry, known[name])):
+                name = None
+            if name is None and sid and not refused:
+                hits = {n: said for n, info in known.items() if (said := _same_question(entry, settings, info, n)) and _fits(entry, info)}
+                name, why = next(iter(hits.items())) if len(hits) == 1 else (None, "")
+            if name is None or (obj, name.lower()) in used:
+                if held and (obj, held.lower()) in used:
+                    out.append(_own_name(plan, entry, held, known, used, obj, sid))
                 continue
             used.add((obj, name.lower()))
+            _follow_type(entry, known[name])
             for key in ("new_field", "meaning_check"):
                 entry.pop(key, None)
             where = "submission" if obj == _object(None) else "source-object"
@@ -1023,6 +1098,7 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         _, entry = entries.get(i, (None, None))
         if entry is None:
             continue
+        settings["asked"] = str((by_id.get(i) or {}).get("label") or "")  # the source's own words, whatever label the spec writes
         if settings.get("options"):
             entry["options"] = settings["options"]
         if settings.get("control"):
@@ -1036,6 +1112,8 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             entry.update(control=control, variant=variant, widths=list(starter_plan.WIDTHS.get(control, [12, 12, 12])))
             if control not in CHOICE_CONTROLS:
                 entry.pop("options", None)
+            if (control, variant) == ("Checkbox", "attestation") and not entry.get("attestation_text"):
+                entry["attestation_text"] = starter_plan.linked(str(entry["label"]), (by_id.get(i) or {}).get("links"))
         if settings.get("field"):
             for key in ("new_field", "meaning_check"):
                 entry.pop(key, None)
@@ -1138,6 +1216,11 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             rule = condition(page["when"], entries, page["line"], errors)  # a page rule: shown only while it holds
             if rule:
                 plan["pages"][p]["condition"] = rule
+    if not any(isinstance(e.get("condition"), dict) and "conditions" not in e["condition"] for _, e in entries.values()):
+        plan["questions"] = [q for q in plan["questions"] if not q.get("ask", "").startswith("Show/hide rules kept in the source's words")]
+    for i, (_, entry) in entries.items():  # a rule names its question's field as the spec left it
+        for rule in _reads(plan["pages"], i):
+            rule["field"] = entry.get("field")
     if spec.payment:
         plan["payment"] = {"required": True}
         if spec.payment != "always":
@@ -1189,6 +1272,8 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         plan["intake"]["library"]["components_checked"] = compared
         if compared:
             record_reuse(plan, plan["intake"]["library"]["title"])
+    if not shell:
+        payamount.settle(plan)  # after the library: on the fields the questions really save to
     plan["spec"] = {"file": SPEC_FILE, "shell": shell}
     if errors:
         return None, errors
@@ -1294,12 +1379,15 @@ def condition(when: tuple, entries: dict, line: int, errors: list) -> dict | Non
                           f"({'; '.join(options)})")
             return None
     if controller.get("control") == "Checkbox":
-        values = [str(v.lower() in ("true", "yes", "checked", "ticked")).lower() for v in values]
+        # One box saves true or false: any words beside it ("Check to copy address") mean it is ticked
+        values = [str(v.lower() not in ("false", "no", "unchecked", "not checked", "not ticked")).lower() for v in values]
     sid = controller.get("source_id")
-    return {"label": f"{' or '.join(values)} {'chosen' if op == '=' else 'not chosen'}", "show_when": f"{sid} {op} {value}",
-            "object": controller.get("object") or "Form_Submission__c", "mode": "showWhen", "type": "OR" if len(values) > 1 else "AND",
-            "conditions": [{"field": controller.get("field"), "operator": "==" if op == "=" else "!=", "value": v, "source_id": sid}
-                           for v in values]}
+    many = controller.get("control") == "MultiPicklist"  # it holds the choice among others, never only that one (issue 656)
+    operator = ("INCLUDES" if many else "==") if op == "=" else ("EXCLUDES" if many else "!=")
+    label = f"{' or '.join(values)} {'chosen' if op == '=' else 'not chosen'}"
+    return {"label": label if len(label) <= 40 else starter_plan.short_rule(label), "show_when": f"{sid} {op} {value}",
+            "object": controller.get("object") or "Form_Submission__c", "mode": "showWhen", "type": "OR" if len(values) > 1 and op == "=" else "AND",
+            "conditions": [{"field": controller.get("field"), "operator": operator, "value": v, "source_id": sid} for v in values]}
 
 
 def main(argv=None) -> int:

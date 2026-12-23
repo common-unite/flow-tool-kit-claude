@@ -48,7 +48,7 @@ Copy the organization has not yet confirmed is written in place as `[CONFIRM: ..
   "brand": {"logo": "<asset name>", "theme": {"brand": "#2e844a", "accent": "#F4BE45", "font": "<stack>", "headingFont": "<stack>"},
             "colors": [{"name": "Brand", "hex": "#2e844a", "role": "buttons, links"}],
             "fonts": {"heading": "", "body": "", "heading_css": "", "body_css": "", "href": "<Google Fonts css2 link>"},
-            "buttonRadius": "4px", "tone": "<tone paragraph>", "copy": ["<general copy>"], "images": [{"asset": "", "alt": "", "caption": ""}]},
+            "cornerRadius": "8px", "buttonRadius": "4px", "tone": "<tone paragraph>", "copy": ["<general copy>"], "images": [{"asset": "", "alt": "", "caption": ""}]},
   "page": {"siteName": "Riverside Community Fund", "logo": "<asset name>", "navItems": ["Home", "Funding"], "header": [], "footerContent": []},
   "canvasUrl": "<the canvas's link, once created>",
   "assets": {"<AssetName>": {"file": "<path from the site folder>", "blob": "/_blob/<id>"}}
@@ -62,10 +62,12 @@ Copy the organization has not yet confirmed is written in place as `[CONFIRM: ..
 | `edition`, `audiences` | The org's Flow Tool Kit edition (paid or free) and the default audience, from `flow-tool-kit.json` |
 | `ftkVersion` | The org's installed Flow Tool Kit version, from `flow-tool-kit:org-catalog`'s catalog (its field read). Not there: no org read yet. See Flow Tool Kit 5.10 below |
 | `palette` | Named colours; page.json refers to them as `"$name"`, and build-site-pages swaps them for the hex |
-| `brand` | What the Brand artboard shows: only what was chosen, never every candidate a site scan found |
+| `brand` | What the Brand artboard shows: only what was chosen, never every candidate a site scan found. Its `theme` colors, `cornerRadius` (cards) and `buttonRadius` (buttons) win over the design system's own on every artboard and in the build |
 | `page` | Settings, header and footer every page shares |
 | `canvasUrl` | The review canvas's link, written once the canvas exists |
 | `assets` | Every image the canvas draws that is not in the design system or must be uploaded: the organization's own images with their local `file`, and, once uploaded, each image's `blob`. Packaged FlowToolKit images are found in the kit by name and keep only their `blob` |
+
+`_design.accepted`, on a page: the open checks the person answered, `{"<the check's name>": "<what they said>"}`. The checklist shows the row as Accepted ([brand-on-the-page.md](brand-on-the-page.md), Checks still open).
 
 ## Flow Tool Kit 5.10
 

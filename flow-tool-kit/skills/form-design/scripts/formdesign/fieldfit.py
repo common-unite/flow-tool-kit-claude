@@ -44,6 +44,10 @@ CONTROL_TYPES = {
     "NumberInput": {"Number", "Currency", "Percent"},
     "DateInput": {"Date", "DateTime", "Time"},
 }
+# A typed answer never saves on these, and a question a person answers never on the submission's own fields (issue 656: an
+# account's name typed into the Account lookup, "Membership Status" on the submission's Status)
+TYPED = ("TextInput", "TextArea", "FormattedInput", "RichTextInput")
+NEVER_TYPED = {"Picklist": "a picklist", "MultiselectPicklist": "a multi-select picklist", "Checkbox": "a checkbox", "Lookup": "a lookup"}
 TYPE_WORDS = {"Picklist": "a single-choice picklist", "MultiselectPicklist": "a multi-select picklist", "Checkbox": "a checkbox"}
 
 
@@ -67,6 +71,13 @@ def packaged() -> dict:
     return {bare(r["name"]).lower(): {"type": r.get("type"), "values": r.get("picklistValues")} for r in packaged_rows()}
 
 
+def system_fields() -> frozenset:
+    """The submission's own fields no question saves on: the field ladder's list (shared/lib/fieldmeaning.py)."""
+    packaged_rows()  # puts the plugin's shared/lib on the path
+    import fieldmeaning
+    return frozenset(fieldmeaning.PLUMBING)
+
+
 def bare(name: str | None) -> str:
     return str(name or "").replace("*__", N).removeprefix(N)
 
@@ -79,6 +90,12 @@ def known(field: dict, obj: str | None) -> dict:
     if bare(obj or "Form_Submission__c").lower() != "form_submission__c" or not str(field.get("field") or "").replace("*__", N).startswith(N):
         return {}
     return packaged().get(bare(field.get("field")).lower(), {})
+
+
+def misfit(control: str | None, name: str | None) -> bool:
+    """A packaged Form Submission field this control's answer can never save on."""
+    info = packaged().get(bare(name).lower()) or {}
+    return control in TYPED and info.get("type") in NEVER_TYPED
 
 
 def add_problem(where: str, field: dict, name: str, values: list, planned: list[str], unfit: list[str]) -> list[str]:
@@ -129,10 +146,18 @@ def fit_problems(where: str, field: dict, obj: str | None = None) -> list[str]:
     """Why an existing field does not fit the question, or [] when it does (or nothing is known about it)."""
     if field.get("new_field") or not field.get("field") or field.get("status") == "gap":
         return []
+    own = bare(field["field"])
+    if (field.get("source_id") and field.get("control") != "Lookup" and str(field["field"]).replace("*__", N).startswith(N)
+            and bare(obj or "Form_Submission__c").lower() == "form_submission__c" and own in system_fields()):
+        return [f"{where}: {field['field']} is the submission's own field, which the package fills (its status, its links to records), "
+                f"never an answer to {field.get('label')!r}; use a field of that meaning, or propose a new field (new_field: true)"]
     info = known(field, obj)
     if not info:
         return []
     name, control, kind = field["field"], field.get("control"), info.get("type")
+    if control in TYPED and kind in NEVER_TYPED:
+        return [f"{where}: {name} is {NEVER_TYPED[kind]} field, and {field.get('label')!r} is typed freely; use a field of the question's own "
+                "type, or propose a new field (new_field: true)"]
     allowed = CONTROL_TYPES.get(control)
     if kind and allowed and kind not in allowed:
         return [f"{where}: {name} is {TYPE_WORDS.get(kind, 'a ' + kind)} field, which a {control} question cannot save into; use a field of the "

@@ -32,6 +32,9 @@ import shutil
 import subprocess
 from dataclasses import dataclass, field as dataclass_field
 
+from . import commonsections  # noqa: F401  puts the plugin's shared/lib on the path
+import fieldmeaning  # noqa: E402  the submission's own system fields, one list with form-design's field ladder
+
 _NAMESPACE = "FlowToolKit__"
 _SUBMISSION_OBJECT = "FlowToolKit__Form_Submission__c"
 
@@ -77,8 +80,12 @@ class StagingField:
     @property
     def is_machinery(self) -> bool:
         """Conversion plumbing, internals and the standard fields (Name, the record number; OwnerId; the system
-        stamps) are never mapping targets. A describe from the org lists the standard fields too."""
-        return self.local_name.startswith(("Internal_", "Conversion_")) or not self.api_name.endswith("__c")
+        stamps) are never mapping targets. A describe from the org lists the standard fields too. Nor are the submission's
+        own workflow fields (Status, Origin, its parent) and its links to records: "Membership Status" was proposed on the
+        submission's Status, and an account's name on the Account lookup (issue 656)."""
+        return (self.local_name.startswith(("Internal_", "Conversion_")) or not self.api_name.endswith("__c")
+                or self.api_name.startswith(_NAMESPACE) and self.local_name in fieldmeaning.PLUMBING
+                or self.field_type in ("Lookup", "MasterDetail", "Hierarchy"))
 
 
 @dataclass

@@ -32,6 +32,7 @@ is: its fields may exist already. Python 3 standard library only.
 """
 from __future__ import annotations
 
+import html
 import pathlib
 import re
 import sys
@@ -510,7 +511,7 @@ def required_mark(f: dict) -> bool:
     statement changed."""
     text, label = str(f.get("attestation_text") or ""), str(f.get("label") or "").strip()
     bare = text.removesuffix(REQUIRED_MARK)
-    if not label or bare.strip() != label:
+    if not label or html.unescape(re.sub(r"<[^>]+>", "", bare)).strip() != label:  # its words, a kept link's tags aside (issue 656)
         return False
     wanted = bare + REQUIRED_MARK if f.get("required") else bare
     if wanted == text:

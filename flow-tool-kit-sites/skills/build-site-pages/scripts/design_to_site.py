@@ -3,7 +3,7 @@
 
     python3 design_to_site.py <page.json | block folder> --bundle <site bundle folder> --page <url-name> [--title T]
         [--blocks <dir>] [--record-page] [--record-object <Object> [--record-prefix <key prefix>]]
-        [--entire-site [--public-yes]] [--site-config site.json] [--palette palette.json] [--brand-kit brand-kit.json]
+        [--page-brand] [--entire-site [--public-yes]] [--site-config site.json] [--palette palette.json] [--brand-kit brand-kit.json]
         [--footer-support c:<component>]...
 
 The design is a page.json from design-to-blocks, or a block folder this script wrote with --blocks (NN-name.json files
@@ -15,6 +15,9 @@ blocks are the same; sections and standard components change shape).
 Writes the page's view and route into the bundle, and with --blocks the page as a block folder. --record-object makes
 the page an object's record page on LWR: its detail route and view, plus the list and related-list companions
 Experience Builder needs beside it, every record-bound component on {!Route.recordId}.
+
+--page-brand puts the organization's fonts, colors and corners on this page alone (LWR): a CSS class on the page's Flow Tool
+Kit components, whose rule and font link go in the site's head markup. No other page uses the class, so none changes.
 
 --entire-site also writes the site-wide parts: the theme layout's header and footer, FlowToolKit LWR Support (and any
 --footer-support component) in the theme footer, the branding set, the --ftk-site-* head tokens, the web font link,
@@ -82,6 +85,8 @@ TOKEN_STYLE = re.compile(r"<style data-[\w-]*tokens>.*?</style>\n?", re.S)
 # The head markup refuses data-* attributes on <link>, so the font link is marked by the comment before it
 FONT_MARK = "<!-- site-blocks web font -->"
 FONT_LINK = re.compile(re.escape(FONT_MARK) + r"\n?<link[^>]*>\n?")
+# --page-brand's own style and font link, one of each a page, replaced when that page is built again
+PAGE_MARK = "<!-- site-blocks page brand: {page} -->"
 LWR_SUPPORT = "FlowToolKit:flowToolKitLwrSupport"
 # An LWR site's access (sfdc_cms__site content.json, authenticationType). An Aura site says the same with isAvailableToGuests
 PUBLIC, MEMBERS = "AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED", "AUTHENTICATED"
@@ -96,6 +101,7 @@ parser.add_argument("--blocks", help="also write the page as a block folder here
 parser.add_argument("--record-page", action="store_true", help="bind every block to the page's record")
 parser.add_argument("--record-object", help="LWR: build the page as this object's record page (detail route and view, list and related-list companions)")
 parser.add_argument("--record-prefix", help="the object's three-character key prefix, when the bundle has no route for it and it is not a standard object in the built-in list")
+parser.add_argument("--page-brand", action="store_true", help="LWR: the organization's fonts, colors and corners on this page only, as a CSS class on its Flow Tool Kit components")
 parser.add_argument("--entire-site", action="store_true", help="also the theme layout, LWR Support, branding, head tokens, site access and navigation menu")
 parser.add_argument("--public-yes", action="store_true", help="with --entire-site: write public (guest) access on the site. Pass it only after the person "
                     "said yes to opening the site to the public; without it a members-only site stays as it is and the script says what to ask")
@@ -209,6 +215,13 @@ site_fonts = site_brand.get("fonts") or {}
 font_theme = {key: site_fonts[source] for key, source in (("font", "body_css"), ("headingFont", "heading_css")) if site_fonts.get(source)}
 design["theme"] = {**kit_theme, **font_theme, **resolve(site_brand.get("theme") or {}), **(design.get("theme") or {})}
 font_href = site_fonts.get("href") or kit_font_href
+# The brand's corners: site.json brand wins over the brand kit
+brand_style = {**(kit.get("style") or {}), **{key: site_brand[key] for key in ("cornerRadius", "buttonRadius") if site_brand.get(key)}}
+if site_brand.get("buttonRadius"): kit_branding["ButtonBorderRadius"] = site_brand["buttonRadius"]
+try:
+    corners = siteprops.corner_tokens(brand_style)
+except ValueError as wrong:
+    fail(f"the brand's {wrong}")
 # The page's own entry in site.json pages: its title, its record object and who sees it, unless the command line says otherwise
 page_entry = next((entry for entry in site_config.get("pages") or [] if entry.get("urlName") == args.page), {})
 if not args.record_object and page_entry.get("recordObject"): args.record_object = page_entry["recordObject"]
@@ -1113,11 +1126,71 @@ def report_lines():
             check + ", after the publish.", *counting]
 
 
+def brand_tokens():
+    """The brand as the tokens the package's blocks read: colors and fonts from the Page theme, corners from the brand"""
+    theme = design.get("theme") or {}
+    return {**{token: theme[key] for key, token in THEME_TOKENS.items() if theme.get(key)}, **corners}
+
+
+def trusted_url():
+    host = re.match(r"https?://[^/]+", font_href)
+    deviations.append(f"Web font from {host.group(0) if host else font_href}: add it (and the host it loads font files from) as a Trusted URL for this site with style-src and font-src, or the site falls back to the next font in the stack.")
+
+
+def flow_tool_kit_nodes(nodes):
+    for node in nodes:
+        if str(node.get("definition", "")).startswith("FlowToolKit:"): yield node
+        yield from flow_tool_kit_nodes(node.get("children") or [])
+
+
+def page_brand(content):
+    """The brand on this page alone: the class goes on the page's Flow Tool Kit components (customCssClasses, the Style tab's CSS
+    Class, beside definition as Builder saves it), its rule in the site's head markup. Returns the folder written."""
+    name = "ftk-brand-" + re.sub(r"[^a-z0-9]+", "-", args.page.lower()).strip("-")
+    for node in flow_tool_kit_nodes(content): node["customCssClasses"] = name
+    mark = PAGE_MARK.format(page=args.page)
+    path = bundle / "sfdc_cms__appPage" / "mainAppPage" / "content.json"
+    app_page = json.loads(path.read_text())
+    markup = re.sub(re.escape(mark) + r"\n(?:<link[^>]*>\n)?<style [^>]*>.*?</style>\n?", "", app_page["contentBody"].get("headMarkup") or "", flags=re.S).rstrip("\n")
+    link = ""
+    if font_href:
+        link = f'<link rel="stylesheet" href="{font_href}"/>\n'
+        trusted_url()
+    rule = "".join(f" {token}: {value};" for token, value in brand_tokens().items())
+    app_page["contentBody"]["headMarkup"] = f"{markup}\n{mark}\n{link}<style data-site-blocks-page>.{name} {{{rule} }}</style>\n".lstrip("\n")
+    write(path, app_page)
+    notes.append(f"Brand on this page only: {len(brand_tokens())} tokens on the CSS class {name}" + (", web font link" if font_href else "")
+                 + ". The head markup is a site-wide file, so pull and compare it first; no other page uses the class. On the published page, check that the fonts and corners show")
+    others = sorted({node["definition"] for node in all_components(content) if not node["definition"].startswith(("FlowToolKit:", "community_layout:", "dxp_layout:"))})
+    if others: deviations.append(f"The brand on this page reaches the Flow Tool Kit components only; {', '.join(others)} keep the site's own fonts.")
+    return str(path.parent.relative_to(bundle))
+
+
+def all_components(nodes):
+    for node in nodes:
+        if node.get("type") == "component": yield node
+        yield from all_components(node.get("children") or [])
+
+
+def brand_left_off():
+    """What of the brand this run leaves off the page: said, never dropped in silence (issue 661)"""
+    if lwr and design.get("header") and not args.entire_site:
+        deviations.append("The design's header is not written by this run: the header belongs to the whole site, so only --entire-site writes it, on every page. A logo for this page alone goes in the page's own first section.")
+    theme = design.get("theme") or {}
+    fonts = [f"{label} {theme[key]}" for key, label in (("headingFont", "heading font"), ("font", "body font")) if theme.get(key)]
+    missing = fonts + ["corners " + ", ".join(sorted(set(corners.values())))] if corners else fonts
+    if not missing:
+        return
+    if lwr and not args.page_brand and not args.entire_site:
+        deviations.append(f"The brand's {'; '.join(missing)} are not on this page: it shows the site's own. Run again with --page-brand to put them on this page only, or with --entire-site to change every page.")
+    elif not lwr:
+        deviations.append(f"The brand's {'; '.join(missing)} are not written on an Aura site: Aura sets fonts and corners in the site's theme (Builder, Theme), which changes every page. Without it the page shows the site's own.")
+
+
 def head_markup():
     """The design's Page theme, then the site config's headTokens on top, as one <style> in the head, and the brand's web
     font as one <link>; both replaced on every run. Returns the folder written."""
-    theme = design.get("theme") or {}
-    tokens = {token: theme[key] for key, token in THEME_TOKENS.items() if theme.get(key)}
+    tokens = brand_tokens()
     tokens.update(site_config.get("headTokens") or {})
     path = bundle / "sfdc_cms__appPage" / "mainAppPage" / "content.json"
     app_page = json.loads(path.read_text())
@@ -1129,8 +1202,7 @@ def head_markup():
     markup = markup.rstrip("\n")
     if font_href:
         markup += f'\n{FONT_MARK}\n<link rel="stylesheet" href="{font_href}"/>'
-        host = re.match(r"https?://[^/]+", font_href)
-        deviations.append(f"Web font from {host.group(0) if host else font_href}: add it (and the host it loads font files from) as a Trusted URL for this site with style-src and font-src, or the site falls back to the next font in the stack.")
+        trusted_url()
     if tokens:
         markup += "\n<style data-site-blocks-tokens>:root {" + "".join(f" {name}: {value};" for name, value in tokens.items()) + " }</style>"
     markup += "\n"
@@ -1263,7 +1335,10 @@ def write_access(path, value):
 
 if lwr:
     content = lwr_sections(design["sections"], "content", lambda *parts: make_id("lwr", *parts))
-    written = lwr_page(content)
+    brand_files = [page_brand(content)] if args.page_brand and not args.entire_site and (brand_tokens() or font_href) else []
+    written = lwr_page(content) + brand_files
+    dead = siteprops.guest_dead_buttons(design) if "guest" in audience else []
+    if dead: deviations.append(f"{', '.join(dead)}: {siteprops.GUEST_BUTTON_FIX}")
     expected = count_components(content)
 else:
     written = aura_page()
@@ -1281,6 +1356,9 @@ else:
     if args.public_yes:
         deviations.append("--public-yes applies with --entire-site, the run that writes the site's access; nothing about access was written.")
     site_access()
+brand_left_off()
+if args.page_brand and (args.entire_site or not lwr):
+    deviations.append("--page-brand wrote nothing: " + ("--entire-site already puts the brand on every page." if lwr else "an Aura page has no brand of its own."))
 if design.get("site") and design["site"] != ("lwr" if lwr else "aura"):
     deviations.append(f"Designed as {design['site']}, built on {'LWR' if lwr else 'Aura'}: the blocks are the same; sections and standard components were converted.")
 blocks = block_files(design["sections"]) if args.blocks else None

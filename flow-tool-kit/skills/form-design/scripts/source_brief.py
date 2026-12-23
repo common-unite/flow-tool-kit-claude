@@ -111,7 +111,7 @@ def brief(ir: dict, fields_for: dict) -> str:
     unread = [f"{part} {state}" for part, state in (source.get("coverage") or {}).items() if state != "parsed"]
     if unread:
         out.append("Not read from the source (unknown, never absent): " + ", ".join(unread))
-    out += others(form, ("form_id", "connector_id", "section_paths", "content_blocks"))
+    out += others(form, ("form_id", "connector_id", "section_paths", "content_blocks", "seen_text"))
     groups = [f"  {g.get('id')} {g.get('label') or ''} " + "; ".join(others(g, ("id", "tag", "label"))) for g in ir.get("structure") or []]
     asked, section = [], object()
     for field in fields:

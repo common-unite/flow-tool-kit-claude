@@ -4,6 +4,9 @@ Read this before reporting a design done. Each row is a mistake seen on a real d
 
 | Mistake | Instead |
 |---|---|
+| Leaving the brand's fonts or logo off because they are "site-wide settings" | On LWR both go on this page alone ([brand-on-the-page.md](brand-on-the-page.md)) |
+| Asking for a yes with Fix rows on the checklist the person was not told about | Fix each, or say it in that message and record the answer in `_design.accepted` |
+| A hero button that opens a form on a guest LWR page | A Record Card's button, and say why before the build: publishing does not fix it |
 | Editing the canvas and forgetting `page.json` | Change `page.json`; redraw. Pull canvas edits back before a review round |
 | A page of block defaults | Start from a numbered design card and change only words, images and colours |
 | A card button linking to `#`, or an Action Card with no deadline or progress count | The package leaves them off: give the button This record (`/{{Id}}`), the Action Card a deadline or a count. The generator names each one |

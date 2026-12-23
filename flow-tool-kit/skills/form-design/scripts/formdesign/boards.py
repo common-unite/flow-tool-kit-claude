@@ -17,7 +17,7 @@ import math
 import pathlib
 import re
 
-from . import bannerhtml, built, conditions, consistency, letterhead, planrules, sensitive, suggestions, tokens
+from . import bannerhtml, built, conditions, consistency, letterhead, payamount, planrules, sensitive, suggestions, tokens
 from . import orglogo  # where the org's own logo will stand
 from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
@@ -254,7 +254,7 @@ def control_node(f: dict, hide_label: bool = False) -> dict | None:
     c, v = f.get("control"), f.get("variant") or "standard"
     written = built.keys(f)
     label = f.get("label") or ""
-    common = {"label": label, "required": True if f.get("required") else None}
+    common = {"label": label, "required": True if f.get("required") else None, "readOnly": True if f.get("read_only") else None}
     if f.get("help") and v != "attestation":
         common.update({"helpText": f["help"], "helpTextDisplay": written.get("helpTextDisplay__c") or "Below Field"})
     if hide_label or f.get("label_hidden"):
@@ -278,8 +278,10 @@ def control_node(f: dict, hide_label: bool = False) -> dict | None:
         plain = html.unescape(re.sub(r"<[^>]+>", " ", text)).strip()
         # One "I certify", never two: no bold title when the statement already opens with the label (build-template's fieldmap does the same)
         repeats = bool(label) and " ".join(plain.split()).lower().startswith(" ".join(str(label).split()).lower().rstrip(".:"))
+        # Words beside the box that are not the statement ("Yes, I consent") sit under the card, as the build writes them
         return el("FTK.Checkbox", {"variant": "attestation", "label": label, "labelHidden": True, "attestationTitle": None if repeats else label,
-                                   "attestationText": plain or None, "required": common.get("required")})
+                                   "attestationText": plain or None, "required": common.get("required"), "readOnly": common.get("readOnly"),
+                                   "helpText": written.get("helpText__c"), "helpTextDisplay": written.get("helpTextDisplay__c")})
     if c == "Checkbox":  # standard is the package default, the toggle
         return el("FTK.Checkbox", {"variant": None if v == "standard" else v, "booleanLabels": written.get("booleanPicklistTypeOverride__c"), **common})
     if c == "NumberInput" and v == "presetamounts":
@@ -430,7 +432,8 @@ def placeholder_section(section: dict, ctx: Ctx) -> list:
     return [el("FTK.Column", {"large": 12, "medium": 12, "small": 12},
                raw(f'<div style="border: 2px dashed #6b6b6b; border-radius: 8px; padding: 16px; font-size: 15px; line-height: 1.5; color: #353535">'
                    f'<strong>{esc(kind)}: {esc(name or "to be named")}</strong><br>{esc(what)}<br>'
-                   f'<span style="font-size: 13px">Drawn as a placeholder; {builder} builds it after the template.</span></div>'))]
+                   f'<span style="font-size: 13px">Drawn as a placeholder; {builder} builds it after the template.'
+                   f'{" It asks the questions below." if section.get("fields") else ""}</span></div>'))]
 
 
 def payment_node(ctx: Ctx) -> dict | None:
@@ -442,7 +445,7 @@ def payment_node(ctx: Ctx) -> dict | None:
     rule = payment.get("condition")
     when = conditions.describe(rule, ctx.index).replace("Shows when", "Required when") if rule else "Required on every submission"
     card = raw(f'<div style="border: 2px dashed #6b6b6b; border-radius: 8px; padding: 16px; font-size: 15px; line-height: 1.5; color: #353535">'
-               f'<strong>Payment</strong><br>{esc(when)}.<br><span style="font-size: 13px">Drawn as a placeholder: the package takes payment after '
+               f'<strong>Payment</strong><br>{esc(when)}. {esc(payamount.said(ctx.plan))}.<br><span style="font-size: 13px">Drawn as a placeholder: the package takes payment after '
                f'the form (Payment Required{", Payment Conditions" if rule else ""} on the template); the payment page itself is not part of this design.</span></div>')
     return el("div", {}, tag(when) if rule else None, card)
 
@@ -457,7 +460,9 @@ def section_body(section: dict, fields: list, ctx: Ctx) -> list:
         body.append(el("FTK.Column", {"large": 12, "medium": 12, "small": 12},
                        el("FTK.Section", {"accordion": True, "title": closed}, el("FTK.Column", {"large": 12, "medium": 12, "small": 12}, text)) if closed else text))
     if section.get("Component_Type__c") in ("Flow", "Lightning Web Component"):
-        return body + placeholder_section(section, ctx)
+        body += placeholder_section(section, ctx)  # then its questions and their choices, so none is only named (issue 656)
+        if not fields:
+            return body
     if section.get("component_type") in planrules.REPEATING:
         table = section.get("component_type") == "Table"  # a Table's window draws each question with its own rule
         window = [el("FTK.Column", {"large": 12, "medium": 12, "small": 12}, table_window(section, ctx))] if table else []
@@ -1256,7 +1261,10 @@ def decide_lines(ctx: Ctx) -> list[str]:
 
     # The change in plain words; its why is the house rule's own wording, which read as a bracketed rule on the board (issue
     # 467). The plan keeps the why
-    lines = [f"Changed from your original: {c.get('change')}" for c in ctx.plan.get("changes_from_source") or []
+    def said(c: dict) -> str:  # a text left out says why: its reason is about this form, never a house rule (issue 656)
+        return f"{c['change']}: {c['why']}" if str(c["change"]).endswith("is left out") and c.get("why") else str(c["change"])
+
+    lines = [f"Changed from your original: {said(c)}" for c in ctx.plan.get("changes_from_source") or []
              if isinstance(c, dict) and c.get("change")]
     ir = getattr(ctx, "ir", None)
     if ir and planrules.has_source_form(ctx.plan):

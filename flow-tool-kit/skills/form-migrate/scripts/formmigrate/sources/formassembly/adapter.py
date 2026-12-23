@@ -33,6 +33,8 @@ That makes it the reference adapter. A new source implements the same
 
 from __future__ import annotations
 
+import re
+
 from ... import ir
 
 
@@ -72,6 +74,8 @@ def build(
 
     document["form"]["section_paths"] = list(alias_export.section_paths)
     document["fields"] = _build_fields(alias_export, form_model)
+    if connector_model is None:  # a connector names its sources by label, a blank one included
+        _name_unlabelled(document["fields"], form_model)
     document["structure"] = _build_structure(form_model)
     document["conditions"] = _build_conditions(form_model)
     # A matrix of statements under one row of answer columns is one Likert matrix, each statement still its own question
@@ -80,9 +84,17 @@ def build(
     document["dependent_picklists"] = form_model.dependent_picklists()
     # Every htmlSection text block with its tfa_ id, so each one stays on the rebuilt form.
     document["form"]["content_blocks"] = [
-        {"id": block["id"], "section": block["section"], "title": "", "text": block["text"]}
+        {"id": block["id"], "section": block["section"], "title": "", "text": block["text"],
+         **({"links": block["links"]} if block.get("links") else {})}
         for block in form_model.text_blocks
     ]
+    # form-design holds every one of these to the plan: kept, or named with its reason (issue 656)
+    document["form"]["seen_text"] = _seen_text(document, form_model)
+    # The same list the PDF read writes (issue 652): words the page shows that no question, section or page of the form holds
+    if form_model.outside_text:
+        document["form"]["left_out_text"] = [
+            {"text": text, "reason": "a code block beside the form shows it (such as a payment provider's seal), never the form itself"}
+            for text in dict.fromkeys(form_model.outside_text)]
     if form_model.save_and_resume:
         document["form"]["save_and_resume"] = True
     document["images"] = list(form_model.images)
@@ -93,7 +105,10 @@ def build(
     if connector_model is not None:
         document["connector"] = _build_connector(connector_model, alias_export)
 
-    document["findings"] = _collect_findings(alias_export, form_model, connector_model)
+    mismatches = price_mismatches(document["fields"])
+    if mismatches:
+        document["form"]["price_mismatches"] = mismatches
+    document["findings"] = _collect_findings(alias_export, form_model, connector_model, mismatches)
 
     # finalize resolves condition references and derives branch analysis against
     # the alias export, which is the only thing that can turn a tfa_ id into a
@@ -112,7 +127,8 @@ def _build_fields(alias_export, form_model) -> list[dict]:
                 "label": field.label,
                 "section_path": field.section_path,
                 "section_id": rendered.section_id if rendered else None,
-                "input_type": rendered.input_type if rendered else None,
+                # A question in a hidden section holds a value nobody filling in the form sees (issue 656): no question
+                "input_type": ("hidden" if rendered.hidden else rendered.input_type) if rendered else None,
                 "tag": rendered.tag if rendered else None,
                 "required": rendered.required if rendered else None,
                 "validation": rendered.validation if rendered else [],
@@ -121,9 +137,11 @@ def _build_fields(alias_export, form_model) -> list[dict]:
                 "calculation": rendered.calculation if rendered else None,
                 "variable": rendered.variable if rendered else None,
                 "options": [
-                    {"id": option.alias_id, "label": option.label}
+                    {"id": option.alias_id, "label": option.label, **_choice_value(form_model, option)}
                     for option in field.options
                 ],
+                **({"read_only": True} if rendered and rendered.read_only and not rendered.hidden else {}),
+                **({"links": form_model.label_links[alias_id]} if form_model.label_links.get(alias_id) else {}),
                 # The field's custom validation (fieldformat): the pattern the rebuilt field checks
                 **({"format": rendered.format} if rendered and rendered.format else {}),
                 # Check boxes under one question: pick several, never one
@@ -131,6 +149,65 @@ def _build_fields(alias_export, form_model) -> list[dict]:
             }
         )
     return entries
+
+
+def _name_unlabelled(fields: list[dict], form_model) -> None:
+    """A choice question with no label of its own is read by the words beside it (issue 656): one box by its own words
+    ("Hispanic"), several choices by their section's title, when no other question there lacks one. Blank, it was dropped."""
+    blank = [f for f in fields if not (f["label"] or "").strip() and f["options"] and f["input_type"] != "hidden"]
+    for entry in blank:
+        if len(entry["options"]) == 1:
+            entry.update(label=entry["options"][0]["label"], label_source="choice")
+            continue
+        node = form_model.sections.get(entry["section_id"])
+        while node is not None and not node.label:
+            node = form_model.sections.get(node.parent_id)
+        if node is not None and not node.page and sum(f["section_id"] == entry["section_id"] and len(f["options"]) > 1 for f in blank) == 1:
+            entry.update(label=node.label, label_source="section_heading")
+
+
+def _choice_value(form_model, option) -> dict:
+    """What a choice counts as in the form's own calculations, when the page says it."""
+    value = getattr(form_model.inputs.get(option.alias_id), "choice_value", None)
+    return {"calc_value": value} if value else {}
+
+
+_PRICE = re.compile(r"\$\s*(\d[\d,]*(?:\.\d+)?)")
+
+
+def price_mismatches(fields: list[dict]) -> list[dict]:
+    """Each choice whose printed price is not what the form counts it as ("Yellow ($15.00)" counted as 12.00): ``[{"source_id",
+    "label", "choice", "printed", "counted"}]``. Which one is right is the organization's to say, never copied in silence."""
+    out = []
+    for entry in fields:
+        for option in entry.get("options") or []:
+            printed = _PRICE.findall(str(option.get("label") or ""))
+            try:
+                counted = float(option["calc_value"])
+                price = float(printed[0].replace(",", "")) if len(printed) == 1 else None
+            except (KeyError, ValueError):
+                continue
+            if price is not None and price != counted:
+                out.append({"source_id": entry["id"], "label": entry["label"], "choice": option["label"],
+                            "printed": f"${price:,.2f}", "counted": f"${counted:,.2f}"})
+    return out
+
+
+def _seen_text(document: dict, form_model) -> list[dict]:
+    """The words a person reads on the page beside its questions: each page's and section's title, each text, and the words
+    beside a single box ("Yes, I agree"), which a yes or no question has no list to show: ``[{"kind", "id", "text"}]``."""
+    out = []
+    for section in form_model.sections.values():
+        if section.label and not section.hidden:
+            out.append({"kind": "page title" if section.page else "section title", "id": section.element_id, "text": section.label})
+    out += [{"kind": "text", "id": b["id"], "text": b["text"]} for b in document["form"]["content_blocks"]]
+    for entry in document["fields"]:
+        if entry["input_type"] == "hidden":
+            continue
+        if len(entry["options"]) == 1 and entry["tag"] != "select" and entry["options"][0]["label"]:
+            out.append({"kind": "choice", "id": entry["id"], "text": entry["options"][0]["label"]})
+        out += [{"kind": "link", "id": entry["id"], "text": link["text"], "url": link["url"]} for link in entry.get("links") or []]
+    return out
 
 
 def _boxes(form_model, field) -> bool:
@@ -254,7 +331,7 @@ def _predicate_to_dict(predicate) -> dict | None:
     }
 
 
-def _collect_findings(alias_export, form_model, connector_model) -> list[dict]:
+def _collect_findings(alias_export, form_model, connector_model, mismatches=()) -> list[dict]:
     """All findings, tagged by which input produced them."""
     findings = []
     sources = [("aliases", alias_export.findings), ("form", form_model.findings)]
@@ -271,6 +348,8 @@ def _collect_findings(alias_export, form_model, connector_model) -> list[dict]:
         )
     for source, items in sources:
         findings.extend({"source": source, "message": message} for message in items)
+    findings.extend({"source": "price", "message": f"“{m['choice']}” counts as {m['counted']} in the form's calculation: ask "
+                     "which amount is charged; never copy either without asking."} for m in mismatches)
     return findings
 
 

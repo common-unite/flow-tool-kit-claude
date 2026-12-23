@@ -52,14 +52,16 @@ Once per page, from the project root:
 ```bash
 python3 <skill>/scripts/design_to_site.py _site/<slug>/pages/<urlName>.json \
   --bundle force-app/main/default/digitalExperiences/site/<Site1> --page <urlName> \
-  --site-config _site/<slug>/site.json [--brand-kit _brand/<brand>/brand-kit.json] --target-org <org-alias>
+  --site-config _site/<slug>/site.json [--brand-kit _brand/<brand>/brand-kit.json] [--page-brand] --target-org <org-alias>
 ```
+
+**`--page-brand`** (LWR) puts the brand's fonts and corners on this page alone: pass it for a page in their brand when no `--entire-site` run is agreed.
 
 Add `--entire-site` on one run (usually the home page) to write the site-wide parts: the header and footer, FlowToolKit LWR Support in the Theme Footer, the branding set, the head tokens and web font, the site's access (public only with `--public-yes`, passed after the person's yes in Step 4; without it a **Site access** line says a guest lands on the login page) and the navigation menu. Add `--footer-support c:<component>` for each support component of your own (fact 4).
 
-It builds the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field. Before writing it runs the props check, and refuses those on an org below Flow Tool Kit 5.10. `--target-org` (reads only) also checks every Repeater's fields and filter values. **A shared record card is made a Form Component first, as its own question** (`references/listings-and-record-pages.md`, A shared card).
+It builds the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field; its props check refuses them on an org below Flow Tool Kit 5.10. `--target-org` (reads only) also checks every Repeater's fields and filter values. **A shared record card is made a Form Component first, as its own question** (`references/listings-and-record-pages.md`, A shared card).
 
-What it writes, refuses and prints, and why: [references/what-it-writes.md](references/what-it-writes.md); record pages and listings: `references/listings-and-record-pages.md`. It prints Step 7's component count, the lines every report carries (Step 8) and each **Deviation**.
+What it writes and refuses: [references/what-it-writes.md](references/what-it-writes.md); record pages: `references/listings-and-record-pages.md`. It prints Step 7's component count, the lines every report carries (Step 8) and each **Deviation**.
 
 ## Step 3: Photos the page needs
 
@@ -82,8 +84,8 @@ The manifest's shape, and what each photo becomes: `references/inputs.md`, The p
 **The site's public access is its own question too, asked before step 1 when the generator's Site access line says the site is not public.** Name the site and the org, and say in these words what the yes does: once the site is public, anyone on the internet can open every page that follows the site's default access, without signing in. Ask whether to make the site public, and end the turn there; a request to build a guest page is not that yes. On the yes, run the `--entire-site` run again with `--public-yes`. On a no, nothing is written: a guest lands on the login page, and the report says so. A pulled folder without the setting: [references/guest-access.md](references/guest-access.md), The site and the guest user.
 
 1. Compare the fresh pull with your copy (Step 1); merge a change someone made in between into the bundle before going on. Then read which of the organization's own pictures the pages name are in this org, visible to external users (the query: `references/inputs.md`, Images): say which are not, and what puts them there (Step 3), with step 2's question.
-2. Show the person what changes: `diff -rq _site/<slug>/backups/<date>/digitalExperiences force-app/main/default/digitalExperiences`, usually the page's view and route, plus the site-wide folders for an `--entire-site` run. Confirm the org they want it in, ask whether to deploy, and end the turn there: the request to put the page on the site is not the yes.
-3. Deploy with the command the generator printed, once, after the person's yes to step 2. That command carries the site's files only; the photo folder goes with step 0's command and its own yes. No validate-only deploy first. If the deploy is refused or fails, report its exact message, list the deploy as a follow-up and stop; never try another command or tool. A deploy that stops on "conflicts detected" in an org with source tracking: [references/lwr-and-aura.md](references/lwr-and-aura.md), Conflicts detected.
+2. Show the person what changes: `diff -rq _site/<slug>/backups/<date>/digitalExperiences force-app/main/default/digitalExperiences`, usually the page's view and route, plus the site-wide folders for an `--entire-site` run. Say every **Deviation** (a font left off, a form button that does nothing for guests), confirm the org, ask whether to deploy, and end the turn there: the request to put the page on the site is not the yes.
+3. Deploy with the command the generator printed, once, after the person's yes to step 2. It never carries the photo folder (step 0). No validate-only deploy first. If the deploy is refused or fails, report its exact message, list the deploy as a follow-up and stop; never try another command or tool. A deploy that stops on "conflicts detected" in an org with source tracking: [references/lwr-and-aura.md](references/lwr-and-aura.md), Conflicts detected.
 
 On LWR a page deploys on its own. Never deploy an incomplete whole-site folder (`DigitalExperienceBundle:site/<Site1>` or the site folder as a source dir): that sends every file, so every file must be there. Aura, and the navigation menu: `references/lwr-and-aura.md`, What a deploy sends.
 
@@ -114,9 +116,9 @@ It waits for the publish job and prints one line with the site's public address.
 node <skill>/../../shared/browser/render_check.cjs https://<site domain>/<prefix>/<urlName> [more pages] --expect <n>[,<n>] --shots _site/<slug>/checks/<yyyy-mm-dd>
 ```
 
-Point it at the public address, never the Builder or live-preview address. Each page loads logged out, at 1440 and 390 px wide, and is checked against `--expect` (the generator's number) and for LWR Support; exit 1 on any FAIL. What it reports: `references/render-check.md`.
+Point it at the public address, never the Builder or live-preview address. Each page loads logged out, at 1440 and 390 px wide, and is checked against `--expect` (the generator's number) and for LWR Support; exit 1 on any FAIL. Details: `references/render-check.md`.
 
-Then look at the screenshots, every page at both widths, top to bottom (that page, After the table). A FAIL row is fixed (and the site published again) or named as a deviation. Say "checked as a guest" only with this table. Checking a page behind a login as a member needs a person to sign in as a test member, so ask before doing that.
+Then look at every screenshot, top to bottom (that page, After the table). A FAIL row is fixed (and the site published again) or named as a deviation. Say "checked as a guest" only with this table. Checking a page behind a login as a member needs a person to sign in as a test member, so ask before doing that.
 
 ## Step 8: Report
 
@@ -128,4 +130,4 @@ Then look at the screenshots, every page at both widths, top to bottom (that pag
 
 ## LWR, Aura and the files
 
-LWR is the default. An Aura site takes the same blocks with different metadata, no publish freeze and no LWR Support: `references/lwr-and-aura.md`. The scripts and helpers, one line each: `references/files.md`.
+An Aura site takes the same blocks, with no publish freeze and no LWR Support: `references/lwr-and-aura.md`. The scripts: `references/files.md`.
