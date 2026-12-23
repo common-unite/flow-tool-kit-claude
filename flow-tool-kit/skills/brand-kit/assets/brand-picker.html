@@ -50,7 +50,7 @@ textarea{min-height:44px;resize:vertical;margin-top:10px;font-size:13px}
 <p class="why" id="howSaved">When you are done, select <b>Copy my picks</b> and paste them into the conversation, or download <b>picks.json</b> and add it. Your picks also stay in this browser until you clear them.</p>
 <textarea id="out" readonly aria-label="Your picks as text"></textarea></div>
 <div class="card"><p class="q">Name</p><p class="why">The organization's name as it should appear on forms and in the logo's alt text.</p><input type="text" id="brandName" oninput="state.brandName=this.value;persist()"></div>
-<div class="card"><p class="q">Preview</p><p class="why">How your picks sit together on a white form.</p><div class="preview" id="preview"></div></div>
+<div class="card"><p class="q">Preview</p><p class="why">How your picks sit together on a white form.</p><div class="preview" id="preview"></div><p class="why" id="previewNote" style="margin:8px 0 0"></p></div>
 <div id="picks"></div>
 <div class="card" id="notesCard"><p class="q">What the scan left out</p><p class="why">Platform defaults and other colors removed from the choices, and why.</p><ul id="notes" class="why"></ul></div>
 <div class="card"><p class="q">Anything else about the brand?</p><p class="why">Colors to avoid, a style guide, images you will send separately.</p><textarea id="extra"></textarea></div>
@@ -114,6 +114,15 @@ else if(C.chat)fileMode()
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function lum(hex){const v=hex.replace('#','').match(/../g).map(h=>{const c=parseInt(h,16)/255;return c<=.03928?c/12.92:Math.pow((c+.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]}
 function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
+// The kit's own darkening (shared/lib/contrast.py, darken_to), so the preview shows the color the kit saves.
+function darken(hex){if(ratio(hex,'#ffffff')>=4.5)return hex;
+ const [r,g,b]=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255),hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo;let l=(hi+lo)/2,h=0;
+ const s=d?(l<=.5?d/(hi+lo):d/(2-hi-lo)):0;
+ if(d){const rc=(hi-r)/d,gc=(hi-g)/d,bc=(hi-b)/d;h=r===hi?bc-gc:g===hi?2+rc-bc:4+gc-rc;h=((h/6)%1+1)%1}
+ while(l>0){l=Math.max(0,l-.01);const m2=l<=.5?l*(1+s):l+s-l*s,m1=2*l-m2;
+  const v=t=>{t=((t%1)+1)%1;return t<1/6?m1+(m2-m1)*t*6:t<.5?m2:t<2/3?m1+(m2-m1)*(2/3-t)*6:m1};
+  const c='#'+[h+1/3,h,h-1/3].map(t=>Math.round(v(t)*255).toString(16).padStart(2,'0')).join('');if(ratio(c,'#ffffff')>=4.5)return c}
+ return '#000000'}
 // No thumbnail: its web address as a file, its name in an artifact, which blocks other sites (C.chat: never an address).
 function thumbOf(m){if(m.thumb)return '<img loading="lazy" src="'+esc(m.thumb)+'" alt="'+esc(m.alt||'')+'">';
  const web=!C.chat&&/^https?:\/\//i.test(m.url),name='<span'+(web?' hidden':'')+'>'+esc(m.url.split('/').pop())+'<br>'+esc(m.url)+'</span>';
@@ -176,7 +185,7 @@ function render(){
 }
 function contrast(id){const el=document.getElementById('ct_'+id),a=state.answers[id];if(!el)return;if(!a){el.textContent='';return}
  if(id==='background'){const r=ratio('#1b1f24',a);el.textContent='Dark text on it: '+r.toFixed(2)+':1 '+(r>=4.5?'readable':'too dark, pick a lighter tint');return}
- const r=ratio(a,'#ffffff');el.textContent='Contrast on white: '+r.toFixed(2)+':1 '+(r>=4.5?'passes for text and buttons':(id==='accent'?'fine for an accent':'too light for text; it will be darkened'))}
+ const r=ratio(a,'#ffffff');el.textContent='Contrast on white: '+r.toFixed(2)+':1 '+(r>=4.5?'passes for text and buttons':(id==='accent'?'fine for an accent':'too light for text, so the kit uses '+darken(a)))}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-pick],[data-color],[data-group]');if(!t)return;
  if(t.dataset.group){state.open[t.dataset.group]=!(state.open[t.dataset.group]??true);persist();render();return}
  if(t.dataset.color){state.answers[t.dataset.color]=t.dataset.hex||null;persist();render();return}
@@ -194,12 +203,14 @@ document.addEventListener('input',e=>{const t=e.target;
  else if(t.id==='extra'){state.extra=t.value;persist()}});
 function tally(){const n=PICKS.filter(p=>{const a=state.answers[p.id];return p.multi?(a||[]).length:(a!=null&&a!=='')}).length;document.getElementById('tally').textContent=n+' of '+PICKS.length+' picked'}
 function preview(){const a=state.answers,logo=a.logo!=null?IMG[a.logo]:null,pv=document.getElementById('preview');
- const rad=a.cornerRadius||'8px',brad=a.buttonRadius==='pill'?'999px':(a.buttonRadius||rad);pv.style.fontFamily=a.bodyFont?"'"+a.bodyFont+"',sans-serif":'';
+ const main=a.primary?darken(a.primary):'',head=a.heading?darken(a.heading):'',accent=a.accent||(main!==a.primary?a.primary:''),rad=a.cornerRadius||'8px',brad=a.buttonRadius==='pill'?'999px':(a.buttonRadius||rad);pv.style.fontFamily=a.bodyFont?"'"+a.bodyFont+"',sans-serif":'';
  pv.innerHTML=(logo?thumbOf(logo):'<span>No logo</span>')+
- (a.heading||a.headingFont?'<span style="font-weight:'+(a.headingWeight||700)+';color:'+(a.heading||'#16181d')+';font-family:'+(a.headingFont?"'"+esc(a.headingFont)+"',serif":'inherit')+'">Section title</span>':'')+
- (a.primary?'<span class="pbtn" style="background:'+a.primary+';border-radius:'+brad+'">Continue</span>':'')+
- (a.accent?'<span style="border-bottom:3px solid '+a.accent+';padding-bottom:2px">Accent</span>':'')+
- (a.background?'<span style="background:'+a.background+';padding:8px 12px;border-radius:'+rad+'">Background</span>':'')}
+ (a.heading||a.headingFont?'<span style="font-weight:'+(a.headingWeight||700)+';color:'+(head||'#16181d')+';font-family:'+(a.headingFont?"'"+esc(a.headingFont)+"',serif":'inherit')+'">Section title</span>':'')+
+ (a.primary?'<span class="pbtn" style="background:'+main+';border-radius:'+brad+'">Continue</span>':'')+
+ (accent?'<span style="border-bottom:3px solid '+accent+';padding-bottom:2px">Accent</span>':'')+
+ (a.background?'<span style="background:'+a.background+';padding:8px 12px;border-radius:'+rad+'">Background</span>':'');
+ document.getElementById('previewNote').textContent=[main!==(a.primary||'')?'Buttons use '+main+', darkened from your '+a.primary+' so white text reads on them'+(accent===a.primary?'; '+a.primary+' stays as the accent.':'.'):'',
+  head!==(a.heading||'')?'Headings use '+head+', darkened from your '+a.heading+' so they read on white.':''].filter(Boolean).join(' ')}
 function nameOf(p,v){if(p.kind==='image'){const m=IMG[v];return m?v+'. '+(m.label||m.url.split('/').pop()):String(v)}
  if(p.kind==='voice')return ((v&&v.adjectives)||[]).join(', ');return String(v)}
 function picks(){const a=state.answers,out={brandName:state.brandName||C.brandName||''},names={};

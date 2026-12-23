@@ -1,6 +1,6 @@
 {
  "about": "Written by tools/build_kits.py; never edit by hand. The design system this plugin ships, in its own design-system/ folder (dir, from this folder): its version (the version of this plugin in which its files last changed) and content checksum (sha256 over its sorted 'path<TAB>sha256' lines, each path as an account's copy publishes it: project/<its path in design-system/>). Each Flow Tool Kit plugin ships one: FlowToolKit Forms in Flow Tool Kit, FlowToolKit Site Blocks in Flow Tool Kit (Sites). Flow Tool Kit's ds_install.py reads it to report the bundled version and to offer an update of an older installed design system.",
- "plugin_version": "2.2.75",
+ "plugin_version": "2.2.76",
  "notices": "THIRD_PARTY_NOTICES.md",
  "kits": {
   "ftk-forms": {

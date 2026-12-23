@@ -52,3 +52,5 @@ This folder holds the files about it:
 - This folder and the design system may be read-only: copy a file out before changing it.
 - The design system previews what the package renders. Production pages come from the Flow Tool Kit components in the org.
 - Every question follows [../../shared/standards/asking.md](../../shared/standards/asking.md).
+- **A guest setting wider than the page is its own question.** Turning off Block GraphQL for Guest Users is org-wide, and turning on public API access covers the whole site: name the scope and what it exposes, try the narrowest route first, and never bundle it into another yes ([guest-access.md](../build-site-pages/references/guest-access.md), Guest settings that are their own question).
+- **Never offer guest read access or a sharing rule on a form's Pre-fill Template** (its default answers). Say what the warning means, and use a pre-fill source the guest may read, or no pre-fill on guest forms (that page, The pre-fill warning on a guest form).
