@@ -67,6 +67,9 @@ def pairs(plan: dict) -> list[dict]:
 def problems(plan: dict) -> tuple[list[str], list[str]]:
     errors, warnings = [], []
     seen = set()
+    # A brand nobody asked for is the form's own Form Theme's: drawn as the form shows it, and said in the look's line
+    # (brandlook.faint), never stopped or changed here (issue 664)
+    asked = planrules.brand_asked(plan)
     for pair in pairs(plan):
         (text_name, text), (on_name, on) = pair["text"], pair["on"]
         if not (contrast.is_color(text) and contrast.is_color(on)):
@@ -78,7 +81,7 @@ def problems(plan: dict) -> tuple[list[str], list[str]]:
             continue
         need = NEED[pair["size"]]
         measured = contrast.ratio(text, on)
-        if measured >= need:
+        if measured >= need or "style.brand" in (text_name, on_name) and not asked:
             continue
         name, own, against = (on_name, on, text) if pair["change"] == "on" else (text_name, text, on)
         fixed = contrast.nearest_passing(own, against, need)

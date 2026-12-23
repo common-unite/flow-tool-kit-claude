@@ -49,3 +49,11 @@ Give each row a confidence tier:
 3. **A confirm list**: the Medium rows ("we assumed X; confirm") and the Low questions ("which field feeds Y"). A short review replaces a mapping workshop. An optional claude.ai artifact can show the map for review; the files stay the record.
 
 These feed the spec (build-deploy-and-prefill.md, Step 7): items 1 to 4 come from Phases A and B, items 5 to 7 from the mechanism choice.
+
+## A migrated form
+
+When form-migrate converted the form from another platform, read its output (the IR and the workbook of what the old form did). Read `source.coverage.connector` before assuming anything: `parsed` means the old connector's mappings are evidence; `none_exist` or `not_captured` means there are none. Reconcile the old form's behavior with what the new template does; every disagreement is a finding. A source that matched "most recent" on multiple matches needs a decision, because this pipeline stops instead (build-deploy-and-prefill.md, Step 4, Matching).
+
+## A whole account moving off FormAssembly
+
+When formassembly-capture wrote a flow plan, build from it, not form by form: each conversion rule once, each form's Conversion Rules column as listed, one decision for any object planned two ways, order conflicts resolved with a side-record subflow or an update in the later rule (never by reordering the controller), and one prefill flow per entry record.

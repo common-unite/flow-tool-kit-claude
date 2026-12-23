@@ -375,7 +375,9 @@ def brief_start(description: str, person_words: str = "") -> dict:
 # What a question asks of a person, first match wins; a pattern's own parts are read with the same words
 PART_WORDS = (("first", r"\b(first|given)\b"), ("last", r"\b(last|sur|family)\s*name\b|\bsurname\b"),
               ("how", r"\bhow\b.*\bknow|\bknown\b|\bcapacity\b"), ("relationship", r"\brelation(ship)?\b"),
-              ("phone", r"\b(phone|cell|mobile|telephone|tel)\b"), ("email", r"\be-?mail\b"), ("name", r"\bname\b"))
+              ("phone", r"\b(phone|cell|mobile|telephone|tel)\b"), ("email", r"\be-?mail\b"),
+              # an organization's name is never the person's: a reference's employer took the reference's own name (issue 666)
+              ("name", r"^(?!.*\b(?:organi[sz]ation|company|business|agency|employer)\b).*\bname\b"))
 OTHER_PEOPLE = ("emergency_contact", "references")
 COPY = re.compile(r"(?:#\s*|\b)([1-9])\b|\b(first|second|third|fourth|fifth)\s+(?=refer)", re.I)
 ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}

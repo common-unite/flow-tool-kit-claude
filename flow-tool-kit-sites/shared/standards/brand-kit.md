@@ -29,7 +29,7 @@ When the org refuses the API write to the setting, the values go into an import 
 |---|---|
 | Made by hand in Form Builder, with no style of its own | Follows the org's defaults: it changes, and so does one made later |
 | Built by the plugin with an org-wide answer for that build | Its brand values are the org's defaults, where those were blank or the same: it follows them |
-| Built by the plugin with any other answer, before or after | Keeps its own look, from its kit, its plan's colors or its original; with none of them, the plugin's own (blue and Arial). Its colors, fonts and corners are not the org's. **The org's default logo does show on it,** when it has no logo of its own |
+| Built by the plugin with any other answer, before or after | Keeps its own look, from its kit, its plan's colors or its original; with none of them, its Form Theme's colors and Arial. Its colors, fonts and corners are not the org's. **The org's default logo does show on it,** when it has no logo of its own |
 | Built by the plugin up to version 2.2.3, with no kit, until it is rebuilt | The same, but it also takes the org's button text color, heading weight and button corners, so it shows parts of two looks. A rebuild asks first |
 
 So an org-wide save does not put the brand on the next form the plugin builds. The kit does: A new design with no brand named.
@@ -86,7 +86,7 @@ A new design for which nobody named a brand looks for the kit in the Claude acco
 | The request names a kit, its link or a brand file | That kit | The request is the yes: its title or link in `answer`, `yes` `named` |
 | `brand_kit.choice` is `use` for this org | That kit, named in one line | Answered before: `yes` `saved`. A form for **another organization** than the kit's is asked: the saved yes was not for it. So is one nobody said the organization of |
 | `brand_kit.choice` is `none`, said by the person | The plugin's own, said in one line | Answered before. `none` is never saved as a default taken |
-| The request or a brief gives colors of its own | Those, said in one line | A brand was named: its colors (with a source form, `answer` `none` and `yes` `named`) |
+| The request or a brief gives colors of its own | Those, said in one line | A brand was named: its colors (with a source form, `answer` `none` and `yes` `named`). The same when the person asks for a source form's own colors |
 | Looks like your original | The original's | The person chose the look. A found kit's question is for B only; the offer to make one, before the first canvas's link, is for both |
 | Optimised for Flow Tool Kit, with colors taken from the source | Those, **and it is asked** under the draft | Nobody named a brand: the colors were only taken from the form |
 | A rebuild | The plan's | Its look was chosen, and a change of it is said in the build's own question |

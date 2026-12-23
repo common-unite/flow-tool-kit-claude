@@ -17,10 +17,12 @@ FORM_STYLE_TOKENS = {
 SCALE_LABELS = {"Border thickness", "Input size", "Text size", "Field spacing"}
 
 # What the canvas draws when nobody asked for a style (house rules, ../../shared/standards/form-type-rules.md). A form saves only
-# what was asked (issues 323 and 540), so text size, input size, border thickness and label color are the package's own
-# defaults (issue 652): each scale's defaultValue is 1 in the package's form-style-tokens.json (a border and a section frame
-# are 1px times Border thickness), and the packaged Form Default theme's labelColor__c, the look of every form with no theme
-DEFAULT_FORM_STYLE = {"Borders": "#8A8A8A", "Border thickness": "100%", "Text size": "100%", "Field spacing": "125%", "Input size": "100%"}
+# what was asked (issues 323 and 540), so these are the package's own defaults (issues 652 and 664): each scale's defaultValue
+# is 1 in the package's form-style-tokens.json (a border and a section frame are 1px times Border thickness), and the label
+# color is the packaged Form Default theme's labelColor__c, the look of every form with no theme. Borders and the text line
+# spacing have no default there (the site's own show; the theme's borderColor__c is a section's, never an input's), so neither
+# is set and the design system draws its own, as for a form that saves none
+DEFAULT_FORM_STYLE = {"Border thickness": "100%", "Text size": "100%", "Field spacing": "100%", "Input size": "100%"}
 FIELD_LABELS = "#032d60"
 
 

@@ -63,14 +63,14 @@ The org's Form Style defaults (Global Styles tab, the Form Style Defaults custom
 
 | Asked | Saved on the form |
 |---|---|
-| Nothing: the plugin's own look, or colors only read off a source the form need not look like | Nothing |
+| Nothing: the Form Theme's own colors, or colors only read off a source the form need not look like (the canvas leaves them out too, and says so) | Nothing |
 | A brand kit with its yes, or colors the person named (`style.brand`, `font`, `heading_font`, `Corner radius`, `heading_color`, `button_radius`, `heading_weight`) | Those values, the brand's hover, pressed and text colors, and section colors drawn in it |
 | The original look | The source's own colors above, and its section band (`style.section_band`) |
 | A value set in the review (`style.advanced`, `template.Style_Overrides__c`) | That value |
 
 The question before the build lists each saved value; the round trip reports a saved style nobody asked for. The logo goes on the form only when the plan names one (`assets.logo`).
 
-**That rule is for an org that saves Form Style defaults (issue 556).** The question's reads include one of the setting's org-level row, whole (`brandstyles.defaults_query`, in chat with the other reads); the package reads only that row and skips blank tokens, and the two logo fields are not tokens. The answer is the plan's `build.org_style`: `set`, the table above; `none` (no row, or only blanks and the logo), the look the canvas drew saved on the form as before issue 540, and the question says so; `unknown` (refused, as in every org that installed the package: the setting is protected), the table above too: only what was asked, nothing when nobody asked, and the question says the form takes the org's own Form Style, which could not be read, so colors, text size and borders may differ from the canvas. For text and input size, label color and border width nobody asked for, the canvas draws the package's own defaults (100%, `#032d60`, 1px).
+**That rule is for an org that saves Form Style defaults (issue 556).** The question's reads include one of the setting's org-level row, whole (`brandstyles.defaults_query`, in chat with the other reads); the package reads only that row and skips blank tokens, and the two logo fields are not tokens. The answer is the plan's `build.org_style`: `set`, the table above; `none` (no row, or only blanks and the logo), what the canvas drew differently from the package's own defaults saved on the form, and the question says so; `unknown` (refused, as in every org that installed the package: the setting is protected), the table above too: only what was asked, nothing when nobody asked, and the question says the form takes the org's own Form Style, which could not be read, so colors, text size and borders may differ from the canvas. For text and input size, label color and border width nobody asked for, the canvas draws the package's own defaults (100%, `#032d60`, 1px), and for a brand nobody asked for the colors of the Form Theme the form wears: Form Default's green `#52b552` on buttons and the Banner, `#2e8616` on section frames, `#3ba91d` on section icons, `#032d60` on section titles. White text on that green is weak (2.6:1); the look's line says so, and nothing is changed.
 
 ## Brand styles: add-only
 

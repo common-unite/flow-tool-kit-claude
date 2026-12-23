@@ -66,12 +66,16 @@ import picklists  # noqa: E402
 import picklistvalues  # noqa: E402  the PicklistValueInfo query and its URL budget, one copy shared with ftk-design-system
 import recordcomponents  # noqa: E402
 import rendered  # noqa: E402
+import reusedcomponent  # noqa: E402  a reused component as the form really shows it (issue 674)
+import savedlibrary  # noqa: E402  the saved component library, and whether a plan was matched against an older one
 import respondenttexts  # noqa: E402
 import reviewpage  # noqa: E402
+import wholebuild  # noqa: E402  one question for the whole chat build
 import writtenform  # noqa: E402  rules, switches and page headers as written, one copy shared with form-design
 from originallook import is_original  # noqa: E402  the original-look test, one copy shared with form-design
 import guestread  # noqa: E402  which questions a site's guest user cannot read, and what opens them
 import sforg  # noqa: E402
+import shortform  # noqa: E402  a section's form as Form Builder itself saves it: what chat has to write (issue 671)
 from sforg import BuildError, Org, OrgTimeout, quoted, step  # noqa: E402
 
 N = "FlowToolKit__"
@@ -170,10 +174,11 @@ def reused_words(plan: dict, components: dict) -> list[str]:
         sections = [s for p in plan.get("pages") or [] for s in p.get("sections") or [] if s.get("component") == c.get("key")]
         title = next((str(t).strip() for s in sections for t in (s.get("Title__c"), s.get("Header_Title__c"))
                       if str(t or "").strip() and not API_NAME_LIKE.match(str(t).strip())), None)
-        asks = len(next((s["fields"] for s in sections if s.get("fields")), []))
+        asks = len(next((s["fields"] for s in sections if s.get("fields")), [])) + len(c.get("adds") or [])
         held = f"{asks} question{'s' if asks != 1 else ''}" if asks else ""
         title = re.sub(r"^your\s+", "", title, flags=re.I) if title else title  # "your Your organization component" reads as a slip
-        words.setdefault(c["name"], f"your {title} component" + (f", {held}" if held else "") if title
+        whose = "the" if (c.get("catalog_match") or {}).get("packaged") else "your"
+        words.setdefault(c["name"], f"{whose} {title} component" + (f", {held}" if held else "") if title
                          else f"a component with {held}" if held else f"the component stored as {c['name']}")
     return list(words.values())
 
@@ -772,7 +777,13 @@ class Build:
             place = f"{component.get('key') or 'section'}_{page_key.rsplit(':p', 1)[-1]}_{index + 1}"
             obj, root = self.component_json(design, component, formnames.form_name(self.family, place, self.form_ids))
         self.in_section.append({"key": component.get("key"), "where": section_where(section), "decision": decision})
-        return {N + "FormConfigJSON__c": json.dumps({"formSelectionMode": "custom", "object": obj, "formJsonConfig": json.dumps(root)})}
+        return {N + "FormConfigJSON__c": self.form_json(obj, root)}
+
+    def form_json(self, obj: str, root: dict) -> str:
+        """A section's own form. In chat the model writes every character of it, so it goes in the short shape (shortform.py); the form is the same."""
+        if self.chat:
+            return shortform.wrapper(obj, root)
+        return json.dumps({"formSelectionMode": "custom", "object": obj, "formJsonConfig": json.dumps(root)})
 
     # ---- sections
     def section_record(self, section: dict, components: dict, page_key: str, index: int, place: str | None = None) -> dict:
@@ -834,13 +845,14 @@ class Build:
             # A text-only section still needs its own form, or the package fills in a default form
             key = component.get("key") or section.get("component") or f"s{index + 1}"
             obj, root = self.component_json(section, component, formnames.form_name(self.family, key, self.form_ids))
-            record[N + "FormConfigJSON__c"] = json.dumps({"formSelectionMode": "custom", "object": obj, "formJsonConfig": json.dumps(root)})
+            record[N + "FormConfigJSON__c"] = self.form_json(obj, root)
         return record
 
     def rule_json(self, condition: dict, default_object: str = "Form_Submission__c") -> str:
         """A page, section or payment rule, in the shape the package evaluates."""
         obj = ns_object(condition.get("object") or default_object)
-        return json.dumps(writtenform.record_rule(condition, obj, lambda name: self.names.field(obj, name)))
+        rule = writtenform.record_rule(condition, obj, lambda name: self.names.field(obj, name))
+        return shortform.packed(rule) if self.chat else json.dumps(rule)
 
 
 def section_where(section: dict) -> str:
@@ -1239,6 +1251,21 @@ def reuse_checked(plan: dict) -> bool:
     return not unchecked(plan)
 
 
+def newest_library(path: pathlib.Path, plan: dict) -> dict:
+    """The plan, matched again in place when the component library saved in the working folder is newer than the one it was matched against
+    (issue 668: the library was refreshed after the canvas, the plan kept its old match, and the question said a component did not fit
+    that did). Nothing is asked or built on an old match: when it cannot run, the build stops with the one command."""
+    saved = savedlibrary.newer(path, plan)
+    if saved is None:
+        return plan
+    done, words = savedlibrary.match_again(pathlib.Path(__file__).resolve().parents[1], path, saved["folder"])
+    if not done:
+        raise BuildError("Nothing was read or built: your component library was refreshed after this design was matched against it, and matching it "
+                         f"again did not work. {words}")
+    print(words, file=sys.stderr)
+    return json.loads(path.read_text())
+
+
 def reuse_stop(plan: dict) -> dict:
     """The chat dry run's stop before any read, when nothing checked the design against the org's components."""
     return {"stop": "reuse_not_checked", "nothing_was_written": True, "ask": REUSE_OFFER,
@@ -1272,6 +1299,23 @@ def conversion_lines(plan: dict) -> list[str]:
     return [conversionwords.not_built(plan)]
 
 
+NEAR = 0.5  # a component that shares less than half of a section is no near miss, and saying so would only be noise
+
+
+def near_misses(plan: dict) -> list[str]:
+    """A component that holds much of a section and is not offered for it, by name with the reason, so the person can still ask for it
+    (issue 674: one was left out and only the plan said so)."""
+    out = []
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            c = next((c for c in plan.get("components") or [] if c.get("key") == section.get("component")), {})
+            near = c.get("library_closest") or {}
+            if c.get("decision") == "form-only" and not c.get("library_match") and near.get("why_not") and float(near.get("score") or 0) >= NEAR:
+                title = section.get("Header_Title__c") or section.get("Title__c") or "a section with no title"
+                out.append(f"For {title}, {reusedcomponent.called(near)} is close, and is not offered: {near['why_not']}. The section is built new.")
+    return out
+
+
 def library_lines(plan: dict) -> list[str]:
     """Each match, by name, in the build's own question: the person answers them in the same yes, naming the ones to reuse. A
     library saved before field labels (form-design's intake.library_stale, issue 635) is said too, so a section the old library
@@ -1279,8 +1323,9 @@ def library_lines(plan: dict) -> list[str]:
     asks = library_asks(plan)
     stale = (plan.get("intake") or {}).get("library_stale") or {}
     old = ([f"Your component library was saved before it kept each component's own question labels, so {len(stale['components'])} of its "
-            "components were matched on field names only and a section may have missed one. Refreshing the library first, then the "
-            "design, would check them again."] if stale.get("components") else [])
+            "components were matched on field names only and a section may have missed one. Refreshing the library checks every "
+            "section again before anything is built."] if stale.get("components") else [])
+    old = near_misses(plan) + old
     if not asks:
         if not (plan.get("intake") or {}).get("library_declined"):
             return old
@@ -1288,7 +1333,7 @@ def library_lines(plan: dict) -> list[str]:
         return [NOT_CHECKED_SOME if reused else NOT_CHECKED_LINE]
     head = "this section" if len(asks) == 1 else f"{len(asks)} sections"
     return [f"Your component library fits {head}. Each is built new unless your yes names it:",
-            *(f"- {c['library_match'].get('question') or 'Reuse your ' + c['library_match']['name'] + '?'}" for c in asks), *old]
+            *(f"- {c['library_match'].get('question') or 'Reuse ' + reusedcomponent.called(c['library_match'], asked=True) + '?'}" for c in asks), *old]
 
 
 def take_library_answers(plan: dict, names: list[str]) -> list[str]:
@@ -1300,12 +1345,13 @@ def take_library_answers(plan: dict, names: list[str]) -> list[str]:
     for c in asks + done:  # one answered reuse already (a chat dry run run again after its reads) is the same answer
         match = c["library_match"]
         for key in (match["name"], match.get("label")):
-            if key:
-                by_name[str(key).strip().lower()] = c
+            if key:  # one component may be asked for several sections: its name is all of them, "<name> for <section>" one
+                by_name.setdefault(str(key).strip().lower(), []).append(c)
+                by_name.setdefault(f"{key} for {match.get('section')}".strip().lower(), []).append(c)
     wrong = [n for n in names if n.strip().lower() not in by_name]
     if wrong:
         return wrong
-    chosen = {id(by_name[n.strip().lower()]) for n in names}
+    chosen = {id(c) for n in names for c in by_name[n.strip().lower()]}
     for c in asks:
         match = c["library_match"]
         if id(c) not in chosen:
@@ -1314,21 +1360,25 @@ def take_library_answers(plan: dict, names: list[str]) -> list[str]:
         match["answer"] = "reuse"
         key = c["key"]
         c.clear()
+        for section in (s for p in plan.get("pages") or [] for s in p.get("sections") or [] if s.get("component") == key):
+            reusedcomponent.take(plan, c, section, match.get("holds") or {})  # the plan says what the form will show (issue 674)
         c.update(key=key, decision="reuse", name=match["name"], object=match.get("object") or "Form_Submission__c",
                  shape=match.get("shape") or "record", reason="Library match: " + str(match.get("why") or ""),
                  catalog_match={"name": match["name"], "why": match.get("why"), "auto": True, "mapped": bool(match.get("mapped")),
-                                **{k: match[k] for k in ("submission_map", "lookup_field", "overlap") if k in match}},
+                                **{k: match[k] for k in ("label", "packaged", "submission_map", "lookup_field", "overlap") if k in match}},
                  asked={"question": match.get("question"), "recommended": "reuse", "answer": "reuse"}, library_match=match)
     return []
 
 
-def carry_yes(new: dict, old: dict, names: list[str]) -> dict:
+def carry_yes(new: dict, old: dict, names: list[str], made: list[str] = ()) -> dict:
     """Chat (issue 545): the build question listed the library matches and the yes named some, so the requests are written again with
     them reused (--reuse) and that same yes goes with them (--answered <the file it was given in>): nothing is asked again. Only the
     file whose question had that yes, in this chat (its seal), for the same org and the same names."""
     if "requests" not in new:
         return new  # its reads first, then the same command again
     wanted, asked = list(old.get("reuse") or []), old.get("question") or {}
+    if old.get("whole") and not wanted and not names:  # the form, after what it needed was created under the same yes (issue 676)
+        return wholebuild.carried(new, old, made, old.get("as_planned"))
     if not (asked.get("answered") and old.get("yes") and wanted):
         raise BuildError("--answered takes the file whose build question had a yes naming library matches to reuse; this one has none, "
                          "so ask the new file's own question.")
@@ -1337,8 +1387,51 @@ def carry_yes(new: dict, old: dict, names: list[str]) -> dict:
         raise BuildError(f"The yes named {', '.join(wanted)} to reuse: --reuse names the same, or the question is asked again.")
     if (old.get("namespace_check") or {}).get("org_id") != (new.get("namespace_check") or {}).get("org_id"):
         raise BuildError("The yes was given for another org, so it starts nothing here: ask the new file's own question.")
+    if new.get("whole"):
+        then = json.loads(json.dumps(old.get("as_planned") or {}))
+        take_library_answers(then, names)  # what the yes itself changes on the plan is no change nobody was asked about
+        return wholebuild.carried(new, old, then=then)
     new.update(question=asked, yes=old["yes"], yes_id=old.get("yes_id"), session=old.get("session"), active=chatbuild.now().isoformat())
     return chatbuild.sealed(new)
+
+
+def source_words(plan: dict, folder) -> str:
+    """Everything the source form says (ir.json beside the plan), so its own words are told from the draft's; "" for a brief."""
+    source = plan.get("source") or {}
+    if str(source.get("platform") or "").lower() == "brief" or folder is None:
+        return ""
+    try:
+        return " ".join(re.findall(r'"((?:[^"\\]|\\.)*)"', (pathlib.Path(folder) / str(source.get("ir") or "ir.json")).read_text()))
+    except OSError:
+        return ""
+
+
+def reused_follow_up(plan: dict, components: dict, org_fields: dict) -> dict | None:
+    """What each reused component really asks, for the reply (issue 674: chat said every section read back as designed, field by field,
+    and a reused one is only a name on its section). Read from the org just before the build; what differs from the design is named, and
+    a component this read does not hold is said to be not compared."""
+    said, names, not_as_designed, not_compared = [], [], [], []
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            c = components.get(section.get("component")) or {}
+            if c.get("decision") != "reuse" or not c.get("name"):
+                continue
+            own, real = reusedcomponent.label({**(c.get("catalog_match") or {}), "name": c["name"]}), (org_fields or {}).get(c["name"].removesuffix("_v0"))
+            title = section.get("Header_Title__c") or section.get("Title__c") or own
+            names.append(own)
+            if not real:
+                said.append(f"{title} ({own}): its questions, labels and required marks were not compared; check them in the form.")
+                not_compared.append(title)
+                continue
+            labels = {reusedcomponent.bare(f.get("field")): f.get("label") for f in [*(section.get("fields") or []), *(c.get("adds") or [])]}
+            asks = reusedcomponent.adds_words({**f, "label": f["label"] if f["label"] and "{{" not in f["label"] else labels.get(reusedcomponent.bare(f["field"]))
+                                               or reusedcomponent.label({"name": f["field"]})} for f in real)
+            differs = reusedcomponent.differences(section, c, real)
+            not_as_designed += [f"{title}: {d}" for d in differs]
+            said.append(f"{title} ({own}) asks {asks}." + (f" Not as designed: {'; '.join(differs)}." if differs else ""))
+    return {"follow_up": "what the reused components ask", "names": names, "skill": "form-design", "not_as_designed": not_as_designed, "not_compared": not_compared,
+            "what": "A reused component shows its own questions, labels and required marks, whatever the canvas drew before you chose it. As your org has "
+                    "them: " + " ".join(said)} if said else None
 
 
 def template_words(plan: dict, names: Names) -> tuple[dict, list]:
@@ -1418,7 +1511,7 @@ def ask_first(plan: dict, org, settings: dict) -> dict:
     texts = rebuild_texts(plan, org, settings) if row else {}
     ask = with_look(f"{verb.capitalize()} this form in {where}?\n" + "\n".join(lines) + f"\n{note}\nShall I {verb} it in {where}?",
                     chatbuild.becomes_words(texts) + brand_lines(plan, row, settings) + look_lines(plan, row, info["Id"], org)
-                    + list(settings.get("canvas_changes") or []) + library_lines(plan))
+                    + no_new_fields(plan) + list(settings.get("canvas_changes") or []) + library_lines(plan))
     ask = under_first(ask, conversion_lines(plan))
     basis = [ask, info["Id"], {k: v for k, v in plan.items() if k != "build"}, template_id, bool(settings.get("brand_org_wide")),
              (plan.get("build") or {}).get("wrote")]
@@ -1532,6 +1625,8 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
                     "key in one JSON file, and run the dry run again with --chat --org-rows <that file>; repeat while it prints reads. Nothing is asked "
                     "or sent before they are all in"}
         facts["look"] = brand_lines(plan, facts["template"][0] if facts.get("template") else None, settings) + (facts.get("look") or [])
+        on_now = bool(facts["template"] and facts["template"][0].get(N + "Send_Confirmation__c")) if facts.get("template") else False
+        settings = {**(settings or {}), "canvas_changes": [*((settings or {}).get("canvas_changes") or []), *respondenttexts.settle_promise(plan, on_now, source_words(plan, out_dir))]}
     if mode == "records" and not run.chat:
         mark_records_mode(components, run, report)
 
@@ -2053,9 +2148,13 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
                 run.kinds[row.get(N + "QualifiedApiName__c")] = ("record", row["Id"])
             else:
                 run.kinds.setdefault(row.get(N + "QualifiedApiName__c"), ("metadata", None))
+    reused = [c["name"] for c in components.values() if c.get("decision") == "reuse" and c.get("name")]
+    facts["reused_fields"] = recordcomponents.metadata_fields(reader, reused)  # what each really asks, and that the org has it (issue 674)
+    for name in facts["reused_fields"]:
+        run.kinds.setdefault(name, ("metadata", None))
     template_id = (plan.get("build") or {}).get("template_id")
     if template_id:
-        facts["template"] = reader.query(f"SELECT Id, Name, {N}Theme__c, {N}Style_Overrides__c FROM {chatbuild.TEMPLATE} WHERE Id = '{template_id}'")
+        facts["template"] = reader.query(f"SELECT Id, Name, {N}Send_Confirmation__c, {N}Theme__c, {N}Style_Overrides__c FROM {chatbuild.TEMPLATE} WHERE Id = '{template_id}'")
         facts["existing"] = {
             "pages": reader.query(f"SELECT Id, {N}ExternalId__c, {N}Page_Label__c, {N}Position__c FROM {chatbuild.PAGE} WHERE {N}Form_Template__c = '{template_id}'"),
             "sections": reader.query(f"SELECT Id, {N}Form_Template_Page__c, {N}Position__c, {N}Title__c, {N}FormConfigJSON__c FROM {chatbuild.SECTION} "
@@ -2111,8 +2210,16 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
             (gone.add(bare_field(f["field"])) if f.get("new_field") else lacking.add(f"{obj}.{f['field']}"))
     if lacking:
         raise BuildError("Fields the plan uses as existing are not in this org: " + ", ".join(sorted(lacking)) + ". Correct the plan; nothing was written.")
-    if gone:
-        raise NewFieldsNeedAHome(plan, gone)
+    if gone:  # created first, and named in the one question about the whole build (issue 676), unless where the answers go is a choice still
+        unanswered = newfields.meaning_problems(plan, (settings or {}).get("catalog"), gone)[1]
+        if unanswered:
+            raise BuildError("Nothing was written. " + newfields.meaning_stop(unanswered))
+        facts["make"] = wholebuild.prepare(plan, gone, chatbuild.org_words(facts["organization"], (settings or {}).get("connector")), check, reader,
+                                           (settings or {}).get("give_to"), bool((settings or {}).get("create_fields")))
+        if reader.needs:
+            return facts
+        if not facts["make"]:
+            raise NewFieldsNeedAHome(plan, gone)
     empty = [str(p.get("Page_Label__c") or p.get("Name")) for p in plan.get("pages") or [] if not p.get("sections")]
     if empty:
         raise BuildError("These pages have no section, and Flow Tool Kit puts an empty one on every page: " + ", ".join(empty) + ". Give each a section or drop "
@@ -2136,6 +2243,12 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
     return facts
 
 
+def no_new_fields(plan: dict) -> list[str]:
+    """None planned is said too (issue 668: a partner read the question for the count and found no word of it)."""
+    asked = [f for page in plan.get("pages") or [] for section in page.get("sections") or [] for f in section.get("fields") or [] if f.get("field")]
+    return ["This build creates 0 new fields: every question saves on a field your org already has."] if asked and not any(f.get("new_field") for f in asked) else []
+
+
 def made_field_lines(plan: dict) -> list[str]:
     """The canvas counted the plan's new fields (planrules.facts); by the build question chat has read every one in the org (a
     missing one stops it before here), so the question says where they went instead of a count that differs (chat test F1/C2:
@@ -2143,7 +2256,7 @@ def made_field_lines(plan: dict) -> list[str]:
     labels = list(dict.fromkeys(str(f.get("label") or f.get("field")) for page in plan.get("pages") or [] for section in page.get("sections") or []
                                 for f in section.get("fields") or [] if f.get("new_field")))
     if not labels:
-        return []
+        return no_new_fields(plan)
     one = len(labels) == 1
     return [f"The {'new field' if one else f'{len(labels)} new fields'} the canvas counted ({', '.join(labels)}) {'is' if one else 'are'} in your org "
             f"now, so this build creates no field: it puts {'that question' if one else 'those questions'} on {'it' if one else 'them'}."]
@@ -2183,6 +2296,8 @@ def chat_picklists(plan: dict, components: dict, run, namespace: str | None, rea
                 continue  # the custom component draws it, or its section is left out: the form writes no such question
             stored = run.names.field(obj, f["field"])
             offered = values.get(stored)
+            if f.get("new_field") and not chatbuild.spellings(f["field"], namespace) & reader.fields(obj):
+                continue  # not in the org yet: it is created with the plan's own choices
             if offered is None:  # never named as checked against the whole list (critic round 1 on 2.2.73)
                 unread.append(f"{f.get('label') or bare_field(f['field'])} ({obj}.{bare_field(f['field'])})")
                 continue
@@ -2515,6 +2630,8 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     later += [access] if access else []
     guests = guestread.follow_up(facts.get("guest_read"))  # chat opens no form, so this read is its one warning before the link is shared
     later += [guests] if guests else []
+    own = reused_follow_up(plan, components, facts.get("reused_fields"))
+    later += [own] if own else []
     on = chatbuild.sending(template_fields)
     if on:
         later.append({"follow_up": "turning the form's emails on", "names": on, "skill": "the person, on the Form Template",
@@ -2534,20 +2651,24 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     dropped = chatbuild.questions_dropped(requests, ids, facts["existing"].get("sections") or []) if template_id else []
     ask = chatbuild.build_ask(org, template_fields, by_page, requests, stay, facts["same_name"], reused, bool(template_id),
                               run.resuming and bool(template_id), texts, dropped)
-    ask = with_look(ask, part_lines(plan, run) + picklist_lines(run) + made_field_lines(plan) + (facts.get("look") or []) + header.chat_picture_lines(plan, report.get("brand_images"), run.form)
+    make = facts.get("make")
+    ask = with_look(ask, part_lines(plan, run) + picklist_lines(run) + ([] if make else made_field_lines(plan)) + (facts.get("look") or []) + header.chat_picture_lines(plan, report.get("brand_images"), run.form)
                     + list(settings.get("canvas_changes") or []) + library_lines(plan))  # never a silent change after the canvas's yes
     ask = under_first(ask, conversion_lines(plan))
+    whole = {"whole": {"covers": make["covers"], "asked": ask.split("\n")}} if make else {}
+    planned = {"as_planned": settings["as_planned"]} if settings.get("as_planned") else {}
+    ask = with_look(ask, make["lines"]) if make else ask
     writes, verb = sum(r["kind"] != "read" for r in requests), "finish" if run.resuming and template_id else "update" if template_id else "build"
     yes_to = {"do": {"build": ["build", "create", "make"], "update": ["update"], "finish": ["finish", "complete"]}[verb],
               "what": ["form", "form template", "template", "record" if writes == 1 else "records", "page" if len(by_page) == 1 else "pages", "whole form"], "names": [run.form], "many": True, "said": ["one at a time"]}
     asked = chatbuild.question(ask)  # it says what was refused, when an answer to it was
-    return chatbuild.sealed({"build_mode": "records", "yes_to": yes_to, "ask": asked["text"], "question": asked,
+    return chatbuild.sealed({"build_mode": "records", "yes_to": yes_to, "ask": asked["text"], "question": asked, **whole, **planned,
             "org": org, "namespace_check": facts["check"], "requests": requests, "ids": ids, "done": [], "stay": stay, "reused": reused,
-            "library": [{k: c["library_match"].get(k) for k in ("name", "label", "question")} for c in library_asks(plan)], "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
+            "library": [{k: c["library_match"].get(k) for k in ("name", "label", "question", "section")} for c in library_asks(plan)], "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
             "plan_build": {"key": key, "prefix": run.family, "form_ids": run.form_ids}, "warnings": report["warnings"], "rules": report["rules"],
             "header": report.get("header"), "brand_images": report.get("brand_images"), "follow_ups": later, "not_built": run.not_built,
             "before_you_share_it": CHECK_IT, "edition": report["edition"],
-            "next": "ask it, as written, in its own message, and end the turn. On the yes: chatbuild.py yes with this question's id, then next and sent, one request at a time, saying "
+            "next": wholebuild.ASK if make else "ask it, as written, in its own message, and end the turn. On the yes: chatbuild.py yes with this question's id, then next and sent, one request at a time, saying "
                     "each request's line and no Id, to the end: each record is compared as it is sent, and next then gives the words the reply opens with. A refused or failed request: chatbuild.py refused, say its line, and stop"})
 
 
@@ -2987,10 +3108,13 @@ def main(argv=None):
     parser.add_argument("--form-url", help="the form's own public address, for the rendered check (default: found on the org's active sites)")
     parser.add_argument("--asked", help="the id this command printed with its question, once the person said yes to that question. Without it, or "
                                         "when the plan, the org or the form changed since, a build writes nothing and prints the question to ask")
-    parser.add_argument("--answered", help="with --dry-run --chat --reuse: the requests file whose build question had the yes naming those "
-                                           "matches; the new file carries that yes, so nothing is asked again")
+    parser.add_argument("--answered", help="with --dry-run --chat: the requests file whose build question had the yes, with --reuse for the matches it "
+                                           "named; the new file carries that yes, and only what the question did not name is asked")
     parser.add_argument("--reuse", default="", help="with --asked: comma-separated component library matches the person's yes named to reuse "
                                                     "(the component's name or label, as the question listed them); every match it does not name is built new")
+    parser.add_argument("--give-to", help="with --dry-run --chat, when the form needs new fields: who the question names for their permission set, by the name "
+                                          "Setup shows, or nobody (default: the account this chat is connected with)")
+    parser.add_argument("--create-fields", action="store_true", help="with --dry-run --chat: the person chose new fields over the generic ones that fit")
     parser.add_argument("--no-library", action="store_true", help="with --dry-run --chat: the person said not now to the reuse "
                                                                    "question; every section is built new, and the build question says so")
     parser.add_argument("--asset-rows", help='with --dry-run (chat): a JSON file, {"assets": [<ContentAsset rows>], "namespace": <the org\'s '
@@ -3001,8 +3125,15 @@ def main(argv=None):
     path = pathlib.Path(args.plan)
     plan = json.loads(path.read_text())
     build_record(plan)
+    plan = newest_library(path, plan)
     review = None
     drift = canvasdrift.lines(path, plan)  # what the plan changes from the approved canvas: before the redraw below draws it again
+    if not args.chat:  # chat knows whether the emails are on once it has read the form (chat_facts)
+        sends = respondenttexts.given(plan, "Send_Confirmation__c")
+        promised = respondenttexts.settle_promise(plan, bool((plan.get("emails") or {}).get("confirmation")) if sends is None else bool(sends), source_words(plan, path.parent))
+        if promised and not args.dry_run:
+            path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
+        drift = [*drift, *promised]
     if not args.dry_run:
         review = reviewpage.redraw(path, plan, args.config)  # the design check again, and the page drawn from what is built
         plan = json.loads(path.read_text())
@@ -3013,7 +3144,7 @@ def main(argv=None):
     looked_up = json.loads(pathlib.Path(args.asset_rows).read_text()) if args.asset_rows else {}
     settings = {**org_settings(plan, find_config(path, args.config)), "brand_org_wide": args.brand_org_wide,
                 "asset_namespace": looked_up.get("namespace"), "catalog": newfields.find_catalog(plan, path, args.config),
-                "canvas_changes": drift}
+                "canvas_changes": drift, "give_to": args.give_to, "create_fields": args.create_fields}
     if args.chat and args.no_library and not (plan.get("intake") or {}).get("library_declined"):
         plan.setdefault("intake", {})["library_declined"] = True  # "Not now" to the reuse question: said in the build question
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
@@ -3053,12 +3184,17 @@ def main(argv=None):
         if args.asked != question["asked"]:
             return ask_it(plan, question, [])
 
+    if args.chat and args.answered:
+        unasked = chatbuild.not_listed(plan, chatbuild.load(pathlib.Path(args.answered)))
+        if unasked:
+            raise BuildError("Nothing was built: the component library was refreshed after that question, and these were not in it: " + " ".join(unasked)
+                             + " Run the dry run again without --reuse and --answered, and ask its question.")
     reuse = [x.strip() for x in args.reuse.split(",") if x.strip()]
     if reuse or (org is not None and library_asks(plan)):  # the answers to the library lines of the yes just given (issue 545)
         wrong = take_library_answers(plan, reuse)
         if wrong:
             print(f"Nothing was built: {', '.join(wrong)} is not a component library match this plan asks about. "
-                  f"The matches: {', '.join(c['library_match']['name'] for c in library_asks(plan)) or 'none'}.")
+                  f"The matches: {', '.join(reusedcomponent.label(c['library_match']) for c in library_asks(plan)) or 'none'}.")
             return 2
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
 
@@ -3067,6 +3203,7 @@ def main(argv=None):
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
 
     missing = [x.strip() for x in (args.missing_fields or "").split(",") if x.strip()]
+    settings["as_planned"] = json.loads(json.dumps(plan)) if args.chat else None  # before the build fills anything in (issue 676)
     try:
         report = build(plan, org, args.dry_run, settings, path.parent, remember, args.refresh_headers, missing, args.leave_out_new_fields,
                        chatbuild.answer_rows(looked_up["assets"]) if looked_up.get("assets") else looked_up.get("assets"), newfields.saved_rows(args.org_rows) if args.chat else None,
@@ -3091,13 +3228,16 @@ def main(argv=None):
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))  # keeps build.prefix and form_ids, so a rebuild keeps every name
         report = rendered.after_build(path, plan, org, settings, report, args.form_url)
     if args.chat and args.answered:
-        report = carry_yes(report, chatbuild.load(pathlib.Path(args.answered)), reuse)
+        whole = chatbuild.load(pathlib.Path(args.answered))
+        report = carry_yes(report, whole, reuse, made_field_lines(plan))
+        if whole.get("whole"):
+            pathlib.Path(args.answered).write_text(json.dumps(whole, indent=1, ensure_ascii=False))
     if args.chat and report.get("requests"):
         report["plan"] = str(path)
     text = json.dumps(report, indent=1, ensure_ascii=False)
     if args.out:
         pathlib.Path(args.out).write_text(text)
-    print(text if args.out is None and len(text) < 6000 else json.dumps({k: v for k, v in report.items() if k not in ("template", "pages", "sections", "components_to_create", "requests", "plan_build")}, indent=1))
+    print(text if args.out is None and len(text) < 6000 else json.dumps({k: v for k, v in report.items() if k not in ("template", "pages", "sections", "components_to_create", "requests", "plan_build", "whole", "as_planned", *(("ask", "question", "yes_to") if report.get("yes") else ()))}, indent=1))
     return 1 if (report.get("rendered") or {}).get("status") == "failed" else 0
 
 

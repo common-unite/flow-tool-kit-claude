@@ -124,6 +124,60 @@ def only_merges(value) -> bool:
     return bool(text) and not LABEL.search(text) and not has_words(MERGE.sub("", text))
 
 
+# A sentence that says an email is on its way by itself. "We will email you about the next step" is a person's own promise, and stays.
+PROMISE = re.compile(r"(?i)confirmation e-?mail|e-?mail(?:ed)? (?:you )?(?:a |your )?(?:confirmation|copy|receipt)|\b(?:check|watch|look in)\b[^.!?]*\b(?:inbox|e-?mail(?! address))\b"
+                     r"|\b(?:look|watch) (?:out )?for\b[^.!?]*\be-?mail\b|\be-?mail from us\b|\b(?:receive|get|sent|send)\b[^.!?]*\b(?:confirmation|copy|receipt)\b[^.!?]*\b(?:by |in an? )?e-?mail\b"
+                     r"|\b(?:receive|get|sent you|send you)\b[^.!?]*\be-?mail\b[^.!?]*\b(?:confirm|copy|receipt|shortly|soon|minutes)")
+STANDS = re.compile(r"(?i)(?:we|you|our|your|the|it|they|if|someone|a|please)\b")
+
+
+def without_promise(text: str) -> tuple[str, list[str]]:
+    """(the words without what promises an email, the sentences changed). "Look for a confirmation email, and we will be in touch
+    before the workshop." keeps its second half, which stands on its own."""
+    kept, changed = [], []
+    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
+        if not PROMISE.search(sentence):
+            kept.append(sentence)
+            continue
+        changed.append(sentence)
+        rest = [c for c in re.split(r",?\s+(?:and|but|so)\s+(?=(?:we|you|our|your|the|it|they|if|someone)\b)", sentence, flags=re.I) if not PROMISE.search(c)]
+        if rest and STANDS.match(rest[0]):
+            said = " and ".join(rest).rstrip(".!? ")
+            kept.append(said[0].upper() + said[1:] + sentence[len(sentence.rstrip(".!?")):])
+    return " ".join(k for k in kept if k), changed
+
+
+def settle_promise(plan: dict, sends: bool, source: str = "") -> list[str]:
+    """The confirmation page never promises an email nobody sends (issue 674: a chat build leaves the emails off, and its page said
+    "Look for a confirmation email from us"). What the draft wrote is taken out of the plan's message; the source form's own words
+    stay (`source`: everything the source says), and so does a message with nothing else in it. Every one is a line for the
+    build question. [] when the emails are on or nothing is promised."""
+    message = given(plan, MESSAGE)
+    if sends or not message or not PROMISE.search(plain(message)):
+        return []
+    theirs, out, dropped, stay = " ".join(plain(source).lower().split()), [], [], []
+    for part in re.split(r"(?i)(<(?:p|li|div|h[1-6])\b[^>]*>.*?</(?:p|li|div|h[1-6])>)", str(message), flags=re.S):
+        block = re.fullmatch(r"(?is)(<(\w+)[^>]*>)(.*)(</\2>)", part)
+        words = plain(part)
+        rest, changed = without_promise(words)
+        own = [c for c in changed if theirs and " ".join(c.lower().split()) in theirs]
+        if not changed or own:
+            stay += own
+            out.append(part)
+            continue
+        dropped += changed
+        if rest:
+            out.append(f"{block[1]}{html.escape(rest, quote=False)}{block[4]}" if block else html.escape(rest, quote=False))
+    left = "".join(out)
+    if dropped and has_words(plain(left)):
+        template = plan["template"]
+        template[MESSAGE if template.get(MESSAGE) is not None else "FlowToolKit__" + MESSAGE] = left
+    else:
+        stay, dropped = stay + dropped, []
+    return ([f"The confirmation page no longer says {_quoted(dropped)}: this build sends no email, so the page does not promise one."] if dropped else []) + (
+        [f"The confirmation page says {_quoted(stay)}, and this build sends no email. Turn the confirmation email on before you share the form, or give me other words for the page."] if stay else [])
+
+
 def _quoted(found: list[str]) -> str:
     return "; ".join(f'"{x}"' for x in dict.fromkeys(found))
 

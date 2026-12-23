@@ -530,6 +530,18 @@ _ADDRESS_RE = re.compile(r"\b\d{1,6}\s+(?:[A-Z][\w.'-]*\s+){1,4}(?:Street|St|Ave
                          r"Place|Pl|Square|Sq|Highway|Hwy|Parkway|Pkwy)\b|\bP\.?\s?O\.?\s+Box\s+\d", re.I)
 
 
+# The words that only lead to a contact ("Questions? Call us at"): with the contact kept, they say nothing more
+_CONTACT_LEAD_RE = re.compile(r"\b(?:questions?|e-?mail|phone|telephone|tel|fax|call|contact|write|us|to|at|or|and)\b", re.I)
+
+
+def _says_more(part: str, contacts: list[str], kept: set) -> bool:
+    """Whether a text that holds a kept contact says anything besides it ("Send appeals within 30 days to help@example.org"):
+    the contact is on the form, the rest of the line is not (issue 664)."""
+    for words in sorted([*contacts, *kept], key=len, reverse=True):
+        part = part.replace(words, " ")
+    return len(re.findall(r"[^\W\d_]", _CONTACT_LEAD_RE.sub(" ", part))) >= 3
+
+
 def _why_left_out(text: str, top: bool, foot: bool, asked: list[str]) -> str:
     blank = _BLANKS_RE.search(text)
     if blank:
@@ -569,7 +581,7 @@ def _left_out(pages, heights, told: set, header: dict, footer: str | None, conta
                 if header.get("time"):
                     part = part.replace(header["time"], "")
                 part = part.strip(" .") if part.strip(" .") in kept else part.strip()
-                if part in kept or any(c in part for c in contacts):
+                if part in kept or any(c in part for c in contacts) and not _says_more(part, contacts, kept):
                     continue
                 if len(re.findall(r"[^\W\d_]", part)) < 3 or part.casefold() in seen:  # a stray mark, or said already
                     continue

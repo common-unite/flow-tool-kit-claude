@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How many of a form's fields reach the record it converts to: "10 of 23 fields reach the Contact", and which do not.
 
-    python3 mapping_coverage.py <template.json> --object Contact [--follow-up] [--json]
+    python3 mapping_coverage.py <template.json> --object Contact [--automations automations.json] [--follow-up] [--json]
 
 A conversion rule on the template says only that a record is made. It says nothing about which answers arrive on it, so
 this is counted for every form that should create or update a record, a rule already there or not. mapping_plan.py counts
@@ -15,6 +15,10 @@ it from plan.json; this command counts it for a form that has no plan, from what
      "maps": [{"object": "Contact", "apply_to": "FlowToolKit__Contact_1__c", "fields": {"Email": "FlowToolKit__Contact1_Email__c"}}],
      "transform": [{"object": "Contact", "target": "Description", "source": "FlowToolKit__Text_Question_2__c"}],
      "object_fields": ["Email", "Birthdate"]}
+
+The count is the form's own mapping. What else in the org makes the record is submission_automations.py's to read: with its report
+(--automations) the answers an active flow already carries count too, and the text says what makes the record today. Without it the text
+says that is not known yet, and nothing may be said about what is or is not created today.
 
 A field reaches the record when its form's Form Template Mapping carries it (Apply Submission Field Maps fills it), when
 the packaged step's own Transform reads the staging field it sits on, or when a Transform row names it. A built-in
@@ -96,8 +100,20 @@ def questions(fields) -> list[dict]:
     return out
 
 
-def coverage(fields, obj: str, *, maps=(), rules=(), transform=(), edition: str = "paid", object_fields=None) -> dict:
+def by_automation(automations: dict | None, obj: str) -> dict:
+    """{submission field: (the object's field, the flow)} an active flow carries onto `obj`, from submission_automations.py's report."""
+    out = {}
+    for entry in (automations or {}).get("automations") or []:
+        for w in entry["writes"]:
+            for target, source in w["fields"].items() if w["object"] == obj and w["does"] != "deletes" else ():
+                if str(source).startswith("$Record."):
+                    out.setdefault(bare(str(source).removeprefix("$Record.")), (target, entry["label"]))
+    return out
+
+
+def coverage(fields, obj: str, *, maps=(), rules=(), transform=(), edition: str = "paid", object_fields=None, automations=None) -> dict:
     """How many of the form's questions reach `obj`, how each does, and which do not."""
+    active = by_automation(automations, obj)
     rules = split_rules(rules)
     own_maps = [m for m in maps or [] if bare(m.get("object")) == bare(obj)]
     by_own = {bare(own): sub for m in own_maps for own, sub in (m.get("fields") or {}).items()}
@@ -119,6 +135,8 @@ def coverage(fields, obj: str, *, maps=(), rules=(), transform=(), edition: str 
             reached.append({**entry, "target": by_submission[name], "how": "Form Template Mapping"})
         elif not on_target and name in staged:
             reached.append({**entry, "target": staged[name], "how": "the packaged flow's Transform"})
+        elif not on_target and name in active:
+            reached.append({**entry, "target": active[name][0], "how": f"the active flow {active[name][1]}"})
         else:
             exists = None if known is None else (name in known or re.sub(r"__c$", "", name) in known)
             missing.append({**entry, "exists_on_target": exists, "why": ("its form has no map row for it" if on_target
@@ -127,17 +145,25 @@ def coverage(fields, obj: str, *, maps=(), rules=(), transform=(), edition: str 
     total = len(reached) + len(missing)
     return {"object": obj, "reached_count": len(reached), "total": total, "rule_enabled": rule_on,
             "line": f"{len(reached)} of {total} fields reach the {obj}", "complete": not missing, "reached": reached, "missing": missing,
-            "route": ROUTE if edition != "free" else FREE_ROUTE}
+            "route": ROUTE if edition != "free" else FREE_ROUTE, "today": what_makes_it(automations, obj)}
+
+
+def what_makes_it(automations: dict | None, obj: str) -> str:
+    if automations is None:
+        return (f"What else in the org makes a {obj} from a submission is not read yet: run submission_automations.py --object {obj} before saying anything about "
+                "what is, or is not, created today.")
+    import submission_automations  # beside this file
+    return submission_automations.today(automations, obj)
 
 
 def text(result: dict) -> str:
     lines = [result["line"] + "."]
     if not result["rule_enabled"] and result["object"] in {t for t, _ in PACKAGED.values()}:
-        lines.append(f"The template has no conversion rule that makes a {result['object']}: turn one on, or nothing reaches it.")
+        lines.append(f"The template has no conversion rule that makes a {result['object']}: turn one on for the packaged conversion to make it.")
     if result["missing"]:
         lines.append("Not reaching it: " + "; ".join(m["label"] for m in result["missing"]) + ".")
         lines.append("A conversion rule on the template makes the record. It does not carry these answers.")
-    lines.append(result["route"])
+    lines += [result["today"], result["route"]]
     return "\n".join(lines)
 
 
@@ -167,13 +193,16 @@ def main(argv=None) -> int:
     parser.add_argument("--object", default="Contact", help="the record the form should create or update (default Contact)")
     parser.add_argument("--follow-up", action="store_true", help="print only the follow-up list")
     parser.add_argument("--org-alias", default="<org-alias>")
+    parser.add_argument("--automations", help="submission_automations.py's report for this org")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
         data = json.loads(pathlib.Path(args.template).read_text(encoding="utf-8"))
+        automations = json.loads(pathlib.Path(args.automations).read_text(encoding="utf-8")) if args.automations else None
         template = data.get("template") or {}
         result = coverage(data["fields"], args.object, maps=data.get("maps"), rules=template.get("conversion_rules"),
-                          transform=data.get("transform"), edition=template.get("edition") or "paid", object_fields=data.get("object_fields"))
+                          transform=data.get("transform"), edition=template.get("edition") or "paid", object_fields=data.get("object_fields"),
+                          automations=automations)
     except (OSError, ValueError, KeyError, AttributeError) as error:
         print(f"mapping_coverage: cannot read {args.template}: {error!r}", file=sys.stderr)
         return 2

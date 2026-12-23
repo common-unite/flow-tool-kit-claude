@@ -14,8 +14,9 @@ form    deploys the component JSON as it is (deployMetadataForm, alone in its ca
 answer  records the action's answer in place of chatbuild.py sent (the action answers with a deployment, not a record): a refusal
         is a stop, an answer that cannot be read is a stop that sends nothing again, and a form's answer writes its deployed record
         (the org's names) and, with --plan and --key, components[key].deployed_name.
-check   the read back: the deployment by Id (Tooling, Succeeded) and, for a form, the form by the org's name. Without --rows it
-        prints the reads. A deployment still running is said as deploying, and read again next turn: never waited on in place.
+check   the read back: the deployment by Id (Tooling, Succeeded) and, for a form, the form by the org's name and the version record
+        the package saves by itself. Once it passes it writes <Name>.built.json, what the org's component library takes (`library`),
+        saved there in the same reply with no question. Without --rows it prints the reads. A deployment still running is said as deploying, and read again next turn: never waited on in place.
 
 object and form print the reads they need first (save what came back by key, run again with --rows), then the question to ask,
 word for word, and write the requests build-template's chatbuild.py gives out after the yes. The gate is the org's own: the action
@@ -45,6 +46,7 @@ NOT_YET = {FORM_ROUTE: "deploying a metadata form component. Its JSON is ready f
            OBJECT_ROUTE: "setting an object up for metadata forms (a Form Object)"}
 ACTION_SOQL = f"SELECT Id, Name, NamespacePrefix FROM ApexClass WHERE Name = '{br.ACTION}'"
 DEPLOYED = "Succeeded"
+VERSION = "form/version"
 CACHE = "After an update, Reset Form Cache in Form Builder: the old form keeps drawing until then."
 
 
@@ -131,15 +133,16 @@ def form_change(args, design: dict, read, org, cb) -> dict:
     label, (sections, fields) = labelled(design), counted(design)
     request = action_request(cb, "form", namespace, "deployMetadataForm", br.deploy_request(sent, None if br.design_object(design, namespace) else obj),
                              f"The metadata form {label}: {'updated' if record else 'deployed'}.")
-    request["stored"] = {"Label": label, "update": record["qualifiedApiName"] if record else None}
+    request["stored"] = {"Label": label, "update": record["qualifiedApiName"] if record else None, "version": br.keeps_version(design)}
     lines = [f"- Form: {label}" + (f" (stored as {record['formName']})" if record else "") + f", on {obj}",
              f"- {sections} section{'s' if sections != 1 else ''} and {fields} field{'s' if fields != 1 else ''}, as the checked JSON has them",
              ("- An update: every Form Template, flow and record page that uses it shows the change. " + CACHE) if record else
              "- New: the org names it and every piece, the way Form Builder names a copy. I keep those names, so the next deploy updates it.",
+             *([f"- {br.VERSION_RECORD}"] if br.keeps_version(design) else []),
              "- It is a deploy: I read it back by its Id and the form by its name. Nothing is deleted."]
     verb = "update" if record else "deploy"
     return {"change": "metadata form", "requests": [request],
-            "yes_to": {"do": ["deploy", "update", "create", "add", "make"], "what": ["metadata form", "form", "component"], "names": [label], "count": 1},
+            "yes_to": {"do": ["deploy", "update", "create", "add", "make"], "what": ["metadata form", "form", "form component", "component"], "names": [label], "count": 1},
             "question": org.asked(f"{verb.capitalize()} this metadata form in {org.words}?\n" + "\n".join(lines),
                                   f"Shall I {verb} the metadata form {label} in {org.words}?"),
             "next": "ask it, as written, in its own message, and end the turn; on the yes, build-template's chatbuild.py: yes with this question's id, then "
@@ -192,8 +195,10 @@ def answer(args) -> int:
             previous = load_json(record_file, "deployed record") if pathlib.Path(record_file).is_file() else None
             record = br.deployed_record(data, load_json(args.design, "component JSON"), previous)
             br._write(record_file, record)
+            state["built_from"] = [str(pathlib.Path(p).resolve()) for p in (args.design, record_file)]
             out.update(record=record_file, formName=record["formName"], updated=record["updated"])
             if args.plan and args.key:
+                state["plan_file"] = str(pathlib.Path(args.plan).resolve())
                 out["plan"] = (f"{args.plan}: components[{args.key}].deployed_name is {record['formName']}" if br.record_in_plan(args.plan, args.key, record)
                                else f"no component {args.key} in {args.plan}")
         out["next"] = "chatform.py check prints the reads: the deployment by its Id, read once a turn, never waited on in place"
@@ -223,12 +228,58 @@ def form_read(cb, state: dict, request: dict, namespace: str) -> dict | None:
     return {"step": "form/stored", "method": "GET", **cb.apart(cb.get(soql))}
 
 
+def version_read(cb, state: dict, request: dict, namespace: str) -> dict | None:
+    """The Form Component record the package saves by itself after the deploy (br.VERSION_RECORD): read so the reply can count it."""
+    name = state["ids"].get("form/name")
+    if request["step"] != "form" or not name or not request["stored"].get("version"):
+        return None
+    n = f"{namespace}__" if namespace else ""
+    return {"step": VERSION, "method": "GET", **cb.apart(cb.get(f"SELECT Id, Name, {n}Version__c FROM {n}Form_Component__c WHERE {n}QualifiedApiName__c = "
+                                                                f"{cc.quoted([name])} ORDER BY {n}Version__c DESC LIMIT 1"))}
+
+
+def version_line(cb, rows: dict) -> str:
+    """What the reply says of that record. It is saved a little after the deploy, and by the package, so none yet is no failure."""
+    try:
+        found = cb.answer_rows(rows.get(VERSION))
+    except cb.BuildError:
+        found = []
+    return br.VERSION_RECORD + (f" It is there now: {found[0].get('Name')}." if found else " I have not seen it yet: it comes a little after the deploy.")
+
+
+def new_fields(cb, state: dict, design: dict) -> dict:
+    """{object: [the fields the plan made for this component]}, for the library's own field list. Nothing without a plan."""
+    if not state.get("plan_file") or not pathlib.Path(state["plan_file"]).is_file():
+        return {}
+    import newfields  # build-template's, on the path with chatbuild
+    asked, out = json.dumps(design).replace("*__", br.PREFIX), {}
+    for obj, field in newfields.new_fields(load_json(state["plan_file"], "plan")):
+        name = field["field"].replace("*__", br.PREFIX)
+        if f'"{name}"' in asked:
+            out.setdefault(obj, []).append({"name": name, "label": newfields.field_label(field), "type": newfields.field_type(field)[0], "help": field.get("help_text"),
+                                            "values": [o.get("value", o.get("label")) if isinstance(o, dict) else o for o in field.get("options") or []]})
+    return out
+
+
+def for_the_library(cb, state: dict) -> dict | None:
+    """What the org's component library takes from this deploy, written beside the JSON, and the step that saves it there."""
+    if not state.get("built_from"):
+        return None
+    design_file, record_file = state["built_from"]
+    if not all(pathlib.Path(p).is_file() for p in (design_file, record_file)):
+        return None
+    design = load_json(design_file, "component JSON")
+    rows = {**br.built_rows(design, load_json(record_file, "deployed record")), "fields": new_fields(cb, state, design)}
+    br._write(br.built_path(design_file), rows)
+    return {"built": br.built_path(design_file), "next": br.LIBRARY_NEXT}
+
+
 def check(args) -> int:
     cb = cc.chatbuild(SKILL_DIR)
     state = cb.load(pathlib.Path(args.file))
     request = the_step(state)
     namespace = request["path"].rsplit("/", 1)[1].removesuffix(br.ACTION).removesuffix("__")
-    reads = [*cb.read_back(state), *filter(None, [form_read(cb, state, request, namespace)])]
+    reads = [*cb.read_back(state), *filter(None, [form_read(cb, state, request, namespace), version_read(cb, state, request, namespace)])]
     if not args.rows:
         print(json.dumps({"reads": reads, "next": "run each through the connector, save each answer whole under its step in one JSON file, then chatform.py "
                                                   "check with --rows <that file>"}, indent=1, ensure_ascii=False))
@@ -261,7 +312,11 @@ def check(args) -> int:
         if not out["passed"]:
             out["next"] = "Do not say it is built. Say each difference plainly."
     if out["passed"] and request["step"] == "form":
-        out["say_with_it"] = [f"Stored as {state['ids'].get('form/name')}: a page section names it by that name.", *([CACHE] if request["stored"].get("update") else [])]
+        out["say_with_it"] = [f"Stored as {state['ids'].get('form/name')}: a page section names it by that name.", *([version_line(cb, rows)] if request["stored"].get("version") else []),
+                              *([CACHE] if request["stored"].get("update") else [])]
+        library = for_the_library(cb, state)
+        if library:
+            out["library"] = library
     print(json.dumps(out, indent=1, ensure_ascii=False))
     return 0 if out["passed"] else 1
 

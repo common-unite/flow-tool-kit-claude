@@ -81,7 +81,34 @@ def component_kinds(org, names) -> dict:
             kinds[name] = ("record", row["Id"])
         else:
             kinds.setdefault(name, ("metadata", None))
+    rest = sorted({n.removesuffix("_v0") for n in names if n} - set(kinds))
+    if rest:  # a form the package ships, or one deployed as metadata, may have no Form Component record (issue 674)
+        for row in org.query(f"SELECT QualifiedApiName FROM {N}Form__mdt WHERE QualifiedApiName IN ({quoted(rest)})"):
+            kinds.setdefault(row["QualifiedApiName"], ("metadata", None))
     return kinds
+
+
+def metadata_fields(org, names) -> dict:
+    """{name: [{"field", "label" (None when it shows the field's own), "required"}]} of the metadata components among these, as
+    the org has them now: what a reused component really asks (issue 674). A record component is not in this read."""
+    names = sorted({n.removesuffix("_v0") for n in names if n})
+    out: dict = {}
+    if not names:
+        return out
+    form, field = N + "Form__r", N + "fieldName__r"
+    for row in org.query(f"SELECT {form}.QualifiedApiName, {field}.QualifiedApiName, {N}required__c, {N}Delete__c, {N}config__c FROM {N}Form_Field__mdt "
+                         f"WHERE {form}.QualifiedApiName IN ({quoted(names)}) ORDER BY {N}position__c"):
+        name, api = ((row.get(x) or {}).get("QualifiedApiName") or row.get(x + ".QualifiedApiName") for x in (form, field))
+        try:
+            config = json.loads(row.get(N + "config__c") or "{}")
+        except ValueError:
+            config = {}
+        if not name or row.get(N + "Delete__c"):
+            continue
+        asked = out.setdefault(name, [])  # known, even when every field is hidden plumbing
+        if api and api != "Id":
+            asked.append({"field": api, "label": config.get(N + "customLabel__c") or None, "required": bool(row.get(N + "required__c"))})
+    return out
 
 
 def inactive(org, names) -> list[str]:

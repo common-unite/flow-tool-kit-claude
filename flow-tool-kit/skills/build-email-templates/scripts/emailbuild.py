@@ -40,6 +40,7 @@ _SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
 sys.path.insert(0, _SHARED_LIB)
 import brandvalues  # noqa: E402  what each value of a brand kit may be
+import brandlook  # noqa: E402  which of the plan's styles are the form's, shared with form-design and build-template
 import brandimages  # noqa: E402  this org's names for the brand kit's pictures
 import letterhead as lh  # noqa: E402
 from originallook import is_original  # noqa: E402  the original-look test, shared with form-design and build-template
@@ -185,7 +186,7 @@ def read_kit(path) -> dict:
 
 def resolve_style(plan: dict, kit_style: dict) -> dict:
     """The same defaults form-design draws with, then the brand kit, then the plan's own style."""
-    given = {**kit_style, **(plan.get("style") or {})}
+    given = {**kit_style, **brandlook.given(plan)}
     s = {**lh.DEFAULT_STYLE, **given}
     if given.get("font") and not given.get("font_css"):
         s["font_css"] = f"'{s['font']}', Arial, sans-serif"

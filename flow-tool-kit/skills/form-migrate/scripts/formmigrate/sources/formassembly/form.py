@@ -135,9 +135,10 @@ class FormModel:
     images: list[str] = dataclass_field(default_factory=list)
     custom_scripts: list[str] = dataclass_field(default_factory=list)
     findings: list[str] = dataclass_field(default_factory=list)
-    # Each htmlSection text block a person sees, in page order: {"id", "section", "text"}, and "links" when it has any.
+    # Each htmlSection text block a person sees, in page order: {"id", "section", "text"}, and "links" when it has any,
+    # each {"text", "url", "at"}: "at" is where its words start in the text, for two links with the same words (issue 670)
     text_blocks: list[dict] = dataclass_field(default_factory=list)
-    # {field or option id: [{"text", "url"}]}: the links inside a question's own words (issue 656)
+    # {field or option id: [{"text", "url", "at"}]}: the links inside a question's own words (issue 656)
     label_links: dict[str, list[dict]] = dataclass_field(default_factory=dict)
     # The words of a code block beside the form (a payment seal's link): seen, and no part of a question or a section
     outside_text: list[str] = dataclass_field(default_factory=list)
@@ -198,6 +199,7 @@ class _FormParser(HTMLParser):
         # The stack depth of the outermost hidden element, the label being read, the open link, and the code block beside the form
         self.hidden_at: int | None = None
         self.label_for: str | None = None
+        self.label_buffer: list[str] = []
         self.link: dict | None = None
         self.code_at: int | None = None
         self.code_buffer: list[str] = []
@@ -222,8 +224,10 @@ class _FormParser(HTMLParser):
             return
 
         if tag == "a" and re.match(r"https?://|mailto:", attributes.get("href", "").strip(), re.I):
-            self.link = {"text": "", "url": attributes["href"].strip()}
+            before = "".join(self.text_buffer if self.text_block is not None else self.label_buffer)
+            self.link = {"text": "", "url": attributes["href"].strip(), "before": before}
         if tag == "label":
+            self.label_buffer = []
             self.label_for = attributes.get("for") or attributes.get("data-tfa-check-label-for") or attributes.get("id", "").removesuffix("-L") or None
 
         if tag == "img":
@@ -337,6 +341,8 @@ class _FormParser(HTMLParser):
             self.heading.append(data)
         if self.link is not None:
             self.link["text"] += data
+        if self.label_for:
+            self.label_buffer.append(data)
         if self.code_at is not None and self.hidden_at is None and not any(t in ("style", "noscript") for t, _ in self.element_stack):
             self.code_buffer.append(data)
         if self.text_block is not None:
@@ -344,9 +350,12 @@ class _FormParser(HTMLParser):
 
     def _finish_link(self) -> None:
         """A link inside a text block or a question's words, kept with its address: its words alone read as plain text."""
-        link, self.link = {**self.link, "text": " ".join(self.link["text"].split())}, None
+        raw, self.link = self.link, None
+        link = {"text": " ".join(raw["text"].split()), "url": raw["url"]}
         if not link["text"]:
             return
+        lead = raw["text"][:len(raw["text"]) - len(raw["text"].lstrip())]
+        link["at"] = len(" ".join(f"{raw['before']}{lead}x".split())) - 1  # in the words as they are kept, one space between
         if self.text_block is not None:
             self.text_block.setdefault("links", []).append(link)
         elif self.label_for:

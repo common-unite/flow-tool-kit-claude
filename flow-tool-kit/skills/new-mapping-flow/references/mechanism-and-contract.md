@@ -19,6 +19,8 @@ How a form's answers reach a record depends on the edition. Full standard: [../.
 
 ## Step 2: Choose the mechanism
 
+**First, the conversion steps the org already has.** After `submission_automations.py` (SKILL.md Step 0, item 7) has listed what starts by itself, list the flows a conversion calls, and the clones and overrides among them: `sf data query -q "SELECT ApiName, Label, IsActive, NamespacePrefix FROM FlowDefinitionView WHERE ApiName LIKE '%Convert%'" -o <org-alias>`. This finds steps to reuse and nothing else: a flow that makes the record can have any name, so it is never the answer to what converts today. Rows with no namespace prefix are the org's own clones and steps. Reuse an existing clone before making a second one, and check each packaged flow in Setup for an active override. In chat, run the same query through the Salesforce connector.
+
 | The requirement sounds like | Mechanism |
 |---|---|
 | "Map these answers to Contacts, Accounts, Leads, Cases or Opportunities" (paid) | Nothing in a flow: Form Template Mapping on the section's form (Step 1) and the packaged flow |
@@ -28,7 +30,7 @@ How a form's answers reach a record depends on the edition. Full standard: [../.
 | "Convert to an object the package has no conversion flow for" (your own object, Order, Individual Application, a membership) | **A new object rule**: Step 3 and [new-object-rule.md](new-object-rule.md). This is the normal case, not a gap |
 | "Convert a second record of an object the package already converts" (a Parent Account, a co-applicant) | A new rule with its own lookup and status pair that reuses the packaged Upsert engine unchanged: the controller's Convert to Record action stamps the field names on the event, and the engine writes whatever it is told |
 | "Different mapping for one repeater or table section's rows" | The section's **Conversion Map Flow**; a non-default value makes Related Records publish a dedicated event so the custom flow runs in its own transaction |
-| "Route rows to our own automation, not conversion" | The **Data Conversion Tags** stamp, which no packaged flow reads; your record-triggered flows branch on it |
+| "Route rows to our own automation, not conversion" | **Data Conversion Tag(s)** on the Form Template or the section, which no packaged flow reads or copies onto the submission; your record-triggered flows read it through the template and branch on it |
 
 Never use a flow override and a clone for the same job. Nothing in the pipeline raises sharing: duplicate rules are bypassed through DML options, not through system mode.
 

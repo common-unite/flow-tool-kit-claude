@@ -14,7 +14,7 @@ from __future__ import annotations
 import html
 import re
 
-from . import planrules
+from . import conditions, planrules
 
 # Never drawn as words: names, ids, the plan's own reasons, and the source's words kept only to compare with
 NOT_DRAWN = {"source_id", "field", "component", "condition", "component_rule", "required_when", "placement", "status", "object", "label_change",
@@ -64,9 +64,10 @@ def missing(plan: dict, ir: dict) -> list[dict]:
     for item in seen:
         kind, text = item.get("kind"), " ".join(str(item.get("text") or "").split())
         want = plain(text)
-        if not want.strip() or (want, kind) in said or any(want in n for n in named):
+        key = (want, kind, item.get("url"))  # two links with the same words are two links
+        if not want.strip() or key in said or any(want in n for n in named):
             continue
-        said.add((want, kind))
+        said.add(key)
         if kind == "choice" and re.fullmatch(r" (yes|on|true|ok|x|check(ed)?|tick(ed)?|select(ed)?) ", want):
             continue  # one box says yes itself
         if kind == "link":
@@ -98,7 +99,7 @@ def _why(kind: str, item: dict, plan: dict, ir: dict) -> str:
     nodes = {n.get("id"): n for n in ir.get("structure") or [] if n.get("id") is not None}
     if kind == "text":
         block = next((b for b in (ir.get("form") or {}).get("content_blocks") or [] if b.get("id") == item.get("id")), {})
-        return HIDDEN_RULE if starter_plan.text_rule(block, ir, nodes) else "it was taken out of the draft: tell me if you want it back"
+        return _rule_why(starter_plan.text_rule(block, ir, nodes), plan, ir) or "it was taken out of the draft: tell me if you want it back"
     inside = [f for f in ir.get("fields") or [] if planrules.seen_in_source(f) and item.get("id") in starter_plan.above(f, nodes)]
     homes = {}
     for page in planrules.pages(plan):
@@ -112,12 +113,34 @@ def _why(kind: str, item: dict, plan: dict, ir: dict) -> str:
             return f"its questions are under “{under}”" if under else "its questions are on the form with no heading of their own"
     if inside and any(planrules.is_card_detail(f) for f in inside) and planrules.payment_stands_in(plan):
         return "the payment step takes its card questions, under its own heading"
-    if any(r.get("element_id") == item.get("id") for r in ir.get("conditions") or []):
-        return HIDDEN_RULE
-    return "nothing a person answers stands under it"
+    rule = next((r for r in ir.get("conditions") or [] if r.get("element_id") == item.get("id")), None)
+    return _rule_why(rule, plan, ir) or ("its questions are not on this form" if inside else "nothing a person answers stands under it")
 
 
 HIDDEN_RULE = "the original shows it only when a value the person never sees says so, and this form does not hold that value"
+
+
+def _rule_why(rule: dict | None, plan: dict, ir: dict) -> str | None:
+    """Why a source rule keeps its text off the form: a value nobody sees, a question this form does not ask, or logic the
+    draft does not write, the rule named so the person can say (issue 670). None when there is no rule or the form can hold it."""
+    import starter_plan
+
+    if not rule:
+        return None
+    by_option = starter_plan.option_owners(ir)
+    asked = {f.get("id"): f for f in ir.get("fields") or []}
+    on_form = {i: {"field": "", **f} for i, f in conditions.by_source_id(plan).items()}
+    owners = [by_option.get(ref, (ref,))[0] for ref in rule.get("references") or []]
+    if any(not planrules.seen_in_source(asked.get(owner) or {}) for owner in owners):
+        return HIDDEN_RULE
+    if starter_plan.page_condition(rule, by_option, on_form):
+        return None
+    words = str(rule.get("reads_as") or rule.get("expression") or "").strip()
+    shown = f"the original shows it only by its own rule{f' ({words})' if words else ''}"
+    within = {d.get("source_id") for d in plan.get("dropped") or [] if d.get("asked_in") or d.get("row_of")}  # asked inside another question
+    if any(owner not in on_form and owner not in within for owner in owners):
+        return f"{shown}, and this form does not ask every question that rule reads"
+    return f"{shown}, which this draft does not write yet: tell me when it should show"
 
 
 def apply(plan: dict, ir: dict | None) -> list[str]:

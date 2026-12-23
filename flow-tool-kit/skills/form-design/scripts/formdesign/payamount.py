@@ -51,6 +51,14 @@ def settle(plan: dict) -> None:
 
 
 def said(plan: dict) -> str:
-    """The payment placeholder's line about the amount."""
-    label = ((plan.get("payment") or {}).get("amount") or {}).get("label")
-    return f"Charges the amount in “{label}”" if label else "The amount it charges is not settled yet: see For you to decide"
+    """The payment placeholder's line about the amount: charged only once its question saves on the submission's Amount (issue
+    670); until then the question is a proposal the person has not answered."""
+    amount = (plan.get("payment") or {}).get("amount") or {}
+    label = amount.get("label")
+    if not label:
+        return "The amount it charges is not settled yet: see For you to decide"
+    field = next((f.get("field") for _, _, f in conditions.iter_fields(plan) if f.get("source_id") and f["source_id"] == amount.get("source_id")),
+                 amount.get("field"))
+    if fieldfit.bare(field) == AMOUNT_FIELD:
+        return f"Charges the amount in “{label}”"
+    return f"Proposed: charge the amount in “{label}”, once you confirm it and it saves on the submission's Amount"

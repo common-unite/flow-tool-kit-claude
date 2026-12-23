@@ -23,6 +23,7 @@ from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
 from .planrules import headings  # the shared lib: how the package draws a heading
 import availability  # noqa: E402  the shared lib (on the path through built): the window and format checks
+import reusedcomponent  # noqa: E402  a reused component by its label, and what it adds (issue 674)
 import paymentstep  # noqa: E402  the payment step, one rule for the canvas, the drop check and the build (issue 626)
 
 CAP = 8000
@@ -41,9 +42,12 @@ class Ctx:
         self.org_style = org_style  # issue 556: org_style_line, after the first canvas only
         self.image_tags = image_tags  # chat: pictures are canvas files, drawn only from an <img src> (bannerhtml)
         self.style = planrules.style(plan)
-        self.heading = planrules.brand_kit_tokens(plan).get("--ftk-header-title-color") or BRAND  # a kit's own heading color
         self.theme = headings.theme(plan)  # the Form Theme's own heading colors, which come first
         self.tokens = planrules.saved_tokens(plan)  # every style the form is saved with: what its headings are drawn from
+        # A window's title: a kit's own heading color, the brand the plan gives, or the theme's words
+        self.heading = planrules.brand_kit_tokens(plan).get("--ftk-header-title-color") or (
+            BRAND if planrules.section_brand(plan) else self.theme.get("headingFontColor__c") or headings.THEME_WORDS)
+        self.frame = on_brand(headings.frame_color(self.theme, self.tokens), self)
         self.footer = pagewords.footer(plan, self.tokens)
         self.images = images or {}
         self.pictures = {} if built.missing() else built.pictures(plan)
@@ -221,7 +225,7 @@ def table_window(section: dict, ctx: Ctx) -> dict:
     only = [f.get("label") for f in fields if f.get("in_table") is False]
     caption = f"{label} and Edit open this window" + (f"; asked only here: {', '.join(only)}" if only else "")
     body = [field_node(f, ctx, section.get("condition"), False) for f in fields]
-    window = el("FTK.Section", {"title": heading, "frame": "box", "headerStyle": "outlined", "titleColor": ctx.heading, "borderColor": BRAND,
+    window = el("FTK.Section", {"title": heading, "frame": "box", "headerStyle": "outlined", "titleColor": ctx.heading, "borderColor": ctx.frame,
                                 "borderSize": 1}, *[n for n in body if n])
     return el("div", {"class": "fd-gate fd-window"}, tag(caption), window)
 
@@ -390,8 +394,12 @@ SHAPE_WORDS = {"metadata": "Metadata component", "record": "Record component", "
 
 def component_note(section: dict, ctx: Ctx) -> dict | None:
     comp = ctx.components.get(section.get("component")) or {}
-    name = comp.get("name") or (comp.get("catalog_match") or {}).get("name")
-    text = {"reuse": f"Reuses {name}", "extend": f"Extends {name} with {len(comp.get('add_fields') or [])} field(s)",
+    match = dict(comp.get("catalog_match") or {})
+    match["name"] = comp.get("name") or match.get("name")
+    match["packaged"] = str(match["name"]).startswith("FlowToolKit__")
+    name = reusedcomponent.label(match)  # its label, never its API name (issue 674)
+    adds = reusedcomponent.adds_words(comp.get("adds"))
+    text = {"reuse": f"Reuses {reusedcomponent.called(match)}" + (f", which also asks {adds}" if adds else ""), "extend": f"Extends {name} with {len(comp.get('add_fields') or [])} field(s)",
             "shared-new": f"New shared component{': ' + name if name else ''}",
             "flow-section": f"Flow Section, built by build-flow-section{': ' + str(section.get('FlowApiName__c')) if section.get('FlowApiName__c') else ''}",
             "custom-lwc": f"Custom LWC section, built by build-custom-lwc{': ' + str(section.get('lwcComponentName__c')) if section.get('lwcComponentName__c') else ''}",
@@ -419,7 +427,7 @@ def library_suggestion(comp: dict) -> str | None:
     match = comp.get("library_match") or {}
     if not match.get("name") or match.get("answer") or comp.get("decision") == "reuse":
         return None
-    return f"Suggested: reuse your {match.get('label') or match['name']} ({match['name']}), asked when you build"
+    return f"Suggested: reuse {reusedcomponent.called(match)}, asked when you build"
 
 
 def placeholder_section(section: dict, ctx: Ctx) -> list:
@@ -507,7 +515,7 @@ def section_props(look: dict, ctx: Ctx, section: dict) -> dict:
     return {"title": look["title"], "subtitle": look["subtitle"], "icon": look["icon"], "frame": look["frame"],
             "headerStyle": "classic" if divider else look["style"], "headerDisplay": "Divider" if divider else None,
             "dividerStyle": (section.get("Header_Divider_Style__c") or "line") if divider else None, **heading_colors(look, ctx),
-            "borderColor": BRAND if framed else on_brand(look["rule_color"], ctx), "borderSize": 2,
+            "borderColor": ctx.frame if framed else on_brand(look["rule_color"], ctx), "borderSize": 2,
             "dividerColor": pagewords.line(ctx.plan, ctx.tokens)["color"] if divider else None, "brandColor": look["brand"] if divider else None}
 
 
@@ -521,7 +529,7 @@ def sample(text, ctx: Ctx, index: int | None, template_header: bool = False) -> 
 
 def page_look(plan: dict, page: dict, tokens: dict, ctx: Ctx | None = None) -> dict | None:
     """A page's own heading as the form shows it: the build's fields (headings.page), each merge field filled in for this page."""
-    look = headings.page(built.page_header(page), tokens)
+    look = headings.page(built.page_header(page), tokens, headings.theme(plan))
     if not look:
         return None
     ctx = ctx or Ctx(plan)
@@ -562,7 +570,7 @@ def built_section(section: dict, fields: list, ctx: Ctx, continued: bool = False
             shown.pop("Header_Subtitle__c", None)
         node = {**el("FTK.Section", section_props(headings.section(shown, ctx.tokens, ctx.theme), ctx, section), body), "heading": "section"}
     else:
-        node = el("FTK.Section", {"frame": frame_name, "showHeader": False, "borderColor": BRAND, "borderSize": 2}, body)
+        node = el("FTK.Section", {"frame": frame_name, "showHeader": False, "borderColor": ctx.frame, "borderSize": 2}, body)
     if section.get("Field_Set_Show_Divider__c") and not continued:
         # The section's own divider (Show Divider): above its fields at Divider Position top, else below them
         rule = {**el("FTK.Divider", {"variant": section.get("Divider_Style__c") or "line", "label": section.get("Divider_Title__c") or None,
@@ -701,10 +709,15 @@ def split_section(section: dict, room: float) -> list:
 
 
 def height_scale(ctx: Ctx) -> float:
-    """What the height estimates are multiplied by, at spacing 125% and line height 1.875: 1.28 with text or inputs at 150%, and
-    1.1 at the package's 100%, where the banner, the frames and the gaps stay as tall as they are."""
-    size = max(tokens.percent(ctx.style["form_style"].get(label) or "100%") for label in ("Text size", "Input size"))
-    return 1.1 + (size - 1) * 0.365
+    """What the height estimates are multiplied by: 1.04 at the package's own look, and more for what someone asked for. Text or
+    inputs at 150% add 0.18 (the banner, the frames and the gaps stay as tall as they are). The gap under a row of fields is
+    12px of an estimated 76, so spacing at 125% adds 0.04, and a line spacing of 1.875 for the design system's 1.5 adds 0.02:
+    the three together are the 1.28 the estimates were first measured at (issue 664)."""
+    asked = ctx.style["form_style"]
+    size = max(tokens.percent(asked.get(label) or "100%") for label in ("Text size", "Input size"))
+    line = str({k.removeprefix("--ftk-"): v for k, v in ctx.style["advanced"].items()}.get("line-height") or "")
+    lines = float(line) if re.fullmatch(r"\d+(?:\.\d+)?", line) else 1.5  # a length (24px) is close to the design system's own
+    return 1.04 + (size - 1) * 0.365 + (tokens.percent(asked.get("Field spacing") or "100%") - 1) * 0.16 + (lines - 1.5) * 0.053
 
 
 def page_chunks(ctx: Ctx, page: dict) -> list:
@@ -1077,7 +1090,8 @@ def email_boards(ctxs: list, images: dict) -> list:
             # The letterhead holds the pictures the plan names, as the form does, and no photo of the package's
             drawn = {role: images.get(role) for role in ("logo", "banner") if c.pictures.get(role, "shown") == "shown"}
             body = letterhead.inner_body(letterhead.html(email, drawn, emails.get("letterhead") or {},
-                                                         {**c.style, "button_radius": c.style.get("Corner radius", "4px")}))
+                                                         {**c.style, "brand": c.style["brand"] if planrules.brand_asked(c.plan) else letterhead.DEFAULT_BRAND,
+                                                          "button_radius": c.style.get("Corner radius", "4px")}))
             cards.append(raw(f'<div style="display: flex; flex-direction: column; gap: 8px"><h2 style="margin: 0; font-size: 24px; font-weight: 400; '
                              f'color: {c.style["heading_color"]}">{esc(c.title)}</h2><p style="margin: 0; font-size: 14px; color: #353535">{esc(use)} · '
                              f'<strong>{esc(email.get("name", ""))}</strong> · Subject: {letterhead.merge_sample(esc(email.get("subject", "")), sample)}</p>'
@@ -1241,16 +1255,32 @@ HEADING_PATTERNS = {"stages": "a Stacked page header on each step, filled by the
 # A source id ("tfa_978", "q_12") is workings too: the board names questions by their words (issue 461)
 WORKINGS = re.compile(r"\b[A-Za-z]+_[A-Za-z_]+\b|\b[A-Za-z]+_\d+\b|__c\b|\b\w+\.(?:json|py|md|csv)\b|--[a-z]|\b[a-z]+\[\d*\]")
 NOTE_LINE = 200  # a line on the board is short enough to read beside the pages
+LEFT_OUT, LEFT_OUT_LINE = " is left out", 320  # a text left out is said with its why, so its line may be longer
 NOTES_WIDTH, NOTES_TEXT, NOTES_TITLE = 900, 28, 44  # the board's type, in px: the pages' own headings are 28
 
 
-def plain_note(line: str) -> str | None:
+def plain_note(line: str, limit: int = NOTE_LINE) -> str | None:
     """A note as the board shows it: one short line in plain words, or None when it talks about the run's own workings
     (a line that tells the person to set a plan key is for whoever edits the plan, never for the canvas)."""
     words = " ".join(str(line or "").split()).removeprefix("- ").strip()
     if not words or WORKINGS.search(words):
         return None
-    return words if len(words) <= NOTE_LINE else words[:NOTE_LINE - 3].rstrip(" ,;:") + "..."
+    return words if len(words) <= limit else words[:limit - 3].rstrip(" ,;:") + "..."
+
+
+def change_line(change: dict) -> str | None:
+    """One difference from the original. A text left out says why, with the page a PDF prints it on: its reason is about this
+    form (issues 656 and 664), so a long text is cut and never its reason. Any other why stays in the plan: it is the house
+    rule's own wording, which read as a bracketed rule on the board (issue 467)."""
+    lead, what, why = "Changed from your original: ", str(change["change"]), change.get("why")
+    if not why or not what.endswith(LEFT_OUT):
+        return plain_note(lead + what)
+    text = what.removesuffix(LEFT_OUT)
+    end = (f" (page {change['page']})" if change.get("page") else "") + f"{LEFT_OUT}: {why}"
+    room = LEFT_OUT_LINE - len(lead + end)
+    if len(text) > room:
+        text = text[:max(room, 24) - 4].rstrip(" ,;:") + "..." + ("”" if text.endswith("”") else "")
+    return plain_note(lead + text + end, LEFT_OUT_LINE)
 
 
 def decide_lines(ctx: Ctx) -> list[str]:
@@ -1259,13 +1289,8 @@ def decide_lines(ctx: Ctx) -> list[str]:
     page heading's pattern, a rule's wording, who needs which permission) is in the reply and the field audit, not here."""
     from . import sourcecheck  # here: sourcecheck reads planrules, as this module does
 
-    # The change in plain words; its why is the house rule's own wording, which read as a bracketed rule on the board (issue
-    # 467). The plan keeps the why
-    def said(c: dict) -> str:  # a text left out says why: its reason is about this form, never a house rule (issue 656)
-        return f"{c['change']}: {c['why']}" if str(c["change"]).endswith("is left out") and c.get("why") else str(c["change"])
-
-    lines = [f"Changed from your original: {said(c)}" for c in ctx.plan.get("changes_from_source") or []
-             if isinstance(c, dict) and c.get("change")]
+    changes = [change_line(c) for c in ctx.plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("change")]
+    lines = []
     ir = getattr(ctx, "ir", None)
     if ir and planrules.has_source_form(ctx.plan):
         try:
@@ -1284,7 +1309,7 @@ def decide_lines(ctx: Ctx) -> list[str]:
     lines += [f"Assumed: {assumed}" for assumed in (planrules.signature_assumption(ctx.plan), planrules.address_assumption(ctx.plan)) if assumed]
     lines += [str(n) for n in ctx.plan.get("notes") or []]
     lines += [ctx.org_style] if getattr(ctx, "org_style", None) else []
-    return [line for line in map(plain_note, lines) if line]
+    return [line for line in [*changes, *map(plain_note, lines)] if line]
 
 
 # Issue 556: the built form saves only the styles asked for and takes the org's Form Style defaults for the rest (build-template

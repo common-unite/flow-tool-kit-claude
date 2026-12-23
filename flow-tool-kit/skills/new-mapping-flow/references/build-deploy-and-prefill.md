@@ -27,6 +27,8 @@ Recipes for each are in [exemplar-flows.md](exemplar-flows.md) and [extension-pa
 
 ## Step 6: Deploy, wire, activate and check
 
+Run `scripts/hand_over.py` first ([what-runs-today.md](what-runs-today.md)): it names what already makes the same record and prints steps 1 to 6 with their exact commands. A person who deploys the files gets those words with them.
+
 1. Retrieve and compare before you deploy: never overwrite a flow someone changed in the org since your copy.
 2. Deploy the controller, its object steps and any shared engine they use **as one set**, and activate them together. A step whose logs read field names from the event, running under a controller that does not stamp them, logs but never stamps status, and the loop guard trips.
 3. A deployed flow lands as **Draft** unless the org deploys flows as active (Setup, Process Automation Settings). Activate each one after the deploy, or the previous version keeps running.

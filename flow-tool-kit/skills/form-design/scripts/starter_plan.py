@@ -41,7 +41,9 @@ from formdesign import commonshape, consistency, fieldfit, ladder, original as o
 import canvas_state  # noqa: E402  this org's entry in the project config
 import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
+import pagewords  # noqa: E402  the packaged footer
 import siblings  # noqa: E402
+import otherparty  # noqa: E402  whose answer a question asks for (issue 666)
 import patterns  # noqa: E402  the design system's common sections: the signature's parts, in order
 
 
@@ -297,6 +299,12 @@ def required_when(ir: dict, entries: dict, placed: dict) -> None:
             entry["required_when"] = {**coded, "label": label, "mode": "requiredWhen"}
 
 
+def option_owners(ir: dict) -> dict:
+    """{option id: (its question's id, its words)}: what a source's rule on a choice reads."""
+    return {option["id"]: (field.get("id"), str(option.get("label") or option.get("value") or "").strip())
+            for field in ir.get("fields") or [] for option in field.get("options") or [] if isinstance(option, dict) and option.get("id")}
+
+
 def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
     """The source's rule on a whole page (a Google Form's "go to section" branching, read by form-migrate as the section's
     condition over every path that reaches it), as a page rule in the plan's rule shape (plan-format.md, Rules): Flow Tool
@@ -445,13 +453,21 @@ def block_html(block: dict) -> str:
 
 
 def linked(text: str, links: list | None) -> str:
-    """The text escaped for HTML, with each of the source's links around its own words."""
-    out = html.escape(text, quote=False)
+    """The text escaped for HTML, with each of the source's links around its own words: where the reader found it (``at``),
+    else the first place no other link holds, so two "Read more" links each keep their own address (issue 670)."""
+    spots: list = []
     for link in links or []:
-        words = html.escape(str(link.get("text") or ""), quote=False)
-        if words and words in out:
-            out = out.replace(words, f'<a href="{html.escape(str(link.get("url") or ""))}" target="_blank">{words}</a>', 1)
-    return out
+        words = str(link.get("text") or "")
+        places = [link["at"]] if isinstance(link.get("at"), int) else []
+        places += [m.start() for m in re.finditer(re.escape(words), text)] if words else []
+        at = next((p for p in places if words and text.startswith(words, p) and all(p + len(words) <= a or p >= b for a, b, _ in spots)), None)
+        if at is not None:
+            spots.append((at, at + len(words), str(link.get("url") or "")))
+    out, done = "", 0
+    for start, end, url in sorted(spots):
+        out += f'{html.escape(text[done:start], quote=False)}<a href="{html.escape(url)}" target="_blank">{html.escape(text[start:end], quote=False)}</a>'
+        done = end
+    return out + html.escape(text[done:], quote=False)
 
 
 # The words beside one box that say only yes: the box says that itself. Any other words are part of the question
@@ -465,9 +481,10 @@ def box_words(field: dict, entry: dict, original: bool) -> None:
     if entry.get("control") != "Checkbox":
         return
     words = (option_labels(field) or [""])[0]
-    statement = len(words.split()) > 5 and starterlook.CONSENT.search(words)
+    links = next((o.get("links") for o in field.get("options") or [] if isinstance(o, dict)), None)  # a link in the box's own words
+    statement = (len(words.split()) > 5 or links) and starterlook.CONSENT.search(words)
     if statement:
-        entry.update(variant="attestation", attestation_text=html.escape(words, quote=False))
+        entry.update(variant="attestation", attestation_text=linked(words, links))
     elif not ONLY_YES.match(words) and words.casefold() != str(entry.get("label") or "").casefold() and not entry.get("help"):
         entry["help"] = words
         if original:
@@ -530,7 +547,8 @@ def info_pages(ir: dict, pages: list, page_titles: dict, pages_by_id: dict, seen
         text = str(block.get("text") or "").strip()
         key = pages_by_id.get(block.get("section"))
         if text and key in page_keys and key not in seen:
-            texts.setdefault(key, []).append((str(block.get("title") or "").strip(), text))
+            # Its links stay links, as a section's text keeps them (issue 677)
+            texts.setdefault(key, []).append((str(block.get("title") or "").strip(), linked(str(block["text"]), block.get("links"))))
     empty = []
     for key in page_keys:
         if key in seen:
@@ -539,7 +557,7 @@ def info_pages(ir: dict, pages: list, page_titles: dict, pages_by_id: dict, seen
             empty.append(str(page_titles[key]))
             continue
         title = next((t for t, _ in texts[key] if t and t.lower() != str(page_titles[key]).lower()), "")
-        words = "".join(f"<p>{html.escape(t.strip())}</p>" for _, block in texts[key] for t in re.split(r"\n\s*\n", block) if t.strip())
+        words = "".join(f"<p>{t.strip()}</p>" for _, block in texts[key] for t in re.split(r"\n\s*\n", block) if t.strip())
         page = {"_key": key, "Page_Label__c": str(page_titles[key])[:80], "info": True,
                 "sections": [{"_key": (key, None), "Header_Title__c": title[:80], "rich_text": words, "rich_text_source": words,
                               "fields": []}]}  # rich_text_source: the source's own words, so the intro minimum is not asked
@@ -764,6 +782,13 @@ def source_contact(ir: dict) -> str:
     return " or ".join(c for c in (email, phone) if c)
 
 
+def page_foot(ir: dict) -> dict:
+    """The line the source prints at the foot of every page (an address, a funder, a copyright line) is the form's own footer: the
+    packaged footer component, which the canvas draws and the build writes. The read held it and no plan did (issue 668)."""
+    text = " ".join(str((ir.get("form") or {}).get("footer_text") or "").split())
+    return {pagewords.FOOTER_FORM: pagewords.PACKAGED_FOOTER, pagewords.FOOTER_TEXT: f"<p>{html.escape(text, quote=False)}</p>"} if text else {}
+
+
 def fill_contact(plan: dict, contact: str, old: str = CONTACT_PLACEHOLDER) -> None:
     """The confirmation and the emails name `contact` in place of `old`, and its question is no longer asked."""
     template = plan["template"]
@@ -805,11 +830,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     repeats: list = []
     rules = {r.get("element_id"): r for r in ir.get("conditions") or []
              if r.get("governs", "field") == "field" and r.get("action") != "require"}
-    by_option = {}
-    for field in ir.get("fields") or []:
-        for option in field.get("options") or []:
-            if isinstance(option, dict) and option.get("id"):
-                by_option[option["id"]] = (field.get("id"), str(option.get("label") or option.get("value") or "").strip())
+    by_option = option_owners(ir)
     used: set = set()
     placed: dict = {}
     entries: dict = {}  # source id: its question on the plan, for a page's rule
@@ -885,6 +906,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         else:
             entry.update(field=api_name(field["label"], used), new_field=True,
                          placement="submission: proposed new field until the field ladder or the catalog places it", status="verify")
+        if field.get("other_party") and entry.get("new_field"):  # a referrer's, never the applicant's Company or Email (issue 666)
+            otherparty.reject(entry, field["other_party"])
         entry.update(control=control, variant=variant, widths=list(WIDTHS.get(control, [12, 12, 12])), required=bool(field.get("required")))
         if options and control in ("Picklist", "MultiPicklist"):
             entry["options"] = plan_options(field)  # each choice in the source's own words
@@ -897,7 +920,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             entry["format_check"] = {"pattern": field["format"]["pattern"], "message": field["format"].get("message"), "from": "source"}
         if field.get("read_only"):  # shown, never typed into: the build writes the question's Read Only (issue 656)
             entry["read_only"] = True
-        if field.get("label_source") != "choice":
+        if field.get("label_source") != "choice" or any(isinstance(o, dict) and o.get("links") for o in field.get("options") or []):
             box_words(field, entry, original)
         if field.get("sensitive"):  # form-migrate's mark goes with the question to the build (sensitive.py)
             entry["sensitive"] = {"category": field["sensitive"].get("category")}
@@ -1092,7 +1115,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                    **({"description": str(source["description"])} if brief and source.get("description") else {})},
         "intake": intake,
         "template": {"Name": form_name, "Submit_Button_Label__c": "Submit", "Confirmation_Page_Message__c": confirmation(form_name.lower(), original),
-                     **({"Allow_Save_Progress__c": True} if saves else {}), **({"banner": banner} if banner else {})},
+                     **({"Allow_Save_Progress__c": True} if saves else {}), **({"banner": banner} if banner else {}), **page_foot(ir)},
         "components": components,
         "pages": pages,
         "emails": emails(form_name, pages),
@@ -1150,7 +1173,8 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                  "why": "staff fill it in after the form comes in, never the person filling in the form", "kind": "web"})
         for text in (ir.get("form") or {}).get("left_out_text") or []:  # every visible text is kept or named (issue 652)
             plan.setdefault("changes_from_source", []).append(
-                {"change": f"“{text['text']}” is left out", "why": text["reason"], "kind": "web"})
+                {"change": f"“{text['text']}” is left out", "why": text["reason"], "kind": "web",
+                 **({"page": text["page"]} if text.get("page") else {})})  # a web form's text has no printed page
     if not plan["emails"]:
         plan["no_email_reason"] = "The form collects no email address"
     return plan

@@ -31,8 +31,11 @@ import fieldmap  # noqa: E402
 import availability  # noqa: E402  the shared lib, on the path through fieldmap (issue 544)
 import picklists  # noqa: E402
 import rendered  # noqa: E402
+import recordcomponents  # noqa: E402
 import respondenttexts  # noqa: E402
 import reviewpage  # noqa: E402
+import reusedcomponent  # noqa: E402  the shared lib, on the path through buildtemplate (issue 674)
+import shortform  # noqa: E402
 from sforg import BuildError, Org, quoted  # noqa: E402
 import builderrequest  # noqa: E402  the shared lib, on the path through sforg (issue 585)
 
@@ -144,6 +147,9 @@ def read_org(org, template_id: str, plan: dict | None = None) -> dict:
                 components[row[N + "QualifiedApiName__c"]] = json.loads(row.get(N + "FormConfigJSON__c") or "{}")
             except ValueError:
                 pass
+    unread = sorted(n for n in names if not built_fields(components.get(n) or {}))
+    for name, asked in recordcomponents.metadata_fields(org, unread).items():  # a metadata component keeps no JSON: its own rows say what it asks (issue 674)
+        components[name] = {"from_metadata": asked}
     return {"template": template, "org_styles": brandstyles.org_row(org), "pages": pages, "sections": sections, "components": components,
             "inactive": inactive, "choices": read_choices(org, plan) if plan else {}}
 
@@ -367,6 +373,19 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
                     rows.append((spot, f"component {wanted}", "active", "not active, so a guest sees Form Name is Not Valid"))
                 design = component.get("section") if decision == "shared-record" else section
                 stored = built["components"].get(wanted)
+                if decision == "reuse":  # the component's own questions, labels and required marks, against the plan's
+                    real = (stored or {}).get("from_metadata") or [
+                        {"field": bt.formchoices.field_name(f), "label": get(f, "customLabel__c") or None,
+                         "required": bool(get(f, "required__c"))} for f in built_fields(stored or {})]
+                    said = reusedcomponent.differences({"fields": as_built(section.get("fields") or [], pending)}, component, real) if real else []
+                    own = f"reused component {reusedcomponent.label({**(component.get('catalog_match') or {}), 'name': wanted})}"
+                    notes += [f"{spot}: {own}: {d}, which the plan does not list" for d in said if d.startswith("it also asks")]
+                    rows += [(spot, own, "as the plan says", d) for d in said if not d.startswith(("it also asks", "it does not ask"))]  # one it lacks is a row below
+                if (stored or {}).get("from_metadata"):
+                    have = {field_id(f["field"]) for f in stored["from_metadata"]}
+                    rows += [(spot, f"field {f.get('label') or f.get('field')}", "in the component", "missing") for f in as_built(section.get("fields") or [], pending)
+                             if field_id(f.get("field")) not in have and f.get("control") not in bt.NOT_BUILT_CONTROLS and field_id(f.get("field")) != "id"]
+                    continue
                 if not built_fields(stored or {}):
                     notes.append(f"{spot}: {wanted}'s fields are not stored as JSON here (a metadata component); compare them in Form Builder")
                     continue
@@ -380,7 +399,7 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
                 if config.get("formSelectionMode") != "custom":
                     rows.append((spot, "form", "its own JSON", config.get("formSelectionMode") or "none"))
                     continue
-                root = json.loads(config.get("formJsonConfig") or "{}")
+                root = shortform.expand(json.loads(config.get("formJsonConfig") or "{}"))  # short from chat or Form Builder's own save: the whole form is compared
                 # A field rule equal to its section's rule is built once, on the section
                 planned = [dict(f, condition=None) if f.get("condition") and f.get("condition") == section.get("condition") else f
                            for part in fieldmap.section_parts(section) for f in part.get("fields") or []]

@@ -964,17 +964,41 @@ def house_checks(page, schema, client=frozenset(), record_page=False):
     ]
 
 
+# Where a page names a picture besides IMAGE_KEYS: an item's or a card's own, and a site component's
+PICTURE_KEYS = {"iconImage", "image", "imageInfo", "imageInfoMobile"}
+MARKUP_PICTURE = re.compile(r"""<img\b[^>]*?\bsrc\s*=\s*["']?([^"'\s>]+)|url\(([^)]*)\)""", re.I)
+
+
+def pictures(node):
+    """Every picture the sections draw, as written: an asset's name or an address, from the properties that draw one and the markup's
+    images. Never the page's words, an alt text or a design note; an asset with its source not "asset" draws nothing"""
+    if isinstance(node, list):
+        for value in node:
+            yield from pictures(value)
+    if not isinstance(node, dict):
+        return
+    for source, asset, url in IMAGE_KEYS:
+        yield from (str(node[key]) for key, kind in ((asset, "asset"), (url, "url")) if node.get(key) and node.get(source) == kind)
+    for key, value in node.items():
+        if key in PICTURE_KEYS and isinstance(value, str):
+            yield value
+        elif key == "richTextValue":
+            yield from (a or b for a, b in MARKUP_PICTURE.findall(str(value)))
+        elif key != "_design":
+            yield from pictures(value)
+
+
 def drawn_logo(site, page, lwr):
     """(the logo's name, whether this page's board draws it). SB.Page draws `logo` in the Aura Customer Service header only: on LWR,
-    and in an Aura Build Your Own layout, a logo shows only when a header or page section holds it"""
+    and in an Aura Build Your Own layout, a logo shows only when an image in a header or page section holds it"""
     name = page.get("logo") or (site.get("brand") or {}).get("logo")
     if not name:
         return None, False
     if not lwr and page.get("layout") == "customerService" and page.get("logo"):
         return name, True
     bare = lambda value: re.sub(r"^FlowToolKit__", "", value)
-    held = [json.dumps(page.get(region) or []) for region in ("header", "sections")]
-    return name, any(re.search(rf'(?<![A-Za-z0-9_])(?:FlowToolKit__)?{re.escape(bare(name))}(?![A-Za-z0-9_])', text) for text in held)
+    held = pictures([page.get("header") or [], page.get("sections") or []])
+    return name, any(re.search(rf'(?<![A-Za-z0-9_])(?:FlowToolKit__)?{re.escape(bare(name))}(?![A-Za-z0-9_])', picture) for picture in held)
 
 
 def brand_rows(site, entry, page, lwr):

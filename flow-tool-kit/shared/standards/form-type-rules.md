@@ -127,7 +127,7 @@ These hold on every form, the original look included, whoever fills it in.
 
 ### Style
 
-- **The canvas draws the package's own Text size, Input size and Border thickness (100%) and label color (`#032d60`)** unless someone asked for others, because a form saves only what was asked. Borders are drawn `#8A8A8A` and field spacing 125%. A section frame keeps its brand border color.
+- **The canvas draws the package's own Text size, Input size, Border thickness and Field spacing (100%), label color (`#032d60`), border color and line spacing** unless someone asked for others, because a form saves only what was asked. With no brand asked, colors are the Form Theme's (brand `#52b552`).
 - **Templates keep the default theme.** The brand goes in Form Style values, never a new Form Theme record.
 - **Sample images come from the package's photos** (the design system's `assets/`), never an empty image slot or an outside photo; the organization's own photos replace them once chosen. How an image reaches the canvas is form-design's job (its drawing reference, Images): in Claude Code as an upload to the canvas, in claude.ai chat as a canvas file the drawing script writes into the publish batches itself, never an upload or a copy by hand.
 

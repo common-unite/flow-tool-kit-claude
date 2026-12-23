@@ -3,7 +3,7 @@
 
     python3 mapping_plan.py <plan.json> [--catalog catalog.json] [--config flow-tool-kit.json]
                             [--report build-report.json] [--spec mapping-spec.json]
-                            [--out mapping-work.json] [--json] [--allow-stale-catalog]
+                            [--automations automations.json] [--out mapping-work.json] [--json] [--allow-stale-catalog]
 
 Reads, in this order, and never asks a question one of them answers:
   - plan.json (form-design, ../../shared/standards/plan-format.md): intake.edition, every component's object, decision and
@@ -19,6 +19,9 @@ Reads, in this order, and never asks a question one of them answers:
     combined values, record types, Campaign Member values, free-edition targets for the org's own staging fields,
     prefill flows, and the `wiring` of a new flow to the template, checked by wiring_check.py). Format in
     references/work-list.md.
+
+  - automations.json, submission_automations.py's report (default: beside the plan): what is on in the org and makes a record from a
+    submission already. Without it the completeness says that is not known.
 
 Writes the work list (references/work-list.md): one entry per target object (the Conversion Rules value, the packaged
 flow to keep or a new object rule, the form maps, the Transform rows), the fields that stay on the submission, prefill
@@ -208,7 +211,7 @@ def rule_for(obj: str, apply_to: str | None) -> tuple[str | None, str | None]:
 
 # ---------------------------------------------------------------- the work list
 def work_list(plan: dict, catalog: dict, config: dict, report: dict, spec: dict, *, now: dt.datetime | None = None,
-              allow_stale: bool = False, paths: dict | None = None) -> dict:
+              allow_stale: bool = False, paths: dict | None = None, automations: dict | None = None) -> dict:
     now = now or dt.datetime.now(dt.timezone.utc)
     intake = plan.get("intake") or {}
     entry = org_entry(config, intake.get("org_id"))
@@ -461,7 +464,8 @@ def work_list(plan: dict, catalog: dict, config: dict, report: dict, spec: dict,
         out["completeness"].append(mapping_coverage.coverage(
             fields, item["object"], edition=edition, rules=template_rules,
             maps=[{"object": o["object"], "fields": m["fields"]} for o in same for m in o["form_maps"]],
-            transform=[r for o in same for r in o["transform_rows"]], object_fields=index.get("fields") if index.get("read") else None))
+            transform=[r for o in same for r in o["transform_rows"]], object_fields=index.get("fields") if index.get("read") else None,
+            automations=automations))
     out["status"] = "problems" if out["problems"] else ("questions" if out["questions"] else "ready")
     return out
 
@@ -496,6 +500,7 @@ def summary(work: dict) -> str:
         lines.append(f"Completeness: {c['line']}" + ("" if c["complete"] else "; not reaching it: " + "; ".join(m["label"] for m in c["missing"])))
     if any(not c["complete"] for c in work["completeness"]):
         lines.append(work["completeness"][0]["route"])
+    lines += [f"Today: {c['today']}" for c in work["completeness"]]
     lines.append(f"Stay on the submission: {len(work['stays_on_submission'])} fields")
     for p in work["prefill_flows"]:
         lines.append(f"Prefill flow: {p['flow']} (entry record {p.get('entry_object')})")
@@ -514,6 +519,7 @@ def main(argv=None) -> int:
     parser.add_argument("--config", help="flow-tool-kit.json (default: found beside the plan or in a folder above it)")
     parser.add_argument("--report", help="build-template's report (buildtemplate.py --out)")
     parser.add_argument("--spec", help="this skill's mapping-spec.json (default: beside the plan, when present)")
+    parser.add_argument("--automations", help="submission_automations.py's report (default: automations.json beside the plan, when present)")
     parser.add_argument("--out", help="write the work list as JSON to this file")
     parser.add_argument("--apply-conversion", action="store_true",
                         help="write the conversion setup (template and member-section values) into plan.json, for build-template to set")
@@ -529,9 +535,11 @@ def main(argv=None) -> int:
     spec_path = pathlib.Path(args.spec) if args.spec else plan_path.resolve().parent / "mapping-spec.json"
     spec = read_json(spec_path) if spec_path.exists() else {}
     report = read_json(pathlib.Path(args.report)) if args.report else {}
+    automations_path = pathlib.Path(args.automations) if args.automations else plan_path.resolve().parent / "automations.json"
+    automations = read_json(automations_path) if args.automations or automations_path.exists() else None
     paths = {"plan": str(plan_path), "catalog": catalog_path, "config": config_path, "report": args.report,
-             "spec": str(spec_path) if spec else None}
-    work = work_list(plan, catalog, config, report, spec, allow_stale=args.allow_stale_catalog, paths=paths)
+             "spec": str(spec_path) if spec else None, "automations": str(automations_path) if automations else None}
+    work = work_list(plan, catalog, config, report, spec, allow_stale=args.allow_stale_catalog, paths=paths, automations=automations)
     if args.apply_conversion:
         if not spec.get("conversion", {}).get("metadeploy_version") and work["conversion_setup"].get("recommendation"):
             label = household_setup.fetch_latest_label()
