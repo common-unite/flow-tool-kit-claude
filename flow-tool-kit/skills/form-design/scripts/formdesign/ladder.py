@@ -140,7 +140,8 @@ def merge_runs(plan: dict, ch: list) -> None:
                 where = f"pages[{p}].sections[{s}]"
                 ch.append(f"{where}: {len(run)} check boxes ({', '.join(choices)}) -> one multi-select question, {label!r}")
                 plan.setdefault("dropped", []).extend(
-                    {"source_id": f["source_id"], "label": f.get("label") or "", "reason": f"a choice of {label!r}: now one option of that multi-select question"}
+                    {"source_id": f["source_id"], "label": f.get("label") or "", "asked_in": merged.get("source_id"),  # issue 626
+                     "reason": f"a choice of {label!r}: now one option of that multi-select question"}
                     for f in run[1:] if f.get("source_id"))
                 for f in run:
                     forget(plan, f.get("field") or "")

@@ -120,9 +120,11 @@ def references(section: dict, later: list | tuple = (), words: str = "") -> tupl
     for field, label, chosen in zip(row, labels, patterns.assign_parts("references", labels)):
         out.append(dict(_entry(field, chosen[0], label, bool(field.get("required"))), placement=ROW_PLACEMENT)
                    if chosen else {**field, "label": label})
+    # row_of: the first row's question it repeats, so the drop check finds the Repeater that asks it (issue 626)
     folded = [{"source_id": fields[i].get("source_id"),
+               "row_of": fields[groups[0][min(n, len(groups[0]) - 1)]].get("source_id"),
                "reason": f"Asked as another row of the {section.get('Header_Title__c') or 'References'} Repeater"}
-              for group in groups[1:] for i in group]
+              for group in groups[1:] for n, i in enumerate(group)]
     # The blocks the source prints, counted from its read (starter_plan.printed_copies), when the spec listed fewer
     asked = max(len(groups), int(section.pop("source_copies", 0) or 0))
     stated = patterns.asked_count("references", words)

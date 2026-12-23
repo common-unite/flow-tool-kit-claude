@@ -373,7 +373,9 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
 
     # Components: the reuse question, Flow and LWC sections, the mapping preference
     components = {c.get("key"): c for c in plan.get("components") or []}
-    catalog = intake.get("catalog") or (project or {}).get("catalog") or intake.get("library")  # a library read is a reuse check too
+    library = intake.get("library")  # a library read is a reuse check too, once its components were compared (issue 626)
+    compared = library if not (isinstance(library, dict) and library.get("components_checked") is False) else None
+    catalog = intake.get("catalog") or (project or {}).get("catalog") or compared
     for key, comp in components.items():
         cw = f"component {key!r}"
         decision = comp.get("decision")
