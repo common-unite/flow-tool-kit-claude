@@ -23,9 +23,10 @@ How the brand kit reads an organization's site, where each item lands in a Flow 
 It also keeps the home and program pages' stylesheet links and inline `<style>` blocks, which `site_styles.py` reads:
 
 - every color with where it is used, scored by how much that place says "brand" (a button background counts far more than a border);
+- a stock theme's own stylesheet (Divi, Astra, a default WordPress theme) kept behind the site's own CSS (inline, customizer, child theme), and its stock color, such as Divi's `#2ea3f2`, left out unless the site's own CSS uses it;
 - a platform's untouched preset palette left out: block editor color presets at their default values, a page builder's starting kit colors, a CSS framework's default variables. A site that changed them keeps its own values. What was left out is listed in the review;
 - grays, near black and near white kept apart as neutrals, offered for the heading and background picks;
-- fonts by role, web font families, icon fonts left out; corner radius of buttons and of inputs and cards; heading weight; filled or outlined buttons.
+- fonts by role, web font families, one Google Fonts link with every family the site loads from there, icon fonts left out; corner radius of buttons and of inputs and cards; heading weight; filled or outlined buttons.
 
 Stylesheets give the colors a site declares. A site built mostly in a page builder's inline settings can hide its real brand from them; then offer the rendered-page scan.
 
@@ -36,7 +37,7 @@ Ask: "Exact colors and fonts from the rendered page? It needs a headless browser
 - **Claude Code**: `node scripts/render_scan.cjs <page address> _brand/<slug>/render-home.json`, once for the home page and once for the program page. It needs Playwright with Chromium once: `npx -y playwright@1.47.2 install chromium-headless-shell`. It loads the page, scrolls so lazy styles load, and reads computed colors (with where they are used), fonts, the button style and the main colors inside the logo. It never clicks or submits anything.
 - **A browser tool the person allows**: paste `scripts/site-scan.js` into its JavaScript runner wrapped in `await`, on the home page and then the program page. Read the results in parts (`__scanPart('colors')`), since some tools hide long output. Do not load other pages in hidden frames from the runner: the tool can lose the tab.
 
-Pass each result to `make_picker.py` with `--rendered`.
+Pass each result to `make_picker.py` with `--rendered`. It counts only what a visitor sees, and the picker's guesses start from it: the fill and corners most buttons have, the color, font and weight most headings have (never white ones on a photo), the text font. They win over the stylesheets, and a theme's stock color seen only on links is offered, not guessed.
 
 ## In chat
 

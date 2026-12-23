@@ -17,4 +17,5 @@ SKILL.md, Step 8. The generator prints them under "Say in the report and in ever
 
 1. The FlowToolKit LWR Support status. In the Theme Footer; or, for a page with no form yet, not added yet, and it goes in the Theme Footer, followed by a publish, as soon as a form is added.
 2. "Using an LWR site? Publish it again after every Flow Tool Kit upgrade so it picks up the latest package code from the LWR cache."
-3. The check's widths: the published page, logged out, at desktop 1440 px and phone 390 px. A follow-up that says only "desktop and phone width" is not finished. (An Aura site has only this line.)
+3. The check's widths: the published page, logged out, at desktop 1440 px and phone 390 px. A follow-up that says only "desktop and phone width" is not finished. (An Aura site has only this line and the next.)
+4. Only when a Record Card shows figures that count up (`showFigures` and `figuresCountUp`, a figure with a value, and a card type with a figures row): the figures start at 0, and counting is Flow Tool Kit's own, not something page.json can repair. They have been seen staying at 0 in desktop Chrome, cause not known. The line says how to look, that `figuresCountUp` false shows the numbers without counting, and where to set it: `page.json`, or a shared card's entry in `site.json` and its Form Component.

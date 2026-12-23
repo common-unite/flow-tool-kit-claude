@@ -57,6 +57,9 @@ KEY_PAGES = (("about", re.compile(r"\babout\b|who[- ]we[- ]are|our[- ]story|\bmi
              ("donate", re.compile(r"donat|\bgive\b|\bgiving\b", re.I)),
              ("programs", re.compile(r"program|what[- ]we[- ]do|our[- ]work", re.I)),
              ("contact", re.compile(r"contact", re.I)))
+BLOCK = {"br", "p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "header", "footer", "figure",
+         "figcaption", "blockquote", "table", "tr", "td", "th"}
+EDGE = chr(0)  # where an inline element starts or ends inside text being read
 MOST_PAGES = 5  # the home page and up to four key pages
 
 
@@ -71,6 +74,17 @@ def canonical(url):
 
 def squash(text):
     return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def words(parts):
+    """The text as a visitor reads it: a line break or a new block was read as a space, and an inline element's edge is one only
+    between two words ("Fresh" beside "Food" in two spans), never inside one (a first letter in its own span)."""
+    text = "".join(parts)
+
+    def gap(m):
+        before, after = text[m.start() - 1:m.start()], text[m.end():m.end() + 1]
+        return " " if after.isupper() and (before.islower() or before.isdigit() or before in tuple(".,!?;:)")) else ""
+    return re.sub(r"\s+", " ", re.sub(EDGE + "+", gap, text)).strip()
 
 
 def host_stem(host):
@@ -196,7 +210,15 @@ class Page(HTMLParser):
         except ValueError:
             return 0
 
+    def edge(self, tag):
+        mark = " " if tag in BLOCK else EDGE
+        if self.anchor_depth:
+            self.anchor_buffer.append(mark)
+        if self.text_target:
+            self.buffer.append(mark)
+
     def handle_starttag(self, tag, attrs):
+        self.edge(tag)
         attributes = {k: v or "" for k, v in attrs}
         if tag in self.raw:
             self.raw[tag] += 1
@@ -252,6 +274,7 @@ class Page(HTMLParser):
             self.buffer = []
 
     def handle_endtag(self, tag):
+        self.edge(tag)
         if tag in self.raw and self.raw[tag]:
             self.raw[tag] -= 1
             text = "".join(self.raw_text)
@@ -267,14 +290,14 @@ class Page(HTMLParser):
                     self.add_image("https://static.wixstatic.com/media/" + match.group(1), "script image")
         if tag == "a" and self.anchor_depth:
             self.anchor_depth -= 1
-            text = re.sub(r"\s+", " ", "".join(self.anchor_buffer)).strip()
+            text = words(self.anchor_buffer)
             if self.anchor_url and text:
                 self.link_words.setdefault(self.anchor_url, text)
             if (text and len(text) <= 40 and self.where() == "body" and re.search(r"button|btn|cta", self.anchor_class or "")
                     and text not in self.buttons):
                 self.buttons.append(text)
         if tag == self.text_target:
-            text = re.sub(r"\s+", " ", "".join(self.buffer)).strip()
+            text = words(self.buffer)
             if tag == "title":
                 self.title = self.title or text  # the page's, not an inline SVG's <title> further down
             elif text and self.where() == "body":

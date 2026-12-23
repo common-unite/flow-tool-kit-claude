@@ -37,7 +37,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
-from site_styles import is_neutral  # noqa: E402
+from site_styles import PLATFORM_DEFAULTS, THEME_STOCK_COLORS, google_fonts_href, is_neutral, to_px, weight_of  # noqa: E402
 from webfetch import POLITE  # noqa: E402
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
@@ -63,11 +63,32 @@ def first(items, test, default=None):
     return next((i for i, item in enumerate(items) if test(item)), default)
 
 
+STOCK_COLORS = {**{value: "a site platform's stock color" for value in PLATFORM_DEFAULTS.values() if not is_neutral(value)}, **THEME_STOCK_COLORS}
+
+
+def computed_look(rendered):
+    """What the page really shows, from the rendered scans, the first scan that has each value: the main button's fill and
+    corners, and the main headings' color and weight. A scan saved before these were read has none."""
+    look = {}
+    for scan in rendered or []:
+        button, fonts = scan.get("button") or {}, scan.get("fonts") or {}
+        for key, value in (("primary", button.get("background")), ("buttonRadius", to_px(str(button.get("radius") or ""))),
+                           ("heading", fonts.get("headingColor")), ("headingWeight", fonts.get("headingWeight"))):
+            if value:
+                look.setdefault(key, str(value).lower())
+    return {k: v for k, v in look.items() if k not in ("primary", "heading") or re.fullmatch(r"#[0-9a-f]{6}", v)}
+
+
 def merge_colors(styles, rendered):
-    """One color list: stylesheet colors first by score, then colors only the rendered page showed, logo colors marked."""
+    """One color list: stylesheet colors first by score, then colors only the rendered page showed, logo colors marked. `stock`
+    marks a platform's or a theme's stock color the site puts on no button or heading: offered, never a guess."""
     seen, out = {}, []
+    own = {(c.get("hex") or "").lower() for c in (styles or {}).get("colors") or []}
     for source in [styles or {}] + list(rendered or []):
-        for color in (source.get("colors") or []) + (source.get("neutrals") or []):
+        found = (source.get("colors") or []) + (source.get("neutrals") or [])
+        if source is not styles and all(isinstance(c.get("uses"), dict) for c in found):  # the places that say brand first, not the most common
+            found.sort(key=lambda c: -sum(weight_of(where) * n for where, n in c["uses"].items()))
+        for color in found:
             hex_color = (color.get("hex") or "").lower()
             if not re.fullmatch(r"#[0-9a-f]{6}", hex_color):
                 continue
@@ -84,29 +105,47 @@ def merge_colors(styles, rendered):
             if re.fullmatch(r"#[0-9a-f]{6}", hex_color) and hex_color not in seen:
                 seen[hex_color] = {"hex": hex_color, "where": "inside the logo", "neutral": False, "from": "logo"}
                 out.append(seen[hex_color])
+    for hex_color in computed_look(rendered).values():  # a scan passed on in parts can miss the color it names
+        if re.fullmatch(r"#[0-9a-f]{6}", hex_color) and hex_color not in seen:
+            seen[hex_color] = {"hex": hex_color, "where": "seen on the page", "neutral": is_neutral(hex_color), "from": "rendered page"}
+            out.append(seen[hex_color])
+    for entry in out:
+        if entry["hex"] in STOCK_COLORS and entry["hex"] not in own and not re.search(r"button background|heading text", entry["where"]):
+            entry["stock"] = STOCK_COLORS[entry["hex"]]
     out.sort(key=lambda c: c["neutral"])
     return out
 
 
 def merge_fonts(styles, rendered):
-    fonts = {"body": [], "heading": [], "googleFontsHref": ""}
+    """The fonts by role, the ones the page shows first, and one Google Fonts link that has every family the site loads from there."""
+    fonts = {"body": [], "heading": [], "googleFonts": {}, "googleFontsHref": ""}
     s = (styles or {}).get("fonts") or {}
-    for role in ("body", "heading"):
-        for f in s.get(role) or []:
-            if f["family"] not in [x["family"] for x in fonts[role]]:
-                fonts[role].append({"family": f["family"], "generic": f.get("generic", ""), "from": "stylesheet"})
-    fonts["googleFontsHref"] = s.get("googleFontsHref") or ""
     for scan in rendered or []:
         for role, key in (("body", "body"), ("heading", "heading")):
             stack = ((scan.get("fonts") or {}).get(key)) or ""
             family = next((f.strip().strip("'\"") for f in stack.split(",") if f.strip() and f.strip().lower() not in ("serif", "sans-serif")), "")
             if family and family not in [x["family"] for x in fonts[role]]:
                 fonts[role].append({"family": family, "generic": "serif" if stack.rstrip().endswith(" serif") else "", "from": "rendered page"})
+    for role in ("body", "heading"):
+        for f in s.get(role) or []:
+            if f["family"] not in [x["family"] for x in fonts[role]]:
+                fonts[role].append({"family": f["family"], "generic": f.get("generic", ""), "from": "stylesheet"})
+    google = {family: list(weights) for family, weights in (s.get("googleFonts") or {}).items()}
+    from_styles = set(google)
+    for scan in rendered or []:
+        loaded = (scan.get("fonts") or {}).get("googleFonts")
+        for f in loaded if isinstance(loaded, list) else []:  # an older scan gave only how many links there were
+            known = google.setdefault(f["family"], [])
+            known += [w for w in f.get("weights") or [] if w not in known]
+    fonts["googleFonts"] = google
+    fonts["googleFontsHref"] = (s.get("googleFontsHref") if set(google) == from_styles else "") or google_fonts_href(google)
     return fonts
 
 
 def guess_defaults(candidates):
-    images, colors = candidates["images"], candidates["colors"]
+    """The pre-selected picks. A value the rendered page shows (candidates["computed"]) wins over what a stylesheet declares, and
+    a theme's stock color is a guess only when nothing else is there."""
+    images, colors, computed = candidates["images"], candidates["colors"], candidates.get("computed") or {}
     logos = [i for i, m in enumerate(images) if m.get("group") == "logo"]
     is_light = lambda m: re.search(r"(?<![a-z])(white|reversed?|knockout|light|negative|inverse)(?![a-z])", (m.get("label") or "") + " " + m["url"], re.I)
     d = {}
@@ -125,16 +164,24 @@ def guess_defaults(candidates):
     tile = first(images, lambda m: m.get("program") and m.get("fit") in ("tile", "wide block") and not m.get("people"))
     if tile is not None:
         d["tile"] = tile
-    brand = [c for c in colors if not c["neutral"]]
+    brand = sorted((c for c in colors if not c["neutral"]), key=lambda c: bool(c.get("stock")))
     buttons = [c for c in brand if "button background" in c["where"]]
-    if brand:
+    if computed.get("primary") and not is_neutral(computed["primary"]):
+        d["primary"] = computed["primary"]
+    elif brand:
         d["primary"] = (buttons or brand)[0]["hex"]
-    heading = next((c for c in colors if "heading text" in c["where"] and c["hex"] != d.get("primary")), None)
+    # A form's titles sit on white, so white headings (on a photo or a dark band) are never the heading color
+    readable = lambda hex_color: ratio(hex_color) >= 1.5
+    heading = next((c["hex"] for c in colors if "heading text" in c["where"] and c["hex"] != d.get("primary") and readable(c["hex"])), None)
+    if computed.get("heading") and readable(computed["heading"]):
+        heading = computed["heading"]
     if heading:
-        d["heading"] = heading["hex"]
-    accent = next((c for c in brand if c["hex"] not in (d.get("primary"), d.get("heading"))), None)
+        d["heading"] = heading
+    accent = next((c["hex"] for c in brand if not c.get("stock") and c["hex"] not in (d.get("primary"), d.get("heading"))), None)
+    if d.get("primary") and darken_to(d["primary"]) != d["primary"]:
+        accent = d["primary"]  # darkened for buttons by confirm, so the original is kept as the accent
     if accent:
-        d["accent"] = accent["hex"]
+        d["accent"] = accent
     fonts = candidates["fonts"]
     if fonts["body"]:
         d["bodyFont"] = fonts["body"][0]["family"]
@@ -179,14 +226,18 @@ def build_candidates(crawl, styles, rendered, previous, slug):
     home = pages.get("/") or {}
     program_path = re.sub(r"^https?://[^/]+", "", crawl.get("programPage") or "")
     headings = ((pages.get(program_path) or {}).get("headings") or []) + (home.get("headings") or [])
+    computed = computed_look(rendered)
     candidates = {"slug": slug, "brandName": crawl.get("organization") or (previous or {}).get("brandName") or "",
                   "source": crawl.get("start") or (previous or {}).get("source") or "", "programPage": crawl.get("programPage") or "",
                   "scannedOn": crawl.get("crawledOn") or "", "pagesScanned": len(pages), "images": images,
                   "colors": merge_colors(styles, rendered), "fonts": merge_fonts(styles, rendered),
-                  "radius": (styles or {}).get("radius") or {}, "headingWeight": (styles or {}).get("headingWeight"),
+                  "computed": computed,
+                  "radius": {**((styles or {}).get("radius") or {}), **({"button": computed["buttonRadius"]} if computed.get("buttonRadius") else {})},
+                  "headingWeight": computed.get("headingWeight") or (styles or {}).get("headingWeight"),
                   "buttonStyle": (styles or {}).get("buttonStyle"),
                   "buttons": [b for b, _ in sorted(buttons.items(), key=lambda item: -item[1])][:12],
                   "headings": list(dict.fromkeys(headings))[:12], "notes": list((styles or {}).get("notes") or [])}
+    candidates["notes"] += [f"Likely not the brand's, {c['hex']}: {c['stock']}, on no button or heading here" for c in candidates["colors"] if c.get("stock")]
     if crawl.get("errors"):
         candidates["notes"].append(f"{len(crawl['errors'])} pages could not be read: " + ", ".join(list(crawl["errors"])[:5]))
     candidates["defaults"] = defaults_from_kit(previous, candidates) if previous else guess_defaults(candidates)

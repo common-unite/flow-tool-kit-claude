@@ -458,6 +458,37 @@ def listing_problems():
     return problems
 
 
+# The card types that draw the figures row: recordCardConfig CARD_TYPES whose slots hold FIGURE_SLOTS. On any other type the package ignores the figures
+FIGURE_CARD_TYPES = ("mediaTop", "dateTile", "headerBand", "iconLead", "fieldList", "valueSpotlight")
+COUNT_UP_LINE = ("Record Card figures count up from 0 when the card scrolls into view. That start is Flow Tool Kit's own, not a page setting, and figures have been seen "
+                 "staying at 0 in desktop Chrome. Look at them there, logged out, with the tab in front; if they stay at 0, set figuresCountUp to false {where}, "
+                 "build and publish again, and the numbers show without counting.")
+
+
+def counts_up(card, card_type=None):
+    """True when the package would draw this Record Card's figures counting up: a type with a figures row, Show Figures and Count Up on, and a figure
+    with a value (recordCardConfig buildCard and buildFigures, isOn). The card's own cardType wins over the Repeater's, as in siteprops.card_problems"""
+    if not isinstance(card, dict) or (card.get("cardType") or card_type or "mediaTop") not in FIGURE_CARD_TYPES: return False
+    if any(card.get(key) not in (True, "true") for key in ("showFigures", "figuresCountUp")): return False
+    return any(isinstance(figure, dict) and str(figure.get("value") or "").strip() for figure in siteprops.as_list(card.get("figures")) or [])
+
+
+def count_up_lines():
+    """The count-up line when a Record Card on the page counts its figures up, naming where the setting is kept: page.json, or the shared card.
+    The setting is all a page can say: the start at 0 and the scroll trigger are the package's own (recordCard _watchEntrance), so the build
+    reports it and leaves the setting as designed (issue 634). Read before place_shared_cards(), which takes a shared card's settings off the page"""
+    places = []
+    for region in ("sections", "header", "footerContent"):
+        for _, item in all_items(design.get(region) or []):
+            props = item.get("props") or {}
+            if item.get("kind") == "repeater": found = counts_up(item.get("card"), item.get("cardType"))
+            else: found = props.get("sectionType") == "recordCard" and counts_up(props)
+            if not found: continue
+            shared, component = item.get("recordCard"), item.get("cardComponent")
+            places.append("in page.json" if not shared else f"on the shared card {shared!r} in site.json recordCards" + (f" and in its Form Component {component}" if component else ""))
+    return [COUNT_UP_LINE.format(where=" and ".join(dict.fromkeys(places)))] if places else []
+
+
 def place_shared_cards():
     """Once checked, a Repeater whose shared card is a Form Component shows that component; the design's keys stay out of the page"""
     for _, item in repeaterquery.repeaters(design):
@@ -509,6 +540,7 @@ def validate():
 
 
 validate()
+counting = count_up_lines()
 place_shared_cards()
 for name in sorted(unread_components):
     notes.append(f"The Form Component {name} draws this page's cards and was not read back: run again with --target-org before calling the page done")
@@ -1065,7 +1097,7 @@ def report_lines():
     """What the person is always told, so no report leaves it out: the LWR Support status and the republish line (every LWR site, form or
     not) and the widths the published page is checked at"""
     check = "Check the published page logged out at desktop 1440 px and phone 390 px"
-    if not lwr: return [check + "."]
+    if not lwr: return [check + ".", *counting]
     form = any(has_form(item) for region in ("sections", "header", "footerContent") for _, item in all_items(design.get(region) or []))
     try:
         in_footer = f'"definition": "{LWR_SUPPORT}"' in inner_layout_file().read_text()
@@ -1078,7 +1110,7 @@ def report_lines():
     else:
         status = "FlowToolKit LWR Support: not added yet, because this page has no form. As soon as a form is added, put it in the Theme Footer and publish the site."
     return [status, "Using an LWR site? Publish it again after every Flow Tool Kit upgrade so it picks up the latest package code from the LWR cache.",
-            check + ", after the publish."]
+            check + ", after the publish.", *counting]
 
 
 def head_markup():

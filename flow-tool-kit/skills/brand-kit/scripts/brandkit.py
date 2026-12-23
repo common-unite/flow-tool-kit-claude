@@ -46,6 +46,8 @@ from contrast import HEXCOLOR, MIN_CONTRAST, darken_to, luminance, normalize_hex
 from contrast import ratio as contrast  # noqa: E402
 import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
+from site_styles import google_families, google_fonts_href  # noqa: E402
 from brandvalues import IMAGE_FILE, IMAGE_ROLES  # noqa: E402,F401
 
 TEXT_ON_BACKGROUND = "#1b1f24"  # the darkest body text a form shows on a tinted background
@@ -56,6 +58,9 @@ PLACEHOLDER = re.compile(r"^(?:(?:my|our|your|the|an?|this|sample|example|test|d
                          r"(?:\s+name)?$|^(?:tbd|unknown|placeholder|untitled)\b|^\[.*\]$|^<.*>$", re.I)
 ROLE_LABELS = {"logo": "Logo", "logoAlternate": "Logo Alternate", "favicon": "Favicon", "banner": "Banner", "tile": "Tile"}
 SERIF_HINT = re.compile(r"serif|garamond|georgia|merriweather|playfair|lora|baskerville|caslon|times|bodoni|crimson|libre|slab|roboto slab|pt serif|noto serif|source serif|cormorant|spectral", re.I)
+
+
+SYSTEM_FONTS = {"arial", "helvetica", "helvetica neue", "georgia", "times", "times new roman", "verdana", "tahoma", "trebuchet ms", "segoe ui", "courier new"}
 
 
 # ---- reading picks ----------------------------------------------------------------------------------------------------
@@ -201,7 +206,16 @@ def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=
         if family and usable(key, family, lambda v: brandvalues.FAMILY.fullmatch(v.strip().strip("'\""))):
             fonts[role] = family.strip().strip("'\"")
             fonts[role + "Stack"] = font_stack(fonts[role], generics.get(fonts[role], ""))
-    href = pick("fontsHref") or (candidates.get("fonts") or {}).get("googleFontsHref")
+    found = candidates.get("fonts") or {}
+    chosen, google = [fonts[role] for role in ("heading", "body") if fonts.get(role)], found.get("googleFonts") or {}
+    href = pick("fontsHref") or found.get("googleFontsHref")
+    lacks = any(f in google and f not in google_families(href or "") for f in chosen)
+    if not pick("fontsHref") and google and (lacks or href == google_fonts_href(google)):
+        href = google_fonts_href(google, chosen)  # one link, with only the fonts picked; the site's own link stays as it is
+    loaded = google_families(href or "")
+    missing = [f for f in dict.fromkeys(chosen) if loaded and f not in loaded and f.lower() not in SYSTEM_FONTS]
+    if missing:
+        warnings.append(f"The font link does not load {' or '.join(missing)}: the site gets it another way. Ask where it comes from, or pick a Google font.")
     if href and fonts and usable("fontsHref", href, brandvalues.HREF.fullmatch):
         fonts["href"] = href
 

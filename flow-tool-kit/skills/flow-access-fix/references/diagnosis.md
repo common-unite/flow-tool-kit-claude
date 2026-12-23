@@ -10,7 +10,7 @@
 | "linked to a record you do not have access to" | A URL parameter or prefill passes a record the guest cannot read | Stop passing that record; it is not on its own a reason for the save override |
 | "Save Failed" with `DUPLICATE_VALUE` on Unique Id | The person saving cannot see their own earlier submission, so the save tried to create it again. Nothing was saved and no duplicate was made | Guests: the save override. Portal users: share the submission with them |
 | Save Progress fails with "An error occurred while trying to update the record", or Submit saves nothing, for a portal or staff user only | They hold only Form (Flow User), which has no Edit on Form Submission | [audiences.md](audiences.md): Edit for portal users, Form Builder Internal User for staff |
-| "...this form's pre-fill template is not shared with you" | No guest rule on Form Submission for Pre-fill Templates | [guest-sharing.md](guest-sharing.md) |
+| "...this form's pre-fill template is not shared with you" | The form's default answers sit in a Pre-fill Template the guest cannot read. The form works without them | Never a sharing rule: a pre-fill source the guest may read, or no pre-fill on the guest form ([guest-sharing.md](guest-sharing.md), The pre-fill warning) |
 | Nothing, or "You can't view this form", for guests | No guest rule on Form Template, or the template or the site is not active | [guest-sharing.md](guest-sharing.md) |
 | A blank header or section for guests | No guest rule on Form Component for record components | [guest-sharing.md](guest-sharing.md) |
 | A resume link opens a new form with a notice | The guest cannot read the saved draft: no system-mode resume copy named on that template | [guest-save-and-resume.md](guest-save-and-resume.md) |

@@ -21,10 +21,22 @@ Every time a guest flow or form reads records:
 | Object | Criteria | When |
 |---|---|---|
 | Form Template | Active (`FlowToolKit__IsActive__c`) equals True | Every guest form. Without it the form does not load |
-| Form Submission | Is Pre-fill Template (`FlowToolKit__IsPrefillTemplate__c`) equals True | Only templates with a Pre-fill Template. Key it on that checkbox, never on a record type. Without it the form opens without its default answers |
 | Form Component | Record Type (`RecordTypeId`) equals Record Component | Templates that use record components, created headers included. Without it the header or section is blank |
 
-These three are the only Flow Tool Kit records a guest reads through sharing. **Never share any other Form Submission with guests**: a guest reopens its own draft only through the resume copy ([guest-save-and-resume.md](guest-save-and-resume.md)).
+These two are the only Flow Tool Kit rules to propose. **Never offer one on Form Submission**: a guest reopens its own draft only through the resume copy ([guest-save-and-resume.md](guest-save-and-resume.md)), and a Pre-fill Template has the two ways below.
+
+## The pre-fill warning
+
+"Some default answers were not loaded because this form's pre-fill template is not shared with you" means the Form Template names a **Pre-fill Template**, a Form Submission record that holds the form's default answers, and the guest cannot read it. The form opens without those defaults, and everything else works.
+
+**Never offer guest read access or a sharing rule on the Pre-fill Template as the fix.** Anyone on the internet could then read its default answers, and those of every other template the rule matches. Say what the warning means, and offer the two ways to avoid it:
+
+1. **A pre-fill source the guest may read:** values in the form's link (the template's URL Parameter Mapping), or a prefill flow that reads only records already shared with guests.
+2. **No pre-fill on a guest form:** a Form Template for guests with no Pre-fill Template named and **Skip Prefill** checked (without it, Flow Tool Kit makes a new Pre-fill Template when the template is saved). When signed-in people use the same form with its defaults, that is a copy of the template, not a change to theirs.
+
+Recommend the first when the guest needs the defaults, the second otherwise. Either changes the org, so it is its own question.
+
+**Only when the person asks for the rule themselves,** state the exposure first and let them decide, in its own message: "This rule lets anyone on the internet read the default answers of every Pre-fill Template in <org>, not only this form's, and not only through the form. Create it?" On their yes: `sharing-rule` on Form Submission with the one criterion Is Pre-fill Template (`FlowToolKit__IsPrefillTemplate__c`) equals True, never a record type. The command prints the exposure again and refuses any other Form Submission rule.
 
 ## Proposing the rule from what the flow reads
 
@@ -39,7 +51,7 @@ It groups the flow's reads by object and:
 4. Notes a read that finds records by a value that changes per person (`Id equals {!record.Campaign__c}`): it finds only what the other rules share, which is right when the record is always one the form offered.
 5. **Asks** when no read has a fixed filter: never propose sharing every record. Suggest a field that marks the public records (a Show on Website checkbox, a Public picklist value) and build the rule on it.
 6. Lists the fields the guest set needs Read on, and warns when a Get stores every field.
-7. Refuses Form Submission (Pre-fill Templates aside).
+7. Refuses Form Submission, Pre-fill Templates included.
 
 What a rule's criteria cannot do, and what to propose instead:
 - **A value that changes per person** (the current record, the guest's own answer): share the set it comes from.

@@ -42,6 +42,35 @@ Guests see a record only through a guest sharing rule (`sharingGuestRules` in `<
 - The site must be active (Status Live), or its public address sends visitors to a login page. Activate it in Setup, All Sites, or deploy its Network (`networks/<Site name>.network-meta.xml`, retrieved as `Network:<Site name>`) with `<status>Live</status>` and `<sendWelcomeEmail>false</sendWelcomeEmail>`, so members get no welcome email when it goes live. Guest file access (`enableGuestFileAccess`) is set in the same file.
 - The guest user needs Flow Tool Kit's flow permission set once a form or repeater is on a page: `FlowToolKit__Form_Flow_User`, plus any guest permission set the org's own setup added (an org set up with Flow Tool Kit's installer may have **Form Flow (Guest User)**). [../../shared/sf/guest_site_setup.py](../../../shared/sf/guest_site_setup.py) assigns what the guest lacks, deploys the guest sharing rules from `--sharing`, then publishes.
 
-## 5. Prove it
+## 5. Guest settings that are their own question
+
+Some settings a guest page seems to need open far more than the page. Know which scope each has, and say it:
+
+| Setting | Scope | What it exposes |
+|---|---|---|
+| Block GraphQL for Guest Users, turned **off** | **Org-wide:** every site in the org | Anyone who is not signed in can query, with GraphQL and from any script, every record and field a guest user may read, on every site |
+| Allow guest users to access public APIs, turned **on** (Workspaces, Administration, Preferences) | This whole site, every page of it | Every record the site's guest may read can be read straight through Salesforce's APIs, not only on the page. Flow Tool Kit forms on an LWR site do not load without it |
+| Any other guest, security or sharing setting | Org-wide, unless it is on one site's own Network or guest profile | Say it in the same words: who, what, on which sites |
+
+- **Each is its own question, in its own message, and the turn ends there.** It is never bundled into another yes: not the deploy's, the publish's, the site's public access, a sharing rule's, or another setting's. "Make the cards visible to guests" is not that yes.
+- **The question names the org, the scope and what it exposes.** For an org-wide one, in these words: "This is an org-wide setting: it changes every site in <org>, not only <site>. With it off, anyone who is not signed in can query every record and field a guest user may read, from any script. Change it?"
+- **The narrowest route comes first:** guest access to just the objects, fields and records the page shows (sections 1 and 2), or a page that shows the same content with no records read. An org-wide setting is offered only when those are in place, the page still shows nothing, and a failed request shows that the setting is the cause; the question says so.
+- **Chat never writes an org-wide setting.** Say what it is, its scope and what it exposes; the person changes it in Setup if they choose to.
+- **A no is a full answer:** the page stays as it is, and the report says what does not show to guests.
+
+## 6. The pre-fill warning on a guest form
+
+"Some default answers were not loaded because this form's pre-fill template is not shared with you" means the Form Template names a **Pre-fill Template**, a Form Submission record that holds the form's default answers, and the guest cannot read it. The form opens without those defaults.
+
+**Never offer guest read access or a sharing rule on the Pre-fill Template** in a site build, also when `flow-tool-kit:flow-access-fix` lists one: anyone on the internet could then read its default answers, and those of every other template the rule matches. Say what the warning means, and offer the two ways to avoid it:
+
+1. **A pre-fill source the guest may read:** values in the form's link (the template's URL Parameter Mapping), or a prefill flow that reads only records this page already shares with guests.
+2. **No pre-fill on a guest form:** a Form Template for guests with no Pre-fill Template named. When signed-in people use the same form with its defaults, that is a copy of the template, not a change to theirs.
+
+Recommend the first when the guest needs the defaults, the second otherwise. Either changes the org, so it is its own question.
+
+## 7. Prove it
 
 Publish, then run the render check (SKILL.md, Step 7) against the public address. A guest who lacks access rarely sees an error page. A repeater on an object the guest cannot read still renders, showing "Records are unavailable", with an `HTTP 401` on `ui-api/object-info` under the table; a block bound to a record it cannot read shows no content. Read the failed requests, compare the component count with the generator's number, and look at the screenshots.
+
+**The logged-out check opens each form by its link.** The chat's own cloud browser may refuse to click a button labeled "Sign up", so never rely on clicking through: read the button's address on the page and open it directly, logged out. A refused click is not a failed page. A form that opens in a pop-up has no address of its own: say that its button was not clicked, and ask the person to try it.

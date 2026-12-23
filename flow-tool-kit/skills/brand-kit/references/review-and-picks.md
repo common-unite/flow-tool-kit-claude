@@ -8,7 +8,7 @@ Images, colors and fonts are chosen by eye, so the review shows everything the s
 
 The page is self-contained: every image is a thumbnail embedded in the page, because an artifact viewer blocks images from other sites, and nothing is served from the computer. **Every recommendation is pre-selected**, the first `--tone` too, so the person changes only what they want. Every pick carries its name (`names` in the picks: "Riverside logo, header", a color's hex, a font's name). It is about 15 KB plus the thumbnails (around 700 KB for 50 images); with `--no-thumbs` it lists addresses instead.
 
-The starting picks are guesses: the logo in the header's home link, a white logo as the alternate, the largest favicon, a wide program-page photo as the banner, the most-used button color as the brand color, the heading text color, the most-used fonts. On an update (`--previous`), the kit's colors, fonts, style and voice are the starting picks; images are picked again from the fresh scan.
+The starting picks are guesses: the logo in the header's home link, a white logo as the alternate, the largest favicon, a wide program-page photo as the banner, the most-used button color as the brand color, the heading text color, the most-used fonts, each as the rendered page shows it when it was scanned, and a brand color too light for white text as its own accent. On an update (`--previous`), the kit's colors, fonts, style and voice are the starting picks; images are picked again from the fresh scan.
 
 ## Publishing it and reading the picks back
 
@@ -28,7 +28,7 @@ The starting picks are guesses: the logo in the header's home link, a white logo
 | Banner | Banner-sized pictures first (1000px wide or more; 700 to 999px stretch and soften). None keeps the package photo |
 | Tile | Landscape, 400px or more. Optional |
 | More photos | Each is kept in the kit and, when the person says so, becomes a public image in the org. Photos of identifiable people are marked and need the organization's permission |
-| Brand color | Shows its contrast on white. Under 4.5:1 it is darkened when the kit is confirmed |
+| Brand color | Shows its contrast on white. Under 4.5:1 it is darkened when the kit is confirmed; the preview shows the darkened color and names the original |
 | Heading color, accent, background tint | Optional. The tint must keep dark text readable |
 | Body and heading fonts | The fonts found, or a name typed in |
 | Corner roundness, button corners | The values found on the site are marked |

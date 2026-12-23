@@ -571,9 +571,10 @@ def propose_for_object(obj, reads, site, existing):
                 "needs_your_choice": needs_choice, "notes": notes, "existing_rules": existing,
                 "fields_to_grant_read": fields_list}
     if obj.endswith("Form_Submission__c"):
-        proposal["refuse"] = ("Never share Form Submission records with guests, except Pre-fill Templates "
-                              "(Is Pre-fill Template equals True). A guest reopens its own draft only through the "
-                              "system-mode resume copy.")
+        proposal["refuse"] = ("Never offer guests a rule on Form Submission. A guest reopens its own draft only through "
+                              "the system-mode resume copy, and a Pre-fill Template holds the form's default answers, "
+                              "which a rule would let anyone on the internet read: use a pre-fill source the guest may "
+                              "read, or no pre-fill on the guest form (guest-sharing.md, The pre-fill warning).")
         proposal["rules"] = []
     return proposal
 
@@ -656,11 +657,20 @@ def sharing_rule_text(old_text, path, name, label, site, criteria, description):
     return serialize(root)
 
 
+PREFILL_EXPOSURE = ("this rule lets anyone on the internet read the default answers of every Pre-fill Template it matches, "
+                    "not only this form's. Never offer it as a fix: write it only when the person asked for it themselves, "
+                    "was told this first, and said yes.")
+
+
 def cmd_sharing_rule(args):
-    if args.object.endswith("Form_Submission__c") and not any("IsPrefillTemplate__c" in c for c in args.criterion):
-        raise InputError("Form Submission is shared with guests only for Pre-fill Templates: "
-                         "criterion IsPrefillTemplate__c:equals:True (with the package prefix in an installed org)")
     criteria = [parse_criterion(c) for c in args.criterion]
+    if args.object.endswith("Form_Submission__c"):
+        if not any(("__" + f).endswith("__IsPrefillTemplate__c") and o == "equals" and v.lower() == "true"
+                   for f, o, v in criteria):
+            raise InputError("Form Submission is never shared with guests. The one rule a person may still ask for is on "
+                             "Pre-fill Templates: criterion IsPrefillTemplate__c:equals:True (with the package prefix in "
+                             "an installed org)")
+        print("EXPOSURE: " + PREFILL_EXPOSURE, file=sys.stderr)
     path = os.path.join(args.out, "sharingRules", "%s.sharingRules-meta.xml" % args.object)
     old = read_text(path) if os.path.exists(path) else ""
     new = sharing_rule_text(old, path, args.name, args.label, args.site, criteria, args.description)

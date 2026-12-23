@@ -16,12 +16,26 @@
   const svgs = [...document.querySelectorAll('header svg, a[class*=logo] svg')].length;
 
   const hex = c => { const m = c && c.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/); if (!m || (m[4] && +m[4] < 0.5)) return null; return '#' + [m[1], m[2], m[3]].map(v => (+v).toString(16).padStart(2, '0')).join('') };
+  // The words as a visitor reads them: a line break or a new block is a space, and so is "Fresh" beside "Food" in two elements.
+  const words = e => { let out = '', edge = false; const walk = n => { for (const c of n.childNodes) {
+    if (c.nodeType === 3) { if (edge && /[\p{Ll}\d.,!?;:)]$/u.test(out) && /^\p{Lu}/u.test(c.data)) out += ' '; if (c.data) { out += c.data; edge = false } }
+    else if (c.nodeType === 1 && !/^(script|style)$/i.test(c.tagName)) { const gap = /^br$/i.test(c.tagName) || !/^(inline|contents|none)/.test(getComputedStyle(c).display) ? ' ' : '';
+      out += gap; edge = true; walk(c); out += gap; edge = true } } }; walk(e); return out.replace(/\s+/g, ' ').trim() };
+  // The element that holds a heading's text: a page builder often colors a span or a link inside it.
+  const textOf = e => ownText(e) ? e : [...e.querySelectorAll('*')].find(ownText) || e;
+  const ORDER = ['button background', 'heading text', 'link text', 'header background', 'button text', 'button border', 'footer background'], rank = w => ORDER.indexOf(w) < 0 ? ORDER.length : ORDER.indexOf(w);
   const colors = {};
-  const addColor = (h, where) => { if (!h) return; (colors[h] = colors[h] || { hex: h, count: 0, where: new Set() }).count++; colors[h].where.add(where) };
+  const addColor = (h, where) => { if (!h) return; const c = colors[h] = colors[h] || { hex: h, count: 0, uses: {} }; c.count++; c.uses[where] = (c.uses[where] || 0) + 1 };
+  const BAR = ['class*=cookie', 'id*=cookie', 'class*=consent', 'id*=consent'].map(a => `:not(html):not(body)[${a}]`).join(',');
+  // Only what a visitor sees counts: no closed menu or popup, no cookie bar, and a text color only where there is text.
+  const seen = e => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden' && !e.closest(BAR) };
+  const ownText = e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim());
+  const BUTTON = 'button,input[type=submit],input[type=button],.et_pb_button,.wp-block-button__link,.wp-element-button,.elementor-button,a[class*=button],a[class*=btn]';
   document.querySelectorAll('*').forEach(e => {
+    if (!seen(e)) return;
     const s = getComputedStyle(e), t = e.tagName.toLowerCase();
-    const area = e.closest('header') ? 'header' : e.closest('footer') ? 'footer' : (t === 'a' || t === 'button' || /btn|button/.test(e.className)) ? 'button or link' : /^h\d$/.test(t) ? 'heading' : 'body';
-    addColor(hex(s.backgroundColor), area + ' background'); addColor(hex(s.color), area + ' text');
+    const area = e.closest(BUTTON) ? 'button' : e.closest('h1,h2,h3,h4,h5,h6') ? 'heading' : e.closest('header') ? 'header' : e.closest('footer') ? 'footer' : e.closest('a') ? 'link' : 'body';
+    addColor(hex(s.backgroundColor), area + ' background'); if (ownText(e) || t === 'input') addColor(hex(s.color), area + ' text');
     if (s.borderTopWidth !== '0px') addColor(hex(s.borderTopColor), area + ' border');
     (s.backgroundImage.match(/rgba?\([^)]+\)/g) || []).forEach(c => addColor(hex(c), area + ' gradient'));
     if (t === 'path' || t === 'svg' || t === 'circle') addColor(hex(s.fill), area + ' icon');
@@ -40,17 +54,36 @@
     Object.entries(bins).sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([k, n]) => logoColors.push({ hex: '#' + k, pixels: n }));
   } catch (e) { logoColors.push({ error: 'logo is on another domain; sample it after download' }) } }
 
-  const h = document.querySelector('h1,h2'), btn = document.querySelector('.wp-block-button__link,.wp-element-button,.elementor-button,a[class*=button],a[class*=btn],button[class],input[type=submit]');
-  const bs = btn && getComputedStyle(btn);
+  // The look most of the page has, not the first element's: the first heading is often white on a photo, the first button a menu's.
+  const most = list => { const n = new Map(); list.filter(Boolean).forEach(v => n.set(v, (n.get(v) || 0) + 1)); return ([...n].sort((a, b) => b[1] - a[1])[0] || [])[0] };
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const colored = h => h && Math.max(...rgb(h)) - Math.min(...rgb(h)) >= 30, nearWhite = h => h && Math.min(...rgb(h)) >= 225;
+  const css = (e, k) => getComputedStyle(e)[k], shown = q => [...document.querySelectorAll(q)].filter(seen), inPage = e => !e.closest('header,footer');
+  const buttons = shown(BUTTON), fill = e => hex(css(e, 'backgroundColor'));
+  const main = most(buttons.map(fill).filter(colored)) || most(buttons.map(fill).filter(f => f && !nearWhite(f)));
+  const same = main ? buttons.filter(e => fill(e) === main) : buttons, btn = same[0], bs = btn && getComputedStyle(btn);
+  const levels = ['h2', 'h1', 'h3'].map(q => shown(q).filter(e => inPage(e) && words(e)).map(textOf)), notWhite = e => !nearWhite(hex(css(e, 'color')));
+  const dark = (levels.find(l => l.some(notWhite)) || []).filter(notWhite), hs = dark.length ? dark : levels.find(l => l.length) || [];
+  const paras = shown('p,li').filter(e => inPage(e) && ownText(e)), bodyOf = k => most(paras.map(e => css(e, k))) || css(document.body, k);
+
+  // The Google fonts the page loads, by name and weight (a link's query string would be hidden by some browser tools).
+  const weightsIn = s => { const m = s.match(/\b(\d{3})(?:\.\.|\s+)(\d{3})\b/), out = []; if (!m) return s.match(/\b\d{3}\b/g); for (let w = +m[1]; w <= +m[2]; w += 100) out.push(w + ''); return out };
+  const google = {}, addFont = (name, weights) => { const f = (name || '').replace(/["']/g, '').trim(); if (f) google[f] = [...new Set([...(google[f] || []), ...(weights || [])])].sort() };
+  const fontLink = u => { try { new URL(u, location.href).searchParams.getAll('family').forEach(v => v.split('|').forEach(p => { const [f, ...w] = p.split(':'); addFont(f, weightsIn(w.join(':'))) })) } catch (e) { /* not a link */ } };
+  document.querySelectorAll('link[href*="fonts.googleapis"]').forEach(l => fontLink(l.href));
+  for (const sheet of document.styleSheets) { let rules; try { rules = sheet.cssRules } catch (e) { continue }
+    for (const r of rules || []) { if (/fonts\.googleapis/.test(r.href || '')) fontLink(r.href);
+      else if (r.style && /^@font-face/.test(r.cssText || '') && /fonts\.gstatic/.test(r.cssText)) addFont(r.style.getPropertyValue('font-family'), weightsIn(r.style.getPropertyValue('font-weight'))) } }
   window.__scan = {
     page: abs(location.href), title: document.title,
     images: [...images.values()],
-    colors: Object.values(colors).sort((a, b) => b.count - a.count).map(c => ({ hex: c.hex, count: c.count, where: [...c.where].slice(0, 4).join(', ') })),
+    colors: Object.values(colors).sort((a, b) => b.count - a.count).map(c => ({ hex: c.hex, count: c.count, uses: c.uses, where: Object.keys(c.uses).sort((a, b) => rank(a) - rank(b)).slice(0, 5).join(', ') })),
     variables, logoColors, inlineSvgLogos: svgs,
-    fonts: { heading: h && getComputedStyle(h).fontFamily, headingWeight: h && getComputedStyle(h).fontWeight, headingCase: h && getComputedStyle(h).textTransform, body: getComputedStyle(document.body).fontFamily,
-      googleFonts: [...document.querySelectorAll('link[href*="fonts.googleapis"]')].map(l => l.href.split('?')[1] ? 'google fonts link' : l.href).length },
-    button: bs && { text: btn.textContent.trim().slice(0, 30), radius: bs.borderRadius, background: hex(bs.backgroundColor), color: hex(bs.color), case: bs.textTransform, weight: bs.fontWeight, border: bs.borderTopWidth + ' ' + hex(bs.borderTopColor) },
-    headings: [...document.querySelectorAll('h1,h2,h3')].slice(0, 12).map(e => e.textContent.trim().replace(/\s+/g, ' ').slice(0, 80)).filter(Boolean),
+    fonts: { heading: most(hs.map(e => css(e, 'fontFamily'))), headingWeight: most(hs.map(e => css(e, 'fontWeight'))), headingCase: most(hs.map(e => css(e, 'textTransform'))),
+      headingColor: most(dark.map(e => hex(css(e, 'color')))) || null, body: bodyOf('fontFamily'), bodyColor: hex(bodyOf('color')),
+      googleFonts: Object.entries(google).map(([family, weights]) => ({ family, weights })) },
+    button: bs && { text: (words(btn) || btn.value || '').slice(0, 30), radius: most(same.map(e => css(e, 'borderRadius'))), background: hex(bs.backgroundColor), color: hex(bs.color), case: bs.textTransform, weight: bs.fontWeight, border: bs.borderTopWidth + ' ' + hex(bs.borderTopColor) },
+    headings: [...document.querySelectorAll('h1,h2,h3')].slice(0, 12).map(e => words(e).slice(0, 80)).filter(Boolean),
     links: [...new Set([...document.querySelectorAll('header a, nav a')].map(a => abs(a.href)).filter(u => u && u.startsWith(location.origin)))].slice(0, 40),
     footerLinks: [...new Set([...document.querySelectorAll('footer a')].map(a => abs(a.href)).filter(u => u && u.startsWith(location.origin)))].slice(0, 40)
   };

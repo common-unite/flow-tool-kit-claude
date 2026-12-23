@@ -116,7 +116,7 @@ python3 scripts/brand_system.py build _brand/<slug> --out _brand/<slug>/brand --
 python3 scripts/brand_system.py finish _brand/<slug>/brand --blobs blobs.json [--system current/]
 ```
 
-1. **Find or make, by the title.** List the account's Design System artifacts (every page), save the list and run `find`. `use`: read its files into `current/project/` (the reference lists them) and build with `--system current/`, a refresh that keeps the person's edits. `create`: make it from the Design System type with the title `build` prints. `source`: an older `<Organization> brand kit` page, only read. `ask`: list them and ask which.
+1. **Fix every value first.** Once it is created, a fix is an update. **Find or make, by the title.** List the account's Design System artifacts (every page), save the list and run `find`. `use`: read its files into `current/project/` (the reference lists them) and build with `--system current/`, a refresh that keeps the person's edits. `create`: make it from the Design System type with the title `build` prints. `source`: an older `<Organization> brand kit` page, only read. `ask`: list them and ask which.
 2. **Build, then publish in order**: each `upload` as an asset of the system, the blobs into `blobs.json`, `finish`, the `write` files (`project/brand-kit.json` among them, after its pictures), then `last`.
 3. **Read the title back** (`kit_artifact.py title _brand/<slug> --url <its link> --read-from _brand/<slug>/title.txt`), save the link with ftk-start's `ftk_config.py set-brand-kit`, and give it to the person.
 
