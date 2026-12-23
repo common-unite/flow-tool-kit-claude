@@ -34,7 +34,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from formmigrate import titles  # noqa: E402
+from formmigrate import chatlines, titles  # noqa: E402
 from formmigrate.sources.pdf import widgets  # noqa: E402
 
 GO_ON, STOP = 0, 3
@@ -81,6 +81,8 @@ def main(argv=None):
     if argv[:1] == ["--check"] and len(argv) == 2:
         _, message = check(argv[1])
         print(message)
+        if "read by pypdf" not in message and "XFA" not in message:  # a fillable PDF's read prints it, with its counts to confirm
+            print("\n".join(chatlines.look_question("PDF")))
         return GO_ON  # the line says whether to stop; a non-zero exit showed as "Failed" in chat (issue 461)
     printed_text_only = "--printed-text-only" in argv
     argv = [arg for arg in argv if arg != "--printed-text-only"]

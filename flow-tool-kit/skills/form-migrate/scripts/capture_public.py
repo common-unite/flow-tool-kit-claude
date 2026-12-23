@@ -246,6 +246,7 @@ def main(argv=None):
     for line in chatlines.captured(document, f"{args.form_id}: ir.json written; connector not captured"
                                    + (f"; no visible label on {', '.join(unlabeled[:10])}" if unlabeled else "") + note):
         print(line)
+    print("\n".join(chatlines.look_question("FormAssembly form")))
     return 0
 
 

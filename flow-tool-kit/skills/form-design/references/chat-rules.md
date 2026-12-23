@@ -65,7 +65,7 @@ Read the catalog's `conversion` first. Regular Salesforce: Account conversion an
 
 ## The brand
 
-Never from the org as a kit. A kit goes on the form only on a yes that names it (`intake.brand` `answer` and `yes`), never on the first draw, restyled in one pass ([chat.md](chat.md), Restyle with the kit). The org's form style (`catalog.py look`) is offered in that question, never applied unasked. The org's "<Org> brand" design system is used unasked (brand-kit `references/brand-design-system.md`). The source's colours and logo go in `style`, darkened to 4.5:1 where needed, with one line on their source. No saved kit: the draw prints one offer to make it (brand-kit).
+Never from the org as a kit. A kit goes on the form only on a yes that names it (`intake.brand`), the request's own included, in one pass ([chat.md](chat.md), Restyle with the kit). The org's form style (`catalog.py look`) is offered in that question, never applied unasked. The org's "<Org> brand" design system is used unasked (brand-kit `references/brand-design-system.md`). The source's colours and logo go in `style`, darkened to 4.5:1 where needed, with one line on their source. No saved kit: the draw prints one offer to make it (brand-kit).
 
 ## Plan shapes you edit most
 

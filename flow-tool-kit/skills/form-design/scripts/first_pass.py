@@ -27,13 +27,16 @@ import pathlib
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from formdesign import firstdraw  # noqa: E402  what the first canvas is drawn from, and its clock (issue 717)
+
 MIGRATE = HERE.parent.parent / "form-migrate" / "scripts"  # form-migrate, beside this skill
 
 SHARED = ("--edition", "--org-id")  # the options passed on to plan_form.py
 # The read's last line: the spec path and nothing wider. It names the one page a chat reads before the first canvas and
 # the two commands that follow; the rule pages are for a refused draw only (tests/skills/form-design/test_reading_diet.py)
 NEXT = ("Next, in chat: read one page, references/spec.md (no rule page: those are for a refused draw); the source is printed above "
-        "(never print it again with source_brief.py), then draw the shell with python3 {here}/spec_plan.py {folder} --spec - --shell. "
+        "(never print it again with source_brief.py), then write the whole spec and draw once with python3 {here}/spec_plan.py {folder} --spec -. "
         "Never write plan.json by hand: the spec is expanded into it.")
 # Characters a command prints before chat cuts its output and keeps it in a file (tests/skills/ftk-start/test_which_surface.py)
 ROOM = 24000
@@ -126,6 +129,7 @@ def main(argv=None) -> int:
         code = read_pdf(folder, pdf)
         if code:
             return code
+    firstdraw.start(folder)
     source = folder / "ir.json"
     if not source.exists():
         print(f"STOP: {source} is not written yet: give the upload with --pdf, or read the source with form-migrate first.")
@@ -139,6 +143,7 @@ def main(argv=None) -> int:
         if code:
             return code
     print(printout(folder, len(said.getvalue())))
+    print("".join(line + "\n" for line in firstdraw.loaded(folder)), end="")
     print(f"Read done: {source}" + ("" if brief else f" and {folder / 'mappings.json'}") + ". " + NEXT.format(here=HERE, folder=folder))
     return 0
 

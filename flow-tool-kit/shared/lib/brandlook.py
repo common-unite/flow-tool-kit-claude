@@ -228,8 +228,8 @@ def case(plan: dict) -> str:
 
 def asks(plan: dict) -> bool:
     """Whether a kit that was found is asked about: no brand is named, or the form does not have to look like its source
-    (optimised for Flow Tool Kit)."""
-    return case(plan) == "own" or case(plan) == "colors" and originallook.has_source_form(plan)
+    (optimised for Flow Tool Kit), or it does and the request named the organization whose kit this is (`over_original`)."""
+    return case(plan) == "original" and bool(record(plan).get("over_original")) or case(plan) == "own" or case(plan) == "colors" and originallook.has_source_form(plan)
 
 
 def inherits(plan: dict) -> dict:
@@ -263,6 +263,8 @@ def look(plan: dict) -> str:
 
 def origin(plan: dict) -> str:
     """Where the plan says its kit came from, for the person to confirm: a plan cannot prove it."""
+    if record(plan).get("by_name") and yes(plan):  # issue 717: the request named the organization, and the kit is its own
+        return f" Your request named {shown(whose(plan), '')}, and this is its brand kit: if you want the form without it, say no."
     said_by = {"asked": " The plan says you chose it when you were asked", "named": " The plan says your request named it",
                "saved": " The plan says it is your saved choice for this org"}.get(record(plan).get("yes") if yes(plan) else None, " This form was built with it before")
     return said_by + ": if that is not so, say no."
@@ -271,7 +273,9 @@ def origin(plan: dict) -> str:
 def said(plan: dict) -> str:
     """The line for the draft's assumptions: whose look it is, what was looked at with no brand named, and the org's logo. It
     never says an account was looked at when it was not."""
-    return look(plan) + (_looked(plan) if asks(plan) else "") + logo_line(plan)
+    named = " It is on from the first draw because you named the organization it belongs to. Say the word and it comes off." if (
+        case(plan) == "kit" and record(plan).get("by_name")) else ""
+    return look(plan) + named + (_looked(plan) if asks(plan) else "") + logo_line(plan)
 
 
 def _looked(plan: dict) -> str:
@@ -396,7 +400,7 @@ def saved_kit(config, plan: dict) -> dict:
     """The project config's brand_kit for this plan's org; {} when the config, the org or the kit is not there. One org's answer
     is never another's."""
     orgs = config.get("orgs") if isinstance(config, dict) else None
-    orgs = orgs if isinstance(orgs, dict) else {}
+    orgs = orgs if isinstance(orgs, dict) and not (plan.get("intake") or {}).get("org_unresolved") else {}
     org_id = str((plan.get("intake") or {}).get("org_id") or "")
     entries = [v for k, v in orgs.items() if not org_id or str(k)[:15] == org_id[:15]]
     kit = entries[0].get("brand_kit") if len(entries) == 1 and isinstance(entries[0], dict) else None

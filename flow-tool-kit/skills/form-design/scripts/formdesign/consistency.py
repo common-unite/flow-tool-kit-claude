@@ -701,6 +701,9 @@ def asked_subtitle(pattern: str, labels: list, kind: str | None = None) -> str:
     return "" if not line or names_unasked(pattern, labels, line) else line
 
 
+STATEMENT_LINE = "Read the statement, then check the box if you agree."
+
+
 def subtitle_for(section: dict, kind: str | None = None) -> str:
     """A short subtitle that gives a titled section its context (issue 476, Q56): the common section's own
     (design-system patterns), the second address's when its rule shows it only when different, else a line made from the
@@ -718,7 +721,9 @@ def subtitle_for(section: dict, kind: str | None = None) -> str:
         labels = [{"label": c.get("label")} for f in asked for c in (f.get("repeater") or {}).get("columns") or []] or asked
         best = patterns.best_section({"Header_Title__c": title, "fields": labels})
         found = [asked_subtitle(best, [str(f.get("label") or "") for f in labels], kind)] if best else []
-    for line in [*found, questions_line(fields, title)]:
+    # A section that is only a statement and its box: its title repeats the question, so no line came and the draw was refused (issue 717)
+    statement = STATEMENT_LINE if fields and all(f.get("variant") == "attestation" for f in fields) else ""
+    for line in [*found, questions_line(fields, title), statement]:
         if line and not restates_title(line, title):
             return line
     return ""

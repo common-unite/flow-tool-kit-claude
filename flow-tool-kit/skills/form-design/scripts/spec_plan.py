@@ -40,13 +40,15 @@ sys.path.insert(0, str(HERE))
 import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
-from formdesign import checks, ladder, payamount, planrules  # noqa: E402
+from formdesign import checks, firstdraw, ladder, payamount, planrules  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  which rows are one address, one copy for every skill
+import brandlook  # noqa: E402  whose look a form has
+import chatcreates  # noqa: E402  a field that lacks some of a question's choices
 import availability  # noqa: E402  the window's rules (issue 544), one copy shared with build-template
 import orgprinciples  # noqa: E402
 import reusedcomponent  # noqa: E402  a reused component as the form really shows it (issue 674)
@@ -55,7 +57,8 @@ import otherparty  # noqa: E402  whose answer a question asks for (issue 666)
 import patterns  # noqa: E402  a numbered copy's question as one row asks it (row_label)
 
 SPEC_FILE = "spec.txt"
-HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization", "add", "payment", "prefill", "open")
+HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization", "add", "payment", "prefill", "open",
+        "branding", "principles", "org")
 # What the one look at this Claude account's artifacts found, for the brand kit question or offer the draw prints
 NO_KIT = ("none", "none found", "no kit")
 NOT_LISTED = ("unlisted", "not listed", "not possible", "cannot list")
@@ -396,13 +399,17 @@ def source_sections(ir: dict, asked: list) -> dict:
 
 
 def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, edition: str | None = None,
-           org_id: str | None = None) -> tuple[dict | None, list]:
-    """(plan, errors). The plan is None when any error is found."""
+           org_id: str | None = None, config: dict | None = None) -> tuple[dict | None, list]:
+    """(plan, errors). The plan is None when any error is found. config: the project's settings, for a kit saved as this org's choice."""
     spec = parse(text)
     errors = list(spec.errors)
     head = spec.head
     brief = ((ir.get("source") or {}).get("platform") or "") == "brief"
     look = head.get("look", "").lower().replace("optimized", "optimised")
+    branding = {"none": "", "no": ""}.get(head.get("branding", "").strip().lower(), head.get("branding", "").strip().lower())
+    if branding and branding not in firstdraw.ASKED:
+        errors.append(f"branding: {branding!r} is not one of {', '.join(firstdraw.ASKED)}: asked when the request asks for their brand, "
+                      "organization when it names who the form is for, saved for the choice this org's settings hold")
     if not brief and look not in ("original", "optimised"):
         errors.append("no look line: write \"look: original\" or \"look: optimised\", the person's answer to the look question")
     if not shell and not head.get("objects"):
@@ -475,6 +482,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         if group and ref.strip().strip("\"'") != group.anchor:
             continue  # a Month, Day or Year part folds into its date question (plan_form's DATES line says to drop it)
         field, why = resolve(ref, asked, dates)
+        if field is None and any(str(f.get("id")) == ref.strip() for f in ir.get("fields") or []):
+            continue  # a hidden or system value: the run leaves it out itself, so naming it is no mistake
         if field is None:
             errors.append(f"line {line}: {why}")
         elif not reason:
@@ -592,7 +601,19 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
                           "once, never added (Q59): write signers: none and the run asks \"Do you want to add a certification statement and signature?\"")
 
     library = None
-    if head.get("library") or any(s["settings"].get("reuse") for s in spec.sections()):
+    unused = ""
+    unresolved, org_kind = False, ""
+    if head.get("org"):  # before its edition, library or saved brand is taken: the config's only org may be another one (issue 717)
+        saved_as = head.get("library") or firstdraw.LIBRARY
+        read = read_library(saved_as, folder, []) if saved_as.lower() != "none" else None
+        org_id, known_here = firstdraw.resolve(head["org"], config, (read or {}).get("index"))
+        unresolved, org_kind = not known_here, firstdraw.org_kind(head["org"], (read or {}).get("index"), org_id)
+        edition = None if unresolved else canvas_state.org_entry(config or {}, {"intake": {"org_id": org_id}})[1].get("edition")
+    if "library" not in head:  # the one that was read, only when it is the intended org's (issue 717)
+        head["library"], unused = firstdraw.library_line(folder, [head.get("organization"), head.get("org")], config, org_id)
+    if head["library"].lower() == "none":
+        head["library"] = ""
+    if head["library"] or any(s["settings"].get("reuse") for s in spec.sections()):
         library = read_library(head.get("library"), folder, errors)
         known = {c.get("name"): c for c in library_rows(library)}
         for s in spec.sections():
@@ -700,7 +721,22 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         plan["intake"]["brand"] = brand  # what was really looked at: the draw prints the kit's question, or the offer to make one
     done = finish(plan, spec, placed, dropped, repeat_of, owner, by_id, head, library, shell)
     if done[0]:
+        build_in = firstdraw.build_in((library or {}).get("index"), config, org_id)
+        if org_kind:
+            done[0]["intake"]["org_kind"] = org_kind
+        if unresolved:  # no other org's settings are this form's (canvas_state.org_entry), and the reply says it is not checked (firstdraw.target)
+            done[0]["intake"]["org_unresolved"] = True
+        elif build_in and build_in["name"]:
+            done[0]["intake"]["build_in"] = {k: v for k, v in build_in.items() if k != "says"}  # never its connector: the canvas carries the plan
+        if unused:
+            done[0].setdefault("library_matches", []).append({"kind": "unused", "auto": True, "asked": False, "line": unused})
         starter_plan.note_foot_contacts(done[0], ir)  # the spec's own contact decides what the confirmation names
+        saved = brandlook.saved_kit(config or {}, done[0])
+        wrong = firstdraw.brand(done[0], folder, branding, saved)  # their kit, on from the first draw (issue 717)
+        firstdraw.record(done[0], folder, branding, saved, head.get("principles", "").strip().lower() == "none")
+        wrong += [] if wrong else firstdraw.problems(done[0])
+        if wrong:
+            return None, wrong
     return done
 
 
@@ -809,6 +845,22 @@ def _reads(node, sid) -> list:
     return [r for v in node for r in _reads(v, sid)] if isinstance(node, list) else []
 
 
+def _follow(node, sid, obj: str, old: str, new: str, on: str = "") -> None:
+    """What reads this one question goes with it to its field: by its source id, else by the field's name on the question's own
+    object. Another object's field of the same name, its question and its rules stay as they are (issue 717, second review)."""
+    if isinstance(node, list):
+        for v in node:
+            _follow(v, sid, obj, old, new, on)
+    elif isinstance(node, dict):
+        on = "" if "control" in node else node.get("object") or on  # a question's object is not that of the rule on it
+        if "control" not in node and isinstance(node.get("field"), str):
+            named = not node.get("source_id") and _object(on) == obj and ladder.same_field(node["field"], old)
+            if sid and node.get("source_id") == sid or named:
+                node["field"] = new
+        for v in node.values():
+            _follow(v, sid, obj, old, new, on)
+
+
 def _object(name) -> str:
     return str(name or "Form_Submission__c").removeprefix("FlowToolKit__").lower()
 
@@ -839,7 +891,8 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
     the plan adds itself (a signature's printed name) has no source question and is found by its API name alone. This is the
     check the build makes, made before the canvas, so no canvas calls a field new that the build finds (issue 652).
     `new <Name>` on the question line is checked too, its name and its question: the org had 15 of the 18 fields a chat
-    named that way (issue 656). A bare `new` is the person's own no to a match, so only a name the org has is used then."""
+    named that way (issue 656). A packaged field that lacks some of the question's choices gives way to the org's own field with the
+    same label and every choice, so nobody is asked about a gap the library already answers (issue 717). A bare `new` is the person's own no to a match, so only a name the org has is used then."""
     objects = {_object(o): d.get("fields") or {} for o, d in (fields_doc.get("objects") or {}).items()}
     used = {(_object(f.get("object")), str(f.get("field") or "").lower()) for _, s in plan_sections(plan) for f in s["fields"]
             if not f.get("new_field")}
@@ -847,6 +900,10 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
     for _, section in plan_sections(plan):
         for entry in section["fields"]:
             sid = entry.get("source_id")
+            if chatcreates.lacking(entry) and sid in placed:
+                line = _whole_list(plan, entry, objects.get(_object(entry.get("object"))) or {}, used, sid)
+                out += [line] if line else []
+                continue
             if not entry.get("new_field") or (sid and sid not in placed):
                 continue
             settings = placed[sid][2] if sid else {}
@@ -879,6 +936,30 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
                     f"{name} ({why}), no new field")
             out.append({"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": why, "line": line})
     return out
+
+
+def _whole_list(plan: dict, entry: dict, known: dict, used: set, sid: str) -> dict | None:
+    """The one field of the org that asks the same thing and offers every choice, in place of a field that lacks some."""
+    obj, old = _object(entry.get("object")), str(entry["field"])
+    def stored(info):
+        return [str(v if isinstance(v, str) else v.get("value")) for v in info.get("values") or []]
+    # Every choice is a value the field stores: a choice only shown in the question's words saves as another value, which the
+    # draw's own check refuses (fieldfit), so such a field takes nothing's place
+    hits = [n for n, info in known.items() if n.lower() != old.lower() and _plain(info.get("label")) == _plain(entry.get("label"))
+            and _fits(entry, info) and set(ladder.options(entry)) <= set(stored(info))]
+    if len(hits) != 1 or (obj, hits[0].lower()) in used:
+        return None
+    name, lacked = hits[0], entry.pop("add_values")
+    used.add((obj, name.lower()))
+    entry.update(field=name, status="supported", field_values=stored(known[name]),
+                 placement=f"{'submission' if obj == _object(None) else 'source-object'}: the org's existing field, from the component library")
+    for part in ("pages", "payment", "url_parameters"):
+        _follow(plan.get(part), sid, obj, old, name)
+    gone = f"{entry.get('label')!r} offers {', '.join(map(str, lacked))}, not in the list its field"
+    plan["decisions"] = [d for d in plan.get("decisions") or [] if not str(d.get("what")).startswith(gone)]
+    return {"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": "the same label and every choice",
+            "line": f"LIBRARY: {sid} {entry.get('label')!r} uses the org's existing field {entry.get('object') or 'Form_Submission__c'}.{name} "
+                    "(the same label and every choice), no choice to add"}
 
 
 def missing_lookup(entry: dict, library) -> dict | None:
@@ -1354,7 +1435,7 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     plan["decisions"][0] = {"what": "Plan expanded from the compact spec: its pages, sections, titles and choices; the rest derived from the source",
                             "why": "Chat writes only what needs judgement; spec_plan.py derives widths, blocks, emails and defaults"}
     place_on_objects(plan)
-    if library is not None and library.get("principles"):
+    if library is not None and library.get("principles") is not None:
         # The org's design principles, followed from the first draw (the shell's headers too) by consistency.py
         plan["principles"] = orgprinciples.for_plan(library["principles"], ((library.get("index") or {}).get("title")))
     if library is not None:
@@ -1618,7 +1699,7 @@ def main(argv=None) -> int:
     config, _ = draw_plan.find_config(folder, None)
     org_id, entry = canvas_state.org_entry(config, {"intake": {}})
     try:
-        plan, errors = expand(text, folder, ir, shell=args.shell, edition=entry.get("edition"), org_id=org_id)
+        plan, errors = expand(text, folder, ir, shell=args.shell, edition=entry.get("edition"), org_id=org_id, config=config)
     except ValueError as exc:
         plan, errors = None, [str(exc)]
     if errors:

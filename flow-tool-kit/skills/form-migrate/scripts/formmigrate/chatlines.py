@@ -88,6 +88,15 @@ def captured(document: dict, note: str) -> list[str]:
     return [read_line(document), FIRST + ".", *([scripts] if scripts else []), note, siblings.version_line()]
 
 
+def look_question(source: str, confirms: bool = False) -> list[str]:
+    """The first reply's one question, printed by every read that comes before it (issue 717), so nobody writes it by hand.
+    confirms: a fillable PDF's, whose answer confirms the read too."""
+    return ["The look question, last in this reply as printed, unless the request already says which look: the turn ends on it.",
+            f"Do you want the form to look like your original (the {source}), or optimised for Flow Tool Kit?",
+            "A. Look like your original (recommended)", "B. Optimised for Flow Tool Kit",
+            *(["If a count is off, say which with your answer."] if confirms else [])]
+
+
 def looks_like_id(text) -> bool:
     return bool(SOURCE_ID.search(str(text or "").strip()))
 

@@ -236,7 +236,8 @@ def suggested_objects(ir: dict) -> tuple[list[str], str]:
     return out, " and ".join(why)
 
 
-def condition_for(field: dict, rules: dict, by_option: dict, placed: dict, entries: dict | None = None) -> dict | None:
+def condition_for(field: dict, rules: dict, by_option: dict, placed: dict, entries: dict | None = None,
+                  hidden: set = frozenset()) -> dict | None:
     """The source's show/hide rule on this question, as the plan writes one, when it reads a single choice of a question
     already placed; anything else stays in the rule's words for Claude to finish (show_when) and is listed."""
     rule = rules.get(field.get("id"))
@@ -245,6 +246,10 @@ def condition_for(field: dict, rules: dict, by_option: dict, placed: dict, entri
     coded = when_condition(rule, placed)
     if coded:
         return coded
+    if (rule.get("tree") or {}).get("op"):  # several choices, or "not": "Morning or Evening" was refused until the chat retyped it (issue 717)
+        coded = page_condition(seen_part(rule, by_option, hidden), by_option, {i: e for i, e in (entries or {}).items() if i in placed})
+        if coded:
+            return coded
     refs = rule.get("references") or []
     words = rule.get("reads_as") or rule.get("expression") or ""
     if len(refs) == 1 and refs[0] in by_option and by_option[refs[0]][0] in placed:
@@ -253,6 +258,16 @@ def condition_for(field: dict, rules: dict, by_option: dict, placed: dict, entri
         return {"label": short_rule(f"{value} chosen"), "show_when": f"{owner} = {value}", "object": "Form_Submission__c", "mode": "showWhen",
                 "type": "AND", "conditions": [{"field": placed[owner], "operator": operator, "value": saved, "source_id": owner}]}
     return {"label": "Shown by the source's rule", "show_when": words or json.dumps(rule.get("tree") or refs)}
+
+
+def seen_part(rule: dict, by_option: dict, hidden: set) -> dict:
+    """The rule without the choices of a hidden value in an "or": nobody can choose one, so the rest is what a person's answers can do.
+    hiddenrules.py names the part left out on every draw. A rule on hidden values alone, or an "and" with one, stays whole."""
+    tree = rule.get("tree") or {}
+    if tree.get("op") != "or":
+        return rule
+    kept = [p for p in tree.get("operands") or [] if not (isinstance(p, dict) and by_option.get(p.get("ref"), ("",))[0] in hidden)]
+    return {**rule, "tree": {**tree, "operands": kept}} if kept else rule
 
 
 def compared(controller: dict, value: str, equal: bool = True) -> tuple[str, str]:
@@ -851,6 +866,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     rules = {r.get("element_id"): r for r in ir.get("conditions") or []
              if r.get("governs", "field") == "field" and r.get("action") != "require"}
     by_option = option_owners(ir)
+    hidden = {f.get("id") for f in ir.get("fields") or [] if not planrules.seen_in_source(f)}
     used: set = set()
     placed: dict = {}
     entries: dict = {}  # source id: its question on the plan, for a page's rule
@@ -949,7 +965,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             entry["source_row"] = row
         if group:
             entry["label_change"] = f"The source asks {group.question}; a date picker asks it once"
-        rule = condition_for(field, rules, by_option, placed, entries)
+        rule = condition_for(field, rules, by_option, placed, entries, hidden)
         if rule:
             entry["condition"] = rule
             if "conditions" not in rule:
