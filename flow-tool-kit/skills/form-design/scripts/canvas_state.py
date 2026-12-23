@@ -63,6 +63,8 @@ def org_entry(config: dict, plan: dict) -> tuple[str | None, dict]:
     another org's edition, audiences and name prefix are never this one's."""
     orgs = config.get("orgs") if isinstance(config.get("orgs"), dict) else {}
     org_id = str((plan.get("intake") or {}).get("org_id") or "")
+    if (plan.get("intake") or {}).get("org_unresolved"):  # it names an org that is none of these (firstdraw.resolve)
+        return None, {}
     if org_id:
         return next(((str(key), entry) for key, entry in orgs.items() if str(key)[:15] == org_id[:15] and isinstance(entry, dict)),
                     (None, {}))

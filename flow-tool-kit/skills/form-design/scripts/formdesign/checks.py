@@ -114,7 +114,8 @@ def kit_pictures(plan: dict) -> list[str]:
 def kit_picture_problems(plan: dict) -> list[str]:
     """A brand kit with a logo or a banner is drawn with them: a canvas without them is not the kit's look."""
     images = plan.get("images") or {}
-    missing = [role for role in kit_pictures(plan) if not images.get(role)]
+    copied = plan.get("images_from_kit") or {}  # copied onto the canvas from the kit itself, so no local file is needed
+    missing = [role for role in kit_pictures(plan) if not images.get(role) and not copied.get(role)]
     if not missing:
         return []
     said = " and ".join(f"a {role}" for role in missing)

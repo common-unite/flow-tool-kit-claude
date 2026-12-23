@@ -52,7 +52,12 @@ _PRINT = re.compile(r"\b(print(ed)?|typed?) (full )?name\b|\bname \(print(ed)?\)
 _BARE_DATE = re.compile(r"(today'?s )?date( signed)?:?", re.I)
 _WHOLE_NAME = re.compile(r"((parent|guardian|parent (or|/|and) guardian|parent/guardian)('s)? )?(full )?name:?", re.I)
 _AGREES = re.compile(r"\b(consent|agree|agreement|release|waiver|permission|certify|authori[sz]e|attest)", re.I)
-_CERTIFY = re.compile(r"\bI (hereby )?(certify|attest|affirm|declare)\b|\bcertif(y|ication)\b", re.I)
+# Somebody certifies something: "I certify", "By submitting you certify", "The undersigned attests". The word alone is no
+# statement: "Professional certification number" and a "Certification" heading hid the signature question (issue 717)
+_CERTIFY = re.compile(r"\b(I|we|you|the undersigned|applicants?)\s+(?:(?:do|hereby|also|further|solemnly|must|will)\s+){0,3}(certif(?:y|ies)|attests?|affirms?|declares?)\b", re.I)
+_CERTIFIES = re.compile(r"\bcertif(?:y|ies|ication|ying)\b", re.I)  # with "true", "accurate" or "correct" in the same words it is one too
+# "I authorize this agency to ...", on a single box, is how a form is agreed to; a photo or email permission is not
+_AUTHORIZES = re.compile(r"\bI (?:hereby )?authori[sz]e\b", re.I)
 # "I confirm that my answers are accurate" is the certification, with or without a signature beside it.
 _TRUE = re.compile(r"\b(true|accurate|correct)\b", re.I)
 _RELEASE = re.compile(r"\b(photo|video|media|liability|waiver|release|email|text|newsletter)\b", re.I)
@@ -278,14 +283,15 @@ def suggestions(document: dict) -> list[dict]:
         return []
     attested = any((f.get("input_type") == "checkbox" or len(f.get("options") or []) == 1) and _TRUE.search(f.get("label") or "")
                    and not _RELEASE.search(f.get("label") or "") for f in fields) \
-        or any(_CERTIFY.search(text) for text in [*_texts(document), *_box_words(fields)])
+        or any(_CERTIFY.search(text) or _CERTIFIES.search(text) and _TRUE.search(text) for text in [*_texts(document), *_box_words(fields)]) \
+        or any(_AUTHORIZES.search(text) and not _RELEASE.search(text) and not _OPT_IN.search(text) for text in _box_words(fields))
+    if attested:  # its own authorization box is how this form is agreed to, so no signature is asked about (issue 717)
+        return []
     ask = ("Not in the source: ask once, plainly, with the draft (For you to decide board and the closing lines), "
            "\"Do you want to add a certification statement and signature?\" Never drawn on a page; added only on a yes, "
            "then as the built-in signature (Printed Name, Date and the signature pad)")
-    out = [{"kind": "signature", "message": ask + "."}]
-    if not attested:
-        out.append({"kind": "certify", "message": ask + ", with one statement in the person's own words."})
-    return out
+    return [{"kind": "signature", "message": ask + "."},
+            {"kind": "certify", "message": ask + ", with one statement in the person's own words."}]
 
 
 def place(proposals, document: dict) -> None:

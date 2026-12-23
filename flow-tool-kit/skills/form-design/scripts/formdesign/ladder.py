@@ -254,13 +254,17 @@ def rename(node, old: str, new: str) -> None:
     field: a new "Mailing_Street__c" moved to a slot never takes the Address component's FlowToolKit__Mailing_Street__c with it."""
     if isinstance(node, dict):
         for k, v in node.items():
-            if k == "field" and isinstance(v, str) and fm.bare(v) == fm.bare(old) and _packaged(v) == _packaged(old):
+            if k == "field" and isinstance(v, str) and same_field(v, old):
                 node[k] = new
             else:
                 rename(v, old, new)
     elif isinstance(node, list):
         for v in node:
             rename(v, old, new)
+
+
+def same_field(a: str, b: str) -> bool:
+    return fm.bare(a) == fm.bare(b) and _packaged(a) == _packaged(b)
 
 
 def _packaged(name: str) -> bool:

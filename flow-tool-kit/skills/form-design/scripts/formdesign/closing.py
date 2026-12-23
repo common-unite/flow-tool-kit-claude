@@ -13,9 +13,11 @@ Python 3 standard library only.
 """
 from __future__ import annotations
 
+import pathlib
 import re
 
 from . import built, steptables  # the shared lib is on the path through built
+import buildlist  # noqa: E402  what the build creates, the builder's own list
 import chatcreates  # noqa: E402  what a chat can add to a list
 import partwords  # noqa: E402  a flow is a file somebody deploys, and what the form does without it
 import paymentstep  # noqa: E402  a payment that waits for the flow with its amount
@@ -41,10 +43,31 @@ TABLE = "A limit in the original's own table to check, said in this reply as pri
 IN_VIEW = "unless an earlier reply said it and asked its question in plain text: words before a question card fold away, so after a card it is said here"
 VERSION = f"The reply's second line, right under the opening, {IN_VIEW}"
 READ = f"Then the read's own line, {IN_VIEW}"
+CREATES = "What the build creates, said in this reply as printed, a statement. The build compares its own list with this one, and asks again only for what is not here"
+ORG_READ = "Before the build I check your org for a field with these exact choices, and use it if it is there."
+SKILL = pathlib.Path(__file__).resolve().parents[2]
 SHOWN = ("Confirmation_Page_Message__c", "Offline_Message__c")  # the template's words the Confirmation board draws
 
 
-def lines(asks: list, indent: str = "    ", built: bool = False) -> list[str]:
+def org_name(plan: dict) -> str:
+    """The org a yes would build in, as Salesforce names it, "" when it is not known; firstdraw.target says
+    which of its environments, for the reply alone."""
+    return str(((plan.get("intake") or {}).get("build_in") or {}).get("name") or "")
+
+
+def creates(plan: dict, chat: bool = True) -> str:
+    """Everything the build puts in the org, from the builder's own list (shared/lib/buildlist.py): a permission set was first named
+    after the yes, so a second yes was asked (issue 717)."""
+    pages = plan.get("pages") or []
+    sections = sum(len(p.get("sections") or []) for p in pages)
+    count = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"
+    form = str((plan.get("template") or {}).get("Name") or "").strip()
+    made = f"The build creates the form template{' ' + form if form else ''} with its {count(len(pages), 'page')} and {count(sections, 'section')}"
+    more = buildlist.creates(plan, SKILL, chat)
+    return made + (buildlist.said(more) if more else ". The build lists the new fields it needs before it asks.") + buildlist.where(plan)
+
+
+def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", forms: int = 1) -> list[str]:
     """`asks`: (how the ask is introduced, the ask's own words, the same thing as a statement), most pressing first.
     The first is asked; the rest are stated. Printed in the order the reply says them: the statements, then the build
     line while the form is in no org yet (`built` false), then the one ask, last before the canvas link (issue 528)."""
@@ -55,8 +78,52 @@ def lines(asks: list, indent: str = "    ", built: bool = False) -> list[str]:
     if kept:
         how, ask, _ = kept[0]
         out.append(f"{indent}{ONE}. {how}\n{indent}" + ask.replace("\n", "\n" + indent))
+    elif org and not built:  # nothing else to decide and the org is known: its yes is the build's (issue 717)
+        out.append(f"{indent}{ONE}. Its yes names the org:\n{indent}Shall I build {'it' if forms == 1 else 'them'} in {org}?")
     else:
         out.append(f"{indent}This reply asks nothing: it ends on the canvas link and the next step as one statement.")
+    return out
+
+
+LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, PAYMENT, FLOWS, PICTURES, TABLE, CREATES, VERSION, READ)
+REPLY = "THE REPLY, said as printed. Your assumptions and any difference left go after its look line, one short line each:"
+
+
+def reply(lines_out: list, opening: str, look: str, link: str) -> list[str]:
+    """The finished reply, from the closing lines a draw gathered (issue 717): what each line says, without the words that tell
+    the chat how to say it. The version and the read's line come right under the opening, the one ask last before the link."""
+    head, middle, ask = [], [], []
+    for entry in lines_out:
+        text = str(entry).strip()
+        if text.startswith(ONE):
+            how, _, words = text.partition("\n")
+            ask = (["(the differences that are left, each in plain words)"] if "The differences that are left" in how else []) + [
+                x.removeprefix("    ") for x in words.splitlines()]
+        elif text.startswith("This reply asks nothing"):
+            continue
+        else:
+            label = next((x for x in LABELS if text.startswith(x + ": ")), text.split(": ")[0])  # a label may hold a colon itself
+            said = text[len(label) + 2:].strip()
+            said = said[1:-1] if said[:1] == '"' and said[-1:] == '"' else said
+            (head if label in (VERSION, READ) else middle).append(said)
+    return [REPLY, opening, *head, look, *middle, *ask, link, "END OF THE REPLY"]
+
+
+def together(asked: list) -> list:
+    """Every form's asks as one list, most pressing first (issue 717: a canvas of two forms kept only the last one's question).
+    asked: [(form name, its asks in order)]. The forms take turns by rank, so each one's most pressing decision comes before any
+    other's second; the same words for two forms are asked once, and with more than one form each says which it is."""
+    rows = [(rank, n, name, ask) for n, (name, asks) in enumerate(asked) for rank, ask in enumerate(a for a in asks if a and a[1])]
+    if len(asked) < 2:
+        return [ask for *_, ask in rows]
+    forms: dict = {}
+    for _, _, name, ask in sorted(rows, key=lambda r: r[:2]):
+        forms.setdefault(ask, []).append(name)
+    out = []
+    for (how, words, statement), names in forms.items():
+        whose = f"{' and '.join(dict.fromkeys(names))}: "
+        bare = statement[1:-1] if statement[:1] == '"' and statement[-1:] == '"' else statement
+        out.append((how, whose + words, f'"{whose}{bare}"' if bare else ""))
     return out
 
 
@@ -77,16 +144,18 @@ def reuses(plan: dict) -> list[str]:
 
 def choices(plan: dict) -> list[str]:
     """Each question whose field lacks some of its choices, and what a chat can do about it, true for that field (issue 705)."""
-    return [chatcreates.choice_ways(str(f.get("label") or f["field"]), str(f["field"]), f["add_values"], obj=s.get("object")) + "."
+    first = "" if in_org(plan) else f" {ORG_READ}"
+    return [chatcreates.choice_ways(str(f.get("label") or f["field"]), str(f["field"]), f["add_values"], obj=s.get("object")) + "." + first
             for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or [] if chatcreates.lacking(f)]
 
 
-def facts(plan: dict, ir: dict | None) -> list[str]:
+def facts(plan: dict, ir: dict | None, chat: bool = True) -> list[str]:
     """The statements about this form a person acts on, each with how it is said (issue 712): the payment that waits for a flow, a picture nobody
     found in the org, a limit in the source's own table that goes the wrong way."""
     waits = paymentstep.waits_for(plan)
     out = [f'{PAYMENT}: "{paymentstep.waiting(waits)}."'] if waits and not in_org(plan) else []
     out += [f'{FLOWS}: "{line}."'.replace('.."', '."') for line in partwords.design(plan)] if not in_org(plan) else []
+    out += [f'{CREATES}: "{creates(plan, chat)}"'] if not in_org(plan) else []
     out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan)]
     return out + [f'{TABLE}: "{line}"' for line in steptables.lines(ir)]
 

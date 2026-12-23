@@ -17,6 +17,8 @@ import json
 import pathlib
 import re
 
+from .closing import REPLY
+
 BATCH = 3
 FILE = "progress.json"
 BUILDING = '<p style="color: #706e6b">Building this section...</p>'
@@ -121,7 +123,8 @@ def say(step: dict, plan_path: pathlib.Path, canvas_url: str | None = None, clos
                      "then the component library check, never an org query first. The reply's text ends with the canvas link, its "
                      "URL written out, in every reply that ends a draw or a redraw.")
         lines += list(closing or [])
-        lines.append(f"{LINK}: Your canvas: {canvas_url or '<the canvas URL, written out>'}")
+        if REPLY not in (closing or []):  # the finished reply ends on the link itself
+            lines.append(f"{LINK}: Your canvas: {canvas_url or '<the canvas URL, written out>'}")
         return lines
     names = ", ".join(f"pages[{p}].sections[{s}]" for p, s in step["held"])
     drawn = f"{len(step['drawn'])} of {step['total']} section(s) drawn"

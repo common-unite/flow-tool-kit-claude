@@ -224,13 +224,11 @@ def main(argv=None):
         print(chatlines.siblings.version_line())  # under the read line, in the first reply only
         # One question in the message, never two (issue 452): with the look still to ask, the read is said and
         # the look's answer confirms it
+        print("\n".join(chatlines.look_question("PDF", confirms=True)))
         print("STOP: show the person that line first in the reply, its counts as printed and no other (a gap the findings "
-              "name is said by its words, never as a second count), as a statement. When "
-              "the look is not said, the message's one question is the look: look like your original (the PDF), or optimised "
-              "for Flow Tool Kit? A. Look like your original (recommended) B. Optimised for Flow Tool Kit; then \"If a count "
-              "is off, say which with your answer.\" Their answer confirms the read. The look already said: ask \"Is that "
-              "right?\" alone. End the turn there, in chat too, before any plan or canvas. Then run this again with "
-              "--read-confirmed \"<their words>\".")
+              "name is said by its words, never as a second count), as a statement, then the look question. Their answer "
+              "confirms the read. The look already said: ask \"Is that right?\" alone. End the turn there, in chat too, "
+              "before any plan or canvas. Then run this again with --read-confirmed \"<their words>\".")
         return 3
     result = plan(options.form_dir, options.edition, options.org, options.use_default_org,
                   options.describe_file, options.force_app, options.compound_address, options.edits,

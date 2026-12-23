@@ -37,7 +37,7 @@ Look before building (every section is marked reuse, extend or new, and the pers
 
 ## Done when
 
-- Step 2's one question (with a fillable PDF's read stated, or Claude in Chrome for a form link in chat) came first and once, a found kit's as the first canvas's one ask, with no org read and no drawing before it; an advice question was answered before anything was asked.
+- Step 2's one question (with a fillable PDF's read stated, or Claude in Chrome for a form link in chat) came first and once, a found kit's as the first canvas's one ask when it is not on the first draw, with no org read and no drawing before it; an advice question was answered before anything was asked.
 - The plan was shown for correction, and every step in it ran or was handed over with the reason ("needs Claude Code").
 - The draft came first, every gap was taken as its recommendation and listed as an assumption, and nothing was asked but what blocks the build.
 - The project config holds this org's edition, audiences and brand kit choice, and this account's design system links.

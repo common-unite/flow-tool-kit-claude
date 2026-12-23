@@ -28,6 +28,8 @@ PARTIES = (
     ("reference", re.compile(r"\breferences?\b(?!\s*(?:codes?|numbers?|no\b|id\b|#|materials?|documents?))|\breferees?\b|\brecommenders?\b", re.I)),
     ("other organization", re.compile(rf"\b(?:an)?other {_ORG_WORDS}", re.I)),
 )
+# "Organization Name" shown by "How did you hear about us? = An organization" is who told them, never the applicant's own (issue 717)
+_HEARD = re.compile(r"\bhow (?:did|do) you (?:first |originally )?(?:hear|learn|find out|know)\b", re.I)
 PREFIX = {"emergency contact": "Emergency Contact", "referrer": "Referrer", "reference": "Reference", "other organization": "Other"}
 # The label says it is the applicant's: "Your Employer", "Client First Name" (not "Your Reference's Phone", read first)
 _OWN = re.compile(r"\b(?:your|my|applicant|client|participant|student|patient|member|volunteer)(?:'s|s)?\b", re.I)
@@ -86,7 +88,7 @@ def read(questions: list[dict]) -> list[str | None]:
         now = said[i] or (shown if shown in ("referrer", "other organization") else None) or now
         if own[i] or not (said[i] or kinds[i] or _CARRIES_ON.search(str(q.get("label") or ""))):
             now = None
-        run[i] = now
+        run[i] = now or ("referrer" if _HEARD.search(str(q.get("shown_by") or "")) and not own[i] else None)
     # What the form surely asks the applicant: no title, neighbor or label gives it to anyone else
     asked = {k for k, s, t, r in zip(kinds, said, titled, run) if k and not (s or t or r)}
     # A section titled for a referral whose person the form asks nowhere else is the respondent's own ("Referral": they refer)
@@ -135,13 +137,16 @@ def of_document(document: dict) -> dict[str, str]:
 def of_plan(plan: dict) -> dict[int, str]:
     """{id(the plan's question): party}, from plan.json's section titles and questions."""
     entries, questions = [], []
+    asked = {f.get("source_id"): str(f.get("label") or "") for page in plan.get("pages") or [] for s in page.get("sections") or []
+             for f in s.get("fields") or [] if f.get("source_id")}
     for page in plan.get("pages") or []:
         for section in page.get("sections") or []:
             title = str(section.get("Header_Title__c") or section.get("Title__c") or "")
             for f in section.get("fields") or []:
                 entries.append(f)
                 questions.append({"label": f.get("label"), "titles": [title, str(page.get("Page_Label__c") or "")], "section": id(section),
-                                  "shown_by": (f.get("condition") or {}).get("show_when")})
+                                  "shown_by": " ".join([str((f.get("condition") or {}).get("show_when") or ""), *(
+                                      asked.get(c.get("source_id")) or "" for c in (f.get("condition") or {}).get("conditions") or [])])})
     return {id(f): p for f, p in zip(entries, read(questions)) if p}
 
 

@@ -60,6 +60,7 @@ import formchoices  # noqa: E402  every form, section and header JSON, made by t
 import formlabels  # noqa: E402
 import formnames  # noqa: E402
 import chatcreates  # noqa: E402  what a chat can add to a list, and which choices the plan changed (issue 705)
+import buildlist  # noqa: E402  the list a yes covers, and the org it was for
 import canvasdrift  # noqa: E402  what the plan changes from the approved canvas, named in the build question
 import header  # noqa: E402
 import headings  # noqa: E402  how the package draws a heading, and whether it can be read: one copy shared with form-design
@@ -911,7 +912,7 @@ def org_settings(plan: dict, config: dict) -> dict:
     """The org's answers from ftk-start: edition, audiences and brand kit choice. The plan's intake.edition wins. Only the plan's own
     org's entry is read (newfields.org_entry): a plan whose org the config does not hold takes nothing of another org, and
     `not_held` names its Id for the warning."""
-    entry = newfields.org_entry(config, plan)
+    entry = {} if (plan.get("intake") or {}).get("org_unresolved") else newfields.org_entry(config, plan)  # it named an org that is none of these (issue 717)
     org_id = str((plan.get("intake") or {}).get("org_id") or "")
     return {"edition": (plan.get("intake") or {}).get("edition") or entry.get("edition") or "paid",
             "audiences": entry.get("audiences") or [], "brand_kit": (entry.get("brand_kit") or {}).get("choice"),
@@ -2068,6 +2069,9 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
             for c in rule.get("conditions") or []:
                 wanted.setdefault(ns_object(rule.get("object") or "Form_Submission__c"), set()).update(chatbuild.spellings(c.get("field") or "", namespace))
     reader.wanted = wanted
+    wrong = buildlist.wrong_org(plan, row)
+    if wrong:  # a sandbox was named and this is production: never built by fallback (issue 717)
+        raise BuildError(wrong)
     facts = {"organization": row, "check": check,
              "known": {obj: reader.fields(obj) for obj in chatbuild.PACKAGE}, "existing": {}, "same_name": []}
     have = {obj: reader.fields(obj) for obj in sorted(wanted)}
