@@ -34,6 +34,25 @@ COMPOUND = re.compile(r"^(Mailing|Other|Billing|Shipping|PersonMailing|PersonOth
 SECTION_TYPE = "addressSection"
 
 
+# Salesforce keeps field access on the compound field alone: Contact.MailingAddress is what a permission set opens, and there is no permission on
+# MailingStreet or MailingCity (issue 693, read in an org: EntityParticle.FieldDefinition of MailingCity is MailingAddress, FirstName's is Name)
+_STANDARD_PART = re.compile(r"^(\w*?)(?:Street|City|State|StateCode|PostalCode|Country|CountryCode|Latitude|Longitude|GeocodeAccuracy)$")
+_CUSTOM_PART = re.compile(r"^(\w+?)__(?:Street|City|StateCode|PostalCode|CountryCode|Latitude|Longitude|GeocodeAccuracy)__s$")
+NAME_PARTS = {"FirstName", "LastName", "MiddleName", "Salutation", "Suffix", "InformalName"}
+
+
+def permission_field(name: str) -> str:
+    """The field whose access a field's is: the compound field of an address, name or location part, on any object, else the field itself.
+    What the org itself says (EntityParticle's FieldDefinition.QualifiedApiName) wins over this when it was read."""
+    if name in NAME_PARTS:
+        return "Name"
+    custom = _CUSTOM_PART.match(name)
+    if custom:
+        return custom[1] + "__c"
+    part = _STANDARD_PART.match(name) if "__" not in name else None
+    return part[1] + "Address" if part else name
+
+
 def plan_variant(field: dict) -> str | None:
     """A plan field's address kind (Address for the row, or a part), None for any other control."""
     return (field.get("variant") or "Address") if field.get("control") == "Address" else None

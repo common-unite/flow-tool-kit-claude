@@ -840,6 +840,9 @@ def cmd_queries(args):
     for key, soql, tooling in query_set(args.flow, args.site, args.user, args.object or ()):
         print("-- %s%s" % (key, " (Tooling API)" if tooling else ""))
         print(soql)
+    if args.object:
+        print("-- the parts of an address have no permission of their own: look for the whole field (Contact.MailingAddress for MailingStreet or "
+              "MailingCity, Home__c for Home__Street__s); a name's parts need none.")
     print("-- guest sharing rules: no SOQL reaches them. Retrieve SharingRules:<Object> (Claude Code), "
           "or read Setup, Sharing Settings, <Object> Sharing Rules (chat).")
     print("-- a grant from chat has its own reads and its own question: chataccess.py")

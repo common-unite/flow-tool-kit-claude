@@ -14,6 +14,7 @@ build on stderr, so a slow org is never silent.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import subprocess
@@ -256,6 +257,28 @@ class Org:
             if failed:
                 raise BuildError(f"DELETE failed: {json.dumps(failed)[:800]}")
             self.written.append(f"deleted {len(chunk)} record{'s' if len(chunk) != 1 else ''}")
+
+
+class OneRead:
+    """The org while one question is made (issue 701): nothing is written before its yes, so a read asked twice is sent once, and every line
+    of the question is from the same answer. Everything else is the org's own."""
+
+    def __init__(self, org):
+        self._org, self._had = org, {}
+
+    def __getattr__(self, name):
+        return getattr(self._org, name)
+
+    def _once(self, key: tuple, read):
+        if key not in self._had:
+            self._had[key] = read()
+        return copy.deepcopy(self._had[key])
+
+    def query(self, soql: str) -> list[dict]:
+        return self._once(("query", soql), lambda: self._org.query(soql))
+
+    def rest(self, method: str, path: str, body=None) -> object:
+        return self._once((method, path), lambda: self._org.rest(method, path)) if method == "GET" else self._org.rest(method, path, body)
 
 
 def quoted(values) -> str:

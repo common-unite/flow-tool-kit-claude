@@ -32,6 +32,8 @@ import addressparts  # noqa: E402  the address rule, one copy for every skill
 import conversionwords  # noqa: E402  what submissions create, in the build question's own words
 import sectiontitles  # noqa: E402  a section's number written once, one copy for the read and the design
 import headings  # noqa: E402  how the package draws a heading, one copy for the drawing and the build
+import chatcreates  # noqa: E402  what a new field cannot be
+import reusedcomponent  # noqa: E402  a reused component's questions as the plan holds them
 import writtenform  # noqa: E402  a page header as the build writes it, one copy for the drawing and the build
 from originallook import fidelity, has_source_form, is_original  # noqa: E402,F401  the original-look test, shared with build-template
 import brandlook  # noqa: E402  whose look a form has, one copy for the drawing and the build
@@ -142,6 +144,11 @@ def radius_px(plan: dict) -> int:
 
 def kept(plan: dict, key: str) -> bool:
     return key in (plan.get("keep") or [])
+
+
+def is_built(plan: dict) -> bool:
+    """The form is in an org already, so a run changes on it what was asked and what that forces, and nothing else (issue 694)."""
+    return bool((plan.get("build") or {}).get("template_id"))
 
 
 def may_add(plan: dict, name: str) -> bool:
@@ -320,8 +327,9 @@ def scaled_minutes(counted: list[int], total: int) -> list[int]:
 
 def page_times(plan: dict) -> list[int]:
     """Each page's Estimated_Time__c as normalize writes it: counted from its questions, scaled to the source's stated total
-    with the original look, or the stored values when the plan keeps them."""
-    if kept(plan, "Estimated_Time__c"):
+    with the original look, or the stored values when the plan keeps them. A form that is built keeps what each page says, whatever
+    else changes on it (issue 694: 4 minutes went to 3 with no word); a page that says none is counted."""
+    if kept(plan, "Estimated_Time__c") or is_built(plan):
         return [int(p["Estimated_Time__c"]) if isinstance(p.get("Estimated_Time__c"), (int, float)) else page_minutes(p) for p in pages(plan)]
     counted = [page_minutes(p) for p in pages(plan)]
     total = stated_minutes(plan)
@@ -411,7 +419,8 @@ def facts(plan: dict, ir: dict | None) -> str:
     else:
         checked = "library_matches" in plan or "principles" in plan or bool(plan.get("build"))  # the org's library was read
     parts.append(f"{new} new field(s)" + ("" if checked or not new else
-                 " proposed, not yet checked against your org (state it once in these words, never as a count it needs)"))
+                 " proposed, not yet checked against your org (state it once in these words, never as a count it needs)")
+                 + chatcreates.can_and_cannot([f for f in placed if f.get("new_field")]))
     # What submitting does, in the build question's words: the canvas said "submitting creates a Contact" and the build question
     # after its yes said the Conversion Type stays Bypass (chat test F1/C2). The build sets no conversion, so neither says it does
     conversion = conversionwords.not_built(plan) if not (plan.get("build") or {}).get("template_id") else ""
@@ -850,6 +859,7 @@ MULTI_ALIASES = {"checkbox": "multiselectcheckbox", "checkboxes": "multiselectch
 def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
     """Write the rule-decided values into the plan in place. Returns what changed, one line each."""
     ch = Changes()
+    ch += reusedcomponent.mend(plan)  # a form built before issue 705, whose reused questions no drawing took
     long_form = is_long(plan)
     multipage = len(pages(plan)) > 1
     template = plan.setdefault("template", {})
@@ -1000,7 +1010,7 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
         ch.set(banner, "title", template["Name"], "template.banner.title")
     if plain_banner(plan):
         ch.set(banner, "image", False, "template.banner.image")
-    for key in ("subtitle", "tags") if not is_original(plan) else ():  # the original look keeps the source's time word for word
+    for key in ("subtitle", "tags") if not is_original(plan) and not is_built(plan) else ():  # the original look keeps the source's time word for word
         if banner.get(key) and with_time(banner[key], plan) != banner[key]:
             ch.set(banner, key, with_time(banner[key], plan), f"template.banner.{key}")
     if not template.get("Offline_Message__c") and template.get("Name") and not kept(plan, "Offline_Message__c"):

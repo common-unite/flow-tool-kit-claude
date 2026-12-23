@@ -24,6 +24,7 @@ from .built import pagewords  # the shared lib: the words around a page's sectio
 from .planrules import headings  # the shared lib: how the package draws a heading
 import availability  # noqa: E402  the shared lib (on the path through built): the window and format checks
 import reusedcomponent  # noqa: E402  a reused component by its label, and what it adds (issue 674)
+import writtenform  # noqa: E402  a statement that already says its question's words, one rule with the build (issue 705)
 import paymentstep  # noqa: E402  the payment step, one rule for the canvas, the drop check and the build (issue 626)
 
 CAP = 8000
@@ -278,10 +279,11 @@ def control_node(f: dict, hide_label: bool = False) -> dict | None:
         return el("FTK.MultiPicklist", {"variant": v, "options": field_options(f, written), "placeholder": hint,
                                         "columns": kit_columns(f.get("columns", planrules.choice_columns(f))), **common})
     if c == "Checkbox" and v == "attestation":
-        text = re.sub(r'<a [^>]*href="https?://([^"]+)"[^>]*>([^<]+)</a>', r"\2 (\1)", f.get("attestation_text") or f.get("help") or "")
+        statement = f.get("attestation_text") or f.get("help") or ""
+        text = re.sub(r'<a [^>]*href="https?://([^"]+)"[^>]*>([^<]+)</a>', r"\2 (\1)", statement)
         plain = html.unescape(re.sub(r"<[^>]+>", " ", text)).strip()
-        # One "I certify", never two: no bold title when the statement already opens with the label (build-template's fieldmap does the same)
-        repeats = bool(label) and " ".join(plain.split()).lower().startswith(" ".join(str(label).split()).lower().rstrip(".:"))
+        # One "I certify", never two: no bold title when the statement already opens with the label (the same rule as the build's, writtenform)
+        repeats = writtenform.says_label(statement, label)
         # Words beside the box that are not the statement ("Yes, I consent") sit under the card, as the build writes them
         return el("FTK.Checkbox", {"variant": "attestation", "label": label, "labelHidden": True, "attestationTitle": None if repeats else label,
                                    "attestationText": plain or None, "required": common.get("required"), "readOnly": common.get("readOnly"),
@@ -415,19 +417,22 @@ def component_note(section: dict, ctx: Ctx) -> dict | None:
     if comp.get("decision") == "update":  # a change every other user of the component sees: a dark tag, not a quiet note
         n = len((comp.get("usage") or {}).get("consumers") or [])
         return tag(f"Updates shared component {name}, reaches {n} templates and components")
-    suggestion = library_suggestion(comp)
+    suggestion = library_suggestion(comp, planrules.is_built(ctx.plan))
     if suggestion:
         text = f"{text} · {suggestion}" if text else suggestion
     return raw(f'<p class="fd-component">{esc(text)}</p>') if text else None
 
 
-def library_suggestion(comp: dict) -> str | None:
+def library_suggestion(comp: dict, in_org: bool = False) -> str | None:
     """A component library match not answered yet (issue 545): named as a suggestion over the section drawn new, never
-    swapped in; build-template's build question asks it by name, and no answer builds the section new."""
+    swapped in; build-template's build question names it: a close one is reused unless they say new, any other built new unless they name it. A form
+    that is in the org already (`in_org`) keeps its sections, so there every match is only asked."""
     match = comp.get("library_match") or {}
     if not match.get("name") or match.get("answer") or comp.get("decision") == "reuse":
         return None
-    return f"Suggested: reuse {reusedcomponent.called(match)}, asked when you build"
+    if reusedcomponent.by_default(match) and not in_org:
+        return f"Suggested: reuse {reusedcomponent.called(match)} ({reusedcomponent.percent(match)}), reused when you build unless you say to build it new"
+    return f"Suggested: reuse {reusedcomponent.called(match)}" + (f" ({reusedcomponent.percent(match)})" if match.get("score") else "") + ", asked when you build"
 
 
 def placeholder_section(section: dict, ctx: Ctx) -> list:
@@ -1090,8 +1095,7 @@ def email_boards(ctxs: list, images: dict) -> list:
             # The letterhead holds the pictures the plan names, as the form does, and no photo of the package's
             drawn = {role: images.get(role) for role in ("logo", "banner") if c.pictures.get(role, "shown") == "shown"}
             body = letterhead.inner_body(letterhead.html(email, drawn, emails.get("letterhead") or {},
-                                                         {**c.style, "brand": c.style["brand"] if planrules.brand_asked(c.plan) else letterhead.DEFAULT_BRAND,
-                                                          "button_radius": c.style.get("Corner radius", "4px")}))
+                                                         {**c.style, "brand": c.style["brand"] if planrules.brand_asked(c.plan) else letterhead.DEFAULT_BRAND}))
             cards.append(raw(f'<div style="display: flex; flex-direction: column; gap: 8px"><h2 style="margin: 0; font-size: 24px; font-weight: 400; '
                              f'color: {c.style["heading_color"]}">{esc(c.title)}</h2><p style="margin: 0; font-size: 14px; color: #353535">{esc(use)} · '
                              f'<strong>{esc(email.get("name", ""))}</strong> · Subject: {letterhead.merge_sample(esc(email.get("subject", "")), sample)}</p>'

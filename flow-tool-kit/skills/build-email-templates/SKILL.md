@@ -21,7 +21,7 @@ The package's exact rules for each (who receives it, what it renders against, wh
 
 | Step | The one change asked about | Never with it |
 |---|---|---|
-| `deploy` | The templates (and a staff flow), as a source deploy | The Form Template's fields |
+| `deploy` | The templates (with any staff flow, list field and its access), as a source deploy | The Form Template's fields |
 | `settings` | The Form Template's email fields, each named with its value | A test submission |
 | `pdf-user` | The answers PDF's running user, only when Attach PDF is on | Anything else |
 | `test` | One test submission, which runs the real conversion and creates a Contact named Test Recipient | Deleting anything |
@@ -38,10 +38,10 @@ Every one offers **A. do it now, or B. list it as a follow-up**. A yes covers on
 | Surface | What works |
 |---|---|
 | Claude Code (local or on the web) with the Salesforce CLI | Everything: build, deploy the templates as metadata, deploy the staff notification flow and the answers-PDF running user, set the Form Template fields, render without sending, test, read back |
-| claude.ai chat, with a Salesforce connector | Build and preview in code execution. Then, while the `Email templates` route is on (What chat builds, Chat's routes, [../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)), two changes, each after its own yes that names the org: the template, then naming it on the Form Template ([references/from-chat.md](references/from-chat.md)). While that route says `not yet`, say one line and hand over `build.json` and the template files: "Not from chat yet: putting the email in your org. Its files are ready for Claude Code, or for someone in Setup." Never a test email from chat, whoever asks |
+| claude.ai chat, with a Salesforce connector | Build and preview in code execution. Then, while the `Email templates` route is on (What chat builds, Chat's routes, [../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)), two changes, each after its own yes that names the org: the template (a staff notification's too), then naming it on the Form Template ([references/from-chat.md](references/from-chat.md)). While that route says `not yet`, say one line and hand over `build.json` and the template files: "Not from chat yet: putting the email in your org. Its files are ready for Claude Code, or for someone in Setup." Never a test email from chat, whoever asks |
 | claude.ai chat, no connector | Build and preview in code execution, then hand the person `build.json` and the template files |
 
-Say before starting, not halfway through, what stays out of chat: a staff notification flow and the answers PDF's running user (each a deploy), and the test.
+Say before starting, not halfway through, what stays out of chat: a staff notification's flow (handed over, `chatemail.py staff`), the answers PDF's running user, and the test.
 
 ## Before building
 
@@ -57,7 +57,7 @@ When the plan has no emails yet, write them in the organization's voice (the bra
 - **Confirmation**: a subject that names the form; a heading; at least two paragraphs: thanks with what was received (the key answers as merges, such as the project title and amount), what happens next and when (or what to bring), and who to contact. The partner's approved wording is never refused: a next step the check does not recognise is only a warning. With the original look (`intake.source_fidelity` `original` on a source form), write only what is known: thanks with what was received and who to contact, no next step the source or the org does not confirm (one the copy states is a warning). One button to something useful (the program page), never back to the form.
 - **Save Progress and resume**: short. The button merges `{{FlowToolKit__Internal_Resume_Link__c}}`. Tell them the link works once and for seven days, and that they can ignore an email they did not ask for. One shared template per organization, worded for any form, since it cannot merge the form's name.
 - **Staff notification**: who sent what (direct submission fields), and the submission number (`{{Name}}`) to find it.
-- Merges are direct Form Submission fields only: [references/merge-fields.md](references/merge-fields.md). No em-dashes; unknown facts as `[placeholders]` the person fills before the build (the build refuses a placeholder).
+- Merges are direct Form Submission fields only: [references/merge-fields.md](references/merge-fields.md). Merge an answer with several choices as it is: the build offers a list field. No em-dashes; unknown facts as `[placeholders]` the person fills before the build (the build refuses a placeholder).
 
 Show the person the subject and words of each email, and confirm them in one message before building ("Here is the confirmation. Reply yes, or tell me what to change").
 
@@ -70,9 +70,9 @@ Show the person the subject and words of each email, and confirm them in one mes
    ```
 
    It writes nothing until every check passes: developer names, every merge against the org's fields, no relationship merges, the resume link where it belongs (and only there), the confirmation's next step (none asked for with the original look, where a stated promise is a warning) and contact, the email that fits the form's mode (Save Progress for ordinary pages, Resume Form for stages), public images and contrast. Each message names its fix in the plan. Several plans at once share templates with the same name. Outputs: the templates under `force-app/main/default/email/unfiled$public/`, any staff flow under `force-app/main/default/flows/`, and `build.json` and `preview.html` beside the plan.
-2. **Look at it.** Open `preview.html` yourself and check every email: the letterhead, the merges' sample values, the button. In Claude Code also run `python3 scripts/emailbuild.py check-images _forms/<slug>/emails/build.json`. Give the person the preview (as an artifact if they want a link).
+2. **Look at it.** Open `preview.html` yourself and check every email: the letterhead, the merges' sample values, the button. Say any line about a picture on a website. In Claude Code also run `python3 scripts/emailbuild.py check-images _forms/<slug>/emails/build.json`. Give the person the preview (as an artifact if they want a link).
 3. **Put the templates in the org.**
-   - **Claude Code:** ask (`ask --step deploy`) and end the turn. On a yes, run the command it prints: `sf project deploy start --source-dir force-app/main/default/email --target-org <org-alias>` (with the flows folder when there is a staff flow). Never create a template another way in Claude Code: no anonymous Apex, and never as a record. Metadata keeps the templates in the project, so the same files deploy to the next org after a build with that org's context.
+   - **Claude Code:** ask (`ask --step deploy`) and end the turn. On a yes, run the command it prints, whole (it stops in any other org): `sf project deploy start` with each file of this build by name, never a folder. Never create a template another way in Claude Code: no anonymous Apex, and never as a record. Metadata keeps them in the project, for the next org after a build with its context.
    - **Chat:** [references/from-chat.md](references/from-chat.md), `chatemail.py template`, one template at a time, each on its own yes. The route off: the one line above, and the files.
 4. **Set the Form Template.** Its own question (`ask --step settings`), in its own turn, naming each field and its value. On a yes, write each form's `settings` from `build.json` onto its Form Template (found by `Name`, or the `id` when given): the template names, Send Confirmation Email, Send Save Progress Email, Recipients and Attach PDF. In Claude Code use `sf data update record --sobject FlowToolKit__Form_Template__c --record-id <Id> --values "..."`. Field names take the `FlowToolKit__` prefix. In chat, `chatemail.py settings` asks it and writes only the fields that name a template. The Send switches, Recipients and Attach PDF are never written from chat: it gives the one line for the person ("To start sending, turn on ... on the Form Template").
 5. **Answers PDF, if Attach PDF is on.** The conversion needs a running user that can open the PDF page. Ask (`ask --step pdf-user`); on a yes, deploy the Platform Event Subscriber Config and have the person Suspend and Resume the trigger (references/package-behaviour.md). Claude Code only: it is a deploy. From chat, hand over the file and the steps.
@@ -86,7 +86,7 @@ Show the person the subject and words of each email, and confirm them in one mes
 - Every template is in the org once, by its developer name, on Form Submission, in Public Email Templates.
 - Each Form Template names its templates, and the email switches match the form's mode.
 - A test email to the fake test recipient was read back from the org and `verify` passed: merges filled, images in place, the PDF attached when asked, no real mailbox among the recipients. The Conversion Log shows the send. The test submission and its Contact are removed, on a yes of their own. Any step the person listed as a follow-up is in the reply with its command, and nothing was written for it.
-- When the work happened in chat: each template read back by its Id as it was sent, its name on the Form Template too, and the person knows what to turn on to start sending, what chat could not check (the Default Workflow User, Deliverability), that the answers filled in were not shown because no test email is sent from chat, and what is still a deploy (a staff flow, the PDF running user).
+- When the work happened in chat: each template read back by its Id as it was sent, its name on the Form Template too, and the person knows what sending still needs, what chat could not check (the Default Workflow User, Deliverability), that the answers filled in were not shown because no test email is sent from chat, and what is still a deploy (a staff flow, the PDF running user).
 
 ## Common mistakes
 

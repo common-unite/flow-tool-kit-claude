@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 
+from addressparts import permission_field
 from sforg import OrgTimeout, quoted
 
 N = "FlowToolKit__"
@@ -86,13 +87,15 @@ def check(plan: dict, namespace: str | None, org, audiences=None) -> dict | None
         permissionable, openers = {}, {}
         for obj, fields in sorted(wanted.items()):
             names = sorted(fields)
-            asked.append(f"SELECT QualifiedApiName FROM EntityParticle WHERE EntityDefinition.QualifiedApiName = '{obj}' AND IsPermissionable = true "
+            either = sorted({x for f in names for x in (f, permission_field(f))})  # an address part's access is its compound field's (issue 693)
+            asked.append(f"SELECT QualifiedApiName, FieldDefinition.QualifiedApiName FROM EntityParticle WHERE EntityDefinition.QualifiedApiName = '{obj}' AND IsPermissionable = true "
                          f"AND QualifiedApiName IN ({quoted(names)})")
             # Through Tooling: the other API lists only the fields the running user can read, so a field given to nobody yet (the
             # chat's own, before its set is assigned) would not be there (seen in a test org, 2026-12-02)
-            permissionable[obj] = {part(r, "QualifiedApiName") for r in org.tooling_query(asked[-1])}
+            permissionable[obj] = {part(r, "QualifiedApiName"): str(part(r, "FieldDefinition.QualifiedApiName") or permission_field(str(part(r, "QualifiedApiName"))))
+                                   for r in org.tooling_query(asked[-1])}
             asked.append("SELECT Field, Parent.Name, Parent.Label, Parent.NamespacePrefix, Parent.Type FROM FieldPermissions WHERE "
-                         f"SobjectType = '{obj}' AND PermissionsRead = true AND Parent.IsOwnedByProfile = false AND Field IN ({quoted(f'{obj}.{f}' for f in names)})")
+                         f"SobjectType = '{obj}' AND PermissionsRead = true AND Parent.IsOwnedByProfile = false AND Field IN ({quoted(f'{obj}.{f}' for f in either)})")
             openers[obj] = org.query(asked[-1])
         guests: dict = {}
         for r in site_rows:
@@ -107,7 +110,7 @@ def check(plan: dict, namespace: str | None, org, audiences=None) -> dict | None
                 holders.setdefault(str(part(r, "PermissionSetId"))[:15], set()).add(str(part(r, "AssigneeId")))
             for obj, fields in sorted(wanted.items()):
                 asked.append(f"SELECT Field, ParentId FROM FieldPermissions WHERE SobjectType = '{obj}' AND PermissionsRead = true AND Field IN "
-                             f"({quoted(f'{obj}.{f}' for f in sorted(fields))}) AND ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment "
+                             f"({quoted(f'{obj}.{f}' for f in sorted({x for f in fields for x in (f, permission_field(f))}))}) AND ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment "
                              f"WHERE AssigneeId IN ({ids}))")
                 for r in org.query(asked[-1]):
                     for guest in holders.get(str(part(r, "ParentId"))[:15], ()):
@@ -128,13 +131,14 @@ def check(plan: dict, namespace: str | None, org, audiences=None) -> dict | None
         for field, label in sorted(fields.items(), key=lambda x: x[1]):
             if field not in permissionable[obj]:
                 continue  # not in the org, or a field everyone reads (a required one, Name): nothing to give
-            cannot = [name for name, guest in sites if f"{obj}.{field}" not in readable.get(guest, set())]
+            keeper = f"{obj}.{permissionable[obj][field]}"
+            cannot = [name for name, guest in sites if keeper not in readable.get(guest, set())]
             if not cannot:
                 continue
             sets = sorted({(str(part(r, "Parent.Label") or part(r, "Parent.Name")), (f"{part(r, 'Parent.NamespacePrefix')}__" if part(r, "Parent.NamespacePrefix") else "")
-                            + str(part(r, "Parent.Name"))) for r in openers[obj] if part(r, "Field") == f"{obj}.{field}"
+                            + str(part(r, "Parent.Name"))) for r in openers[obj] if part(r, "Field") == keeper
                            and part(r, "Parent.Type") in (None, "Regular")})
-            hidden.append({"question": label, "object": obj, "field": field, "sites": cannot, "sets": sets})
+            hidden.append({"question": label, "object": obj, "field": field, "opened_by": keeper.split(".", 1)[1], "sites": cannot, "sets": sets})
     return {"sites": sites, "hidden": hidden}
 
 
@@ -158,15 +162,17 @@ def follow_up(found: dict | None) -> dict | None:
     # Only the sites where some question is hidden, never every active site: a site whose guest reads every field (one holding Form
     # Flow User) named here sends the person to the wrong guest users (#295)
     every = {name for h in found["hidden"] for name in h["sites"]}
-    lines = []
-    for h in found["hidden"]:
-        where = "" if set(h["sites"]) == every else f" (on {', '.join(h['sites'])})"
-        lines.append(f"\"{h['question']}\" ({h['field']}){where}: {set_words(h['sets'])}")
+    lines, together = [], {}
+    for h in found["hidden"]:  # the parts of one address are one field to open, said once
+        together.setdefault((h["object"], h.get("opened_by") or h["field"], tuple(h["sites"])), []).append(h)
+    for (_, field, sites), parts in together.items():
+        where = "" if set(sites) == every else f" (on {', '.join(sites)})"
+        lines.append(f"{', '.join(chr(34) + h['question'] + chr(34) for h in parts)} ({field}{', one permission for all of it' if len(parts) > 1 else ''}){where}: {set_words(parts[0]['sets'])}")
     many = len(found["hidden"])
     return {"follow_up": "questions a site's guest user cannot read", "names": [h["question"] for h in found["hidden"]],
             "sites": [name for name, _ in found["sites"] if name in every],
             "skill": "the person, in Setup: Users, the site's guest user, Permission Set Assignments",
             "what": f"Signed out on {', '.join(sorted(every))}, {many} question{'s do' if many != 1 else ' does'} not show, because the site's guest user "
-                    f"cannot read {'their fields' if many != 1 else 'its field'}; a section whose every question is hidden shows as an empty box. "
+                    f"cannot read {'their fields' if len(lines) != 1 else 'their field' if many != 1 else 'its field'}; a section whose every question is hidden shows as an empty box. "
                     + "; ".join(lines) + ". Before you share the link, give the guest user a set that opens each one, in Setup. A set that opens more "
                     "than these fields opens that to anyone who is not signed in too: choose the narrowest."}

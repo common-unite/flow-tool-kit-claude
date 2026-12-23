@@ -11,6 +11,7 @@
                                  the values of a test submission, once the org's sender is ready (references/proving.md, The sender), or a refusal
     python3 emailbuild.py ask <build.json> --step deploy|settings|pdf-user|test|cleanup [--org-alias <alias>] [--form "<name>"]
                                  [--submission <Id> --contact <Id>]             the one question for that org change
+    python3 emailbuild.py same-org <build.json> --org-alias <alias> --org-id <Id>   first in the deploy command: stops it in any other org
     python3 emailbuild.py follow-ups <build.json> [--from <step>] [--org-alias <alias>]  what is left when the answer is no
     python3 emailbuild.py verify <build.json> --template <DeveloperName> --emails rows.json [--logs rows.json] [--expect text ...]
 
@@ -20,18 +21,22 @@ Output of build:
   <source-dir>/flows/<Flow>.flow-meta.xml                             a staff notification flow, only when emails.staff is set
   <out>/build.json        every template as a record too (what chatemail.py sends from chat), the Form Template settings, problems
   <out>/preview.html      every email with the sample merge values, for review
+A file that is there already is written over only when it is what the last build wrote, by its content (build.json keeps the record).
 Exit codes: 0 clean, 1 errors (nothing is written by build when there are errors), 2 bad input.
 Python 3 standard library only.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html as _html
 import json
 import os
 import re
+import shlex
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from xml.sax.saxutils import escape as xml_escape
 
@@ -41,14 +46,18 @@ os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit 
 sys.path.insert(0, _SHARED_LIB)
 import brandvalues  # noqa: E402  what each value of a brand kit may be
 import brandlook  # noqa: E402  which of the plan's styles are the form's, shared with form-design and build-template
+import siblings  # noqa: E402  build-template's scripts, used where they are
 import brandimages  # noqa: E402  this org's names for the brand kit's pictures
+import emaillook  # noqa: E402  the one letterhead, shared with form-design's canvas
 import letterhead as lh  # noqa: E402
+import listfields as lf  # noqa: E402  several choices in one answer, as a list a person can read
 from originallook import is_original  # noqa: E402  the original-look test, shared with form-design and build-template
 
 SUBMISSION = lh.SUBMISSION
 EM_DASH = chr(0x2014)  # written as a code point so no editor rewrites it
 STALE_RESUME = re.compile(r"pv9|[?&]recordId=", re.I)
 PLACEHOLDER = re.compile(r"\[[^\]\n]{2,60}\]")
+NOT_WORDS = re.compile(r"[{}<>]")  # a merge or markup, in what is only ever words
 DEV_NAME = re.compile(r"^[A-Za-z](?:[A-Za-z0-9]|_(?!_))*$")
 # A confirmation says what happens next and who to ask (the same measure form-design uses on the confirmation page)
 CONTACT = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}|\bcontact\b|\bcall\b|\bemail\b|write to|reply|"
@@ -134,6 +143,7 @@ def known_fields(org: dict, catalog: dict) -> set | None:
 
 # ---------------------------------------------------------------- style, letterhead and images
 
+
 def brand_from(catalog: dict, brand: dict, in_org: dict | None = None) -> tuple[dict, dict, dict]:
     """(style, letterhead, assets): the brand kit, and from the org's Form Style defaults only its Default Logo and alt text.
     The org's brand color and fonts are never the emails': a form built without a kit has its own look (the plugin's blue
@@ -153,6 +163,8 @@ def brand_from(catalog: dict, brand: dict, in_org: dict | None = None) -> tuple[
             if isinstance(colors.get(n), str):
                 style[key] = colors[n]
                 break
+    shape = brand.get("style") or {}
+    style.update({ours: shape[theirs] for ours, (theirs, _) in emaillook.SHAPE.items() if shape.get(theirs)})
     if isinstance(fonts.get("body"), str):
         style["font"] = fonts["body"]
     if isinstance(fonts.get("heading"), str):
@@ -192,8 +204,7 @@ def resolve_style(plan: dict, kit_style: dict) -> dict:
         s["font_css"] = f"'{s['font']}', Arial, sans-serif"
     if given.get("heading_font") and not given.get("heading_font_css"):
         s["heading_font_css"] = f"'{s['heading_font']}', Georgia, serif"
-    s["button_radius"] = s.get("Corner radius") or "4px"
-    return s
+    return emaillook.shaped(s)
 
 
 def asset_url(name: str, org: dict, problems: list, where: str) -> str | None:
@@ -202,7 +213,8 @@ def asset_url(name: str, org: dict, problems: list, where: str) -> str | None:
     if not name:
         return None
     if re.match(r"https://", name):
-        problems.append(("warning", f"{where}: {name} is used as given; it must load without signing in"))
+        problems.append(("warning", f"{where}: {name} is used as given. It must load without signing in, and it disappears from every email "
+                                    "if that website moves or removes it: say so with the preview. A Public Asset File in the org does not"))
         return name
     if name.startswith("asset:"):
         name = name[len("asset:"):]
@@ -297,6 +309,9 @@ def check_email(use: str, email: dict, plan: dict, fields: set | None) -> list:
     joined = " ".join(texts)
     if EM_DASH in joined:
         out.append(("error", f"{where}: an em-dash; use a colon, a comma or a new sentence"))
+    note = email.get("choices_note")  # it goes into the body after these checks, so it is held to its own: words only
+    if note is not None and (not isinstance(note, str) or not note.strip() or NOT_WORDS.search(note) or EM_DASH in note or PLACEHOLDER.search(note)):
+        out.append(("error", f"{where}.choices_note: plain words only, such as \"{lf.NOTE}\": no merge field, no HTML, no em-dash and no placeholder"))
     for ph in sorted(set(PLACEHOLDER.findall(plain(joined)))):
         out.append(("error", f"{where}: placeholder {ph} is still in the copy; ask for the real words, then build"))
     if STALE_RESUME.search(joined):
@@ -408,7 +423,32 @@ FIELD_LABELS = {"confirmation": "Email Template Name (Confirmation)", "saved": "
                 "resume": "Email Template Name (Resume Form)", "start": "Email Template Name (Start Form)"}
 
 
-def description(uses: list, forms: list, images: bool = False) -> str:
+HOSTED = "/file-asset-public/"  # a Public Asset File's own address
+
+
+def pictures_said(pictures: dict) -> str:
+    """Where each picture of the email loads from, as it is: a Public Asset File of the org, or somebody's website."""
+    files = [role for role, url in pictures.items() if HOSTED in url]
+    sites: dict = {}
+    for role, url in pictures.items():
+        if HOSTED not in url:
+            sites.setdefault(urllib.parse.urlsplit(url).netloc, []).append(role)
+    said = [f"the {' and '.join(files)} {'is a Public Asset File' if len(files) == 1 else 'are Public Asset Files'}"] if files else []
+    said += [f"the {' and '.join(roles)} {'loads' if len(roles) == 1 else 'load'} from the website {host}" for host, roles in sites.items()]
+    return "; ".join(said)
+
+
+def website_line(pictures: dict) -> str:
+    """What a person is told of a picture on a website, before they say yes to the email; "" when none is."""
+    away = {role: url for role, url in pictures.items() if HOSTED not in url}
+    if not away:
+        return ""
+    hosts, one = sorted({urllib.parse.urlsplit(u).netloc for u in away.values()}), len(away) == 1
+    return (f"The {' and '.join(away)} {'loads' if one else 'load'} from {' and '.join(hosts)}: if that website moves or removes {'it' if one else 'them'}, "
+            f"{'it disappears' if one else 'they disappear'} from every email, the ones already sent too. A Public Asset File in your org would stay.")
+
+
+def description(uses: list, forms: list, pictures: dict | None = None) -> str:
     """Summary first, then what uses it and its limits (the plugin's documentation standard). One template can serve the
     Save Progress and the stages resume fields at once, since both merge the same link."""
     where = f" for {', '.join(forms)}" if forms else ""
@@ -417,8 +457,8 @@ def description(uses: list, forms: list, images: bool = False) -> str:
     named = [FIELD_LABELS[u] for u in uses if u in FIELD_LABELS]
     tail = (f" Named in the Form Template's {' and '.join(named)} field{'s' if len(named) > 1 else ''}." if named
             else " Rendered by the form's staff notification flow.")
-    pictures = "; the images are Public Asset Files" if images else ""
-    return (f"{whats}{where}: {sent}.{tail} Merges direct Form Submission fields only{pictures}.")[:1000]
+    where_from = "; " + pictures_said(pictures) if pictures else ""
+    return (f"{whats}{where}: {sent}.{tail} Merges direct Form Submission fields only{where_from}.")[:1000]
 
 
 def meta_xml(t: dict) -> str:
@@ -709,8 +749,29 @@ def staff_flow_xml(form: str, template: str, to: list) -> str:
 """
 
 
-def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None = None) -> dict:
-    fields = known_fields(org, catalog)
+def choices_as_a_list(use: str, email: dict, sample: dict, several: dict, new_fields: bool) -> tuple[dict, dict, list, list]:
+    """(the email, its sample values, the list fields it merges, warnings). Each multi-select answer is merged from the formula field that
+    shows its choices as a list; without one, the email says what the semicolon between them is."""
+    texts = [email.get("subject"), email.get("heading"), *(email.get("body") or [])]
+    lists, warned, sample = [], [], dict(sample)
+    for source in dict.fromkeys(m for text in texts for m in lh.merges(str(text or "")) if m in several):
+        found = lf.offer(several[source]) if new_fields else {"why": "no new field was wanted"}
+        if "why" in found:
+            email = lf.noted(email, source)
+            if source in sample and ";" not in str(sample[source]):
+                sample[source] = re.sub(r"\s*,\s*", ";", str(sample[source]))  # the preview shows what the email will
+            warned.append(("warning", f"emails.{use}: {several[source]['label']} prints as Salesforce keeps it, with a semicolon between the choices, because "
+                                      f"{found['why']}. The email's body says what the semicolon is"))
+            continue
+        email = lf.renamed(email, source, found["name"])
+        if source in sample:
+            sample[found["name"]] = lf.sample_list(sample[source], lf.separator(several[source]["values"]))
+        lists.append(found)
+    return email, sample, lists, warned
+
+
+def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None = None, new_fields: bool = True) -> dict:
+    fields, several = known_fields(org, catalog), lf.multi_selects(org, catalog)
     kit_style, kit_head, kit_assets = brand_from(catalog, brand, names)
     problems, templates, forms, flows = [], {}, [], []
     for path, plan in plans:
@@ -736,18 +797,21 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                 continue
             local += check_email(use, email, plan, fields)
             name = email.get("name") or ""
+            email, sample, lists, warned = choices_as_a_list(use, email, emails.get("sample_merge") or {}, several, new_fields)
+            local += warned
             markup = lh.html(email, images, head, style)
-            sample = emails.get("sample_merge") or {}
             entry = {"name": name, "label": email.get("label") or default_label(form, use, name), "use": use,
                      "label_given": bool(email.get("label")),
                      "subject": "", "html": "", "preview": lh.merge_sample(lh.inner_body(markup), sample),
                      "preview_subject": lh.merge_sample(_html.escape(email.get("subject", "")), sample),
-                     "images": [u for u in images.values() if u], "forms": [form], "uses": [use]}
+                     "images": [u for u in images.values() if u], "pictures": {r: u for r, u in images.items() if u}, "list_fields": lists,
+                     "forms": [form], "uses": [use]}
             try:
                 entry["subject"] = lh.merge_lightning(email.get("subject", ""))
                 entry["html"] = lh.merge_lightning(markup)
-            except lh.MergeError:
-                pass  # check_email has reported it, and errors stop the build
+            except lh.MergeError as e:  # an email with no body is never built, whatever put the merge there
+                if ("error", f"emails.{use}: {e}") not in local:
+                    local.append(("error", f"emails.{use}: {e}"))
             prior = templates.get(name)
             if prior:
                 if (prior["subject"], prior["html"]) != (entry["subject"], entry["html"]) or (use == "staff") != ("staff" in prior["uses"]):
@@ -775,10 +839,15 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                 to = [to] if isinstance(to, str) else to
                 flows.append({"name": flow_name(form), "form": form, "template": name, "to": to})
         problems += [(level, f"{slug}: {msg}" if not msg.startswith(slug) else msg) for level, msg in local]
-        forms.append({"slug": slug, "form_template": form, "id": tpl.get("Id"), "settings": settings,
+        made = plan.get("build") or {}
+        forms.append({"slug": slug, "form_template": form, "id": tpl.get("Id") or made.get("template_id"), "settings": settings,
+                      "audience": (plan.get("intake") or {}).get("audience"),  # who fills it in, for what they need (chatemail.py)
+                      "permission_set": (made.get("chat_permission_set") or {}).get("Name"),
                       "attach_pdf": bool(tpl.get("Attach_PDF_Confirmation__c"))})
+    problems += [("error", f"one field cannot show two answers: {said}. Merge one of them only, or build with --no-list-field")
+                 for said in lf.two_answers([f for t in templates.values() for f in t["list_fields"]])]
     for t in templates.values():
-        t["description"] = description(t["uses"], t["forms"], bool(t.get("images")))
+        t["description"] = description(t["uses"], t["forms"], t["pictures"])
         if len(t["forms"]) > 1 and not t["label_given"]:
             t["label"] = t["name"].replace("_", " ")[:80]  # shared by several forms: named for itself, not the first form
     return {"templates": templates, "forms": forms, "flows": flows, "problems": problems, "org": org or {}}
@@ -792,18 +861,73 @@ def record_for(t: dict, org: dict) -> dict:
             "HtmlValue": t["html"], "IsActive": True, "Description": t["description"]}
 
 
+def beside(t: dict) -> str:
+    """What the drawing cannot show, over it: a picture that can disappear, and a field that is not in the org yet."""
+    said = [website_line(t["pictures"])] + [f"{f['source_label']} shows as a list from the new formula field {f['label']} ({f['name']}), which is made with this email."
+                                            for f in t["list_fields"] if not f["exists"]]
+    return "".join(f'<p style="font: 14px Arial, sans-serif; margin: 0 0 12px; color: #444">{_html.escape(line)}</p>' for line in said if line)
+
+
+PREVIEW_HEAD = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Email preview</title></head>'
+
+
 def preview_page(result: dict) -> str:
     cards = []
     for t in result["templates"].values():
         cards.append(f'<section style="margin: 0 0 48px"><h2 style="font: 600 20px Arial, sans-serif; margin: 0 0 4px">'
                      f'{_html.escape(" and ".join(USES[u]["what"] for u in t["uses"]))}: {_html.escape(", ".join(t["forms"]))}</h2>'
                      f'<p style="font: 14px Arial, sans-serif; margin: 0 0 12px; color: #444">Template {_html.escape(t["name"])} · '
-                     f'Subject: {t["preview_subject"]}</p><div style="border: 1px solid #ddd">{t["preview"]}</div></section>')
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>Email preview</title></head><body style="margin: 0; padding: 24px 16px; background: #ffffff; color: #181818">'
+                     f'Subject: {t["preview_subject"]}</p>{beside(t)}<div style="border: 1px solid #ddd">{t["preview"]}</div></section>')
+    return (PREVIEW_HEAD + '<body style="margin: 0; padding: 24px 16px; background: #ffffff; color: #181818">'
             '<main style="max-width: 680px; margin: 0 auto"><h1 style="font: 600 24px Arial, sans-serif">Email preview</h1>'
             '<p style="font: 14px Arial, sans-serif">Sample values stand in for the merge fields. The deployed templates merge each '
             'submission\'s own answers.</p>' + "".join(cards) + "</main></body></html>")
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def held(path: str) -> str | None:
+    """What a file holds; None when there is none, and "" when it is nothing a build of ours could have written."""
+    if not os.path.lexists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, ValueError):
+        return ""
+
+
+class Earlier:
+    """What the last build in this folder wrote, by its content: the only files a build writes over. A file by the same name that holds
+    anything else is the person's, or another build's, or was changed since."""
+
+    def __init__(self, out: str, forms: list):
+        self.at, self.files, self.known, self.readable = os.path.join(out, "build.json"), {}, set(), False
+        text = held(self.at)
+        try:
+            old = json.loads(text) if text else {}
+            names = {str(f[k]) for f in old["form_templates"] for k in ("slug", "form_template")} if old else set()
+            self.readable = text is None or bool(old.get("build_version") and names & {str(f[k]) for f in forms for k in ("slug", "form_template")})
+            if self.readable and old:
+                self.files = dict(old.get("files") or {})
+                self.known = set(self.files.values())
+                if "files" not in old:  # a build before 2.2.81 kept no record: what it wrote is made again from what it says it built
+                    for r in (t["record"] for t in old["templates"]):
+                        self.known |= {digest(r["HtmlValue"]), digest(meta_xml({"description": r["Description"], "label": r["Name"], "subject": r["Subject"]}))}
+                    self.known |= {digest(staff_flow_xml(f["form"], f["template"], f["to"])) for f in old["flows"]}
+                    page = held(os.path.join(out, "preview.html")) or ""
+                    self.known |= {digest(page)} if page.startswith(PREVIEW_HEAD) else set()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.readable = False
+
+    def ours(self, path: str, text: str) -> bool:
+        """Whether this text may be written there."""
+        if path == self.at:
+            return self.readable
+        have = held(path)
+        return have is None or have == text or bool(have) and digest(have) in self.known
 
 
 def write_if_changed(path: str, text: str) -> bool:
@@ -826,15 +950,50 @@ def report(problems: list) -> int:
     return len(errors)
 
 
+def sets_read(org: dict) -> list | None:
+    """The org's permission sets our names could meet, or None when they were not read. Anything that is not whole rows is a stop."""
+    if org.get("permission_sets") is None:
+        return None
+    held = org["permission_sets"]
+    for key in ("result", "records"):  # as rows() takes them, but an answer that holds no rows is never "none"
+        held = held[key] if isinstance(held, dict) and key in held else held
+    if not isinstance(held, list) or not all(isinstance(r, dict) and r.get("Name") and r.get("Label") for r in held):
+        raise InputError(f"the org context's permission_sets are not the rows of: {lf.SETS_SOQL}")
+    return held
+
+
+def access_sets(result: dict, src: str, earlier: Earlier) -> tuple[list[dict], list[tuple[str, str]]]:
+    """(the permission set for each form's new list fields, under a name no set in the org has and no other file of the project;
+    [(path, text)] of the fields and the sets). Nothing is written here."""
+    sets, files, read = [], [], sets_read(result["org"])
+    for form in {t["forms"][0]: None for t in result["templates"].values() if any(not f["exists"] for f in t["list_fields"])}:
+        new = list({f["name"]: f for t in result["templates"].values() if t["forms"][0] == form for f in t["list_fields"] if not f["exists"]}.values())
+        taken = [*(read or []), *({"Name": s["name"], "Label": s["label"]} for s in sets)]
+        while True:
+            pair = lf.free_set(form, taken)
+            if not pair:
+                raise InputError(f"the org or this project has a permission set for every name this build tries for {form} ({lf.set_pairs(form)[0][0]} and the ones after it): "
+                                 "nothing was written. Build with --no-list-field")
+            path, text = os.path.join(src, "permissionsets", pair[0] + ".permissionset-meta.xml"), lf.set_xml(form, new, pair[1])
+            if earlier.ours(path, text):
+                break
+            taken.append({"Name": pair[0], "Label": pair[0]})
+        fields = [(os.path.join(src, "objects", SUBMISSION, "fields", f["name"] + ".field-meta.xml"), lf.field_xml(f)) for f in new]
+        files += [*fields, (path, text)]
+        sets.append({"name": pair[0], "label": pair[1], "file": path, "form": form, "fields": [f["name"] for f in new], "field_files": [p for p, _ in fields],
+                     "checked": read is not None})
+    return sets, files
+
+
 def cmd_build(a, write: bool) -> int:
     plans = [(p, read_json(p, "plan")) for p in a.plans]
     org = read_json(a.org, "org context") or {}
-    for key in ("assets", "submission_fields"):
+    for key in ("assets", "submission_fields", "picklist_values"):
         if key in org and not isinstance(org[key], list):
             org[key] = rows(org[key])
     catalog = read_json(a.catalog, "catalog") or {}
     brand = read_kit(a.brand)
-    result = build(plans, org, catalog, brand, kit_names(brand, a.plans[0], org.get("org_id"), a.config))
+    result = build(plans, org, catalog, brand, kit_names(brand, a.plans[0], org.get("org_id"), a.config), not a.no_list_field)
     errors = report(result["problems"])
     if errors:
         print(f"{errors} error(s); nothing written. Fix plan.json (or the org context) and run again.")
@@ -844,30 +1003,32 @@ def cmd_build(a, write: bool) -> int:
         return 0
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.plans[0])), "emails")
     src = a.source_dir
-    written = []
+    earlier, files = Earlier(out, result["forms"]), []
     for t in result["templates"].values():
         base = os.path.join(src, "email", "unfiled$public", t["name"])
-        if write_if_changed(base + ".email", t["html"]):
-            written.append(base + ".email")
-        if write_if_changed(base + ".email-meta.xml", meta_xml(t)):
-            written.append(base + ".email-meta.xml")
-    for f in result["flows"]:
-        path = os.path.join(src, "flows", f["name"] + ".flow-meta.xml")
-        if write_if_changed(path, staff_flow_xml(f["form"], f["template"], f["to"])):
-            written.append(path)
+        files += [(base + ".email", t["html"]), (base + ".email-meta.xml", meta_xml(t))]
+    files += [(os.path.join(src, "flows", f["name"] + ".flow-meta.xml"), staff_flow_xml(f["form"], f["template"], f["to"])) for f in result["flows"]]
+    sets, more = access_sets(result, src, earlier)
+    files += [*more, (os.path.join(out, "preview.html"), preview_page(result))]
     summary = {
         "build_version": 1,
         "org": {k: result["org"].get(k) for k in ("org_id", "instance_url") if result["org"].get(k)},
-        "templates": [{"name": t["name"], "label": t["label"], "uses": t["uses"], "forms": t["forms"], "images": t["images"],
+        "templates": [{"name": t["name"], "label": t["label"], "uses": t["uses"], "forms": t["forms"], "images": t["images"], "pictures": t["pictures"], "list_fields": t["list_fields"],
                        "file": os.path.join(src, "email", "unfiled$public", t["name"] + ".email"),
                        "record": record_for(t, result["org"])} for t in result["templates"].values()],
         "form_templates": result["forms"],
+        "permission_sets": sets,
         "flows": [{**f, "file": os.path.join(src, "flows", f["name"] + ".flow-meta.xml")} for f in result["flows"]],
         "warnings": [m for lvl, m in result["problems"] if lvl == "warning"],
+        "files": {**earlier.files, **{path: digest(text) for path, text in files}},
     }
-    for name, text in (("build.json", json.dumps(summary, indent=1) + "\n"), ("preview.html", preview_page(result))):
-        if write_if_changed(os.path.join(out, name), text):
-            written.append(os.path.join(out, name))
+    files.append((earlier.at, json.dumps(summary, indent=1) + "\n"))
+    kept = [path for path, text in files if not earlier.ours(path, text)]
+    if kept:
+        raise InputError(f"{', '.join(kept)}: in your project already, and not what the last build of this email wrote there, so nothing was written over and nothing was "
+                         "written. It is someone else's, another build's, or was changed since. Move or rename it, or give the email another name in the plan, and build again; "
+                         "forms that share a template are built together, in one command")
+    written = [path for path, text in files if write_if_changed(path, text)]
     print(f"built {len(result['templates'])} template(s), {len(result['flows'])} flow(s); {len(written)} file(s) written")
     for w in written:
         print("  " + w)
@@ -1118,14 +1279,32 @@ def step_parts(summary: dict, step: str, alias: str, form: str | None, submissio
     templates = [t["name"] for t in summary.get("templates") or []]
     flows = [f["name"] for f in summary.get("flows") or []]
     if step == "deploy":
-        files = [t.get("file") for t in summary.get("templates") or [] if t.get("file")]
-        folders = sorted({os.path.dirname(os.path.dirname(f)) for f in files}) or ["force-app/main/default/email"]
-        folders += sorted({os.path.dirname(f["file"]) for f in summary.get("flows") or [] if f.get("file")})
-        command = "sf project deploy start " + " ".join("--source-dir " + (f'"{d}"' if " " in d else d) for d in folders) + f" --target-org {alias}"
-        what = f"the email template{'s' if len(templates) != 1 else ''} {', '.join(templates)}" + (
-            f" and the staff notification flow{'s' if len(flows) != 1 else ''} {', '.join(flows)}" if flows else "")
-        return {"question": f"Deploy {what} to {alias}? Nothing else in the org changes, and no email is sent.",
-                "yes": "Deploy now", "follow_up": f"Deploy {what}: `{command}`", "command": command}
+        sets = summary.get("permission_sets") or []
+        # Each file by its name, never its folder: the project's other templates and flows are not in the question (each takes its -meta.xml with it)
+        files = list(dict.fromkeys(x["file"] for k in ("templates", "flows") for x in summary.get(k) or []))
+        files += sorted({path for s in sets for path in (*s["field_files"], s["file"])})
+        org_id = (summary.get("org") or {}).get("org_id")
+        if not org_id:
+            why = "the build does not say which org it was made for: build again with that org's context (--org org.json)"
+            return {"question": None, "yes": None, "blocked": [why], "follow_up": f"Deploy the emails. First: {why}"}
+        command = f"python3 {shlex.quote(os.path.abspath(__file__))} same-org {shlex.quote(summary['at'])} --org-alias {alias} --org-id {org_id} && "
+        command += "sf project deploy start " + " ".join(f"--source-dir {shlex.quote(f)}" for f in files) + f" --target-org {alias}"
+        command += "".join(f" && sf org assign permset --name {s['name']} --target-org {alias}" for s in sets)
+        parts = [f"the email template{'s' if len(templates) != 1 else ''} {', '.join(templates)}"]
+        parts += [f"the staff notification flow{'s' if len(flows) != 1 else ''} {', '.join(flows)}"] if flows else []
+        new = list(dict.fromkeys(f for s in sets for f in s["fields"]))
+        parts += [f"the new formula field{'s' if len(new) != 1 else ''} {', '.join(new)} on Form Submission, which show{'s' if len(new) == 1 else ''} several choices as a list",
+                  f"the permission set{'s' if len(sets) != 1 else ''} {', '.join(s['name'] for s in sets)}, with Read on {'it' if len(new) == 1 else 'them'} and nothing else, "
+                  f"given to the user {alias} is signed in as"] if new else []
+        what = " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+        declined = f" Without the new field{'s' if len(new) != 1 else ''}, the email shows the choices with a semicolon between them and says so (build --no-list-field)." if new else ""
+        unread = [s["name"] for s in sets if not s.get("checked")]
+        if unread:
+            why = (f"whether {alias} has a permission set named {' or '.join(unread)} already was not read, and one it has would be changed and given to that user with all it "
+                   f"opens. Run this query there, put its rows in org.json as permission_sets, and build again: {lf.SETS_SOQL}")
+            return {"question": None, "yes": None, "blocked": [why], "follow_up": f"Deploy {what}. First: {why}"}
+        return {"question": f"Deploy {what} to {alias} (org {org_id})? Nothing else in the org changes, and no email is sent.{declined}",
+                "yes": "Deploy now", "follow_up": f"Deploy {what}: `{command}`", "command": command, "files": files}
     if step == "settings":
         forms = [f for f in summary.get("form_templates") or [] if f.get("settings") and (not form or f.get("form_template") == form)]
         rows = [f"{f['form_template']}: " + ", ".join(f"{k} = {value_text(v)}" for k, v in f["settings"].items()) for f in forms]
@@ -1180,6 +1359,10 @@ def cmd_ask(a) -> int:
     parts = step_parts(summary, a.step, a.org_alias, a.form, submission, contact, plans, config)
     if a.step == "test":
         refuse(parts.get("blocked") or [])
+    elif parts.get("blocked"):
+        raise InputError("nothing is asked yet: " + "; ".join(parts["blocked"]))
+    if a.step == "deploy" and a.org_alias != NO_ALIAS:
+        same_org(summary, a.org_alias)
     out = {"step": a.step, "question": parts["question"], "options": [f"A. {parts['yes']}", "B. List it as a follow-up"],
            "rule": "Ask this alone, in its own message, and end the turn. Do only this, after a yes in a later message. B, a no, a refusal or "
                    "a failure is a stop: give the lines in on_b and ask nothing further.",
@@ -1188,7 +1371,7 @@ def cmd_ask(a) -> int:
         out["offer_first"] = ("The render, which creates and sends nothing: `emailbuild.py render-apex <template> <an existing Form Submission Id>`. "
                               "Offer it before this question, once the template is in the org.")
     if parts.get("command"):
-        out["command"] = parts["command"]
+        out.update(command=parts["command"], files=parts["files"])
     print(json.dumps(out, indent=1, ensure_ascii=False))
     return 0
 
@@ -1203,9 +1386,49 @@ def cmd_follow_ups(a) -> int:
 def read_build(path: str) -> dict:
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, ValueError) as e:
+            return {**json.load(fh), "at": os.path.abspath(path)}
+    except (OSError, ValueError, TypeError) as e:
         raise InputError(f"cannot read {path}: {e}")
+
+
+NO_ALIAS = "<org-alias>"
+
+
+def signed_in(alias: str):
+    """The org an alias is signed in to now, through build-template's own class (sforg.Org)."""
+    scripts = siblings.find(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build-template", subdir="scripts", markers=["sforg.py"])
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    import sforg
+    return sforg.Org(alias)
+
+
+def same_org(summary: dict, alias: str, org_id: str | None = None) -> str:
+    """The org's Id, when the alias is still the org this build read (and the yes named) and no permission set there has a name of this build's.
+    Anything else is a stop: a name that was free in one org may be a set with far more access in another."""
+    built = str((summary.get("org") or {}).get("org_id") or "")
+    if not built or org_id and org_id[:15] != built[:15]:
+        raise InputError("this build is not the one the question was about, or does not say which org it was made for. Nothing was deployed: ask again")
+    names = {str(s[k]).casefold(): s["name"] for s in summary.get("permission_sets") or [] for k in ("name", "label")}
+    try:
+        org = signed_in(alias)
+        now = str((org.query("SELECT Id FROM Organization") or [{}])[0].get("Id") or "")
+        rows_now = org.query(lf.SETS_SOQL) if names and now[:15] == built[:15] else []
+    except (siblings.NotFound, RuntimeError) as e:  # sforg's BuildError is a RuntimeError
+        raise InputError(f"which org {alias} is could not be read, so nothing was deployed: {e}")
+    if now[:15] != built[:15]:
+        raise InputError(f"{alias} is org {now or 'unknown'}, and these emails were built for org {built}. Nothing was deployed. Use the alias of that org, or build again "
+                         "with this org's context and ask again")
+    there = sorted({names[str(r.get(k)).casefold()] for r in rows_now for k in ("Name", "Label") if str(r.get(k)).casefold() in names})
+    if there:
+        raise InputError(f"{alias} has a permission set named {', '.join(there)} now, and one it has is never changed or given to anyone. Nothing was deployed. Read the org "
+                         "context again, build again and ask again. When it is this email's own, deployed but not given yet, give it in Setup")
+    return now
+
+
+def cmd_same_org(a) -> int:
+    print(f"{a.org_alias} is org {same_org(read_build(a.build), a.org_alias, a.org_id)}, the one these emails were built for")
+    return 0
 
 
 LOG_HINTS = (
@@ -1279,6 +1502,8 @@ def main(argv=None) -> int:
         p.add_argument("--catalog", help="org-catalog's catalog.json (brand kit and Form Submission fields)")
         p.add_argument("--brand", help="the brand kit's brand-kit.json, as read from its design system (colors, fonts, pictures, voice)")
         p.add_argument("--config", help="flow-tool-kit.json, for this org's names for the kit's pictures (default: found above the plan)")
+        p.add_argument("--no-list-field", action="store_true", help="make no formula field for an answer with several choices: the email shows them as Salesforce "
+                       "keeps them, and says what the semicolon is")
         p.add_argument("--source-dir", default=os.path.join("force-app", "main", "default"))
         p.add_argument("--out", help="where build.json and preview.html go (default: an emails folder beside the first plan)")
     p = sub.add_parser("check-images")
@@ -1302,12 +1527,16 @@ def main(argv=None) -> int:
             p.add_argument("--step", required=True, choices=ORG_STEPS)
         else:
             p.add_argument("--from", dest="start", choices=ORG_STEPS, default=ORG_STEPS[0])
-        p.add_argument("--org-alias", default="<org-alias>")
+        p.add_argument("--org-alias", default=NO_ALIAS)
         p.add_argument("--plan", action="append", help="the form's plan.json (default: the one beside the build's folder)")
         p.add_argument("--config", help="flow-tool-kit.json (default: found above the build)")
         p.add_argument("--form", help="the Form Template's Name, when the build covers several")
         p.add_argument("--submission", help="the test submission's Id, read back from the org")
         p.add_argument("--contact", help="the Id of the Contact the test created, read back from the org")
+    p = sub.add_parser("same-org")
+    p.add_argument("build")
+    p.add_argument("--org-alias", required=True)
+    p.add_argument("--org-id", required=True, help="the org the question named")
     p = sub.add_parser("verify")
     p.add_argument("build")
     p.add_argument("--template", required=True)
@@ -1321,7 +1550,7 @@ def main(argv=None) -> int:
         if a.cmd in ("build", "check"):
             return cmd_build(a, write=a.cmd == "build")
         return {"check-images": cmd_check_images, "render-apex": cmd_render_apex, "test-submission": cmd_test_submission,
-                "ask": cmd_ask, "follow-ups": cmd_follow_ups, "verify": cmd_verify}[a.cmd](a)
+                "ask": cmd_ask, "same-org": cmd_same_org, "follow-ups": cmd_follow_ups, "verify": cmd_verify}[a.cmd](a)
     except InputError as e:
         print(f"ERROR: {e}")
         return 2

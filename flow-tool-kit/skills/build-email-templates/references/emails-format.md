@@ -40,6 +40,7 @@ The build reads form-design's `plan.json` as it is. It uses these keys and ignor
 | `name` | The template's developer name: letters, digits and single underscores, starting with a letter, at most 80 characters. Name it for the form and its job (`Volunteer_Application_Confirmation`); a shared one for the organization (`Riverside_Resume_Link`) |
 | `label` | Optional display name; default "<form name> Confirmation" and so on, or the developer name with spaces for a shared template |
 | `subject`, `heading`, `body`, `button` | The words. `button.url` is a full `https://` address or one merge |
+| `choices_note` | Optional: the words beside an answer with several choices when no list field is made ([merge-fields.md](merge-fields.md)); default "a semicolon separates each choice". Plain words only: a merge field, HTML or a placeholder in it stops the build |
 | `no_email_reason` | Why a form has no confirmation (it collects no email, or it is anonymous) |
 
 **Sharing a template.** The same `name` in several plans (or in `saved` and `resume`) builds one template when the emails are identical, and sets it on every Form Template that names it. Different emails under one name stop the build. One shared Save Progress and resume template per organization is the usual choice.
@@ -51,7 +52,9 @@ The build reads form-design's `plan.json` as it is. It uses these keys and ignor
  "org_id": "00D000000000001AAA",
  "instance_url": "https://riverside-sandbox.my.salesforce.com",
  "assets": [{"DeveloperName": "Riverside_Logo", "NamespacePrefix": null, "IsVisibleByExternalUsers": true}],
- "submission_fields": ["FlowToolKit__Contact1_First_Name__c", "Project_Title__c"]
+ "submission_fields": [{"QualifiedApiName": "Project_Title__c", "DataType": "Text(255)", "Label": "Project Title", "Description": null}],
+ "picklist_values": [{"EntityParticle": {"QualifiedApiName": "Topics__c"}, "Value": "Composting", "Label": "Composting"}],
+ "permission_sets": [{"Name": "Riverside_Staff", "Label": "Riverside Staff"}]
 }
 ```
 
@@ -59,7 +62,9 @@ The build reads form-design's `plan.json` as it is. It uses these keys and ignor
 - `instance_url`: the My Domain URL (references/brand-and-images.md).
 - `assets`: the ContentAsset rows, as the query returns them.
 - In chat, `chatemail.py context` writes this file from narrow reads. The list of every field is for Claude Code only.
-- `submission_fields`: `SELECT QualifiedApiName FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = 'FlowToolKit__Form_Submission__c'` (a Tooling or data query). Or pass org-catalog's catalog with `--catalog`, which carries the same list and the brand kit.
+- `submission_fields`: `SELECT QualifiedApiName, DataType, Label, Description FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = 'FlowToolKit__Form_Submission__c'` (a Tooling or data query). Plain names do too, but then an answer with several choices is not known as one and prints with semicolons.
+- `picklist_values`, when an email merges a multi-select: `SELECT EntityParticle.QualifiedApiName, Value, Label FROM PicklistValueInfo WHERE EntityParticle.EntityDefinition.QualifiedApiName = 'FlowToolKit__Form_Submission__c' AND EntityParticle.QualifiedApiName IN ('<Field>')` (a data query, never Tooling). org-catalog's catalog (`--catalog`) carries the field list and the brand kit, and knows which answers are multi-selects, but never their choices: without these rows the email keeps the stored text and says what the semicolon is.
+- `permission_sets`, in Claude Code when the build makes a list field: `SELECT Name, Label FROM PermissionSet WHERE Name LIKE '%Email_Fields%' OR Label LIKE '%Email Fields%'` (a data query; an empty list when it finds none). The build takes a name none of them has, and `ask --step deploy` asks nothing until this was read: a set the org has already is never changed or given to anyone. The question and its command are for the org in `org_id` alone: both read which org the alias is, and its sets again, and stop when it is another org or the name is taken. In chat, `chatemail.py template` reads it itself.
 
 Rows can be pasted as a connector returns them: a list, `{"records": [...]}` or `{"result": {"records": [...]}}`.
 
@@ -68,9 +73,12 @@ Rows can be pasted as a connector returns them: a list, `{"records": [...]}` or 
 | File | What it is |
 |---|---|
 | `force-app/main/default/email/unfiled$public/<name>.email` and `.email-meta.xml` | Each template as metadata: a Lightning template (`uiType` SFX, type custom) on Form Submission, in the public unfiled folder |
+| `force-app/main/default/objects/FlowToolKit__Form_Submission__c/fields/<Field>_List__c.field-meta.xml`, `permissionsets/<Form>_Email_Fields.permissionset-meta.xml` | Only for an answer with several choices the org has no list field for ([merge-fields.md](merge-fields.md)) |
 | `force-app/main/default/flows/Form_Submission_After_Save_Notify_Staff_<Form>.flow-meta.xml` | A staff notification flow, active, one per form that asks for one |
 | `_forms/<slug>/emails/build.json` | Every template with its `record` (the same template as an EmailTemplate record, which `chatemail.py` sends from chat after its own yes), the Form Template `settings` to set per form, the flows and the warnings |
 | `_forms/<slug>/emails/preview.html` | Every email with the sample values, for review; publish it as an artifact if the person wants a link |
+
+**Only its own files are written over.** `build.json` keeps a record of what the build wrote (`files`), and a rebuild changes a file only when it still holds exactly that. A file by the same name with anything else in it (yours, another build's, or one changed by hand) stops the build before it writes anything, and a permission set takes its next name instead. Build forms that share a template together, in one command.
 
 `--source-dir` moves the metadata (default `force-app/main/default`); `--out` moves `build.json` and `preview.html`.
 

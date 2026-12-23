@@ -494,6 +494,11 @@ def consents(plan: dict) -> list[str]:
     lines = []
     for _, _, _, section, where in planrules._sections(plan):
         for i, f in enumerate(section.get("fields") or []):
+            if f.get("required") and (words := typed_mark(str(f.get("label") or ""))):
+                if f.get("attestation_text") == f["label"]:
+                    f["attestation_text"] = words
+                f["label"] = words
+                lines.append(f"{where}.fields[{i}]: {words!r} is required, so the form draws its mark: the one typed in the source's label is gone")
             if f.get("control") == "Checkbox" and f.get("variant") in (None, "standard") and starterlook.CONSENT.search(str(f.get("label") or "")):
                 f["variant"] = "attestation"
                 f.setdefault("attestation_text", f.get("label"))
@@ -501,6 +506,12 @@ def consents(plan: dict) -> list[str]:
             if f.get("control") == "Checkbox" and f.get("variant") == "attestation" and required_mark(f):
                 lines.append(f"{where}.fields[{i}]: {f.get('label')!r} is required, so its statement ends with the required mark")
     return lines
+
+
+def typed_mark(label: str) -> str | None:
+    """The label without the required mark its source typed into it ("Phone *", "* Phone"), or None when it has none or is nothing else."""
+    bare = re.sub(r"^\s*\*+\s*|\s*(?<!\*)\*\s*$", "", label)
+    return bare if bare and bare != label else None
 
 
 def required_mark(f: dict) -> bool:

@@ -209,6 +209,20 @@ def which_person(label: str, intent: str, person=None) -> str:
     return "2" if PERSON_TWO.search(f"{label} {intent}") else "1"
 
 
+HOME, PEOPLE, COUNT = {"household", "family", "home", "house"}, {"people", "person", "member", "individual", "resident", "occupant"}, re.compile(r"\b(?:number|count) of\b|\bhow many\b|\btotal\b")
+BESIDE = {"size", "how", "of", "in", "the", "your", "you", "our", "is", "are", "what", "there", "live", "living", "currently", "including", "include",
+          "yourself", "please", "enter", "a", "at", "who", "number", "many", "total", "count"}
+
+
+def household_size(label: str | None) -> bool:
+    """Whether a label asks how many people the household has, and nothing narrower: "Number Of Household Members", "How many people live in
+    your home?", "Family size". "How many household members are veterans?" counts something else, "Household members" asks who, and a "Family
+    member number" is an account's (issue 705)."""
+    line = words(label)
+    said = set(line)
+    return bool(said & HOME and ("size" in said or (said & PEOPLE and COUNT.search(" ".join(line)))) and not said - HOME - PEOPLE - BESIDE)
+
+
 def concept_for(q: set[str], obj: str, fields: dict, person: str):
     """(concept, [field names], exact) for the first concept the label names that the object has a field for."""
     for name, phrases, targets in CONCEPTS:
@@ -303,7 +317,8 @@ def check(catalog: dict, obj: str, label: str, intent: str = "", kind: str | Non
         else:
             pile.append(entry(name, why))
 
-    concept = concept_for(q, obj, fields, person)
+    size = resolve("Household_Size__c", fields) if obj == SUBMISSION and household_size(label) else None
+    concept = ("household size", [size], True) if size else concept_for(q, obj, fields, person)
     if concept:
         name, found, exact = concept
         for f in found:

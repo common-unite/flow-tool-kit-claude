@@ -789,6 +789,25 @@ def page_foot(ir: dict) -> dict:
     return {pagewords.FOOTER_FORM: pagewords.PACKAGED_FOOTER, pagewords.FOOTER_TEXT: f"<p>{html.escape(text, quote=False)}</p>"} if text else {}
 
 
+FOOT_CONTACT = "printed at the foot of a page"
+
+
+def foot_contacts(plan: dict, ir: dict) -> list[dict]:
+    """An email or phone number a page prints at its foot that is not in the form's footer (only what every page prints there is), and where it
+    went, for the canvas notes (issue 693: page 1's email was in the confirmation alone, and nothing said so)."""
+    form, said = ir.get("form") or {}, str((plan.get("template") or {}).get("Confirmation_Page_Message__c") or "")
+    return [{"change": f"“{c}”, {FOOT_CONTACT}, is " + ("in the confirmation message, not in the form's footer" if c in said else "left out"),
+             "why": "only the line every page prints at its foot becomes the form's footer", "kind": "web"}
+            for c in map(str, form.get("contacts") or []) if c not in str(form.get("footer_text") or "")]
+
+
+def note_foot_contacts(plan: dict, ir: dict) -> None:
+    """Those lines on the plan, written anew: what the confirmation says can change after the starter plan."""
+    kept = [c for c in plan.get("changes_from_source") or [] if FOOT_CONTACT not in str((c or {}).get("change"))]
+    if kept != (plan.get("changes_from_source") or []) or foot_contacts(plan, ir):
+        plan["changes_from_source"] = kept + foot_contacts(plan, ir)
+
+
 def fill_contact(plan: dict, contact: str, old: str = CONTACT_PLACEHOLDER) -> None:
     """The confirmation and the emails name `contact` in place of `old`, and its question is no longer asked."""
     template = plan["template"]
@@ -1078,11 +1097,12 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         questions.append({"ask": f"Show/hide rules kept in the source's words on {', '.join(map(str, shown_by_words))}; check each on the canvas.",
                           "why": "A rule on more than one choice is finished by hand"})
     for wrong in (ir.get("form") or {}).get("price_mismatches") or []:  # never copied in silence (issue 656)
-        questions.append({"ask": f"Which price is right for {wrong['choice']!r}? The original prints {wrong['printed']} and its own "
-                                 f"calculation counts {wrong['counted']}.",
-                          "why": "The original's words and its calculation give two amounts"})
+        questions.append({"ask": f"Which price is right for {wrong['choice']!r}? On the original page, "
+                                 + (wrong.get("said") or f"the words show {wrong['printed']} and the choice carries {wrong['counted']}") + ".",
+                          "why": "The page holds two amounts and does not settle which one is charged"})
     known, said_by = target_objects(ir, folder)
-    decisions = []
+    decisions = [{"what": f"The price of {right['choice']!r} is {right['printed']}", "why": f"On the original page, {right['said']}"}
+                 for right in (ir.get("form") or {}).get("prices_settled") or []]
     if known:
         decisions.append({"what": f"The form creates or updates {', '.join(known)} (intake.objects)", "why": f"Named by {said_by}"})
     else:
@@ -1175,6 +1195,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             plan.setdefault("changes_from_source", []).append(
                 {"change": f"“{text['text']}” is left out", "why": text["reason"], "kind": "web",
                  **({"page": text["page"]} if text.get("page") else {})})  # a web form's text has no printed page
+    note_foot_contacts(plan, ir)
     if not plan["emails"]:
         plan["no_email_reason"] = "The form collects no email address"
     return plan

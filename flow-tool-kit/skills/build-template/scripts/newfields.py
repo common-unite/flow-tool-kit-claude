@@ -16,7 +16,7 @@ CustomField file per new field, on the object the plan names (Form Submission, o
 org), and one permission set that grants Read and Edit on all of them, for the people who fill in the form (guest
 user, portal users or staff). Then deploy with the Salesforce CLI from Claude Code:
 
-    sf project deploy start --source-dir <project-dir>/force-app/main/default/objects <project-dir>/force-app/main/default/permissionsets --target-org <org-alias>
+    sf project deploy start --source-dir <each file it wrote> --target-org <org-alias>      (printed whole, as `deploy`: never a folder)
 
 Each field gets a description at creation (the documentation standard): what the question captures and where it is
 used. On Form Submission there is no inline help by default, because a respondent can see it. The field type comes from
@@ -55,6 +55,7 @@ import html
 import json
 import pathlib
 import re
+import shlex
 import sys
 import xml.etree.ElementTree as ET
 
@@ -63,6 +64,8 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import brandimages  # noqa: E402  flow-tool-kit.json's entry for one org, one copy with brand-kit and the emails
+from addressparts import permission_field  # noqa: E402  an address part's access is its compound field's (issue 693)
+import chatcreates  # noqa: E402  what a single new field cannot be, said before it is promised (issue 705)
 import fieldmeaning  # noqa: E402  the meaning check: a field that already means the same is used before a new one
 
 N = "FlowToolKit__"
@@ -124,7 +127,7 @@ def control_type(field: dict) -> tuple[str, str]:
         return "LongTextArea", "<length>32768</length><visibleLines>3</visibleLines>"
     if control == "TextInput":
         return "Text", "<length>255</length>"
-    raise ValueError(f"{field.get('field')}: a {control} cannot be a single new field; build it as its own section")
+    raise ValueError(f"{field.get('label') or field.get('field')} cannot be created: {chatcreates.no_field(field) or 'it is not one field'}")
 
 
 def description(field: dict, form: str) -> str:
@@ -874,7 +877,7 @@ def asked_fields(plan: dict, namespace: str | None) -> dict:
             component = components.get(section.get("component")) or {}
             for field in section.get("fields") or []:
                 obj = object_name(field.get("object") or component.get("object") or section.get("object") or "Form_Submission__c")
-                name = orgsets.local(f"{obj}.{str(field.get('field') or '').replace('*__', N)}", namespace)
+                name = orgsets.local(f"{obj}.{permission_field(str(field.get('field') or '').replace('*__', N))}", namespace)
                 if orgsets.own_field(name.split(".", 1)[1]):
                     out.setdefault(name, question_label(field))
     return out
@@ -1467,7 +1470,8 @@ def main(argv=None):
     except ValueError as error:
         sys.exit(f"newfields: {error}")
     print(json.dumps({"written": written, "permission_set": permission_set_name(plan, args.permission_set),
-                      "next": "deploy them (sf project deploy start), assign the permission set to you and to the people who fill in the form "
+                      "deploy": "sf project deploy start " + " ".join(f"--source-dir {shlex.quote(f)}" for f in written) + " --target-org <org-alias>",
+                      "next": "deploy them (the deploy command here: these files and no others), assign the permission set to you and to the people who fill in the form "
                               "(sf org assign permset), and run the build; the yes to the list covered all three"} if written
                      else {"written": [], "next": "the plan has no new fields"}, indent=1))
     return 0

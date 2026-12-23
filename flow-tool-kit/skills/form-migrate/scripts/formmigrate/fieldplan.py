@@ -47,6 +47,7 @@ from dataclasses import dataclass, field as dataclass_field
 
 from . import commonsections, dateparts, signers  # commonsections puts the plugin's shared/lib on the path
 
+import fieldmeaning  # noqa: E402  what a label asks, one copy with the design's field check
 import otherparty  # noqa: E402  whose answer a question asks for: the applicant's own or another party's
 
 # Which role a connector node implies. Node order decides slot 1 vs slot 2 when
@@ -338,6 +339,8 @@ _WEAK = {"name": 0.3}
 
 
 def _tokens(text: str) -> set[str]:
+    if fieldmeaning.household_size(text):  # "Number Of Household Members" is the package's Household Size (issue 705)
+        return {"householdsize"}
     raw = set(_WORD_RE.findall((text or "").lower()))
     concepts = set()
     for concept, detect, also, absorbs in _CONCEPTS:

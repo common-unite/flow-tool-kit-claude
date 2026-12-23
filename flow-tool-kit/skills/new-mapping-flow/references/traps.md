@@ -41,7 +41,7 @@ Name a running user with a Platform Event Subscriber Config (no Setup screen cre
 </PlatformEventSubscriberConfig>
 ```
 
-Deploy it (`sf project deploy start -d platformEventSubscriberConfigs -o <org-alias>`), then Setup, Platform Events, Form Submission Convert, Subscriptions, Manage: **Suspend**, then **Resume**. Choose an active administrator who will stay active; if that user is deactivated, name another the same way. Records the conversion creates then show that user as creator and owner; the trigger still runs in system context.
+Deploy it (`sf project deploy start -d <that file> -o <org-alias>`), then Setup, Platform Events, Form Submission Convert, Subscriptions, Manage: **Suspend**, then **Resume**. Choose an active administrator who will stay active; if that user is deactivated, name another the same way. Records the conversion creates then show that user as creator and owner; the trigger still runs in system context.
 
 ## Record types and duplicate rules
 

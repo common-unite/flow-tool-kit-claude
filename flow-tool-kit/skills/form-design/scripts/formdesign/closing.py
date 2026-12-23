@@ -15,6 +15,10 @@ from __future__ import annotations
 
 import re
 
+from . import built  # the shared lib is on the path through it
+import chatcreates  # noqa: E402  what a chat can add to a list
+import reusedcomponent  # noqa: E402  a component as the person knows it, and how well it matches
+
 # Issue 472: this line said "at its end" while the draw's last line says the reply ends with the canvas link, and a brief's
 # reply (the most closing lines) ended on the ask with no link: the ask is the last thing before the link, never after it
 ONE = "The reply's one ask, as it is, last before the canvas link that ends the reply (ask nothing else in this reply; the next step is a statement, never a second question)"
@@ -25,6 +29,8 @@ BUILD = "Nothing is in Salesforce yet; the build starts in the org you name, aft
 BUILD_SAID = "The build line, said once as printed, a statement before the one ask, never a question about the org"
 # A placeholder the starter writes into the form's own words ("[program contact]", "[two business days]")
 PLACEHOLDER = re.compile(r"\[[^\[\]<>{}]{2,60}\]")
+REUSED = "Each reuse and how well it matches, said in this reply as printed, a statement"
+CHOICES = "Choices a field does not have, said in this reply as printed, a statement. Never another choice in its place: that changes what an answer means"
 SHOWN = ("Confirmation_Page_Message__c", "Offline_Message__c")  # the template's words the Confirmation board draws
 
 
@@ -42,6 +48,27 @@ def lines(asks: list, indent: str = "    ", built: bool = False) -> list[str]:
     else:
         out.append(f"{indent}This reply asks nothing: it ends on the canvas link and the next step as one statement.")
     return out
+
+
+def reuses(plan: dict) -> list[str]:
+    """Each component of the org or the package a section reuses, or will, with how well it matches: said in the first reply about the
+    design, never kept for the build question (issue 705)."""
+    out = []
+    for c in plan.get("components") or []:
+        match = c.get("library_match") or {}
+        if not match.get("name") or match.get("answer") == "new":
+            continue
+        close = f" ({reusedcomponent.percent(match)})" if match.get("score") else ""
+        then = ("which it reuses" if c.get("decision") == "reuse" else "which the build reuses unless you say to build it new"
+                if reusedcomponent.by_default(match) else "built new unless you name the component in your yes")
+        out.append(f"{match.get('section') or 'A section'}: {reusedcomponent.called(match)}{close}, {then}.")
+    return out
+
+
+def choices(plan: dict) -> list[str]:
+    """Each question whose field lacks some of its choices, and what a chat can do about it, true for that field (issue 705)."""
+    return [chatcreates.choice_ways(str(f.get("label") or f["field"]), str(f["field"]), f["add_values"], obj=s.get("object")) + "."
+            for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or [] if f.get("field") and f.get("add_values") and not f.get("new_field")]
 
 
 def in_org(plan: dict) -> bool:

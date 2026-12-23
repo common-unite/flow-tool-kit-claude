@@ -337,6 +337,18 @@ def form_logo(org, logo: dict, answer, has_logo_fields: bool) -> dict:
     return {TEMPLATE_LOGO[k]: v for k, v in logo.items()}
 
 
+def form_tokens_saved(org, tokens: dict, answer) -> dict:
+    """The styles `apply` puts on the form itself, read only: the build's question is asked with them."""
+    candidates, template_only = split(tokens, answer)
+    if not org_wide(answer):
+        return template_only
+    try:
+        known, current = settings_row(org)
+    except BuildError:
+        return {**template_only, **candidates}
+    return {**template_only, **add_only(candidates, current, known)[2]}
+
+
 def apply(org, tokens: dict, logo: dict, answer, report: dict, out_dir: pathlib.Path,
           has_logo_fields: bool, logo_on_banner: bool = False) -> tuple[dict, dict]:
     """Write the brand on the template, and org-wide (add-only) only on the person's org-wide answer. Returns (template style overrides, template logo fields, unprefixed).

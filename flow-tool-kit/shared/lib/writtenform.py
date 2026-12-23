@@ -7,14 +7,35 @@ draws a form (form-design) and the skill that builds it (build-template), so a d
     page_header   a page's own header fields, a Stacked header's kicker, body, badges and footer included
     stacked       the Stacked page header that fills itself from the page's merge fields
     header_request   whether a review request asks for a page header, a page title or page numbering
+    says_label, same_words   whether a statement already opens with its question's words, or repeats another text's
 
 Field names pass through `name`, so the build can resolve them in the org and the drawing can leave them as the plan
 writes them. Python 3 standard library only.
 """
 from __future__ import annotations
 
+import html
+import re
+
 STAR = "*__"
 NO_VALUE = ("TRUE", "FALSE", "BLANK", "NOTBLANK")  # operators the package evaluates with no value
+
+
+def spoken(markup) -> list[str]:
+    """The words a reader hears, in order and lower case: no tags, no punctuation, no spacing. A link inside a sentence is only its own
+    words, so "our <a ...>Privacy Policy</a>. Text STOP" and "our Privacy Policy. Text STOP" read the same (issue 705)."""
+    text = re.sub(r"</?(?:a|b|i|u|em|strong|span|small|mark)\b[^>]*>", "", str(markup or ""), flags=re.I)
+    return re.findall(r"\w+", html.unescape(re.sub(r"<[^>]+>", " ", text)).lower())
+
+
+def says_label(statement, label) -> bool:
+    """Whether the statement opens with the label's words, so a bold title of them above it would say it twice."""
+    words = spoken(label)
+    return bool(words) and spoken(statement)[:len(words)] == words
+
+
+def same_words(one, other) -> bool:
+    return spoken(one) == spoken(other)
 
 
 def _as_is(name: str) -> str:

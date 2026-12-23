@@ -90,6 +90,7 @@ import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 from sforg import BuildError, quoted  # noqa: E402
+import restates  # noqa: E402  a yes that says the plan again (issue 705)
 import shortform  # noqa: E402  a section's form, short as it is written and whole as it is compared (issue 671)
 
 N = "FlowToolKit__"
@@ -131,8 +132,16 @@ HURRY = r"(?:hurry(?: up)?|quick(?:ly)?|fast|right (?:now|away)|straight away|as
 # "Build it" is what the person came for, so it is a yes to every question about creating what the build needs (issue 676), and never to
 # giving somebody access. "Build the form" names another step, so only the question about the whole build takes it (BUILD_IT, EVERYTHING).
 SAME_ACT = {"create": ("deploy", "build"), "build": ("deploy",), "make": ("deploy", "build"), "add": ("deploy", "build")}
+# "Set that up" is a yes to every question about creating something or setting it up (issue 696), and like "build it" never to giving access
+SETS_UP = frozenset(("create", "make", "build", "add", "save", "deploy", "set up", "name", "set", "use"))
 BUILD_IT = r"(?:please )?(?:go ahead and )?(?:you can )?build (?:it all|all of it|everything|the (?:whole )?form)"
 EVERYTHING = r"(?:to )?(?:all of (?:it|this|that)|everything(?: named here)?|it all|the whole (?:thing|build)|the lot)"
+# "Go ahead and make those changes" is the plain yes to an update (issue 694). Only words for the change as a whole: a yes that names one
+# part of it ("change the label back"), or adds to it, is not one of these.
+_CHANGES = r"(?:(?:all )?(?:of )?(?:the|these|those|my|your) |all )?(?:change|update|edit)s?"
+CHANGE_IT = (rf"(?:please )?(?:go ahead and )?(?:you can )?(?:(?:make|apply|save|do) (?:it|this|that|them|all of (?:it|them|this|that)|{_CHANGES})|change (?:it|them)"
+             rf"|update (?:it|the form|my form|this form) with {_CHANGES})(?: (?:to|on|in) (?:it|(?:the|my|this) form))?"
+             rf"|(?:please )?(?:go ahead|proceed|go on|continue) with (?:it|this|that|them|{_CHANGES})|(?:to )?all of (?:these|those|the) (?:changes|updates|edits)|(?:to )?(?:all )?(?:these|those|the) (?:changes|updates|edits)")
 BEFORE = r"(?:(?:ok|okay|sure|great|perfect|please|thanks|thank you|that works(?: for me)?|(?:sounds|looks) good(?: to me)?),? )"
 TWICE = re.compile(r"\b(yeah|yep|yup|sure|great|ok|okay|perfect|that works|(?:sounds|looks) good)(?:,? \1)+\b|\bnow that\b")  # "yeah, yeah", "yes, now that works"
 DOTS = re.compile(r"\.\s*\.")
@@ -730,12 +739,13 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
 
     pages: [(the page's record, [its sections' records])]. A new template's first page and every new page's first section are the
     ones Flow Tool Kit makes: they are filled by an update. Everything else is a create. `existing`, for a rebuild:
-    {"pages": [rows], "sections": [rows]}, matched by the page's ExternalId and the section's place. Nothing is ever deleted.
+    {"pages": [rows], "sections": [rows]}, matched by the page's ExternalId and by what the section holds (formchange). Nothing is ever deleted.
     resume: a build another chat started, so the package's own first page may be there still, not filled.
     empty: {a record's Id: the texts to empty on it}, for the records the plan says a build wrote (becomes).
 
     Level by level (issue 361): the template, then every page, then every section. A level's records are saved together, its updates in one
     collection call and its creates in another (`together`), and the level is read back and compared in one query before the next one is written."""
+    import formchange
     ids, existing, requests, left = dict(ids or {}), existing or {}, [], []
     total, rebuild = len(pages), bool((ids or {}).get("template"))
     empty = empty or {}
@@ -768,15 +778,16 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
                       key=lambda r: (float(r.get(N + "Position__c") or 0), r["Id"]))
         if not old:
             new_pages.append(step)
+        mine, over = formchange.kept_with(mine, sections)
         for m, section in enumerate(sections, 1):
             key, title = f"{step}/section:{m}", section.get(N + "Title__c") or section.get(N + "Header_Title__c") or f"section {m}"
-            if m <= len(mine):
+            if mine[m - 1]:
                 ids[key] = mine[m - 1]["Id"]
-            fill_it = m <= len(mine) or (not old and m == 1)
+            fill_it = bool(mine[m - 1]) or (not old and m == 1)
             section_writes.append(write(key, SECTION, cleared(SECTION, section, known[SECTION], empty.get(ids.get(key))) if fill_it else section,
                                         f"{place}, {title} (section {m} of {len(sections)}): {'filled in' if fill_it else 'added'}.", key if fill_it else None,
                                         (N + "Form_Template_Page__c", step)))
-        left += [{"what": "section", "page": label, "title": r.get(N + "Title__c"), "id": r["Id"]} for r in mine[len(sections):]]
+        left += [{"what": "section", "page": label, "title": r.get(N + "Title__c"), "id": r["Id"]} for r in over]
     if rebuild:
         gone = [r for r in existing.get("pages") or [] if r["Id"] not in used]
         left += [{"what": "page", "title": r.get(N + "Page_Label__c"), "id": r["Id"]} for r in gone]
@@ -894,6 +905,13 @@ def reused_line(reused: list) -> str:
     return f"It points at what your org already has, unchanged: {'; '.join(reused)}."
 
 
+def redraw_line(state: dict) -> str:
+    """A section drawn as the design's own shows the component's questions once it is reused, and so does the canvas (issue 705)."""
+    plan = state.get("plan") or "<the plan's file>"
+    return ("the form shows the reused component's own questions, and the canvas may still show the design's: before the reply, run form-design's "
+            f"draw_plan.py {plan} --mode chat --published all and publish the calls it prints, in place of canvas_state.py write (plan.json is in them)")
+
+
 def open_line(name: str | None, org: str | None = None, link: str | None = None) -> str:
     """Where the person opens the form a build made (issue 436): its name and the place, never its record Id alone. link: the record's
     Lightning address, which only a Claude Code build knows (sf org display); chat knows no web address, so it gives the words alone."""
@@ -905,6 +923,10 @@ def page_name(n: int, label) -> str:
     """"Page 2, Your details", or "Page 1" alone when the page's label is that (never "Page 1, Page 1")."""
     label = " ".join(str(label or "").split()) or "untitled"
     return f"Page {n}" if label.lower() == f"page {n}" else f"Page {n}, {label}"
+
+
+def another_form_line(name: str) -> str:
+    return f"Your org already has a form named {name}: this makes another one."
 
 
 def build_ask(org: str, template: dict, pages: list, requests: list, left: list, same_name: list, reused: list, rebuild: bool,
@@ -920,7 +942,7 @@ def build_ask(org: str, template: dict, pages: list, requests: list, left: list,
     lines += [f"- {page_name(n, page.get(N + 'Page_Label__c'))}: {titles(sections)}" for n, (page, sections) in enumerate(pages, 1)]
     notes = [] if rebuild else ["Flow Tool Kit adds a Pre-fill Template for a new form by itself: one Form Submission record."]
     notes += [reused_line(reused)] if reused else []
-    notes += [f"Your org already has a form named {template.get('Name')}: this makes another one."] if same_name and not rebuild else []
+    notes += [another_form_line(template.get("Name"))] if same_name and not rebuild else []
     notes += ["The design no longer has these, and they stay on the form: "
               + ", ".join(f"the {x['what']} {x.get('title') or 'untitled'}" for x in left) + "."] if left else []
     notes += [f"It takes {'this question' if len(dropped) == 1 else 'these questions'} off the form, as the design no longer has "
@@ -1154,8 +1176,12 @@ def yes_pattern(state: dict) -> re.Pattern:
         # the verb alone is the question's own action too ("yes, deploy", issue 442): what it acts on, when said, is still only what the question names
         # "there" is the question's own org said back ("create the 16 fields there", issue 627): the question names one org, and another is never "there"
         act = rf"(?:please )?(?:go ahead and )?(?:you can )?{any_of([*to['do'], *same])}(?: {who}(?:{'|'.join(forms)})" + (rf"(?: {any_of(where)})?" if where else "") + "(?: there)?)?"
+        if SETS_UP & set(to["do"]) and not {"assign", "give"} & set(to["do"]):
+            it = "|".join([*forms, "it|this|that", *(["it all", "everything"] if state.get("whole") or to.get("many") else [])])
+            act = rf"(?:{act}|(?:please )?(?:go ahead and )?(?:you can )?(?:set up(?: (?:{it}))?|set (?:{it}) up|get (?:{it}) set up)" + (rf"(?: {any_of(where)})?" if where else "") + "(?: there)?)"
         act = rf"(?:{act}|{BUILD_IT})" if state.get("whole") else act
         act = rf"(?:{act}|(?:(?:please )?{any_of([*to['do'], 'do'])} )?{EVERYTHING})" if state.get("whole") else act
+        act = rf"(?:{act}|{CHANGE_IT})" if "update" in to["do"] else act
     text, said = as_asked(state["question"].get("text")), repeats(state)
     again = {"go on": r"(?:please )?(?:go on|carry on|continue)(?: from here)?", "once more": r"(?:please )?(?:send|try) it (?:again|once more)"}
     more = next((p for words, p in again.items() if re.search(rf"\bShall I (?:send it )?{words}(?: from here)?(?: in [^\n]+)?\?$", text)), r"(?!)")
@@ -1328,6 +1354,7 @@ def not_listed(plan: dict, state: dict) -> list[str]:
         return m.get("name"), m.get("section"), m.get("question")
     matches = [(c, c["library_match"]) for c in plan.get("components") or [] if (c.get("library_match") or {}).get("name")]
     listed, there = {one(m) for m in state.get("library") or []}, {one(m) for _, m in matches}
+    listed |= {one(c["library_match"]) for c in (state.get("as_planned") or {}).get("components") or [] if (c.get("library_match") or {}).get("answer") == "new"}  # said new, before this question
     new = [m for c, m in matches if not m.get("answer") and c.get("decision") != "reuse" and one(m) not in listed]
     return [m.get("question") or m["name"] for m in new] + [f"{m.get('label') or m['name']} is not offered for {m.get('section') or 'its section'} any more."
                                                            for m in state.get("library") or [] if one(m) not in there]
@@ -1406,6 +1433,42 @@ def _joined(rest: str) -> str:
     return plain(re.sub(r"^\s*(?:and|plus)\s", "", re.sub(r"(,\s*)(?:and|plus) (?=,)", r"\1", rest)))
 
 
+def of_plan(plan: dict) -> str:
+    """A digest of the design in a plan, its build record aside."""
+    return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k != "build"}, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def reused_by_default(state: dict) -> list[dict]:
+    """The matches this question reuses on a plain yes (issue 693)."""
+    return [m for m in state.get("library") or [] if m.get("by_default")]
+
+
+def not_by_default(state: dict, named: list[str]) -> list[str]:
+    """The names a yes gives that its question does not reuse already."""
+    plain_ones = {n for m in reused_by_default(state) for n in (m["name"], f"{m['name']} for {m.get('section')}")}
+    asked_too = {m["name"] for m in state.get("library") or [] if not m.get("by_default")}
+    return [n for n in named if n not in plain_ones or n in asked_too]
+
+
+def settled(state: dict) -> bool:
+    """Whether the question said what becomes of a strong match, reused or built new as they said, which the plan's file does not hold yet."""
+    return any((c.get("library_match") or {}).get("by_default") for c in (state.get("as_planned") or {}).get("components") or [])
+
+
+def take_defaults(state: dict) -> None:
+    """The yes settles each strong match as its question said: the plan's file says so from here on, so every later step and rebuild has it. Only when
+    the design in the file is still the one the question was made from."""
+    if not settled(state) or not state.get("plan") or not pathlib.Path(state["plan"]).is_file():
+        return
+    path = pathlib.Path(state["plan"])
+    there = json.loads(path.read_text(encoding="utf-8"))
+    if of_plan(there) == of_plan(state["as_planned"]):
+        return
+    if of_plan(there) != state.get("planned_from"):
+        raise BuildError("The design changed after that question, so nothing is sent. Run buildtemplate.py's dry run again and ask its question.")
+    path.write_text(json.dumps({**state["as_planned"], "build": {**(state["as_planned"].get("build") or {}), **(there.get("build") or {})}}, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
 def another_file(name: str, file: str) -> str:
     """A file name a printed command writes, never the name of the file that holds the yes: that one is still read by every later step."""
     return name if pathlib.Path(file).name.casefold() != name.casefold() else name.removesuffix(".json") + "-2.json"
@@ -1430,19 +1493,35 @@ def why_not(state: dict, words: str) -> str | None:
         return "There are no words in that answer"
     if len(words) > LONGEST:
         return f"That message is {len(words)} characters long, and a yes to this question is at most {LONGEST}"
+    whole, words = words, restates.left_of(state, words, library_named)  # what only says the plan again asks for nothing (issue 705)
     _, unknown, said = library_named(state, words)
     if unknown:
         valid = "; ".join(f"{m.get('label') or m['name']} ({m['name']})" for m in state.get("library") or [])
         return f"{', '.join(unknown)} is not a component library match this question names: the matches are {valid}"
-    names, strange, rest = org_names(state), odd(state, words), bare(state, words)
+    told, defaults = library_named(state, words)[0], reused_by_default(state)
+    if told and re.search(r"\b(?:just|only)\b", plain(words)) and any(not any(n in (m["name"], f"{m['name']} for {m.get('section')}") for n in told) for m in defaults):
+        return f"This question reuses {' and '.join(str(m.get('label') or m['name']) for m in defaults)}, and \"{one_line(words)}\" may mean fewer"
+    names, strange, rest = org_names(state), odd(state, whole), bare(state, words)
     if strange:
-        return f"\"{one_line(words)}\" holds a character that " + ("cannot be seen" if unseen(strange) else f"I cannot take as plain words ({strange})")
+        return f"\"{one_line(whole)}\" holds a character that " + ("cannot be seen" if unseen(strange) else f"I cannot take as plain words ({strange})")
     inside = re.sub(r"\A[\"\u201c](.*)[\"\u201d][.!]?\Z", r"\1", rest, flags=re.S)  # the whole message in quotes is the message
     if not (re.search(r"[\"\u201c\u201d]", inside) or DOTS.search(rest) or TWICE.search(plain(rest))) and yes_pattern(state).match(without_org(plain(said), names, repeats(state))):
         return None
     other = other_org(state, words, names)
     return (f"You said {other}, and the question is about {state['namespace_check'].get('name') or (names[0] if names else 'the org it was asked in')}" if other else
-            f"\"{one_line(words)}\" is not a plain yes to this question. {RULE}")
+            f"\"{one_line(whole)}\" is not a plain yes to this question. {RULE}")
+
+
+_MAKE_NEW = re.compile(r"\b(?:build|make|do|create|built|made|have|want)\s+(?:it|that|this|them|these|those|both|all|each|everything)(?:\s+\w+){0,2}\s+new\b")
+
+
+def build_new(state: dict, words: str) -> list[str] | None:
+    """The sections these words ask to build new where the question reuses a component (issue 693): [] when they name none, None when they ask no such thing."""
+    if not reused_by_default(state) or "?" in words or not re.search(r"\bnew\b", plain(words)):
+        return None
+    said = f" {_words(words)} "
+    named = [str(m.get("section") or m["name"]) for m in reused_by_default(state) if any(_words(m.get(k)) and f" {_words(m.get(k))} " in said for k in ("section", "label", "name"))]
+    return named if named or _MAKE_NEW.search(plain(words)) else None
 
 
 # The rule a refused yes is told, in plain words (issue 442): what the check takes, and what it never does
@@ -1475,6 +1554,14 @@ class NotTaken(BuildError):
     """An answer that was refused. Its question is closed, and the file holds the one to ask next."""
 
 
+def next_after(state: dict, file: str) -> str:
+    """What a yes that settled everything starts."""
+    if not state.get("whole"):
+        return "chatbuild.py next gives the first request"
+    import wholebuild
+    return wholebuild.next_steps(state, file)
+
+
 @kept
 def say_yes(state: dict, words: str, question_id: str | None = None, file: str = "<this file>") -> dict:
     asked = state["question"]
@@ -1505,12 +1592,20 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
         raise BuildError(f"The component library was refreshed after that question, and what it fits is not the same now: {' '.join(missed)} So nothing is sent. Run "
                          "buildtemplate.py's dry run again and ask its question.")
     words, before = str(words or ""), heard()
-    if NO.match(words.strip().replace("\u2019", "'")):
+    if settled(state) and plan and of_plan(plan) not in (state.get("planned_from"), of_plan(state.get("as_planned") or {})):
+        raise BuildError("The design changed after that question, so nothing is sent. Run buildtemplate.py's dry run again and ask its question.")
+    if NO.match(words.strip().replace("\u2019", "'")) and not build_new(state, words):  # "No, build References new" is an answer
         close("no")
         raise NotTaken("You said no, so nothing is sent.\nSay that line to them and end the turn. Do not ask it again.")
     if any(x["id"] == asked["id"] and x["how"] != "yes" for x in before):  # a copy of the file, from before its question was closed
         refuse("That question was closed by the answer it had")
     why = why_not(state, words)
+    new = build_new(state, words) if why else None
+    if new is not None:  # no yes to this question, and an answer to it all the same: another question, never this one again
+        close("refused")
+        raise NotTaken("They ask to build a section new, so nothing is sent on this question. Run the same dry run again with "
+                       + (" ".join(f"--new {shlex.quote(x)}" for x in new) if new else "--new \"<the section they mean>\" (all when they mean every one; ask which when it is not clear)")
+                       + " added, and ask the question it prints in place of this one.")
     if why:
         refuse(why, "refused")
     if _REFUSED_IN_THIS_RUN:
@@ -1522,6 +1617,7 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
     if any(x["how"] in ("refused", "no") and abs(now() - x["at"]) < MOMENT and not said - collections.Counter(x["parts"]) for x in before):
         refuse("Those words are a part of the message that was refused a moment ago, and a message is taken whole or not at all")
     hear(asked, "yes", words)
+    take_defaults(state)
     asked["answered"] = True
     state.update(yes=words, yes_id=uuid.uuid4().hex, session=here(), active=now().isoformat())
     state.pop("refused", None)
@@ -1536,13 +1632,17 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
     if any(r["kind"] != "read" and r["step"] not in state["done"] for r in state["requests"]):
         again = {r["step"] for r in state["requests"] if {"expects_rows", "expects_whole", "expects_xml"} & set(r) and r.get("until") not in state["done"]}
         state["done"] = [s for s in state["done"] if s not in again]  # what a question rests on is read after its own yes, every time
-    named = library_named(state, words)[0]
-    if state.get("whole") and not named:
-        import wholebuild
-        return {"yes": words, "next": wholebuild.next_steps(state, file)}
+    named = not_by_default(state, library_named(state, restates.left_of(state, words, library_named))[0])
+    if not named and state.get("whole"):
+        return {"yes": words, "next": next_after(state, file)}
     if named:  # the build question listed them: the yes answers it, and the requests are written again with them (issue 545)
         state["reuse"] = named
-        return {"yes": words, "reuse": named, "next": reuse_next(state, file)}
+        import reuseyes
+        if not reuseyes.settle(state, file, sealed):
+            return {"yes": words, "reuse": named, "next": reuse_next(state, file)}
+        if not state.get("yes"):  # something came up that the question did not name: that is asked, and nothing else
+            return {"reuse": named, "ask": state["ask"], "next": "ask it, as written, in its own message, and end the turn: it starts with what the first question did not name"}
+        return {"yes": words, "reuse": named, "next": next_after(state, file)}
     if announced(state) and re.search(later_steps(state), plain(words)):  # issue 627: the yes is this question's, the later steps ask their own
         return {"yes": words, "next": "chatbuild.py next gives the first request",
                 "later": "This yes is for this change alone. The later steps it names (" + ", ".join(announced(state)) + ") each ask their own "
@@ -1560,6 +1660,12 @@ def fill(value, ids: dict):
 
 def asked(read_item: dict) -> dict:
     return {k: read_item[k] for k in ("path", "params", "soql", "tooling") if k in read_item}
+
+
+def reads_back(state: dict) -> dict:
+    """What compares everything sent with the org, in one call: the last answer recorded prints it, so no call goes only to ask for it (issue 705)."""
+    return {"reads": read_back(state), "next": "nothing is called built until the check passes: send these reads together, in one message, as parallel tool calls; save each "
+            "answer whole under its step in one file, then chatbuild.py check with --rows <that file>: one check for all of them, which names each one that failed"}
 
 
 def upcoming(state: dict) -> dict | None:
@@ -1596,7 +1702,7 @@ def give(state: dict, file: str = "<this file>") -> dict:
     if not request and compares(state):
         return {"all_sent": True, **closing(state)}
     if not request:
-        return {"all_sent": True, "next": "chatbuild.py reads, then check: nothing is called built until the check passes"}
+        return {"all_sent": True, **reads_back(state)}
     missing = [w for w in request["waits_for"] if w not in state["ids"]]
     if missing:
         raise BuildError(f"{request['step']} waits for the Id of {', '.join(missing)}: record it first (chatbuild.py sent).")
@@ -2991,9 +3097,10 @@ def said_of(kind: str, part: dict, stored: dict | None = None) -> str:
     return f"the {kind} \"{name[:80]}\"" if name else f"a {kind} with no label"
 
 
-def questions_dropped(requests: list, ids: dict, sections: list) -> list[str]:
+def questions_dropped(requests: list, ids: dict, sections: list, moved: dict | None = None) -> list[str]:
     """Each question an update takes off a section that is there, by its section's place and its label as the org has it (issue 294):
-    one whose field no question of the section's new form fills in. A section whose form is not sent keeps its questions."""
+    one whose field no question of the section's new form fills in. A section whose form is not sent keeps its questions. moved: {a
+    section's step: the fields still asked, in another section or by a component} (formchange.moved)."""
     held, out = held_rows(sections), []
     for r in (x for x in requests if x["kind"] == "update" and x.get("object") == SECTION and x["step"] in ids):
         old, new = row_of(held, ids[r["step"]]).get(N + "FormConfigJSON__c"), (r.get("body") or {}).get(N + "FormConfigJSON__c")
@@ -3002,7 +3109,7 @@ def questions_dropped(requests: list, ids: dict, sections: list) -> list[str]:
         was, now, stored = {}, {}, as_stored(old)
         parts_of(whole_form(old), was, [])
         parts_of(whole_form(new), now, [])
-        kept = {filled_in(x).casefold() for k, x in now.items() if k[0] == "question"}
+        kept = {filled_in(x).casefold() for k, x in now.items() if k[0] == "question"} | set((moved or {}).get(r["step"]) or ())
         for k, x in was.items():
             field = filled_in(x)
             if k[0] == "question" and field and field.casefold() not in kept:
@@ -3174,6 +3281,7 @@ def closing(state: dict) -> dict:
     return {"compared": found, "say_first": "\n\n".join(x for x in first if x), "follow_ups": later,
             **({"open_it": open_line((made.get("body") or {}).get("Name"), org)} if made and state["ids"].get("template") else {}),
             **({"reused": reused_line(state["reused"])} if state.get("reused") else {}),
+            **({"canvas": redraw_line(state)} if state.get("reused") and found["passed"] else {}),
             **({"values_below": [f"{d['where']}: " + (d.get("below") or f"designed {shown(d['sent'], 400)}, in the org {shown(d['in_the_org'], 400)}") for d in found["differences"]]}
                if found["differences"] and not (found["not_sent"] or found["not_read_back"]) else {}), "next": then}
 
@@ -3416,6 +3524,8 @@ def main(argv=None) -> int:
             out = give(state, str(path))
         elif args.action == "sent":
             out = sent(state, args.step, args.id, answered(args.rows))
+            if not compares(state) and state.get("yes") and not upcoming(state) and not any(state.get(k) for k in ("refused", "resume", "stuck", "unclear")):
+                out.update(give(state, str(path)))  # all sent: its reads come with this answer
         elif args.action == "refused":
             out = refused(state, args.step, args.error or "", answered(args.rows))
         elif args.action == "resume":
@@ -3430,10 +3540,7 @@ def main(argv=None) -> int:
         elif args.action in ("reads", "check") and compares(state):  # a build's comparison is its own steps: no rows given here stand in for one
             out = {"passed": found_out(state)["passed"], **closing(state)}
         elif args.action == "reads":
-            out = {"reads": read_back(state)}
-            if any(r.get("batch") for r in state["requests"]):
-                out["next"] = ("send these reads together, in one message, as parallel tool calls; save each answer whole under its step in one file, then "
-                               "chatbuild.py check with --rows <that file>: one check for all of them, which names each field that failed")
+            out = reads_back(state)
         else:
             out = check(state, loaded(args.rows) if args.rows else {})
             plan_path = args.plan or state.get("plan")

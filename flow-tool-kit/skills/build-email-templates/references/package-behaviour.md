@@ -38,7 +38,7 @@ An admin's own flow creates draft submissions with a token for people to start a
 
 ## Staff notifications
 
-The package sends no staff alert. This skill builds one per form when the plan asks (`emails.staff`): a record-triggered flow on Form Submission that runs when a submission for that Form Template is received (Status becomes Submitted with a Submission Date, not a child row). It renders the staff template with the package's **Render Email Template** action, which needs no recipient, so a staff template merges Form Submission fields only. It sends from the Default Workflow User to the listed addresses, and runs after the respondent's save is committed, so a failed email never fails a submit. A failure is written to the submission's Conversion Log. It is a deploy, so Claude Code makes it; from chat, hand over its file.
+The package sends no staff alert. This skill builds one per form when the plan asks (`emails.staff`): a record-triggered flow on Form Submission that runs when a submission for that Form Template is received (Status becomes Submitted with a Submission Date, not a child row). It renders the staff template with the package's **Render Email Template** action, which needs no recipient, so a staff template merges Form Submission fields only. It sends from the Default Workflow User to the listed addresses, and runs after the respondent's save is committed, so a failed email never fails a submit. A failure is written to the submission's Conversion Log. The flow is a deploy, so Claude Code makes it. From chat its template is created like any other, and its flow is handed over by itself with the commands (`chatemail.py staff`).
 
 ## One-time org setup
 
@@ -60,6 +60,16 @@ The running user is set by deploying this file (Claude Code, or any Metadata API
 ```
 
 Save it as `platformEventSubscriberConfigs/Form_Submission_Convert_Running_User.platformEventSubscriberConfig-meta.xml` in the project's metadata folder and deploy it. Then the person goes to **Setup, Platform Events, Form Submission Convert, Subscriptions, Manage**, clicks **Suspend**, then **Resume**, so the new user takes effect at once. Records the conversion creates then show that user as Created By. If that user is ever deactivated, set another the same way.
+
+## Who needs what
+
+| Who | What they need, and why |
+|---|---|
+| A site's guest user, when people who are not signed in fill the form in | **Form (Flow User)**, and Read and Edit on the form's own fields through a permission set of the org's. Without them the answers the email shows are never saved. Nothing for the email itself: the guest never sends it |
+| The user the conversion runs as | Salesforce's own Automated Process user by default, which has no profile and takes no permission set. Another user the org names (above) needs Read on every field the email shows, a list field included: Salesforce leaves out one that user cannot read |
+| The Default Workflow User | A verified address (above). It is the sender, not who the merges are read as |
+
+The Save Progress and resume emails are sent by packaged flows in system context.
 
 ## Sending from an organization address
 
