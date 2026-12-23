@@ -2984,6 +2984,17 @@ def found_out(state: dict) -> dict:
     return {"passed": not (unsent or unread or differ), "not_sent": unsent, "not_read_back": unread, "differences": differ}
 
 
+def pictures_not_set(later: list) -> str | None:
+    """The opening's own line for a picture of the design the form is without, so a built form is never told as whole while
+    its banner has no logo (issue 652); the steps are the last follow-up's."""
+    words = next((row["not_set"] for row in later if row.get("not_set")), None)
+    if not words:
+        return None
+    one = len(words) == 1
+    return (f"Not set on this form yet: the {' and the '.join(words)}. Chat cannot upload {'a picture' if one else 'pictures'}, so the steps to load and assign "
+            f"{'it' if one else 'them'} are at the end of this reply.")
+
+
 def closing(state: dict) -> dict:
     """The words a reply about this build opens with, from what the comparison found and from nothing else."""
     found, org = found_out(state), state.get("org") or state["namespace_check"].get("name")
@@ -2995,7 +3006,8 @@ def closing(state: dict) -> dict:
         now = "the form is not compared with the design yet" if found["not_sent"] or found["not_read_back"] else "the form is not as designed"
         later = [{**row, "form": now, "what": f"Not yet: {now}. Once it is built as designed: {row.get('what') or ''}"} for row in later]
     if found["passed"]:
-        first = [state.get("before_you_share_it"), f"Built in {org}, and compared with the design: {whole} read back as they were designed, field by field."]
+        first = [state.get("before_you_share_it"), f"Built in {org}, and compared with the design: {whole} read back as they were designed, field by field.",
+                 pictures_not_set(later)]
         then = "open the reply with say_first, word for word, then what was built, open_it, the follow_ups, and the next step"
     elif found["not_sent"] or found["not_read_back"]:
         first = [" ".join([f"Not compared with the design: I can't say that anything in {org} matches it.",

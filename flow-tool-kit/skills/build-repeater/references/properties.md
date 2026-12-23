@@ -21,7 +21,7 @@ Every property a Repeater uses, read from the Flow Tool Kit package source: the 
 |---|---|---|
 | `Min__c` | The fewest rows. That many empty rows are created when there are none, and Delete stops at it. Field default 1; a blank on a saved section is 0 | Always, on purpose: 0 when rows are optional, 1 or more when at least one is required |
 | `Max__c` | The most rows. New and Clone stop at it; prefilled rows beyond it are paged. Field default 5; 0 or a cleared value is read as 10 | Always, on purpose; never below `Min__c` |
-| `Prefill_Template__c` | A Form Submission marked as a prefill template; its values seed every new row (and the starting empty rows) | When new rows need defaults, such as a relationship or a role. Guests need read on that record |
+| `Prefill_Template__c` | A Form Submission marked as a prefill template; its values seed every new row (and the starting empty rows) | When new rows need defaults, such as a relationship or a role. Never on a form guests fill in: they cannot read it |
 | `Section_Tag__c` | The section's stable identifier; a prefill flow's Prefill From Mapped Record step (Related Records) puts rows in by it. A Data Conversion Tag(s) value, unique within the template | Whenever a prefill flow will fill the rows |
 
 ### Actions

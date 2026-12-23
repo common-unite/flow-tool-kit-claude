@@ -164,7 +164,7 @@ On the review page the section gets `review` true and no trigger name; the page'
 
 - The flow runs as the person filling the form. A guest or portal user can run it only when it requires permission to run and their permission set grants it (access.md).
 - The input probe and the section picklist read flow definitions without sharing, so a guest's form still learns the flow's inputs (the input probe, class comment on `Form_Flow_Utility`).
-- Every Get Records in a flow that runs as the user reads as the respondent, including the template's two: the Form Template (which every form user can read) and the section's **Prefill Template**, a Form Submission record a guest may not be able to read. The page's own repeater sections detect an unreadable Prefill Template (the section, `isPrefillTemplateUnreadable`); a flow's Get Records simply finds nothing. Walk adding a row as a guest.
+- Every Get Records in a flow that runs as the user reads as the respondent, including the template's two: the Form Template (which every form user can read) and the section's **Prefill Template**, a Form Submission record, which a guest never gets read on. The page's own repeater sections detect an unreadable Prefill Template (the section, `isPrefillTemplateUnreadable`); a flow's Get Records simply finds nothing. Walk adding a row as a guest.
 - `recordId` is blank for a guest's new submission; a guest's Save Progress from the page inserts or updates the submission directly (the page, `processButtonClick`).
 
 ### Guest prefill: System Mode only on the person's yes, then always sanitized

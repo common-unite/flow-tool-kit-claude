@@ -95,7 +95,7 @@ These hold on every form, the original look included, whoever fills it in.
 - **Use the source's own words, in full**: instructions, notes and long labels word for word. Leave out only a line the rebuild makes untrue (a date-format note above a date picker), and say so.
 - **Legal and policy text keeps the source's formatting**: headings, numbering, indented items, underlines and blank lines, inside a 16px body.
 - **No em-dashes in copy.** Use a colon, a comma or a new sentence.
-- **Rich text a respondent reads is 16px or larger**, set inside the rich text itself (`<p style="font-size: 16px">`, the same on `<li>`). No `line-height` in a rich text field (the confirmation message, the closed message, a page's text, a header): Salesforce takes it out when it saves one, and the form's own line spacing is a style. A section's own text (`rich_text`) is part of its form and keeps it. The stored copy is scaled by the form's Text size (24px at 150%), because the package's font scale reaches labels and inputs but not an inline size; draw_plan.py does this.
+- **Rich text a respondent reads is 16px or larger**, set inside the rich text itself (`<p style="font-size: 16px">`, the same on `<li>`). No `line-height` in a rich text field (the confirmation message, the closed message, a page's text, a header): Salesforce takes it out when it saves one, and the form's own line spacing is a style. A section's own text (`rich_text`) is part of its form and keeps it. The stored copy is scaled by an asked Text size (24px at 150%), because the package's font scale reaches labels and inputs but not an inline size; draw_plan.py does this.
 - **Dividers carry a title, a subtitle that explains the next block, and an icon.** Leave out a divider with nothing to say.
 
 ### Frames and headers
@@ -127,8 +127,7 @@ These hold on every form, the original look included, whoever fills it in.
 
 ### Style
 
-- **Inputs need edges people can find**: Style Editor Borders `#8A8A8A` and Border thickness 150% on every first run. Section frames keep their brand border through the section tokens, so this changes inputs only.
-- **Text and inputs at 150%, field spacing 125%** unless the brand kit says otherwise.
+- **The canvas draws the package's own Text size, Input size and Border thickness (100%) and label color (`#032d60`)** unless someone asked for others, because a form saves only what was asked. Borders are drawn `#8A8A8A` and field spacing 125%. A section frame keeps its brand border color.
 - **Templates keep the default theme.** The brand goes in Form Style values, never a new Form Theme record.
 - **Sample images come from the package's photos** (the design system's `assets/`), never an empty image slot or an outside photo; the organization's own photos replace them once chosen. How an image reaches the canvas is form-design's job (its drawing reference, Images): in Claude Code as an upload to the canvas, in claude.ai chat as a canvas file the drawing script writes into the publish batches itself, never an upload or a copy by hand.
 

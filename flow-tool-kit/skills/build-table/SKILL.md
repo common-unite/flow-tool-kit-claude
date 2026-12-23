@@ -30,7 +30,7 @@ Read first, beside this file:
 
 ## 1. Read before building
 
-1. **The project config** (`flow-tool-kit.json`): the org, its edition and its audiences. Guests need read on record components (a guest sharing rule on Form Component, record type Record Component) and on a Pre-fill Template record.
+1. **The project config** (`flow-tool-kit.json`): the org, its edition and its audiences. Guests need read on record components (a guest sharing rule on Form Component, record type Record Component), and never on a Pre-fill Template: a section guests fill in names none (the shared standard, Prefill).
 2. **The org's full Table property list, once per org.** Describe `FlowToolKit__Form_Template_Page_Section__c` (connector, or `sf sobject describe --sobject FlowToolKit__Form_Template_Page_Section__c --target-org <org-alias>`) and compare its fields with [references/properties.md](references/properties.md), the `Table_*` fields and the three form names above all. Leave out anything the org lacks and say which setting its version cannot hold.
 3. **The Section Tag values** the org has (Data Conversion Tag(s)), for `--org-tags`.
 4. **The decision**, from repeating-data or the person: the rows, the key columns, every question of one row, where it goes, the shapes, and whether a prefill flow fills it.
@@ -106,7 +106,7 @@ Say these plainly before the person relies on them:
 
 ## 6. Rows in and out
 
-The same as a Repeater (shared standard): a prefill flow fills the rows by the Section Tag (hand it to **new-mapping-flow**: load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md); a Pre-fill Template seeds new rows; a saved row the person removes goes back flagged `IsDeleted` and the save deletes it; each row converts by the section's Conversion Rule and Conversion Map Flow, Default running the packaged flow for the rule. Rows live only in their own section.
+The same as a Repeater (shared standard): a prefill flow fills the rows by the Section Tag (hand it to **new-mapping-flow**: load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md); a Pre-fill Template seeds new rows, except on a form guests fill in; a saved row the person removes goes back flagged `IsDeleted` and the save deletes it; each row converts by the section's Conversion Rule and Conversion Map Flow, Default running the packaged flow for the rule. Rows live only in their own section.
 
 On a flow screen: bind **Prefill Collection** to the rows variable; read **Insert**, **Update** and **Delete Collection** to save rows of the flow's own object; use **Active Row** or the Changed Trigger outputs for components that react while the person works.
 
@@ -119,7 +119,7 @@ In the template's **Preview Form** (Reset Form Cache first if any metadata chang
 3. Delete asks first, then the row disappears; save, and its submission is deleted.
 4. With prefill, open the form from a record with related records: one line per record.
 5. Open the record page's Page Section Preview too if people configure there, and compare.
-6. For a public form, open it as a guest: the table component and the row form must both load.
+6. For a public form, open it as a guest: the table component and the row form must both load, with no message that default answers were not loaded.
 
 A Table is built when this walk passes.
 

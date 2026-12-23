@@ -597,7 +597,11 @@ def as_catalog_raw(raw: dict) -> dict:
     kind = lambda r: {"RecordType": {"DeveloperName": "Metadata_Component" if is_tracking(r, types, metas) else "Record_Component"}}
     full = [{**r, **{k: v for k, v in (texts.get(r.get("Id")) or {}).items() if k != "attributes"}, **kind(r)} for r in rows]
     out = {"queries": {"components": {"records": full}, "forms_mdt": {"records": merged(raw, "forms_mdt")},
-                       "sections_mdt": {"records": merged(raw, "sections_mdt")}, "fields_mdt": {"records": merged(raw, "fields_mdt")}}}
+                       "sections_mdt": {"records": merged(raw, "sections_mdt")}, "fields_mdt": {"records": merged(raw, "fields_mdt")},
+                       # A metadata component's own words on its sections and questions are in its settings, which the slim
+                       # rows above leave out: without them every generic question reads "Text Question 7" (issue 652)
+                       "mdt_sections:settings": {"records": org_principles.rows(raw, org_principles.SECTION_CONFIG)},
+                       "mdt_fields:settings": {"records": org_principles.rows(raw, org_principles.FIELD_CONFIG)}}}
     for obj in sorted({k.split(":", 1)[1].split("@")[0] for k in raw.get("queries") or {} if k.startswith("fields:")}):
         out["queries"][f"fields:{obj}"] = {"records": [{"QualifiedApiName": val(r, "QualifiedApiName"), "Label": val(r, "Label"),
                                                             "DataType": val(r, "DataType"), "DurableId": val(r, "FieldDefinitionId") or val(r, "DurableId")}
@@ -633,12 +637,18 @@ def parsed(raw: dict, index: dict | None, fields_doc: dict) -> tuple[list, dict]
             root = parse_json(ns(val(row, f"{NS}FormConfigJSON__c") or "")) or {}
             c["label"] = next((x for x in (val(root, "Label__c"), val(root, "MasterLabel")) if real_label(x, c["name"])), c.get("label"))
     forms = {val(r, "QualifiedApiName"): r for r in merged(raw, "forms_mdt")}
+    settings = {k: ocbuild.keyed_rows(cat, k, "QualifiedApiName") for k in ("mdt_sections", "mdt_fields")}
     for c in meta:
         bare = re.sub(r"^" + NS, "", c["name"])
+        own = {k: [r for r in merged(raw, k) if val(r, f"{NS}Form__r.QualifiedApiName") == c["name"]] for k in ("sections_mdt", "fields_mdt")}
+        read_now = [settings[k][val(r, "QualifiedApiName")] for k, rows in (("mdt_sections", own["sections_mdt"]), ("mdt_fields", own["fields_mdt"]))
+                    for r in rows if val(r, "QualifiedApiName") in settings[k]]
+        c["labels_read"] = all(ocbuild.has_column(r, f"{NS}config__c") or val(r, "QualifiedApiName") in settings["mdt_fields"] for r in own["fields_mdt"])
         c["last_change"] = tracking.get(c["name"]) or tracking.get(bare)
-        c["checksum"] = digest([clean(forms.get(c["name"]) or {})] + sorted((clean(r) for k in ("sections_mdt", "fields_mdt")
-                               for r in merged(raw, k) if val(r, f"{NS}Form__r.QualifiedApiName") == c["name"]), key=lambda r: json.dumps(r, sort_keys=True)))
+        c["checksum"] = digest([clean(forms.get(c["name"]) or {})] + sorted((clean(r) for r in own["sections_mdt"] + own["fields_mdt"] + read_now),
+                                                                              key=lambda r: json.dumps(r, sort_keys=True)))
     for c in recs:
+        c["labels_read"] = True  # a record component's JSON holds its own words
         c["last_change"] = c.get("modified")
         c["checksum"] = digest(same(sources.get(c["name"]) or []))
     return meta + recs, problems
@@ -715,7 +725,7 @@ def entry(c: dict, controls: list, kit, label: str, path: str) -> dict:
     form templates), `submission_map` is that map (Form Submission field: the component's own field), `lookup_field` the
     Form Submission lookup the mapping applies to (ALL: every conversion) and `field_names` its fields as Object.Field, so a
     form's sections are matched against it before drawing (form-design's spec_plan.py), with `field_labels` the label the
-    component puts on each field. `row_forms` are the components it
+    component puts on each field (`labels_read`: its own settings were read for them). `row_forms` are the components it
     places as a Table's row form: assemble() marks those `repeats`."""
     smap = dict((c.get("submission_map") or {}).get("fields") or {})
     lookup = (c.get("submission_map") or {}).get("lookup_field") if smap else None
@@ -736,6 +746,9 @@ def entry(c: dict, controls: list, kit, label: str, path: str) -> dict:
             # the component's own label on each field (its customLabel), so a generic Text Question still says what it asks
             "field_labels": {f"{f['object']}.{f['field']}": plain(f["label"]) for f in c.get("fields") or []
                              if f.get("object") and f.get("field") and f.get("label") and plain(f["label"]) != f["field"]},
+            # the component's own settings were read, so a generic field still named "Text Question 7" really has no words of its own
+            "labels_read": bool(c.get("labels_read")),
+            "required_fields": sorted({f"{f['object']}.{f['field']}" for f in c.get("fields") or [] if f.get("required") and f.get("object") and f.get("field")}),
             "checksum": c["checksum"], "added_by": ADDED_BY}
 
 

@@ -2503,7 +2503,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     if left_off:  # last, so the report ends with it: chat never uploads pictures (issue 410)
         files = report.get("picture_files") or {}
         later.append({"follow_up": "pictures to upload and assign", "names": [p.get("served") or p["name"] for p in left_off],
-                      "skill": "the person, in Salesforce", "what": header.upload_words(left_off, run.form),
+                      "not_set": [header.WORD.get(p["role"], p["role"]) for p in left_off], "skill": "the person, in Salesforce", "what": header.upload_words(left_off, run.form),
                       **({"attach": [files[p["role"]] for p in left_off if p["role"] in files]} if files else {})})
     dropped = chatbuild.questions_dropped(requests, ids, facts["existing"].get("sections") or []) if template_id else []
     ask = chatbuild.build_ask(org, template_fields, by_page, requests, stay, facts["same_name"], reused, bool(template_id),

@@ -13,7 +13,7 @@ from __future__ import annotations
 import pathlib
 import sys
 
-from . import built, planrules
+from . import built, planrules, tokens
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -31,7 +31,7 @@ def pairs(plan: dict) -> list[dict]:
     colour a fix should move (text or on)."""
     s = planrules.style(plan)
     # The Style Editor values as normalize writes them into styleTokens: the run's defaults, then the plan's own
-    fs = {"Brand": s["brand"], "Field labels": "#353535", "Input text": "#181818", **s["form_style"]}
+    fs = {"Brand": s["brand"], "Field labels": tokens.FIELD_LABELS, "Input text": "#181818", **s["form_style"]}
     brand, card = fs["Brand"], fs.get("Card background") or WHITE
     out = [
         {"use": "button text (Brand text) on the brand: buttons, checked boxes and selected options", "size": BODY,

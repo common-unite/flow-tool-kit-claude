@@ -23,20 +23,20 @@ Every time a guest flow or form reads records:
 | Form Template | Active (`FlowToolKit__IsActive__c`) equals True | Every guest form. Without it the form does not load |
 | Form Component | Record Type (`RecordTypeId`) equals Record Component | Templates that use record components, created headers included. Without it the header or section is blank |
 
-These two are the only Flow Tool Kit rules to propose. **Never offer one on Form Submission**: a guest reopens its own draft only through the resume copy ([guest-save-and-resume.md](guest-save-and-resume.md)), and a Pre-fill Template has the two ways below.
+These two are the only Flow Tool Kit rules a guest needs. **Never offer or write one on Form Submission**, its answers or its stages: a guest reopens its own draft only through the resume copy ([guest-save-and-resume.md](guest-save-and-resume.md)), and a Pre-fill Template has the two ways below.
 
 ## The pre-fill warning
 
 "Some default answers were not loaded because this form's pre-fill template is not shared with you" means the Form Template names a **Pre-fill Template**, a Form Submission record that holds the form's default answers, and the guest cannot read it. The form opens without those defaults, and everything else works.
 
-**Never offer guest read access or a sharing rule on the Pre-fill Template as the fix.** Anyone on the internet could then read its default answers, and those of every other template the rule matches. Say what the warning means, and offer the two ways to avoid it:
+**Never offer guest read access or a sharing rule on the Pre-fill Template, and never write one, also when the person asks for it.** Say why: a Pre-fill Template is a Form Submission, so anyone on the internet could then read its default answers, and those of every other template the rule matches. Say what the warning means, and offer the two ways to avoid it:
 
 1. **A pre-fill source the guest may read:** values in the form's link (the template's URL Parameter Mapping), or a prefill flow that reads only records already shared with guests.
 2. **No pre-fill on a guest form:** a Form Template for guests with no Pre-fill Template named and **Skip Prefill** checked (without it, Flow Tool Kit makes a new Pre-fill Template when the template is saved). When signed-in people use the same form with its defaults, that is a copy of the template, not a change to theirs.
 
 Recommend the first when the guest needs the defaults, the second otherwise. Either changes the org, so it is its own question.
 
-**Only when the person asks for the rule themselves,** state the exposure first and let them decide, in its own message: "This rule lets anyone on the internet read the default answers of every Pre-fill Template in <org>, not only this form's, and not only through the form. Create it?" On their yes: `sharing-rule` on Form Submission with the one criterion Is Pre-fill Template (`FlowToolKit__IsPrefillTemplate__c`) equals True, never a record type. The command prints the exposure again and refuses any other Form Submission rule.
+**The one exception is a test setup:** to test a form as a guest in a scratch org or a sandbox, with invented records. `sharing-rule` refuses Form Submission unless `--test-org <org-alias>` names an org it finds to be one of those, the rule's name and label say so (`QA_Guest_Test_Access`), and `--out` is outside every package folder. Say that it exists, and delete it after the test. Never for a real site, and never as a way round the refusal.
 
 ## Proposing the rule from what the flow reads
 
@@ -51,7 +51,7 @@ It groups the flow's reads by object and:
 4. Notes a read that finds records by a value that changes per person (`Id equals {!record.Campaign__c}`): it finds only what the other rules share, which is right when the record is always one the form offered.
 5. **Asks** when no read has a fixed filter: never propose sharing every record. Suggest a field that marks the public records (a Show on Website checkbox, a Public picklist value) and build the rule on it.
 6. Lists the fields the guest set needs Read on, and warns when a Get stores every field.
-7. Refuses Form Submission, Pre-fill Templates included.
+7. Refuses Form Submission, its answers and its stages, Pre-fill Templates included.
 
 What a rule's criteria cannot do, and what to propose instead:
 - **A value that changes per person** (the current record, the guest's own answer): share the set it comes from.
@@ -87,6 +87,7 @@ It merges into the retrieved file (other rules kept; the same name replaced), al
 | Volunteer shifts by date, from today | Shift: Status equals Open. Read Only. The flow keeps "Start on or after today" |
 | One Account, the one chosen in a Record Picker | The picker's list: Account: Show in Partner Directory equals True. Read Only. Never all Accounts |
 | The guest's own submission | Refuse. Resume copy instead |
+| The form's Pre-fill Template | Refuse. The two ways in The pre-fill warning |
 
 ## When a rule is the wrong answer
 

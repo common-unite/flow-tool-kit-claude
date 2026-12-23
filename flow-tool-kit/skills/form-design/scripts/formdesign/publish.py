@@ -156,8 +156,8 @@ def kit_copies(plans: list) -> dict:
     for _, plan, _ in plans:
         states = {} if built.missing() else built.pictures(plan)
         for key, entry in (plan.get("images_from_kit") or {}).items():
-            if states.get(key, "shown") != "shown":
-                continue  # the form does not show it, so nothing draws it
+            if states.get(key, "shown") != "shown" and not (key == "logo" and states[key] == "not built"):
+                continue  # the form does not show it, so nothing draws it; the logo is drawn before it is in the org (issue 652)
             if isinstance(entry, dict) and entry.get("from") and entry.get("id"):
                 out.setdefault(key, entry)
     return out

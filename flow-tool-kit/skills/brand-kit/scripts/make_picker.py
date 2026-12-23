@@ -37,7 +37,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
-from site_styles import PLATFORM_DEFAULTS, THEME_STOCK_COLORS, google_fonts_href, is_neutral, to_px, weight_of  # noqa: E402
+from site_styles import PLATFORM_DEFAULTS, THEME_STOCK_COLORS, google_fonts_href, is_neutral, link_covers, to_px, weight_of  # noqa: E402
 from webfetch import POLITE  # noqa: E402
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
@@ -57,6 +57,9 @@ NO_PILLOW = ("No thumbnails in brand-picker.html: Pillow is not installed (pytho
 def load(path):
     p = pathlib.Path(path)
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+NO_PRIMARY = "No brand color was guessed: the site shows only stock or neutral colors. Pick the brand color, or give its hex code."
 
 
 def first(items, test, default=None):
@@ -131,20 +134,20 @@ def merge_fonts(styles, rendered):
             if f["family"] not in [x["family"] for x in fonts[role]]:
                 fonts[role].append({"family": f["family"], "generic": f.get("generic", ""), "from": "stylesheet"})
     google = {family: list(weights) for family, weights in (s.get("googleFonts") or {}).items()}
-    from_styles = set(google)
     for scan in rendered or []:
         loaded = (scan.get("fonts") or {}).get("googleFonts")
         for f in loaded if isinstance(loaded, list) else []:  # an older scan gave only how many links there were
             known = google.setdefault(f["family"], [])
-            known += [w for w in f.get("weights") or [] if w not in known]
+            known += [w for w in f.get("weights") or ["400"] if w not in known]
     fonts["googleFonts"] = google
-    fonts["googleFontsHref"] = (s.get("googleFontsHref") if set(google) == from_styles else "") or google_fonts_href(google)
+    own_link = s.get("googleFontsHref") or ""
+    fonts["googleFontsHref"] = own_link if own_link and link_covers(own_link, google) else google_fonts_href(google)
     return fonts
 
 
 def guess_defaults(candidates):
     """The pre-selected picks. A value the rendered page shows (candidates["computed"]) wins over what a stylesheet declares, and
-    a theme's stock color is a guess only when nothing else is there."""
+    a stock color is never a guess: with no other color, the brand color is left for the person to pick."""
     images, colors, computed = candidates["images"], candidates["colors"], candidates.get("computed") or {}
     logos = [i for i, m in enumerate(images) if m.get("group") == "logo"]
     is_light = lambda m: re.search(r"(?<![a-z])(white|reversed?|knockout|light|negative|inverse)(?![a-z])", (m.get("label") or "") + " " + m["url"], re.I)
@@ -164,9 +167,10 @@ def guess_defaults(candidates):
     tile = first(images, lambda m: m.get("program") and m.get("fit") in ("tile", "wide block") and not m.get("people"))
     if tile is not None:
         d["tile"] = tile
-    brand = sorted((c for c in colors if not c["neutral"]), key=lambda c: bool(c.get("stock")))
+    brand = [c for c in colors if not c["neutral"] and not c.get("stock")]
     buttons = [c for c in brand if "button background" in c["where"]]
-    if computed.get("primary") and not is_neutral(computed["primary"]):
+    # A black or gray button is the brand's too, when white text reads on it; a pale gray one is only a plain button
+    if computed.get("primary") and (not is_neutral(computed["primary"]) or ratio(computed["primary"]) >= MIN_CONTRAST):
         d["primary"] = computed["primary"]
     elif brand:
         d["primary"] = (buttons or brand)[0]["hex"]
@@ -177,7 +181,7 @@ def guess_defaults(candidates):
         heading = computed["heading"]
     if heading:
         d["heading"] = heading
-    accent = next((c["hex"] for c in brand if not c.get("stock") and c["hex"] not in (d.get("primary"), d.get("heading"))), None)
+    accent = next((c["hex"] for c in brand if c["hex"] not in (d.get("primary"), d.get("heading"))), None)
     if d.get("primary") and darken_to(d["primary"]) != d["primary"]:
         accent = d["primary"]  # darkened for buttons by confirm, so the original is kept as the accent
     if accent:
@@ -237,10 +241,12 @@ def build_candidates(crawl, styles, rendered, previous, slug):
                   "buttonStyle": (styles or {}).get("buttonStyle"),
                   "buttons": [b for b, _ in sorted(buttons.items(), key=lambda item: -item[1])][:12],
                   "headings": list(dict.fromkeys(headings))[:12], "notes": list((styles or {}).get("notes") or [])}
+    candidates["defaults"] = defaults_from_kit(previous, candidates) if previous else guess_defaults(candidates)
     candidates["notes"] += [f"Likely not the brand's, {c['hex']}: {c['stock']}, on no button or heading here" for c in candidates["colors"] if c.get("stock")]
+    if not candidates["defaults"].get("primary"):
+        candidates["notes"].append(NO_PRIMARY)
     if crawl.get("errors"):
         candidates["notes"].append(f"{len(crawl['errors'])} pages could not be read: " + ", ".join(list(crawl["errors"])[:5]))
-    candidates["defaults"] = defaults_from_kit(previous, candidates) if previous else guess_defaults(candidates)
     return candidates
 
 
@@ -382,9 +388,10 @@ def chat_steps(candidates):
     """What the conversation does with the picker, in chat and in Claude Code: publish, declare the database, say one line, read
     the picks back. Never a numbered list, and never a request for numbers."""
     title, path = f"{candidates.get('brandName') or 'Brand'} brand picker", picks_path(candidates.get("slug"))
+    line = PICK_LINE if (candidates.get("defaults") or {}).get("primary") else f"{PICK_LINE} I could not tell your brand color from the site, so please pick that one."
     return (f"Publish brand-picker.html as an artifact titled \"{title}\", then declare its capabilities as exactly "
             f"{json.dumps(CAPABILITIES)} (after the first publish), so the picks save themselves. Give its link with this one line, "
-            f"and end the turn:\n  {PICK_LINE}\nWhen the person is done, read the document {path} from that artifact's database "
+            f"and end the turn:\n  {line}\nWhen the person is done, read the document {path} from that artifact's database "
             "(read_db, or db_get with its slug) into picks.json before saying they are saved. \"Go with your recommendations\", or "
             "no document: brandkit.py picks <candidates.json> --numbers \"\" --out picks.json.")
 

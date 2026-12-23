@@ -17,7 +17,7 @@ import math
 import pathlib
 import re
 
-from . import bannerhtml, built, conditions, consistency, letterhead, planrules, sensitive, suggestions
+from . import bannerhtml, built, conditions, consistency, letterhead, planrules, sensitive, suggestions, tokens
 from . import orglogo  # where the org's own logo will stand
 from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
@@ -27,10 +27,9 @@ import paymentstep  # noqa: E402  the payment step, one rule for the canvas, the
 
 CAP = 8000
 BUDGET = CAP - 200
-SCALE = 0.95 * 1.35  # estimates at text and inputs 150%, spacing 125%, line height 1.875
 FORM_WIDTH = 1100
 STAGES_WIDTH = 1440  # the vertical indicator card (300) beside a page card as wide as a single-card form
-FIELD_LABELS, INPUT_TEXT = "#353535", "#181818"
+INPUT_TEXT = "#181818"
 
 
 class Ctx:
@@ -66,12 +65,13 @@ class Ctx:
         return next((self.images[k] for k in keys if self.images.get(k)), None)
 
     def picture(self, role: str):
-        """The logo or the banner picture, only as the form shows it: the plan's own when the form has it, the package's photo
-        on a form with no banner picture of its own."""
+        """The logo or the banner picture as the form shows it: the plan's own when the form has it, the package's photo on a
+        form with no banner picture of its own. The design's logo is drawn before it is loaded into the org too (issue 652:
+        a kit's logo was a "Logo" box): the form has no picture in its place, and the note beside it says what is still to do."""
         state = self.pictures.get(role, "shown")
         if role == "banner" and state in ("none", "not built"):
             return self.image("package-banner", "banner")
-        return self.image(role) if state == "shown" else None
+        return self.image(role) if state == "shown" or (role == "logo" and state == "not built") else None
 
 
 # ---------------------------------------------------------------- shared page parts
@@ -96,7 +96,7 @@ def page_css(style: dict) -> str:
 def form_style(ctx: Ctx, *children) -> dict:
     fs = ctx.style["form_style"]
     pct = lambda v: str(v).rstrip("%")
-    return el("FTK.FormStyle", {"brand": BRAND, "fieldLabels": FIELD_LABELS, "inputText": INPUT_TEXT, "cornerRadius": planrules.radius_px(ctx.plan),
+    return el("FTK.FormStyle", {"brand": BRAND, "fieldLabels": fs.get("Field labels") or tokens.FIELD_LABELS, "inputText": INPUT_TEXT, "cornerRadius": planrules.radius_px(ctx.plan),
                                 "font": ctx.style["font_css"], "borders": fs.get("Borders"), "borderThickness": pct(fs.get("Border thickness", "100")),
                                 "textSize": pct(fs.get("Text size", "100")), "fieldSpacing": pct(fs.get("Field spacing", "100")),
                                 "inputSize": pct(fs.get("Input size", "100")), "labelWeight": built.label_weight(ctx.tokens),
@@ -139,7 +139,8 @@ def banner(ctx: Ctx, index: int | None = None) -> dict:
     section folded under it (page["subtitle"], issue 514) as its second paragraph: the build writes that line as the subtitle
     of the Stacked header it puts on the page in the banner's place (writtenform.fallback)."""
     b = ctx.template.get("banner") or {}
-    image, logo, place = ctx.picture("banner"), ctx.picture("logo"), ctx.pictures.get("logo") == "not built"
+    image, logo = ctx.picture("banner"), ctx.picture("logo")
+    place = ctx.pictures.get("logo") == "not built" and not logo  # its copy is not in the canvas yet: its place is marked
     assets = ctx.plan.get("assets") or {}
     own = built.banner(ctx.plan)  # what the built header holds: no tag color, scrim or logo shape unless the plan names its own
     title, subtitle, line = b.get("title") or ctx.title, b.get("subtitle") or None, None
@@ -694,6 +695,13 @@ def split_section(section: dict, room: float) -> list:
     return pieces
 
 
+def height_scale(ctx: Ctx) -> float:
+    """What the height estimates are multiplied by, at spacing 125% and line height 1.875: 1.28 with text or inputs at 150%, and
+    1.1 at the package's 100%, where the banner, the frames and the gaps stay as tall as they are."""
+    size = max(tokens.percent(ctx.style["form_style"].get(label) or "100%") for label in ("Text size", "Input size"))
+    return 1.1 + (size - 1) * 0.365
+
+
 def page_chunks(ctx: Ctx, page: dict) -> list:
     """The page's sections in artboard-sized parts: [(pieces, height)], balanced, each under the cap. A suggestion's card is a
     piece of its own after the section it goes under: (kind, None, False). The first part carries the banner, indicator and any page heading; the last the button bar."""
@@ -705,7 +713,8 @@ def page_chunks(ctx: Ctx, page: dict) -> list:
         8 + words_height(text) for _, text in pagewords.around(page, pagewords.ABOVE)) + (50 * len(pagewords.notes(ctx.plan, ctx.tokens)) if page is ctx.pages[0] else 0) + 40 * len(
         picture_asides(ctx))
     cont_h, foot_h = 124, 140 + sum(8 + words_height(text) for _, text in pagewords.around(page, pagewords.BELOW)) + footer_height(ctx)
-    limit = BUDGET / SCALE
+    scale = height_scale(ctx)
+    limit = BUDGET / scale
     pieces = []
     for s in page.get("sections") or []:
         box = 190 if suggestions.early(ctx.plan, s) else 0
@@ -724,7 +733,7 @@ def page_chunks(ctx: Ctx, page: dict) -> list:
         parts.append((cur, h + foot_h))
         if all(height <= limit for _, height in parts) or n > len(pieces):
             break
-    return [(p, max(400, int(math.ceil(h * SCALE / 20) * 20))) for p, h in parts]
+    return [(p, max(400, int(math.ceil(h * scale / 20) * 20))) for p, h in parts]
 
 
 # ---------------------------------------------------------------- boards

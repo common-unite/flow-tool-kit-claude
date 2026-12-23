@@ -239,14 +239,30 @@ def google_families(href):
     return [n for n in names if n]
 
 
-def font_weights(text):
-    """The weights a link or an @font-face names; a variable font's range (200..900, "200 900") is every hundred in it."""
-    span = re.search(r"\b(\d{3})(?:\.\.|\s+)(\d{3})\b", text)
-    return [str(w) for w in range(int(span.group(1)), int(span.group(2)) + 1, 100)] if span else re.findall(r"\b\d{3}\b", text)
+def font_weights(text, italic=False):
+    """The weights a value names ("400", "bold", nothing for the usual one), an italic one written 400italic, as the css link form
+    does; a variable font's range (200..900, "200 900") is every hundred in it."""
+    text = re.sub(r"\bbold(?=italic|\b)", "700", re.sub(r"\b(?:normal|regular)\b", "400", text))
+    span = re.search(r"\b(\d{3,4})(?:\.\.|\s+)(\d{3,4})\b", text)
+    weights = range(int(span.group(1)), int(span.group(2)) + 1, 100) if span else re.findall(r"\b\d{3,4}(?!\d)", text) or ["400"]
+    return [f"{w}{'italic' if italic else ''}" for w in dict.fromkeys(map(str, weights))]
+
+
+def link_weights(axes):
+    """The weights a family asks for in a link: "400,700italic" (css) or "ital,wght@0,400;1,400" (css2)."""
+    names, at, tuples = axes.partition("@")
+    found = []
+    for one in (tuples if at else axes.split(":")[0]).split(";" if at else ","):
+        if at:
+            axis = dict(zip(names.split(","), one.split(",")))
+            found += font_weights(axis.get("wght", ""), axis.get("ital", "0") == "1")
+        else:
+            found += font_weights(one, bool(re.search(r"\di$|italic$", one.strip())))
+    return list(dict.fromkeys(found))
 
 
 def google_fonts(links):
-    """{family: [weights]} for every family the Google Fonts links load, all links together."""
+    """{family: [weights]} for every family the Google Fonts links load, all links together, italics as 400italic."""
     found = {}
     for href in links:
         for key, value in urllib.parse.parse_qsl(urllib.parse.urlsplit(href).query):
@@ -254,8 +270,14 @@ def google_fonts(links):
                 family, _, axes = part.partition(":")
                 if family.strip():
                     weights = found.setdefault(family.strip(), [])
-                    weights += [w for w in font_weights(axes) if w not in weights]
+                    weights += [w for w in link_weights(axes) if w not in weights]
     return found
+
+
+def link_covers(href, fonts):
+    """True when the link loads every family in `fonts` with every weight and italic it lists."""
+    loaded = google_fonts([href] if href else [])
+    return all(family in loaded and set(weights) <= set(loaded[family]) for family, weights in fonts.items())
 
 
 def google_fonts_href(fonts, families=None):
@@ -325,7 +347,7 @@ def tally(css_texts, theme_color="", google_links=(), theme_texts=()):
                 face_families.add(family)
                 if any("fonts.gstatic.com" in value for value in face.values()):  # Google's own rules, kept inline by the site
                     known = google.setdefault(family, [])
-                    known += [w for w in font_weights(face.get("font-weight", "")) if w not in known]
+                    known += [w for w in font_weights(face.get("font-weight", ""), "italic" in face.get("font-style", "")) if w not in known]
             continue
         if PRESET_CLASS.search(selector) and not re.search(r"[\s>]", selector.strip()):
             continue  # the block editor's generated preset classes: present on every such site, chosen by none
@@ -390,7 +412,7 @@ def tally(css_texts, theme_color="", google_links=(), theme_texts=()):
     radii = {bucket: radii[True][bucket] or radii[False][bucket] for bucket in ("button", "corner")}
     weights, buttons = weights[True] or weights[False], buttons[True] if any(buttons[True].values()) else buttons[False]
     one_link = next(iter(google_links), "")
-    if set(google_fonts([one_link] if one_link else [])) != set(google):  # families from several places: one link that has them all
+    if not link_covers(one_link, google):  # families or weights from several places: one link that has them all
         one_link = google_fonts_href(google)
     notes = [f"Left out {hex_color}: {why}" for hex_color, why in sorted(filtered.items())]
     return {"colors": [c for c in color_list if not c["neutral"]][:16], "neutrals": [c for c in color_list if c["neutral"]][:10],

@@ -240,6 +240,8 @@ def metadata_components(raw, index, durable, problems):
             item = labelled(field_obj, field_name, val(f_config, "customLabel__c"), index, val(field, "MasterLabel"))
             if unresolved:
                 item["unresolved"] = True
+            if any(val(x, f"{NS}required__c") or val(x, "required__c") for x in (field, f_config, field_config.get(val(field, "QualifiedApiName")))):
+                item["required"] = True
             item["section"] = section_title
             fields.append(item)
         out.append({"name": name, "ref": name, "kind": "metadata", "packaged": (val(row, "NamespacePrefix") or "") == "FlowToolKit",
@@ -278,6 +280,8 @@ def json_fields(root, obj, index):
             field_obj = canonical_object(val(field, "Object__r.QualifiedApiName") or val(field, "Object__c") or obj)
             item = labelled(field_obj, ns(name), val(field, "customLabel__c") or val(field, "Label_Rich_Text__c"), index)
             item["section"] = title
+            if val(field, "required__c"):
+                item["required"] = True
             fields.append(item)
     return fields, sections, uses
 

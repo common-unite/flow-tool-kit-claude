@@ -26,7 +26,7 @@ Every property a Table uses, read from the Flow Tool Kit package source: the For
 |---|---|---|---|
 | `Min__c` | Passed to the table, which does not enforce it in this package version. Field default 1 | Both | Leave the default; limit the count with a Repeater or in the conversion |
 | `Max__c` | The same: passed, not enforced. Field default 5 | Both | Leave the default |
-| `Prefill_Template__c` | A Form Submission marked as a prefill template; its values seed every new row | The form | When new rows need defaults. Guests need read on that record |
+| `Prefill_Template__c` | A Form Submission marked as a prefill template; its values seed every new row | The form | When new rows need defaults. Never on a form guests fill in: they cannot read it |
 | `Section_Tag__c` | The section's stable identifier; a prefill flow's Prefill From Mapped Record step (Related Records) puts rows in by it. A Data Conversion Tag(s) value, unique within the template | Prefill | Whenever a prefill flow will fill the rows |
 
 ### Actions and their windows

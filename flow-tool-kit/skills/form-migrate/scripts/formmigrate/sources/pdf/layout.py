@@ -438,6 +438,7 @@ def place(fields: list[dict], widget_list: list[dict], text: dict | None) -> dic
 
     # Section text: lines under a heading that are nobody's label, joined into paragraphs.
     blocks = []
+    told: set[int] = set()  # the lines a section's text keeps
     for (page, _), node in nodes.items():
         heading = node["_heading"]
         if heading.page != page:
@@ -461,12 +462,18 @@ def place(fields: list[dict], widget_list: list[dict], text: dict | None) -> dic
                 blocks.append({"section": node["id"], "title": node["label"], "text": " ".join(paragraph)})
                 paragraph = []
             paragraph.append(line.text)
+            told.add(id(line))
             last = line
         if paragraph:
             blocks.append({"section": node["id"], "title": node["label"], "text": " ".join(paragraph)})
 
-    return {"structure": structure, "section_paths": paths, "header": _header(pages, headings, level, body, all_boxes),
-            "blocks": blocks, "footer": _footer(pages, heights), "foot_contacts": _foot_contacts(pages, heights),
+    header, footer = _header(pages, headings, level, body, all_boxes), _footer(pages, heights)
+    contacts = _foot_contacts(pages, heights)
+    told |= {id(node["_heading"]) for node in nodes.values()} | {id(line) for line in row_questions.values()}
+    asked = [str(f.get(key) or "") for f in fields for key in ("label", "label_as_printed")]
+    return {"structure": structure, "section_paths": paths, "header": header,
+            "left_out": _left_out(pages, heights, told, header, footer, contacts, asked),
+            "blocks": blocks, "footer": footer, "foot_contacts": contacts,
             "office_use": _office_use(pages, heights), "row_questions": row_questions,
             "proper": proper, "boxes": boxes}
 
@@ -513,6 +520,63 @@ def _office_use(pages, heights) -> dict | None:
                 parts = [p.strip(" :.-") for p in _BLANKS_RE.split(rest) if p.strip(" :.-")]
                 return {"text": line.text.strip(), "parts": parts}
     return None
+
+
+# Why a printed line is not on the online form, by what it says; the first that fits
+_FILL_IN_RE = re.compile(r"\b(?:fill (?:in|out)|print clearly|please print|type or print|(?:black|blue) (?:or \w+ )?ink|block letters|"
+                         r"use (?:a )?pen)\b", re.I)
+_STARRED_RE = re.compile(r"\*.*\brequired\b|\brequired\b.*\*|\basterisk", re.I)
+_ADDRESS_RE = re.compile(r"\b\d{1,6}\s+(?:[A-Z][\w.'-]*\s+){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Court|Ct|"
+                         r"Place|Pl|Square|Sq|Highway|Hwy|Parkway|Pkwy)\b|\bP\.?\s?O\.?\s+Box\s+\d", re.I)
+
+
+def _why_left_out(text: str, top: bool, foot: bool, asked: list[str]) -> str:
+    blank = _BLANKS_RE.search(text)
+    if blank:
+        label = _clean(_BLANKS_RE.split(text)[0]).rstrip(" :").casefold()
+        if top or any(label and label in a.casefold() for a in asked):
+            return "it repeats at the top of a later page, so loose sheets stay together, what the form already asks; the online form is one record"
+        return "a line to write on with no box to fill in, so nothing on the form asks it: say so if it should be a question"
+    if _STARRED_RE.search(text):
+        return "it explains the paper form; the online form marks its own required questions"
+    if _FILL_IN_RE.search(text):
+        return "it tells how to fill in the paper form"
+    if _ADDRESS_RE.search(text):
+        return f"the organization's address in the page's {'foot' if foot else 'heading'}, which the form's header and footer do not show: say so to have it in the footer"
+    if foot:
+        return "a line at the foot of the paper page"
+    if top:
+        return "the running heading of a later page of the paper"
+    return "printed text that is no question's label and no section's text: say where it should go to keep it"
+
+
+def _left_out(pages, heights, told: set, header: dict, footer: str | None, contacts: list[str], asked: list[str]) -> list[dict]:
+    """Every printed text nothing above took: [{"page", "text", "reason"}], in printed order. A visible text is kept on the
+    form or named here with why it is not, never dropped without a word (issue 652)."""
+    kept = {str(v) for v in header.values()} | {p for p in _SEPARATOR_RE.split(footer or "") if p}
+    out, seen = [], set()
+    for page, lines in sorted(pages.items()):
+        heads = [line.y for line in lines if id(line) in told]
+        for line in lines:
+            foot = _in_foot(line, heights)
+            if id(line) in told or _OFFICE_RE.match(line.text) and not foot:
+                continue
+            free = [run for run in line.runs if not run.used]
+            text = _clean(" ".join(run.text for run in sorted(free, key=lambda r: r.x)))
+            if foot:
+                text = _PAGE_OF_RE.sub("", text)
+            for part in _SEPARATOR_RE.split(text) if foot else re.split(r"(?<=[.!?])\s+(?=[A-Z])", text):
+                if header.get("time"):
+                    part = part.replace(header["time"], "")
+                part = part.strip(" .") if part.strip(" .") in kept else part.strip()
+                if part in kept or any(c in part for c in contacts):
+                    continue
+                if len(re.findall(r"[^\W\d_]", part)) < 3 or part.casefold() in seen:  # a stray mark, or said already
+                    continue
+                seen.add(part.casefold())
+                top = page > 1 and not foot and (not heads or line.y > max(heads))
+                out.append({"page": page, "text": part, "reason": _why_left_out(part, top, foot, asked)})
+    return out
 
 
 def _foot_contacts(pages, heights) -> list[str]:

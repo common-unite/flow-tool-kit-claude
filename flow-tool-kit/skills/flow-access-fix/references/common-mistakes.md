@@ -14,7 +14,7 @@ Read this before reporting an access fix done. Each row is a mistake seen on a r
 | Checking the packaged save flow when an override is active | Check and grant the flow that runs |
 | Adding your flow to a packaged permission set | The org's own set for that audience |
 | A guest sharing rule with no criteria | Criteria from what the flow reads |
-| Offering a guest rule on Form Submission to clear the pre-fill warning | Never offered: anyone could read the form's default answers. The two ways in guest-sharing.md, The pre-fill warning |
+| A guest rule on Form Submission to clear the pre-fill warning, offered or asked for | Refused: anyone could read the form's default answers. The two ways in guest-sharing.md, The pre-fill warning |
 | A system-mode copy built from an old file or from source | Retrieve the packaged flow from the same org first |
 | From chat, granting the flow and assigning the set on one yes | Two questions, each alone: `chataccess.py`, then `newfields.py --chat assign` |
 | "The guest user" in a question a partner answers | "Anyone who is not signed in" |

@@ -591,7 +591,7 @@ def saved_tokens(plan: dict) -> dict:
 def style_tokens(plan: dict) -> dict:
     """plan.styleTokens, worked out from the plan's style."""
     s = style(plan)
-    form_style = {"Brand": s["brand"], "Field labels": "#353535", "Input text": "#181818", "Corner radius": s["Corner radius"],
+    form_style = {"Brand": s["brand"], "Field labels": tokens.FIELD_LABELS, "Input text": "#181818", "Corner radius": s["Corner radius"],
                   "Font": s["font_css"], **s["form_style"]}
     out = {**tokens.style_tokens(form_style, s["advanced"]), **tokens.section_tokens(s["brand"])}
     out.update(brand_kit_tokens(plan))
@@ -1688,6 +1688,33 @@ def placement_problems(plan: dict) -> tuple[list[str], list[str]]:
                       "form looks, never where its answers go. Long answers, demographics, survey responses and questions that drive the "
                       "form stay on Form Submission. keep submission_placement only when the person asked for Form Submission in their own "
                       "words, with those words in decisions; never to get past this check")
+    return errors, warnings
+
+
+def mixed_object_problems(plan: dict) -> tuple[list[str], list[str]]:
+    """One section saves to one object: a question whose own object is not its section's cannot be built there (the build
+    looks its field up on the section's object and does not find it). Said before the canvas, so the drawing the person
+    approves is the one that is built (issue 652). spec_plan.py splits such a section itself; a show rule that ties the two
+    parts together, or a plan written by hand, reaches this."""
+    components = {c.get("key"): c for c in plan.get("components") or []}
+    built = (plan.get("build") or {}).get("template_id")
+    errors, warnings = [], []
+    for _, _, _, section, where in _sections(plan):
+        comp = components.get(section.get("component")) or {}
+        if comp.get("decision") in ("reuse", "update", "flow-section", "custom-lwc"):
+            continue
+        asked = [f for f in section.get("fields") or [] if f.get("object") and f.get("field") and not addressparts.plan_variant(f)]
+        if len({str(f["object"]).removeprefix("FlowToolKit__") for f in asked}) < 2:
+            continue
+        own = str(comp.get("object") or section.get("object") or "Form_Submission__c").removeprefix("FlowToolKit__")
+        other = [f for f in asked if str(f["object"]).removeprefix("FlowToolKit__") != own]
+        if other:
+            (warnings if built else errors).append(
+                f"{where}: {', '.join(repr(f.get('label') or f['field']) for f in other)} {'save' if len(other) > 1 else 'saves'} to "
+                f"{' and '.join(sorted({str(f['object']).removeprefix('FlowToolKit__') for f in other}))}, and this section saves to {own}. One "
+                "section saves to one object: put them in a section of their own right under it, on their own object, and give a "
+                "question shown by an answer in the other section its rule on that new section. Do it before the canvas is drawn, "
+                "and name it in changes_from_source")
     return errors, warnings
 
 

@@ -63,7 +63,7 @@ The rule, from the shared standard ("Repeater or Table: the printed table first,
 
 - **Which and why**, with the other one named, whether it was asked or came from a source form.
 - **Both places it can go** when the request does not settle it: a section on a Form Template page, or a screen in a flow.
-- **Rows in**: start empty or prefilled, and the **Section Tag** by name, proposed from the section's name ("Household Members"), plus a Pre-fill Template when each new row starts with default answers.
+- **Rows in**: start empty or prefilled, and the **Section Tag** by name, proposed from the section's name ("Household Members"), plus a Pre-fill Template when each new row starts with default answers (never on a guest form).
 - **Rows out**: each row is saved as its own submission, and what it becomes.
 
 Say the recommendation and the reason in one line, then, for a Repeater or Table on its own, ask it as one multiple-choice question, the recommendation first, and never build without the answer (a printed table in the original look is not asked: the look answer settled it). Inside a form's draft the recommendation is drawn and stated as an assumption, never asked as a round. Examples (invented):

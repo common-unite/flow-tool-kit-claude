@@ -562,13 +562,15 @@ class Check:
         source, form = self.source, self.form
         rank = {sid: n for n, sid in enumerate(source.ids)}
         seen: dict = {}
+        # The box split off under a section, whose answers go to another record, is said by containment, not as an order
+        split = {str(f.get("source_id") or "") for _, section, _ in form.sections if section.get("continues") for f in section.get("fields") or []}
         for _, field in form.fields:
             for entry in [field, *((field.get("repeater") or {}).get("columns") or [])]:
                 sid = str(entry.get("source_id") or "")
                 if bare(entry.get("field")) in SIGNATURE_FIELDS:
                     continue  # Printed Name, Date and the pad come in the signature pattern's order (original.COMPONENTS)
                 home = id(source.section_of.get(sid))
-                if sid in rank and sid not in seen.setdefault(home, []):
+                if sid in rank and sid not in split and sid not in seen.setdefault(home, []):
                     seen[home].append(sid)
         for ids in seen.values():
             last = -1
@@ -694,6 +696,9 @@ class Check:
             fields = section.get("fields") or []
             if title:
                 above[p] = title
+            elif section.get("continues") and above.get(p):  # one section saves to one record: the rest is right under it (WEB)
+                under[id(section)] = above[p]
+                self.recognise("one_record")
             elif section.get("condition") and fields and all(f.get("control") == "Address" for f in fields) and above.get(p):
                 under[id(section)] = above[p]
         moved: dict = {}

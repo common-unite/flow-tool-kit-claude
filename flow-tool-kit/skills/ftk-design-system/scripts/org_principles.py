@@ -39,7 +39,7 @@ READS = [
     {"key": SECTION_CONFIG, "order": "Id", "size": 100, "optional": True, "offset": True, "parent": f"{NS}Form__r.QualifiedApiName", "why": "each metadata component section's settings (frame, type), for the design principles",
      "soql": f"SELECT Id, QualifiedApiName, {NS}config__c FROM {NS}Form_Section__mdt"},
     {"key": FIELD_CONFIG, "order": "Id", "size": 50, "optional": True, "offset": True, "parent": f"{NS}Form__r.QualifiedApiName", "why": "each metadata component field's settings (display, width, label, help), for the design principles",
-     "soql": f"SELECT Id, QualifiedApiName, {NS}config__c FROM {NS}Form_Field__mdt"},
+     "soql": f"SELECT Id, QualifiedApiName, {NS}config__c, {NS}required__c FROM {NS}Form_Field__mdt"},
     {"key": TEMPLATE_SECTIONS, "order": "Id", "size": 20, "optional": True,
      "why": "the active Form Templates' sections (frame, header and the JSON of a section built in place), for the design principles",
      "soql": f"SELECT Id, {NS}Form_Template_Page__r.{NS}Form_Template__c, {NS}Form_Template_Page__r.{NS}Form_Template__r.Name, "

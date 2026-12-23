@@ -67,13 +67,17 @@
   const paras = shown('p,li').filter(e => inPage(e) && ownText(e)), bodyOf = k => most(paras.map(e => css(e, k))) || css(document.body, k);
 
   // The Google fonts the page loads, by name and weight (a link's query string would be hidden by some browser tools).
-  const weightsIn = s => { const m = s.match(/\b(\d{3})(?:\.\.|\s+)(\d{3})\b/), out = []; if (!m) return s.match(/\b\d{3}\b/g); for (let w = +m[1]; w <= +m[2]; w += 100) out.push(w + ''); return out };
+  // An italic is written 400italic, the css link form (site_styles.py font_weights and link_weights read them the same way).
+  const weightsIn = (s, italic) => { s = s.replace(/\b(normal|regular)\b/g, '400').replace(/\bbold(?=italic|\b)/g, '700'); const m = s.match(/\b(\d{3,4})(?:\.\.|\s+)(\d{3,4})\b/); let out = [];
+    if (m) for (let w = +m[1]; w <= +m[2]; w += 100) out.push(w + ''); else out = s.match(/\b\d{3,4}(?!\d)/g) || ['400']; return out.map(w => w + (italic ? 'italic' : '')) };
+  const linkWeights = axes => { const at = axes.indexOf('@'); if (at < 0) return axes.split(':')[0].split(',').flatMap(one => weightsIn(one, /\di$|italic$/.test(one.trim())));
+    const names = axes.slice(0, at).split(','); return axes.slice(at + 1).split(';').flatMap(one => { const v = one.split(','), axis = n => names.includes(n) ? v[names.indexOf(n)] || '' : ''; return weightsIn(axis('wght'), axis('ital') === '1') }) };
   const google = {}, addFont = (name, weights) => { const f = (name || '').replace(/["']/g, '').trim(); if (f) google[f] = [...new Set([...(google[f] || []), ...(weights || [])])].sort() };
-  const fontLink = u => { try { new URL(u, location.href).searchParams.getAll('family').forEach(v => v.split('|').forEach(p => { const [f, ...w] = p.split(':'); addFont(f, weightsIn(w.join(':'))) })) } catch (e) { /* not a link */ } };
+  const fontLink = u => { try { new URL(u, location.href).searchParams.getAll('family').forEach(v => v.split('|').forEach(p => { const [f, ...w] = p.split(':'); addFont(f, linkWeights(w.join(':'))) })) } catch (e) { /* not a link */ } };
   document.querySelectorAll('link[href*="fonts.googleapis"]').forEach(l => fontLink(l.href));
   for (const sheet of document.styleSheets) { let rules; try { rules = sheet.cssRules } catch (e) { continue }
     for (const r of rules || []) { if (/fonts\.googleapis/.test(r.href || '')) fontLink(r.href);
-      else if (r.style && /^@font-face/.test(r.cssText || '') && /fonts\.gstatic/.test(r.cssText)) addFont(r.style.getPropertyValue('font-family'), weightsIn(r.style.getPropertyValue('font-weight'))) } }
+      else if (r.style && /^@font-face/.test(r.cssText || '') && /fonts\.gstatic/.test(r.cssText)) addFont(r.style.getPropertyValue('font-family'), weightsIn(r.style.getPropertyValue('font-weight'), /italic/.test(r.style.getPropertyValue('font-style')))) } }
   window.__scan = {
     page: abs(location.href), title: document.title,
     images: [...images.values()],
