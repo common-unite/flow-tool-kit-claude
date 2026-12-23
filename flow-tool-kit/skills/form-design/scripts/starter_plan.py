@@ -1025,6 +1025,9 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             plan.setdefault("changes_from_source", []).append(
                 {"change": "The office-use box is left out" + (f" ({parts})" if parts else ""),
                  "why": "staff fill it in after the form comes in, never the person filling in the form", "kind": "web"})
+        for text in (ir.get("form") or {}).get("left_out_text") or []:  # every visible text is kept or named (issue 652)
+            plan.setdefault("changes_from_source", []).append(
+                {"change": f"“{text['text']}” is left out", "why": text["reason"], "kind": "web"})
     if not plan["emails"]:
         plan["no_email_reason"] = "The form collects no email address"
     return plan

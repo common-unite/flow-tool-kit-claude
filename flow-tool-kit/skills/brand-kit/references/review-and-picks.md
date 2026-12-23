@@ -51,7 +51,7 @@ The starting picks are guesses: the logo in the header's home link, a white logo
 ```
 
 - An image is its index in `candidates.json` or its address, as the picker writes it.
-- Leave a key out to keep the guess; set it to `null` to pick nothing.
+- Leave a key out to keep the guess; set it to `null` to pick nothing. The picker writes `null` for a pick set to None, so the guess does not come back.
 - `placeholder`: `true` when the brand name is made up or not known yet. The kit then cannot be published, and nothing of it goes to an org. Names such as "Our Organization" are marked by themselves.
 - `logoAltText` defaults to the brand name; `bannerAltText` and `bannerFocal` (`[x, y]` from the top left, 0 to 1) are optional.
 - `names` is each pick by its name, written by the picker and by `brandkit.py picks`, for saying them back; the kit does not keep it.

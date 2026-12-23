@@ -11,15 +11,14 @@ The picture both this skill and flow-access-fix work to. flow-access-fix builds 
 ## What a guest can read
 
 - Nothing, until a **guest sharing rule** shares it: criteria based, read only, one site. Each rule makes those records readable by anyone on the internet, through Salesforce's APIs as well as the site's pages.
-- The package needs at most three rules of its own:
+- The package needs at most two rules of its own:
 
 | Object | Criteria | When |
 |---|---|---|
 | Form Template | Active equals True | Every guest form |
-| Form Submission | Is Pre-fill Template equals True | Only templates with a Pre-fill Template |
 | Form Component | Record Type equals Record Component | Only templates with record components |
 
-- **No other Form Submission is ever shared with guests**, and no Form Submission Answer or Stage. A guest reopens their own draft only through a resume link and the resume copy below.
+- **No Form Submission is ever shared with guests**, a Pre-fill Template included, and no Form Submission Answer or Stage: a rule that shares one is a finding. A guest form names no Pre-fill Template and has Skip Prefill checked, or takes its defaults from the form's link or from a prefill flow that reads only records already shared with guests. A guest reopens their own draft only through a resume link and the resume copy below.
 - The org adds one narrow rule per kind of record its guest flows and forms read (open workshops, programs taking applications), built on a field the staff control. flow-access-fix proposes it from what the flow reads.
 - Object Read, and field Read only on the fields the site shows. Where a form creates records (a Contact from a registration), Salesforce requires Read with Create: keep that object out of every guest rule, and records the guest creates stay with the site's default owner, unreadable to the guest.
 

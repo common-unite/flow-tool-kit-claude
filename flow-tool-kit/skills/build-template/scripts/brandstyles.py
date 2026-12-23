@@ -11,6 +11,11 @@ out). The answer goes in the plan's build.org_style: "set", "none" (no row, or a
 not a style token) or "unknown" (refused). With "none" the form keeps the look its canvas drew, saved as before issue 540, since
 nothing of the org's would show in its place but the package's own look.
 
+Issue 652: the setting is protected, so an org that installed the package always refuses the read. "unknown" saves only what was
+asked, as "set" does (issue 323: a form nobody asked a brand for gets no style of its own), and the question says that the
+org's own look may differ from the canvas. The canvas draws the package's real defaults for what nobody asked for (form-design
+tokens.DEFAULT_FORM_STYLE), so the two agree in an org that changed nothing.
+
 The org's Form Style defaults (the Form Builder's Global Styles tab, stored in the Form Style Defaults custom setting)
 are the styles every Form Template inherits, so writing them changes every form. That happens only when the person, asked
 for this build, says org-wide (`--brand-org-wide`). Any other answer, or none, keeps the brand on this template: a saved
@@ -79,8 +84,8 @@ ADDITIONS_FILE = "global-styles-additions.json"
 # Issue 556: the question's lines for an org with no Form Style defaults saved, and for one whose defaults could not be read
 NO_DEFAULTS = "Your org saves no Form Style defaults (Global Styles tab), so the look this canvas drew is saved on the form."
 # Issue 613: said beside a Form Theme the build did read, it read as a contradiction; the two are named apart
-UNREAD = ("Your org's Form Style defaults (the Global Styles tab, a protected setting; not the Form Theme, which is read on its own) "
-          "could not be read, so this form saves only the styles asked for; if your org saves none, it shows Flow Tool Kit's own look there.")
+UNREAD = ("For every style not asked for here, this form takes your org's own Form Style (the Global Styles tab, a protected setting; not the Form "
+          "Theme, which is read on its own). It could not be read, so colors, text size and borders may differ from the canvas.")
 
 
 def style_field(token: str) -> str:
@@ -181,7 +186,7 @@ def form_tokens(plan: dict) -> dict:
     the form takes the org's Form Style defaults (Global Styles tab), and where the org saves none, the package's own. The
     plan's own template.Style_Overrides__c is asked too and is added where the build writes it. A section color the drawing
     gives the asked brand (BRAND_DERIVED) goes with it. Issue 556: an org that saves no defaults (build.org_style "none")
-    gets every drawn value, as before issue 540."""
+    gets every drawn value, as before issue 540; one whose defaults cannot be read ("unknown") only what was asked."""
     drawn, names = plan_tokens(plan), asked_names(plan)
     if org_style(plan) == "none":
         return drawn

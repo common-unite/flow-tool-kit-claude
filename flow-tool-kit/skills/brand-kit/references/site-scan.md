@@ -37,7 +37,7 @@ Ask: "Exact colors and fonts from the rendered page? It needs a headless browser
 - **Claude Code**: `node scripts/render_scan.cjs <page address> _brand/<slug>/render-home.json`, once for the home page and once for the program page. It needs Playwright with Chromium once: `npx -y playwright@1.47.2 install chromium-headless-shell`. It loads the page, scrolls so lazy styles load, and reads computed colors (with where they are used), fonts, the button style and the main colors inside the logo. It never clicks or submits anything.
 - **A browser tool the person allows**: paste `scripts/site-scan.js` into its JavaScript runner wrapped in `await`, on the home page and then the program page. Read the results in parts (`__scanPart('colors')`), since some tools hide long output. Do not load other pages in hidden frames from the runner: the tool can lose the tab.
 
-Pass each result to `make_picker.py` with `--rendered`. It counts only what a visitor sees, and the picker's guesses start from it: the fill and corners most buttons have, the color, font and weight most headings have (never white ones on a photo), the text font. They win over the stylesheets, and a theme's stock color seen only on links is offered, not guessed.
+Pass each result to `make_picker.py` with `--rendered`. It counts only what a visitor sees, and the picker's guesses start from it: the fill and corners most buttons have, the color, font and weight most headings have (never white ones on a photo), the text font. They win over the stylesheets, and a theme's stock color seen only on links is offered, not guessed: with no other color, the brand color is left for the person to pick, and the run's line to say asks for it.
 
 ## In chat
 

@@ -20,7 +20,7 @@ Every read is a SELECT on setup data, or a count of records. Nothing is written 
 | `parents` | FieldDefinition: the master-detail fields of readable objects whose sharing follows a parent | Which parent's guest rules expose them (Volunteer Shift follows Volunteer Job, which follows Campaign) |
 | `guest_shares:<Object>` | `SELECT UserOrGroupId, COUNT(Id) n FROM <Object>Share WHERE RowCause = 'GuestRule' ...` | How many records guest sharing rules share with each site, today |
 | `total:<Object>` | `SELECT COUNT(Id) n FROM <Object>`, only for objects with records shared | Whether a rule shares every record |
-| `prefill_templates` | Count of Form Submissions that are Pre-fill Templates | Whether the Form Submissions a guest can read are only Pre-fill Templates |
+| `prefill_templates` | Count of Form Submissions that are Pre-fill Templates | Whether the Form Submissions a guest can read are Pre-fill Templates (a finding) or people's own answers (a worse one) |
 | `apex_classes`, `page_controllers` | ApexClass name, namespace and body, for granted classes and the controllers of granted pages | Sharing keyword, entry points, system mode, run-time queries. A managed package's body reads "(hidden)" |
 | `pages` | ApexPage name and controller | Visualforce pages the guest can open |
 | `flows`, `flow_versions` | FlowDefinitionView and FlowVersionView for granted flows | Which flows a guest runs, and in which context |

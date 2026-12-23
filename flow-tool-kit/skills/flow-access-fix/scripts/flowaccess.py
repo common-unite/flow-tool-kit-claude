@@ -22,9 +22,13 @@ Commands (Python 3.9+, standard library only):
 
   sharing-rule --object OBJ --site SITE_NAME --name API_NAME --label LABEL
                --criterion FIELD:OPERATION:VALUE [...] [--description TEXT]
-               --out DIR [--write]
+               --out DIR [--test-org ALIAS] [--write]
       Writes (or merges) one read-only guest sharing rule into
-      DIR/sharingRules/OBJ.sharingRules-meta.xml.
+      DIR/sharingRules/OBJ.sharingRules-meta.xml. Refuses Form Submission,
+      its answers and stages, Pre-fill Templates included. --test-org is for
+      testing a form as a guest only: that org must be a scratch org or a
+      sandbox, the rule's name and label must say QA or Test, and DIR must be
+      outside every package folder.
 
   guest-copy upsert|prefill SOURCE_FILE --templates TEMPLATES.json --out DIR
              [--status Draft|Active] [--write]
@@ -63,6 +67,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+
+_SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "shared", "lib")  # the plugin's one shared folder, beside its skills/
+os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
+sys.path.insert(0, _SHARED_LIB)
+import guestsharing  # noqa: E402  the one refusal of a guest rule on Form Submission, its answers or its stages
 
 MD = "http://soap.sforce.com/2006/04/metadata"
 NS = {"m": MD}
@@ -570,11 +579,8 @@ def propose_for_object(obj, reads, site, existing):
     proposal = {"object": obj, "reads": [r["element"] for r in reads], "rules": rules,
                 "needs_your_choice": needs_choice, "notes": notes, "existing_rules": existing,
                 "fields_to_grant_read": fields_list}
-    if obj.endswith("Form_Submission__c"):
-        proposal["refuse"] = ("Never offer guests a rule on Form Submission. A guest reopens its own draft only through "
-                              "the system-mode resume copy, and a Pre-fill Template holds the form's default answers, "
-                              "which a rule would let anyone on the internet read: use a pre-fill source the guest may "
-                              "read, or no pre-fill on the guest form (guest-sharing.md, The pre-fill warning).")
+    if guestsharing.holds_answers(obj):
+        proposal["refuse"] = guestsharing.ANSWERS_REFUSED
         proposal["rules"] = []
     return proposal
 
@@ -657,21 +663,14 @@ def sharing_rule_text(old_text, path, name, label, site, criteria, description):
     return serialize(root)
 
 
-PREFILL_EXPOSURE = ("this rule lets anyone on the internet read the default answers of every Pre-fill Template it matches, "
-                    "not only this form's. Never offer it as a fix: write it only when the person asked for it themselves, "
-                    "was told this first, and said yes.")
-
-
 def cmd_sharing_rule(args):
     criteria = [parse_criterion(c) for c in args.criterion]
-    if args.object.endswith("Form_Submission__c"):
-        if not any(("__" + f).endswith("__IsPrefillTemplate__c") and o == "equals" and v.lower() == "true"
-                   for f, o, v in criteria):
-            raise InputError("Form Submission is never shared with guests. The one rule a person may still ask for is on "
-                             "Pre-fill Templates: criterion IsPrefillTemplate__c:equals:True (with the package prefix in "
-                             "an installed org)")
-        print("EXPOSURE: " + PREFILL_EXPOSURE, file=sys.stderr)
     path = os.path.join(args.out, "sharingRules", "%s.sharingRules-meta.xml" % args.object)
+    if guestsharing.holds_answers(args.object):
+        try:
+            guestsharing.check_test_setup(args.test_org, [(args.name, args.label, path)], lambda soql: sf_query(args.test_org, soql))
+        except guestsharing.Refused as why:
+            raise InputError(str(why))
     old = read_text(path) if os.path.exists(path) else ""
     new = sharing_rule_text(old, path, args.name, args.label, args.site, criteria, args.description)
     show_or_write(path, old, new, args.write)
@@ -1169,6 +1168,7 @@ def build_parser():
     p.add_argument("--criterion", action="append", required=True)
     p.add_argument("--description")
     p.add_argument("--out", required=True)
+    p.add_argument("--test-org", help="testing a form as a guest only: the scratch org or sandbox a Form Submission test rule is for")
     p.add_argument("--write", action="store_true")
     p.set_defaults(func=cmd_sharing_rule)
 

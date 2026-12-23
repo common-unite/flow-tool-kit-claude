@@ -60,7 +60,7 @@ The Design canvas takes artboards up to 8000px tall. A taller page is split at s
 
 ### Images
 
-The canvas draws the logo and banner the form has (`assets` names their Asset File or link), and each source screenshot. A picture the form will not have is not drawn: the logo's place is marked, the package's photo is the banner, and a note says so. An image is never a `data:` url or an empty source.
+The canvas draws the logo and banner the form has (`assets` names their Asset File or link), and each source screenshot. The design's logo is drawn before it is in the org; a banner picture the form will not have gives way to the package's photo. A note says each. An image is never a `data:` url or an empty source.
 
 Both modes bring pictures the Design type's documented way (issue 492), through [canvasimages.py](../../../shared/lib/canvasimages.py): uploaded, then named only by the reply's `/_blob/<id>` url in an `<img src>` (the banner as the kit's markup), never a file name, a web address, a `data:` URI, an inline style `url()` or a component's property.
 

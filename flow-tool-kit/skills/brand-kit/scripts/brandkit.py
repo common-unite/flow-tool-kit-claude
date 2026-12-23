@@ -47,7 +47,7 @@ from contrast import ratio as contrast  # noqa: E402
 import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
-from site_styles import google_families, google_fonts_href  # noqa: E402
+from site_styles import google_families, google_fonts_href, link_covers  # noqa: E402
 from brandvalues import IMAGE_FILE, IMAGE_ROLES  # noqa: E402,F401
 
 TEXT_ON_BACKGROUND = "#1b1f24"  # the darkest body text a form shows on a tinted background
@@ -180,17 +180,19 @@ def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=
     colors["primary"] = darken_to(primary)
     if colors["primary"] != primary:
         colors["primaryOriginal"] = primary
+    # The original of a darkened brand color is the accent unless the person picked one, or none, on purpose
+    accent = picks.get("accent") if "accent" in picks else (colors.get("primaryOriginal") or defaults.get("accent"))
+    accent = normalize_hex(accent) if accent else None
+    if "primaryOriginal" in colors:
         warnings.append(f"Brand color {primary} has {contrast(primary):.2f}:1 on white, below 4.5:1, so buttons and links use "
-                        f"{colors['primary']} ({contrast(colors['primary']):.2f}:1); {primary} stays as the accent.")
+                        f"{colors['primary']} ({contrast(colors['primary']):.2f}:1)" + (f"; {primary} stays as the accent." if accent == primary else "."))
     if pick("heading"):
         heading = normalize_hex(pick("heading"))
         colors["heading"] = darken_to(heading)
         if colors["heading"] != heading:
             warnings.append(f"Heading color {heading} was darkened to {colors['heading']} to reach 4.5:1 on white.")
-    # The original of a darkened brand color is the accent unless the person picked one on purpose
-    accent = picks.get("accent") if "accent" in picks else (colors.get("primaryOriginal") or defaults.get("accent"))
     if accent:
-        colors["accent"] = normalize_hex(accent)
+        colors["accent"] = accent
     if pick("background"):
         background = normalize_hex(pick("background"))
         if contrast(TEXT_ON_BACKGROUND, background) < MIN_CONTRAST:
@@ -209,7 +211,7 @@ def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=
     found = candidates.get("fonts") or {}
     chosen, google = [fonts[role] for role in ("heading", "body") if fonts.get(role)], found.get("googleFonts") or {}
     href = pick("fontsHref") or found.get("googleFontsHref")
-    lacks = any(f in google and f not in google_families(href or "") for f in chosen)
+    lacks = not link_covers(href, {f: google[f] for f in chosen if f in google})
     if not pick("fontsHref") and google and (lacks or href == google_fonts_href(google)):
         href = google_fonts_href(google, chosen)  # one link, with only the fonts picked; the site's own link stays as it is
     loaded = google_families(href or "")

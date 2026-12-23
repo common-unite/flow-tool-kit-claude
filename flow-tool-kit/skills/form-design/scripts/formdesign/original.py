@@ -85,6 +85,9 @@ WEB = (
     # plan-format.md, changes_from_source: "the office-use strip is removed"; named, never silent (issue 474)
     ("office", "The office-use box your original prints is left out, because your staff fill it in after the form comes in, "
                "never the person filling in the form."),
+    # spec_plan.split_off: before the first canvas, never after the yes (issue 652)
+    ("one_record", "Questions whose answers do not go on the same record as the rest of their section are in a box right under it, "
+                   "because one section saves to one record."),
     # form-type-rules, A second address used only when it is different (issue 476, Q54)
     ("second_address", "The second address has a section of its own, shown by one tick box between the two addresses that is "
                        "saved nowhere, because the form shows and hides whole sections."),

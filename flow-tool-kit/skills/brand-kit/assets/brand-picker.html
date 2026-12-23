@@ -79,6 +79,7 @@ const PICKS=[
 ];
 let state=load()||{answers:JSON.parse(JSON.stringify(D)),notes:{},extra:'',brandName:C.brandName||''};state.filters=state.filters||{};state.showAll=state.showAll||{};state.open=state.open||{};
 function load(){try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}}
+function has(v){return v!=null&&v!==''&&!(Array.isArray(v)&&!v.length)}
 function persist(){touched=true;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}tally();preview();saveInArtifact()}
 // Saved in this order: the artifact's db at DOC (the conversation reads it back), window.storage, else Copy and Download.
 const DOC=C.picksPath||'picks/'+String(C.slug||'brand').replace(/[^a-z0-9-]/gi,'-');
@@ -101,7 +102,7 @@ async function flush(){if(!saver)return;if(writing){again=true;return}writing=tr
  finally{writing=false;if(again){again=false;flush()}}}
 // Picks saved on an earlier visit, in any browser, come back, unless something was already changed on this one.
 function restore(saved){if(!saved||typeof saved!=='object'||touched)return;
- PICKS.forEach(p=>{state.answers[p.id]=p.id in saved?saved[p.id]:null});
+ PICKS.forEach(p=>{if(p.id in saved)state.answers[p.id]=saved[p.id];else if(has(D[p.id]))state.answers[p.id]=null;else delete state.answers[p.id]});
  if(typeof saved.brandName==='string')state.brandName=saved.brandName;
  state.notes=Object.assign({},saved.notes||{});state.extra=typeof saved.extra==='string'?saved.extra:'';render()}
 function inDatabase(db){const doc=db.doc(DOC);
@@ -114,14 +115,17 @@ else if(C.chat)fileMode()
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function lum(hex){const v=hex.replace('#','').match(/../g).map(h=>{const c=parseInt(h,16)/255;return c<=.03928?c/12.92:Math.pow((c+.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]}
 function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
-// The kit's own darkening (shared/lib/contrast.py, darken_to), so the preview shows the color the kit saves.
+// The kit's own darkening (shared/lib/contrast.py, darken_to), so the preview shows the color the kit saves: the same steps in
+// the same order as Python's colorsys, and its rounding, where a half goes to the even number.
+function mod1(x){const r=x%1;return r<0?r+1:r}
+function half(x){const r=Math.round(x);return Math.abs(x%1)===.5&&r%2?r-1:r}
 function darken(hex){if(ratio(hex,'#ffffff')>=4.5)return hex;
  const [r,g,b]=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255),hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo;let l=(hi+lo)/2,h=0;
  const s=d?(l<=.5?d/(hi+lo):d/(2-hi-lo)):0;
- if(d){const rc=(hi-r)/d,gc=(hi-g)/d,bc=(hi-b)/d;h=r===hi?bc-gc:g===hi?2+rc-bc:4+gc-rc;h=((h/6)%1+1)%1}
+ if(d){const rc=(hi-r)/d,gc=(hi-g)/d,bc=(hi-b)/d;h=r===hi?bc-gc:g===hi?2+rc-bc:4+gc-rc;h=mod1(h/6)}
  while(l>0){l=Math.max(0,l-.01);const m2=l<=.5?l*(1+s):l+s-l*s,m1=2*l-m2;
-  const v=t=>{t=((t%1)+1)%1;return t<1/6?m1+(m2-m1)*t*6:t<.5?m2:t<2/3?m1+(m2-m1)*(2/3-t)*6:m1};
-  const c='#'+[h+1/3,h,h-1/3].map(t=>Math.round(v(t)*255).toString(16).padStart(2,'0')).join('');if(ratio(c,'#ffffff')>=4.5)return c}
+  const v=t=>{t=mod1(t);return t<1/6?m1+(m2-m1)*t*6:t<.5?m2:t<2/3?m1+(m2-m1)*(2/3-t)*6:m1};
+  const c='#'+[h+1/3,h,h-1/3].map(t=>half(v(t)*255).toString(16).padStart(2,'0')).join('');if(ratio(c,'#ffffff')>=4.5)return c}
  return '#000000'}
 // No thumbnail: its web address as a file, its name in an artifact, which blocks other sites (C.chat: never an address).
 function thumbOf(m){if(m.thumb)return '<img loading="lazy" src="'+esc(m.thumb)+'" alt="'+esc(m.alt||'')+'">';
@@ -203,7 +207,7 @@ document.addEventListener('input',e=>{const t=e.target;
  else if(t.id==='extra'){state.extra=t.value;persist()}});
 function tally(){const n=PICKS.filter(p=>{const a=state.answers[p.id];return p.multi?(a||[]).length:(a!=null&&a!=='')}).length;document.getElementById('tally').textContent=n+' of '+PICKS.length+' picked'}
 function preview(){const a=state.answers,logo=a.logo!=null?IMG[a.logo]:null,pv=document.getElementById('preview');
- const main=a.primary?darken(a.primary):'',head=a.heading?darken(a.heading):'',accent=a.accent||(main!==a.primary?a.primary:''),rad=a.cornerRadius||'8px',brad=a.buttonRadius==='pill'?'999px':(a.buttonRadius||rad);pv.style.fontFamily=a.bodyFont?"'"+a.bodyFont+"',sans-serif":'';
+ const main=a.primary?darken(a.primary):'',head=a.heading?darken(a.heading):'',accent=a.accent||(a.accent===undefined&&main!==a.primary?a.primary:''),rad=a.cornerRadius||'8px',brad=a.buttonRadius==='pill'?'999px':(a.buttonRadius||rad);pv.style.fontFamily=a.bodyFont?"'"+a.bodyFont+"',sans-serif":'';
  pv.innerHTML=(logo?thumbOf(logo):'<span>No logo</span>')+
  (a.heading||a.headingFont?'<span style="font-weight:'+(a.headingWeight||700)+';color:'+(head||'#16181d')+';font-family:'+(a.headingFont?"'"+esc(a.headingFont)+"',serif":'inherit')+'">Section title</span>':'')+
  (a.primary?'<span class="pbtn" style="background:'+main+';border-radius:'+brad+'">Continue</span>':'')+
@@ -214,7 +218,9 @@ function preview(){const a=state.answers,logo=a.logo!=null?IMG[a.logo]:null,pv=d
 function nameOf(p,v){if(p.kind==='image'){const m=IMG[v];return m?v+'. '+(m.label||m.url.split('/').pop()):String(v)}
  if(p.kind==='voice')return ((v&&v.adjectives)||[]).join(', ');return String(v)}
 function picks(){const a=state.answers,out={brandName:state.brandName||C.brandName||''},names={};
- PICKS.forEach(p=>{const v=a[p.id];if(v!=null&&v!==''&&!(Array.isArray(v)&&!v.length)){out[p.id]=v;names[p.id]=Array.isArray(v)?v.map(x=>nameOf(p,x)):nameOf(p,v)}});
+ // A pick set to None is saved as null (no photos as an empty list), so the guess it replaced does not come back; one never touched is left out.
+ PICKS.forEach(p=>{const v=a[p.id];if(has(v)){out[p.id]=v;names[p.id]=Array.isArray(v)?v.map(x=>nameOf(p,x)):nameOf(p,v)}
+  else if(v===null||has(D[p.id])){out[p.id]=p.multi?[]:null;names[p.id]='None'}});
  out.names=names;
  const notes=Object.fromEntries(Object.entries(state.notes||{}).filter(([k,v])=>v&&v.trim()));if(Object.keys(notes).length)out.notes=notes;
  if(state.extra&&state.extra.trim())out.extra=state.extra.trim();return out}

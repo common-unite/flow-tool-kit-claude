@@ -2,9 +2,11 @@
 """Give an Experience Cloud site's guest user what its pages and forms need, then publish.
 
     python3 guest_site_setup.py "<site name>" --permsets <PermSet>[,<PermSet>] [--sharing <metadata path>]
-        [--target-org <org-alias>] [--no-publish]
+        [--target-org <org-alias>] [--no-publish] [--test-org <org-alias>]
 
-One line per step, stopping at the first failure (exit 1):
+First, before anything is changed, the files at --sharing are read: a guest rule on Form Submission, its answers or its
+stages is refused (../lib/guestsharing.py; a Pre-fill Template is a Form Submission). --test-org, the same org as
+--target-org, is for testing a form as a guest only. Then one line per step, stopping at the first failure (exit 1):
 1. find the site's guest user (Site.GuestUserId);
 2. assign each permission set it does not hold yet (a packaged one with its namespace, FlowToolKit__<Name>);
 3. deploy the guest sharing rules at --sharing (an <Object>.sharingRules-meta.xml or a folder of them);
@@ -19,6 +21,8 @@ import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "lib"))
+import guestsharing  # noqa: E402  the one refusal of a guest rule on Form Submission, its answers or its stages
 
 
 def sf(*args):
@@ -42,8 +46,18 @@ def main(argv=None):
     parser.add_argument("--sharing", help="guest sharing rules to deploy: a sharingRules file or a folder of them")
     parser.add_argument("-o", "--target-org", help="org alias or username; the CLI's default org when left out")
     parser.add_argument("--no-publish", action="store_true", help="skip the publish")
+    parser.add_argument("--test-org", help="testing a form as a guest only: the scratch org or sandbox a Form Submission test rule is for, the same as --target-org")
     args = parser.parse_args(argv)
     org = ["--target-org", args.target_org] if args.target_org else []
+    if args.test_org and args.test_org != args.target_org:
+        print("guest_site_setup: --test-org must be the same org as --target-org; nothing was changed", flush=True)
+        return 1
+    if args.sharing:
+        try:
+            guestsharing.check_deploy(args.sharing, args.test_org, lambda soql: query(soql, org))
+        except guestsharing.Refused as why:
+            print(f"guest_site_setup: refused, nothing was changed: {why}", flush=True)
+            return 1
     sites = query(f"SELECT GuestUserId, GuestUser.Username FROM Site WHERE MasterLabel = {quoted(args.site)} OR Name = {quoted(args.site)} LIMIT 1", org)
     if not sites or not sites[0].get("GuestUserId"):
         print(f"guest_site_setup: no site or guest user named {args.site!r}", flush=True)

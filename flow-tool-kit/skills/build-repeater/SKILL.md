@@ -30,7 +30,7 @@ Read first, beside this file:
 
 ## 1. Read before building
 
-1. **The project config** (`flow-tool-kit.json`): the org, its edition and its audiences. Guests need read on a Pre-fill Template record and on record components (a guest sharing rule on Form Component, record type Record Component).
+1. **The project config** (`flow-tool-kit.json`): the org, its edition and its audiences. Guests need read on record components (a guest sharing rule on Form Component, record type Record Component), and never on a Pre-fill Template: a section guests fill in names none (the shared standard, Prefill).
 2. **The org's property list, once per org.** Describe `FlowToolKit__Form_Template_Page_Section__c` (connector, or `sf sobject describe --sobject FlowToolKit__Form_Template_Page_Section__c --target-org <org-alias>`) and compare its fields with [references/properties.md](references/properties.md). A field the org lacks (an older Flow Tool Kit) is left out of the spec, and the person is told which setting their version cannot hold. For a flow screen, the component's properties are in the same file.
 3. **The Section Tag values** the org has: the Data Conversion Tag(s) picklist value set. Pass them to the check with `--org-tags` so a tag the org lacks fails before the build, not during it.
 4. **The decision.** From repeating-data, or from the person: the rows, the questions in one row, where it goes, the row component's shape, and whether a prefill flow fills it.
@@ -89,7 +89,7 @@ On a flow screen: bind **Prefill Collection** to the rows variable so rows survi
 
 ## 5. Rows in and out
 
-- **Prefill.** A prefill flow fills the rows by the section's Section Tag (Prefill From Mapped Record, Related Records mode). Hand the flow to **new-mapping-flow** with the tag and the source records (load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md); that skill also hands the flow on to `flow-tool-kit:flow-access-fix`, the same way with the Skill tool. Defaults for new rows come from the Pre-fill Template (`prefill.template`), not from a flow.
+- **Prefill.** A prefill flow fills the rows by the section's Section Tag (Prefill From Mapped Record, Related Records mode). Hand the flow to **new-mapping-flow** with the tag and the source records (load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md); that skill also hands the flow on to `flow-tool-kit:flow-access-fix`, the same way with the Skill tool. Defaults for new rows come from the Pre-fill Template (`prefill.template`), not from a flow; on a form guests fill in, leave it out.
 - **Saving.** A saved row the person removes goes back flagged `IsDeleted`, and the save deletes it. Anything of your own that removes rows flags them the same way.
 - **Conversion.** Each row converts by the section's Conversion Rule and Conversion Map Flow. Default runs the packaged flow for the rule; a custom flow is built and wired by **new-mapping-flow** first, then named here.
 - Rows live only in their own section. Two sections that need the same people each get their own rows and their own prefill.
@@ -102,7 +102,7 @@ In the template's **Preview Form** (Reset Form Cache first if any metadata chang
 2. Add rows up to `max`: New and Clone disappear at the limit. Delete disappears at `min`.
 3. With prefill, open the form from a record that has related records: each one is a row, and more than `max` are paged, not lost.
 4. Save, remove a saved row, save again: the row's submission is deleted, and after conversion the record it made is handled by the conversion rule.
-5. For a public form, open it as a guest: the row component and the Pre-fill Template must both load.
+5. For a public form, open it as a guest: the row component must load, with no message that default answers were not loaded.
 
 A Repeater is built when this walk passes, not when the record saved.
 

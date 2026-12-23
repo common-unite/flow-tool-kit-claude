@@ -106,11 +106,11 @@ def _picture_problems(plan: dict, where: str, tree) -> list[str]:
         images = {n["p"]["class"]: n["p"]["src"] for n in nodes_of(top, "img")}
         logo, picture = (top["p"].get("logo"), top["p"].get("image")) if top["t"] == "FTK.Banner" else (
             images.get("ftk-banner-logo-image"), images.get("ftk-banner-image"))
-        wanted = PICTURES["logo"] if shown["logo"] == "shown" else None
+        wanted = PICTURES["logo"] if shown["logo"] in ("shown", "not built") else None  # not built: drawn, and said (picture_notes)
         if logo != wanted:
             out.append(f"{where}: the banner draws {logo or 'no logo'} and the form shows {wanted or 'none'}")
-        if (shown["logo"] == "not built") != any("Logo" in n["c"] for n in marks):
-            out.append(f"{where}: the place of a logo that is not on the form " + ("is not marked" if shown["logo"] == "not built" else "is marked, and there is none"))
+        if any("Logo" in n["c"] for n in marks):
+            out.append(f"{where}: the place of a logo is marked, and " + ("its picture is there to draw" if wanted else "there is none"))
         wanted = {"shown": PICTURES["banner"], "none": PICTURES["package-banner"], "not built": PICTURES["package-banner"]}.get(shown["banner"])
         if picture != wanted:
             out.append(f"{where}: the banner draws {picture or 'no picture'} and the form shows {wanted or 'none that can be drawn'}")

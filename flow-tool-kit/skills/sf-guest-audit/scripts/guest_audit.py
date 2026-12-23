@@ -741,6 +741,14 @@ SHARING_FIX = [
 ]
 
 
+PREFILL_FIX = [
+    "First take the pre-fill off the guest forms: a Form Template for guests with no Pre-fill Template named and Skip Prefill checked, "
+    "or a pre-fill source the guest may read (values in the form's link, or a prefill flow that reads only records already shared with guests).",
+    "Then delete the guest sharing rule on Form Submission (Setup, Sharing Settings, Form Submission Sharing Rules).",
+    "Run this audit again: the count of shared Form Submissions must be 0.",
+]
+
+
 def analyze_objects(snap, aud, findings, baseline, inventory):
     access = audience_object_access(snap, aud)
     fields = audience_fields(snap, aud)
@@ -781,7 +789,13 @@ def analyze_objects(snap, aud, findings, baseline, inventory):
         if is_ftk(obj) and base in FTK_ANSWERS:
             if controlled(models.get(obj)):
                 baseline.append((site, "%s follows its Form Submission" % label, "yes",
-                                 "Readable only on the submissions shared with the guest, which must be Pre-fill Templates alone"))
+                                 "Readable only on the submissions shared with the guest, and none should be"))
+                continue
+            if not shared and base == "Form_Submission__c" and obj_rules:
+                findings.add("MEDIUM", "Form answers", site,
+                             "A guest rule covers Form Submission, " + ("though it shares no record today" if shared == 0 else "and the audit could not count what it shares"),
+                             ["Rule %s: %s" % (r["label"] or r["name"], rule_text(r)) for r in obj_rules]
+                             + ["The first record that matches is readable by anyone on the internet."], PREFILL_FIX, obj=obj)
                 continue
             if not shared:
                 baseline.append((site, "No %s is shared with the guest" % label, "yes", "Guests create their answers but never read them back"))
@@ -789,21 +803,22 @@ def analyze_objects(snap, aud, findings, baseline, inventory):
             if base == "Form_Submission__c":
                 prefill = count_of(rows(snap, "prefill_templates")) if "prefill_templates" in snap["results"] else None
                 bad = [r for r in obj_rules if not is_prefill_rule(r)]
-                if rules_known and obj_rules and not bad:
-                    baseline.append((site, "Pre-fill Templates shared with the guest (%d records)" % shared, "yes",
-                                     "Only Pre-fill Templates, which hold default answers, never anyone's submission"))
-                    continue
-                if not rules_known and prefill is not None and shared <= prefill:
-                    baseline.append((site, "Form Submissions shared with the guest: %d, no more than the %d Pre-fill Templates" % (shared, prefill), "probably",
-                                     "Read the rule's criteria to be sure: it must be Is Pre-fill Template equals True"))
+                if (rules_known and obj_rules and not bad) or (not rules_known and prefill is not None and shared <= prefill):
+                    findings.add("MEDIUM", "Form answers", site,
+                                 "Anyone on the internet can read the default answers in %d Pre-fill Template%s" % (shared, "" if shared == 1 else "s"),
+                                 ["A Pre-fill Template is a Form Submission record that holds a form's default answers. Guests never need one shared: "
+                                  "a form opens without them."]
+                                 + (["Rule %s: %s" % (r["label"] or r["name"], rule_text(r)) for r in obj_rules] if rules_known else
+                                    ["%d Form Submissions are shared, no more than the %d Pre-fill Templates. The rule's criteria were not read, so "
+                                     "people's own answers may be among them: read them in Setup." % (shared, prefill)]), PREFILL_FIX, obj=obj)
                     continue
                 evidence = ["%d Form Submission records are shared with the guest%s." % (shared, "" if prefill is None else ", and only %d are Pre-fill Templates" % prefill)]
                 evidence += ["Rule %s: %s" % (r["label"] or r["name"], rule_text(r)) for r in bad]
                 findings.add("HIGH", "Form answers", site,
                              "Anyone on the internet can read people's form answers", evidence,
-                             ["Change the guest rule on Form Submission to the single criterion Is Pre-fill Template equals True, or delete it.",
+                             ["Delete every guest sharing rule on Form Submission (Setup, Sharing Settings, Form Submission Sharing Rules), one for Pre-fill Templates included.",
                               "A guest reopens their own draft only through a resume link and the org's system-mode resume flow (flow-access-fix), never through sharing.",
-                              "Then run this audit again: the shared count must equal the number of Pre-fill Templates."], obj=obj)
+                              "Then run this audit again: the shared count must be 0."], obj=obj)
                 continue
             findings.add("HIGH", "Form answers", site,
                          "Anyone on the internet can read %d %s records" % (shared, label),
@@ -1088,10 +1103,12 @@ def analyze_ftk_baseline(snap, aud, baseline):
         return
     rules = [r for r in snap["guest_rules"] if r["guest_user"] in aud["site_names"] and is_ftk(r["object"])]
     for obj, what, why in (("Form_Template__c", "Form Template, Active equals True", "Every guest form; without it the form does not load"),
-                           ("Form_Submission__c", "Form Submission, Is Pre-fill Template equals True", "Only templates with a Pre-fill Template"),
                            ("Form_Component__c", "Form Component, Record Type equals Record Component", "Only templates with record components")):
         found = [r for r in rules if strip_ns(r["object"]) == obj]
         baseline.append((site, "Guest rule: %s" % what, "yes" if found else "no", why))
+    answers = [r for r in rules if strip_ns(r["object"]) in FTK_ANSWERS]
+    baseline.append((site, "No guest rule on Form Submission, its answers or its stages", "no" if answers else "yes",
+                     "They hold people's answers, and a Pre-fill Template is one of them"))
 
 
 def normalize_rules(snap):
@@ -1195,9 +1212,9 @@ def merge_probe(snap, findings):
     for obj, seen in sorted(object_counts.items()):
         if obj in matched_objects or (seen["count"] or 0) == 0:
             continue
-        if is_ftk(obj) and strip_ns(obj) in (FTK_CONFIG | FTK_ANSWERS):
+        if is_ftk(obj) and strip_ns(obj) in FTK_CONFIG:
             continue
-        high = obj in SENSITIVE_OBJECTS
+        high = obj in SENSITIVE_OBJECTS or (is_ftk(obj) and strip_ns(obj) in FTK_ANSWERS)
         findings.add("HIGH" if high else "MEDIUM", "Records shared (probe)", None,
                      "An anonymous visitor can read %d %s records the inside audit did not flag" % (seen["count"], obj),
                      ["The outside probe queried %d %s records on %s as the guest." % (seen["count"], obj, seen["host"]),

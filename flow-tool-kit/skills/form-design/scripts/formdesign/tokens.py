@@ -16,8 +16,12 @@ FORM_STYLE_TOKENS = {
 }
 SCALE_LABELS = {"Border thickness", "Input size", "Text size", "Field spacing"}
 
-# Inputs people can find: a darker border at 150%, text and inputs 150%, spacing 125% (house rules, ../../shared/standards/form-type-rules.md)
-DEFAULT_FORM_STYLE = {"Borders": "#8A8A8A", "Border thickness": "150%", "Text size": "150%", "Field spacing": "125%", "Input size": "150%"}
+# What the canvas draws when nobody asked for a style (house rules, ../../shared/standards/form-type-rules.md). A form saves only
+# what was asked (issues 323 and 540), so text size, input size, border thickness and label color are the package's own
+# defaults (issue 652): each scale's defaultValue is 1 in the package's form-style-tokens.json (a border and a section frame
+# are 1px times Border thickness), and the packaged Form Default theme's labelColor__c, the look of every form with no theme
+DEFAULT_FORM_STYLE = {"Borders": "#8A8A8A", "Border thickness": "100%", "Text size": "100%", "Field spacing": "125%", "Input size": "100%"}
+FIELD_LABELS = "#032d60"
 
 
 class TokenError(ValueError):
@@ -51,9 +55,9 @@ def style_tokens(form_style: dict, advanced: dict | None = None) -> dict:
     return tokens
 
 
-def section_tokens(brand: str, label_color: str = "#353535") -> dict:
-    """Section frames in the brand: title, border, a 2px border width, and the line under a heading with no frame (an
-    address's own, which otherwise takes the packaged theme's green). These are the Advanced section tokens, because the
+def section_tokens(brand: str, subtitle_color: str = "#353535") -> dict:
+    """Section frames in the brand: title, border, and the line under a heading with no frame (an address's own, which
+    otherwise takes the packaged theme's green). The frame's width is the package's, 1px times Border thickness. These are the Advanced section tokens, because the
     Basic Borders color would recolor every input too."""
-    return {"--ftk-section-border-color": brand, "--ftk-section-border-width": "2px", "--ftk-header-title-color": brand,
-            "--ftk-header-subtitle-color": label_color, "--ftk-heading-border-color": brand}
+    return {"--ftk-section-border-color": brand, "--ftk-header-title-color": brand,
+            "--ftk-header-subtitle-color": subtitle_color, "--ftk-heading-border-color": brand}

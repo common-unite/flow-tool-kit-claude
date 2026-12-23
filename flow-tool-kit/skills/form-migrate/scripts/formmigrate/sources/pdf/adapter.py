@@ -289,12 +289,18 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
             document["source"]["header"] = placed["header"]
         if placed["blocks"]:
             document["form"]["content_blocks"] = placed["blocks"]
-        if not getattr(form_model, "footer", None) and placed["footer"]:
+        # The fuller of the two reads: the text alone kept only the name, and the page's address was lost (issue 652)
+        if placed["footer"] and str(getattr(form_model, "footer", None) or "") in placed["footer"]:
             form_model.footer = placed["footer"]
         if placed.get("foot_contacts"):
             document["form"]["contacts"] = placed["foot_contacts"]  # read by form-design for the confirmation's contact
         if placed.get("office_use"):
             document["form"]["office_use"] = placed["office_use"]  # named as left out by form-design, never silent (issue 474)
+        # Every other printed text nothing on the form carries, each with why (issue 652); a rule's own sentence is a rule
+        ruled_words = " ".join(rule.get("sentence") or "" for rule in rules)
+        left_out = [t for t in placed.get("left_out") or [] if t["text"] not in ruled_words]
+        if left_out:
+            document["form"]["left_out_text"] = left_out
     else:
         pages = sorted({field["section_path"] for field in fields}, key=lambda path: int(path.split()[-1]))
         document["form"]["section_paths"] = pages
@@ -325,6 +331,9 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
         findings.append("Required because the page prints the required asterisk beside it, though the box's own flag is off: "
                         + "; ".join(f"{f['id']} \"{f.get('label_as_printed') or f['label']}\"" for f in starred)
                         + f". Say it with the read: {len(starred)} more required than the boxes' own flags count.")
+    if document["form"].get("left_out_text"):
+        findings.append("Printed on the page and not carried to the form, each named on the canvas with its reason: "
+                        + "; ".join(f"\"{t['text']}\" (page {t['page']}: {t['reason']})" for t in document["form"]["left_out_text"]) + ".")
     if builder.fields:
         findings.append(
             f"The printed text alone reads as {len(builder.fields)} questions. Compare the two lists: a printed "
