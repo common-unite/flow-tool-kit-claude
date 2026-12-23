@@ -63,6 +63,7 @@ import headings  # noqa: E402  how the package draws a heading, and whether it c
 import newfields  # noqa: E402
 import paymentstep  # noqa: E402  the payment step, one rule shared with form-design's canvas and drop check (issue 626)
 import picklists  # noqa: E402
+import picklistvalues  # noqa: E402  the PicklistValueInfo query and its URL budget, one copy shared with ftk-design-system
 import recordcomponents  # noqa: E402
 import rendered  # noqa: E402
 import respondenttexts  # noqa: E402
@@ -559,8 +560,9 @@ class Build:
         self.picklist_gaps: list[dict] = []  # planned options the field lacks for the form's record type
         self.picklists_read = False  # chat: every planned choice was read from the org's lists (issue 631), so nothing is "to check"
         self.picklists_unread: list[str] = []  # chat: choice fields whose list came back with no values, named as not checked
-        self.lwc_missing: dict = {}  # chat: {section where: component name} for a custom LWC the org does not have (issue 630)
-        self.lwc_left_out: set = set()  # chat: those sections with no question the org has fields for, left out of the build
+        self.picklists_field_wide: list[str] = []  # chat: the choice fields checked against the field's whole list, never its record type's
+        self.lwc_missing: dict = {}  # chat: {section place (p1.s2): component name} for a custom LWC the org does not have (issue 630)
+        self.lwc_left_out: set = set()  # chat: the places of those sections with no question the org has fields for, left out of the build
         self.long_text = True        # the org has the long twins of label, help text and placeholder (fieldmap.LONG_TEXT)
         self.cut_text: list[str] = []  # wording an org without them cut at 255 characters
         self.map_left_out: list[str] = []  # Submission Field Map entries whose question the section no longer has
@@ -773,7 +775,7 @@ class Build:
         return {N + "FormConfigJSON__c": json.dumps({"formSelectionMode": "custom", "object": obj, "formJsonConfig": json.dumps(root)})}
 
     # ---- sections
-    def section_record(self, section: dict, components: dict, page_key: str, index: int) -> dict:
+    def section_record(self, section: dict, components: dict, page_key: str, index: int, place: str | None = None) -> dict:
         record = record_fields(section, N + "Form_Template_Page_Section__c", self.names)
         record.pop("Name", None)  # an auto number: nobody can set it
         record[N + "Position__c"] = index + 1
@@ -795,7 +797,7 @@ class Build:
             record[N + "Component_Section_Text__c"] = section["display_text"]
             record[N + "Message_Variant__c"] = section.get("variant") or "default"
             return record
-        if self.chat and record[N + "Component_Type__c"] == "Lightning Web Component" and section_where(section) in self.lwc_missing:
+        if self.chat and record[N + "Component_Type__c"] == "Lightning Web Component" and place in self.lwc_missing:
             # issue 630: the org has no such component, so the section would draw blank: it asks its questions directly until it is built
             record[N + "Component_Type__c"] = "Field Set"
             record.pop(N + "lwcComponentName__c", None)
@@ -842,6 +844,11 @@ class Build:
 
 def section_where(section: dict) -> str:
     return f"section {section.get('Header_Title__c') or section.get('Title__c') or section.get('component')}"
+
+
+def section_place(page_index: int, section_index: int) -> str:
+    """A section's own place in the plan (p2.s3): two sections may share a title, never a place."""
+    return f"p{page_index + 1}.s{section_index + 1}"
 
 
 def field_where(where: str, field: dict) -> str:
@@ -1601,9 +1608,11 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
             if page.get("condition") and run.keeps_rule(page["condition"], "page", f"page {page.get('Page_Label__c')}"):
                 record[N + "Conditional_Logic__c"] = run.rule_json(page["condition"])
             pages.append(record)
-            kept = [s for s in page.get("sections") or [] if not (run.chat and section_where(s) in run.lwc_left_out)]
-            for section_index, section in enumerate(kept):  # issue 630: a missing custom component with no questions of its own is left out
-                sections.append((page_key, run.section_record(section, components, page_key, section_index)))
+            # issue 630: a missing custom component with no questions of its own is left out, found by its place, never its title
+            kept = [(section_place(page_index, n), s) for n, s in enumerate(page.get("sections") or [])
+                    if not (run.chat and section_place(page_index, n) in run.lwc_left_out)]
+            for section_index, (place, section) in enumerate(kept):
+                sections.append((page_key, run.section_record(section, components, page_key, section_index, place)))
         return pages, sections
 
     if dry_run:
@@ -2019,7 +2028,7 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
         wanted.setdefault(obj, set()).update(chatbuild.spellings(field["field"], namespace))
     for parameter in plan.get("url_parameters") or []:
         wanted.setdefault(chatbuild.SUBMISSION, set()).update(chatbuild.spellings(parameter.get("field") or "", namespace))
-    for section, _ in lwc_sections(plan):  # a custom LWC's own questions, asked directly when the org lacks it (issue 630)
+    for _, section, _ in lwc_sections(plan):  # a custom LWC's own questions, asked directly when the org lacks it (issue 630)
         for f in section.get("fields") or []:
             if f.get("field"):
                 wanted.setdefault(ns_object(section.get("object") or "Form_Submission__c"), set()).update(chatbuild.spellings(f["field"], namespace))
@@ -2076,15 +2085,16 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
         reader.query(chat_header_soql(choice["shape"]))
     facts["open_to"] = open_to(plan, namespace, reader)
     facts["guest_read"] = guestread.check(plan, namespace, reader, (settings or {}).get("audiences"))
-    chat_picklists(plan, components, run, namespace, reader)
     chat_lwcs(plan, run, reader)
+    if not reader.needs:  # first which sections are built as planned, asked directly or left out: the choice check reads what is written
+        for place, section, _ in lwc_sections(plan):
+            obj = ns_object(section.get("object") or "Form_Submission__c")
+            asks = [f for f in section.get("fields") or [] if f.get("field")]
+            if place in run.lwc_missing and (not asks or any(not chatbuild.spellings(f["field"], namespace) & have.get(obj, set()) for f in asks)):
+                run.lwc_left_out.add(place)
+    chat_picklists(plan, components, run, namespace, reader)
     if reader.needs:
         return facts
-    for section, _ in lwc_sections(plan):
-        obj = ns_object(section.get("object") or "Form_Submission__c")
-        asks = [f for f in section.get("fields") or [] if f.get("field")]
-        if section_where(section) in run.lwc_missing and (not asks or any(not chatbuild.spellings(f["field"], namespace) & have.get(obj, set()) for f in asks)):
-            run.lwc_left_out.add(section_where(section))
     if not facts["known"][chatbuild.TEMPLATE]:
         raise BuildError("Form Template is not visible in this org: is Flow Tool Kit installed, and can this user see it?")
     if template_id and not facts["template"]:
@@ -2106,6 +2116,12 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
     if empty:
         raise BuildError("These pages have no section, and Flow Tool Kit puts an empty one on every page: " + ", ".join(empty) + ". Give each a section or drop "
                          "the page; nothing was written.")
+    emptied = [str(p.get("Page_Label__c") or p.get("Name")) for i, p in enumerate(plan.get("pages") or [])
+               if all(section_place(i, n) in run.lwc_left_out for n in range(len(p.get("sections") or [])))]
+    if emptied:  # the sections left out above were the page's only ones, so the guard on the plan alone never saw it
+        raise BuildError("On these pages every section is a custom component this org does not have and asks no question of its own, so the page "
+                         "would be empty: " + ", ".join(emptied) + ". Have a developer build and deploy the component (build-custom-lwc) first, or "
+                         "drop the page; nothing was written.")
     for c in components.values():
         if c.get("decision") == "shared-new" and c.get("name") in run.kinds and any(
                 f.get("condition") for p in plan.get("pages") or [] for s in p.get("sections") or [] if s.get("component") == c["key"] for f in s.get("fields") or []):
@@ -2132,36 +2148,41 @@ def made_field_lines(plan: dict) -> list[str]:
             f"now, so this build creates no field: it puts {'that question' if one else 'those questions'} on {'it' if one else 'them'}."]
 
 
-PICKLIST_VALUES = ("SELECT EntityParticle.QualifiedApiName, Value, Label FROM PicklistValueInfo WHERE EntityParticle.EntityDefinition.QualifiedApiName = "
-                   "'{obj}' AND EntityParticle.QualifiedApiName IN ({names})")
-
-
 def chat_picklists(plan: dict, components: dict, run, namespace: str | None, reader) -> None:
     """Issue 631: every planned choice of a field the org has, against that field's own list, read in chat before the question (one read
     per object, PicklistValueInfo: the field's active values; a global value set's fields answer with the set's). A choice the list lacks
     is named exactly, never "likely": the question says it, and each one can be added from here after its own yes, or in Setup. A field
     whose read holds no values is named as not checked. A plan whose choices are none of the field's values (the form would show the
-    field's own) is a stop, as on a real build."""
+    field's own) is a stop, as on a real build.
+    Critic round 1 on 2.2.72: every choice field the build writes is checked, a new field the org has by now and the questions a missing
+    custom component asks directly too; each against the field the writer resolves (Names.field: an explicit FlowToolKit__ name is the
+    package's, a bare one the org's own when it has one); the reads go in batches inside the connector's URL budget (picklistvalues).
+    PicklistValueInfo is field-wide: whether the form's record type has each value is not read here, and the follow-ups say so."""
     wanted: dict = {}
-    for where, obj, f in written_fields(plan, components, Names()):
-        if picklists.is_choice(f) and not f.get("new_field") and run.kept(f):
-            wanted.setdefault(obj, []).append((where, f))
+    fallback = [(section_where(section), ns_object(section.get("object") or "Form_Submission__c"), f, place)
+                for place, section, _ in lwc_sections(plan) for f in section.get("fields") or [] if f.get("field")]
+    for where, obj, f, place in [(w, o, f, None) for w, o, f in written_fields(plan, components, Names())] + fallback:
+        if picklists.is_choice(f) and run.kept(f):
+            wanted.setdefault(obj, []).append((where, f, place))
     if not wanted:
         run.picklists_read = True
         return
-    gaps, unread = [], []
+    gaps, unread, checked = [], [], []
     for obj, items in sorted(wanted.items()):
-        names = sorted({n for _, f in items for n in chatbuild.spellings(f["field"], namespace)})
-        rows = reader.query(PICKLIST_VALUES.format(obj=obj, names=quoted(names)))
+        names = sorted({n for _, f, _ in items for n in chatbuild.spellings(f["field"], namespace)})  # the same reads whatever the LWC read says
+        rows = [r for batch in picklistvalues.batches(obj, names) for r in reader.query(picklistvalues.soql(obj, batch))]
         if reader.needs:
             continue
         values: dict = {}
         for r in rows:
             name = (r.get("EntityParticle") or {}).get("QualifiedApiName") or r.get("EntityParticle.QualifiedApiName")
             values.setdefault(name, []).append((html.unescape(str(r.get("Value"))), html.unescape(str(r.get("Label") or r.get("Value")))))
-        for where, f in items:
-            offered = next((values[n] for n in sorted(chatbuild.spellings(f["field"], namespace)) if n in values), None)
-            stored = next((n for n in sorted(chatbuild.spellings(f["field"], namespace)) if n in values), bare_field(f["field"]))
+        for where, f, place in items:
+            if place is not None and (place not in run.lwc_missing or place in run.lwc_left_out):
+                continue  # the custom component draws it, or its section is left out: the form writes no such question
+            stored = run.names.field(obj, f["field"])
+            offered = values.get(stored)
+            checked.append(f"{obj}.{stored}")
             if offered is None:
                 unread.append(f"{f.get('label') or bare_field(f['field'])} ({obj}.{bare_field(f['field'])})")
                 continue
@@ -2178,6 +2199,7 @@ def chat_picklists(plan: dict, components: dict, run, namespace: str | None, rea
                                      f"and none of the planned {', '.join(g['missing'])}" for g in misfits) +
                          "\nPut the question on a field whose values fit, or change its choices to the field's values. Nothing was written.")
     run.picklist_gaps, run.picklists_unread, run.picklists_read = gaps, unread, True
+    run.picklists_field_wide = sorted(set(checked))
 
 
 def picklist_lines(run) -> list[str]:
@@ -2209,8 +2231,10 @@ def lwc_parts(name: str) -> tuple[str | None, str]:
     return (None if space in ("", "c") else space), bundle
 
 
-def lwc_sections(plan: dict) -> list[tuple[dict, str]]:
-    return [(section, str(section.get("lwcComponentName__c"))) for page in plan.get("pages") or [] for section in page.get("sections") or []
+def lwc_sections(plan: dict) -> list[tuple[str, dict, str]]:
+    """(place, section, component name) for each section that names a custom LWC."""
+    return [(section_place(p, n), section, str(section.get("lwcComponentName__c"))) for p, page in enumerate(plan.get("pages") or [])
+            for n, section in enumerate(page.get("sections") or [])
             if section.get("Component_Type__c") == "Lightning Web Component" and section.get("lwcComponentName__c")]
 
 
@@ -2221,26 +2245,26 @@ def chat_lwcs(plan: dict, run, reader) -> None:
     found = lwc_sections(plan)
     if not found:
         return
-    bundles = sorted({lwc_parts(name)[1] for _, name in found})
+    bundles = sorted({lwc_parts(name)[1] for _, _, name in found})
     rows = reader.tooling_query(LWC_BUNDLES.format(names=quoted(bundles)))
     if reader.needs:
         return
     there = {((r.get("NamespacePrefix") or None), r.get("DeveloperName")) for r in rows}
-    run.lwc_missing = {section_where(section): name for section, name in found if lwc_parts(name) not in there}
+    run.lwc_missing = {place: name for place, _, name in found if lwc_parts(name) not in there}
 
 
 def lwc_lines(plan: dict, run) -> list[str]:
     """The build question's words for each custom component the org does not have (issue 630)."""
     lines = []
-    for section, name in lwc_sections(plan):
-        if section_where(section) not in run.lwc_missing:
+    for place, section, name in lwc_sections(plan):
+        if place not in run.lwc_missing:
             continue
         title = section.get("Title__c") or section.get("Header_Title__c") or "untitled"
         asks = [str(f.get("label") or bare_field(f.get("field"))) for f in section.get("fields") or [] if f.get("field")]
         component = next((c for c in plan.get("components") or [] if c.get("key") and c.get("key") == section.get("component")), {})
         what = str(section.get("what_it_does") or component.get("what_it_does") or "").strip().rstrip(".")
         lines.append(f"The {title} section's custom component ({name}{': ' + what if what else ''}) is not built in this org yet, and chat cannot "
-                     "build code. " + ("Until it is, that section is left out of the form, so it never shows as a blank box." if section_where(section) in run.lwc_left_out else
+                     "build code. " + ("Until it is, that section is left out of the form, so it never shows as a blank box." if place in run.lwc_left_out else
                                        f"Until it is, the form asks its questions directly: {', '.join(asks)}."))
     return lines
 
@@ -2748,6 +2772,11 @@ def follow_ups(plan: dict, components: dict, run, template_fields: dict, handoff
             out.append({"follow_up": "picklist values", "skill": "the Salesforce connector (picklist values by record type)", "names": planned_choices,
                         "what": "Check each planned option is a value of the field for the record type the form uses (on Form Submission, "
                                 "the one named Default): a value the field lacks never shows. List each missing one to add in Setup."})
+    if run.chat and run.picklists_field_wide:  # PicklistValueInfo is the field's whole list: a record type can still leave a value out
+        out.append({"follow_up": "picklist values by record type", "skill": "Setup, Object Manager: the record type's picklist values",
+                    "names": run.picklists_field_wide,
+                    "what": "Chat checked each planned choice against the field's whole list in the org. Whether the record type the form uses (on "
+                            "Form Submission, the one named Default) has each value was not checked: a value the record type leaves out never shows."})
     by_name = {c.get("name"): c for c in components.values() if c.get("name")}
 
     def kind(name: str) -> str | None:  # what the org says, else the catalog's shape the plan carries
