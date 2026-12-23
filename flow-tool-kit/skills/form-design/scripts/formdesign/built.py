@@ -173,9 +173,30 @@ def pictures(plan: dict) -> dict:
     return _header().pictures(plan)
 
 
+NOT_FOUND = "pictures_not_found"
+
+
+def look_for_pictures(plan: dict, entry: dict) -> list[str]:
+    """{role: name} on the plan for each picture it names that nobody found in this org. A name in the plan is a wish until the brand kit's
+    record of this org has it (flow-tool-kit.json) or a build found it: a canvas said nothing of a logo and a banner the org did not have
+    (issue 712). A link and the package's own pictures are there. Returns what changed."""
+    images = (((entry or {}).get("brand_kit") or {}).get("images") or {}) if isinstance((entry or {}).get("brand_kit"), dict) else {}
+    known = {str(name) for names in images.values() if isinstance(names, dict) for name in names.values()}
+    there = isinstance(plan.get("build"), dict) and bool(plan["build"].get("template_id"))
+    named = {} if there or missing() else {role: name for role, name in _header().planned_images(plan).items() if role in ("logo", "banner")}
+    lacks = {role: name for role, name in named.items() if not _header().is_link(name) and "FlowToolKit__" not in name and "/" not in name and name not in known}
+    if (plan.get(NOT_FOUND) or {}) == lacks:
+        return []
+    plan.pop(NOT_FOUND, None)
+    if lacks:
+        plan[NOT_FOUND] = lacks
+    return [f"{NOT_FOUND}: {', '.join(lacks.values()) or 'none'}"]
+
+
 def picture_notes(plan: dict) -> list[str]:
     """What has to be said beside a picture the canvas cannot draw as the form shows it."""
-    return [note for note in (_header().picture_note(role, state) for role, state in pictures(plan).items()) if note]
+    lacks = plan.get(NOT_FOUND) or {}
+    return [note for note in (_header().picture_note(role, state, lacks.get(role)) for role, state in pictures(plan).items()) if note]
 
 
 def part_label(field: dict) -> str | None:

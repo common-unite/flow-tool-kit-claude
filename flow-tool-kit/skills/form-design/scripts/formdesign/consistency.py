@@ -43,6 +43,7 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402
+import apiname  # noqa: E402
 import orgprinciples  # noqa: E402
 import patterns  # noqa: E402  the design system's common sections: each one's own subtitle
 
@@ -132,7 +133,7 @@ def _block(block: list, fields: dict, new: bool, original: bool = False) -> list
         out.append({**({"source_id": asked["source_id"]} if asked and asked.get("source_id") else {}),
                     "label": asked["label"] if asked else words, "object": "Form_Submission__c", "field": name,
                     "control": "Address", "variant": part, "widths": [12, 12, 12], "required": required,
-                    **({"new_field": True, "status": "verify", "placement": "submission: a new address field, the packaged ones hold "
+                    **({"new_field": True, "short_label": name.removesuffix("__c").replace("_", " "), "status": "verify", "placement": "submission: a new address field, the packaged ones hold "
                         "another address"} if new else
                        {"status": "supported", "placement": "submission: a part of the Address component, on the packaged address field"})})
     return out
@@ -166,7 +167,7 @@ def address_blocks(plan: dict, split: bool = False, original: bool = False) -> l
             used.add(pick)
             sets[id(block)] = (ADDRESS_SETS[pick], False)
         else:
-            stem = "_".join(w.capitalize() for w in qualifier(block[0][0].get("label")).split()) or f"Address_{len(sets) + 1}"
+            stem = apiname.make(qualifier(block[0][0].get("label")).title() or f"Address {len(sets) + 1}", "Address", 25)
             sets[id(block)] = ({part: f"{stem}_{name}__c" for part, name in NEW_PART.items()}, True)
     lines = []
     for p, page in enumerate(planrules.pages(plan)):

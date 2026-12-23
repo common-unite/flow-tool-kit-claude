@@ -29,6 +29,7 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
+import apiname  # noqa: E402  the one rule for a name Salesforce takes
 import conversionwords  # noqa: E402  what submissions create, in the build question's own words
 import sectiontitles  # noqa: E402  a section's number written once, one copy for the read and the design
 import headings  # noqa: E402  how the package draws a heading, one copy for the drawing and the build
@@ -988,6 +989,8 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
             ch.drop(template, key, f"template.{key}")
 
     emails = plan.get("emails") or {}
+    for where, key, name, place in apiname.plan_names(plan):  # "2027_Garden_Confirmation" is no name Salesforce takes, whoever wrote it (issue 712)
+        ch.set(where, key, name, place)
     if emails.get("confirmation", {}).get("name"):
         ch.set(template, "Email_Template_Name_Confirmation__c", emails["confirmation"]["name"], "template.Email_Template_Name_Confirmation__c")
         ch.set(template, "Send_Confirmation__c", True, "template.Send_Confirmation__c")

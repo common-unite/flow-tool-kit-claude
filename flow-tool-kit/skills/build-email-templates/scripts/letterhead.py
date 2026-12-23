@@ -54,7 +54,7 @@ def merge_sample(text: str, sample: dict) -> str:
     def value(m):
         name = m.group(1)
         if name in (sample or {}):
-            return _html.escape(str(sample[name]))
+            return _html.escape(str(sample[name])).replace("\n", "<br/>")  # an answer shown one choice on each line
         return f"[{_html.escape(label_for(name))}]"
     return MERGE.sub(value, text or "")
 

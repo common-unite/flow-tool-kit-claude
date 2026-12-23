@@ -88,9 +88,8 @@ def component_kinds(org, names) -> dict:
     return kinds
 
 
-def metadata_fields(org, names) -> dict:
-    """{name: [{"field", "label" (None when it shows the field's own), "required"}]} of the metadata components among these, as
-    the org has them now: what a reused component really asks (issue 674). A record component is not in this read."""
+def _metadata_rows(org, names) -> dict:
+    """{name: [(a field, its stored settings, whether it has to be answered)]} of the metadata components among these, in the form's order."""
     names = sorted({n.removesuffix("_v0") for n in names if n})
     out: dict = {}
     if not names:
@@ -107,8 +106,21 @@ def metadata_fields(org, names) -> dict:
             continue
         asked = out.setdefault(name, [])  # known, even when every field is hidden plumbing
         if api and api != "Id":
-            asked.append({"field": api, "label": config.get(N + "customLabel__c") or None, "required": bool(row.get(N + "required__c"))})
+            asked.append((api, config, bool(row.get(N + "required__c"))))
     return out
+
+
+def metadata_fields(org, names) -> dict:
+    """{name: [{"field", "label" (None when it shows the field's own), "required"}]} of the metadata components among these, as
+    the org has them now: what a reused component really asks (issue 674). A record component is not in this read."""
+    return {name: [{"field": api, "label": config.get(N + "customLabel__c") or None, "required": required} for api, config, required in rows]
+            for name, rows in _metadata_rows(org, names).items()}
+
+
+def metadata_designs(org, names) -> dict:
+    """{name: {"fields": [each question's settings]}} of the metadata components among these, from the same read, to be compared question by question."""
+    return {name: {N + "sections__r": [{N + "fields__r": [{**config, N + "fieldName__c": api, N + "required__c": required} for api, config, required in rows]}]}
+            for name, rows in _metadata_rows(org, names).items() if rows}
 
 
 def inactive(org, names) -> list[str]:

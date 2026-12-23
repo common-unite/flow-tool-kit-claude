@@ -20,6 +20,10 @@ import json
 import os
 import re
 
+from . import commonsections  # noqa: F401  it puts the plugin's shared/lib on the path
+
+import apiname  # noqa: E402  a name Salesforce takes
+
 # Initialisms that should never be title-cased into a word.
 _INITIALISMS = {
     "sms": "SMS", "id": "ID", "url": "URL", "zip": "ZIP", "faq": "FAQ",
@@ -70,7 +74,7 @@ def clean_name(api_name: str) -> str:
             else:
                 words.append(part.capitalize())
 
-    return "_".join(words) + suffix
+    return (apiname.make("_".join(words), "Q") if words else "") + suffix
 
 
 def load_overrides(form_dir: str) -> dict[str, str]:

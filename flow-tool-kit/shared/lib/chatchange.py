@@ -9,7 +9,8 @@ run stops and prints every read it still needs. ``org`` says which org it is (``
 finds the permission set chat made for a plan (``known_set``), and reads what the question rests on (``rest``, through Tooling with
 ``tooling=True``), which is read again after the yes and before the change. ``named`` keeps the rows a name means (a package's apart). ``cb`` is chatbuild. A change is {"change", "question"
 (``org.asked(text, shall)``), "requests", "yes_to": the words its
-own yes may use, as chatbuild reads them, and "next" when its answers are recorded another way than NEXT says} or {"nothing_to_do"}. A route the org connector standard marks ``not yet`` writes nothing: ``on(cb)`` says
+own yes may use, as chatbuild reads them, "next" when its answers are recorded another way than NEXT says, "also" (what else is printed
+with the question) and "keep" (what else the file holds, sealed with it)} or {"nothing_to_do"}. A route the org connector standard marks ``not yet`` writes nothing: ``on(cb)`` says
 whether the change's own is on, and ``make`` raises NotYet for another. Nothing here reaches an org. Python 3 standard library only.
 """
 from __future__ import annotations
@@ -146,9 +147,9 @@ def run(tool: str, skill_dir, on, what: str, args, make) -> int:
     ask = change["question"]["text"]
     state = cb.sealed({"change": change["change"], "org": cb.org_words(row, args.connector), "namespace_check": check,
                        "requests": [*org.again(), *change["requests"]], "ids": change.get("ids") or {}, "done": [],
-                       "ask": ask, "question": change["question"], "yes_to": change["yes_to"]})
+                       "ask": ask, "question": change["question"], "yes_to": change["yes_to"], **(change.get("keep") or {})})
     write(args.out, state)
     said = {"ask": ask, "question": state["question"]["id"], "requests": len(state["requests"]), "next": change.get("next") or NEXT}
-    print(json.dumps({**said, **({"say_beside_it": change["beside"]} if change.get("beside") else {}),
+    print(json.dumps({**(change.get("also") or {}), **said, **({"say_beside_it": change["beside"]} if change.get("beside") else {}),
                       **({"when_the_connector_asks": change["connector"]} if change.get("connector") else {})}, indent=1, ensure_ascii=False))
     return 0

@@ -10,6 +10,8 @@ import json
 import pathlib
 import re
 
+import apiname
+
 ASSET = re.compile(r"(?:[A-Za-z][A-Za-z0-9_]{0,14}__)?[A-Za-z][A-Za-z0-9_]{0,79}")  # an Asset File's name, with its own prefix when it has one
 
 
@@ -52,9 +54,7 @@ def suggested_name(words, role):
     """An Asset File name for a picture nothing names yet: the words (a form's name) and the role, letters, digits and single
     underscores, starting with a letter, at most 80 characters."""
     parts = re.findall(r"[A-Za-z0-9]+", f"{words or ''} {ROLE_WORDS.get(role, role.split('/')[-1])}")
-    name = "_".join(part[:1].upper() + part[1:] for part in parts) or "Form_Picture"
-    name = name if name[0].isalpha() else f"Form_{name}"
-    return name[:80].rstrip("_")
+    return apiname.make(" ".join(part[:1].upper() + part[1:] for part in parts) or "Form Picture")
 
 
 def picture_step(n, pic):

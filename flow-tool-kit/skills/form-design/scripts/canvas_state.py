@@ -33,6 +33,12 @@ import pathlib
 import re
 import sys
 
+SKILL = pathlib.Path(__file__).resolve().parent.parent
+_SHARED_LIB = SKILL.parents[1] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
+import siblings  # noqa: E402  the plugin's version, for the first reply
+
 STATE = "ftk-settings.json"
 STATE_VERSION = 1
 PLAN_NAME = re.compile(r"^plan(-[a-z0-9][a-z0-9-]{0,80})?\.json$")
@@ -275,6 +281,11 @@ def read(folder: pathlib.Path, into: pathlib.Path, config_path: pathlib.Path, us
     where = f", for {org.get('name')}" if isinstance(org, dict) and org.get("name") else ""
     print(f'The line for the reply, as it is: "{what}, last drawn {state.get("written_on") or "on an earlier day"}{where}." '
           "Name no file. Then do what the person asked: draw_plan.py on the plan, which publishes to the same canvas.")
+    print("Under it, in this conversation's first reply only, as it is:")
+    print(siblings.version_line())
+    if any((plan.get("build") or {}).get("template_id") for _, plan in loaded):
+        print("This form is in the org already. A change to it, one setting included, goes in the plan (draw_plan.py --edits), then build-template's "
+              "dry run: its short list, one yes, and only the requests it prints. Never write to the form directly.")
     return 0
 
 

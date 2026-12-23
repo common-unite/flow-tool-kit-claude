@@ -19,6 +19,7 @@ Read for a request that is not a form's first canvas, and after the first canvas
 | Build a site page with this form | the form route above if the form is not built, then Sites (below) |
 | A form on a record page | org-catalog, new-record-page-form |
 | "Access" errors on a form or flow | flow-access-fix |
+| Change a form that is already built ("make phone optional", "move this question", "the button should say Submit Request"), one setting included | The canvas link first (form-design's chat.md, A canvas link in a new chat: `canvas_state.py read`; its line and the version line open the reply), the change in the plan and on the canvas (form-design), then build-template's rebuild: its short list, one yes. No catalog. Never a direct write to the form. No canvas or plan: form-migrate reads the Form Template first |
 | Document what a template uses | field-audit |
 | Put a Form Builder metadata form or component into the project (version it, review it, move it to another org) | org-catalog, pull-form |
 | A step a flow cannot do well (aggregate totals, parsing, matching many records, an outside call) | new-invocable, from build-flow-section or new-mapping-flow when one of their flows needs it, or on its own |

@@ -57,4 +57,4 @@ A Repeater or Table section is named by its title, or `"<title>=Contact2"` while
 
 It stops, and nothing is handed over, while the read of the org is missing, failed or over a day old, while a record Id is written into the flow, or while the file is not a draft. Otherwise give the files and say what it prints, word for word, in the same reply: what already runs with the choice, the matching risks, and each step with its exact `sf` command, from an empty folder to a tested flow and how to undo it. "Deploy them from Claude Code" is never the whole hand-over, and nobody has to ask for the commands. In Claude Code, with the CLI signed in, say the first two parts, and run the steps yourself after the yes that names the org.
 
-When chat saved the flow as a draft instead ([flow-save-api.md](flow-save-api.md)), the first two parts are still said before turning it on is offered.
+The first two parts are said again before turning the flow on from chat is offered ([flow-save-api.md](flow-save-api.md)).

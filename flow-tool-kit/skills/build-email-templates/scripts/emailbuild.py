@@ -60,6 +60,7 @@ PLACEHOLDER = re.compile(r"\[[^\]\n]{2,60}\]")
 NOT_WORDS = re.compile(r"[{}<>]")  # a merge or markup, in what is only ever words
 DEV_NAME = re.compile(r"^[A-Za-z](?:[A-Za-z0-9]|_(?!_))*$")
 # A confirmation says what happens next and who to ask (the same measure form-design uses on the confirmation page)
+AN_ID = re.compile(r"^[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$")
 CONTACT = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}|\bcontact\b|\bcall\b|\bemail\b|write to|reply|"
                      r"reach (?:us|out)|\bcorreo\b|\bll[aá]me|\bescrib|comun[ií]quese|\bcontacte", re.I)
 NEXT = re.compile(r"\bnext\b|\bwill\b|\bwithin\b|we'll|\bexpect\b|\bsoon\b|\bsigue\b|\bpr[oó]xim|first (?:visit|day|time)|\bbring\b|"
@@ -484,20 +485,25 @@ def soql_text(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
-def staff_flow_xml(form: str, template: str, to: list) -> str:
+def staff_flow_xml(form: str, template: str, to: list, form_id: str | None = None) -> str:
     """A record-triggered flow on Form Submission: after a submission is received (Status becomes Submitted with a Submission
     Date, not a child row) for this Form Template, it renders the template with the package's Render Email Template action and
-    sends it to the staff addresses. It runs after the respondent's save is committed, so a failed email never fails a submit."""
+    sends it to the staff addresses. It runs after the respondent's save is committed, so a failed email never fails a submit.
+    With the Form Template's Id the form is found by its record, so renaming it stops nothing (issue 714), and by its name too: in an
+    org the flow is moved to, the same form has another Id. Fifteen characters are compared, the part both spellings of an Id share."""
     label = f"Form Submission (After Save --> Notify Staff, {form})"[:80]
     addresses = ", ".join(to)
+    named = f"{{!$Record.FlowToolKit__Form_Template__r.Name}} = '{soql_text(form)}'"
+    this_form = f"OR(\n        LEFT({{!$Record.FlowToolKit__Form_Template__c}}, 15) = '{form_id[:15]}',\n        {named}\n    )" if form_id else named
     entry = ("AND(\n    ISPICKVAL({!$Record.FlowToolKit__Status__c}, 'Submitted'),\n"
              "    NOT(ISBLANK({!$Record.FlowToolKit__Submission_Date__c})),\n"
              "    ISBLANK({!$Record.FlowToolKit__Parent_Form_Submission__c}),\n"
-             f"    {{!$Record.FlowToolKit__Form_Template__r.Name}} = '{soql_text(form)}'\n)")
+             f"    {this_form}\n)")
     desc = (f"Emails staff ({addresses}) when a {form} submission is received, using the {template} email template rendered "
             "against the submission. Runs after the save is committed, so the respondent's submit never waits on or fails with the "
             "email. A failed render or send is logged on the submission's Conversion Log. To change who is told, edit the "
-            "addresses in Send Staff Notification.")
+            "addresses in Send Staff Notification."
+            + (" The form is found by its record, so it can be renamed; in another org it is found by its name." if form_id else ""))
     e = xml_escape
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Flow xmlns="http://soap.sforce.com/2006/04/metadata">
@@ -749,13 +755,16 @@ def staff_flow_xml(form: str, template: str, to: list) -> str:
 """
 
 
-def choices_as_a_list(use: str, email: dict, sample: dict, several: dict, new_fields: bool) -> tuple[dict, dict, list, list]:
-    """(the email, its sample values, the list fields it merges, warnings). Each multi-select answer is merged from the formula field that
-    shows its choices as a list; without one, the email says what the semicolon between them is."""
+def choices_as_a_list(use: str, email: dict, sample: dict, several: dict, new_fields: bool, way: str = lf.LIST) -> tuple[dict, dict, list, list]:
+    """(the email, its sample values, the list fields it merges, problems). Each multi-select answer is merged from the formula field that
+    shows its choices as a list, or one on each line (`way`); without one, the email says what the semicolon between them is."""
     texts = [email.get("subject"), email.get("heading"), *(email.get("body") or [])]
     lists, warned, sample = [], [], dict(sample)
     for source in dict.fromkeys(m for text in texts for m in lh.merges(str(text or "")) if m in several):
-        found = lf.offer(several[source]) if new_fields else {"why": "no new field was wanted"}
+        if way == lf.LINES and new_fields and source in lh.merges(f"{email.get('subject') or ''} {email.get('heading') or ''}"):
+            warned.append(("error", f"emails.{use}: a subject and a heading are one line, and {several[source]['label']} shows one choice on each line: merge it in the body only"))
+            continue
+        found = lf.offer(several[source], way) if new_fields else {"why": "no new field was wanted"}
         if "why" in found:
             email = lf.noted(email, source)
             if source in sample and ";" not in str(sample[source]):
@@ -763,9 +772,9 @@ def choices_as_a_list(use: str, email: dict, sample: dict, several: dict, new_fi
             warned.append(("warning", f"emails.{use}: {several[source]['label']} prints as Salesforce keeps it, with a semicolon between the choices, because "
                                       f"{found['why']}. The email's body says what the semicolon is"))
             continue
-        email = lf.renamed(email, source, found["name"])
+        email = lf.renamed(email, source, found["name"], way)
         if source in sample:
-            sample[found["name"]] = lf.sample_list(sample[source], lf.separator(several[source]["values"]))
+            sample[found["name"]] = lf.sample_list(sample[source], lf.separator(several[source]["values"]), way)
         lists.append(found)
     return email, sample, lists, warned
 
@@ -796,8 +805,12 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                 local.append(("error", f"emails.{use} must be an object"))
                 continue
             local += check_email(use, email, plan, fields)
+            way = email.get("choices_as") or emails.get("choices_as") or lf.LIST
+            if way not in lf.WAYS:
+                local.append(("error", f"emails.{use}: choices_as {way!r} is neither \"{lf.LIST}\" (the choices with a comma between them) nor \"{lf.LINES}\" (one on each line)"))
+                way = lf.LIST
             name = email.get("name") or ""
-            email, sample, lists, warned = choices_as_a_list(use, email, emails.get("sample_merge") or {}, several, new_fields)
+            email, sample, lists, warned = choices_as_a_list(use, email, emails.get("sample_merge") or {}, several, new_fields, way)
             local += warned
             markup = lh.html(email, images, head, style)
             entry = {"name": name, "label": email.get("label") or default_label(form, use, name), "use": use,
@@ -837,7 +850,8 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
             if use == "staff":
                 to = email.get("to") or []
                 to = [to] if isinstance(to, str) else to
-                flows.append({"name": flow_name(form), "form": form, "template": name, "to": to})
+                flows.append({"name": flow_name(form), "form": form, "template": name, "to": to,
+                              "form_id": next((str(i) for i in (tpl.get("Id"), (plan.get("build") or {}).get("template_id")) if AN_ID.match(str(i))), None)})
         problems += [(level, f"{slug}: {msg}" if not msg.startswith(slug) else msg) for level, msg in local]
         made = plan.get("build") or {}
         forms.append({"slug": slug, "form_template": form, "id": tpl.get("Id") or made.get("template_id"), "settings": settings,
@@ -863,7 +877,7 @@ def record_for(t: dict, org: dict) -> dict:
 
 def beside(t: dict) -> str:
     """What the drawing cannot show, over it: a picture that can disappear, and a field that is not in the org yet."""
-    said = [website_line(t["pictures"])] + [f"{f['source_label']} shows as a list from the new formula field {f['label']} ({f['name']}), which is made with this email."
+    said = [website_line(t["pictures"])] + [f"{f['source_label']} shows {lf.how(f)} from the new formula field {f['label']} ({f['name']}), which is made with this email."
                                             for f in t["list_fields"] if not f["exists"]]
     return "".join(f'<p style="font: 14px Arial, sans-serif; margin: 0 0 12px; color: #444">{_html.escape(line)}</p>' for line in said if line)
 
@@ -1007,7 +1021,7 @@ def cmd_build(a, write: bool) -> int:
     for t in result["templates"].values():
         base = os.path.join(src, "email", "unfiled$public", t["name"])
         files += [(base + ".email", t["html"]), (base + ".email-meta.xml", meta_xml(t))]
-    files += [(os.path.join(src, "flows", f["name"] + ".flow-meta.xml"), staff_flow_xml(f["form"], f["template"], f["to"])) for f in result["flows"]]
+    files += [(os.path.join(src, "flows", f["name"] + ".flow-meta.xml"), staff_flow_xml(f["form"], f["template"], f["to"], f["form_id"])) for f in result["flows"]]
     sets, more = access_sets(result, src, earlier)
     files += [*more, (os.path.join(out, "preview.html"), preview_page(result))]
     summary = {
@@ -1273,6 +1287,12 @@ def value_text(value) -> str:
     return "on" if value is True else "off" if value is False else str(value)
 
 
+def name_only(form: str) -> str:
+    """Said when the form's record was not known at the build, so its staff alert rests on the name alone."""
+    return (f"The staff alert finds the form by its name, {form}: renaming the form stops it. Built again once the form is in the org (its Id in the plan), it finds the form "
+            "by its record.")
+
+
 def step_parts(summary: dict, step: str, alias: str, form: str | None, submission: str | None, contact: str | None,
                plans=(), config=None) -> dict:
     """What a step changes, its question and its follow-up line. One org change each, never two."""
@@ -1290,10 +1310,12 @@ def step_parts(summary: dict, step: str, alias: str, form: str | None, submissio
         command = f"python3 {shlex.quote(os.path.abspath(__file__))} same-org {shlex.quote(summary['at'])} --org-alias {alias} --org-id {org_id} && "
         command += "sf project deploy start " + " ".join(f"--source-dir {shlex.quote(f)}" for f in files) + f" --target-org {alias}"
         command += "".join(f" && sf org assign permset --name {s['name']} --target-org {alias}" for s in sets)
+        fields = [f for t in summary.get("templates") or [] for f in t.get("list_fields") or []]
+        ways = " or ".join(dict.fromkeys(lf.how(f) for f in fields if not f.get("exists")))
         parts = [f"the email template{'s' if len(templates) != 1 else ''} {', '.join(templates)}"]
         parts += [f"the staff notification flow{'s' if len(flows) != 1 else ''} {', '.join(flows)}"] if flows else []
         new = list(dict.fromkeys(f for s in sets for f in s["fields"]))
-        parts += [f"the new formula field{'s' if len(new) != 1 else ''} {', '.join(new)} on Form Submission, which show{'s' if len(new) == 1 else ''} several choices as a list",
+        parts += [f"the new formula field{'s' if len(new) != 1 else ''} {', '.join(new)} on Form Submission, which show{'s' if len(new) == 1 else ''} several choices {ways}",
                   f"the permission set{'s' if len(sets) != 1 else ''} {', '.join(s['name'] for s in sets)}, with Read on {'it' if len(new) == 1 else 'them'} and nothing else, "
                   f"given to the user {alias} is signed in as"] if new else []
         what = " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
@@ -1303,6 +1325,8 @@ def step_parts(summary: dict, step: str, alias: str, form: str | None, submissio
             why = (f"whether {alias} has a permission set named {' or '.join(unread)} already was not read, and one it has would be changed and given to that user with all it "
                    f"opens. Run this query there, put its rows in org.json as permission_sets, and build again: {lf.SETS_SOQL}")
             return {"question": None, "yes": None, "blocked": [why], "follow_up": f"Deploy {what}. First: {why}"}
+        declined += "".join(f" {line}" for line in dict.fromkeys(filter(None, map(lf.already, fields))))
+        declined += "".join(f" {name_only(f['form'])}" for f in summary.get("flows") or [] if not f.get("form_id"))
         return {"question": f"Deploy {what} to {alias} (org {org_id})? Nothing else in the org changes, and no email is sent.{declined}",
                 "yes": "Deploy now", "follow_up": f"Deploy {what}: `{command}`", "command": command, "files": files}
     if step == "settings":
@@ -1474,6 +1498,10 @@ def cmd_verify(a) -> int:
             fails.append(f"a test email went to an address other than the fake one ({', '.join(real)}): a test recipient is only ever "
                          f"{TEST_RECIPIENT['email']} (emailbuild.py test-submission). Remove the test submission and its "
                          "Contact or Lead, tell the person which address was used, and test again")
+        for token in ("&lt;br", "_BR_ENCODED_"):
+            if token in body:
+                fails.append(f"a line break shows as text ({token}) in the sent email: this org does not merge a list field's breaks as HTML. Set choices_as to "
+                             f"\"{lf.LIST}\" in the plan, build again, and say so: the choices then have a comma between them")
         for token in ("{{{", "{!"):
             if token in body or token in subject:
                 fails.append(f"an unmerged field ({token}...) is in the sent email")

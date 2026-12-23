@@ -190,8 +190,21 @@ def _texts(before: dict, after: dict) -> list[str]:
     return out
 
 
+def as_reused(before: dict, after: dict) -> dict:
+    """The drawn plan with the components a yes has reused since then: their own words and required flags take the section's place, and the
+    build's question said each of them before that yes. Named again as changes, they made one yes into two (issue 712)."""
+    import libraryreuse
+    reused = {c.get("key"): c["library_match"].get("name") for c in after.get("components") or []
+              if c.get("decision") == "reuse" and (c.get("library_match") or {}).get("answer") == "reuse"}
+    out = json.loads(json.dumps(before))
+    for c in libraryreuse.library_asks(out):
+        if reused.get(c.get("key")) == c["library_match"]["name"]:
+            libraryreuse.reuse_it(out, c)
+    return out
+
+
 def lines(plan_path: pathlib.Path, plan: dict) -> list[str]:
     """The lines the build question says, above its last line: none when the plan is the one drawn, or nothing was drawn."""
     before = drawn(plan_path, plan)
-    found = changes(before, plan) if before is not None else []
+    found = changes(as_reused(before, plan), plan) if before is not None else []
     return [HEAD, *(f"- {line}" for line in found)] if found else []

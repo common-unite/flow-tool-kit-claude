@@ -13,8 +13,8 @@ Where a field's type and values come from:
   org can add values to a field);
 * else, for a packaged Form Submission field, form-migrate's list of the package's fields (found beside this skill).
 
-A choice an otherwise fitting field lacks is named, to add to the field (the plan records it in `add_values`): the org can be
-extended. Where it goes depends on the field: a global value set's value (`value_set`) goes in the set, which build-template asks for
+A choice an otherwise fitting field lacks is named, and the plan records it in `add_values`: the form shows it only once the
+field has it (Setup, or Claude Code's deploy; chat cannot add one to Form Submission or a packaged field). Where it goes depends on the field: a global value set's value (`value_set`) goes in the set, which build-template asks for
 on its own, naming every field that uses it; a value the field has and the record type lacks (`field_values`, `record_type_values`) is offered to the record type only. A field
 that offers none of the planned choices, and a scale field, never fit, whatever `add_values` says.
 

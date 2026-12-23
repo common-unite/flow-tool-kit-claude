@@ -36,6 +36,7 @@ from . import fieldfit, planrules
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
+import apiname  # noqa: E402
 import fieldmeaning as fm  # noqa: E402
 import otherparty  # noqa: E402
 
@@ -113,7 +114,7 @@ def choice(field: dict) -> str:
 
 
 def field_name(label: str) -> str:
-    return (re.sub(r"[^A-Za-z0-9]+", "_", label).strip("_")[:37].rstrip("_") or "Choices") + "__c"
+    return (apiname.make(label, "Q", 37) if apiname.words(label) else "Choices") + "__c"
 
 
 def merge_runs(plan: dict, ch: list) -> None:

@@ -55,17 +55,17 @@ Read the catalog's `conversion` first. Regular Salesforce: Account conversion an
 
 ## Emails
 
-`emails.confirmation` for every form that collects an email (else `no_email_reason`); `emails.saved` with Save Progress on an ordinary form; `emails.resume` in stages mode. Each is `{name, subject, heading, body: [paragraphs], button: {label, url}}`; a resume button's url is `{{FlowToolKit__Internal_Resume_Link__c}}`, never a link built by hand. Merges are direct Form Submission fields only.
+`emails.confirmation` when the form collects an email (else `no_email_reason`); `emails.saved` with Save Progress on an ordinary form; `emails.resume` in stages mode. Each is `{name, subject, heading, body: [paragraphs], button: {label, url}}`; a resume button's url is `{{FlowToolKit__Internal_Resume_Link__c}}`, never a link built by hand. Merges are direct Form Submission fields only.
 
 ## Add-ons, surveys and support
 
-- A source script or calculation: a native setting first, else a Flow Section (`decision` `flow-section`) or a custom LWC (`custom-lwc`), offered as a named add-on in `questions`. Spam timers and script hooks are dropped with a reason.
-- A survey question section is a Survey Section (`Survey_Section__c` true); a grid of statements a Likert section (`inner_type` `likertSection`). Anonymous: the packaged Anonymous field, and tell the person a signed-in respondent is still recorded.
+- A source script or calculation: a native setting first (people answer, a formula totals), else a Flow Section (`decision` `flow-section`: a file to deploy, never a yes) or a custom LWC (`custom-lwc`), a named add-on in `questions`. Spam timers and script hooks drop with a reason.
+- A survey question section is a Survey Section (`Survey_Section__c` true); a grid of statements a Likert section (`inner_type` `likertSection`). Anonymous: the packaged Anonymous field. Say a signed-in respondent is still recorded.
 - Each field's `status` is `supported`, `verify` or `gap` (a gap also in `gaps`).
 
 ## The brand
 
-Never from the org as a kit. A kit goes on the form only on a yes that names it (`intake.brand` `answer` and `yes`), never on the first draw, restyled in one pass ([chat.md](chat.md), Restyle with the kit). The org's form style (`catalog.py look`) is offered in that question, never applied unasked. The org's "<Org> brand" design system is used unasked (brand-kit `references/brand-design-system.md`). The source's own colours and logo go in `style`, darkened to 4.5:1 where needed, with one line saying where they came from. No saved kit: the draw prints one offer to make it as its own step (brand-kit).
+Never from the org as a kit. A kit goes on the form only on a yes that names it (`intake.brand` `answer` and `yes`), never on the first draw, restyled in one pass ([chat.md](chat.md), Restyle with the kit). The org's form style (`catalog.py look`) is offered in that question, never applied unasked. The org's "<Org> brand" design system is used unasked (brand-kit `references/brand-design-system.md`). The source's colours and logo go in `style`, darkened to 4.5:1 where needed, with one line on their source. No saved kit: the draw prints one offer to make it (brand-kit).
 
 ## Plan shapes you edit most
 

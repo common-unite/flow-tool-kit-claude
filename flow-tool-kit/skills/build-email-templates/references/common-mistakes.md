@@ -18,9 +18,10 @@ Read this before reporting an email build done. Each row is a mistake seen on a 
 | The template made with anonymous Apex, or as a record, in Claude Code | The source deploy, or the follow-up that names it |
 | A second template by a developer name the org has, from chat | It could be sent in the first one's place: `chatemail.py` stops, and the new one gets another name |
 | A classic template, or one with no object, from chat | Only the record `emailbuild.py` built: a Lightning template on Form Submission. The form looks for that object, and a classic template prints the merges as braces |
-| The whole staff notification handed over from chat as files | Its template is created in chat (`chatemail.py template`); only its flow is handed over (`chatemail.py staff`) |
+| The whole staff notification handed over from chat as files, or its flow with a deploy command of your own | Its template is created in chat; only its flow is handed over, with the command the script prints, which names the one file. A command for the flows folder sends every flow in it |
+| Emails written from chat with requests of your own, "instead of the step-by-step scripts" | `chatemail.py all`, then `go`: one question, and as few steps. The question then names all of it, who gets the access included |
+| A field for each choice, so an email shows one on each line | One field: `"choices_as": "lines"`. A new choice is a change to one formula |
 | Turning on Send Confirmation Email, Recipients or Attach PDF from chat | Never: naming the template is all chat writes there. Give the person the one line |
-| One yes in chat for the template and the form's fields | Two questions: `chatemail.py template`, then `settings` |
 | A test email from chat, because they asked for one | Never. Say what was not checked; they submit the form themselves, or test in Claude Code |
 | A test refused because staff would be emailed, so the notification's addresses are changed | Never: who gets the live email does not change. The test is a follow-up the person does by submitting the form |
 | "I'll create a test submission, then..." and creating it | Saying is not asking: `ask --step test`, and end the turn |

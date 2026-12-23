@@ -44,6 +44,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 from contrast import HEXCOLOR, MIN_CONTRAST, darken_to, luminance, normalize_hex  # noqa: E402,F401
 from contrast import ratio as contrast  # noqa: E402
+import apiname  # noqa: E402
 import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
@@ -100,10 +101,7 @@ def short_name(brand_name):
 def asset_name(prefix, *parts):
     """A ContentAsset name: letters, digits and single underscores, starting with a letter, at most 80 characters."""
     words = re.findall(r"[A-Za-z0-9]+", " ".join([prefix, *[p for p in parts if p]]))
-    name = "_".join(w[0].upper() + w[1:] for w in words)
-    if not name or not name[0].isalpha():
-        name = "Brand_" + name
-    return name[:80].rstrip("_")
+    return apiname.make(" ".join(w[0].upper() + w[1:] for w in words), "Brand")
 
 
 def image_name(kit, role):

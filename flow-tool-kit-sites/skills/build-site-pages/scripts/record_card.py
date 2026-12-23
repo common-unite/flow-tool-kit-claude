@@ -20,6 +20,7 @@ import sys
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
+import apiname  # noqa: E402
 import repeaterquery  # noqa: E402
 
 COLLECTIONS = ("items", "buttons", "badges")
@@ -41,7 +42,7 @@ def choices(key, entry, palette):
         if isinstance(card.get(name), list):
             card[name] = json.dumps(card[name], ensure_ascii=False)
     label = str(entry.get("label") or key.replace("-", " ").title() + " Card")[:40]
-    return {"name": re.sub(r"\W+", "_", label).strip("_"), "label": label, "object": entry["object"], "category": "Component(s)",
+    return {"name": apiname.make(label, "Card", 40), "label": label, "object": entry["object"], "category": "Component(s)",
             "description": entry.get("description") or f"Shows one {entry['object']} record as a card on the site's pages. A change here reaches every page that lists these records.",
             "sections": [{"type": "recordCard", "title": label, "settings": {"showHeader__c": False, "Record_Card__c": json.dumps(card, ensure_ascii=False)}}]}
 
