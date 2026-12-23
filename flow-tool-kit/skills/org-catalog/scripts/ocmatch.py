@@ -131,13 +131,34 @@ def concepts(field) -> frozenset:
     return frozenset(found) if found else frozenset({"words:" + " ".join(sorted(said))})
 
 
+def _assign(wants, free):
+    """One field per question, as many questions held as can be: `wants[q]` is the fields question q could take, in order.
+    A later question with fewer choices takes a field back from an earlier one that has another (augmenting paths), so
+    what is held never depends on the order of the questions or of the component's fields (critic round 1 on 2.2.73)."""
+    owner = {}
+
+    def place(q, seen):
+        for i in wants[q]:
+            if i in free and i not in seen:
+                seen.add(i)
+                if i not in owner or place(owner[i], seen):
+                    owner[i] = q
+                    return True
+        return False
+
+    for q in wants:
+        place(q, set())
+    return {q: i for i, q in owner.items()}
+
+
 def meaning(design, existing, twins=None) -> dict:
     """How much of a design section a component holds in meaning. Each question of the design is held when the component has
     the same field (score's own key), or a field on the same object that asks the same thing: a whole-name question is held by
     a First Name and a Last Name, and a component label that asks two things ("Organization and relationship to you") holds
-    either, never both: a field matched in meaning holds one design question, so two questions (Home phone, Work phone) never
-    share one answer field. `score` is the smaller of the share of the design's questions held and the share of the component's fields the
-    design uses, so a component that holds everything but adds fields the source never asks scores lower."""
+    either, never both. Every field holds one design question at most, on every path: the same field first, then meaning,
+    as a one-to-one assignment, so two questions (Home phone, Work phone) never share one answer field and the result is the
+    same in any question order. `score` is the smaller of the share of the design's questions held and the share of the
+    component's fields the design uses, so a component that holds everything but adds fields the source never asks scores lower."""
     design, existing = answers(design), answers(existing)
     out = {"score": 0.0, "asked": len(design), "held": 0, "fields": len(existing), "used": 0, "missing": [], "unused": [], "pairs": []}
     if not design or not existing:
@@ -145,26 +166,44 @@ def meaning(design, existing, twins=None) -> dict:
     loose = [_keys([f], twins, False)[0] for f in existing]
     meant = [concepts(f) for f in existing]
     obj_of = [canonical_object(f.get("object") or SUBMISSION) for f in existing]
-    used = set()
-    for d in design:
+    held, used = {}, set()
+    # 1. the same field: reserved before any match in meaning, one question each
+    for q, d in enumerate(design):
         key = _keys([d], twins, False)[0]
-        hit = [i for i, k in enumerate(loose) if k == key]
-        if not hit:
-            want, obj = concepts(d), canonical_object(d.get("object") or SUBMISSION)
-            # a field another question already holds is never offered again: two questions on one answer field lose an answer
-            same = [i for i in range(len(existing)) if obj_of[i] == obj and i not in used]
-            if FULL in want and not want & {FIRST, LAST}:
-                whole = [i for i in same if FULL in meant[i]]
-                parts = [next((i for i in same if part in meant[i]), None) for part in (FIRST, LAST)]
-                hit = whole[:1] or ([i for i in parts if i is not None] if None not in parts else [])
-            else:
-                hit = [i for i in same if meant[i] & want][:1]
-        if not hit:
+        i = next((i for i, k in enumerate(loose) if k == key and i not in used), None)
+        if i is not None:
+            held[q] = [i]
+            used.add(i)
+    # 2. meaning, one field to one question, over the fields still free
+    wants, whole_name = {}, []
+    for q, d in enumerate(design):
+        if q in held:
+            continue
+        want, obj = concepts(d), canonical_object(d.get("object") or SUBMISSION)
+        same = [i for i in range(len(existing)) if obj_of[i] == obj]
+        if FULL in want and not want & {FIRST, LAST}:
+            whole_name.append((q, same))
+            wants[q] = [i for i in same if FULL in meant[i]]
+        else:
+            wants[q] = [i for i in same if meant[i] & want]
+    free = set(range(len(existing))) - used
+    for q, i in _assign(wants, free).items():
+        held[q] = [i]
+        used.add(i)
+    # 3. a whole name no whole-name field holds: a First Name and a Last Name still free
+    for q, same in whole_name:
+        if q in held:
+            continue
+        parts = [next((i for i in same if part in meant[i] and i not in used), None) for part in (FIRST, LAST)]
+        if None not in parts:
+            held[q] = parts
+            used |= set(parts)
+    for q, d in enumerate(design):
+        if q not in held:
             out["missing"].append(d.get("label") or d.get("field") or "?")
             continue
-        used |= set(hit)
         out["held"] += 1
-        out["pairs"].append({"design": d.get("label") or d.get("field"), "component": [existing[i].get("label") or existing[i].get("field") for i in hit]})
+        out["pairs"].append({"design": d.get("label") or d.get("field"), "component": [existing[i].get("label") or existing[i].get("field") for i in held[q]]})
     out["used"] = len(used)
     out["unused"] = [existing[i].get("label") or existing[i].get("field") for i in range(len(existing)) if i not in used]
     out["score"] = round(min(out["held"] / len(design), len(used) / len(existing)), 3)

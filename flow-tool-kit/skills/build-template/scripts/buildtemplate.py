@@ -2182,10 +2182,10 @@ def chat_picklists(plan: dict, components: dict, run, namespace: str | None, rea
                 continue  # the custom component draws it, or its section is left out: the form writes no such question
             stored = run.names.field(obj, f["field"])
             offered = values.get(stored)
-            checked.append(f"{obj}.{stored}")
-            if offered is None:
+            if offered is None:  # never named as checked against the whole list (critic round 1 on 2.2.73)
                 unread.append(f"{f.get('label') or bare_field(f['field'])} ({obj}.{bare_field(f['field'])})")
                 continue
+            checked.append(f"{obj}.{stored}")
             found = picklists.gap(picklists.planned(f), offered)
             if found:
                 gaps.append({"where": where, "field": f"{obj}.{stored}", "label": f.get("label") or bare_field(f["field"]), "record_type": None,
