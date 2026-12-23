@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import re
 
-from . import built  # the shared lib is on the path through it
+from . import built, steptables  # the shared lib is on the path through built
 import chatcreates  # noqa: E402  what a chat can add to a list
+import partwords  # noqa: E402  a flow is a file somebody deploys, and what the form does without it
+import paymentstep  # noqa: E402  a payment that waits for the flow with its amount
 import reusedcomponent  # noqa: E402  a component as the person knows it, and how well it matches
 
 # Issue 472: this line said "at its end" while the draw's last line says the reply ends with the canvas link, and a brief's
@@ -31,6 +33,14 @@ BUILD_SAID = "The build line, said once as printed, a statement before the one a
 PLACEHOLDER = re.compile(r"\[[^\[\]<>{}]{2,60}\]")
 REUSED = "Each reuse and how well it matches, said in this reply as printed, a statement"
 CHOICES = "Choices a field does not have, said in this reply as printed, a statement. Never another choice in its place: that changes what an answer means"
+PAYMENT = "The payment that waits for its amount, said in this reply as printed, a statement"
+FLOWS = ("Each flow this design needs, said in this reply as printed, a statement: the way without a flow first. Never offer to save a flow in the org or ask a yes for it")
+PICTURES = "Each picture that is not on the form yet, said in this reply as printed, a statement"
+TABLE = "A limit in the original's own table to check, said in this reply as printed and never worked out again, a statement"
+# Words before a clickable question card fold away with the steps, so a reply that ended in one showed nobody its version (issue 712)
+IN_VIEW = "unless an earlier reply said it and asked its question in plain text: words before a question card fold away, so after a card it is said here"
+VERSION = f"The reply's second line, right under the opening, {IN_VIEW}"
+READ = f"Then the read's own line, {IN_VIEW}"
 SHOWN = ("Confirmation_Page_Message__c", "Offline_Message__c")  # the template's words the Confirmation board draws
 
 
@@ -68,7 +78,17 @@ def reuses(plan: dict) -> list[str]:
 def choices(plan: dict) -> list[str]:
     """Each question whose field lacks some of its choices, and what a chat can do about it, true for that field (issue 705)."""
     return [chatcreates.choice_ways(str(f.get("label") or f["field"]), str(f["field"]), f["add_values"], obj=s.get("object")) + "."
-            for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or [] if f.get("field") and f.get("add_values") and not f.get("new_field")]
+            for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or [] if chatcreates.lacking(f)]
+
+
+def facts(plan: dict, ir: dict | None) -> list[str]:
+    """The statements about this form a person acts on, each with how it is said (issue 712): the payment that waits for a flow, a picture nobody
+    found in the org, a limit in the source's own table that goes the wrong way."""
+    waits = paymentstep.waits_for(plan)
+    out = [f'{PAYMENT}: "{paymentstep.waiting(waits)}."'] if waits and not in_org(plan) else []
+    out += [f'{FLOWS}: "{line}."'.replace('.."', '."') for line in partwords.design(plan)] if not in_org(plan) else []
+    out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan)]
+    return out + [f'{TABLE}: "{line}"' for line in steptables.lines(ir)]
 
 
 def in_org(plan: dict) -> bool:

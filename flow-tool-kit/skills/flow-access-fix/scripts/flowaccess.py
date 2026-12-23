@@ -71,6 +71,7 @@ import xml.etree.ElementTree as ET
 _SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "shared", "lib")  # the plugin's one shared folder, beside its skills/
 os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
 sys.path.insert(0, _SHARED_LIB)
+import apiname  # noqa: E402  a name Salesforce takes
 import guestsharing  # noqa: E402  the one refusal of a guest rule on Form Submission, its answers or its stages
 
 MD = "http://soap.sforce.com/2006/04/metadata"
@@ -469,10 +470,7 @@ def cmd_grant(args):
 
 def safe_name(text):
     words = re.sub(r"[^A-Za-z0-9]+", " ", text).split()
-    name = "_".join(w[:1].upper() + w[1:] for w in words)
-    if not name or not name[0].isalpha():
-        name = "Guest_" + name
-    return name[:80].rstrip("_")
+    return apiname.make(" ".join(w[:1].upper() + w[1:] for w in words), "Guest")
 
 
 def object_label(api):

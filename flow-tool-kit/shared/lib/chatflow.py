@@ -9,7 +9,9 @@ Each prints the reads it needs first (save what came back by key, run again with
 alone in its message. It writes the requests build-template's chatbuild.py gives out after the yes (yes, next, sent, then reads and
 check), the first of them reading again what the question rested on: anything else there by then is a stop.
 
-save    the checked flow file (new-mapping-flow's, or build-flow-section's flowsection.py check) as its Metadata (flowjson.py), sent whole to
+save    while the org connector standard marks its route `not yet`: the draft as a file, with the command that deploys it, and no question (issue
+        712: a yes was asked for a save no connector can make). Once the route is on:
+        the checked flow file (new-mapping-flow's, or build-flow-section's flowsection.py check) as its Metadata (flowjson.py), sent whole to
         Flow Builder's own save, POST /services/data/v68.0/flowbuilder/flow/actions/save: {"flow": {"fullName", "metadata"}, "saveType"}.
         A name the org does not have is saveAsNewDefinition, an org's own flow saveAsNewVersion (by its stored name, with its prefix):
         never any other saveType, since the save writes over the latest version when it does not know the one it is given. The draft
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
 import os
 import pathlib
 import sys
@@ -83,24 +86,30 @@ def draft_file(source: str, out: str) -> tuple[str, dict]:
     return str(path), flowjson.metadata(path.read_text(encoding="utf-8"))
 
 
-def hand_over(file: str, name: str, full: str, sent: dict, org_words: str) -> dict:
-    """Issue 633: what chat does when the connector answers the save with a server error (500 "Internal error" on every flow create, chat
-    test C1) and the read by name shows nothing was saved: it never sends the save again. It validates the same flow, which saves nothing,
-    so the person knows the file is sound, then hands over the file. Setup has no import for a flow file, so the file goes in with the
-    Salesforce CLI (Claude Code, or whoever deploys to the org), or is built in Flow Builder from it. `file` is draft_file's, and `sent`
-    its Metadata: the file validated is the file handed over."""
+TO_DEPLOY = ("- With the Salesforce CLI (Claude Code, or whoever deploys to your org): put it in force-app/main/default/flows/ of a Salesforce project "
+             "and run sf project deploy start --source-dir force-app/main/default/flows/{base} --target-org <your org>. It arrives as a draft; "
+             "turn it on in Flow Builder.\n"
+             "- Without the CLI: Setup has no import for a flow file, so build it in Setup, Flows, New Flow, following the file, then save and turn it on.")
+
+
+def hand_over(file: str, name: str, full: str, sent: dict, org_words: str, tried: bool = True) -> dict:
+    """The flow as a file, with the command that deploys it. No connector creates flows (issue 633: every create answered 500, and a second round did
+    the same after a yes, issue 712), so with the save's route off this is all `save` does (`tried` false): no question, and nothing sent to the
+    org. After a save that did answer a server error it is what chat says, and the save is never sent again. `validate` saves nothing: it says
+    whether Salesforce finds errors in the file. `file` is draft_file's, and `sent` its Metadata: the file validated is the file handed over."""
     base = os.path.basename(file)
+    lead = (f"The connector cannot create flows yet: Salesforce answered the save of {name} with a server error, and the read shows nothing was "
+            f"saved in {org_words}. I did not send it again, and nothing else was changed. " if tried else
+            f"The flow {name} goes into {org_words} as a file, because no chat can create a flow there. Nothing in the org was changed. ")
     return {"file": file,
             "validate": {"method": "POST", "path": VALIDATE_PATH, "body": {"flow": {"fullName": full, "metadata": sent}}},
-            "words": (f"The connector cannot create flows yet: Salesforce answered the save of {name} with a server error, and the read shows nothing was "
-                      f"saved in {org_words}. I did not send it again, and nothing else was changed. Here is the flow as a file, {base}, ready to go in:\n"
-                      "- With the Salesforce CLI (Claude Code, or whoever deploys to your org): put it in force-app/main/default/flows/ of a Salesforce project "
-                      f"and run sf project deploy start --source-dir force-app/main/default/flows/{base} --target-org <your org>. It arrives as a draft; "
-                      "turn it on in Flow Builder.\n"
-                      "- Without the CLI: Setup has no import for a flow file, so build it in Setup, Flows, New Flow, following the file, then save and turn it on."),
+            "words": f"{lead}Here is the flow as a file, {base}, ready to go in:\n" + TO_DEPLOY.format(base=base),
             "next": ("send `validate` once, as printed (it saves nothing), and say what it answered in one line: isSuccess true with no errors is \"Salesforce "
                      "checked the flow and found no errors\"; otherwise each error's message. Then say `tell_them` word for word and attach `file`. "
-                     "Never send the save again, by this or any other route")}
+                     + ("Never send the save again, by this or any other route" if tried else
+                        "Ask nothing: there is no save to say yes to, and no other route saves it either. With no connector, skip `validate` and say the flow was not checked by Salesforce"))}
+
+
 NEW, NEW_VERSION = "saveAsNewDefinition", "saveAsNewVersion"
 USER_MODE, SYSTEM = "UserMode", ("SystemModeWithSharing", "SystemModeWithoutSharing")
 KINDS = {"Flow": "a screen flow", "AutoLaunchedFlow": "an autolaunched flow"}
@@ -140,12 +149,8 @@ def the_flow(org, name: str) -> dict | None:
     return rows[0] if rows else None
 
 
-def save(args, read, org, cb) -> dict:
-    name, metadata = args.parsed
-    prefix, bare = name.rpartition("__")[0], name.rpartition("__")[2]
-    if prefix and prefix != org.namespace:
-        raise ValueError(f"the file is named for the namespace {prefix}, and {org.words} has {'the namespace ' + org.namespace if org.namespace else 'none'}: "
-                         "name the file by the flow's own API name")
+def sound(name: str, metadata: dict) -> tuple[str, str]:
+    """(the label, what it does) of a flow chat may hand over or save: never one in system mode, and always one that says what it does."""
     mode, label, about = metadata.get("runInMode"), str(metadata.get("label") or "").strip(), str(metadata.get("description") or "").strip()
     if mode in SYSTEM or mode not in (None, "", "DefaultMode", USER_MODE):
         raise ValueError(f"Not from chat: the file says {name} runs in system mode ({mode}), and chat saves a flow only in user mode. Whether a flow "
@@ -153,6 +158,30 @@ def save(args, read, org, cb) -> dict:
     if not label or not about:
         raise ValueError("the flow has no label or no description, so the question cannot say what it does: give it both (the documentation "
                          "standard, section 2), check the file again, and run this again")
+    return label, about
+
+
+def as_file(args) -> int:
+    """`save` while no connector creates flows: the draft as a file with its commands, at once. No read and no question."""
+    name, metadata = args.parsed
+    label, about = sound(name, metadata)
+    start = metadata.get("start") or {}
+    file, sent = draft_file(args.file, args.out)
+    given = hand_over(file, name, name, sent, "your org", tried=False)
+    runs = when_it_runs(metadata["processType"], start.get("triggerType"), start.get("object"), start.get("recordTriggerType"))
+    cc.write(args.out, given)
+    print(json.dumps({"file": file, "validate": given["validate"] if len(json.dumps(sent)) < 6000 else f"in {args.out}, as `validate`",
+                      "tell_them": f"{label} ({name}): {about} {runs}\n{given['words']}", "next": given["next"]}, indent=1, ensure_ascii=False))
+    return 0
+
+
+def save(args, read, org, cb) -> dict:
+    name, metadata = args.parsed
+    prefix, bare = name.rpartition("__")[0], name.rpartition("__")[2]
+    if prefix and prefix != org.namespace:
+        raise ValueError(f"the file is named for the namespace {prefix}, and {org.words} has {'the namespace ' + org.namespace if org.namespace else 'none'}: "
+                         "name the file by the flow's own API name")
+    mode, (label, about) = metadata.get("runInMode"), sound(name, metadata)
     start = metadata.get("start") or {}
     sent = copy.deepcopy(metadata)
     sent.update(status="Draft", runInMode=USER_MODE)
@@ -256,6 +285,11 @@ def main(argv=None) -> int:
         try:
             args.parsed = flowjson.read(args.file)  # the file first: one that is not a flow asks for no read
         except (OSError, flowjson.NotAFlow) as error:
+            sys.exit(f"chatflow: {error}")
+        try:
+            if not cc.chatbuild(SKILL_DIR).route_on(SAVE):
+                return as_file(args)
+        except (OSError, ValueError, cc.siblings.NotFound) as error:
             sys.exit(f"chatflow: {error}")
     return cc.run("chatflow", SKILL_DIR, lambda cb: cb.route_on(route), NOT_YET[route], args, lambda read, org, cb: make(args, read, org, cb))
 

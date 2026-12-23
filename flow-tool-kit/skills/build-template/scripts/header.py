@@ -153,9 +153,13 @@ def pictures(plan: dict) -> dict:
     return out
 
 
-def picture_note(role: str, state: str) -> str | None:
-    """What the canvas says beside a picture it cannot draw as the form shows it; None when it can."""
+def picture_note(role: str, state: str, not_found: str | None = None) -> str | None:
+    """What the canvas says beside a picture it cannot draw as the form shows it; None when it can. not_found: the Asset File the plan names
+    and nobody found in this org."""
     word = WORD[role]
+    if not_found and state in ("shown", "no copy"):
+        return (f"Your {word} is not on the form until it is loaded into your Salesforce org: the Asset File this design names for it has not been seen there yet"
+                + (", and until then the form shows Flow Tool Kit's photo." if role == "banner" else ". The steps to load it come with the build."))
     if state == "not built":
         return (f"Your {word} is not on the form until it is loaded into your Salesforce org" +
                 (", so the form shows Flow Tool Kit's photo." if role == "banner" else ". The banner is drawn with it here; the "
@@ -165,12 +169,24 @@ def picture_note(role: str, state: str) -> str | None:
     return None
 
 
+PHOTO = "the form shows Flow Tool Kit's own photo, a forest, across the top"  # what a banner nobody loaded leaves there (issue 712)
+
+
 def picture_lines(plan: dict) -> list[str]:
     """What the question before a build says: each picture of the design that will not be on the form. In chat the question
     then says, once, that the words to upload and assign them come after the build (chat_picture_lines, issue 410)."""
     missing = [role for role, state in pictures(plan).items() if state == "not built"]
     return [f"The {WORD[role]} in the design will not be on this form: it is not loaded into this org" +
             (", so the form shows Flow Tool Kit's photo instead." if role == "banner" else ".") for role in missing]
+
+
+NO_NEW_PICTURE = "This update puts no new picture on the form: "
+
+
+def no_picture_line(plan: dict, left_off: list | None = None) -> list[str]:
+    """The same for an update of a form that is there, in one line: it sends no picture, and that is no news of this change (issue 713). left_off: to_upload's, in chat."""
+    missing = [WORD.get(role, role) for role in ([p["role"] for p in left_off] if left_off is not None else [r for r, state in pictures(plan).items() if state == "not built"])]
+    return [f"{NO_NEW_PICTURE}the design's {' and '.join(missing)} {'is' if len(missing) == 1 else 'are'} not in this org for its visitors to see."] if missing else []
 
 
 def to_upload(plan: dict, found: dict | None, form: str | None) -> list[dict]:
@@ -193,7 +209,8 @@ def chat_picture_lines(plan: dict, found: dict | None, form: str | None) -> list
         if ((found or {}).get(pic["role"]) or {}).get("left_off"):
             word = WORD.get(pic["role"], pic["role"])
             lines.append(f"The {word} will not be on this form: `{pic.get('served') or pic['name']}` is " +
-                         ("not in this org as an Asset File." if pic["do"] == "upload" else "in this org, but guests cannot see it."))
+                         ("not in this org as an Asset File." if pic["do"] == "upload" else "in this org, but guests cannot see it.")
+                         + (f" Until it is, {PHOTO}." if pic["role"] == "banner" else ""))
     if missing:
         them = "it" if len(missing) == 1 else "them"
         lines.append(f"After the build I tell you how to upload {them} to Salesforce as Asset Files and assign {them} on the Form Template's "
@@ -207,7 +224,8 @@ def upload_words(pictures_left: list[dict], form: str | None) -> str | None:
         return None
     some = " and ".join(f"the {brandimages.ROLE_WORDS.get(p['role'], p['role'])}" for p in pictures_left)
     one = len(pictures_left) == 1
-    return brandimages.upload_and_assign(f"{some[0].upper()}{some[1:]} {'is' if one else 'are'} not on this form yet.", pictures_left, form)
+    photo = f" Until the banner is, {PHOTO}." if any(p["role"] == "banner" for p in pictures_left) else ""
+    return brandimages.upload_and_assign(f"{some[0].upper()}{some[1:]} {'is' if one else 'are'} not on this form yet.{photo}", pictures_left, form)
 
 
 def _link(role: str, value: str, chat: bool = False) -> tuple[bool, str]:

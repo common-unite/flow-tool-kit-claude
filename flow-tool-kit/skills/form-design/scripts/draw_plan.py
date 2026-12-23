@@ -54,13 +54,15 @@ sys.path.insert(0, str(HERE))
 
 from formdesign import boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
-from formdesign import closing, correcting, original, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
+from formdesign import built, closing, correcting, hiddenrules, original, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
+import reusedcomponent  # noqa: E402  a section drawn as the component the build reuses for it
 import brandlook  # noqa: E402  whose look a form has
 import siblings  # noqa: E402
+import source_brief  # noqa: E402  the read's own line
 
 # FlowToolKit Forms is the plugin's own design-system/ folder (siblings.forms_dir; FTK_DESIGN_SYSTEM_DIR overrides it);
 # kits.json is in the ftk-design-system skill (FTK_DESIGN_SYSTEMS_DIR, the folder holding it, overrides that)
@@ -217,6 +219,8 @@ def main(argv=None) -> int:
         # Last, so nothing above can put it back: the original look adds no content (original.py, the one enforcement point)
         changes += original.enforce(trial, planrules.load_ir(trial, base), lambda: planrules.normalize(trial, base))
         changes += sourcetext.apply(trial, planrules.load_ir(trial, base))  # each text the form no longer shows is named (issue 656)
+        changes += hiddenrules.apply(trial, planrules.load_ir(trial, base))  # and each rule that reads another answer than the original's (issue 712)
+        changes += built.look_for_pictures(trial, org_settings(config, trial))
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
             failed = True
@@ -285,7 +289,7 @@ def main(argv=None) -> int:
         for slug, plan, base in triples:
             shot = files.get(f"source-{slug}")
             # Every picture as a plain <img src>, in both modes: a component would draw it as an inline style url() (issue 492)
-            ctx = boards.Ctx(plan, images, slug, planrules.load_ir(plan, base), image_tags=True,
+            ctx = boards.Ctx(reusedcomponent.as_reused(plan), images, slug, planrules.load_ir(plan, base), image_tags=True,
                              org_style=boards.org_style_line(plan, base) if after_first else None)
             ctxs.append(ctx)
             form_boards = boards.form_boards(ctx, images.get(f"source-{slug}"), publish.pixel_size(shot) if shot else (0, 0))
@@ -356,7 +360,11 @@ def main(argv=None) -> int:
         starter = suggestions.starter_line(plan, ir)  # issue 546: a note in the reply, never a second ask
         if starter:
             closing_out.append(f'    {closing.STATED}: "{starter}"')
-    for slug, plan, _ in real if talk else []:  # whose look each form has is said with the draft, and asked when a kit was found
+    if talk and args.mode == "chat":
+        closing_out.append(f'    {closing.VERSION}: "{siblings.version_line()}"')
+        read = [source_brief.read_line(planrules.load_ir(plan, base)) for _, plan, base in real]
+        closing_out += [f'    {closing.READ}: "{line}"' for line in dict.fromkeys(read) if line]
+    for slug, plan, base in real if talk else []:  # whose look each form has is said with the draft, and asked when a kit was found
         print(f"  {slug}: the look's line for the assumptions, as it is: {brandlook.said(plan)}{publish.banner_said(plan)}")
         ask = brandlook.question(plan)
         asks = asked.setdefault(slug, [])
@@ -371,6 +379,7 @@ def main(argv=None) -> int:
                          "restyled with it.\""))
         closing_out += [f'    {closing.REUSED}: "{line}"' for line in closing.reuses(plan)]
         closing_out += [f'    {closing.CHOICES}: "{line}"' for line in closing.choices(plan)]
+        closing_out += [f"    {line}" for line in closing.facts(plan, planrules.load_ir(plan, base))]
         closing_out += closing.lines(asks, built=closing.in_org(plan))  # the build line, printed, until the form is in an org
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))

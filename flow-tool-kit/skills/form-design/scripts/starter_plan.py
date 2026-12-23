@@ -41,6 +41,7 @@ from formdesign import commonshape, consistency, fieldfit, ladder, original as o
 import canvas_state  # noqa: E402  this org's entry in the project config
 import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
+import apiname  # noqa: E402  a name Salesforce takes, made from the form's or a question's words
 import pagewords  # noqa: E402  the packaged footer
 import siblings  # noqa: E402
 import otherparty  # noqa: E402  whose answer a question asks for (issue 666)
@@ -97,7 +98,7 @@ def api_name(label: str, used: set) -> str:
     """A proposed custom field's API name from the question's words: at most 40 characters before __c, unique in the plan."""
     words = re.findall(r"[A-Za-z0-9]+", label or "") or ["Question"]
     base = "_".join(w[:1].upper() + w[1:].lower() for w in words)
-    base = re.sub(r"^(\d)", r"Q_\1", base)[:36].rstrip("_") or "Question"
+    base = apiname.make(base, "Q", 36)
     name, n = base, 2
     while name.lower() in used:
         name, n = f"{base[:33]}_{n}", n + 1
@@ -581,7 +582,7 @@ def fit_values(entry: dict, adds: list) -> None:
                      placement="submission: a new field, the proposed one offers none of its choices")
         return
     entry["add_values"] = missing
-    adds.append(f"{', '.join(missing)} added to {fieldfit.bare(entry['field'])} for {entry['label']!r}")
+    adds.append(f"{entry['label']!r} offers {', '.join(missing)}, not in the list its field ({fieldfit.bare(entry['field'])}) comes with")
 
 
 def repeater(section: dict, node: dict) -> None:
@@ -748,8 +749,8 @@ def emails(name: str, pages: list) -> dict:
     asks_email = any(f.get("variant") == "email" for page in pages for s in page["sections"] for f in s["fields"])
     if not asks_email:
         return {}
-    slug = "_".join(w.capitalize() for w in re.findall(r"[A-Za-z0-9]+", name))[:60] or "Form"
-    return {"confirmation": {"name": f"{slug}_Confirmation", "subject": f"Thank you for your {name.lower()}",
+    slug = " ".join(w.capitalize() for w in apiname.words(name))
+    return {"confirmation": {"name": apiname.make(slug, ending="_Confirmation", limit=73), "subject": f"Thank you for your {name.lower()}",
                              "heading": "Thank you", "body": ["We have your answers and will be in touch soon about the next step.",
                                                               f"Questions? Contact {CONTACT_PLACEHOLDER}."]}}
 
@@ -1162,7 +1163,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
     consistency.apply(plan, ir, split=True)
     ladder.merge_runs(plan, [])
     for line in adds:
-        plan["decisions"].append({"what": line, "why": "The packaged field has the question's other choices; the build adds the missing ones after its one yes"})
+        plan["decisions"].append({"what": line, "why": "The packaged field has the question's other choices. The form shows a missing one only once the field has it: from chat it goes in through Setup, or the question gets a new field or a text answer; Claude Code can add it to the field after its own yes"})
     for title, node in repeats:
         plan["decisions"].append({"what": f"{title} is a Repeater: each row asks every question on the page, with room for as many as they need "
                                           f"(maximum {REPEAT_MAX}); a Table would show one line each and open a window",

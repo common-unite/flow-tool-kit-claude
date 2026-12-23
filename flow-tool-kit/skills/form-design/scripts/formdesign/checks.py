@@ -30,10 +30,11 @@ SHAPES = ("metadata", "record", "json")
 CHOSEN_SHAPE = ("form-only", "shared-new", "extend")
 LEGACY_SHAPE = {"form-only": "json", "shared-new": "record", "extend": "record", "shared-record": "record"}
 BUILD_SKILL = {"flow-section": "build-flow-section", "custom-lwc": "build-custom-lwc"}
+# The package's own picklists, every value (issue 713: two were missing here). tests/skills/form-design/fixtures/package-button-labels.json is the package's copy
 PAGE_BUTTONS = ("Continue", "Next", "Submit", "Save", "Submit Form", "Submit Application", "Save Proposal", "Apply Now", "Learn More",
-                "Get Started", "Start Step")
-SUBMIT_BUTTONS = ("Submit", "Submit Form", "Submit Survey", "Submit Application", "Submit Registration", "Submit Payment", "Save",
-                  "Save Proposal", "Register", "Apply Now", "Update")
+                "Get Started", "Register", "Submit Registration", "Submit Payment", "Start Step", "Add Documents")
+SUBMIT_BUTTONS = ("Submit", "Submit Form", "Submit Survey", "Submit Application", "Submit Registration", "Submit Request", "Submit Report",
+                  "Submit Payment", "Save", "Save Proposal", "Register", "Apply Now", "Update")
 FREE_OBJECTS = ("Form_Submission__c", "Account", "Contact", "Lead", "Case", "Campaign", "CampaignMember")  # mapping-preference.md
 PAGE_OF = re.compile(r"\bpage\s+(\d+|\{\{\s*\$Page\.Number\s*\}\})\s+of\s+(\d+|\{\{\s*\$Page\.Count\s*\}\})", re.I)  # typed, or the merge fields
 # Values the package shows as plain text: markup in them is drawn as written (issue 511: "<p>...</p>" on a board)
@@ -226,7 +227,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
                           "source's words as plain text")
     submit = template.get("Submit_Button_Label__c")
     if submit and submit not in SUBMIT_BUTTONS:
-        errors.append(f"template.Submit_Button_Label__c {submit!r} is not in the package's list: {', '.join(SUBMIT_BUTTONS)}")
+        errors.append(f"template.Submit_Button_Label__c {submit!r} is not in the package's list: use the one nearest to it, and say so with the draft: {', '.join(SUBMIT_BUTTONS)}")
     errors += kit_picture_problems(plan)
 
     # Pages and sections
@@ -248,7 +249,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
             errors.append(f"{where}: the page description needs at least two sentences (what the page asks, then why or what to have ready)")
         button = page.get("Button_Label__c")
         if button and button not in PAGE_BUTTONS:
-            errors.append(f"{where}: Button_Label__c {button!r} is not in the package's list: {', '.join(PAGE_BUTTONS)}")
+            errors.append(f"{where}: Button_Label__c {button!r} is not in the package's list: use the one nearest to it, and say so with the draft: {', '.join(PAGE_BUTTONS)}")
         if button == "Next" and not long_form:
             errors.append(f"{where}: the forward button reads Continue, never Next")
         header = page.get("header") or {}

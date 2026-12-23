@@ -20,7 +20,7 @@ user, portal users or staff). Then deploy with the Salesforce CLI from Claude Co
 
 Each field gets a description at creation (the documentation standard): what the question captures and where it is
 used. On Form Submission there is no inline help by default, because a respondent can see it. The field type comes from
-the control; a field the plan's control cannot type (an Address, a Repeater) is refused with the reason.
+the control; a field the plan's control cannot type (a whole Address, a Repeater) is refused with the reason.
 Check each name first with org-catalog's name-check: never create a field with the name of a packaged one.
 
 The meaning check (../../shared/lib/fieldmeaning.py) runs first, against org-catalog's catalog.json: --catalog, else the one the project
@@ -63,6 +63,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
+import addressparts  # noqa: E402  the parts of an address, each a text field of its own
+import apiname  # noqa: E402  a name Salesforce takes, made from the form's words
 import brandimages  # noqa: E402  flow-tool-kit.json's entry for one org, one copy with brand-kit and the emails
 from addressparts import permission_field  # noqa: E402  an address part's access is its compound field's (issue 693)
 import chatcreates  # noqa: E402  what a single new field cannot be, said before it is promised (issue 705)
@@ -125,7 +127,7 @@ def control_type(field: dict) -> tuple[str, str]:
         return "Html", "<length>131072</length><visibleLines>10</visibleLines>"
     if control == "FileUpload":
         return "LongTextArea", "<length>32768</length><visibleLines>3</visibleLines>"
-    if control == "TextInput":
+    if control == "TextInput" or control == "Address" and variant in addressparts.PARTS:
         return "Text", "<length>255</length>"
     raise ValueError(f"{field.get('label') or field.get('field')} cannot be created: {chatcreates.no_field(field) or 'it is not one field'}")
 
@@ -222,7 +224,7 @@ def type_text(field: dict) -> str:
 
 def permission_set_name(plan: dict, override: str | None = None) -> str:
     form = (plan.get("template") or {}).get("Name") or "this"
-    return override or (plan.get("build") or {}).get("permission_set") or re.sub(r"[^A-Za-z0-9]+", "_", form).strip("_")[:60] + "_Form_Fields"
+    return override or (plan.get("build") or {}).get("permission_set") or (apiname.make(form, ending="_Form_Fields", limit=72) if apiname.words(form) else "Form_Fields")
 
 
 def bare(name: str) -> str:

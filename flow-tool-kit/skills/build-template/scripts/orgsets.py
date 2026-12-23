@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 
+import apiname  # on the path through whoever imports this: a name Salesforce takes
+
 XMLNS = "http://soap.sforce.com/2006/04/metadata"
 LIMIT = 80  # Salesforce's own, for a permission set's API name and for its label
 TRIES = 6
@@ -33,8 +35,7 @@ class NotThisOne(ValueError):
 def candidates(form: str, name: str) -> list[tuple[str, str]]:
     """(API name, label) in the order they are tried. A name or label longer than Salesforce takes loses the end of the form's name,
     never the words that say what it is or its number."""
-    name = re.sub(r"_+", "_", re.sub(r"[^A-Za-z0-9]+", "_", name)).strip("_")
-    name = name if name[:1].isalpha() else f"Form_{name}".strip("_")
+    name = apiname.make(name, limit=10 ** 4)  # cut below, with the words that say what it is kept
     form = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", form)).strip()
     out = []
     for n in range(1, TRIES + 1):

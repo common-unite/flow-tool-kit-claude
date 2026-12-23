@@ -103,6 +103,17 @@ def scripts_line(ir: dict) -> str:
     return chatlines.scripts_line(ir)
 
 
+def read_line(ir: dict | None) -> str:
+    """The READ line the read printed (formmigrate.chatlines.read_line), for the first reply that stays in view. "" with no source."""
+    import starter_plan  # here: it puts form-migrate's scripts on the path
+
+    if not (ir or {}).get("fields") or starter_plan.dateparts() is None:
+        return ""
+    from formmigrate import chatlines  # noqa: E402
+
+    return chatlines.read_line(ir)
+
+
 def brief(ir: dict, fields_for: dict) -> str:
     source, form = ir.get("source") or {}, ir.get("form") or {}
     fields, rules = ir.get("fields") or [], ir.get("conditions") or []

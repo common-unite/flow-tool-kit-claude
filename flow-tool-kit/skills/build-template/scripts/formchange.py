@@ -19,6 +19,7 @@ import re
 import chatbuild as cb
 import recordcomponents
 import reusedcomponent
+import shortform
 from sforg import BuildError
 
 N = cb.N
@@ -26,14 +27,18 @@ FORM, COMPONENT, LINK, TITLE = N + "FormConfigJSON__c", N + "FormQualifiedApiNam
 # Flow Tool Kit's own default on every new section. A section that holds its own questions never shows it, and the package's own
 # template installer empties it too: left there, the form loads a component nobody sees
 DEFAULT_COMPONENT = N + "Primary_Contact_Default"
-WAY_BACK = ("Your org keeps no earlier layout, so this update has no undo there. To go back later, build again from the earlier version of the canvas, which holds the "
-            "plan of that time. For a copy of the form exactly as it is now, say no and first use Clone on the Form Template, which copies it with every page and section.")
+WAY_BACK = ("Your org keeps no earlier layout, so there is no undo there. To go back later, build again from the earlier version of the canvas. For a copy of the form as it "
+            "is now, say no and first use Clone on the Form Template.")
 SAVES = "it stays, and saves to a different field from now on:"
 SAVED_BEFORE = ("- Answers already saved stay in the old field on their submissions. This update does not copy them to the new one, so a report, an export or a conversion that reads "
                 "the new field does not find them there")
 NOT_AS_DRAWN = "A reused component shows its own questions, so these will not be as the design shows them:"
 REFERS = ("fieldName__r", "Object__r", "Form_Object__r")  # a name under one of these is the org's own, never one the build made up
 NO_NEWS = {"QualifiedApiName", "DeveloperName", "position"}  # a generated name, or a place (the order is said once)
+UNSEEN = {"tags"}  # a form's own setting that nobody who fills it in or edits it sees
+CHOICES = "picklistOptionOverrides"
+OWN_WORDS = ("customLabelLong", "customLabel", "Label")
+WHEN_MISSING = {"widthLarge": "12"}  # what the package draws when a form does not say it, and a build always says
 WORDS = {"FormConfigJSON": "questions", "Style_Overrides": "colors and styles", "Conditional_Logic": "rule for when it shows", "FormQualifiedApiName": "form component",
          "FormQualifiedApiName_Header": "banner component", "Header_Icon_Name": "icon", "IsActive": "active setting", "Details": "text"}
 
@@ -209,17 +214,47 @@ def _question(question: dict) -> str:
     return f"the question for {cb.filled_in(question)}" if said.startswith("a question with no label") else said
 
 
+def _choices(value) -> list[str]:
+    return [x for x in str(value or "").split(";") if x]
+
+
+def _new_question(question: dict) -> str:
+    """A question the form did not ask before, with what a person has to know of it: whether it has to be answered, and its choices."""
+    by = {cb.bare_key(k): v for k, v in question.items()}
+    offered = _choices(by.get(CHOICES))
+    return f"{_question(question)} ({'required' if by.get('required') in (True, 'true', 1) else 'optional'}{', with the choices ' + ', '.join(offered) if offered else ''})"
+
+
+def _choices_change(was, now) -> str:
+    """What becomes of a question's choices. One whose form names none shows its field's own list, whatever is added to it (issue 713)."""
+    before, after = _choices(was), _choices(now)
+    if not before:
+        return f"its choices are fixed on this form from now on ({', '.join(after)}), so one added to the field later does not show here"
+    if not after:
+        return "its choices are the field's own list from now on"
+    gone, new = [x for x in before if x not in after], [x for x in after if x not in before]
+    said = [f"loses the choice{'s' if len(gone) > 1 else ''} {', '.join(gone)}"] * bool(gone) + [f"gets the choice{'s' if len(new) > 1 else ''} {', '.join(new)}"] * bool(new)
+    return " and ".join(said) or f"the order of its choices is now {', '.join(after)}"
+
+
 def _question_changes(was: dict, now: dict, was_rules: dict, now_rules: dict, made: set) -> list[str]:
     old, new = ({cb.bare_key(k): v for k, v in q.items() if k != "value" and not k.endswith("__r")} for q in (was, now))
-    out = []
+    words = [next((q[k] for k in OWN_WORDS if q.get(k)), None) for q in (old, new)]
+    out = [] if cb.same(*words) else [from_to("its words", *words)] if all(words) else [f"its words are now {_said(words[1])}" if words[1] else "its words are the field's own label from now on"]
     for key in dict.fromkeys([*old, *new]):
-        if key in NO_NEWS or key == "fieldName":  # its field is said by the caller
+        if key in NO_NEWS or key == "fieldName" or key in OWN_WORDS:  # its field is said by the caller, its words above
             continue
-        a, b = old.get(key), new.get(key)
+        a, b = (q.get(key, WHEN_MISSING.get(key)) for q in (old, new))
         if key == "conditionalLogic":
             a, b = (_plain(rules.get(str(x)), made) if x else None for x, rules in ((a, was_rules), (b, now_rules)))
             out += [] if a == b else [f"when it shows {'has a rule now' if not a else 'has no rule any more' if not b else 'changes'}"]
-        elif not cb.same_json(a, b) and not cb.same(a, b) and not {str(a), str(b)} <= made:
+        elif cb.same_json(a, b) or cb.same(a, b) or {str(a), str(b)} <= made:
+            continue
+        elif key == "required" and {str(x).casefold() for x in (a, b)} <= {"true", "false", "none"}:
+            out.append("it becomes required" if str(b).casefold() == "true" else "it becomes optional")
+        elif key == CHOICES:
+            out.append(_choices_change(a, b))
+        else:
             out.append(from_to(cb.SETTING.get(key) or f"its {cb.named_plainly(key)}", a, b))
     return list(dict.fromkeys(out))
 
@@ -264,15 +299,16 @@ def replaced(requests: list, ids: dict, sections: list) -> list[str]:
     return out
 
 
-def form_changes(was_form, now_form) -> list[str]:
-    """What becomes of a section's questions, each by its label. What is taken off, or moved, is said apart (moved, questions_dropped)."""
+def form_changes(was_form, now_form, came: set = frozenset()) -> list[str]:
+    """What becomes of a section's questions, each by its label. What is taken off, or moved, is said apart (moved, questions_dropped). came: the fields of
+    the questions another section asked until now."""
     was_named, now_named = _component(was_form), _component(now_form)
     if was_named != now_named and now_named:
         return [f"it shows {'another component' if was_named else 'a component'} of your org, in place of {'the one before' if was_named else 'its own questions'}"]
     (was, was_rules, was_rest), (now, now_rules, now_rest) = _parts(was_form), _parts(now_form)
     pairs, made = _pairs(was_form, now_form), _made_up(_form(was_form)) | _made_up(_form(now_form))
     out = ["it asks its own questions, in place of a component of your org"] if was_named != now_named else []
-    new = [_question(b) for a, b, _ in pairs if not a]
+    new = [_new_question(b) for a, b, _ in pairs if not a and _field(b) not in came]
     out += [f"it now asks {'; '.join(new)}"] if new else []
     for a, b in ((a, b) for a, b, _ in pairs if a and b):
         other = _field(a) != _field(b)
@@ -286,31 +322,44 @@ def form_changes(was_form, now_form) -> list[str]:
     out += [] if others[0] == others[1] else ["a rule on its form"]
     kinds = [{(str(at), str(v)): cb.named_plainly(str(next((k for k in reversed(at) if isinstance(k, str)), ""))) for at, v in rest if at and str(v) not in made}
              for rest in (was_rest, now_rest)]
-    settings = sorted({name for a, b in (kinds, kinds[::-1]) for k, name in a.items() if k not in b})
+    settings = sorted({name for a, b in (kinds, kinds[::-1]) for k, name in a.items() if k not in b} - UNSEEN)
     out += [f"the settings of its form ({', '.join(settings)})"] if settings and was_named == now_named else []
     if out or cb.same_field(cb.SECTION, FORM, now_form, was_form):
         return out
-    return [] if _plain(_form(was_form), made) == _plain(_form(now_form), made) else ["something in its form other than a question"]
+    unseen = {name for a, b in (kinds, kinds[::-1]) for k, name in a.items() if k not in b} & UNSEEN
+    return [] if unseen or came or _plain(_form(was_form), made) == _plain(_form(now_form), made) else ["something in its form other than a question"]
 
 
 # ---------------------------------------------------------------- a question that moved
-def _where(request: dict) -> str:
-    """"page 2, Photo release", from the section's own step and title."""
-    return f"page {request['step'].split('/')[0].removeprefix('page:')}, {request['body'].get(TITLE) or request['body'].get(N + 'Header_Title__c') or 'a section with no title'}"
+def _title_of(request: dict) -> str:
+    return request["body"].get(TITLE) or request["body"].get(N + "Header_Title__c") or "a section with no title"
 
 
-def moved(requests: list, ids: dict, sections: list, left: list = (), reused: dict | None = None) -> tuple[dict, list[str]]:
-    """({a section's step: the fields its questions keep being asked for elsewhere}, a line for each question that moves). reused: shows,
-    as a section that shows a component has no question of its own to read."""
-    held, was, now, other = cb.held_rows(sections), {}, {}, {}
+def _to_where(request: dict, field: str, new: list, apart: bool) -> str:
+    """Where a question goes, as a person finds it: "the end of About you", and its page when that is another one."""
+    fields, title = [_field(q) for q in new], _title_of(request)
+    at = fields.index(field) if field in fields else 0
+    spot = "" if len(fields) < 2 else "the end of " if at == len(fields) - 1 else "the top of " if not at else f"after {_question(new[at - 1])} in "
+    return f"{'' if spot.startswith('after') else 'to '}{spot}{f'page {_page(request)}, ' if apart else ''}{title}"
+
+
+def _page(request: dict) -> str:
+    return request["step"].split("/")[0].removeprefix("page:")
+
+
+def moved(requests: list, ids: dict, sections: list, left: list = (), reused: dict | None = None) -> tuple[dict, list[str], dict]:
+    """({a section's step: the fields its questions keep being asked for elsewhere}, a line for each question that moves, {a section's step: the fields of the
+    questions that come to it}). reused: shows, as a section that shows a component has no question of its own to read."""
+    held, was, now, other, forms = cb.held_rows(sections), {}, {}, {}, {}
 
     writes = [r for r in requests if r["kind"] != "read" and r.get("object") == cb.SECTION and not r.get("fix")]
     for r in writes:
         old = cb.row_of(held, ids[r["step"]]).get(FORM) if r["step"] in ids else None
+        forms[r["step"]] = (old, r["body"].get(FORM))
         was[r["step"]] = {_field(q): q for q in _parts(old)[0]} if old else {}
         other[r["step"]] = set(_refielded(old, r["body"].get(FORM)))
         now[r["step"]] = asks(r["body"][FORM]) | set((reused or {}).get(r["step"]) or ()) if r["body"].get(FORM) else set() if FORM in r["body"] else set(was[r["step"]])
-    keep, lines = {}, []
+    keep, lines, came = {}, [], {}
     for r in writes:
         step = r["step"]
         for field in [f for f in was[step] if f and (f in now[step] or f in other[step])]:
@@ -319,20 +368,26 @@ def moved(requests: list, ids: dict, sections: list, left: list = (), reused: di
             to = next((x for x in writes if field in now[x["step"]] and field not in was[x["step"]]), None)
             if to:
                 keep.setdefault(step, set()).add(field)
+                came.setdefault(to["step"], set()).add(field)
                 apart = to["step"].split("/")[0] != step.split("/")[0]
-                lines.append(f"- {_question(q)[0].upper()}{_question(q)[1:]} moves to {_where(to)}."
-                             + (" Salesforce cannot move a section to another page, so it is written again there." if apart else ""))
+                (_, was_rules, _), (new, now_rules, _) = _parts(forms[step][0]), _parts(forms[to["step"]][1])
+                there = next((x for x in new if _field(x) == field), None)
+                a, b = ({k: v for k, v in (x or {}).items() if cb.bare_key(k) in ASKED_WITH} for x in (q, there))
+                changes = _question_changes(a, b, was_rules, now_rules, _made_up(_form(forms[step][0])) | _made_up(_form(forms[to["step"]][1]))) if there else []
+                lines.append(f"- {_question(q)[0].upper()}{_question(q)[1:]} moves {_to_where(to, field, new, apart)}"
+                             + ("" if apart else f", from {cb.row_of(held, ids[step]).get(TITLE) or 'another section'}") + "".join(f"; {x}" for x in changes) + "."
+                             + (" Salesforce cannot move a section to another page, so it is written again there." if apart and to["step"] not in ids else ""))
     for x in (x for x in left if x["what"] == "section"):
         twice = [_question(q) for q in _parts(cb.row_of(held, x["id"]).get(FORM))[0] if any(_field(q) and _field(q) in f for f in now.values())]
         lines += [f"- The section {x.get('title') or 'untitled'} stays on {x['page']}, and the form then asks this twice: {'; '.join(twice)}. Take that section out in Form Builder after the update."] if twice else []
-    return keep, lines
+    return keep, lines, came
 
 
 # ---------------------------------------------------------------- the list
-def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), library: dict | None = None, moves: list = ()) -> list[str]:
+def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), library: dict | None = None, moves: list = (), came: dict | None = None) -> list[str]:
     """Each thing the update changes in the org, from the rows read just before the question. said: what the question says it empties, by its
     place and name. library: {a section's step: "asked" while the question asks about a component for it, "reuse" once the yes took it}:
-    its form is on a line of its own, and left out once the question's own yes chose the component. moves: moved's own lines."""
+    its form is on a line of its own, and left out once the question's own yes chose the component. moves, came: moved's own."""
     held, library, out, cleared, order, back = cb.held_rows(rows), library or {}, [], [], [], []
     shown_as = re.compile(r" \(section \d+ of \d+\)$")
     for r in (r for r in requests if r["kind"] != "read" and not r.get("fix")):
@@ -361,7 +416,7 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
             if key == cb.PLACE and r["object"] == cb.SECTION:
                 order.append(r["step"].split("/")[0])
             elif key == FORM:
-                new = form_changes(was, value) if not _none(value) else ["it has no questions of its own any more"]
+                new = form_changes(was, value, (came or {}).get(r["step"], set())) if not _none(value) else ["it has no questions of its own any more"]
                 own += [x for x in new if not (refilled and x.startswith("the settings of its form"))]
             elif key == LINK:  # an Id, so never its value; a section that shows another component says so by its form
                 own += ["its link to a component of your org"] if cb.same_field(cb.SECTION, FORM, r["body"].get(FORM), row.get(FORM)) else []
@@ -408,13 +463,91 @@ def section_answers(by_step: dict, asks: list, answered: bool) -> dict:
     return out
 
 
-def told(requests: list, ids: dict, there: list, stay: list, rows: list, texts: dict, library: dict, reused: dict | None) -> tuple[list, list, list]:
+def _leaves(request: dict, ids: dict, held: dict) -> str:
+    """The component of the org a section shows now, when this update gives the section questions of its own in its place."""
+    if request["kind"] != "update" or request.get("object") != cb.SECTION or request.get("fix") or request["step"] not in ids or not request["body"].get(FORM):
+        return ""
+    was = _component(cb.row_of(held, ids[request["step"]]).get(FORM)).removesuffix("_v0")
+    return was if was and not _component(request["body"][FORM]) else ""
+
+
+def left_behind(org, requests: list, ids: dict, rows: list) -> dict:
+    """{a component a section leaves for questions of its own: its design as the org has it now}, so its questions are compared one by one (issue 713: a
+    question that moved was "now asked", and two that did not change were new). One nobody can read is left out, and its section says only that."""
+    held = cb.held_rows(rows)
+    names = sorted({_leaves(r, ids, held) for r in requests} - {""})
+    if not names:
+        return {}
+    stored = {row[N + "QualifiedApiName__c"]: row[FORM] for row in recordcomponents.component_rows(org, names)
+              if (row.get("RecordType") or {}).get("DeveloperName") == recordcomponents.RECORD and row.get(FORM)}
+    rest = recordcomponents.metadata_designs(org, [n for n in names if n not in stored])
+    return {**rest, **stored}
+
+
+def own_copies(requests: list, ids: dict, rows: list, designs: dict) -> tuple[list, list]:
+    """(the requests, the rows), copies to compare: a section that leaves a component for its own questions has that component's on its row, both in one shape."""
+    held, out = cb.held_rows(rows), []
+    for r in requests:
+        name = _leaves(r, ids, held)
+        old, new = designs.get(name), r.get("body", {}).get(FORM)
+        if name and old:
+            row = cb.row_of(held, ids[r["step"]])
+            whole = cb.opened_json(old)
+            stored = shortform.expand(whole, drawn=False)
+            row[FORM], new = _slim(stored, new, new), _slim(new, stored, new)
+            sides = [json.loads(x) for x in (row[FORM], new)]
+            for x in sides:  # the component's own name is not on the form, and a metadata component's rules are not in this read, so they are never said to be new
+                shape = [pair for y in x["shape"] for pair in y.items() if pair[0] != "Label"]
+                x["shape"] = {k: [v for name, v in shape if name == k] for k, _ in shape}  # by its name: a text only one side has moves no other
+                x.pop("conditionalLogic") if not isinstance(old, str) else None
+            if not isinstance(old, str):
+                for q in (q for x in sides for q in x["fields"]):
+                    q.pop("conditionalLogic", None), q.pop("displayType", None)
+            row[FORM], new = map(json.dumps, sides)
+            said = f"your {whole['Label']} component" if whole.get("Label") else f"your {reusedcomponent.label({'name': name})}"
+            held[str(ids[r["step"]])] = row
+            r = {**r, "body": {**{k: v for k, v in r["body"].items() if k not in (COMPONENT, LINK)}, FORM: new},
+                 "also": [f"it gets its own copy of these questions, so a later change to {said} does not reach this form"]}
+        out.append(r)
+    return out, [{**row, "Id": key} for key, row in held.items()]
+
+
+def follow_the_field(requests: list, ids: dict, rows: list, designs: dict, offered: dict) -> None:
+    """A question that shows its field's own list now goes on showing it, when the plan's list is exactly that one (issue 713): fixed on the form, a choice added
+    to the field later would not show. Changed in place. offered: {(the object, the field): its values in the org}, as chat read them."""
+    held, follows = cb.held_rows(rows), set()
+    updates = [r for r in requests if r["kind"] == "update" and r.get("object") == cb.SECTION and r["step"] in ids and r["body"].get(FORM)]
+    for r in updates:
+        was = designs.get(_leaves(r, ids, held)) or cb.row_of(held, ids[r["step"]]).get(FORM)
+        follows |= {_field(q) for q in _parts(was)[0] if not any(cb.bare_key(k) == CHOICES and v for k, v in q.items())} if was else set()
+
+    def without(node, obj):
+        if isinstance(node, list):
+            return [without(x, obj) for x in node]
+        if not isinstance(node, dict):
+            return node
+        key, named = next((k for k in node if cb.bare_key(k) == CHOICES), None), next((v for k, v in node.items() if cb.bare_key(k) == "fieldName"), None)
+        if key and isinstance(named, str) and _field(node) in follows and offered.get((obj, named.rsplit(".", 1)[-1].replace("*__", N))) == _choices(node[key]):
+            node = {k: v for k, v in node.items() if k != key}
+        return {k: without(v, obj) for k, v in node.items()}
+
+    for r in updates:
+        form = cb.opened_json(r["body"][FORM])
+        inner = cb.opened_json(form.get("formJsonConfig")) if isinstance(form, dict) else None
+        if isinstance(inner, dict):
+            left = without(inner, str(form.get("object") or cb.SUBMISSION).replace("*__", N))
+            if left != inner:
+                r["body"][FORM] = shortform.packed({**form, "formJsonConfig": shortform.packed(left)})
+
+
+def told(requests: list, ids: dict, there: list, stay: list, rows: list, texts: dict, library: dict, reused: dict | None, designs: dict | None = None) -> tuple[list, list, list]:
     """(the requests to send, the list's lines, the questions taken off). there: the form, its pages and its sections as the org has them;
-    rows: what else was read of them; texts: what the question says becomes of the texts the design does not have."""
-    asked_on, moves = moved(requests, ids, there, stay, reused)
+    rows: what else was read of them; texts: what the question says becomes of the texts the design does not have; designs: left_behind's own."""
+    seen, now = own_copies(requests, ids, [*there, *rows], designs or {})
+    asked_on, moves, came = moved(seen, ids, now, stay, reused)
     said = {x for k in ("emptied", "unsaid_emptied", "unnamed") for x in texts[k]}
-    changes = lines(requests, ids, [*there, *rows], said, library, moves)
-    return after_the_rest(requests, ids, stay, there), changes, [*cb.questions_dropped(requests, ids, there, asked_on), *replaced(requests, ids, there)]
+    changes = lines(seen, ids, now, said, library, moves, came)
+    return after_the_rest(requests, ids, stay, there), changes, [*cb.questions_dropped(seen, ids, now, asked_on), *replaced(seen, ids, now)]
 
 
 def before_the_yes(changes: list, differ: list) -> list[str]:
@@ -533,14 +666,14 @@ def by_claude_code(org, template_id: str, planned: dict, texts: dict, library: d
         gone.append({"step": step, "kind": "update", "object": cb.SECTION, "body": {FORM: None}, "say": f"{x['page']}, {x.get('title') or 'untitled'}: updated."})
     _in_one_shape([*writes, *gone], ids, sections, stored, made)
     now = [*there[cb.TEMPLATE], *there[cb.PAGE], *sections.values()]
-    asked_on, moves = moved([*writes, *gone], ids, list(sections.values()), (), reused)
+    asked_on, moves, came = moved([*writes, *gone], ids, list(sections.values()), (), reused)
     pages_gone = [x.get("title") or "untitled" for x in left if x["what"] == "page"]
     off = [f"- The page {x} is deleted, with every section on it" for x in pages_gone] + [
         f"- {x['say'].removesuffix(': updated.')}: this section is taken off the form" for x in gone if not x["step"].startswith("page:gone")]
     dropped = cb.questions_dropped([{**r, "body": {**r["body"], FORM: "{}"}} if r in gone else r for r in writes + gone], ids, list(sections.values()), asked_on)
     dropped += replaced(writes, ids, list(sections.values()))
     off += [f"- Taken off the form, as the design no longer has {'it' if len(dropped) == 1 else 'them'}: {'; '.join(dropped)}"] if dropped else []
-    return lines(requests, ids, now, {x for k in ("emptied", "unsaid_emptied", "unnamed") for x in texts.get(k) or ()}, library, [*moves, *off])
+    return lines(requests, ids, now, {x for k in ("emptied", "unsaid_emptied", "unnamed") for x in texts.get(k) or ()}, library, [*moves, *off], came)
 
 
 def by_step(plan: dict, components: dict, left_out: set = frozenset()) -> dict:
@@ -595,9 +728,12 @@ def told_of(lines: list) -> list[str]:
     return sorted({hashlib.sha256(x.encode()).hexdigest()[:12] for x in lines})
 
 
-def news(plan: dict, notes: list) -> list:
-    """The notes on pictures and emails, or none of them on an update when the form's last question gave each one in the same words. A plan that does not say what
-    was told, and a new form that was never finished, get them all."""
+def news(plan: dict, notes: list, short: list | None = None) -> list:
+    """The notes on pictures and emails, or none of them on an update when the form's last question gave each one in the same words. A new form that was never
+    finished gets them all, and so does a plan that does not say what was told, unless `short` says it for an update (issue 713)."""
     build = plan.get("build") or {}
-    told = build.get("told") if build.get("template_id") and build.get("chat_unfinished") is not True else None
-    return [] if isinstance(told, list) and set(told_of(notes)) <= set(told) else notes
+    updates = bool(build.get("template_id")) and build.get("chat_unfinished") is not True
+    told = build.get("told") if updates else None
+    if isinstance(told, list):
+        return [] if set(told_of(notes)) <= set(told) else notes
+    return short if updates and notes and short is not None else notes

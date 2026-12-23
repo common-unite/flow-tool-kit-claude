@@ -47,6 +47,7 @@ def default_family(org_name: str | None, form_name: str | None) -> str:
 
 def _usable(org: str, rest: str) -> str:
     """ORG_FAMILY, with the organization part lengthened when both are too short for Form Builder to tell apart (F_F)."""
+    org = org if org[:1].isalpha() else f"F{org}"[:4]  # a name starts with a letter: 2nd Harvest is F2H, never 2H
     family = f"{org}_{rest}"
     if form_tag(f"{family}x_y") != f"{family}x":
         family = f"{(org + 'FTK')[:4]}_{rest}"

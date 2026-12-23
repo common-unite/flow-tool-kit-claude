@@ -12,7 +12,7 @@ Moved from this skill's SKILL.md, read on demand: Rules that govern the conversi
 
 **Calculations and custom scripts climb the escalation ladder, lowest rung first** (`ladder.py`):
 
-1. **Native**: a formula field on Form Submission, with Trigger Formula Recalculations (`triggerFormulaRecalculation__c`) switched on for each input that feeds it, so it updates as the respondent types; show and hide logic becomes conditional logic.
+1. **Native**: a formula field on Form Submission, with Trigger Formula Recalculations (`triggerFormulaRecalculation__c`) switched on for each input that feeds it, so it updates as the respondent types; show and hide logic becomes conditional logic. When the formula needs an answer the source worked out by script (a card level from size and income), people pick that answer themselves first.
 2. **Flow Section**: a screen flow in the page section (section type `flowScreen`, flow in `flowApiName__c`) for logic that needs org data or several steps. Flag the section for **build-flow-section**.
 3. **Custom LWC**: a Lightning Web Component in the section (section type `lwcSection`, component in `lwcComponentName__c`) for interaction no control or screen flow can draw. Flag the section for **build-custom-lwc**.
 

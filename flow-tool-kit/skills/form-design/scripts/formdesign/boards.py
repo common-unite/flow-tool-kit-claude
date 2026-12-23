@@ -17,7 +17,7 @@ import math
 import pathlib
 import re
 
-from . import bannerhtml, built, conditions, consistency, letterhead, payamount, planrules, sensitive, suggestions, tokens
+from . import bannerhtml, built, closing, conditions, consistency, letterhead, payamount, planrules, sensitive, suggestions, tokens
 from . import orglogo  # where the org's own logo will stand
 from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
@@ -25,6 +25,8 @@ from .planrules import headings  # the shared lib: how the package draws a headi
 import availability  # noqa: E402  the shared lib (on the path through built): the window and format checks
 import reusedcomponent  # noqa: E402  a reused component by its label, and what it adds (issue 674)
 import writtenform  # noqa: E402  a statement that already says its question's words, one rule with the build (issue 705)
+import chatcreates  # noqa: E402  a choice the field does not offer
+import partwords  # noqa: E402  what the form does while a flow is not there
 import paymentstep  # noqa: E402  the payment step, one rule for the canvas, the drop check and the build (issue 626)
 
 CAP = 8000
@@ -373,6 +375,7 @@ def field_node(f: dict, ctx: Ctx, section_rule, hide_label: bool, section: dict 
     if not badge and f.get("required_when"):  # always shown, required only when its rule holds (issue 549)
         badge = tag(conditions.describe_required(f["required_when"], ctx.index))
     inner["field"] = field_key(f)  # which question this is, for the parity check
+    lacks = tag(chatcreates.not_shown(f["add_values"])) if chatcreates.lacking(f) else None  # drawn, and said not to be there yet (issue 712)
     inside = [sensitive_tag(c, named=True) for c in (f.get("repeater") or {}).get("columns") or []]
     heading = None
     if section and inner.get("t") == "FTK.Address":  # the form hides an address's label and draws its part's title as a heading
@@ -381,7 +384,7 @@ def field_node(f: dict, ctx: Ctx, section_rule, hide_label: bool, section: dict 
         heading = heading_node(headings.inner(part, ctx.tokens, ctx.theme), ctx, "address") if part else None
     prompt = (f.get("config") or {}).get("fieldPrompt__c")  # a prompt above the input (help.prompt), as flowFormPrompt draws it
     prompt = el("FTK.FieldPrompt", {"message": prompt}) if prompt else None
-    return el("FTK.Column", {"large": w[0], "medium": w[1], "small": w[2]}, badge, sensitive_tag(f), inside, heading, prompt, inner)
+    return el("FTK.Column", {"large": w[0], "medium": w[1], "small": w[2]}, badge, lacks, sensitive_tag(f), inside, heading, prompt, inner)
 
 
 def hides_label(section: dict) -> bool:
@@ -431,7 +434,9 @@ def library_suggestion(comp: dict, in_org: bool = False) -> str | None:
     if not match.get("name") or match.get("answer") or comp.get("decision") == "reuse":
         return None
     if reusedcomponent.by_default(match) and not in_org:
-        return f"Suggested: reuse {reusedcomponent.called(match)} ({reusedcomponent.percent(match)}), reused when you build unless you say to build it new"
+        adds = reusedcomponent.adds_words((match.get("holds") or {}).get("adds"))
+        return (f"Suggested: reuse {reusedcomponent.called(match)} ({reusedcomponent.percent(match)}), reused when you build unless you say to build it new"
+                + (f". It also asks {adds}" if adds else ""))
     return f"Suggested: reuse {reusedcomponent.called(match)}" + (f" ({reusedcomponent.percent(match)})" if match.get("score") else "") + ", asked when you build"
 
 
@@ -446,7 +451,18 @@ def placeholder_section(section: dict, ctx: Ctx) -> list:
                raw(f'<div style="border: 2px dashed #6b6b6b; border-radius: 8px; padding: 16px; font-size: 15px; line-height: 1.5; color: #353535">'
                    f'<strong>{esc(kind)}: {esc(name or "to be named")}</strong><br>{esc(what)}<br>'
                    f'<span style="font-size: 13px">Drawn as a placeholder; {builder} builds it after the template.'
-                   f'{" It asks the questions below." if section.get("fields") else ""}</span></div>'))]
+                   f'{" It asks the questions below." if section.get("fields") else ""} '
+                   f'{esc(not_there_yet(section, ctx.plan))}</span></div>'))]
+
+
+def not_there_yet(section: dict, plan: dict) -> str:
+    """What is missing until this section's flow or component is made, and the payment that waits for it (issue 712)."""
+    word = "flow" if section.get("Component_Type__c") == "Flow" else "component"
+    waits = paymentstep.waits_for(plan)
+    here = waits and waits["name"] in (section.get("FlowApiName__c"), section.get("lwcComponentName__c"))
+    return (f"This {word} is made on its own. Until it is in your org{' and turned on' if word == 'flow' else ''}, nothing works out what this section fills in."
+            + (f" {partwords.BY_FILE}." if word == "flow" else "")
+            + (f" {paymentstep.waiting(waits)}." if here else ""))
 
 
 def payment_node(ctx: Ctx) -> dict | None:
@@ -457,8 +473,10 @@ def payment_node(ctx: Ctx) -> dict | None:
         return None
     rule = payment.get("condition")
     when = conditions.describe(rule, ctx.index).replace("Shows when", "Required when") if rule else "Required on every submission"
+    waits = paymentstep.waits_for(ctx.plan)
+    waits = f"<br><strong>{esc(paymentstep.waiting(waits))}.</strong>" if waits else ""
     card = raw(f'<div style="border: 2px dashed #6b6b6b; border-radius: 8px; padding: 16px; font-size: 15px; line-height: 1.5; color: #353535">'
-               f'<strong>Payment</strong><br>{esc(when)}. {esc(payamount.said(ctx.plan))}.<br><span style="font-size: 13px">Drawn as a placeholder: the package takes payment after '
+               f'<strong>Payment</strong><br>{esc(when)}. {esc(payamount.said(ctx.plan))}.{waits}<br><span style="font-size: 13px">Drawn as a placeholder: the package takes payment after '
                f'the form (Payment Required{", Payment Conditions" if rule else ""} on the template); the payment page itself is not part of this design.</span></div>')
     return el("div", {}, tag(when) if rule else None, card)
 
@@ -630,6 +648,8 @@ def field_height(f: dict) -> int:
     n = len(conditions.options_of(f))
     if f.get("status") == "gap":
         return 90
+    if chatcreates.lacking(f):  # its tag, over the question
+        return 34 + field_height({k: v for k, v in f.items() if k != "add_values"})
     if c == "Repeater":
         cols = (f.get("repeater") or {}).get("columns") or []
         return 120 + 70 * math.ceil(sum((col.get("widths") or [6])[0] for col in cols) / 12)
@@ -661,9 +681,8 @@ def text_height(rich: str) -> int:
 
 
 def section_height(section: dict, fields: list) -> int:
-    if section.get("Component_Type__c") in ("Flow", "Lightning Web Component"):
-        body = 160
-    elif section.get("component_type") in planrules.REPEATING:
+    part = 290 if section.get("Component_Type__c") in ("Flow", "Lightning Web Component") else 0  # its placeholder, over the questions it asks
+    if section.get("component_type") in planrules.REPEATING:
         body = 220 + 200 + sum(field_height(f) for f in fields) if section.get("component_type") == "Table" else 120 + 70 * math.ceil(
             sum(w if isinstance(w, int) else 4 for w in ((c.get("widths") or [6])[0] for c in planrules.repeat_columns(section))) / 12)
     elif section.get("inner_type") == "likertSection":
@@ -684,7 +703,7 @@ def section_height(section: dict, fields: list) -> int:
             used += w
         if row:
             rows.append(row)
-        body = sum(max(field_height(f) for f in r) for r in rows)
+        body = part + sum(max(field_height(f) for f in r) for r in rows)
     rich = section.get("rich_text")
     if rich and section.get("rich_text_collapsed"):
         body += 56  # one closed accordion row
@@ -735,7 +754,7 @@ def page_chunks(ctx: Ctx, page: dict) -> list:
         60 if page.get("condition") else 0) + (30 if hidden_description(ctx, page) else 0) + sum(
         8 + words_height(text) for _, text in pagewords.around(page, pagewords.ABOVE)) + (50 * len(pagewords.notes(ctx.plan, ctx.tokens)) if page is ctx.pages[0] else 0) + 40 * len(
         picture_asides(ctx))
-    cont_h, foot_h = 124, 140 + sum(8 + words_height(text) for _, text in pagewords.around(page, pagewords.BELOW)) + footer_height(ctx)
+    cont_h, foot_h = 124, 140 + sum(8 + words_height(text) for _, text in pagewords.around(page, pagewords.BELOW)) + footer_height(ctx) + (80 if paymentstep.waits_for(ctx.plan) else 0)
     scale = height_scale(ctx)
     limit = BUDGET / scale
     pieces = []
@@ -1259,6 +1278,7 @@ HEADING_PATTERNS = {"stages": "a Stacked page header on each step, filled by the
 # A source id ("tfa_978", "q_12") is workings too: the board names questions by their words (issue 461)
 WORKINGS = re.compile(r"\b[A-Za-z]+_[A-Za-z_]+\b|\b[A-Za-z]+_\d+\b|__c\b|\b\w+\.(?:json|py|md|csv)\b|--[a-z]|\b[a-z]+\[\d*\]")
 NOTE_LINE = 200  # a line on the board is short enough to read beside the pages
+RULE_LINE = 480  # a condition that became a narrower one, a choice a field lacks, a payment that waits: said whole, never cut (issue 712)
 LEFT_OUT, LEFT_OUT_LINE = " is left out", 320  # a text left out is said with its why, so its line may be longer
 NOTES_WIDTH, NOTES_TEXT, NOTES_TITLE = 900, 28, 44  # the board's type, in px: the pages' own headings are 28
 
@@ -1278,7 +1298,7 @@ def change_line(change: dict) -> str | None:
     rule's own wording, which read as a bracketed rule on the board (issue 467)."""
     lead, what, why = "Changed from your original: ", str(change["change"]), change.get("why")
     if not why or not what.endswith(LEFT_OUT):
-        return plain_note(lead + what)
+        return plain_note(lead + what, RULE_LINE if change.get("rule_read") else NOTE_LINE)
     text = what.removesuffix(LEFT_OUT)
     end = (f" (page {change['page']})" if change.get("page") else "") + f"{LEFT_OUT}: {why}"
     room = LEFT_OUT_LINE - len(lead + end)
@@ -1313,7 +1333,11 @@ def decide_lines(ctx: Ctx) -> list[str]:
     lines += [f"Assumed: {assumed}" for assumed in (planrules.signature_assumption(ctx.plan), planrules.address_assumption(ctx.plan)) if assumed]
     lines += [str(n) for n in ctx.plan.get("notes") or []]
     lines += [ctx.org_style] if getattr(ctx, "org_style", None) else []
-    return [line for line in [*changes, *map(plain_note, lines)] if line]
+    waits = paymentstep.waits_for(ctx.plan)
+    whole = [f"Payment: {paymentstep.waiting(waits)}."] if waits else []
+    whole += [f"Flow: {line}" for line in partwords.design(ctx.plan, how=False)]
+    whole += [f"Choices to settle: {line}" for line in closing.choices(ctx.plan)] + (built.picture_notes(ctx.plan) if getattr(ctx, "pictures", None) else [])
+    return [line for line in [*changes, *(plain_note(line, RULE_LINE) for line in whole), *map(plain_note, lines)] if line]
 
 
 # Issue 556: the built form saves only the styles asked for and takes the org's Form Style defaults for the rest (build-template

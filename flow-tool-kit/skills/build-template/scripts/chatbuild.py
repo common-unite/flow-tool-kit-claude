@@ -80,6 +80,7 @@ import html
 import html.entities
 import html.parser
 import json
+import math
 import pathlib
 import re
 import shlex
@@ -469,14 +470,32 @@ def now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
 
+# What a form's own new fields, their permission set and who gets it change in the org, and what has to be the org's own answer every time: which
+# org this is, and whether a form has this name. Every other read of the question still stands when the form is written under its yes (issue 712)
+CHANGES_WITH_THE_FIELDS = re.compile(r"PermissionSet|FieldPermissions|UserPermissionAccess|SetupEntityAccess|PicklistValueInfo|FROM Organization|FROM User\b|"
+                                     rf"FROM {TEMPLATE} |(?:FieldDefinition|EntityParticle)(?! WHERE EntityDefinition\.QualifiedApiName = '(?:{'|'.join(PACKAGE)})')")
+SETTLED_FOR = datetime.timedelta(minutes=30)
+
+
+def row_key(name: str) -> str:
+    return "r" + hashlib.sha1(name.encode()).hexdigest()[:8]
+
+
+def row_digest(rows) -> str:
+    return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:16]
+
+
 class RowsOrg:
     """An org chat reads through its connector: a query is answered from the saved rows, or listed in `needs` to run."""
 
     def __init__(self, saved: dict | None = None, wanted: dict | None = None):
-        self.saved, self.wanted, self.needs = saved or {}, wanted or {}, []
+        self.saved, self.wanted, self.needs, self.settled = saved or {}, wanted or {}, [], {}
 
     def ask(self, soql: str, tooling: bool = False) -> list[dict]:
-        return self.look_up(("tooling " if tooling else "") + soql, {**apart(get(soql, tooling)), "soql": soql, "tooling": tooling})
+        name = ("tooling " if tooling else "") + soql
+        if not CHANGES_WITH_THE_FIELDS.search(soql) and (key := row_key(name)) in self.saved:
+            self.settled[key] = row_digest(self.saved[key])
+        return self.look_up(name, {**apart(get(soql, tooling)), "soql": soql, "tooling": tooling})
 
     def record(self, obj: str, record_id: str) -> list[dict]:
         """One record whole, by its Id."""
@@ -488,7 +507,7 @@ class RowsOrg:
         return self.look_up(f"definition {kind} {full_name}", {"path": METADATA_PATH, "params": {"type": kind, "fullName": full_name}}, xml_rows)
 
     def look_up(self, name: str, how: dict, take=answer_rows) -> list[dict]:
-        key = "r" + hashlib.sha1(name.encode()).hexdigest()[:8]
+        key = row_key(name)
         wanted = how["path"] == METADATA_PATH and key in self.saved and wants_skill(self.saved[key])
         if wanted:  # nothing was read: the same read again, with the one argument the connector asked for
             how = {**how, "next": skill_words(how) + "and run this same read with that skillId and nothing else added, saved under the same key. The same answer again is a stop: say it"}
@@ -925,6 +944,10 @@ def page_name(n: int, label) -> str:
     return f"Page {n}" if label.lower() == f"page {n}" else f"Page {n}, {label}"
 
 
+# "Draft" was the skill's word for a form that opens (issue 712): an inactive one shows Not Available, so nobody could look at it
+ACTIVE = "The form is saved active, so that you can open and try it. This build puts it on no page and in no email: until you do, only its own link opens it."
+
+
 def another_form_line(name: str) -> str:
     return f"Your org already has a form named {name}: this makes another one."
 
@@ -942,6 +965,7 @@ def build_ask(org: str, template: dict, pages: list, requests: list, left: list,
     lines += [f"- {page_name(n, page.get(N + 'Page_Label__c'))}: {titles(sections)}" for n, (page, sections) in enumerate(pages, 1)]
     notes = [] if rebuild else ["Flow Tool Kit adds a Pre-fill Template for a new form by itself: one Form Submission record."]
     notes += [reused_line(reused)] if reused else []
+    notes += [ACTIVE] if not rebuild and template.get(N + "IsActive__c") else []
     notes += [another_form_line(template.get("Name"))] if same_name and not rebuild else []
     notes += ["The design no longer has these, and they stay on the form: "
               + ", ".join(f"the {x['what']} {x.get('title') or 'untitled'}" for x in left) + "."] if left else []
@@ -1493,7 +1517,9 @@ def why_not(state: dict, words: str) -> str | None:
         return "There are no words in that answer"
     if len(words) > LONGEST:
         return f"That message is {len(words)} characters long, and a yes to this question is at most {LONGEST}"
-    whole, words = words, restates.left_of(state, words, library_named)  # what only says the plan again asks for nothing (issue 705)
+    whole = words
+    if state.get("library") or not yes_pattern(state).match(without_org(plain(words), org_names(state), repeats(state))):  # not a plain yes as it is
+        words = restates.left_of(state, words, library_named)  # what only says the question again asks for nothing (issues 705 and 713)
     _, unknown, said = library_named(state, words)
     if unknown:
         valid = "; ".join(f"{m.get('label') or m['name']} ({m['name']})" for m in state.get("library") or [])
@@ -1505,11 +1531,17 @@ def why_not(state: dict, words: str) -> str | None:
     if strange:
         return f"\"{one_line(whole)}\" holds a character that " + ("cannot be seen" if unseen(strange) else f"I cannot take as plain words ({strange})")
     inside = re.sub(r"\A[\"\u201c](.*)[\"\u201d][.!]?\Z", r"\1", rest, flags=re.S)  # the whole message in quotes is the message
-    if not (re.search(r"[\"\u201c\u201d]", inside) or DOTS.search(rest) or TWICE.search(plain(rest))) and yes_pattern(state).match(without_org(plain(said), names, repeats(state))):
+    a_yes = lambda text: bool(yes_pattern(state).match(without_org(plain(text), names, repeats(state))))  # noqa: E731
+    if not (re.search(r"[\"\u201c\u201d]", inside) or DOTS.search(rest) or TWICE.search(plain(rest))) and a_yes(said):
         return None
     other = other_org(state, words, names)
-    return (f"You said {other}, and the question is about {state['namespace_check'].get('name') or (names[0] if names else 'the org it was asked in')}" if other else
-            f"\"{one_line(whole)}\" is not a plain yes to this question. {RULE}")
+    if other:
+        return f"You said {other}, and the question is about {state['namespace_check'].get('name') or (names[0] if names else 'the org it was asked in')}"
+    which = restates.which_one(state, words)
+    if which:
+        return f"{which}. Say which"
+    new = restates.new_in(words, a_yes)
+    return (f"The question does not say \"{one_line(new)}\": " if new else "") + f"\"{one_line(whole)}\" is not a plain yes to this question. {RULE}"
 
 
 _MAKE_NEW = re.compile(r"\b(?:build|make|do|create|built|made|have|want)\s+(?:it|that|this|them|these|those|both|all|each|everything)(?:\s+\w+){0,2}\s+new\b")
@@ -1517,7 +1549,7 @@ _MAKE_NEW = re.compile(r"\b(?:build|make|do|create|built|made|have|want)\s+(?:it
 
 def build_new(state: dict, words: str) -> list[str] | None:
     """The sections these words ask to build new where the question reuses a component (issue 693): [] when they name none, None when they ask no such thing."""
-    if not reused_by_default(state) or "?" in words or not re.search(r"\bnew\b", plain(words)):
+    if not reused_by_default(state) or "?" in words or not re.search(r"\bnew\b(?! (?:fields?|permission set)\b)", plain(words)):
         return None
     said = f" {_words(words)} "
     named = [str(m.get("section") or m["name"]) for m in reused_by_default(state) if any(_words(m.get(k)) and f" {_words(m.get(k))} " in said for k in ("section", "label", "name"))]
@@ -2335,6 +2367,7 @@ TOGETHER_PATH = f"{API}/composite/sobjects"  # up to MOST records of any objects
 MOST = 200  # Salesforce's own limit for one collection call
 WRITE_SIZE = 60000  # what one collection call carries, as sent
 SECTIONS_SIZE = 20000  # and one of sections, whose forms the model writes letter by letter: a call that fails costs about a minute, not three (issue 671)
+A_LITTLE_OVER = 1.4  # how far over that a call goes when it saves a call for a few records left (issue 712: 25 KB of sections went in two calls, 48 KB in three)
 TOGETHER_NEXT = ("send it as printed, in one call (Headless 360: dispatch with url = path, method and body; no skillId is printed for it). Save the whole answer, "
                  "the list with one result for each record, and record it with chatbuild.py sent --step <its step> --rows <that file>, then chatbuild.py next. "
                  "Say the say line, and nothing else")
@@ -2372,8 +2405,10 @@ def in_together(state: dict, step: str) -> bool:
 
 
 def chunked(group: list[dict], size) -> list[dict]:
-    """The first call's records: at most MOST, and no more than `size` of them by what they carry (one record always goes)."""
-    out, carried = [], 0
+    """The first call's records: at most MOST, and about `size` of them by what they carry (one record always goes), shared out evenly over as few
+    calls as `size` allows, so no call goes for the little that is left."""
+    out, carried, whole = [], 0, sum(len(json.dumps(r.get("body") or {})) for r in group)
+    size = max(size, whole / max(1, math.ceil(whole / (size * A_LITTLE_OVER))))
     for r in group[:MOST]:
         carried += len(json.dumps(r.get("body") or {}))
         if out and carried > size:
@@ -3238,7 +3273,8 @@ def pictures_not_set(later: list) -> str | None:
     if not words:
         return None
     one = len(words) == 1
-    return (f"Not set on this form yet: the {' and the '.join(words)}. Chat cannot upload {'a picture' if one else 'pictures'}, so the steps to load and assign "
+    photo = " Until the banner is loaded, the form shows Flow Tool Kit's own photo, a forest, across the top." if "banner" in words else ""
+    return (f"Not set on this form yet: the {' and the '.join(words)}.{photo} Chat cannot upload {'a picture' if one else 'pictures'}, so the steps to load and assign "
             f"{'it' if one else 'them'} are at the end of this reply.")
 
 

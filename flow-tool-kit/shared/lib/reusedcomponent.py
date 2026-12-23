@@ -150,6 +150,30 @@ def take(plan: dict, component: dict, section: dict, holds: dict) -> None:
         component["adds"] = adds
 
 
+def as_reused(plan: dict) -> dict:
+    """The plan as the canvas draws it: a section whose match is close enough that the build reuses it on a plain yes is drawn with the component's own
+    labels, required flags and, in an address, its Country, before any yes (issue 712: the first canvas drew the original's, and the build then
+    made something else). The plan itself keeps the original's until the yes. A form in the org keeps its sections, so nothing is drawn otherwise."""
+    if isinstance(plan.get("build"), dict) and plan["build"].get("template_id"):
+        return plan
+    keys = {c.get("key") for c in plan.get("components") or [] if isinstance(c, dict) and by_default(c.get("library_match")) and not c["library_match"].get("answer")
+            and c.get("decision") != "reuse" and c["library_match"].get("holds")}
+    if not keys:
+        return plan
+    out = copy.deepcopy(plan)
+    components = {c.get("key"): c for c in out["components"]}
+    for section in (s for p in out.get("pages") or [] for s in p.get("sections") or [] if s.get("component") in keys):
+        component = components[section["component"]]
+        take(out, component, section, component["library_match"]["holds"])
+        fields = section.get("fields") or []
+        row = next((f for f in fields if addressparts.plan_variant(f) == "Address"), None)
+        for own in component.get("adds") or []:
+            if row is not None and bare(own.get("field")).endswith("Country__c"):
+                fields.append({**{k: row[k] for k in ("object", "widths") if k in row}, "control": "Address", "variant": "Country", "field": own["field"],
+                               "label": own.get("label") or "Country", "required": bool(own.get("required")), "placement": OWN, "status": "supported"})
+    return out
+
+
 def differences(section: dict, component: dict, real: list) -> list[str]:
     """What the org's component has and the plan's section does not say, one line each; [] when they agree. `real`: its
     questions as the org gives them, {"field", "label" (None when it uses the field's own), "required"}."""

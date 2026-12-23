@@ -147,6 +147,8 @@ def library_lines(plan: dict) -> list[str]:
     library saved before field labels (form-design's intake.library_stale, issue 635) is said too, so a section the old library
     missed is never built new without the person knowing why."""
     asks = library_asks(plan)
+    if (plan.get("build") or {}).get("template_id"):  # its sections are there already: only an offer is said, never what was not offered (issue 713)
+        return offer_lines(asks)
     stale = (plan.get("intake") or {}).get("library_stale") or {}
     old = ([f"Your component library was saved before it kept each component's own question labels, so {len(stale['components'])} of its "
             "components were matched on field names only and a section may have missed one. Refreshing the library checks every "
@@ -160,9 +162,14 @@ def library_lines(plan: dict) -> list[str]:
             return old
         reused = any(c.get("decision") == "reuse" for c in plan.get("components") or [])
         return [NOT_CHECKED_SOME if reused else NOT_CHECKED_LINE]
+    return [*defaults, *offer_lines(asks, bool(defaults)), *old]
+
+
+def offer_lines(asks: list, also: bool = False) -> list[str]:
+    """The matches a yes has to name to take."""
     head = "this section" if len(asks) == 1 else f"{len(asks)} sections"
-    return [*defaults, f"Your component library {'also ' if defaults else ''}fits {head}. Each is built new unless your yes names it:",
-            *(f"- {c['library_match'].get('question') or 'Reuse ' + reusedcomponent.called(c['library_match'], asked=True) + '?'}" for c in asks), *old]
+    return [f"Your component library {'also ' if also else ''}fits {head}. Each is built new unless your yes names it:",
+            *(f"- {c['library_match'].get('question') or 'Reuse ' + reusedcomponent.called(c['library_match'], asked=True) + '?'}" for c in asks)] if asks else []
 
 
 def reuse_words(matches: list[dict]) -> dict[str, set[int]]:

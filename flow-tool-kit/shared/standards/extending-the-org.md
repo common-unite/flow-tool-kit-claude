@@ -59,7 +59,7 @@ This deploy has not been tried in an org yet either.
 - **Never substitute silently.** Mother and Father are not Parent; a generic text slot is not a multi-select. Offer the extension.
 - **On a form, none of this is asked before the draft or after it** ([asking.md](asking.md), Draft first). Each gap is taken as its recommendation: the field that already means the same, the choice added (`add_values` on the question), the new field with its reason. Each is one line of the assumptions, and the one list waits for the build. The Anonymous offer (section 3) reads the same way under a draft: A is drawn, and said in a line.
 - **Nothing here is done without a yes.** List every change in one list and ask once, in its own message ([asking.md](asking.md), Changes in the org). In claude.ai chat each change is its own question, and only a route that is on is offered (the org connector standard, Chat's routes).
-- **A packaged component or flow is never edited.** A packaged picklist takes new values, a packaged flow is overridden or cloned, and a component is extended into a new version.
+- **A packaged component or flow is never edited.** A packaged picklist takes new values (in Setup or by Claude Code's deploy, never from chat), a packaged flow is overridden or cloned, and a component is extended into a new version.
 
 ## 3. Anonymous: what the package does, and what people usually mean
 

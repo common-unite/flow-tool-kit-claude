@@ -6,6 +6,11 @@ What Salesforce documents for it is a formula field with one INCLUDES for each c
 on picklist 'multi-select' field values"), so that is what is offered: one Text formula on Form Submission for each such answer an email
 merges, named after it, with Read on it in a permission set of its own.
 
+A list has its choices with a comma between them, or one on each line when that is what was asked (`choices_as` "lines" in the plan's
+emails, issue 714): BR(), a text formula's own line break, after each choice. Rendered in an org, an email merges it as a real line break
+(references/merge-fields.md). The two are two fields: an email
+that shows the one is never changed by an email that wants the other.
+
     multi_selects(org)          the multi-select answers the org context knows, by the name the plan merges them with
     offer(entry)                the field that shows one of them as a list, or {"why": why there is none}
     renamed / noted             an email that merges the list, or one that keeps the stored text and says what the semicolon is
@@ -16,16 +21,22 @@ Python 3 standard library only.
 from __future__ import annotations
 
 import hashlib
+import html as _html
 import re
 from collections import Counter
 from xml.sax.saxutils import escape
 
+import apiname  # on the path through emailbuild: a name Salesforce takes
 import letterhead as lh
+from emaillook import BODY_P
 
 MULTI = ("Picklist (Multi-Select)", "MultiselectPicklist")  # as FieldDefinition says it, and as metadata does
 MOST = 3900  # characters in one formula (Salesforce Help, Formula Field Limits)
 NAME, LABEL = 40, 40  # a custom field's own limits, the name without __c
 NOTE = "a semicolon separates each choice"
+LIST, LINES = "list", "lines"  # how the choices are shown: with commas between them, or one on each line
+WAYS = (LIST, LINES)
+BLOCK = re.compile(r"(?:<(?:p|div|td|li|h[1-6]|br)\b[^>]*>|</(?:p|div|table|ul|ol|h[1-6])>)$", re.I)  # what already starts a line
 ROUTE = "New field: A multi-select's choices as a list, for an email"
 ACCESS, ASSIGN = "A permission set of chat's own, with access to its fields", "Giving someone a permission set"
 KEPT = "Salesforce keeps several choices as one text with semicolons (\"One;Two\"), and an email template cannot change that."
@@ -36,20 +47,20 @@ def plain(name: str) -> str:
     return re.sub(r"^\w+?__(?=\w+__c$)", "", name).removesuffix("__c")
 
 
-def list_name(source: str, marked: bool = False) -> str:
+def list_name(source: str, marked: bool = False, way: str = LIST) -> str:
     """The list field of one answer. A name cut short, or one another answer would have too (`marked`), carries six characters made from
     the answer's whole API name: two answers never have one field."""
-    own, end = plain(source), "_List"
+    own, end = plain(source), "_Lines" if way == LINES else "_List"
     if marked or len(own) > NAME - len(end):
-        end = f"_{hashlib.sha256(source.casefold().encode()).hexdigest()[:6]}_List"
+        end = f"_{hashlib.sha256(source.casefold().encode()).hexdigest()[:6]}{end}"
     return own[:NAME - len(end)].rstrip("_") + end + "__c"
 
 
-def list_names(sources) -> dict:
+def list_names(sources, way: str = LIST) -> dict:
     """{an answer's API name: its list field}: FlowToolKit__Topics__c and the org's own Topics__c each have one of their own."""
     sources = set(sources)
-    times = Counter(list_name(s).casefold() for s in sources)
-    return {s: list_name(s, times[list_name(s).casefold()] > 1) for s in sources}
+    times = Counter(list_name(s, way=way).casefold() for s in sources)
+    return {s: list_name(s, times[list_name(s, way=way).casefold()] > 1, way) for s in sources}
 
 
 def two_answers(fields: list[dict]) -> list[str]:
@@ -66,28 +77,31 @@ def own_row(rows: dict, name: str) -> dict | None:
                  or (not n.startswith("FlowToolKit__") and f"{plain(n)}__c".casefold() == name.casefold())), None)
 
 
-def list_label(label: str) -> str:
-    return label[:LABEL - len(" List")].rstrip() + " List"
+def list_label(label: str, way: str = LIST) -> str:
+    end = " Lines" if way == LINES else " List"
+    return label[:LABEL - len(end)].rstrip() + end
 
 
 def multi_selects(org: dict, catalog: dict | None = None) -> dict:
-    """{the name a plan merges: {"api", "label", "name": its list field, "values": [(value, label)], "there": the list field's own row or None}},
+    """{the name a plan merges: {"api", "label", "name": its list field, "values": [(value, label)], "there": the list field's own row or None,
+    "lines": {"name", "there"}: the same of the field that shows one on each line}},
     from what chatemail.py context wrote, or from the rows of the two queries in references/emails-format.md. org-catalog's catalog knows
     which answers are multi-selects too, though not their choices."""
     out = {m["field"]: m for m in (org or {}).get("multi_selects") or []}
     index = ((catalog or {}).get("fields_index") or {}).get(lh.SUBMISSION) or {}
     rows = {n: {"QualifiedApiName": n, "DataType": f.get("type"), "Label": f.get("label")} for n, f in (index.get("fields") or {}).items() if isinstance(f, dict)}
     rows.update({f["QualifiedApiName"]: f for f in (org or {}).get("submission_fields") or [] if isinstance(f, dict) and f.get("QualifiedApiName")})
-    names = list_names(n for n, row in rows.items() if row.get("DataType") in MULTI)
+    names, lines = (list_names([n for n, row in rows.items() if row.get("DataType") in MULTI], way) for way in WAYS)
     for source, name in names.items():
-        out.setdefault(source, entry(source, rows[source], (org or {}).get("picklist_values") or [], own_row(rows, name), name))
+        out.setdefault(source, entry(source, rows[source], (org or {}).get("picklist_values") or [], own_row(rows, name), name,
+                                     {"name": lines[source], "there": own_row(rows, lines[source])}))
     return out
 
 
-def entry(field: str, row: dict, values: list, there: dict | None, name: str) -> dict:
+def entry(field: str, row: dict, values: list, there: dict | None, name: str, lines: dict) -> dict:
     api = row["QualifiedApiName"]
     mine = [v for v in values if (v.get("EntityParticle") or {}).get("QualifiedApiName") == api]
-    return {"field": field, "api": api, "label": row.get("Label") or lh.label_for(field), "name": name, "there": there,
+    return {"field": field, "api": api, "label": row.get("Label") or lh.label_for(field), "name": name, "there": there, "lines": lines,
             "values": [[str(v["Value"]), str(v.get("Label") or v["Value"])] for v in mine if v.get("Value")]}
 
 
@@ -95,42 +109,54 @@ def separator(values: list) -> str:
     return "; " if any("," in label for _, label in values) else ", "
 
 
-def formula(api: str, values: list) -> str:
-    """One INCLUDES for each choice, by its API name, each with the separator before it, and the first separator cut off."""
+def formula(api: str, values: list, way: str = LIST) -> str:
+    """One INCLUDES for each choice, by its API name, each with the separator before it, and the first separator cut off. One on each
+    line has the break after each choice, and nothing is cut: how long a BR() counts in a formula is not documented, and a break that
+    ends a paragraph draws nothing."""
     def text(value: str) -> str:
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    if way == LINES:
+        return " & ".join(f"IF(INCLUDES({api}, {text(value)}), {text(label)} & BR(), \"\")" for value, label in values)
     sep = separator(values)
     return "MID(" + " & ".join(f"IF(INCLUDES({api}, {text(value)}), {text(sep + label)}, \"\")" for value, label in values) + f", {len(sep) + 1}, {MOST})"
 
 
-def description(api: str, label: str, sep: str) -> str:
-    return (f"{shows(api)} with a {'comma' if sep == ', ' else 'semicolon and a space'} between them, for emails. "
+def description(api: str, label: str, sep: str, way: str = LIST) -> str:
+    return (f"{shows(api, way)}{'' if way == LINES else ' with a ' + ('comma' if sep == ', ' else 'semicolon and a space') + ' between them'}, for emails. "
             f"A choice added to {label} later shows here only once it is added to this formula.")
 
 
-def shows(api: str) -> str:
-    return f"The choices picked in {api}, as a list"
+def shows(api: str, way: str = LIST) -> str:
+    return f"The choices picked in {api}, {'one on each line' if way == LINES else 'as a list'}"
 
 
-def is_list_of(api: str, row: dict | None) -> bool:
+def is_list_of(api: str, row: dict | None, way: str = LIST) -> bool:
     """Whether a field the org has by that name is this very list, by its kind and its own description."""
-    return bool(row) and str(row.get("DataType") or "").startswith("Formula") and str(row.get("Description") or "").startswith(shows(api))
+    return bool(row) and str(row.get("DataType") or "").startswith("Formula") and str(row.get("Description") or "").startswith(shows(api, way))
 
 
-def offer(m: dict) -> dict:
-    """The list field for one multi-select answer, or {"why"} when there is none to offer."""
-    name = m.get("name") or list_name(m["api"])
+def other_way(m: dict, way: str) -> dict | None:
+    """The plugin's own field that shows this answer the other way, when the org has it: named, since neither changes the other."""
+    lines = m.get("lines") or {}
+    name, row, other = (m.get("name"), m.get("there"), LIST) if way == LINES else (lines.get("name"), lines.get("there"), LINES)
+    return {"name": name, "label": list_label(m["label"], other), "way": other} if is_list_of(m["api"], row, other) else None
+
+
+def offer(m: dict, way: str = LIST) -> dict:
+    """The list field for one multi-select answer, shown the way that was asked, or {"why"} when there is none to offer."""
+    beside, m = other_way(m, way), {**m, **(m.get("lines") or {"name": None, "there": None})} if way == LINES else m
+    name = m.get("name") or list_name(m["api"], way=way)
     if m.get("there") and str(m["there"].get("DataType") or "").startswith("Formula") and "Description" not in m["there"]:
         return {"why": f"the org has a field named {name}, and what it shows was not read (its Description)"}
-    if m.get("there") and not is_list_of(m["api"], m["there"]):
+    if m.get("there") and not is_list_of(m["api"], m["there"], way):
         return {"why": f"the org has another field named {name}"}
     if not m.get("values"):
         return {"why": "its choices were not read from the org"}
-    made = formula(m["api"], m["values"])
+    made = formula(m["api"], m["values"], way)
     if len(made) > MOST:
         return {"why": f"its {len(m['values'])} choices need a formula of {len(made)} characters, and Salesforce takes {MOST}"}
-    return {"name": name, "label": list_label(m["label"]), "source": m["api"], "source_label": m["label"], "choices": len(m["values"]), "formula": made,
-            "description": description(m["api"], m["label"], separator(m["values"])), "exists": bool(m.get("there"))}
+    return {"name": name, "label": list_label(m["label"], way), "way": way, **({"beside": beside} if beside else {}), "source": m["api"], "source_label": m["label"], "choices": len(m["values"]), "formula": made,
+            "description": description(m["api"], m["label"], separator(m["values"]), way), "exists": bool(m.get("there"))}
 
 
 # ---------------------------------------------------------------- the email's own words
@@ -141,7 +167,26 @@ def each_text(email: dict, change) -> dict:
     return out
 
 
-def renamed(email: dict, source: str, name: str) -> dict:
+def lined(paragraph: str, source: str, name: str) -> str:
+    """One paragraph whose answer shows one choice on each line: the first starts a line of its own, and a full stop after the merge
+    goes, since it would stand on a line of its own under the last."""
+    if source not in lh.merges(paragraph):
+        return paragraph
+    text = paragraph.strip()
+    text = text if text.startswith("<") else f"<p {BODY_P}>{_html.escape(text)}</p>"
+    out, at = "", 0
+    for m in lh.MERGE.finditer(text):
+        if m[1] != source:
+            continue
+        out += text[at:m.start()].rstrip()
+        out += ("" if not out or BLOCK.search(out) else "<br/>") + "{{" + name + "}}"
+        at = m.end() + len(re.match(r"[.,;]?\s*", text[m.end():])[0])
+    return out + text[at:]
+
+
+def renamed(email: dict, source: str, name: str, way: str = LIST) -> dict:
+    if way == LINES:  # the subject and the heading never have one (emailbuild.py stops it)
+        return {**email, "body": [lined(str(p), source, name) for p in email.get("body") or []]}
     return each_text(email, lambda text: lh.MERGE.sub(lambda m: "{{" + name + "}}" if m[1] == source else m[0], text))
 
 
@@ -156,8 +201,8 @@ def noted(email: dict, source: str) -> dict:
     return {**email, "body": [change(str(p)) for p in email.get("body") or []]}
 
 
-def sample_list(value, sep: str = ", ") -> str:
-    return sep.join(x.strip() for x in str(value).split(";") if x.strip())
+def sample_list(value, sep: str = ", ", way: str = LIST) -> str:
+    return ("\n" if way == LINES else sep).join(x.strip() for x in str(value).split(";") if x.strip())
 
 
 # ---------------------------------------------------------------- as metadata
@@ -177,12 +222,10 @@ def field_xml(f: dict) -> str:
 
 def set_pairs(form: str, tries: int = 6) -> list[tuple[str, str]]:
     """(API name, label) of the permission set, in the order they are tried. 80 characters at most: the end of the form's name goes."""
-    slug = re.sub(r"[^A-Za-z0-9]+", "_", form).strip("_") or "Form"
-    slug = slug if slug[0].isalpha() else "Form_" + slug
     out = []
     for n in range(1, tries + 1):
         end, words = "_Email_Fields" + (f"_{n}" if n > 1 else ""), " Email Fields" + (f" {n}" if n > 1 else "")
-        out.append((slug[:80 - len(end)].rstrip("_") + end, form[:80 - len(words)].rstrip() + words))
+        out.append((apiname.make(form, ending=end), form[:80 - len(words)].rstrip() + words))
     return out
 
 
@@ -221,10 +264,27 @@ def in_org(fields: list[dict], read, cb, namespace: str | None) -> tuple[list[di
     called = {newfields.stored(f["name"], namespace): f for f in fields}
     rows = {r["QualifiedApiName"]: r for r in read(f"SELECT QualifiedApiName, DataType, Description FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = "
                                                    f"'{lh.SUBMISSION}' AND QualifiedApiName IN ({cb.quoted(sorted(called))})", True)}
-    other = sorted(n for n, f in called.items() if n in rows and not is_list_of(f["source"], rows[n]))
+    other = sorted(n for n, f in called.items() if n in rows and not is_list_of(f["source"], rows[n], f.get("way") or LIST))
     if other:
         raise ValueError(f"your org has another field named {', '.join(other)}, so the list has no field to come from: read the org context again and build again")
     return [f for n, f in called.items() if n not in rows], [f for n, f in called.items() if n in rows]
+
+
+def how(f: dict) -> str:
+    return "one on each line" if f.get("way") == LINES else "as a list"
+
+
+def already(f: dict) -> str:
+    """What the org has for this answer already, and what using or changing it means: said in the first reply (issue 714)."""
+    grows = f"A choice added to {f['source_label']} later shows in it only once it is added to its formula."
+    if f["exists"]:
+        return (f"Your org has the field {f['label']} ({f['name']}) already, which shows {f['source_label']} {how(f)}: this email uses it as it is, and no new field is made. "
+                f"{grows} Changing it changes every email that shows it.")
+    if not f.get("beside"):
+        return ""
+    b = f["beside"]
+    return (f"Your org has the field {b['label']} ({b['name']}) already, which shows {f['source_label']} {how(b)}. You asked for {how(f)}, so this email gets a field of its own, "
+            f"{f['label']}, and {b['label']} stays as it is: changing its formula would change every email that shows it.")
 
 
 def by_hand(new: list[dict], namespace: str | None) -> str:
@@ -232,7 +292,7 @@ def by_hand(new: list[dict], namespace: str | None) -> str:
     import newfields
     fields = "\n".join(f"- {f['label']}: Field Name {f['name'].removesuffix('__c')}, type Formula, returns Text\n  Formula: {f['formula']}\n  Description: {f['description']}" for f in new)
     called, those = " and ".join(f"{f['label']} ({newfields.stored(f['name'], namespace)})" for f in new), "it" if len(new) == 1 else "them"
-    return (f"making {called}, which shows {' and '.join(f['source_label'] for f in new)} as a list. {KEPT} Offer both, in one message, and end the turn:\n"
+    return (f"making {called}, which shows {' and '.join(f"{f['source_label']} {how(f)}" for f in new)}. {KEPT} Offer both, in one message, and end the turn:\n"
             f"A. The person adds {those} in Setup, Object Manager, Form Submission, Fields & Relationships, with exactly these values, and gives Read on {those} to the account this chat "
             f"is connected with, and to the user the conversion runs as when the org names one. Then run context and the build again, and this step.\n{fields}\n"
             f"B. No new field: build again with emailbuild.py build --no-list-field, and this step. The email then says that {NOTE}")
@@ -273,8 +333,10 @@ def chat(new: list[dict], form: str, read, org, cb) -> tuple[list[dict], list[st
     given = [{**r, "waits_for": cb.waits(r)} for r in newfields.assignments(cb.whole_id("set"), {"people": [cb.whole_id("account")], "names": [wholebuild.OWN]})]
     one = len(new) == 1
     lines = [f"It also needs {'a new field' if one else 'new fields'}. {KEPT}",
-             *(f"- New field: {f['label']} ({newfields.stored(f['name'], org.namespace)}), a formula on Form Submission that shows the choices of {f['source_label']} as a list. It knows "
+             *(f"- New field: {f['label']} ({newfields.stored(f['name'], org.namespace)}), a formula on Form Submission that shows the choices of {f['source_label']} {how(f)}. It knows "
                f"every choice there now ({f['choices']}); one added later shows only once it is added to the formula." for f in new),
-             f"- New permission set: {label} (API name {name}), with Read on {'that field' if one else 'those fields'} and nothing else, given to {wholebuild.OWN}.",
+             f"- New permission set: {label} (API name {name}), with Read on {'that field' if one else 'those fields'} and nothing else, given to {wholebuild.OWN}. "
+             "Salesforce shows a field in an email only to a user who can read it.",
              f"One yes covers all of it. If you would rather have no new field, say so: the email then shows the choices as Salesforce keeps them, and says that {NOTE}."]
-    return [free_still, *creates, names, made, *access, account, *given], lines
+    # what needs no answer of the one before it stands side by side, so it can be sent together (chatemail.py go): the two reads, then who can read what
+    return [free_still, *creates, made, names, account, *[{**r, "wave": "access"} for r in (*access, *given)]], lines

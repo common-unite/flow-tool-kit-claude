@@ -47,6 +47,7 @@ from dataclasses import dataclass, field as dataclass_field
 
 from . import commonsections, dateparts, signers  # commonsections puts the plugin's shared/lib on the path
 
+import apiname  # noqa: E402  a name Salesforce takes, made from a question's words
 import fieldmeaning  # noqa: E402  what a label asks, one copy with the design's field check
 import otherparty  # noqa: E402  whose answer a question asks for: the applicant's own or another party's
 
@@ -259,7 +260,7 @@ def _address_assignments(document: dict) -> dict[str, tuple[str, str]]:
             name = "Mailing" if index == 0 else "secondary"
         else:
             title = _block_title(block, index)
-            stem = "_".join(w.capitalize() for w in _WORD_RE.findall(title.lower()) if w != "address") or f"Address_{index + 1}"
+            stem = apiname.make(" ".join(w.capitalize() for w in _WORD_RE.findall(title.lower()) if w != "address") or f"Address {index + 1}", "Address", 25)
             packaged = {role: f"{stem}_{part}__c" for role, part in (
                 ("Street", "Street"), ("City", "City"), ("State", "State_Province"), ("PostalCode", "Postal_Code"),
                 ("Country", "Country"))}
@@ -1278,7 +1279,7 @@ def _suggest_name(label: str, role: str | None, word_limit: int = 5) -> str:
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", label or "")
     words = [w.capitalize() for w in _WORD_RE.findall(spaced.lower())][:word_limit]
     stem = "_".join(words) or "Field"
-    return f"{role}_{stem}__c" if role else f"{stem}__c"
+    return f"{role}_{stem}__c" if role else f"{apiname.make(stem, 'Q', 37)}__c"
 
 
 _CONFIDENCE_RANK = {"high": 2, "medium": 1, "low": 0}

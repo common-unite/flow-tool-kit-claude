@@ -15,8 +15,10 @@ another's making, are never part of it: newfields.py stops or asks about each on
 """
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
+import pathlib
 import shlex
 
 import chatbuild as cb
@@ -194,6 +196,21 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, reuse
     new["question"] = cb.question(f"{why}\n{cb.as_asked(new['ask'])}")
     new["ask"] = new["question"]["text"]
     return cb.sealed(new)
+
+
+def still_stands(file: str | None) -> dict:
+    """{key: rows}: the answers the question with this yes was made of that nothing the yes started can have changed, so the form's own run does not
+    ask the org for them again (issue 712: 27 of its 27 reads were the question's own, on a form with two new fields). Only this chat's file, its
+    rows as they were when it was asked, for half an hour; the org's identity, its fields, its lists and its access are read again every time."""
+    try:
+        old = cb.load(pathlib.Path(file)) if file else {}
+        settled = (old.get("whole") or {}).get("settled") or {}
+        if not settled or not old.get("yes") or cb.stale(old) or cb.now() - datetime.datetime.fromisoformat(old["whole"]["settled_at"]) > cb.SETTLED_FOR:
+            return {}
+        rows = json.loads(pathlib.Path(old["rows_file"]).read_text(encoding="utf-8"))
+    except (BuildError, OSError, KeyError, TypeError, ValueError):
+        return {}
+    return {k: rows[k] for k, of in settled.items() if k in rows and cb.row_digest(rows[k]) == of}
 
 
 def next_steps(state: dict, file: str = "<this file>") -> str:
