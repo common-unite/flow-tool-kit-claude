@@ -321,7 +321,7 @@ def check_email(use: str, email: dict, plan: dict, fields: set | None) -> list:
         out.append(("error", f"{where}.button.url: a full https:// address or one merge field"))
     if button.get("url") and not button.get("label"):
         out.append(("error", f"{where}.button: a url with no label"))
-    if use in LINK_USES and lh.RESUME_LINK_FIELD not in button.get("url", ""):
+    if use in LINK_USES and not (lh.MERGE.fullmatch(button.get("url") or "") and lh.merges(button["url"]) == [lh.RESUME_LINK_FIELD]):
         out.append(("error", f"{where}: the button must merge {lh.RESUME_LINK}, the single-use link back to the form"))
     if use in ("confirmation", "staff") and lh.RESUME_LINK_FIELD in joined:
         out.append(("error", f"{where}: the resume link ends when the form is submitted, so it is blank in this email"))
@@ -763,6 +763,9 @@ def choices_as_a_list(use: str, email: dict, sample: dict, several: dict, new_fi
     texts = [email.get("subject"), email.get("heading"), *(email.get("body") or [])]
     lists, warned, sample = [], [], dict(sample)
     for source in dict.fromkeys(m for text in texts for m in lh.merges(str(text or "")) if m in several):
+        values = several[source]["values"]
+        if source not in sample and values:
+            sample[source] = ";".join(value for value, _ in values[:2])  # two real choices, never a bracket
         if way == lf.LINES and new_fields and source in lh.merges(f"{email.get('subject') or ''} {email.get('heading') or ''}"):
             warned.append(("error", f"emails.{use}: a subject and a heading are one line, and {several[source]['label']} shows one choice on each line: merge it in the body only"))
             continue
@@ -775,16 +778,32 @@ def choices_as_a_list(use: str, email: dict, sample: dict, several: dict, new_fi
                                       f"{found['why']}. The email's body says what the semicolon is"))
             continue
         email = lf.renamed(email, source, found["name"], way)
+        if found["exists"] and found["own"]:  # the email shows what the org's own formula has, in its order, and nothing it lacks
+            held = {x.casefold() for pair in found["own"] for x in pair}
+            lacks = [label for value, label in values if not {value.casefold(), label.casefold()} & held]
+            if lacks:
+                warned.append(("warning", f"emails.{use}: the org's field {found['name']} has no {', '.join(lacks)}, so the email leaves out that choice until it is added to the field's formula"))
+            picks = [x.strip() for x in str(sample.get(source) or "").split(";") if x.strip().casefold() in held]
+            values, sample[source] = found["own"], ";".join(picks or [value for value, _ in found["own"][:2]])
+        elif found["exists"]:
+            warned.append(("warning", f"emails.{use}: the org's field {found['name']} lists the choices in the order of its own formula, which was not read: the preview's order is not verified"))
         if source in sample:
-            sample[found["name"]] = lf.sample_list(sample[source], lf.separator(several[source]["values"]), way)
+            sample[found["name"]] = lf.sample_list(sample[source], lf.separator(values), way, values)
         lists.append(found)
     return email, sample, lists, warned
+
+
+def in_forms_order(plan: dict, field: str, entry: dict, others=()) -> dict:
+    """A multi-select answer with its choices in this form's own order: the plan's, else another plan's of this build (they share one field),
+    else the field's own (issue 724: they came by the alphabet)."""
+    order = next(filter(None, (lf.form_order(p, field) for p in (plan, *others))), None)
+    return {**entry, "values": lf.in_order(entry["values"], order), "ordered": True} if order else entry
 
 
 def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None = None, new_fields: bool = True) -> dict:
     fields, several = known_fields(org, catalog), lf.multi_selects(org, catalog)
     kit_style, kit_head, kit_assets = brand_from(catalog, brand, names)
-    problems, templates, forms, flows = [], {}, [], []
+    problems, templates, forms, flows, shows = [], {}, [], [], []
     for path, plan in plans:
         slug = plan.get("slug") or os.path.basename(os.path.dirname(os.path.abspath(path))) or "form"
         tpl = plan.get("template") or {}
@@ -798,6 +817,7 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
         images = {role: asset_url(assets.get(role), org, local, f"{slug}: assets.{role}") for role in ("logo", "banner")}
         local += check_plan_uses(plan, emails)
         local += check_contrast(style, slug)
+        ours = {m: in_forms_order(plan, m, entry, [p for _, p in plans]) for m, entry in several.items()}
         settings = {}
         for use in USES:
             email = emails.get(use)
@@ -812,11 +832,15 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                 local.append(("error", f"emails.{use}: choices_as {way!r} is neither \"{lf.LIST}\" (the choices with a comma between them) nor \"{lf.LINES}\" (one on each line)"))
                 way = lf.LIST
             name = email.get("name") or ""
-            email, sample, lists, warned = choices_as_a_list(use, email, emails.get("sample_merge") or {}, several, new_fields, way)
+            email, sample, lists, warned = choices_as_a_list(use, email, emails.get("sample_merge") or {}, ours, new_fields, way)
             local += warned
+            shows += [(form, f) for f in lists]  # before a shared template keeps only the first form's
+            unsaid = [f for f in lists if not f["exists"] and not f["ordered"]]
+            local += [("warning", f"emails.{use}: the choices of {f['source_label']} are in the order the org listed them, which may not be the form's: put the question's options "
+                                  "in the plan (pages) in the form's order, and build again") for f in unsaid]
             markup = lh.html(email, images, head, style)
             entry = {"name": name, "label": email.get("label") or default_label(form, use, name), "use": use,
-                     "label_given": bool(email.get("label")),
+                     "label_given": bool(email.get("label")), "shared": bool(email.get("shared")),
                      "subject": "", "html": "", "preview": lh.merge_sample(lh.inner_body(markup), sample),
                      "preview_subject": lh.merge_sample(_html.escape(email.get("subject", "")), sample),
                      "images": [u for u in images.values() if u], "pictures": {r: u for r, u in images.items() if u}, "list_fields": lists,
@@ -861,9 +885,12 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                       "permission_set": (made.get("chat_permission_set") or {}).get("Name"),
                       "attach_pdf": bool(tpl.get("Attach_PDF_Confirmation__c"))})
     problems += [("error", f"one field cannot show two answers: {said}. Merge one of them only, or build with --no-list-field")
-                 for said in lf.two_answers([f for t in templates.values() for f in t["list_fields"]])]
+                 for said in lf.two_answers([f for _, f in shows])]
+    problems += [("error", f"two forms list the choices of one answer in two orders, and one field shows them in both emails: {said}. Put the question's options in the same "
+                           "order in both plans (the order the emails are to show), or build with --no-list-field")
+                 for said in lf.two_orders(shows)]
     for t in templates.values():
-        t["description"] = description(t["uses"], t["forms"], t["pictures"])
+        t["description"] = description(t["uses"], ["any form of the organization"] if t["shared"] else t["forms"], t["pictures"])
         if len(t["forms"]) > 1 and not t["label_given"]:
             t["label"] = t["name"].replace("_", " ")[:80]  # shared by several forms: named for itself, not the first form
     return {"templates": templates, "forms": forms, "flows": flows, "problems": problems, "org": org or {}}

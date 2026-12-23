@@ -71,6 +71,16 @@ def two_answers(fields: list[dict]) -> list[str]:
     return sorted(f"{name} would show {' and '.join(sorted(sources))}" for name, sources in shows_of.values() if len(sources) > 1)
 
 
+def two_orders(emails: list[tuple[str, dict]]) -> list[str]:
+    """The answers whose one new list field two forms would show in two orders: [(form, its list field)], every email's own, since one template
+    two forms share keeps only the first's. One formula has one order."""
+    held: dict = {}
+    for form, f in emails:
+        if not f["exists"]:
+            held.setdefault(f["name"].casefold(), (f["source_label"], {}))[1].setdefault(f["formula"], form)
+    return sorted(f"{label} ({' and '.join(sorted(forms.values()))})" for label, forms in held.values() if len(forms) > 1)
+
+
 def own_row(rows: dict, name: str) -> dict | None:
     """The org's own field by that name, with the org's prefix or without: a packaged one is another field."""
     return next((r for n, r in rows.items() if n.casefold() == name.casefold()
@@ -103,6 +113,52 @@ def entry(field: str, row: dict, values: list, there: dict | None, name: str, li
     mine = [v for v in values if (v.get("EntityParticle") or {}).get("QualifiedApiName") == api]
     return {"field": field, "api": api, "label": row.get("Label") or lh.label_for(field), "name": name, "there": there, "lines": lines,
             "values": [[str(v["Value"]), str(v.get("Label") or v["Value"])] for v in mine if v.get("Value")]}
+
+
+def form_order(plan: dict, field: str) -> list[str]:
+    """The choices of this answer in the order the form shows them: the options of its question in the plan."""
+    import emailplan
+    return next((q["options"] for q in emailplan.of_design(plan) if q["options"] and emailplan.bare(q["field"]) == emailplan.bare(field)), [])
+
+
+def in_order(values: list, order: list[str]) -> list:
+    """The choices as `order` has them, by value or by label. One it does not name comes after, as the org gave it."""
+    at = {}
+    for n, x in enumerate(order):
+        at.setdefault(str(x).strip().casefold(), n)
+    return sorted(values, key=lambda v: min(at.get(str(x).strip().casefold(), len(order)) for x in v))
+
+
+def set_values(row: dict | None) -> list[str]:
+    """The choices of a field's own definition (CustomField.Metadata), in the order they were set up. None in it when a global value set holds them."""
+    held = ((((row or {}).get("Metadata") or {}).get("valueSet") or {}).get("valueSetDefinition") or {}).get("value") or []
+    return [str(v.get("valueName") or v.get("fullName") or v.get("label")) for v in held if isinstance(v, dict)]
+
+
+def order_soql(field: str) -> str:
+    """One field's own definition: Salesforce gives Metadata for one record a query, and PicklistValueInfo keeps no order."""
+    space, _, own = field.removesuffix("__c").rpartition("__")
+    return (f"SELECT Id, Metadata FROM CustomField WHERE EntityDefinition.QualifiedApiName = '{lh.SUBMISSION}' AND DeveloperName = '{own}' AND NamespacePrefix = "
+            + (f"'{space}'" if space else "null"))
+
+
+INCLUDED = re.compile(r'IF\(\s*INCLUDES\(\s*(\w+)\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)\s*,\s*"((?:[^"\\]|\\.)*)"\s*(&\s*BR\(\)\s*)?,\s*""\s*\)', re.I)
+
+
+def in_formula(api: str, text, way: str = LIST) -> list[list[str]]:
+    """The choices a list field's own formula shows, in its order: [[value, label]]. None when it is not a formula of this module's shape."""
+    text = str(text or "").strip()
+    parts, sep = INCLUDED.findall(text), ""
+    if way == LIST:
+        whole = re.fullmatch(r"MID\((.*),\s*3\s*,\s*\d+\s*\)", text, re.S | re.I)
+        text, sep = whole[1] if whole else "", "; " if parts and parts[0][2].startswith("; ") else ", "
+    rest = re.sub(r"[\s&]", "", INCLUDED.sub("", text))
+    if not parts or rest or not text or any(plain(a).casefold() != plain(api).casefold() or bool(br) != (way == LINES) or not label.startswith(sep) for a, _, label, br in parts):
+        return []
+
+    def said(x: str) -> str:
+        return re.sub(r"\\(.)", r"\1", x)
+    return [[said(value), said(label[len(sep):])] for _, value, label, _ in parts]
 
 
 def separator(values: list) -> str:
@@ -155,7 +211,8 @@ def offer(m: dict, way: str = LIST) -> dict:
     made = formula(m["api"], m["values"], way)
     if len(made) > MOST:
         return {"why": f"its {len(m['values'])} choices need a formula of {len(made)} characters, and Salesforce takes {MOST}"}
-    return {"name": name, "label": list_label(m["label"], way), "way": way, **({"beside": beside} if beside else {}), "source": m["api"], "source_label": m["label"], "choices": len(m["values"]), "formula": made,
+    return {"name": name, "label": list_label(m["label"], way), "way": way, **({"beside": beside} if beside else {}), "source": m["api"], "source_label": m["label"], "choices": len(m["values"]), "ordered": bool(m.get("ordered")), "formula": made,
+            **({"own": in_formula(m["api"], m["there"].get("formula"), way)} if m.get("there") else {}),
             "description": description(m["api"], m["label"], separator(m["values"]), way), "exists": bool(m.get("there"))}
 
 
@@ -201,8 +258,13 @@ def noted(email: dict, source: str) -> dict:
     return {**email, "body": [change(str(p)) for p in email.get("body") or []]}
 
 
-def sample_list(value, sep: str = ", ", way: str = LIST) -> str:
-    return ("\n" if way == LINES else sep).join(x.strip() for x in str(value).split(";") if x.strip())
+def sample_list(value, sep: str = ", ", way: str = LIST, values=()) -> str:
+    """The sample's picks as the field will show them: the form's order, and each choice by its label."""
+    picks = [x.strip() for x in str(value).split(";") if x.strip()]
+    said = {x.casefold(): (n, label) for n, (v, label) in reversed(list(enumerate(values))) for x in (v, label)}
+    if all(x.casefold() in said for x in picks):
+        picks = [label for _, label in sorted({said[x.casefold()] for x in picks})]
+    return ("\n" if way == LINES else sep).join(picks)
 
 
 # ---------------------------------------------------------------- as metadata
@@ -278,7 +340,9 @@ def already(f: dict) -> str:
     """What the org has for this answer already, and what using or changing it means: said in the first reply (issue 714)."""
     grows = f"A choice added to {f['source_label']} later shows in it only once it is added to its formula."
     if f["exists"]:
+        shown = f": {', '.join(label for _, label in f['own'])}" if f.get("own") else ", which was not read, so the preview may show another"
         return (f"Your org has the field {f['label']} ({f['name']}) already, which shows {f['source_label']} {how(f)}: this email uses it as it is, and no new field is made. "
+                f"The choices keep the order its formula has{shown}. "
                 f"{grows} Changing it changes every email that shows it.")
     if not f.get("beside"):
         return ""

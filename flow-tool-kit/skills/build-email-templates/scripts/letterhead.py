@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html as _html
 import re
+from html.parser import HTMLParser
 
 from emaillook import DEFAULT_STYLE, html, inner_body  # noqa: F401  the shared lib (on the path through emailbuild): the one letterhead
 
@@ -42,6 +43,50 @@ def lightning_token(name: str) -> str:
 def merge_lightning(text: str) -> str:
     """{{Field__c}} -> {{{FlowToolKit__Form_Submission__c.Field__c}}}, for the template that is deployed."""
     return MERGE.sub(lambda m: lightning_token(m.group(1)), text or "")
+
+
+class _Links(HTMLParser):
+    """The addresses of the links a reader can see and press: not one in a comment, and not one with nothing in it."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.found, self.open, self.hidden = [], None, []
+
+    def handle_starttag(self, tag, attrs):
+        held = dict(attrs)
+        unseen = "hidden" in held or re.search(r"display\s*:\s*none|visibility\s*:\s*hidden", held.get("style") or "", re.I)
+        if tag not in ("br", "img", "hr", "meta", "link", "input", "col", "wbr", "area", "base", "source"):
+            if self.hidden or unseen or tag in ("template", "title", "head"):
+                self.hidden.append(tag)
+        if self.hidden:
+            return
+        if tag == "a":
+            self.open = (held.get("href") or "").strip()
+        elif tag == "img" and self.open is not None:
+            self.found.append(self.open)
+
+    def handle_startendtag(self, tag, attrs):
+        if tag == "img":
+            self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        if tag in self.hidden:
+            while self.hidden.pop() != tag:
+                pass
+        elif tag == "a":
+            self.open = None
+
+    def handle_data(self, data):
+        if self.open is not None and not self.hidden and data.strip():
+            self.found.append(self.open)
+
+
+def has_resume_link(markup: str) -> bool:
+    """Whether a stored email has a link back to the saved form: one whose address is the resume merge, whole, as this module writes it."""
+    reader = _Links()
+    reader.feed(str(markup or ""))
+    reader.close()
+    return lightning_token(RESUME_LINK_FIELD) in reader.found
 
 
 def label_for(name: str) -> str:
