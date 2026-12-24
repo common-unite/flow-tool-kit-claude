@@ -495,6 +495,87 @@
      "id": "guardian",
      "title": "Parent or guardian",
      "when": "the respondent may be under 18: the guardian's name, relationship and phone"
+    },
+    {
+     "id": "participant",
+     "title": "Participant",
+     "when": "someone fills in the form for the person who takes part (a child, a camper, a student, a dependent): their name, date of birth and grade, on the second contact",
+     "subtitle": "The person who will take part.",
+     "fields": [
+      {
+       "field": "Contact2_First_Name__c",
+       "label": "First name",
+       "control": "TextInput",
+       "variant": "standard",
+       "widths": [
+        6,
+        6,
+        12
+       ],
+       "required": true,
+       "maps_to": {
+        "Contact": "FirstName"
+       }
+      },
+      {
+       "field": "Contact2_Last_Name__c",
+       "label": "Last name",
+       "control": "TextInput",
+       "variant": "standard",
+       "widths": [
+        6,
+        6,
+        12
+       ],
+       "required": true,
+       "maps_to": {
+        "Contact": "LastName"
+       }
+      },
+      {
+       "field": "Contact2_Birthdate__c",
+       "label": "Date of birth",
+       "control": "DateInput",
+       "variant": "standard",
+       "widths": [
+        6,
+        6,
+        12
+       ],
+       "required": true,
+       "maps_to": {
+        "Contact": "Birthdate"
+       }
+      },
+      {
+       "field": "Grade__c",
+       "label": "Grade",
+       "control": "Picklist",
+       "variant": "standard",
+       "widths": [
+        6,
+        6,
+        12
+       ],
+       "required": false,
+       "options": [
+        "Pre-K",
+        "Kindergarten",
+        "Grade 1",
+        "Grade 2",
+        "Grade 3",
+        "Grade 4",
+        "Grade 5",
+        "Grade 6",
+        "Grade 7",
+        "Grade 8",
+        "Grade 9",
+        "Grade 10",
+        "Grade 11",
+        "Grade 12"
+       ]
+      }
+     ]
     }
    ],
    "used_by": [
@@ -1680,12 +1761,6 @@
    "field": "Contact2_Title__c",
    "maps_to": {
     "Contact": "Title"
-   }
-  },
-  {
-   "field": "Contact2_Birthdate__c",
-   "maps_to": {
-    "Contact": "Birthdate"
    }
   },
   {

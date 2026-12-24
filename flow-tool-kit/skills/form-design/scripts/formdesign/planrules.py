@@ -1642,6 +1642,44 @@ def other_person(section: dict, hits: list, others: dict) -> bool:
     return bool(OTHER_PERSON.search(" ".join(words))) or any(id(f) in others for f in hits)
 
 
+def eligible_objects(plan: dict) -> list[str]:
+    """The records whose own questions belong on them (intake.objects): what the check asks and what a placement may move, one answer
+    for both. A household's Account is not the organization, so an employer's name never becomes its name."""
+    intake = plan.get("intake") or {}
+    known = {str(o).removeprefix("FlowToolKit__") for o in intake.get("objects") or []}
+    household = intake.get("household") or (plan.get("template") or {}).get("Account_Record_Type__c") in ("HH_Account", "Household")
+    return [o for o in OWN_FIELDS if o in known and not (o == "Account" and household)]
+
+
+def record_questions(plan: dict) -> tuple[list, list, list]:
+    """Each section that asks a record's own questions on Form Submission, as (where, section, object, [question]): the respondent's,
+    another person's on the first Contact, and another organization's on the applicant's own."""
+    components = {c.get("key"): c for c in plan.get("components") or []}
+    # The Contact block fields already placed: on Form Submission, or as map targets of a form on Contact
+    placed = {str(t).removeprefix("FlowToolKit__") for c in components.values() if c.get("object") == "Contact"
+              for t in ((c.get("form_template_mapping") or {}).get("fields") or {}).values()}
+    found, others, elsewhere, others_asked = [], [], [], otherparty.of_plan(plan)
+    for _, _, _, section, where in _sections(plan):
+        if section.get("Component_Type__c") in ("Repeater", "Table"):
+            continue  # each row is a record of its own (household members convert as Contact 2), not the respondent
+        for obj in eligible_objects(plan):
+            # A packaged block field is a Form Submission field whatever object the row names: Contact has no
+            # Contact1_Email__c, so a row "object Contact, field Contact1_Email__c" still asks it on Form Submission
+            asked = [f for f in section.get("fields") or [] if str(f.get("field") or "").removeprefix("FlowToolKit__") in OWN_FIELDS[obj]]
+            names = {str(f["field"]).removeprefix("FlowToolKit__") for f in asked}
+            if not asked:
+                continue
+            if obj == "Contact" and (other_person(section, asked, others_asked) or placed & names):
+                others.append((where, section, obj, asked))
+            elif obj == "Account" and other_person(section, asked, others_asked):
+                elsewhere.append((where, section, obj, asked))
+            else:
+                found.append((where, section, obj, asked))
+            if obj == "Contact":
+                placed |= names
+    return found, others, elsewhere
+
+
 def placement_problems(plan: dict) -> tuple[list[str], list[str]]:
     """The mapping preference, both editions: a question about a record of a known object (intake.objects) is asked on a
     form built on that object, with Form Template Mapping to the packaged Form Submission field it stands for, so the
@@ -1653,51 +1691,19 @@ def placement_problems(plan: dict) -> tuple[list[str], list[str]]:
     A second person (an emergency contact, a reference, or a Contact 1 block placed twice) is never told to go on the form's
     Contact: the words point to the Contact 2 block or a second Contact form with its own lookup. A plan that was built
     (build.template_id) is warned, never stopped: its conversion flow already reads the Form Submission fields."""
-    intake = plan.get("intake") or {}
-    known = {str(o).removeprefix("FlowToolKit__") for o in intake.get("objects") or []}
-    household = intake.get("household") or (plan.get("template") or {}).get("Account_Record_Type__c") in ("HH_Account", "Household")
-    objects = [o for o in OWN_FIELDS if o in known and not (o == "Account" and household)]  # a household's Account is not the organization
-    if not objects:
-        return [], []
-    components = {c.get("key"): c for c in plan.get("components") or []}
-    # The Contact block fields already placed: on Form Submission, or as map targets of a form on Contact
-    placed = {str(t).removeprefix("FlowToolKit__") for c in components.values() if c.get("object") == "Contact"
-              for t in ((c.get("form_template_mapping") or {}).get("fields") or {}).values()}
-    found, others, elsewhere, others_asked = [], [], [], otherparty.of_plan(plan)
-    for _, _, _, section, where in _sections(plan):
-        if section.get("Component_Type__c") in ("Repeater", "Table"):
-            continue  # each row is a record of its own (household members convert as Contact 2), not the respondent
-        for obj in objects:
-            hits, names, asked = [], [], []
-            for field in section.get("fields") or []:
-                # A packaged block field is a Form Submission field whatever object the row names: Contact has no
-                # Contact1_Email__c, so a row "object Contact, field Contact1_Email__c" still asks it on Form Submission
-                name = str(field.get("field") or "").removeprefix("FlowToolKit__")
-                target = OWN_FIELDS[obj].get(name)
-                if target:
-                    hits.append(f"{field.get('label')!r} ({name}, {obj}.{target})")
-                    names.append(name)
-                    asked.append(field)
-            if not hits:
-                continue
-            if obj == "Contact" and (other_person(section, asked, others_asked) or placed & set(names)):
-                others.append((where, hits))
-            elif obj == "Account" and other_person(section, asked, others_asked):
-                elsewhere.append((where, hits))
-            else:
-                found.append((where, obj, hits))
-            if obj == "Contact":
-                placed |= set(names)
+    said = lambda rows: [(where, obj, [f"{f.get('label')!r} ({(name := str(f['field']).removeprefix('FlowToolKit__'))}, {obj}.{OWN_FIELDS[obj][name]})"  # noqa: E731
+                                       for f in asked]) for where, _, obj, asked in rows]
+    found, others, elsewhere = map(said, record_questions(plan))
     if not found and not others and not elsewhere:
         return [], []
     errors, warnings = [], []
     template_id = (plan.get("build") or {}).get("template_id")
-    for where, hits in others:  # a second person written into the form's own Contact
+    for where, _, hits in others:  # a second person written into the form's own Contact
         (warnings if template_id else errors).append(
             f"{where}: {', '.join(hits)} ask about another person on the Contact 1 fields, which are the form's own Contact: the "
             "conversion would write this person over that Contact. Put them on the Contact 2 block (the Contact2_ fields), or on a "
             "second form on Contact whose Form Template Mapping applies to its own Form Submission lookup; never on the first Contact")
-    for where, hits in elsewhere:  # another organization written over the applicant's own
+    for where, _, hits in elsewhere:  # another organization written over the applicant's own
         (warnings if template_id else errors).append(
             f"{where}: {', '.join(hits)} ask about another organization on the applicant's own Company fields: the conversion would "
             "save it as their Account. Use the org's field for that organization, or a new one named for it")
@@ -1729,14 +1735,10 @@ def placement_problems(plan: dict) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
-def mixed_object_problems(plan: dict) -> tuple[list[str], list[str]]:
-    """One section saves to one object: a question whose own object is not its section's cannot be built there (the build
-    looks its field up on the section's object and does not find it). Said before the canvas, so the drawing the person
-    approves is the one that is built (issue 652). spec_plan.py splits such a section itself; a show rule that ties the two
-    parts together, or a plan written by hand, reaches this."""
-    components = {c.get("key"): c for c in plan.get("components") or []}
-    built = (plan.get("build") or {}).get("template_id")
-    errors, warnings = [], []
+def other_objects(plan: dict) -> list:
+    """Each section with questions that save to another object than its own: (where, section, component, its object, [question],
+    whether every question of it saves to that one other object)."""
+    components, out = {c.get("key"): c for c in plan.get("components") or []}, []
     for _, _, _, section, where in _sections(plan):
         comp = components.get(section.get("component")) or {}
         if comp.get("decision") in ("reuse", "update", "flow-section", "custom-lwc"):
@@ -1744,11 +1746,24 @@ def mixed_object_problems(plan: dict) -> tuple[list[str], list[str]]:
         asked = [f for f in section.get("fields") or [] if f.get("object") and f.get("field") and not addressparts.plan_variant(f)]
         own = str(comp.get("object") or section.get("object") or "Form_Submission__c").removeprefix("FlowToolKit__")
         other = [f for f in asked if str(f["object"]).removeprefix("FlowToolKit__") != own]
-        if len(other) == len(section.get("fields") or []) and len({f["object"] for f in other}) == 1:
+        if other:
+            out.append((where, section, comp, own, other, len(other) == len(section.get("fields") or []) and len({f["object"] for f in other}) == 1))
+    return out
+
+
+def mixed_object_problems(plan: dict) -> tuple[list[str], list[str]]:
+    """One section saves to one object: a question whose own object is not its section's cannot be built there (the build
+    looks its field up on the section's object and does not find it). Said before the canvas, so the drawing the person
+    approves is the one that is built (issue 652). spec_plan.py splits such a section itself; a show rule that ties the two
+    parts together, or a plan written by hand, reaches this."""
+    built = (plan.get("build") or {}).get("template_id")
+    errors, warnings = [], []
+    for where, _, _, own, other, whole in other_objects(plan):
+        if whole:
             (warnings if built else errors).append(
                 f"{where}: every question saves to {str(other[0]['object']).removeprefix('FlowToolKit__')}, and this section saves to {own}: "
                 "write the questions' object as the section's component's own `object`. Do it before the canvas is drawn")
-        elif other:
+        else:
             (warnings if built else errors).append(
                 f"{where}: {', '.join(repr(f.get('label') or f['field']) for f in other)} {'save' if len(other) > 1 else 'saves'} to "
                 f"{' and '.join(sorted({str(f['object']).removeprefix('FlowToolKit__') for f in other}))}, and this section saves to {own}. One "

@@ -41,6 +41,8 @@ FLOWS = ("Each flow this design needs, said in this reply as printed, a statemen
 PICTURES = "Each picture that is not on the form yet, said in this reply as printed, a statement"
 ORG = "What the org's own answers mean for this form, said in this reply as printed, a statement"
 RULES = "The rules the original has and this design does not, said in this reply as printed, a statement"
+OPEN_RULE = "A question the original shows on a rule nobody could write yet, said in this reply as printed, a statement"
+SECOND = "Whose answers the form's one second Contact holds, said in this reply as printed, a statement"
 TABLE = "A limit in the original's own table to check, said in this reply as printed and never worked out again, a statement"
 # Words before a clickable question card fold away with the steps, so a reply that ended in one showed nobody its version (issue 712)
 IN_VIEW = "unless an earlier reply said it and asked its question in plain text: words before a question card fold away, so after a card it is said here"
@@ -90,7 +92,7 @@ def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", 
     return out
 
 
-LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, PAYMENT, FLOWS, PICTURES, TABLE, CREATES, VERSION, READ, ORG, RULES)
+LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, PAYMENT, FLOWS, PICTURES, TABLE, CREATES, VERSION, READ, ORG, RULES, OPEN_RULE, SECOND)
 REPLY = "THE REPLY, said as printed. Your assumptions and any difference left go after its look line, one short line each:"
 SAID = "What to know before you answer ({n}):"
 
@@ -167,9 +169,38 @@ def facts(plan: dict, ir: dict | None, chat: bool = True) -> list[str]:
     out += [f'{FLOWS}: "{line}."'.replace('.."', '."') for line in partwords.design(plan)] if not in_org(plan) else []
     out += [f'{CREATES}: "{creates(plan, chat)}"'] if not in_org(plan) else []
     out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan)]
+    out += [f'{OPEN_RULE}: "{line}"' for line in open_rules(plan)] + [f'{SECOND}: "{line}"' for line in second_contact(plan) if not in_org(plan)]
     out += [f'{STATED}: "{line}"' for line in tables(plan) if not in_org(plan)]
     out += [f'{STATED}: "{c["change"]}."' for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("always_shown")]
     return out + [f'{TABLE}: "{line}"' for line in steptables.lines(ir)]
+
+
+def open_rules(plan: dict) -> list[str]:
+    """Each question the run put back whose rule the source gives only in words (issue 741): shown to everyone for now, which nobody
+    chose, until it has a rule of its own."""
+    pages = plan.get("pages") or []
+    now = {("page", n): p for n, p in enumerate(pages)} | {("section", s.get("component")): s for p in pages for s in p.get("sections") or []} | {
+        ("question", f.get("source_id")): f for p in pages for s in p.get("sections") or [] for f in s.get("fields") or []}
+    rules: dict = {}
+    for r in plan.get("unsettled_rules") or []:
+        part = now.get((r["what"], r["which"]))
+        if part is not None and not part.get("condition"):
+            rules.setdefault(r["source_rule"].rstrip("."), []).append(r["label"].rstrip(" :*"))
+    return [f"{', '.join(names[:-1])}{' and ' if len(names) > 1 else ''}{names[-1]} {'is' if len(names) == 1 else 'are'} shown to everyone for now. "
+            f"Your original shows {'it' if len(names) == 1 else 'them'} only when {words}, and I could not write that as a rule." for words, names in rules.items()]
+
+
+def second_contact(plan: dict) -> list[str]:
+    """A form has one second Contact: when that is who takes part, the emergency contact's answers stay on the submission (issue 741)."""
+    sections = [s for p in plan.get("pages") or [] for s in p.get("sections") or []]
+    name = lambda s: str(s.get("Header_Title__c") or s.get("Title__c") or "").strip()  # noqa: E731
+    takes = next((name(s) for s in sections if s.get("common_variant") == "participant"), None)
+    other = next((s for s in sections if s.get("common_section") == "emergency_contact" and not any(
+        "Contact2_" in str(f.get("field") or "") for f in s.get("fields") or [])), None)
+    if takes is None or other is None or (plan.get("contact_records") or {}).get("choice") == "contacts":
+        return []
+    return [f"The form's one second Contact is the person in {takes or 'the participant section'}, so what people write in {name(other) or 'Emergency contact'} stays as answers on the "
+            "submission. It can become a Contact record too, when you ask for that before the build."]
 
 
 def org_check(plans: list, org: str) -> list[str]:

@@ -145,8 +145,8 @@ def whole_parts(pattern_id: str, variant: str | None = None) -> list[dict]:
 RULE_KEYS = ("condition", "required_when")  # a part's rules: when it shows, or when it must be answered
 
 
-# The guardian's own signature: the package has no field for it, so it is new by design (planrules.ROLE_FIELDS)
-_NOT_PACKAGED = re.compile(r"^Guardian_")
+# The guardian's own signature and a participant's grade: the package has no field for them, so they are new by design
+_NOT_PACKAGED = re.compile(r"^(Guardian_|Grade__c$)")
 
 
 def api_name(field: str) -> str:
@@ -337,6 +337,7 @@ _ASKS = {k: (re.compile(need, re.I), set(words.split())) for k, (need, words) in
     "relationship": (r"\brelation(ship)?\b", "relationship relation to participant applicant child camper student minor member person"),
     "phone": (r"\b(tele)?phone\b|\btel\b", "phone telephone tel number no"), "email": (r"\be-?mail\b", "email e mail address"),
     "age": (r"\bage\b", "age range group"), "birth": (r"\bbirth(date|day)?\b|\bdob\b", "date birth birthdate birthday dob"),
+    "grade": (r"\bgrades?\b", "grade level year school current entering in this fall"),
     "street": (r"\bstreet\b|\baddress( line)?\b", "street address line"), "city": (r"\b(city|town)\b", "city town"),
     "state": (r"\b(state|province)\b", "state province region"), "postal": (r"\b(zip|postal|post ?code)\b", "zip postal post code postcode"),
     "country": (r"\bcountry\b", "country"),
@@ -355,7 +356,7 @@ _ASKS = {k: (re.compile(need, re.I), set(words.split())) for k, (need, words) in
 }.items()}
 # The packaged field each part of a common section saves on
 _PART_OF_FIELD = (("Contact._First_Name", "first"), ("Contact._Last_Name", "last"), ("Referral_Name", "name"), ("Text_Question_3", "how"),
-                  ("Relationship", "relationship"), ("Contact._Phone", "phone"), ("Contact._Email", "email"), ("Age_Range", "age"), ("Birthdate", "birth"),
+                  ("Relationship", "relationship"), ("Grade", "grade"), ("Contact._Phone", "phone"), ("Contact._Email", "email"), ("Age_Range", "age"), ("Birthdate", "birth"),
                   ("Street", "street"), ("City", "city"), ("State_Province", "state"), ("Postal_Code", "postal"), ("Country", "country"),
                   ("Signature_Print", "print"), ("Signature_Date", "date"), ("Electronic_Signature__c", "pad"), ("Anonymous", "anonymous"),
                   ("Restrictions_Other", "diet_other"), ("Dietary_Restrictions", "diet"), ("Accessibility_Detail", "access"),
@@ -417,6 +418,30 @@ def evidence(pattern_id: str, part: str, field: dict, title: str = "") -> int:
     return 1 if rest else 3 if any(label.strip().lower() == str(p.get("label") or "").lower() for p in parts(pattern_id)) else 2
 
 
+# The person someone else fills in the form for (issue 741): one child, camper or dependent, by a word that is never the one who fills it in, or
+# (`perhaps`) a word that may be either, sure only beside a parent's or the respondent's own section (form-design's commonshape.mark)
+_TAKES_PART = re.compile(r"\b(campers?|child|kid|son|daughter|dependent|minor)\b(?!\s+(care|safety|protection|abuse|support))", re.I)
+_MAY_TAKE_PART = re.compile(r"\b(students?|athlete|player|youth|swimmer|dancer|mentee|scout|participants?|attendee)\b", re.I)
+
+
+def takes_part(sec: dict, perhaps: bool = False) -> bool:
+    """Whether a section asks who takes part, not who fills in the form: a name beside a birthdate, an age or a grade, under a title or
+    labels that say so. Several people in rows are household members; a phone or an email with no such title is someone to reach."""
+    fields, repeats = _questions(sec)
+    title, asks = _title_of(sec), [str(f.get("label") or "") for f in fields]
+    if repeats or not fields or _SOMEONE_ELSE.search(title):
+        return False
+    said = _MAY_TAKE_PART if perhaps else _TAKES_PART
+    kinds = [next((k for k in ("birth", "age", "grade") if _ASKS[k][0].search(a)), None) or next((k for k in _NAMES if EVIDENCE["contact"]["parts"][k].search(a)
+             and not _NOT_A_PERSON.search(a) and not _SOMEONE_ELSE.search(a)), None) for a in asks]
+    parts_ = [k for k in kinds if k]
+    if not set(parts_) & set(_NAMES) or not set(parts_) - set(_NAMES) or len(parts_) * 2 < len(asks):
+        return False
+    theirs = sum(bool(k and said.search(a)) for k, a in zip(kinds, asks))
+    reach = any(re.search(r"\b(phone|e-?mail|mobile|cell)\b", a, re.I) for a in asks)
+    return bool(said.search(title)) and not reach or theirs >= 2
+
+
 def _best(scores: list) -> dict:
     """{question's index: part} from (score, index, part): the better evidence first, then the first asked; each once."""
     out: dict = {}
@@ -426,12 +451,12 @@ def _best(scores: list) -> dict:
     return out
 
 
-def claims(pattern_id: str, fields: list, title: str = "") -> dict:
+def claims(pattern_id: str, fields: list, title: str = "", variant: str | None = None) -> dict:
     """{question's index: the packaged fields of the part it is, the first to try first} for the questions of one common
     section, each on its own evidence. A question that is not here is no part, however well its section matches, and may not take
     a field that is."""
     by_part: dict = {}
-    for p in parts(pattern_id):
+    for p in parts(pattern_id, variant if variant == "participant" else None):
         part = next((part for name, part in _PART_OF_FIELD if re.search(name, p["field"])), None)
         if part:
             by_part.setdefault(part, []).append(p["field"])
@@ -444,6 +469,8 @@ def claims(pattern_id: str, fields: list, title: str = "") -> dict:
 def _match(pid: str, title: str, fields: list, repeats: bool) -> tuple[bool, float]:
     """(whether the section surely is this common section, its confidence)."""
     shape = EVIDENCE[pid]
+    if pid in ("contact", "second_person", "household_members", "emergency_contact") and takes_part({"title": title, "fields": fields, "repeat": repeats}):
+        return pid == "second_person", 0.95 if pid == "second_person" else SURE - 0.05
     asked = [_part(pid, f) for f in fields]
     if pid != "address":  # an address asked among a person's questions is one question of theirs, never five
         where = [i for i, f in enumerate(fields) if _part("address", f)]
@@ -518,7 +545,7 @@ def variant_of(pattern_id: str, sec: dict, before: tuple | list = ()) -> str | N
     fields, _ = _questions(sec)
     said = " ".join([_title_of(sec), *(s for f in fields for s in _said_by(f))])
     found = {"signature": "guardian" if re.search(r"\b(parent|guardian)\b", said, re.I) else None,
-             "second_person": "guardian" if re.search(r"\b(parent|guardian)\b", said, re.I) else None,
+             "second_person": "participant" if takes_part(sec) else "guardian" if re.search(r"\b(parent|guardian)\b", said, re.I) else None,
              "address": "second_address" if "address" in before else None}.get(pattern_id)
     return found if found and any(v.get("id") == found for v in (section(pattern_id) or {}).get("variants") or []) else None
 
@@ -528,7 +555,7 @@ def subtitle_fits(pattern_id: str, sec: dict) -> bool:
     list of guests, nor "The parent or guardian" over a manager (a wrong subtitle is worse than none, issue 497)."""
     if pattern_id == "household_members":
         return bool(_HOME.search(" ".join([_title_of(sec), *(str(f.get("label") or "") for f in _questions(sec)[0])])))
-    return pattern_id != "second_person" or variant_of(pattern_id, sec) == "guardian"
+    return pattern_id != "second_person" or variant_of(pattern_id, sec) in ("guardian", "participant")
 
 
 # How a person names each common section in a description or as a block: a phrase of its own, never one shared word ("our
@@ -747,9 +774,13 @@ def asked_block(words: str) -> tuple[str | None, str | None]:
     owner = _OWNER.search(text)
     if len(found) == 2 and "second_person" in found and owner:  # "a parent signature": the person is the owner, the other the block
         found.remove("second_person")
+    if not found and _TAKES_PART.search(text):  # "a camper block", "the child's details"
+        found = ["second_person"]
     if len(found) != 1:
         return None, None
     block = found[0]
+    if block == "second_person" and _TAKES_PART.search(text) and not re.search(r"\b(parents?|guardians?)\b", text, re.I):
+        return block, "participant"
     if block == "signature" and owner:
         only = re.search(r"\b(parents?|guardians?)\b", text, re.I) and not _OWNER.search(re.sub(r"\b(parents?|guardians?)\b", " ", text, flags=re.I))
         return (block, "guardian") if only else (None, None)
@@ -817,7 +848,31 @@ def _said_of(pattern_id: str, text: str) -> str:
     return " ".join(out) or text
 
 
-def asked_parts(pattern_id: str, description: str) -> tuple[list[str], list[str]]:
+# What a list of the participant's details asks, in the block's own words; an age is asked as an age, never as a birthdate (issue 741)
+_THEIR_PARTS = ((("First name", "Last name"), re.compile(r"(?<!first )(?<!last )(?<!given )(?<!family )(?<!preferred )(?<!nick)(?<!nick )(?<!school )(?<!middle )(?<!teacher )(?<!'s )(?<!\u2019s )\bnames?\b|\bfirst and last names?\b", re.I)),
+                (("First name",), re.compile(r"\b(first|given) names?\b", re.I)), (("Last name",), re.compile(r"\b(last|family) names?\b|\bsurnames?\b", re.I)),
+                (("Date of birth",), re.compile(r"\bdates? of birth\b|\bbirth ?(dates?|days?)\b|\bdob\b", re.I)), (("Grade",), re.compile(r"\bgrade\b", re.I)),
+                (("Age",), re.compile(r"\bages?\b(?!\s+(?:groups?|range|limits?|\d|over|under|between|from))", re.I)))
+_THEIRS_OPENS = re.compile(r"\s*(?:['\u2019]s\b|['\u2019](?=\s)|:|\()", re.I)
+_THEIR_WHOLE = re.compile(r"\b(details|info(rmation)?)\b", re.I)
+_THEIRS_ENDS = re.compile(r"[.;!?)](?=\s|$)|\n|\b(?:parents?|guardians?|emergency|references?|referees?|spouses?|doctors?|physicians?|relationship)\b", re.I)
+
+
+def _listed_of_them(description: str) -> list[str]:
+    """The details a description lists for who takes part ("the camper's age only", "name and age of the camper"), each once; [] when it
+    lists none, or asks for their details as a whole."""
+    out: list = []
+    for m in _TAKES_PART.finditer(description):
+        before, rest = re.split(r"[.;:!?\n]\s*|,\s*(?:and\s+)?(?=(?:an?|the|their)\s)", description[:m.start()])[-1], description[m.end():]
+        opens, back = _THEIRS_OPENS.match(rest), _BEFORE.search(before)
+        said = re.split(_THEIRS_ENDS, rest[opens.end():], maxsplit=1)[0] if opens else before[:back.start()] if back else ""
+        if _THEIR_WHOLE.search(said):
+            return []
+        out += [label for labels, words in _THEIR_PARTS if words.search(said) for label in labels if label not in out]
+    return out
+
+
+def asked_parts(pattern_id: str, description: str, variant: str | None = None) -> tuple[list[str], list[str]]:
     """(the parts the description asks, the parts it leaves to a suggestion) of one asked common section. The request decides
     content (issue 465: "which days they can come" drew "Times of day" too): when the description names some of a
     section's parts by their own words, only those are asked and the others are offered. A section about a person (one
@@ -825,6 +880,12 @@ def asked_parts(pattern_id: str, description: str) -> tuple[list[str], list[str]
     A person's part the common section marks optional is not that whole: it is offered unless the description names it
     (issue 474: "an emergency contact" drew an Email nobody asked for). A repeated person keeps the whole row (brief-mode
     step 4: references are their four parts)."""
+    if variant == "participant":  # the parts the words list for them; the whole person, and the grade when it is asked, when they list none
+        block, named = [str(p["label"]) for p in parts(pattern_id, variant)], _listed_of_them(str(description or ""))
+        kept = [*(x for x in block if x in named), *(x for x in named if x not in block)] if named else [
+            str(p["label"]) for p in parts(pattern_id, variant) if p.get("required")]
+        kept += [x for x in block if x == "Grade" and x not in kept and re.search(r"\bgrade\b", str(description or ""), re.I)]
+        return sorted(kept, key=lambda x: block.index(x) if x in block else len(block)), [x for x in block if x not in kept]
     shape = parts(pattern_id)
     labels = [str(f.get("label") or "") for f in shape]
     said = set(WORD.findall(_said_of(pattern_id, str(description or "")).lower()))
@@ -891,8 +952,9 @@ def _whole(pattern_id: str, variant: str | None, original: bool, packaged: dict 
         q = {"label": p["label"], "object": "Form_Submission__c", "field": api_name(name), "control": p["control"], "variant": p["variant"],
              "widths": list(p["widths"]), "required": bool(p.get("required")), "status": "supported", "placement": PLACED}
         if _NOT_PACKAGED.match(name):
-            q.update(new_field=True, status="verify", placement="submission: the guardian's own field, new by design")
+            q.update(new_field=True, status="verify", placement=f"submission: {'a new field, the package has none for it' if name == 'Grade__c' else 'the guardian’s own field, new by design'}")
         values = (packaged or {}).get(name.lower(), {}).get("values") if p["control"] in ("Picklist", "MultiPicklist") else None
+        values = values or p.get("options")
         if values:
             q["options"] = [{"label": v, "value": v} for v in values]
         q.update({key: _named(p[key]) for key in RULE_KEYS if p.get(key)})
@@ -1051,10 +1113,70 @@ def address_entries(description: str) -> list[dict]:
              "switch": question}]
 
 
+_DETAILS_OF = re.compile(r"(?:'s|\u2019s)\s+(?:(?:first|full|last)\s+)?(names?|details|info\w*|age|grade|birth\w*|date of birth)\b", re.I)
+
+
+def asked_participant(description: str) -> str | None:
+    """The word for who takes part when a description asks about them ("the camper's name, date of birth and grade"), as a title."""
+    description = str(description or "")
+    for m in _TAKES_PART.finditer(description):
+        if _DETAILS_OF.match(description[m.end():]):
+            return re.sub(r"s$", "", m.group(1)).capitalize()
+    return None
+
+
+_ANCHORS = re.compile(r"\b(parents?|guardians?|emergency|references?|referees?|spouses?|partners?|household|family members?|witness(?:es)?)\b", re.I)
+_RELATED = re.compile(r"\brelation(?:ship)?s?\b(?:\s+(?:to|with)\s+(?:(?:the|their|your|each)\s+)?\w+)?", re.I)
+
+
+def _own_words(part: str, description: str) -> bool:
+    """Whether the description asks this part of the parent, in words of its own: "parent contact details and relationship to participant".
+    A relationship is asked of the person named last before it (an emergency contact's stays theirs); after the child, it is the parent's."""
+    if part_of(part) != "relationship":
+        return bool({w for w in _words(part) if len(w) > 2 and w not in GENERIC} & set(WORD.findall(description.lower())))
+    for m in _RELATED.finditer(description):
+        before = [x for x in _ANCHORS.finditer(description[:m.start()])]
+        if before and before[-1].group(1).lower().startswith(("parent", "guardian")):
+            return True
+        if not before and re.search(r"\b(parents?|guardians?)\b", description[m.end():], re.I):
+            return True  # "the child's name, relationship to the child, parent email"
+    return False
+
+
+def _with_participant(entries: list, title: str, description: str) -> list:
+    """The asked sections with who takes part in one of their own (issue 741: the camper was no common section). A parent who fills in
+    the form for them is the respondent: one section on the respondent's fields, never a second person beside About you."""
+    kept, left = asked_parts("second_person", description, "participant")
+    theirs = {"pattern": "second_person", "variant": "participant", "title": title, "parts": kept, "common": ["second_person participant"],
+              **({"more_parts": left} if left else {})}
+    if extra := [p for p in kept if p not in {str(x["label"]) for x in parts("second_person", "participant")}]:
+        theirs["added"] = extra
+    parent = next((e for e in entries if e["pattern"] == "second_person"), None)
+    own = next((e for e in entries if e["pattern"] == "contact"), None)
+    if parent and own:
+        own["title"] = parent["title"]
+        # What the description asks of the parent and the Contact block does not have is a question of its own beside it, never lost
+        own["parts"] += [p for p in own.get("more_parts") or [] if p in parent["parts"] and _own_words(p, description)]
+        own["more_parts"] = [p for p in own.get("more_parts") or [] if p not in own["parts"]]
+        block = {str(p["label"]) for p in parts("contact")}
+        extra = [p for p in [*parent["parts"], *(parent.get("more_parts") or [])] if p not in block and _own_words(p, description)]
+        if extra:
+            own["parts"] += extra
+            own["added"] = extra
+        if not own["more_parts"]:
+            del own["more_parts"]
+        entries = [own if e is parent else e for e in entries if e is not own]
+        parent = own
+    first = parent or own
+    at = entries.index(first) + 1 if first else 0
+    return [*entries[:at], theirs, *entries[at:]]
+
+
 def brief_start(description: str, person_words: str = "") -> dict:
     """Where a chat starts for a plain description (ftk-start brief mode): {"first_reply": draw now, or the one open
     question (first_reply); "asked": the common sections the description
-    names, in its order, each with the parts it asks ("more_parts": the section's other parts, only suggested);
+    names, in its order, each with the parts it asks ("more_parts": the section's other parts, only suggested; "added": those the
+    common section does not have, each a question of its own beside it);
     "suggested": the nearest common form's other sections, offered in the one closing ask and added only on a yes;
     "nearest": that form's title; "ask": the closing ask's line, or ""; "contact_records": the other-people decision
     (record_plan) when an emergency contact or references are asked; "starter": the package's starter template the
@@ -1079,6 +1201,11 @@ def brief_start(description: str, person_words: str = "") -> dict:
         entries.append({"pattern": p, "title": (section(p) or {}).get("title"), "parts": kept, **({"common": lines} if lines else {}),
                         **({"more_parts": left} if left else {})})
         more += [f"{label} (in {(section(p) or {}).get('title') or p})" for label in left]
+    camper = asked_participant(description)
+    if camper:
+        entries = _with_participant(entries, camper, str(description))
+        suggested = [p for p in suggested if p != "contact"]  # the parent is the one who fills it in
+        more = [f"{label} (in {e['title']})" for e in entries for label in e.get("more_parts") or []]
     offered = [str((section(p) or {}).get("title") or p) for p in suggested] + more
     out = {"first_reply": first_reply(description), "version_line": siblings.version_line(), "asked": entries,
            "suggested": [{"pattern": p, "title": (section(p) or {}).get("title")} for p in suggested],

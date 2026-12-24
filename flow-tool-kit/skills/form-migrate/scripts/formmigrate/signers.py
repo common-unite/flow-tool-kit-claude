@@ -66,6 +66,8 @@ _APPLICATION = re.compile(r"\b(application|apply|grant|scholarship|fellowship|ap
 # Under a neutral name, the questions decide (issue 566). A name like these is never an application, whatever it asks.
 _NOT_APPLICATION = re.compile(r"\b(contact( us)?|get in touch|sign[- ]?ups?|feedback|survey|poll|quiz|orders?|"
                               r"purchase|checkout|donat\w*|rsvp|newsletter|subscri\w*|interest|inquiry|enquiry)\b", re.I)
+# A place in line, not an application: its own agree box says all it needs, whatever else its name says (issue 741)
+_WAITLIST = re.compile(r"\bwait(?:ing)?[- ]?lists?\b", re.I)
 _ASKS = {
     "references": re.compile(r"\b(references?|referees?|recommenders?|recommendation letters?|letters? of recommendation)\b",
                              re.I),
@@ -262,9 +264,12 @@ def application_signals(document: dict) -> list[str]:
 
 def is_application(document: dict) -> bool:
     """An application: it asks a person's name, and its name says so (Application, Grant, Registration, ...) or, under a
-    name that is not a contact, sign-up, feedback, survey or order form's, its questions do (``application_signals``)."""
+    name that is not a contact, sign-up, feedback, survey or order form's, its questions do (``application_signals``). A waitlist
+    is one only when it asks more than its own agreement."""
     name = (document.get("source") or {}).get("form_name") or ""
     if not any(_PERSON.search((f.get("label") or "").strip()) for f in document.get("fields") or []):
+        return False
+    if _WAITLIST.search(name) and set(application_signals(document)) <= {"agreement"}:
         return False
     if _APPLICATION.search(name):
         return True

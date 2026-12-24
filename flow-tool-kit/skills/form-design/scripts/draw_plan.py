@@ -55,7 +55,7 @@ sys.path.insert(0, str(HERE))
 from formdesign import boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import builtrecord  # noqa: E402  the rows a decision says are the section's
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
-from formdesign import built, closing, correcting, fieldfit, firstdraw, grouprules, hiddenrules, original, orgread, replycheck, rowcheck, rulecount, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
+from formdesign import built, closing, correcting, fieldfit, firstdraw, grouprules, hiddenrules, original, orgread, placing, replycheck, rowcheck, rulecount, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -251,6 +251,7 @@ def main(argv=None) -> int:
         changes += builtrecord.rows(trial)
         changes += grouprules.apply(trial, planrules.load_ir(trial, base))  # and carries the rules the original puts on a group (issue 726)
         changes += sourcetext.apply(trial, planrules.load_ir(trial, base))  # each text the form no longer shows is named (issue 656)
+        changes += [] if args.keep_fields else placing.repair(trial)  # a respondent's question on the record it is about, never refused for it (issue 741)
         changes += fieldnames.apply(trial, base)  # a package field an edit named without its prefix (issue 729)
         changes += hiddenrules.apply(trial, planrules.load_ir(trial, base))  # and each rule that reads another answer than the original's (issue 712)
         changes += built.look_for_pictures(trial, org_settings(config, trial))

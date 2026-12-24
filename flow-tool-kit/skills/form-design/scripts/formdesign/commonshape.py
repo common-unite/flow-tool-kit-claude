@@ -186,6 +186,60 @@ def mark(plan: dict) -> None:
                 else:
                     section.pop(key, None)
             before += [pattern] if pattern else []
+    _who_is_who(plan)
+
+
+def _who_is_who(plan: dict) -> None:
+    """The people of the form together (issue 741): a camp form asks its parent, its camper and an emergency contact, and each section
+    alone cannot say who fills it in. Beside a parent's or the respondent's own section, a student with a birthdate or a grade is who
+    takes part (the Contact 2). A parent's section on a form that asks no other respondent is the respondent's own, Contact 1, once
+    someone else has the one Contact 2 there is: the one who takes part, or the emergency contact."""
+    sections = [s for page in plan.get("pages") or [] for s in page.get("sections") or [] if s.get("component_type") not in ("Repeater", "Table")]
+    of = lambda name: [s for s in sections if s.get("common_section") == name]  # noqa: E731
+    said = (plan.get("spec") or {}).get("participants") or []  # named by the spec's own line
+    if of("contact") or of("second_person"):
+        for section in sections:
+            if section.get("component") in said or section.get("common_section") in (None, "contact") and patterns.takes_part(section, perhaps=True) \
+                    and any(s is not section for s in [*of("contact"), *of("second_person")]):
+                section.update(common_section="second_person", common_variant="participant")
+    guardians = [s for s in of("second_person") if s.get("common_variant") == "guardian"]
+    if len(guardians) == 1 and not of("contact") and (participants(plan) or of("emergency_contact")):
+        guardians[0]["common_section"] = "contact"
+        guardians[0].pop("common_variant")
+
+
+PICKED = "submission: the field the spec picked"  # a question's placement when the spec names its field itself
+
+
+def participants(plan: dict) -> list:
+    """The sections that ask who takes part, once each, never a Repeater's rows."""
+    return [s for page in plan.get("pages") or [] for s in page.get("sections") or [] if s.get("common_variant") == "participant"]
+
+
+def free_second_contact(plan: dict, typed: set = frozenset()) -> None:
+    """The form's one Contact 2 is who takes part: the emergency contact beside them stays as answers on the submission, unless the
+    person said it becomes a Contact record. Only while neither is settled: a drawn plan keeps what it shows. What reads each answer
+    (a link's pre-fill, a rule, the payment) goes with it, or its old name would keep the camper off Contact 2. A field the spec names
+    itself stays, and so does a control or a list of choices it types (`typed`: those questions)."""
+    takes = participants(plan)
+    if not takes or (plan.get("contact_records") or {}).get("choice") == "contacts" or not any(f.get("new_field") for f in takes[0].get("fields") or []):
+        return
+    from . import ladder, planrules  # noqa: E402
+    import apiname  # noqa: E402
+    drafted = not planrules.has_source_form(plan)
+    for section in [s for page in plan["pages"] for s in page["sections"] if s.get("common_section") == "emergency_contact"]:
+        for f in section.get("fields") or []:
+            old = str(f.get("field") or "")
+            if not old.startswith("FlowToolKit__Contact2_") or str(f.get("placement") or "") == PICKED:
+                continue
+            label = str(f.get("label") or "")
+            f.update(field=apiname.make(label if "emergency" in label.lower() else f"Emergency Contact {label}", "Q", 37) + "__c", new_field=True, status="verify",
+                     placement="submission: an answer on the submission; the form's second contact is who takes part")
+            for part in ("pages", "payment", "url_parameters"):
+                ladder.rename(plan.get(part), old, f["field"], f.get("source_id"), f.get("object") or "Form_Submission__c")
+            if drafted and f.get("control") == "Picklist" and f.get("source_id") not in typed:  # the catalog's own list, not the person's: a line of text needs no new field
+                f.update(control="TextInput", variant="standard")
+                f.pop("options", None)
 
 
 def rules(plan: dict, ch: list) -> None:

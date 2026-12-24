@@ -3,6 +3,7 @@ Python 3 standard library only.
 """
 from __future__ import annotations
 
+import difflib
 import re
 
 import patterns
@@ -24,6 +25,7 @@ def guessed(ref: str, fields: list) -> tuple[dict | None, str]:
     if len(hits) == 1:
         return hits[0], ""
     ids = [str(f.get("id")) for f in hits or fields]
+    ids.sort(key=lambda i: -difflib.SequenceMatcher(None, said, _plain(i)).ratio())  # the likeliest first, so one more run is enough
     more = f" and {len(ids) - LISTED} more" if len(ids) > LISTED else ""
     return None, f"{ref!r} is {'the start of ' + str(len(hits)) + ' questions' if hits else 'no question of the source'}: use a source id from the read ({', '.join(ids[:LISTED])}{more})"
 
@@ -32,7 +34,7 @@ _GUARDIAN = re.compile(r"\b(parent|guardian)\b", re.I)
 ALONE = ("signature", "consents", "files", "food_and_access", "availability", "survey_ratings")  # one question of theirs is the section
 
 
-def _asked(pattern: str, asks: list, title: str) -> dict:
+def _asked(pattern: str, asks: list, title: str, variant: str | None = None) -> dict:
     """The questions of `asks` that are this common section's parts: each part once, but every one of a shape that asks a kind of
     question again and again (two consents, three files), and every row's of one that repeats (Reference 1, Reference 2)."""
     if patterns.EVIDENCE[pattern].get("each"):
@@ -40,7 +42,7 @@ def _asked(pattern: str, asks: list, title: str) -> dict:
     found: dict = {}
     while True:
         left = [i for i in range(len(asks)) if i not in found]
-        more = patterns.claims(pattern, [asks[i] for i in left], title)
+        more = patterns.claims(pattern, [asks[i] for i in left], title, variant)
         found.update({left[i]: names for i, names in more.items()})
         if not more or not (patterns.section(pattern) or {}).get("repeat"):
             return found
@@ -48,12 +50,13 @@ def _asked(pattern: str, asks: list, title: str) -> dict:
 
 # Whose, or which one, a question says it is when no heading does ("Emergency contact phone", "Mailing city")
 _OWN = {"emergency_contact": r"\bemergency\b", "references": r"\brefer(ence|ee)s?\b", "second_person guardian": r"\b(parent|guardian)\b",
+        "second_person participant": patterns._TAKES_PART.pattern,
         "second_person": r"\b(spouse|partner|caregiver|manager|supervisor|second (person|adult))\b",
         "household_members": r"\b(household|family) members?\b|\b(member|guest|child|dependent|attendee) #?\d",
         "address second_address": r"\b(mailing|billing|shipping|second|other|previous|alternate)\b"}
 _OWN = {k: re.compile(v, re.I) for k, v in _OWN.items()}
-_PLAIN_ONES = {"contact": ("emergency_contact", "references", "second_person guardian", "second_person", "household_members"),
-               "optional_identity": ("emergency_contact", "references", "second_person guardian", "second_person", "household_members"),
+_ANOTHERS = ("emergency_contact", "references", "second_person guardian", "second_person participant", "second_person", "household_members")
+_PLAIN_ONES = {"contact": _ANOTHERS, "optional_identity": _ANOTHERS,
                "address": ("address second_address",)}  # shapes whose questions name nobody: not those that name another
 
 
@@ -104,7 +107,7 @@ def by_evidence(pattern: str, variant: str | None, groups: dict, taken: set, kin
         for key in ("label", "label_as_printed"):
             asks = [{"label": f.get(key) or f.get("label"), "control": "Checkbox" if f.get("input_type") == "checkbox" else None,
                      "typed": str(f.get("input_type")).lower() in ("text", "textarea", "email", "tel", "phone", "date", "number")} for f in free]
-            found = _asked(pattern, asks, _named_by(pattern, variant, asks))
+            found = _asked(pattern, asks, _named_by(pattern, variant, asks), variant)
             whole = not core or {patterns._part(pattern, asks[i]) for i in found} & set(core)
             if pattern in patterns.PEOPLE:  # a name is anybody's: the questions themselves must say whose
                 whole = patterns.best_section({"fields": [asks[i] for i in sorted(found)]}) == pattern
