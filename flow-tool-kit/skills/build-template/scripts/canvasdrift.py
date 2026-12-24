@@ -8,7 +8,7 @@ so nothing is built that the person did not see. Redrawing the canvas first (dra
 instead, and then there is nothing to name.
 
 Compared: each page's label and texts, each section's title and texts, and each question's section, label, control,
-options, required flag and columns. A field's API name is not: the fields question may store a new field under another
+options, required flag, columns and object. A field's API name is not: the fields question may store a new field under another
 name, and that is not a change to the form anyone sees.
 
 Python 3 standard library only.
@@ -67,13 +67,24 @@ def _options(field: dict) -> list[str]:
     return [_text(o.get("label", o.get("value")) if isinstance(o, dict) else o) for o in field.get("options") or []]
 
 
+def _object(field: dict, section: dict, components: dict) -> str:
+    """The object a question fills in, without a package's prefix: where newfields.new_fields and the build look for it."""
+    name = field.get("object") or (components.get(section.get("component")) or {}).get("object") or section.get("object") or "Form_Submission__c"
+    return re.sub(r"^(?:\*|FlowToolKit)__", "", str(name))
+
+
+def _key(name: str) -> str:
+    import fieldmeaning  # the shared folder is on the path: buildtemplate puts it there
+    return fieldmeaning.object_key(name)
+
+
 def _questions(plan: dict) -> list[dict]:
-    out = []
+    out, components = [], {c.get("key"): c for c in plan.get("components") or []}
     for p, page in enumerate(plan.get("pages") or []):
         for section in page.get("sections") or []:
             for field in section.get("fields") or []:
                 out.append({"page": p, "section": _title(section), "label": _text(field.get("label")) or _text(field.get("field")),
-                            "field": str(field.get("field") or ""), "control": " ".join(str(field.get(k) or "") for k in ("control", "variant")).strip(),
+                            "field": str(field.get("field") or ""), "object": _object(field, section, components), "control": " ".join(str(field.get(k) or "") for k in ("control", "variant")).strip(),
                             "options": _options(field), "required": bool(field.get("required")), "columns": field.get("columns"),
                             "new": bool(field.get("new_field"))})
     return out
@@ -105,7 +116,7 @@ def changes(before: dict, after: dict) -> list[str]:
     old, new = _questions(before), _questions(after)
     pairs = _pair(old, new, lambda b, a: (b["page"], b["section"], b["label"]) == (a["page"], a["section"], a["label"]))
     moved = _pair(old, new, lambda b, a: b["label"] == a["label"])
-    relabelled = _pair(old, new, lambda b, a: bool(b["field"]) and b["field"] == a["field"])
+    relabelled = _pair(old, new, lambda b, a: bool(b["field"]) and (_key(b["object"]), b["field"]) == (_key(a["object"]), a["field"]))
     was, now = _sections(before), _sections(after)
     for key in now.keys() - was.keys():
         out.append(f"page {key[0] + 1}: a new section, {key[1]}")
@@ -132,6 +143,8 @@ def changes(before: dict, after: dict) -> list[str]:
             out.append(f"{name} loses the choice{'s' if len(gone) > 1 else ''} {', '.join(gone)}")
         if b["required"] != a["required"]:
             out.append(f"{name} is {'now' if a['required'] else 'no longer'} required")
+        if _key(b["object"]) != _key(a["object"]):
+            out.append(f"{name} is saved on {b['object']} on the canvas and on {a['object']} when built")
         if b["control"] != a["control"]:
             out.append(f"{name} is drawn as {b['control'] or 'a field'} and built as {a['control'] or 'a field'}")
         if str(b["columns"]) != str(a["columns"]):

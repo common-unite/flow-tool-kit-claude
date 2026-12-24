@@ -231,14 +231,30 @@ def bare(name: str) -> str:
     return str(name).split(".")[-1].replace("*__", "").removeprefix(N)
 
 
+def picks(only):
+    """Whether a new field is one of these: named with its object ("Contact.Region__c") only that object's, and named alone any of that name. Two objects can have a field of one name."""
+    if not only:
+        return lambda obj, name: True
+    own = lambda n: re.sub(r"^\w+?__(?=\w+__c$)", "", bare(n)).casefold()  # noqa: E731  the org's own prefix, as a stored name has it
+    alone = {f(x) for x in only if "." not in str(x) for f in (own, lambda n: bare(n).casefold())}
+    whole = {(fieldmeaning.object_key(str(x).split(".", 1)[0]), own(x)) for x in only if "." in str(x)}
+    return lambda obj, name: bare(name).casefold() in alone or (fieldmeaning.object_key(obj), own(name)) in whole
+
+
+def called(plan: dict, full: str) -> str:
+    """A new field ("Contact.Region__c") as a command names it: by its name alone, and with its object where the plan has a new field of that name on another."""
+    twins = {obj for obj, f in new_fields(plan) if bare(f["field"]).casefold() == bare(full).casefold()}
+    return full if len(twins) > 1 else full.split(".", 1)[1]
+
+
 def summary(plan: dict, only=None) -> list[dict]:
     """Every new field the plan proposes (or only those named), with what the ask shows: label, API name, type, object
     and the questions that use it."""
-    wanted = {bare(x) for x in only} if only else None
+    wanted = picks(only)
     used = questions(plan)
     rows = []
     for obj, field in new_fields(plan):
-        if wanted is not None and bare(field["field"]) not in wanted:
+        if not wanted(obj, field["field"]):
             continue
         rows.append({"label": question_label(field), "field_label": field_label(field), "api_name": field["field"].replace("*__", ""),
                      "type": type_text(field), "object": obj, "questions": used.get((obj, field["field"]), [])})
@@ -531,9 +547,9 @@ def generic_fits(plan: dict, org, only=None) -> dict:
             found = GENERIC.match(str((r.get("EntityParticle") or {}).get("QualifiedApiName") or r.get("EntityParticle.QualifiedApiName") or ""))
             if found and r.get("IsActive") is not False:
                 values.setdefault(found["kind"], []).append(str(r.get("Value")))
-    taken, out, wanted = used_names(plan), {}, {bare(x) for x in only} if only else None
+    taken, out, wanted = used_names(plan), {}, picks(only)
     for obj, field in new_fields(plan):
-        if obj != N + "Form_Submission__c" or (wanted is not None and bare(field["field"]) not in wanted):
+        if obj != N + "Form_Submission__c" or not wanted(obj, field["field"]):
             continue
         free = next((name for kind in generic_kind(field, values) for _, name in sorted(kinds.get(kind, [])) if bare(name) not in taken), None)
         if free:
@@ -553,8 +569,8 @@ def chat_creates(field: dict) -> bool:
 
 
 def chosen(plan: dict, only=None) -> list[tuple[str, dict]]:
-    wanted = {bare(x) for x in only} if only else None
-    return [(o, f) for o, f in new_fields(plan) if wanted is None or bare(f["field"]) in wanted]
+    wanted = picks(only)
+    return [(o, f) for o, f in new_fields(plan) if wanted(o, f["field"])]
 
 
 def home_ask(plan: dict, rows: list[dict], fits: dict, org: str | None = None, only=None, surface: str = "chat", cli: bool = False) -> str:
@@ -616,16 +632,20 @@ def use_generic(plan: dict, fits: dict) -> list[dict]:
             for v in node:
                 rename(v, old, new)
 
+    components = {c.get("key"): c for c in plan.get("components") or []}
+    twice = {name for (_, name) in fits if len({o for o, f in new_fields(plan) if bare(f["field"]) == bare(name)}) > 1}  # new on two objects: only this one's own sections follow
     for (obj, name), found in fits.items():
         for page in plan.get("pages") or []:
             for section in page.get("sections") or []:
+                on = (components.get(section.get("component")) or {}).get("object") or section.get("object") or "Form_Submission__c"
                 for field in section.get("fields") or []:
-                    if field.get("field") == name and field.get("new_field"):
+                    if field.get("field") == name and field.get("new_field") and fieldmeaning.object_key(field.get("object") or on) == fieldmeaning.object_key(obj):
                         field["label"] = question_label(field)
                         field.pop("new_field")
                         field.pop("meaning_check", None)
-        for part in ("pages", "payment", "url_parameters"):
-            rename(plan.get(part), name, found["field"])
+        for part in ([s for p in plan.get("pages") or [] for s in p.get("sections") or [] if fieldmeaning.object_key((components.get(s.get("component")) or {}).get("object") or s.get("object")) == fieldmeaning.object_key(obj)]
+                     if name in twice else [plan.get(k) for k in ("pages", "payment", "url_parameters")]):
+            rename(part, name, found["field"])
         changed.append({"question_field": name, "now": found["field"]})
     return changed
 
@@ -740,8 +760,9 @@ def chat_fields(plan: dict, org: str, check: dict, reader, only=None) -> dict | 
         raise ValueError(f"your org has these already, so nothing is created: {', '.join(sorted(map(str, there)))}. Run the build's dry run again")
     for obj, field in able:
         name = field["field"].replace("*__", "")
+        step = f"field:{obj}.{name}" if name in names else f"field:{name}"  # one step for each, though two objects have a field of one name
         names.append(name)
-        step, meta, label, full = f"field:{name}", metadata_json(field, form), question_label(field), f"{obj}.{stored(name, check['namespace'])}"
+        meta, label, full = metadata_json(field, form), question_label(field), f"{obj}.{stored(name, check['namespace'])}"
         values = [str(v.get("fullName")) for v in ((meta.get("valueSet") or {}).get("valueSetDefinition") or {}).get("value") or []]
         requests.append({"step": step, "kind": "create", "method": "POST", "path": cb.FIELD_PATH, "params": {"type": "CustomField", "fullName": full},
                          "type": "CustomField", "batch": "fields", **({"skillId": cb.FIELD_SKILL_ID} if cb.FIELD_SKILL_ID else {}),
@@ -755,7 +776,7 @@ def chat_fields(plan: dict, org: str, check: dict, reader, only=None) -> dict | 
         found = cb.read("fields/names", f"SELECT Id, DeveloperName, NamespacePrefix FROM CustomField WHERE Id IN ({ids})", "fields/names",
                         "The fields: found in the org." if len(made) > 1 else f"The field {made[0]['label']}: found in the org.", tooling=True)
         requests.append({**found, "names_of": {r["step"]: r["body"]["fullName"] for r in made}})
-    rows = summary(plan, names) if names else []
+    rows = summary(plan, [f"{o}.{f['field']}" for o, f in able]) if names else []
     it = "it" if len(rows) == 1 else "them"
     return chat_file("fields", org, check, requests, f"Create {'this field' if len(rows) == 1 else f'these {len(rows)} fields'} in {org}?\n"
                      + "\n".join(f"- {r['label']}: {r['api_name']}, {r['type']}, on {r['object']}" + short_said(r) for r in rows)
@@ -863,7 +884,8 @@ def made_before(plan: dict, check: dict, reader) -> list[tuple] | None:
     out = []
     for obj, field in new_fields(plan):
         name = field["field"].replace("*__", "")
-        out += [({"step": f"field:{name}", "label": question_label(field)}, f"{obj}.{r['QualifiedApiName']}") for r in reader.tooling_query(
+        step = f"field:{obj}.{name}" if any(r["step"] == f"field:{name}" for r, _ in out) else f"field:{name}"
+        out += [({"step": step, "label": question_label(field)}, f"{obj}.{r['QualifiedApiName']}") for r in reader.tooling_query(
             f"SELECT QualifiedApiName FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = '{obj}' "
             f"AND QualifiedApiName IN ({cb.quoted(sorted({name, stored(name, check['namespace'])}))})")]
     return None if reader.needs else out
@@ -1363,7 +1385,7 @@ def chat_main(args, plan: dict, only) -> int:
                      chat_assign(plan, org_name, check, args.person, reader, args.named, args.permission_set) if args.chat == "assign" else
                      chat_value(plan, org_name, check, args.field, args.value, reader))
             if reader.needs or state is None:
-                print(json.dumps({"reads": reader.needs, "next": "run each through the connector, save what came back under its key in the same file, and run "
+                print(json.dumps({"reads": reader.needs, "next": "run them all in one message, as parallel tool calls, save what came back under each key in the same file, and run "
                                   "this again; nothing is asked before they are in"}, indent=1))
                 return 0
             if "nothing_to_make" in state:
@@ -1374,11 +1396,11 @@ def chat_main(args, plan: dict, only) -> int:
                 import wholebuild
                 whole = saved_rows(args.answered)
                 cb.intact(whole)
-                state = wholebuild.carried(state, whole)
+                state = wholebuild.carried(state, whole, rows=args.rows)
                 pathlib.Path(args.answered).write_text(json.dumps(whole, indent=1, ensure_ascii=False))
             pathlib.Path(args.out).write_text(json.dumps(state, indent=1, ensure_ascii=False))
             if state.get("yes"):
-                print(json.dumps({"requests": len(state["requests"]), "next": state["next"]}, indent=1, ensure_ascii=False))
+                print(json.dumps({"requests": len(state["requests"]), **({"say_now": state["say_now"]} if state.get("say_now") else {}), "next": state["next"]}, indent=1, ensure_ascii=False))
                 return 0
             out = {"ask": state["ask"], "question": state["question"]["id"], "requests": len(state["requests"]), "next": "ask it, as written, in its own message, "
                    "and end the turn; on the yes, chatbuild.py yes with this question's id, then next and sent, " + ("every field at once, sent together in one message, "
@@ -1391,7 +1413,7 @@ def chat_main(args, plan: dict, only) -> int:
             row = cb.organization(org)
             fits = generic_fits(plan, org, only)
             if org.needs:
-                out = {"reads": org.needs, "next": "run each through the connector, save what came back under its key in one JSON file, and run this "
+                out = {"reads": org.needs, "next": "run them all in one message, as parallel tool calls, save what came back under each key in one JSON file, and run this "
                                                    "again with --rows <that file>; repeat while it prints reads"}
             elif args.home:
                 rows = summary(plan, only)
@@ -1442,7 +1464,7 @@ def main(argv=None):
     if not (args.list or args.out or chat) or (args.chat and not args.out):
         parser.error("--out is required, or --list to see the fields and the ask first")
     plan = json.loads(pathlib.Path(args.plan).read_text())
-    only = [bare(x.strip()) for x in (args.only or "").split(",") if x.strip()] or None
+    only = [x.strip() for x in (args.only or "").split(",") if x.strip()] or None
     catalog = pathlib.Path(args.catalog) if args.catalog else find_catalog(plan, pathlib.Path(args.plan))
     checked, errors = meaning_problems(plan, catalog, only)
     if errors:

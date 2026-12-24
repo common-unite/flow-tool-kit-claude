@@ -64,6 +64,7 @@ import reusedcomponent  # noqa: E402  a section drawn as the component the build
 import brandlook  # noqa: E402  whose look a form has
 import patterns  # noqa: E402  a section said by its common section's name (issue 719)
 import siblings  # noqa: E402
+from formdesign import fieldnames  # noqa: E402  every question on a field the org has
 import source_brief  # noqa: E402  the read's own line
 
 # FlowToolKit Forms is the plugin's own design-system/ folder (siblings.forms_dir; FTK_DESIGN_SYSTEM_DIR overrides it);
@@ -244,6 +245,7 @@ def main(argv=None) -> int:
         changes += builtrecord.rows(trial)
         changes += grouprules.apply(trial, planrules.load_ir(trial, base))  # and carries the rules the original puts on a group (issue 726)
         changes += sourcetext.apply(trial, planrules.load_ir(trial, base))  # each text the form no longer shows is named (issue 656)
+        changes += fieldnames.apply(trial, base)  # a package field an edit named without its prefix (issue 729)
         changes += hiddenrules.apply(trial, planrules.load_ir(trial, base))  # and each rule that reads another answer than the original's (issue 712)
         changes += built.look_for_pictures(trial, org_settings(config, trial))
         changes += rowcheck.apply(trial)  # last: what the build checks of repeating rows, on the section as it is drawn (issue 726)
@@ -268,7 +270,7 @@ def main(argv=None) -> int:
             warnings += more[1]
         # A brand kit without its yes is never drawn, on any draw: the canvas would show a look nobody chose
         brand, more = brandlook.problems(trial, brandlook.saved_kit(config, trial))
-        brand = brand + firstdraw.problems(trial)  # nor a first draw without what was asked for or loaded (issue 717)
+        brand = brand + fieldnames.problems(trial, base) + firstdraw.problems(trial)  # nor a first draw without what was asked for or loaded (issue 717)
         warnings += more
         for w in warnings:
             (later.append if stepwise else print)(f"  warning: {w}")
@@ -411,6 +413,7 @@ def main(argv=None) -> int:
                          "restyled with it.\""))
         closing_out += [f'    {closing.REUSED}: "{line}"' for line in closing.reuses(plan)]
         closing_out += [f'    {closing.CHOICES}: "{line}"' for line in closing.choices(plan)]
+        closing_out += [f'    {closing.STATED}: "{line}"' for line in fieldnames.unchecked(plan, base)]
         closing_out += [f"    {line}" for line in closing.facts(plan, planrules.load_ir(plan, base), args.mode == "chat")]
     org_read: list = []
     if real and talk:  # one question for the whole reply, whatever number of forms (the build line, printed, until every form is in an org)

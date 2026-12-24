@@ -11,12 +11,15 @@ question that moved is said to move and not to be taken off.
     before_the_yes(...)             the list as each question shows it
     WAY_BACK                        how the person gets back to the form as it is now
 """
+from __future__ import annotations
+
 import hashlib
 import html
 import json
 import re
 
 import chatbuild as cb
+import fieldmeaning  # the shared folder is on the path: chatbuild puts it there
 import recordcomponents
 import reusedcomponent
 import shortform
@@ -69,6 +72,31 @@ def _field(question: dict) -> str:
 def asks(value) -> set[str]:
     """The fields a section's questions fill in."""
     return {_field(q) for q in _parts(value)[0]} - {""}
+
+
+def asked_on(value, namespace: str | None = None) -> set[tuple[str, str]]:
+    """{(the object, the field)} of a section's questions, each without the org's own prefix: two objects can have a field of one name."""
+    obj = plain_object(shortform.section_form(value).get("object"), namespace) if value else ""
+    return {(obj, plain_field(v, namespace)) for q in _parts(value)[0] for k, v in q.items() if cb.bare_key(k) == "fieldName" and isinstance(v, str) and v} if value else set()
+
+
+def plain_field(name, namespace: str | None) -> str:
+    """One spelling for a field: a package's prefix is part of its name (its Region__c is not the org's own), the org's own prefix is not."""
+    name = str(name).rsplit(".", 1)[-1].replace("*__", N).casefold()
+    return name.removeprefix(f"{namespace.casefold()}__") if namespace and namespace != N.strip("_") else name
+
+
+def plain_object(name, namespace: str | None) -> str:
+    """An object as two are compared (fieldmeaning.object_key, the one rule), less the org's own prefix, which is no difference."""
+    name, own = str(name or ""), f"{namespace}__".casefold() if namespace else ""
+    return fieldmeaning.object_key(name[len(own):] if own and name.casefold().startswith(own) else name)
+
+
+def _one_object(was, now) -> bool:
+    """Whether two sections fill in the same object. One that shows a component does not say which, and then the field's name is all there is."""
+    if not was or not now or _component(was) or _component(now):
+        return True
+    return plain_object(shortform.section_form(was).get("object"), None) == plain_object(shortform.section_form(now).get("object"), None)
 
 
 def _made_up(node) -> set[str]:
@@ -299,6 +327,15 @@ def replaced(requests: list, ids: dict, sections: list) -> list[str]:
     return out
 
 
+def _within(stays: list, now: list) -> list[str]:
+    """A section's questions in another order: the one that moves and where to, when one did, so the person can say it back (issue 723). now: the questions as they will be, `stays` their old places."""
+    for at in reversed(range(len(stays))):
+        rest = stays[:at] + stays[at + 1:]
+        if rest == sorted(rest):
+            return [f"{_question(now[at])} moves {'after ' + _question(now[at - 1]) if at else 'to the top of the section'}"]
+    return ["the order of its questions"]
+
+
 def form_changes(was_form, now_form, came: set = frozenset()) -> list[str]:
     """What becomes of a section's questions, each by its label. What is taken off, or moved, is said apart (moved, questions_dropped). came: the fields of
     the questions another section asked until now."""
@@ -316,7 +353,7 @@ def form_changes(was_form, now_form, came: set = frozenset()) -> list[str]:
         out += [f"{_question(b)}: {', '.join(changes)}"] if changes else []
     stays = [n for a, b, n in pairs if a and b]
     if stays != sorted(stays):
-        out.append("the order of its questions")
+        out += _within(stays, [b for a, b, _ in pairs if a and b])
     used = [{str(q.get(k)) for q in side for k in q if cb.bare_key(k) == "conditionalLogic"} for side in (was, now)]
     others = [sorted(str(_plain(r, made)) for name, r in rules.items() if name not in names) for rules, names in ((was_rules, used[0]), (now_rules, used[1]))]
     out += [] if others[0] == others[1] else ["a rule on its form"]
@@ -365,7 +402,7 @@ def moved(requests: list, ids: dict, sections: list, left: list = (), reused: di
         for field in [f for f in was[step] if f and (f in now[step] or f in other[step])]:
             keep.setdefault(step, set()).add(field)
         for field, q in ((f, q) for f, q in was[step].items() if f and f not in now[step] and f not in other[step]):
-            to = next((x for x in writes if field in now[x["step"]] and field not in was[x["step"]]), None)
+            to = next((x for x in writes if field in now[x["step"]] and field not in was[x["step"]] and _one_object(forms[step][0], forms[x["step"]][1])), None)
             if to:
                 keep.setdefault(step, set()).add(field)
                 came.setdefault(to["step"], set()).add(field)
@@ -378,7 +415,7 @@ def moved(requests: list, ids: dict, sections: list, left: list = (), reused: di
                              + ("" if apart else f", from {cb.row_of(held, ids[step]).get(TITLE) or 'another section'}") + "".join(f"; {x}" for x in changes) + "."
                              + (" Salesforce cannot move a section to another page, so it is written again there." if apart and to["step"] not in ids else ""))
     for x in (x for x in left if x["what"] == "section"):
-        twice = [_question(q) for q in _parts(cb.row_of(held, x["id"]).get(FORM))[0] if any(_field(q) and _field(q) in f for f in now.values())]
+        twice = [_question(q) for q in _parts(cb.row_of(held, x["id"]).get(FORM))[0] if any(_field(q) and _field(q) in f and _one_object(cb.row_of(held, x["id"]).get(FORM), forms[at][1] or forms[at][0]) for at, f in now.items())]
         lines += [f"- The section {x.get('title') or 'untitled'} stays on {x['page']}, and the form then asks this twice: {'; '.join(twice)}. Take that section out in Form Builder after the update."] if twice else []
     return keep, lines, came
 
@@ -519,7 +556,8 @@ def follow_the_field(requests: list, ids: dict, rows: list, designs: dict, offer
     updates = [r for r in requests if r["kind"] == "update" and r.get("object") == cb.SECTION and r["step"] in ids and r["body"].get(FORM)]
     for r in updates:
         was = designs.get(_leaves(r, ids, held)) or cb.row_of(held, ids[r["step"]]).get(FORM)
-        follows |= {_field(q) for q in _parts(was)[0] if not any(cb.bare_key(k) == CHOICES and v for k, v in q.items())} if was else set()
+        at = str(shortform.section_form(was).get("object") or cb.SUBMISSION).replace("*__", N) if was else ""
+        follows |= {(at, _field(q)) for q in _parts(was)[0] if not any(cb.bare_key(k) == CHOICES and v for k, v in q.items())} if was else set()
 
     def without(node, obj):
         if isinstance(node, list):
@@ -527,17 +565,17 @@ def follow_the_field(requests: list, ids: dict, rows: list, designs: dict, offer
         if not isinstance(node, dict):
             return node
         key, named = next((k for k in node if cb.bare_key(k) == CHOICES), None), next((v for k, v in node.items() if cb.bare_key(k) == "fieldName"), None)
-        if key and isinstance(named, str) and _field(node) in follows and offered.get((obj, named.rsplit(".", 1)[-1].replace("*__", N))) == _choices(node[key]):
+        if key and isinstance(named, str) and (obj, _field(node)) in follows and offered.get((obj, named.rsplit(".", 1)[-1].replace("*__", N))) == _choices(node[key]):
             node = {k: v for k, v in node.items() if k != key}
         return {k: without(v, obj) for k, v in node.items()}
 
     for r in updates:
-        form = cb.opened_json(r["body"][FORM])
-        inner = cb.opened_json(form.get("formJsonConfig")) if isinstance(form, dict) else None
+        form = shortform.section_form(r["body"][FORM])
+        inner = form.get("formJsonConfig")
         if isinstance(inner, dict):
             left = without(inner, str(form.get("object") or cb.SUBMISSION).replace("*__", N))
             if left != inner:
-                r["body"][FORM] = shortform.packed({**form, "formJsonConfig": shortform.packed(left)})
+                r["body"][FORM] = shortform.stored(str(form.get("object") or cb.SUBMISSION).replace("*__", N), left)
 
 
 def told(requests: list, ids: dict, there: list, stay: list, rows: list, texts: dict, library: dict, reused: dict | None, designs: dict | None = None) -> tuple[list, list, list]:
@@ -613,7 +651,8 @@ def _in_one_shape(requests: list, ids: dict, sections: dict, designs: dict, made
         design = made.get(now_named)
         if design is None and (was_named == now_named or was_named not in designs):
             continue
-        old = designs.get(was_named) if was_named else row.get(FORM)
+        # a component's design is text with no wrapper too, and no section's form: it is opened here, and compared as it is stored
+        design, old = cb.opened_json(design), cb.opened_json(designs.get(was_named)) if was_named else row.get(FORM)
         if design is not None:
             new_home = was_named != now_named and bool(row)
             r["body"][FORM] = _slim(design, old if new_home and old else design, design)

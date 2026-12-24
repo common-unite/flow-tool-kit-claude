@@ -15,11 +15,13 @@ another's making, are never part of it: newfields.py stops or asks about each on
 """
 from __future__ import annotations
 
+import re
 import datetime
 import hashlib
 import json
 import pathlib
 import shlex
+import time
 
 import chatbuild as cb
 import newfields
@@ -121,7 +123,7 @@ def person(give_to: str | None, reader) -> dict:
 
 
 # ---------------------------------------------------------------- each step, against what the yes named
-def unnamed(state: dict, covers: dict, asked_lines=(), done_lines=()) -> list[str]:
+def unnamed(state: dict, covers: dict, asked_lines=(), done_lines=(), learned=()) -> list[str]:
     """What this step would do that the question did not name, in words. Empty: the yes covers all of it."""
     creates = [r for r in state["requests"] if r["kind"] != "read"]
     if state.get("change") == "fields":
@@ -131,21 +133,46 @@ def unnamed(state: dict, covers: dict, asked_lines=(), done_lines=()) -> list[st
         if "id" in wanted:
             same = (state.get("set_record") or {}).get("id") == wanted["id"] and state.get("held_by") == wanted["held"]
         else:
-            same = not state.get("set_record") and (state.get("permission_set"), state.get("set_label")) == (wanted["name"], wanted["label"])
+            same = not state.get("set_record") and ((state.get("permission_set"), state.get("set_label")) == (wanted["name"], wanted["label"]) or renamed(state, wanted))
         out += [] if same else [f"the permission set {state.get('set_label') or state.get('permission_set')} as it is now"]
         return out + [f"access to {r['body']['Field']}" for r in creates if r.get("object") == "FieldPermissions" and r["body"]["Field"] not in covers["fields"]]
     if state.get("change") == "assign":
         gives, people = state.get("gives") or {}, covers["people"]
-        out = [] if gives.get("set") == covers["set"]["name"] and "id" not in covers["set"] else [f"the permission set {gives.get('set') or 'your org has'}"]
+        out = [] if gives.get("set") in (covers["set"]["name"], covers["set"].get("made_as")) and "id" not in covers["set"] else [f"the permission set {gives.get('set') or 'your org has'}"]
         # the very user records the question named, each as it was then: never a name alone (issue 689)
         if people is None or not (gives.get("own") if people == OWN else gives.get("users") and gives["users"] == covers.get("users")
                                   and {p[:15] for p in gives.get("people") or []} == set(gives["users"])):
             out.append(f"giving it to {', '.join(gives.get('names') or ['them'])}")
         return out + [f"that it lets them {x}" for x in gives.get("opens") or ["do anything"] if x not in {f"see and change {f}" for f in covers["fields"]}]
     if "build_mode" in state:
-        known = {*asked_lines, *done_lines}
-        return [x.removeprefix("- ") for x in cb.as_asked(state["ask"]).split("\n") if x not in known]
+        facts = [*(state.get("learned") or []), *learned]
+        known = {x for line in (*asked_lines, *done_lines) for x in without_learned(facts, line)}
+        return [x.removeprefix("- ") for x in without_learned(facts, cb.as_asked(state["ask"])) if x not in known and not only_counts(state, x)]
     return ["this change"]
+
+
+def renamed(state: dict, wanted: dict) -> bool:
+    """Whether the set this step makes is the one the question named under the next free name, because somebody made one of that name since: a set of its own as
+    before, with the same fields, given to nobody the question did not name. It is told, and never asked about again (issue 723). Adding to a set that is there is not this."""
+    return bool(state.get("change") == "access" and "id" not in wanted and not state.get("set_record") and state.get("permission_set") != wanted["name"]
+                and re.fullmatch(re.escape(wanted["name"]) + r"_\d+", str(state.get("permission_set"))))
+
+
+def without_learned(learned: list, text: str) -> list[str]:
+    """The lines of the form's question that say what this build does. Left out is what it only learned from the org (`learned`: who can fill it in, a choice the org's
+    list lacks, a form of the same name): it creates nothing more, so it is told and never asked about again (issue 723). A changed plan is redrawn's."""
+    for fact in sorted((x for x in learned if x.strip()), key=len, reverse=True):
+        text = text.replace(fact, "")
+    return [" ".join(x.split()) for x in text.split("\n") if x.strip()]
+
+
+def learned_since(state: dict, asked: str) -> list[str]:
+    return [x for x in state.get("learned") or [] if x.strip() and x not in asked]
+
+
+def only_counts(state: dict, line: str) -> bool:
+    """A line of an update's question that says how many records it saves and where. Each change has a line of its own under it, and those are what is compared (issue 723)."""
+    return (state.get("yes_to") or {}).get("do") == ["update"] and bool(re.match(r"Update this form in .*\d+ .*:$|- Page \d+(?:, |$)(?!of )", line))
 
 
 def fewer(new: dict, old: dict) -> list[str]:
@@ -163,9 +190,9 @@ def unasked(new: dict, old: dict, done_lines=()) -> list[str]:
     def lines(state: dict) -> list[str]:
         text = "\n".join((state.get("whole") or {}).get("asked") or cb.as_asked(state["ask"]).split("\n"))
         text = text.replace(cb.reused_line(state["reused"]), "") if state.get("reused") else text
-        return [" ".join(x.split()) for x in text.split("\n") if x not in (state.get("who_can") or [])]  # who can fill it in is no act of this build's
+        return without_learned([*(new.get("learned") or []), *(old.get("learned") or [])], text)
     known = {*lines(old), *done_lines}
-    return [x.removeprefix("- ") for x in lines(new) if x not in known]
+    return [x.removeprefix("- ") for x in lines(new) if x not in known and not only_counts(new, x)]
 
 
 def usable(old: dict, new: dict, reuse: bool = False) -> str | None:
@@ -178,17 +205,39 @@ def usable(old: dict, new: dict, reuse: bool = False) -> str | None:
     return "that yes was given in another chat, or more than two hours ago" if cb.stale(old) else None
 
 
-def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, reuse: bool = False) -> dict:
+def read_since(rows: str | None, old: dict) -> bool:
+    """Whether the answers in this file came after that very yes, and just now: next_steps names a step's file of rows by the yes, whose id is made when
+    it is given, and the file was written within cb.JUST_READ. Each file counts once: used again, its older answers are not known to be new."""
+    path, yes_id = pathlib.Path(str(rows or "")), str(old.get("yes_id") or "")
+    try:
+        new = bool(yes_id) and path.stem.endswith(f"-{yes_id[:6]}") and path.name not in old.get("rows_used", []) and time.time() - path.stat().st_mtime <= cb.JUST_READ.total_seconds()
+    except OSError:
+        return False
+    old["rows_used"] = [*old.get("rows_used", []), path.name]
+    return new
+
+
+def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, reuse: bool = False, rows: str | None = None) -> dict:
     """The step's file with the whole build's yes, when that question named all it does. Else its own question, which says first what was not named.
     `then`, for the form: the plan that question was about, with the reuse its yes named. `reuse`: this is that same question written again
-    with the reuse, whether or not a field is still missing, so its age, its plan and its words are checked all the same (issue 689)."""
+    with the reuse, whether or not a field is still missing, so its age, its plan and its words are checked all the same (issue 689).
+    rows: the step's own file of answers. When they came after that yes, just now, they are the read that follows a yes, and the first change does
+    not wait for the same ones a second time (issue 721: a new permission set was read three times)."""
     old_yes = usable(old, new, reuse)
-    left = [] if old_yes else [*(fewer(new, old) if new.get("whole") else []), *unasked(new, old, done_lines)] if reuse else unnamed(new, old["whole"]["covers"], old["whole"]["asked"], done_lines)
+    left = [] if old_yes else [*(fewer(new, old) if new.get("whole") else []), *unasked(new, old, done_lines)] if reuse else unnamed(new, old["whole"]["covers"], old["whole"]["asked"], done_lines, old.get("learned") or ())
     if not old_yes and "build_mode" in new:  # the form itself: its question names pages and sections, so each question on them is held to the plan
         left += redrawn(new.get("as_planned") or {}, then or {}, (new.get("namespace_check") or {}).get("namespace"))
     if not old_yes and not left:
         new.update(question=old["question"] if reuse else {**new["question"], "answered": True}, yes=old["yes"], yes_id=cb.uuid.uuid4().hex, session=old["session"], active=cb.now().isoformat(),
                    next=COVERED)
+        news = learned_since(new, "\n".join([*((old.get("whole") or {}).get("asked") or []), cb.as_asked((old.get("question") or {}).get("text"))])) if "build_mode" in new else []
+        if renamed(new, old["whole"]["covers"]["set"]) if old.get("whole") else False:
+            was = old["whole"]["covers"]["set"]
+            was["made_as"] = new["permission_set"]  # the step that gives it to the person the question named looks for this one
+            news = [f"Your org has another permission set named {was['label']} now, made since your yes. I leave that one alone and make this form's own as {new['set_label']}, with the same access and nothing more."]
+        new.update({"say_now": news, "next": f"Say each line of say_now, asking nothing. {COVERED}"} if news else {})
+        if read_since(rows, old) and new["namespace_check"].get("namespace") == old["namespace_check"].get("namespace"):  # the same org: usable
+            cb.just_read(new, contents="build_mode" not in new)  # the form's file can hold answers of the question itself (still_stands): of those only the org's is new
         old["active"] = cb.now().isoformat()  # the build goes on, so its yes is not one left for hours
         cb.sealed(old)
         return cb.sealed(new)
@@ -217,7 +266,7 @@ def next_steps(state: dict, file: str = "<this file>") -> str:
     """What the yes starts, in order, each command whole: it runs as it is printed, and none writes over the file that holds the yes
     (issue 689). The form's own requests wait: they are written again once the fields are there."""
     plan, answered = shlex.quote(str(state.get("plan") or "plan.json")), f"--answered {shlex.quote(file) if file != '<this file>' else file}"
-    people, fields = state["whole"]["covers"]["people"], ",".join(sorted(f.split(".", 1)[1] for f in state["whole"]["covers"]["fields"]))
+    people, fields = state["whole"]["covers"]["people"], ",".join(sorted(newfields.called(state.get("as_planned") or {}, f) for f in state["whole"]["covers"]["fields"]))
     out = {step: cb.another_file(f"{step}.json", file) for step in ("fields", "access", "assign", "form-requests")}
     rows = {step: f"rows-{step}-{str(state.get('yes_id') or 'new')[:6]}.json" for step in out}  # of this yes alone: an earlier round's answers are never read again
     newer = f"python3 scripts/newfields.py {plan} --chat"

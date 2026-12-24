@@ -138,6 +138,11 @@ def canonical(obj: str | None) -> str:
     return N + obj if obj in PACKAGE_OBJECTS else obj
 
 
+def object_key(obj: str | None) -> str:
+    """An object's name as two are compared, with or without the package's prefix; none named is the Form Submission."""
+    return bare(obj or SUBMISSION).lower()
+
+
 def family(data_type: str | None) -> str | None:
     """A field's type from the catalog ('Text(80)', 'Formula (Currency)') as a family."""
     t = (data_type or "").lower()
@@ -437,10 +442,10 @@ def plan_problems(catalog: dict, plan: dict, only=None):
     means the same (or a slot that holds the answer) and that the plan does not say why it does not use."""
     errors, notes = [], []
     proposed, used = plan_new_fields(plan)
-    only = None if only is None else {bare(n) for n in only}
+    only = None if only is None else {(object_key(o) if o else "", bare(name)) for o, _, name in (ns(n).rpartition(".") for n in only)}  # "Contact.Region__c" is only that object's
     own = {(obj, bare(field["field"])) for obj, field, _ in proposed}  # created since, and in a newer catalog: never its own candidate
     for obj, field, where in proposed:
-        if only is not None and bare(field["field"]) not in only:
+        if only is not None and not {("", bare(field["field"])), (object_key(obj), bare(field["field"]))} & only:
             continue
         label = field.get("label") or field.get("source_label") or field.get("short_label") or bare(field["field"]).removesuffix("__c").replace("_", " ")
         found = check(catalog, obj, label, field.get("description") or "", plan_kind(field) or kind_of(field.get("type"), field.get("options")),

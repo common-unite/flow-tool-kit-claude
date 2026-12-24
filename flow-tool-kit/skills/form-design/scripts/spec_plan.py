@@ -40,13 +40,14 @@ sys.path.insert(0, str(HERE))
 import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
-from formdesign import checks, firstdraw, ladder, payamount, planrules  # noqa: E402
+from formdesign import checks, fieldnames, firstdraw, ladder, nearfield, payamount, planrules, sourceref, subject  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  which rows are one address, one copy for every skill
+import fieldmeaning  # noqa: E402  an object's name as it is compared
 import brandlook  # noqa: E402  whose look a form has
 import chatcreates  # noqa: E402  a field that lacks some of a question's choices
 import availability  # noqa: E402  the window's rules (issue 544), one copy shared with build-template
@@ -232,7 +233,7 @@ def resolve(ref: str, fields: list, dates: dict) -> tuple[dict | None, str]:
         return hits[0], ""
     if hits:
         return None, f"{ref!r} is the label of {len(hits)} questions ({', '.join(str(h.get('id')) for h in hits)}): use the source id"
-    return None, f"{ref!r} is no question of the source: use a source id from the read"
+    return sourceref.guessed(ref, fields)  # an id written before the read was seen (issue 729)
 
 
 def source_signers(ir: dict, asked: list) -> dict:
@@ -359,8 +360,12 @@ def from_catalog(spec, ir: dict, asked: list, dates: dict) -> None:
     said = [q["ref"] for s in spec.sections() for q in s["questions"]] + [ref for ref, _, _ in spec.drops]
     taken = {f.get("id") for f in (resolve(ref, asked, dates)[0] for ref in said) if f}
     used: set = set()
+    listed = {id(s): {f.get("id") for f in (resolve(q["ref"], asked, dates)[0] for q in s["questions"]) if f} for s, _ in named}
+    carved = sourceref.carve(named, groups, title_of, taken, brief, {k for k in groups if (nodes.get(k) or {}).get("tag") == "page"}, listed)  # asked under another heading: found by its questions (issue 729)
     for section, words in named:
         known = patterns.section(words[0].lower()) if words else None
+        kinds = patterns.consent_kinds(words)  # "consents photo" (issue 729)
+        words = words[:1] if kinds else words
         variants = [v["id"] for v in (known or {}).get("variants") or []]
         if known is None or len(words) > 2 or words[1:] and words[1].lower() not in variants:
             spec.errors.append(f"line {section['line']}: common {' '.join(words)!r} is not a common section" + (
@@ -370,31 +375,36 @@ def from_catalog(spec, ir: dict, asked: list, dates: dict) -> None:
 
         def is_it(key) -> bool:
             asks = {"Header_Title__c": title_of[key], "fields": groups[key], "component_type": "Repeater" if (nodes.get(key) or {}).get("repeat") else None}
+            if kinds and set().union(*(patterns.consents_asked(f.get("label")) for f in groups[key])) != set(kinds):
+                return False
             return patterns.best_section(asks) == want[0] and (want[1] in (None, "second_address") or patterns.variant_of(want[0], asks) == want[1])
         free = [key for key in groups if key not in used]
         hits = [key for key in free if section["title"] and _plain(_unnumbered(title_of[key])) == _plain(_unnumbered(section["title"]))]
         # a whole page of a source is never taken for one section on its questions alone: a described form's pages are its sections
         hits = hits or [key for key in free if (brief or (nodes.get(key) or {}).get("tag") != "page") and is_it(key)]
+        if id(section) in carved:
+            hits = [""]
         lines = [(resolve(q["ref"], asked, dates)[0], q) for q in section["questions"]]
-        first, fill = next((f for f, _ in lines if f), None), None
-        if not hits and first:  # a source with no section headings (a PDF's pages): from the first question listed to the next one listed
-            mine = {f.get("id") for f, _ in lines if f}
+        first, fill = next((f for f, _ in lines if f), None), carved.get(id(section))
+        on_page = first and (nodes.get(starter_plan.place_of(first, nodes)[0]) or {}).get("tag") == "page"
+        if first and not kinds and (not hits or fill is not None and on_page):  # a source with no section headings (a PDF's pages): from the first question listed to the next one listed
+            mine = {f.get("id") for f in [*(f for f, _ in lines if f), *(fill or [])]}
             place = starter_plan.place_of(first, nodes)[0]
-            hits, fill = [""], []
+            hits, fill = [""], list(fill or [])
             for f in asked[asked.index(first):]:
                 if f.get("id") in taken and f.get("id") not in mine or starter_plan.place_of(f, nodes)[0] != place:
                     break
-                fill.append(f)
+                fill += [f] if f not in fill else []
         if len(hits) != 1:
-            which = f"{len(hits)} sections of the source are that ({', '.join(repr(title_of[k]) for k in hits)})" if hits else "no section of the source is that"
-            spec.errors.append(f"line {section['line']}: common {' '.join(words)}: {which}: write its title as the source prints it, or its first question under it")
+            which = f"{len(hits)} sections of the source are that ({', '.join(repr(title_of[k]) for k in hits)})" if hits else "nothing the source asks reads as that"
+            spec.errors.append(f"line {section['line']}: common {' '.join(words)}: {which}: type the source id of its first question on the line under it")
             continue
         key = hits[0]
         if fill is None:
             used.add(key)
         section["title"] = section["title"] or title_of.get(key) or known["title"]
         order = [f.get("id") for f in asked]
-        lines += [(f, {"ref": str(f.get("id")), "opts": [], "line": section["line"]}) for f in (fill if fill is not None else groups[key]) if f.get("id") not in taken]
+        lines += [(f, {"ref": str(f.get("id")), "opts": [], "line": section["line"]}) for f in (fill if fill is not None else groups[key]) if f.get("id") not in taken or id(section) in carved and f.get("id") not in listed[id(section)]]
         lines.sort(key=lambda x: order.index(x[0].get("id")) if x[0] else len(order))
         section["questions"] = [q for _, q in lines]
 
@@ -723,7 +733,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         """A source node's place in the spec: the spec section of the first question under it, else its parent's."""
         for i in asked_ids:
             if i in where and node_id in ancestors(by_id[i].get("section_id") or by_id[i].get("section_path"), nodes):
-                return where[i] if nodes[node_id].get("tag") != "page" else page_of[where[i]]
+                return where[i] if nodes[node_id].get("tag") != "page" or brief and sourceref.one_of_many(node_id, where, page_of, by_id) else page_of[where[i]]
         parent = (nodes.get(node_id) or {}).get("parent_id")
         return mapped(parent) if parent in nodes else None
 
@@ -911,24 +921,7 @@ def _reads(node, sid) -> list:
     return [r for v in node for r in _reads(v, sid)] if isinstance(node, list) else []
 
 
-def _follow(node, sid, obj: str, old: str, new: str, on: str = "") -> None:
-    """What reads this one question goes with it to its field: by its source id, else by the field's name on the question's own
-    object. Another object's field of the same name, its question and its rules stay as they are (issue 717, second review)."""
-    if isinstance(node, list):
-        for v in node:
-            _follow(v, sid, obj, old, new, on)
-    elif isinstance(node, dict):
-        on = "" if "control" in node else node.get("object") or on  # a question's object is not that of the rule on it
-        if "control" not in node and isinstance(node.get("field"), str):
-            named = not node.get("source_id") and _object(on) == obj and ladder.same_field(node["field"], old)
-            if sid and node.get("source_id") == sid or named:
-                node["field"] = new
-        for v in node.values():
-            _follow(v, sid, obj, old, new, on)
-
-
-def _object(name) -> str:
-    return str(name or "Form_Submission__c").removeprefix("FlowToolKit__").lower()
+_object = fieldmeaning.object_key  # one rule for whether two names are the same object
 
 
 def _fits(entry: dict, info: dict) -> bool:
@@ -962,7 +955,7 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
     objects = {_object(o): d.get("fields") or {} for o, d in (fields_doc.get("objects") or {}).items()}
     used = {(_object(f.get("object")), str(f.get("field") or "").lower()) for _, s in plan_sections(plan) for f in s["fields"]
             if not f.get("new_field")}
-    out = []
+    out, near = [], []
     for _, section in plan_sections(plan):
         for entry in section["fields"]:
             sid = entry.get("source_id")
@@ -987,6 +980,8 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
             if name is None or (obj, name.lower()) in used:
                 if held and (obj, held.lower()) in used:
                     out.append(_own_name(plan, entry, held, known, used, obj, sid))
+                elif not refused:
+                    near.append((entry, obj, known, sid))
                 continue
             used.add((obj, name.lower()))
             _follow_type(entry, known[name])
@@ -997,10 +992,14 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
             entry.update(field=name, status="supported", placement=f"{where}: the org's existing field, from the component library")
             if old and old != name:  # every rule, payment line and link parameter follows the question to its field
                 for part in ("pages", "payment", "url_parameters"):
-                    ladder.rename(plan.get(part), old, name)
+                    ladder.rename(plan.get(part), old, name, sid, entry.get("object"))
             line = (f"LIBRARY: {sid or 'the added line'} {entry.get('label')!r} uses the org's existing field {entry.get('object') or 'Form_Submission__c'}."
                     f"{name} ({why}), no new field")
             out.append({"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": why, "line": line})
+    for entry, obj, known, sid in near:  # once every question has its field: one that holds another answer is never offered
+        said = nearfield.said(entry, {n: i for n, i in known.items() if (obj, n.lower()) not in used}, sid, _fits)
+        used |= {(obj, m["field"].lower()) for m in said}
+        out += said
     return out
 
 
@@ -1020,7 +1019,7 @@ def _whole_list(plan: dict, entry: dict, known: dict, used: set, sid: str) -> di
     entry.update(field=name, status="supported", field_values=stored(known[name]),
                  placement=f"{'submission' if obj == _object(None) else 'source-object'}: the org's existing field, from the component library")
     for part in ("pages", "payment", "url_parameters"):
-        _follow(plan.get(part), sid, obj, old, name)
+        ladder.rename(plan.get(part), old, name, sid, obj)
     gone = f"{entry.get('label')!r} offers {', '.join(map(str, lacked))}, not in the list its field"
     plan["decisions"] = [d for d in plan.get("decisions") or [] if not str(d.get("what")).startswith(gone)]
     return {"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": "the same label and every choice",
@@ -1212,6 +1211,8 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
         for row, candidate in rows:
             for view, fields in ocmatch.component_views(candidate, {}):
                 fit = ocmatch.meaning(design, fields)
+                if not subject.same(section, row.get("label") or row["name"], row.get("object"), fields, fit["score"]):
+                    continue  # the same questions about someone or something else: never offered, never named as close (issue 729)
                 if not fit["held"] or row.get("packaged") and fit["missing"]:
                     continue  # a packaged one that lacks a question is no news: only the org's own near miss is named
                 no, usable = None, False
@@ -1365,7 +1366,10 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         if settings.get("field"):
             for key in ("new_field", "meaning_check"):
                 entry.pop(key, None)
-            entry.update(field=settings["field"], placement="submission: the field the spec picked", status="supported")
+            name, wrong, sure = fieldnames.settled(settings["field"], (library or {}).get("fields"), entry.get("object"))
+            if wrong and not settings.get("lookup"):  # a lookup the org lacks is a line on the decide board (missing_lookup)
+                errors.append(f"line {q['line']}: {i}: {wrong}: name one it has, or write \"| new\"")
+            entry.update(field=name, placement=fieldnames.OWN if sure and not name.startswith(fieldnames.N) else "submission: the field the spec picked", status="supported")
         elif "new" in settings:
             entry.update(field=settings["new"] or starter_plan.api_name(entry["label"], set()), new_field=True, status="verify",
                          placement="submission: a new field, the spec's pick")

@@ -95,7 +95,8 @@ def common_pages(capture: dict) -> int:
         if not words:
             continue
         differs = {k: page.pop(k) for k in ("without", "labels") if page.get(k)}
-        whole = patterns.expand({"common_section": words[0], **({"common_variant": " ".join(words[1:])} if words[1:] else {}),
+        kinds = patterns.consent_kinds(words)
+        whole = patterns.consent_block(kinds, differs.get("labels")) if kinds else patterns.expand({"common_section": words[0], **({"common_variant": " ".join(words[1:])} if words[1:] else {}),
                                  **({"differences": differs} if differs else {})}, packaged=fieldfit.packaged())
         fields = []
         for f in whole["fields"]:

@@ -212,6 +212,8 @@ def template_facts(sections: list, fields_doc: dict, t: Tally) -> None:
             if shown:
                 t.add("headers.style", "divider" if val(row, f"{NS}Header_Display__c") == "Divider" else val(row, f"{NS}Header_Style__c") or "classic")
         config = parse_json(val(row, f"{NS}FormConfigJSON__c"))
+        if "formSelectionMode" not in config and any(k in config for k in ("*__sections__r", f"{NS}sections__r")):
+            config = {"formSelectionMode": "custom", "formJsonConfig": config}  # a form with no wrapper around it, which the package reads too (issue 721)
         if config.get("formSelectionMode") == "custom":
             root = bare_keys(parse_json(config.get("formJsonConfig")))
             if root:

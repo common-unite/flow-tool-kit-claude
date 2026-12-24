@@ -82,7 +82,21 @@ def options(field: dict) -> list[str]:
 
 def used_names(plan: dict) -> set[str]:
     """Every field name the plan uses, in a question, a rule, a mapping or a link parameter: a packaged field holds one answer."""
-    return set(re.findall(r"[A-Za-z][A-Za-z0-9_]*__c", json.dumps(plan).replace(N, "").replace("*__", "")))
+    said = {**plan, "library_matches": None, "components": [{k: v for k, v in c.items() if k not in SUGGESTED} for c in plan.get("components") or []]}
+    return set(re.findall(r"[A-Za-z][A-Za-z0-9_]*__c", json.dumps(said).replace(N, "").replace("*__", "")))
+
+
+SUGGESTED = ("library_match", "library_closest")  # a component only suggested holds no answer yet (issue 729)
+
+
+def suggested_names(plan: dict) -> dict[str, set]:
+    """{packaged field: the components it is suggested with}: kept free for that section's own questions, never for another's. An About
+    you whose suggestion held the respondent's name, email and phone lost those very fields to generic Text Questions."""
+    out: dict = {}
+    for c in plan.get("components") or []:
+        for name in used_names({"components": [{k: v for k, v in (c.get("library_match") or {}).items() if k in ("holds", "submission_map")}]}):
+            out.setdefault(name, set()).add(c.get("key"))
+    return out
 
 
 def rejected(field: dict) -> set[str]:
@@ -236,7 +250,7 @@ PART_TYPES = {"Checkbox": {"Checkbox"}, "FileUpload": {"LongTextArea"}, "Picklis
 LISTS_PEOPLE = ("household_members", "optional_identity")  # settled last: their first and last name are also the respondent's
 
 
-def catalog_parts(plan: dict, components: dict, used: set) -> tuple[dict, dict]:
+def catalog_parts(plan: dict, components: dict, used: set, kept: dict | None = None) -> tuple[dict, dict]:
     """({question: (packaged field, why)}, {packaged field: the question it is held for}) over every common section of the plan:
     each part goes to the question whose own words say it is that part (patterns.claims), and is held for it even when that
     question is saved elsewhere or its type does not fit, so a look-alike never takes it."""
@@ -247,12 +261,13 @@ def catalog_parts(plan: dict, components: dict, used: set) -> tuple[dict, dict]:
     for section in sorted(marked, key=lambda s: s["common_section"] in LISTS_PEOPLE):
         pattern, title = section["common_section"], str(section.get("Header_Title__c") or "")
         fields = section.get("fields") or []
+        theirs = {n for n, keys in (kept or {}).items() if section.get("component") not in keys}
         for i, names in patterns.claims(pattern, fields, title).items():
             field = fields[i]
             if not on_submission(field, section, components):
                 continue
             # A reference's phone is never the main submission's second contact: only its row's (commonshape.ROW_PLACEMENT)
-            free = [n for n in names if n not in used and n not in held and n in rows and not (pattern == "references" and fm.PERSON.match(n))]
+            free = [n for n in names if n not in used and n not in theirs and n not in held and n in rows and not (pattern == "references" and fm.PERSON.match(n))]
             fit = next((n for n in free if n not in rejected(field) and fits_part(field, rows[n])), None)
             if fit or free:
                 held[fit or free[0]] = id(field)
@@ -292,18 +307,23 @@ def forget(plan: dict, name: str) -> None:
         plan["questions"] = [q for q in plan["questions"] if not said.search(json.dumps(q))]
 
 
-def rename(node, old: str, new: str) -> None:
-    """Every rule, mapping and link parameter follows the question to its field. A packaged field of the same name is another
-    field: a new "Mailing_Street__c" moved to a slot never takes the Address component's FlowToolKit__Mailing_Street__c with it."""
-    if isinstance(node, dict):
-        for k, v in node.items():
-            if k == "field" and isinstance(v, str) and same_field(v, old):
-                node[k] = new
-            else:
-                rename(v, old, new)
-    elif isinstance(node, list):
+def rename(node, old: str, new: str, sid=None, obj: str = "Form_Submission__c", on: str = "") -> None:
+    """What reads this one question goes with it to its field, every rule, amount and link parameter: by its source id, else by the
+    field's name on the question's own object. Another object's field of the same name, its question and its rules stay as they are
+    (issue 717, second review; issue 729), and so does another question here: the question itself is the caller's to change. A
+    packaged field of the same name is another field: a new "Mailing_Street__c" moved to a slot never takes the Address
+    component's FlowToolKit__Mailing_Street__c with it."""
+    if isinstance(node, list):
         for v in node:
-            rename(v, old, new)
+            rename(v, old, new, sid, obj, on)
+    elif isinstance(node, dict):
+        on = "" if "control" in node else node.get("object") or on  # a question's object is not that of the rule on it
+        if "control" not in node and isinstance(node.get("field"), str):
+            named = not node.get("source_id") and fm.object_key(on) == fm.object_key(obj) and same_field(node["field"], old)
+            if sid and node.get("source_id") == sid or named:
+                node["field"] = new
+        for v in node.values():
+            rename(v, old, new, sid, obj, on)
 
 
 def same_field(a: str, b: str) -> bool:
@@ -325,7 +345,7 @@ def place(plan: dict) -> list[str]:
     from . import commonshape  # noqa: E402  it reads the plan the way the starter leaves it
     commonshape.mark(plan)
     components = {c.get("key"): c for c in plan.get("components") or []}
-    used = used_names(plan)
+    used, kept = used_names(plan), suggested_names(plan)
     others = otherparty.of_plan(plan)
     drafted = not planrules.has_source_form(plan)
     types = {name: info["type"] for name, info in cat["fields_index"][fm.SUBMISSION]["fields"].items()}
@@ -334,7 +354,7 @@ def place(plan: dict) -> list[str]:
             for field in section.get("fields") or []:
                 if id(field) in others and field.get("new_field"):
                     otherparty.reject(field, others[id(field)])
-    own, held = catalog_parts(plan, components, used)
+    own, held = catalog_parts(plan, components, used, kept)
     for p, page in enumerate(plan.get("pages") or []):
         for s, section in enumerate(page.get("sections") or []):
             for i, field in enumerate(section.get("fields") or []):
@@ -343,7 +363,7 @@ def place(plan: dict) -> list[str]:
                 if fm.bare(field["field"]) in planrules.ROLE_FIELDS:  # the guardian's own field, named for the role: never moved
                     continue
                 refused = rejected(field)
-                taken = used | {name for name, who in held.items() if who != id(field)}  # another question's part
+                taken = used | {name for name, who in held.items() if who != id(field)} | {n for n, keys in kept.items() if section.get("component") not in keys}  # another question's part
                 meant = named(field, cat, taken, refused, section["fields"][:i], str(section.get("Header_Title__c") or ""), drafted)
                 mine = own.get(id(field))
                 # A consent's packaged field of its own (the liability waiver's) says more than "I agree" does
@@ -360,7 +380,7 @@ def place(plan: dict) -> list[str]:
                 if field.get("status") == "verify":
                     field["status"] = "supported"
                 for part in ("pages", "payment", "url_parameters"):
-                    rename(plan.get(part), old, new)
+                    rename(plan.get(part), old, new, field.get("source_id"), field.get("object"))
                 forget(plan, old)
                 ch.append(f"pages[{p}].sections[{s}].fields[{i}].field: {json.dumps(old)} -> {json.dumps(new)} ({why})")
     if drafted:

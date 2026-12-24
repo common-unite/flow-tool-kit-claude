@@ -11,6 +11,8 @@ form). Names are cut to 40 characters. The form's id here is a base-25 hash of t
 plan.json so a rebuild keeps the same name. Sections, fields, rules and conditions are named by the Python Form
 Builder (shared lib formchoices.py and formbuilder.py), from the tag, exactly as the Form Builder names them.
 """
+from __future__ import annotations
+
 import hashlib
 import pathlib
 import re
