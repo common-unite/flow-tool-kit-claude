@@ -29,7 +29,7 @@ ONE = "The reply's one ask, as it is, last before the canvas link that ends the 
 STATED = "Not asked in this reply, which has its one ask: say it as one statement, as it is"
 # Issue 528: the build step was the chat's own line, and every 2.2.53 brief reply worded it as a second ask ("Tell me which
 # org it goes in"). The draw prints it, said as printed; which org is asked only when the build starts (asking.md)
-BUILD = "Nothing is in Salesforce yet; the build starts in the org you name, after a yes that names it."
+BUILD = "Nothing is in Salesforce yet; the build starts only after your yes."  # which org is in the list, never asked of them again (issue 734)
 BUILD_SAID = "The build line, said once as printed, a statement before the one ask, never a question about the org"
 # A placeholder the starter writes into the form's own words ("[program contact]", "[two business days]")
 PLACEHOLDER = re.compile(r"\[[^\[\]<>{}]{2,60}\]")
@@ -38,6 +38,8 @@ CHOICES = "Choices a field does not have, said in this reply as printed, a state
 PAYMENT = "The payment that waits for its amount, said in this reply as printed, a statement"
 FLOWS = ("Each flow this design needs, said in this reply as printed, a statement: the way without a flow first. Never offer to save a flow in the org or ask a yes for it")
 PICTURES = "Each picture that is not on the form yet, said in this reply as printed, a statement"
+ORG = "What the org's own answers mean for this form, said in this reply as printed, a statement"
+RULES = "The rules the original has and this design does not, said in this reply as printed, a statement"
 TABLE = "A limit in the original's own table to check, said in this reply as printed and never worked out again, a statement"
 # Words before a clickable question card fold away with the steps, so a reply that ended in one showed nobody its version (issue 712)
 IN_VIEW = "unless an earlier reply said it and asked its question in plain text: words before a question card fold away, so after a card it is said here"
@@ -81,14 +83,15 @@ def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", 
         how, ask, _ = kept[0]
         out.append(f"{indent}{ONE}. {how}\n{indent}" + ask.replace("\n", "\n" + indent))
     elif org and not built:  # nothing else to decide and the org is known: its yes is the build's (issue 717)
-        out.append(f"{indent}{ONE}. Its yes names the org:\n{indent}Shall I build {'it' if forms == 1 else 'them'} in {org}?")
+        out.append(f"{indent}{ONE}. Its yes is the build's:\n{indent}Shall I build {'it' if forms == 1 else 'them'} in {org}?")
     else:
         out.append(f"{indent}This reply asks nothing: it ends on the canvas link and the next step as one statement.")
     return out
 
 
-LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, PAYMENT, FLOWS, PICTURES, TABLE, CREATES, VERSION, READ)
+LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, PAYMENT, FLOWS, PICTURES, TABLE, CREATES, VERSION, READ, ORG, RULES)
 REPLY = "THE REPLY, said as printed. Your assumptions and any difference left go after its look line, one short line each:"
+SAID = "What to know before you answer ({n}):"
 
 
 def reply(lines_out: list, opening: str, look: str, link: str, org_read: bool = False) -> list[str]:
@@ -108,7 +111,11 @@ def reply(lines_out: list, opening: str, look: str, link: str, org_read: bool = 
             said = text[len(label) + 2:].strip()
             said = said[1:-1] if said[:1] == '"' and said[-1:] == '"' else said
             (head if label in (VERSION, READ) else middle).append(said)
-    return [REPLY, opening, *head, look, *middle, *([ORG_LINES] if org_read else []), *ask, link, "END OF THE REPLY"]
+    middle = list(dict.fromkeys(middle))
+    last = [x for x in middle if x == BUILD]
+    middle = [x for x in middle if x != BUILD]
+    listed = ([SAID.format(n=len(middle)), *(f"{n}. {x}" for n, x in enumerate(middle, 1))] if len(middle) > 1 else middle) + last  # counted, so one left out shows (issue 734)
+    return [REPLY, opening, *head, look, *listed, *([ORG_LINES] if org_read else []), *ask, link, "END OF THE REPLY"]
 
 
 def together(asked: list) -> list:
@@ -135,7 +142,7 @@ def reuses(plan: dict) -> list[str]:
     out = []
     for c in plan.get("components") or []:
         match = c.get("library_match") or {}
-        if not match.get("name") or match.get("answer") == "new":
+        if not match.get("name") or match.get("answer") == "new" or c.get("decision") != "reuse" and not reusedcomponent.worth(match):
             continue
         close = f" ({reusedcomponent.percent(match)})" if match.get("score") else ""
         then = ("which it reuses" if c.get("decision") == "reuse" else "which the build reuses unless you say to build it new"
@@ -146,7 +153,7 @@ def reuses(plan: dict) -> list[str]:
 
 def choices(plan: dict) -> list[str]:
     """Each question whose field lacks some of its choices, and what a chat can do about it, true for that field (issue 705)."""
-    first = "" if in_org(plan) else f" {ORG_READ}"
+    first = "" if in_org(plan) or ((plan.get("intake") or {}).get("org_read") or {}).get("name") else f" {ORG_READ}"
     return [chatcreates.choice_ways(str(f.get("label") or f["field"]), str(f["field"]), f["add_values"], obj=s.get("object")) + "." + first
             for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or [] if chatcreates.lacking(f)]
 
@@ -168,7 +175,7 @@ def org_check(plans: list, org: str) -> list[str]:
     """What is read in the org the ask names, beside the publish calls and before the reply (issue 726): a build found a form of the same
     name, and that the org was production, only after the yes, and asked for another. Everything else its question rests on is in the
     component library or the plan."""
-    fresh = [p for p in plans if not in_org(p)]
+    fresh = [p for p in plans if not in_org(p) and not (p.get("intake") or {}).get("org_read")]
     names = [str((p.get("template") or {}).get("Name") or "").strip() for p in fresh]
     names = list(dict.fromkeys(n for n in names if n))
     if not org or not names:
@@ -177,7 +184,7 @@ def org_check(plans: list, org: str) -> list[str]:
     out = [f"ORG READ, in the same message as the first call, read only, in {org}. One query each (Headless 360: dispatch_readonly, GET, {QUERY}, the query as `q`):",
            # One row a name, however many forms have it, so no name is crowded out; a long list goes in several reads
            *(f"  SELECT Name, COUNT(Id) FROM FlowToolKit__Form_Template__c WHERE Name IN ({', '.join(quoted[n:n + 40])}) GROUP BY Name" for n in range(0, len(quoted), 40)),
-           '    Each row: the reply says "Your org already has a form named <Name>, and a yes makes another one with that name."']
+           '    Each row: the reply says "' + buildlist.SAME_NAME.format(form="<Name>") + '"']
     if any((p.get("intake") or {}).get("org_unresolved") or not (p.get("intake") or {}).get("org_kind") for p in fresh):
         out += ["  SELECT Name, IsSandbox FROM Organization",
                 f'    The reply says "<Name> is a sandbox." or "<Name> is production, not a sandbox.", in place of the line that says it is not checked.']

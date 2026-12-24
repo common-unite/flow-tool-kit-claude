@@ -232,7 +232,7 @@ def only_changes(requests: list, ids: dict, rows: list) -> tuple[list, list]:
     made = [r for r in requests if r["step"] == "sections/made"]
     out = [*template, *first]
     out += of[cb.PAGE] + (cb.level_reads(cb.PAGE, plain[cb.PAGE], "level:page") if of[cb.PAGE] else []) + made
-    out += of[cb.SECTION] + (cb.level_reads(cb.SECTION, plain[cb.SECTION], "level:section") if plain[cb.SECTION] else [])
+    out += of[cb.SECTION] + (cb.level_reads(cb.SECTION, plain[cb.SECTION], "level:section", listed_next=True) if plain[cb.SECTION] else [])
     return [*out, cb.listing("page"), cb.listing("section")], same
 
 

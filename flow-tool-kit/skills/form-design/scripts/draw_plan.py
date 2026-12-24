@@ -55,7 +55,7 @@ sys.path.insert(0, str(HERE))
 from formdesign import boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import builtrecord  # noqa: E402  the rows a decision says are the section's
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
-from formdesign import built, closing, correcting, fieldfit, firstdraw, grouprules, hiddenrules, original, rowcheck, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
+from formdesign import built, closing, correcting, fieldfit, firstdraw, grouprules, hiddenrules, original, orgread, replycheck, rowcheck, rulecount, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -161,6 +161,8 @@ def main(argv=None) -> int:
                          "Both upload the pictures (one call) and copy a brand kit's (one call)")
     ap.add_argument("--record-blobs", metavar="JSON", help="the /_blob/ urls the PICTURES calls returned, by name: recorded in "
                                                            "blobs.json first, so this draw shows them")
+    ap.add_argument("--org-rows", metavar="FILE", help="chat, the first draw: the answers of the ORG READS it printed, by key, or none when no read could be made. "
+                                                       "They go on the plan before it is drawn")
     ap.add_argument("--out", help="the canvas folder (default: design/ beside the first plan)")
     ap.add_argument("--config", help=f"the project config (default: {CONFIG_NAME} next to the first plan or above it)")
     ap.add_argument("--kit", help="the FlowToolKit Forms design system folder (default: the plugin's design-system/ folder)")
@@ -224,6 +226,9 @@ def main(argv=None) -> int:
     config, config_path = find_config(paths[0].parent, args.config)
     kit = find_kit(args.kit)
     kits = find_kits(kit)
+    if args.org_rows and not args.check:  # before the checks: the canvas is drawn from what the org said (issue 734)
+        for line in orgread.take(plans, args.org_rows, lambda plan: org_settings(config, plan).get("audiences")):
+            print(line)
     types_path = kit_file("components/index.d.ts", kit)
     types = kittypes.load(types_path) if types_path else None
     if types is None:
@@ -231,6 +236,7 @@ def main(argv=None) -> int:
     # Every draw stops on a plan error, the first chat draw and the progressive canvas included (2.2.15's strict draw)
     failed = False
     later = []  # the progressive canvas says its warnings once, with the last batch
+    warned: dict = {}  # by plan: what the reply says of them (rulecount)
     for path, plan in plans:
         base = path.parent
         trial = copy.deepcopy(plan)
@@ -272,6 +278,7 @@ def main(argv=None) -> int:
         brand, more = brandlook.problems(trial, brandlook.saved_kit(config, trial))
         brand = brand + fieldnames.problems(trial, base) + firstdraw.problems(trial)  # nor a first draw without what was asked for or loaded (issue 717)
         warnings += more
+        warned[path] = warnings
         for w in warnings:
             (later.append if stepwise else print)(f"  warning: {w}")
         for e in brand + errors:
@@ -415,7 +422,10 @@ def main(argv=None) -> int:
         closing_out += [f'    {closing.CHOICES}: "{line}"' for line in closing.choices(plan)]
         closing_out += [f'    {closing.STATED}: "{line}"' for line in fieldnames.unchecked(plan, base)]
         closing_out += [f"    {line}" for line in closing.facts(plan, planrules.load_ir(plan, base), args.mode == "chat")]
-    org_read: list = []
+        closing_out += [f'    {closing.ORG}: "{line}"' for line in orgread.lines(plan, base)]
+        dropped = rulecount.line(plan, planrules.load_ir(plan, base), warned.get(base / "plan.json", []))
+        closing_out += [f'    {closing.RULES}: "{dropped}"'] if dropped else []
+    org_read, org_named, one_org = [], "", False
     if real and talk:  # one question for the whole reply, whatever number of forms (the build line, printed, until every form is in an org)
         named = [(str((plan.get("template") or {}).get("Name") or slug), asked[slug]) for slug, plan, _ in real]
         found = [firstdraw.target(plan, base, config) for _, plan, base in real]
@@ -423,7 +433,9 @@ def main(argv=None) -> int:
         closing_out += [f'    {closing.STATED}: "{line}"' for line in dict.fromkeys(line for _, line in found) if line]
         closing_out += closing.lines(closing.together(named), built=all(closing.in_org(plan) for _, plan, _ in real),
                                      org="".join(targets) if len(targets) == 1 else "", forms=len(real))
-        org_read = closing.org_check([plan for _, plan, _ in real], "".join(targets)) if finished and len(targets) == 1 else []
+        one_org = finished and len(targets) == 1  # none named is one too: the org that is connected
+        org_named = "".join(targets) if one_org else ""
+        org_read = closing.org_check([plan for _, plan, _ in real], org_named) if org_named else []
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
     for line in pics["notes"]:
@@ -457,10 +469,17 @@ def main(argv=None) -> int:
     # The pictures come after the publish calls, onto the canvas they made: one upload call, one copy call, then their urls
     # recorded (a progressive first canvas brings them with its last batch)
     picture_calls = publish.canvasimages.calls(pics, canvas_url, args.mode, record_command(paths, args.mode)) if talk and not (first and args.record_blobs) else []  # refused once: not asked again before the reply
-    if args.mode == "chat" and first and not step and (pics["copy"] or pics["upload"]) and args.record_blobs is None:  # their logo and photo are on the canvas from its first publish
-        print(PICTURES_FIRST + ": make the canvas, then these calls, then the last command, which draws the pictures in and prints the publish calls. "
-              "A picture that is refused is left out of that command ('{}' with none), and its place is drawn. What a Round line above names is fixed in that same command, with --edits -.")
-        print("\n".join(publish.canvasimages.calls(pics, canvas_url, args.mode, record_command(paths, args.mode, sent=False))))
+    waits = args.mode == "chat" and first and not step and args.record_blobs is None and args.org_rows is None
+    shows = waits and bool(pics["copy"] or pics["upload"])  # their logo and photo are on the canvas from its first publish
+    reads, rows = orgread.wanted(real, org_named, "the picture calls" if shows else "the canvas's own create") if waits and one_org else ([], "")
+    if shows or reads:
+        these = " and ".join([*(["the PICTURES calls"] if shows else []), *(["the ORG READS"] if reads else [])])
+        print(PICTURES_FIRST + f": make the canvas, then {these}, then the last command, which draws the form from {'them' if shows else 'their answers'} and prints the publish calls. "
+              + ("A picture that is refused is left out of that command ('{}' with none), and its place is drawn. " if shows else "")
+              + ("No Salesforce connector here, or no read answers: --org-rows none in that command, and nothing waits for it. " if reads else "")
+              + "What a Round line above names is fixed in that same command, with --edits -.")
+        last = record_command(paths, args.mode, sent=False, rows=rows, pictures=shows)
+        sys.stdout.write("".join(line + "\n" for line in [*reads, *(publish.canvasimages.calls(pics, canvas_url, args.mode, last) if shows else [f"LAST: {last}"])]))
         return 0
     if picture_calls:
         picture_calls.insert(0, f"{len(pics['upload']) + len(pics['copy'])} picture(s) to bring onto the canvas after the publish calls "
@@ -473,6 +492,8 @@ def main(argv=None) -> int:
             link = f"Your canvas: {canvas_url or '<the canvas URL, written out>'}"
             org_read = org_read if first and batches["batches"] else []
             closing_out = closing.reply(closing_out, opening(triples).strip('"'), looks, link, bool(org_read))
+            replycheck.keep(out, closing_out)
+            closing_out.insert(0, replycheck.HOW.format(command=f"python3 scripts/reply_check.py {out}"))
             if unsettled:
                 closing_out.insert(0, "Correct what the Round line above names first: the draw that settles it prints the reply again, and that one is said.")
         elif first and batches["batches"] and not step:  # a whole first draw: its questions sit above the calls, for a later redraw
@@ -504,9 +525,10 @@ def main(argv=None) -> int:
     return 0
 
 
-def record_command(paths: list, mode: str, sent: bool = True) -> str:
-    """The draw that records the pictures' urls and shows them: only the boards with a picture change."""
-    return (f"python3 scripts/draw_plan.py {' '.join(str(p) for p in paths)} --mode {mode}{' --published all' if sent else ''} --record-blobs")
+def record_command(paths: list, mode: str, sent: bool = True, rows: str = "", pictures: bool = True) -> str:
+    """The draw that records the pictures' urls and shows them: only the boards with a picture change. rows: the file of the org's answers."""
+    return (f"python3 scripts/draw_plan.py {' '.join(str(p) for p in paths)} --mode {mode}{' --published all' if sent else ''}"
+            + (f" --org-rows {rows}" if rows else "") + (" --record-blobs" if pictures else ""))
 
 
 def canvasimages_check(out: pathlib.Path, written: list) -> list[str]:

@@ -23,6 +23,7 @@ import canvasdrift
 import chatbuild as cb
 import formchange
 import newfields
+import orgdesign
 import siblings
 
 MADE = {cb.TEMPLATE, cb.PAGE, cb.SECTION}
@@ -81,6 +82,8 @@ def not_named(state: dict, plan: dict, drawn: dict | None, told: set = frozenset
     ours, out = str(state["namespace_check"].get("name") or ""), []
     if not org or org.casefold() != ours.casefold():
         out.append(f"the org, {ours or 'which has no name'}")
+    elif (seen := str(((drawn.get("intake") or {}).get("org_read") or {}).get("org_id") or "")) and seen[:15] != str(state["namespace_check"].get("org_id") or "")[:15]:
+        out.append(f"that this is another org named {ours} than the one the design was checked against")
     if not state["org"].startswith(f"{ours} (a sandbox or scratch org)") and not ("(production)" in state["org"] and (buildlist.PRODUCTION in named or "production" in told)):
         out.append(f"that {ours} is " + ("production, not a sandbox" if "(production)" in state["org"] else "a sandbox or not, which I cannot tell"))
     writes = [r for r in state["requests"] if r["kind"] != "read"]
@@ -108,18 +111,37 @@ def not_named(state: dict, plan: dict, drawn: dict | None, told: set = frozenset
     return out
 
 
-def told_now(state: dict, already: str = "") -> list[str]:
+def _told_before(state: dict, drawn: dict | None) -> tuple:
+    """How the build's own lines begin that say what the reply said before the yes (issue 734): what guests will not see, when it is the same fields on the same
+    sites with the same sets to open them, and that the org's Form Style cannot be read."""
+    if not _said_from_the_org(state, drawn):
+        return ()
+    read = drawn["intake"]["org_read"]
+    then, now = (read.get("guests") or {}).get("facts"), state.get("guest_facts")
+    return (*(["Signed out on "] if then and then == now else []),
+            *(["For every style not asked for here, this form takes your org's own Form Style"] if read.get("styles_shut") else []))
+
+
+def told_now(state: dict, already: str = "", before: tuple = ()) -> list[str]:
     """What the build's question says beside the things it makes: said as statements, since the question itself is not asked."""
     lines = [" ".join(x.replace(already, " ").split()) if already and already in x else x for x in cb.as_asked(state["ask"]).split("\n")[1:-1]]
-    return [x for x in lines if x and not x.startswith(("- ", "One yes covers", "To give it to")) and not x.endswith(":")]
+    return [x for x in lines if x and not x.startswith(("- ", "One yes covers", "To give it to", "To build it new instead", *before)) and not x.endswith(":")]
 
 
-def _told(state: dict, plan: dict, lines: str | None) -> set[str]:
-    """What the lines of the canvas reply about the org said: form-design's ORG READ, made beside the first draw (issue 726). A line counts only whole, and only
-    with this org's own name or this form's: "<org> is production, not a sandbox." and "Your org already has a form named <form>, and a yes makes another one with that name."""
+def _said_from_the_org(state: dict, drawn: dict | None) -> list[str]:
+    """The lines about the org the canvas reply was given to say, made again from what was read for the draw (issue 734): the one source, whatever the chat passes on.
+    None of another org's: the answers must be of the org this build writes to, by its Id."""
+    read, ours = ((drawn or {}).get("intake") or {}).get("org_read") or {}, str((state.get("namespace_check") or {}).get("org_id") or "")[:15]
+    return orgdesign.said(drawn) if read.get("org_id") and str(read["org_id"])[:15] == ours and not read.get("other") else []
+
+
+def _told(state: dict, plan: dict, drawn: dict | None, lines: str | None) -> set[str]:
+    """What the canvas reply's lines about the org said, those the draw made from its own reads, or an ORG READ's passed on (--org-read, issue 726). A line counts
+    only whole, and only with this org's own name or this form's: "<org> is production, not a sandbox." and buildlist.SAME_NAME."""
+    lines = "\n".join([lines or "", *_said_from_the_org(state, drawn)])
     said = {re.sub(r"\s+", " ", x).strip(" -*\t\"\u201c\u201d").casefold() for x in re.split(r"\n|(?<=[a-z]\.)\s+(?=[A-Z])", lines or "")}
     org, form = str(state["namespace_check"].get("name") or ""), str((plan.get("template") or {}).get("Name") or "")
-    whole = {"production": f"{org} is {buildlist.PRODUCTION.removeprefix('this is ')}.", "same name": f"Your org already has a form named {form}, and a yes makes another one with that name."}
+    whole = {"production": f"{org} is {buildlist.PRODUCTION.removeprefix('this is ')}.", "same name": buildlist.SAME_NAME.format(form=form)}
     return {k for k, x in whole.items() if org and form and x.casefold() in said}
 
 
@@ -152,7 +174,7 @@ def take(state: dict, words: str | None, plan: dict, drawn: dict | None, file: s
         return {**state, "approved_not_taken": _kind(why or "That was a no") + NOW_ASK}
     if any(x["how"] != "yes" for x in cb.heard()):  # they refused or stopped a question since: the older yes starts nothing any more
         return {**state, "approved_not_taken": "A question in this chat was refused after that yes" + NOW_ASK}
-    told = _told(state, plan, org_lines)
+    told = _told(state, plan, drawn, org_lines)
     told_already = cb.another_form_line((plan.get("template") or {}).get("Name")) if "same name" in told else ""
     left = not_named(state, plan, drawn, told)
     if left:
@@ -160,4 +182,4 @@ def take(state: dict, words: str | None, plan: dict, drawn: dict | None, file: s
         state["ask"] = state["question"]["text"]
         return cb.sealed(state)
     said = cb.say_yes(state, words, state["question"]["id"], file)
-    return cb.sealed({**state, "next": said["next"], "say_now": told_now(state, told_already)})
+    return cb.sealed({**state, "next": said["next"], "say_now": told_now(state, told_already, _told_before(state, drawn))})

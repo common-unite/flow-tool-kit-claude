@@ -98,7 +98,10 @@ def problems(plan: dict, base: pathlib.Path) -> list[str]:
 
 
 def unchecked(plan: dict, base: pathlib.Path) -> list[str]:
-    """The reply's line on fields nothing here could check: a name the package does not have, with no library loaded."""
+    """The reply's line on fields nothing here could check: a name the package does not have, with no library loaded. Nothing once the
+    org itself was asked, or could not be: the reply's lines about the org say which fields are there (orgdesign.said, issue 734)."""
+    if (plan.get("intake") or {}).get("org_read"):
+        return []
     fields = _library(plan, base)
     names = [f["field"] for f in _loose(plan) if not settled(f["field"], fields)[2]]
     if not names:

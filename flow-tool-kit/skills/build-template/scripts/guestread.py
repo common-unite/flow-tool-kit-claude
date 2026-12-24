@@ -142,6 +142,11 @@ def check(plan: dict, namespace: str | None, org, audiences=None) -> dict | None
     return {"sites": sites, "hidden": hidden}
 
 
+def facts(found: dict | None) -> list:
+    """What was found as it can be compared: each hidden question's field on its object, the sites that hide it, and the sets that open it."""
+    return sorted([f"{h['object']}.{h['field']}", sorted(h["sites"]), sorted(name for _, name in h["sets"])] for h in (found or {}).get("hidden") or [])
+
+
 def set_words(sets: list) -> str:
     if not sets:
         return "no permission set opens it yet: one of your own has to, with Read on that field"

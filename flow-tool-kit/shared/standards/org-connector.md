@@ -23,7 +23,7 @@ In claude.ai chat a partner often has several Salesforce connectors on at once, 
 
 ## Any org, after a yes that names it
 
-**No skill blocks on the org's type.** A sandbox, a scratch org, a Developer Edition and production are read, built in and changed the same way. Every change waits for a yes that names the org, as its own question ([asking.md](asking.md), Changes in the org):
+**No skill blocks on the org's type.** A sandbox, a scratch org, a Developer Edition and production are read, built in and changed the same way. Every change waits for a yes to a question that names the org (the yes never has to repeat it), as its own question ([asking.md](asking.md), Changes in the org):
 
 - **The question names the org** the way the person knows it, with the connector when the two differ, and says "production" when it is: "Build this form in Riverside Foundation (production), through the Riverside Production connector?"
 - **A yes is for that org only.** Another connector, or the same one now pointing at another org, is asked again.

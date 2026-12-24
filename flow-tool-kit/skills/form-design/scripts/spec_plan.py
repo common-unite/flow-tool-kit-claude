@@ -40,7 +40,7 @@ sys.path.insert(0, str(HERE))
 import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
-from formdesign import checks, fieldnames, firstdraw, ladder, nearfield, payamount, planrules, sourceref, subject  # noqa: E402
+from formdesign import billingkept, checks, fieldnames, firstdraw, ladder, nearfield, payamount, planrules, sourceref, subject  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
@@ -474,6 +474,9 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     dates = starter_plan.date_groups(ir)
     asked = asked_fields(ir, dates)
     from_catalog(spec, ir, asked, dates)
+    nodes = {n.get("id"): n for n in ir.get("structure") or [] if n.get("id") is not None}
+    for line in billingkept.keep(spec, asked, dates, resolve, lambda f: starter_plan.place_of(f, nodes)[0], lambda key: starter_plan.title_of(nodes.get(key))):
+        print(line)  # what the payment step does not take stays, with no failed step (issue 734)
     errors = list(spec.errors)
     head = spec.head
     brief = ((ir.get("source") or {}).get("platform") or "") == "brief"
@@ -675,11 +678,12 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     library = None
     unused = ""
     unresolved, org_kind = False, ""
-    if head.get("org"):  # before its edition, library or saved brand is taken: the config's only org may be another one (issue 717)
+    head["org"], asked = firstdraw.asked_org(head.get("org"))
+    if head["org"]:  # before its edition, library or saved brand is taken: the config's only org may be another one (issue 717)
         saved_as = head.get("library") or firstdraw.LIBRARY
         read = read_library(saved_as, folder, []) if saved_as.lower() != "none" else None
         org_id, known_here = firstdraw.resolve(head["org"], config, (read or {}).get("index"))
-        unresolved, org_kind = not known_here, firstdraw.org_kind(head["org"], (read or {}).get("index"), org_id)
+        unresolved, org_kind = not known_here, firstdraw.org_kind(head["org"], (read or {}).get("index"), org_id) if asked or org_id else ""  # a connector's own name asks for no kind
         edition = None if unresolved else canvas_state.org_entry(config or {}, {"intake": {"org_id": org_id}})[1].get("edition")
     if "library" not in head:  # the one that was read, only when it is the intended org's (issue 717)
         head["library"], unused = firstdraw.library_line(folder, [head.get("organization"), head.get("org")], config, org_id)
@@ -1193,7 +1197,7 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
         if decided.get("decision") == "reuse" and decided.get("name") and not repeats(section):
             taken[decided["name"]] = str(section.get("Header_Title__c") or "another section")
     # A component that fits closely takes its section before one that only asks more is looked for elsewhere
-    for section, floor in [(s, floor) for floor in (AUTO_REUSE, 0) for _, s in plan_sections(plan)]:
+    for section, floor in [(s, floor) for floor in (AUTO_REUSE, reusedcomponent.WORTH) for _, s in plan_sections(plan)]:
         first = next((f.get("source_id") for f in section["fields"] if f.get("source_id") in placed), None)
         component = components.get(section.get("component"))
         if first is None or component is None or component.get("decision") == "reuse" or component.get("library_match"):
@@ -1235,7 +1239,7 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
                 if no is not None and (closest is None or near > closest[0]):
                     closest = (near, fit, row, no)
         if best is None:
-            if closest and not floor:
+            if closest and floor != AUTO_REUSE:
                 _, fit, row, no = closest
                 component["library_closest"] = {"name": row["name"], "label": row.get("label") or row["name"], **({"packaged": True} if row.get("packaged") else {}), "score": fit["score"],
                                                 "overlap": f"{fit['held']} of {fit['asked']} questions, {fit['used']} of its {fit['fields']} fields",

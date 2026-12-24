@@ -71,6 +71,7 @@ import header  # noqa: E402
 import headings  # noqa: E402  how the package draws a heading, and whether it can be read: one copy shared with form-design
 from libraryreuse import (NOT_CHECKED_LINE, NOT_CHECKED_SOME, SAY_NEW, default_lines, library_asks, library_lines, newest_library, reuse_checked, reuse_stop,
                           reused_by_default, reuse_words, take_library_answers, with_defaults)  # noqa: E402,F401
+import orgfacts  # noqa: E402  what was read before the canvas was drawn (issue 734)
 import newfields  # noqa: E402
 import partwords  # noqa: E402  what the form does while a flow or a component is not there (issue 712)
 import paymentstep  # noqa: E402  the payment step, one rule shared with form-design's canvas and drop check (issue 626)
@@ -1452,6 +1453,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     suggestion_gate(plan, out_dir)
     reader = chatbuild.RowsOrg(chat) if chat is not None and dry_run else None
     if reader is not None:
+        reader.facts = orgfacts.load(out_dir, settings.get("answered_file"))
         names, mode = Names(reader), chat_mode(plan, mode)
     run = Build(plan, names, edition, mode)
     run.chat = reader is not None
@@ -2614,7 +2616,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     yes_to = yes_to_form(verb, [run.form], len(by_page), writes)
     asked = chatbuild.question(ask)  # it says what was refused, when an answer to it was
     return chatbuild.sealed({"build_mode": "records", "yes_to": yes_to, "ask": asked["text"], "question": asked, **whole, **planned,
-            "org": org, "namespace_check": facts["check"], "requests": requests, "ids": ids, "done": [], "stay": stay, "as_is": same, "texts": whole_texts, "form": run.form, "signed": signed, "updated": changes[1:-1] if updates and len(changes) > 2 else [], "reused": reused, "learned": learned,
+            "org": org, "namespace_check": facts["check"], "guest_facts": guestread.facts(facts.get("guest_read")), "requests": requests, "ids": ids, "done": [], "stay": stay, "as_is": same, "texts": whole_texts, "form": run.form, "signed": signed, "updated": changes[1:-1] if updates and len(changes) > 2 else [], "reused": reused, "learned": learned,
             "library": library_named_in(plan), "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
             "plan_build": {**asbuilt.leaves(reader, facts["asks"]), "key": key, "prefix": run.family, "form_ids": run.form_ids, "told": formchange.told_of([*header.picture_lines(plan), *pictures, *emails, *(facts.get("promised") or [])])}, "warnings": report["warnings"], "rules": report["rules"],
             "header": report.get("header"), "brand_images": report.get("brand_images"), "follow_ups": later, "not_built": run.not_built,
@@ -3112,9 +3114,11 @@ def main(argv=None):
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
 
     missing = [x.strip() for x in (args.missing_fields or "").split(",") if x.strip()]
-    settings["library_yes"] = bool(reuse or args.answered)
+    settings["library_yes"], settings["answered_file"] = bool(reuse or args.answered), args.answered
     settings["as_planned"] = json.loads(json.dumps(plan)) if args.chat else None  # before the build fills anything in (issue 676)
     settings["planned_from"] = chatbuild.of_plan(json.loads(path.read_text())) if args.chat else None
+    if args.chat and not args.answered and not args.org_rows:
+        orgfacts.unchecked(path.parent)
     try:
         rows = {**wholebuild.still_stands(args.answered), **newfields.saved_rows(args.org_rows, new=True)} if args.chat else None
         report = build(plan, org, args.dry_run, settings, path.parent, remember, args.refresh_headers, missing, args.leave_out_new_fields,
@@ -3160,6 +3164,8 @@ def main(argv=None):
             report["next"] = wholebuild.next_steps(report, args.out)
             chatbuild.sealed(report)
         report = approvedlist.take(report, args.approved, plan, canvasdrift.drawn(path, plan), args.out, args.org_read)
+        if report.get("yes") and args.approved and orgfacts.checked(path.parent, report, args.org_rows) and chatbuild.org_in(args.org_rows, report):  # read after that yes, for this run
+            chatbuild.org_is_read(report, mark=True)
     text = json.dumps(report, indent=1, ensure_ascii=False)
     if args.out:
         pathlib.Path(args.out).write_text(text)

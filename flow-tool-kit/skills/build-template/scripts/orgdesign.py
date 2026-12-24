@@ -1,0 +1,295 @@
+"""The design after the org's own answers (issue 734): what orgfacts.py read is put on the plan before the canvas is drawn, and said in the
+reply before the question, so the build has nothing left to tell once it is approved.
+
+    settle    the plan as this org makes it: a planned field that is there already is used and not made again (under another name when its type
+              cannot hold the answer), one the plan counted on and the org does not have is new, a choice a list lacks is named, and a component
+              offered for a section asks what the org's own version of it asks. What was found goes in plan["intake"]["org_read"]
+    said      those findings as the reply's lines: finished sentences, each one a statement
+
+Python 3 standard library only. Reads no org: every answer comes from the facts."""
+from __future__ import annotations
+
+import collections
+import re
+import sys
+
+import buildlist
+import chatbuild as cb
+import guestread
+import newfields
+import orgfacts
+import orgsets
+import picklists
+import recordcomponents
+import reusedcomponent
+import siblings
+from addressparts import permission_field
+from sforg import BuildError
+
+N = "FlowToolKit__"
+# A field's own data type in the org, by the type the build would give a new one. Text fits in a long text field, never the other way round
+HOLDS = {"Text": {"string", "textarea"}, "LongTextArea": {"textarea"}, "Html": {"textarea"}, "Picklist": {"picklist", "combobox"}, "MultiselectPicklist": {"multipicklist"},
+         "Checkbox": {"boolean"}, "Number": {"double", "int", "currency", "percent"}, "Currency": {"currency", "double"}, "Date": {"date"}, "DateTime": {"datetime"},
+         "Time": {"time"}, "Email": {"email"}, "Phone": {"phone"}, "Url": {"url"}}
+NAMED = 5  # questions named one by one in the reply; the rest are counted
+
+
+def _label(field: dict) -> str:
+    return newfields.question_label(field).rstrip(" :*")
+
+
+def _fields(plan: dict):
+    components = {c.get("key"): c for c in plan.get("components") or [] if isinstance(c, dict)}
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            component = components.get(section.get("component")) or {}
+            for field in section.get("fields") or []:
+                name = str(field.get("field") or "")
+                if name and name != "Id":
+                    yield field, field.get("object") or component.get("object") or section.get("object") or "Form_Submission__c"
+
+
+def _choices(facts, obj: str, name: str) -> list[tuple]:
+    import picklistvalues
+    rows = facts.answer(picklistvalues.soql(obj, [name])) or []
+    return [(str(r.get("Value")), str(r.get("Label") or r.get("Value"))) for r in rows]
+
+
+def _lacks(field: dict, facts, obj: str, name: str) -> dict | None:
+    offered = _choices(facts, obj, name) if picklists.is_choice(field) else []
+    return picklists.gap(picklists.planned(field), offered) if offered else None
+
+
+def _renamer():
+    """form-design's rename, the one that keeps to a question's own object (issue 729)."""
+    folder = str(siblings.find(__file__.rsplit("/scripts/", 1)[0], "form-design", subdir="scripts", markers=["formdesign/ladder.py"]))
+    if folder not in sys.path:
+        sys.path.append(folder)
+    from formdesign import ladder
+    return ladder.rename
+
+
+def _rename(plan: dict, field: dict, of: str, obj: str, new: str, namespace: str | None) -> None:
+    """The field takes the next free name, with every rule, amount and link that reads it on its own object. Another object's field of this name keeps it."""
+    old, rename = str(field["field"]), _renamer()
+    for other in [f for f, on in _fields(plan) if str(f["field"]) == old and guestread.object_of(on, namespace) == obj]:
+        other["field"] = new
+        for part in ("pages", "payment", "url_parameters"):
+            rename(plan.get(part), old, new, other.get("source_id"), of)
+
+
+def _planned_fields(plan: dict, facts, namespace: str | None, found: dict) -> None:
+    for field, of in _fields(plan):
+        obj, name = guestread.object_of(of, namespace), str(field["field"])
+        rows = facts.particles(obj, sorted(cb.spellings(name, namespace)))
+        if rows is None:
+            continue  # not among what was read: the build asks for it
+        if field.get("new_field"):
+            if not rows:
+                continue
+            kind = newfields.field_type(field)[0] if newfields.chat_creates(field) else ""
+            gap = _lacks(field, facts, obj, rows[0]["name"])
+            if (not rows[0]["type"] or rows[0]["type"] in HOLDS.get(kind, ())) and not (gap and gap["shows_all"]):
+                field.pop("new_field"), field.pop("meaning_check", None)
+                found["there"].append([_label(field), name.replace("*__", "")])
+                if gap:
+                    field["add_values"] = gap["missing"]
+                continue
+            other = next((x for x in orgfacts.free_names(plan, obj, name, namespace) if facts.particles(obj, sorted(cb.spellings(x, namespace))) == []), None)  # read, and not there
+            if other:
+                found["renamed"].append([_label(field), name.replace("*__", ""), other])
+                _rename(plan, field, of, obj, other, namespace)
+        elif not rows:
+            if orgsets.own_field(name.replace("*__", N)) and newfields.chat_creates(field):
+                field["new_field"] = True
+                found["made_new"].append([_label(field), name])
+            else:
+                found["lacking"].append([_label(field), name.replace("*__", N)])
+        elif picklists.is_choice(field):
+            offered = _choices(facts, obj, rows[0]["name"])
+            gap = picklists.gap(picklists.planned(field), offered) if offered else None
+            if gap and not gap["shows_all"]:
+                field["add_values"] = gap["missing"]
+            elif offered and not gap:
+                field.pop("add_values", None)
+
+
+def _own(name) -> tuple[bool, str]:
+    """A field of one component, all on its one object, as two are compared: Flow Tool Kit's own and the org's of the same name are two fields."""
+    return str(name).replace("*__", N).startswith(N), reusedcomponent.bare(name).lower()
+
+
+def _component_asks(plan: dict, facts) -> None:
+    """What each offered component asks, as this org has it: the plan had it from the package's own list or a library read earlier."""
+    matches = [c["library_match"] for c in plan.get("components") or [] if (c.get("library_match") or {}).get("holds")]
+    reader = cb.RowsOrg()
+    reader.facts = facts
+    asks = recordcomponents.metadata_fields(reader, [m["name"] for m in matches]) if matches else {}
+    for match in matches if not reader.needs else []:
+        real = {_own(f["field"]): f for f in asks.get(str(match["name"]).removesuffix("_v0")) or []}
+        if not real:
+            continue
+        held, holds = set(), match["holds"]
+        for own in [x for q in holds.get("questions") or [] for x in q.get("to") or []]:
+            theirs = real.get(_own(own.get("field")))
+            if theirs:
+                held.add(_own(own["field"]))
+                own["required"] = theirs["required"]
+                if theirs["label"] and "{{" not in theirs["label"]:
+                    own["label"] = theirs["label"]
+        before = {_own(a.get("field")): a for a in holds.get("adds") or []}
+        holds["adds"] = [{**before.get(k, {"field": f["field"], "label": f["label"] or reusedcomponent.bare(f["field"]).removesuffix("__c").replace("_", " ")}), "required": f["required"]}
+                         for k, f in real.items() if k not in held]
+
+
+def _shown(plan: dict, namespace: str | None) -> dict:
+    """{object.field: the question as the reply names it}: its label, with its section where two questions have the same one."""
+    asked = {}
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            for field, of in _fields({**plan, "pages": [{"sections": [section]}]}):
+                name = _key(guestread.object_of(of, namespace), field["field"], namespace)
+                asked.setdefault(name, (_label(field), str(section.get("Title__c") or section.get("Header_Title__c") or "").strip()))
+    many = collections.Counter(label for label, _ in asked.values())
+    out = {n: f"{label} (in {where or n.rsplit('.', 1)[1]})" if many[label] > 1 else label for n, (label, where) in asked.items()}
+    many = collections.Counter(out.values())
+    out = {n: f"{x} ({n.rsplit('.', 1)[1]})" if many[x] > 1 else x for n, x in out.items()}
+    for n in list(out):  # an address part's access is its whole field's
+        out.setdefault(".".join([n.rsplit(".", 1)[0], permission_field(n.rsplit(".", 1)[1])]), out[n])
+    return out
+
+
+def _key(obj: str, field: str, namespace: str | None) -> str:
+    return orgsets.local(f"{obj}.{str(field).replace('*__', N)}", namespace)
+
+
+def _by_set(rows: list, shown: dict) -> tuple[list, list]:
+    """([[label, API name, [questions]]], [questions no set opens]): the fewest sets that open them all, each question under one of them. rows: [(object.field, the
+    sets that open it)], since two questions can have one label."""
+    left, out = dict(rows), []
+    while any(left.values()):
+        sets = sorted({s for names in left.values() for s in names})
+        best = max(sets, key=lambda s: (sum(s in names for names in left.values()), -sets.index(s)))
+        mine = [q for q, names in left.items() if best in names]
+        out.append([best[0], best[1], [shown.get(q, q) for q in mine]])
+        left = {q: names for q, names in left.items() if q not in mine}
+    return out, [shown.get(q, q) for q in left]
+
+
+def settle(plan: dict, facts, audiences=None, same_org: bool = False) -> dict:
+    """Put what the org answered on the plan, and what was found in plan["intake"]["org_read"]. same_org: this is the org the request names, where
+    nothing on file told which one that is (intake.org_unresolved)."""
+    row, intake = facts.organization(), plan.setdefault("intake", {})
+    check = cb.checked_org(row)
+    sandbox = row.get("IsSandbox") in (True, "true")
+    found = {"org_id": row["Id"], "name": str(row.get("Name") or ""), "sandbox": sandbox, "at": facts.at}
+    named = str(intake.get("org_id") or "")
+    by_id = named[:15] == str(row["Id"])[:15] if named else None
+    if by_id is False or intake.get("org_unresolved") and not (by_id or same_org) or intake.get("org_kind") == ("production" if sandbox else "sandbox"):
+        intake["org_read"] = {**found, "other": True}  # the connector reaches another org than the one the form is for: nothing of it is used
+        return intake["org_read"]
+    intake.pop("org_unresolved", None)
+    intake["org_id"], intake["build_in"] = row["Id"], {"name": found["name"], **({} if sandbox else {"production": True})}
+    found.update(there=[], renamed=[], made_new=[], lacking=[])
+    _planned_fields(plan, facts, check["namespace"], found)
+    _component_asks(plan, facts)
+    found["same_name"] = str((plan.get("template") or {}).get("Name") or "").casefold() in {n.casefold() for n in facts.forms()}
+    found["styles_shut"] = check["namespace"] != N.removesuffix("__")
+    shown, reader = reusedcomponent.as_reused(plan), cb.RowsOrg()
+    reader.facts = facts
+    own = {name for name, _ in newfields.asked_fields(shown, check["namespace"]).items()}
+    guests = guestread.check(shown, check["namespace"], reader, audiences)
+    if reader.needs:
+        guests = None
+    called = _shown(shown, check["namespace"])
+    new = {_key(guestread.object_of(obj, check["namespace"]), f["field"], check["namespace"]): _label(f) for obj, f in newfields.new_fields(shown)}
+    made = [called.get(name, label) for name, label in new.items()]
+    if guests is None:
+        found["guests"] = None
+    elif guests["sites"]:
+        on: dict = {}
+        for h in guests["hidden"]:  # the questions one group of sites hides, together: a site is never told of what another one hides
+            on.setdefault(tuple(sorted(set(h["sites"]))), []).append((_key(h["object"], h["field"], check["namespace"]), h["sets"]))
+        found["guests"] = {"sites": sorted({name for name, _ in guests["sites"]}), "new": made, "facts": guestread.facts(guests),
+                           "groups": [dict(zip(("sites", "sets", "none"), (list(sites), *_by_set(rows, called)))) for sites, rows in sorted(on.items())]}
+    if (guests or {}).get("sites") == [] or guests is None:  # nobody signed out: who else needs which set
+        fields = {n: label for n, label in newfields.asked_fields(shown, check["namespace"]).items() if n in own and n not in new}
+        by_field = newfields.own_by_object(shown, check["namespace"])
+        try:
+            opened = facts.opened([f for fs in by_field.values() for f in fs]) if by_field else []
+        except BuildError:
+            opened = None
+        if opened is not None:
+            rows = []
+            for n in fields:
+                rows.append((n, sorted({(str(s.get("Label") or s.get("Name")), (f"{s['NamespacePrefix']}__" if s.get("NamespacePrefix") else "") + str(s.get("Name")))
+                                            for f, s, edit in opened if edit and orgsets.local(f, check["namespace"]) == n and s.get("Type") in (None, "Regular")})))
+            sets, none = _by_set(rows, called)
+            found["opens"] = {"sets": sets, "none": none}
+    intake["org_read"] = found
+    return found
+
+
+def _named(labels: list) -> str:
+    """The first of them, and how many more there are."""
+    clean = [str(x).rstrip(" :*") for x in labels]
+    if len(clean) > NAMED:
+        return ", ".join(clean[:NAMED]) + f" and {len(clean) - NAMED} more"
+    return reusedcomponent.named(clean)
+
+
+def _opening(sets: list, none: list) -> str:
+    out = [f"{label} opens {'it' if len(sets) == 1 and not none and len(names) == 1 else str(len(names))} ({_named(names)})" for label, _, names in sets]
+    if none:
+        out.append(f"no permission set opens {_named(none)} yet, so one of yours has to")
+    return "; ".join(out)
+
+
+def _guest_line(group: dict) -> str:
+    sites, sets, none, new = (group[k] for k in ("sites", "sets", "none", "new"))
+    many = sum(len(names) for *_, names in sets) + len(none) + len(new)
+    line = (f"On {reusedcomponent.named(sites)}, people who are not signed in will not see {many} question{'' if many == 1 else 's'} until the site's guest user is given, in Setup, "
+            "permission sets that open them.")
+    if sets or none:
+        words = _opening(sets, none)
+        line += f" {words if sets else words[0].upper() + words[1:]}."
+    return line + (f" The set this build makes opens {_named(new)}." if new else "")
+
+
+def said(plan: dict, asked_for: str = "") -> list[str]:
+    """The reply's lines about the org, in the order the reply says them. [] when it was not read. asked_for: the org, in the request's words."""
+    read = (plan.get("intake") or {}).get("org_read") or {}
+    form = str((plan.get("template") or {}).get("Name") or "").strip()
+    if read.get("not_read"):
+        return ["I could not read your org while drawing this, so which fields are there already, who can see each question and whether a form has this name are read before the build."]
+    if not read.get("name"):
+        return []
+    if read.get("other"):
+        return [f"{f'You named {asked_for}' if asked_for else 'This design is set up for another org'}; the connected org is {read['name']} ({'a sandbox or scratch org' if read['sandbox'] else 'production'}). I could not match the two, so nothing "
+                f"here was checked against it, and nothing is built until the right connector is on or you tell me that {read['name']} is the org you mean."]
+    out = [buildlist.SAME_NAME.format(form=form)] if read.get("same_name") else []
+    if read.get("there"):
+        one = len(read["there"]) == 1
+        out.append(f"{'This question uses a field' if one else 'These questions use fields'} your org already has, so {'it is' if one else 'they are'} not made again: "
+                   + "; ".join(f"{label} ({name})" for label, name in read["there"]) + ".")
+    out += [f"Your org's field {was} holds another kind of answer, so {label} gets its own new field, {now}." for label, was, now in read.get("renamed") or []]
+    if read.get("made_new"):
+        out.append("Not in your org, though your component library lists it, so it is made new: " + "; ".join(f"{label} ({name})" for label, name in read["made_new"]) + ".")
+    if read.get("lacking"):
+        out.append("Your org does not have, or this connection cannot see: " + "; ".join(f"{label} ({name})" for label, name in read["lacking"])
+                   + ". The build stops on that until the question has a field that is there.")
+    guests = read.get("guests", {})
+    if guests is None:
+        out.append("Whether people who are not signed in can see each question was not checked: this connection cannot read who sees which field (it needs View Setup and Configuration).")
+    elif guests.get("sites"):
+        groups = [{**g, "new": guests["new"] if g["sites"] == guests["sites"] else []} for g in guests["groups"]]
+        if guests["new"] and not any(g["new"] for g in groups):  # hidden everywhere until the build's own set is given
+            groups.append({"sites": guests["sites"], "sets": [], "none": [], "new": guests["new"]})
+        out += [_guest_line(g) for g in groups]
+        if groups:
+            out[-1] += " Each set opens all it holds to anyone not signed in."
+    if read.get("opens") and (read["opens"]["sets"] or read["opens"]["none"]):
+        out.append(f"Whoever fills in the form needs a permission set for the fields your org already had, given in Setup: {_opening(read['opens']['sets'], read['opens']['none'])}.")
+    if read.get("styles_shut"):
+        out.append("For any style this design does not set, the form takes your org's own Form Style, which cannot be read from here, so a color, a text size or a border may differ from the canvas.")
+    return out
