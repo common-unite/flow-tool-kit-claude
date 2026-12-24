@@ -46,14 +46,15 @@ def mark_first_canvas(base: pathlib.Path, now: float | None = None) -> None:
         _write(base, state)
 
 
-def step(base: pathlib.Path, plan: dict, findings: list, known: dict, now: float | None = None) -> dict:
+def step(base: pathlib.Path, plan: dict, findings: list, known: dict, now: float | None = None, pictures: bool = False) -> dict:
     """Record one round of the check and return the state, with its verdict. A round is one draw that ended a form and
-    was checked; a draw that finds the same differences as the round before it fixed nothing."""
+    was checked; a draw that finds the same differences as the round before it fixed nothing. One that only brings
+    the pictures in (`pictures`) corrected nothing on purpose, so it is no round (issue 726)."""
     now = now if now is not None else time.time()
     state = load(base)
     left = sorted(f.key for f in findings if f.severity == sourcecheck.ERROR)
     history = [list(x) for x in state.get("history") or []]
-    if state.get("verdict") in (CLEAN, STOP) and history and history[-1] == left:
+    if (pictures or state.get("verdict") in (CLEAN, STOP)) and history and history[-1] == left:
         pass  # the same finished form drawn again (a restyle, a publish that was cut): not another round
     else:
         history.append(left)

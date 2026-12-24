@@ -317,7 +317,7 @@ def _build_from_widgets(form_model, widgets, builder, form_id, form_name, source
     _footer(document, form_model, findings)
     findings.append(
         f"Read {widgets_module.describe(widgets_module.split(widgets['fields']))} from the PDF itself (pypdf); "
-        "required counts the boxes' own flags. Show this count and split to the person to confirm before designing"
+        "required counts the boxes' own flags. Say this count and split to the person as a statement"
         + (f"; {len(fields)} questions once the check boxes of each select-all list are one question" if groups else "")
         + (f". Grouped under the {sections} section heading(s) the PDF prints, in printed order; each box keeps its "
            "tooltip as its label, with the words printed beside it in label_as_printed and its printed line in source_row."

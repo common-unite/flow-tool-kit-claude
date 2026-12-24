@@ -10,6 +10,7 @@ import json
 import re
 
 from . import built, commonshape, conditions, consistency, fieldfit, planrules, requiredness, sensitive
+import copyrules  # noqa: E402  the shared lib: the words a page and a section need, read by the build too (issue 726)
 import availability  # noqa: E402  the shared lib: the window and format checks (issue 544)
 import readtext  # noqa: E402  the shared lib (on the path through built): a source's words, plain and with no note about the read
 
@@ -68,11 +69,6 @@ def message_text(markup: str | None) -> str:
 def consistency_frame(plan: dict):
     """The section frame the org's design principles chose, when one is clear."""
     return (((plan.get("principles") or {}).get("clear") or {}).get("headers.frame") or {}).get("choice")
-
-
-def consistency_density(plan: dict):
-    """How much helper text the org's forms carry (help.density), when the org's design principles say so clearly."""
-    return (((plan.get("principles") or {}).get("clear") or {}).get("help.density") or {}).get("choice")
 
 
 def original_confirmation_problems(markup: str | None) -> list[str]:
@@ -246,7 +242,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
             # issue 481: the same generic intro on every page adds nothing, the class of the section filler (Q56)
             errors.append(f"{where}: the page description {description[:60]!r}... is a generic intro that says nothing about this page: "
                           "remove Description__c, or write what this page asks and why (the source's or the person's words)")
-        elif own and sentences(description) < 2 and not original:  # the original look adds no words of its own (invented_problems)
+        elif copyrules.short(plan, page):  # the build reads the same rule (issue 726)
             errors.append(f"{where}: the page description needs at least two sentences (what the page asks, then why or what to have ready)")
         button = page.get("Button_Label__c")
         if button and button not in PAGE_BUTTONS:
@@ -272,9 +268,8 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
             fields = section.get("fields") or []
             titled = bool(section.get("Header_Title__c"))
             # A header the org hides shows no subtitle, and an org whose forms are clean (help.density) gets none of the run's own
-            clean = consistency_density(plan) == "clean" or section.get("Show_Header__c") is False
             # The run writes one in both looks (Q56; issue 481); a plan written by hand in the original look may keep the source's none
-            if titled and not section.get("Header_Subtitle__c") and not original and not clean:
+            if copyrules.needs_subtitle(plan, section) and not section.get("Header_Subtitle__c"):
                 errors.append(f"{sw}: every titled section has a one-line description (Header_Subtitle__c)")
             subtitle = section.get("Header_Subtitle__c")
             if titled and subtitle and not section.get("subtitle_source") and consistency.restates_title(subtitle, section.get("Header_Title__c")):

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Chat's read in one command, right after the person answers the look question: the source's read and its mappings.
 
-    python3 first_pass.py _forms/<slug> [--pdf <form.pdf>] [--read-confirmed "<their words>"] [--edition paid|free] [--org-id 00D...]
+    python3 first_pass.py _forms/<slug> [--pdf <form.pdf>] [--look original|optimised] [--read-confirmed "<their words>"] [--edition paid|free] [--org-id 00D...]
     python3 first_pass.py _forms/brief-<slug> --capture - <<'CAPTURE' ... CAPTURE     (a brief: its capture.json on stdin)
 
 1. With --pdf and no ir.json yet, form-migrate's pdf reader writes ir.json, as chat ran it by hand.
 2. With no mappings.json yet (or with --read-confirmed), form-migrate's plan_form.py writes the mappings and its lines are
    printed (the READ line; TITLES, REPEATS, DATES and MULTI lines the plan follows; the count); a fillable PDF's read stops there (exit 3)
-   until --read-confirmed carries the person's answer to its READ line. A brief's ir.json is used as it is.
+   while its look is to ask or it is unsure of one thing it names; --look, or --read-confirmed with their answer, goes on (issue 726). A brief's ir.json is used as it is.
    With --capture (a file, or - for stdin), a brief's or a hand-written capture.json is saved in the folder and
    form-migrate's manual adapter writes ir.json from it, in this same command (issue 538).
 3. Then the source itself is printed, as source_brief.py prints it, so the chat runs no command of its own for it; a
@@ -69,13 +69,13 @@ def read_pdf(folder: pathlib.Path, pdf: str) -> int:
     return 0
 
 
-def mappings(folder: pathlib.Path, confirmed: str | None, shared: list) -> int:
+def mappings(folder: pathlib.Path, confirmed: str | None, shared: list, look: str | None = None) -> int:
     """form-migrate's plan_form.py on the read: the mappings the plan takes its fields from, every line printed."""
     sys.path.insert(0, str(MIGRATE))
     import plan_form  # noqa: E402
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
-        code = plan_form.main([str(folder), *shared, *(["--read-confirmed", confirmed] if confirmed else [])])
+        code = plan_form.main([str(folder), *shared, *(["--read-confirmed", confirmed] if confirmed else []), *(["--look", look] if look else [])])
     print(said.getvalue().strip())
     return code
 
@@ -161,7 +161,7 @@ def main(argv=None) -> int:
     pdf, argv = take(argv, "--pdf")
     capture, argv = take(argv, "--capture")
     confirmed, argv = take(argv, "--read-confirmed")
-    _, argv = take(argv, "--look")  # the look goes in the spec's look line (intake.source_fidelity)
+    look, argv = take(argv, "--look")  # known: a fillable PDF's read waits for nothing. It goes in the spec's look line too
     shared = [x for name in SHARED if name in argv for x in (name, take(argv, name)[0] or "")]
     if capture:
         code = read_capture(folder, capture)
@@ -181,7 +181,7 @@ def main(argv=None) -> int:
     said = io.StringIO()
     if not brief and (confirmed or not (folder / "mappings.json").exists()):
         with contextlib.redirect_stdout(said):
-            code = mappings(folder, confirmed, shared)
+            code = mappings(folder, confirmed, shared, look)
         print(said.getvalue(), end="")
         if code:
             return code

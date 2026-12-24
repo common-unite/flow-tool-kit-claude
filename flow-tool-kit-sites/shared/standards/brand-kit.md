@@ -47,8 +47,8 @@ So an org-wide save does not put the brand on the next form the plugin builds. T
 
 The kit is read while the source is, and the first canvas wears it, when both are so:
 
-- **the request asks for their brand, or names the organization** the form is for (a name only the source prints is not the person's), and
-- **exactly one kit of theirs is in the account**: titled for that organization, or, with none named, the one kit of their own.
+- **the request asks for a brand, or names the organization** the form is for (a name only the source prints is not the person's, and never picks the kit), and
+- **one kit answers it**: the brand the request names wins ("in our Riverbend brand"), whoever the source names; with none named, the one kit of their own in the account; for a named organization, the one titled for it.
 
 The reply says the kit is on and why, and a word takes it off. A named organization alone never puts on a kit that is shared or whose owner the list does not say, nor one over an original's look the person chose: those are asked as below. In chat its files go into `_kit/project/` and the spec's `branding:` line says which it was; the run reads the kit and puts its keys in the plan, and refuses an unbranded first draw when the brand was asked for.
 

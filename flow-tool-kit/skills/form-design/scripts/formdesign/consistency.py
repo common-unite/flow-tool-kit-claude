@@ -123,7 +123,7 @@ def _block(block: list, fields: dict, new: bool, original: bool = False) -> list
     required = any(f.get("required") for f, _ in block)
     out = [{"source_id": street.get("source_id"), "label": street["label"], "object": "Form_Submission__c", "field": "Id",
             "control": "Address", "variant": "Address", "widths": [12, 12, 12], "required": required,
-            "placement": "submission: the Address component, its five parts on the address fields", "status": "supported",
+            "placement": "submission: the Address component, its parts on the address fields", "status": "supported",
             **({"address_heading": False} if original else {})}]
     for part, name in fields.items():
         if part in addressparts.OPTIONAL and part not in by_part:

@@ -22,6 +22,7 @@ With picklists on, the State/Province picklist lists the chosen country's states
 - `labels` and `placeholders` (`{street, city, province, postalCode, country}`): the per-part `customLabel__c` and `placeholder__c`.
 - `required`: true for every part, or `{street, city, province, postalCode, country}` (each part's own field requiredness).
 - `readOnly`: the formatted address with a static map (`lightning-formatted-address show-static-map`). `showStaticMap` false hides the map.
+- `countryDisabled`: Country is shown and cannot be filled in, as `flowFormFieldAddress` draws it when the form asks no country.
 - `disabled`, `error`, `helpText`, `helpTextDisplay`, `labelSize`, `labelHidden`.
 
 ## Notes

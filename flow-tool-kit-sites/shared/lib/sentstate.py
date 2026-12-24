@@ -117,11 +117,6 @@ def write_pending(design: pathlib.Path, batches: list, digests: dict, canvas_url
     (design / PENDING).write_text(json.dumps({"canvas": canvas_url, "files": digests, "calls": calls}, indent=1) + "\n")
 
 
-def complete(design: pathlib.Path) -> bool:
-    """Whether every call of the last draw is confirmed: `confirm` removes the waiting file only after the last one."""
-    return not (design / PENDING).exists() and bool(_read(design / STATE).get("files"))
-
-
 def confirm(design: pathlib.Path, calls: str, canvas_url: str | None) -> str:
     """Record the calls of the last draw that went through: "all", or the first N in order. Returns the line to print."""
     pending = _read(design / PENDING)

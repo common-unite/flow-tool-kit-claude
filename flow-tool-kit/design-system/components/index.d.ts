@@ -426,6 +426,8 @@ export interface AddressProps {
   required?: boolean | AddressPartFlags;
   readOnly?: boolean;
   showStaticMap?: boolean;
+  /** Country is shown and cannot be filled in: the form asks no country. */
+  countryDisabled?: boolean;
   disabled?: boolean;
   error?: string;
   helpText?: string;

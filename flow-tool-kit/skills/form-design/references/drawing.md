@@ -65,7 +65,7 @@ The canvas draws the logo and banner the form has (`assets` names their Asset Fi
 Both modes bring pictures the Design type's documented way (issue 492), through [canvasimages.py](../../../shared/lib/canvasimages.py): uploaded, then named only by the reply's `/_blob/<id>` url in an `<img src>` (the banner as the kit's markup), never a file name, a web address, a `data:` URI, an inline style `url()` or a component's property.
 
 - **1 MB or smaller**: each picture is resized and recompressed under `design/uploads/` (aspect kept, never upscaled). An SVG over 1 MB or a web address is left out with a `warning: picture left out:` line.
-- **One upload call, one copy call**: the `PICTURES:` lines after the publish calls; a brand kit's pictures (`images_from_kit`) are copied from the kit. The command the last line gives records the urls in `design/blobs.json` and redraws. Until then a board draws the picture's place.
+- **One upload call, one copy call**: the `PICTURES:` lines, before the first publish in chat; a brand kit's pictures (`images_from_kit`) are copied from the kit. The command the last line gives records the urls in `design/blobs.json` and redraws. Until then a board draws the picture's place.
 - **Read-back check**: after the last publish, read `project/canvas.json` and the `.dc.html` files into `design/readback/project/` and run `python3 ../../shared/lib/canvasimages.py check design/readback --blobs design/blobs.json`: PASS, or one `REFUSED:` line each.
 
 ### What a person drew
@@ -83,7 +83,7 @@ Every error is listed in the same run, so fix them all in one: `--edits` takes a
 | Check | Why |
 |---|---|
 | A confirmation message under two paragraphs, four sentences or 45 words, or with no next step or no contact; with the original look, only a missing message or no contact | Respondents need thanks, why it matters, what happens next and who to ask; the original look invents no next step |
-| A page label of Welcome, a page description under two sentences, a titled section with no subtitle, an empty section (with the original look only the label and the empty section: it adds no words of its own) | Stage cards and the stages accordion show these words |
+| A page label of Welcome, a page description of one sentence, a titled section with no subtitle (help not clean), an empty section (original look: only the label and the empty section) | Stage cards and the stages accordion show these words |
 | With the original look: a question the source does not ask (`added`, or a source id not in `ir.json`) without an approved `changes_from_source` entry; a section subtitle that is not the source's (`subtitle_source`); a label that is not the source's words, "(optional)" included (`label_as_printed` or `source_label`), without `label_change` | Nothing is added or reworded on a form that should look like its source; a value the build needs is derived, never asked |
 | With the original look: the fields of one source line (`source_row`) whose large widths pass 12, or fall short of 12 so the next line's first field climbs onto the row | The draft keeps the source's rows |
 | Address parts (Street, City, ZIP...) built as plain questions instead of the Address component, unless `keep` holds `custom_address` | Every address is the Address component, the one exception to following the source |
