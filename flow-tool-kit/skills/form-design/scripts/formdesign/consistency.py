@@ -684,10 +684,12 @@ def names_unasked(pattern: str, labels: list, line: str | None = None) -> bool:
     return bool(_unasked(pattern, labels) & _stems(patterns.subtitle(pattern) if line is None else line))
 
 
-def asked_subtitle(pattern: str, labels: list, kind: str | None = None) -> str:
+def asked_subtitle(pattern: str, labels: list, kind: str | None = None, variant: str | None = None) -> str:
     """The common section's subtitle naming only what this section asks: a part it does not ask is taken out of the pair
     that names it ("The days and times that suit you best." is "The days that suit you best." when only the days are
     asked; issue 510, issue 481 item 3). "" when the line still names a part not asked."""
+    if variant == "participant":
+        return patterns.subtitle(pattern, variant)  # it names none of the parts
     line, missing = patterns.subtitle(pattern, kind=kind), _unasked(pattern, labels)
 
     def unasked(word) -> bool:
@@ -721,7 +723,7 @@ def subtitle_for(section: dict, kind: str | None = None) -> str:
         asks = {"Header_Title__c": title, "fields": labels, "component_type": section.get("component_type")}
         best = patterns.best_section(asks)
         fits = best and patterns.subtitle_fits(best, asks)
-        found = [asked_subtitle(best, [str(f.get("label") or "") for f in labels], kind)] if fits else []
+        found = [asked_subtitle(best, [str(f.get("label") or "") for f in labels], kind, section.get("common_variant") or patterns.variant_of(best, asks))] if fits else []
     # A section that is only a statement and its box: its title repeats the question, so no line came and the draw was refused (issue 717)
     statement = STATEMENT_LINE if fields and all(f.get("variant") == "attestation" for f in fields) else ""
     for line in [*found, questions_line(fields, title), statement]:

@@ -116,7 +116,7 @@ def asked_fields(pattern: str, variant: str | None, words: str) -> tuple[list[di
     fields = patterns.whole_parts(pattern, variant)
     if variant == "second_address":
         fields = [{**f, "field": f["field"] if f["field"] == "Id" else "Mailing_" + f["field"]} for f in fields]
-    left = [] if variant else patterns.asked_parts(pattern, words)[1]
+    left = patterns.asked_parts(pattern, words, variant)[1] if variant in (None, "participant") else []
     if pattern == "consents" and not patterns.is_title(pattern, words) and "waiver" in patterns.consents_asked(words):
         fields.insert(1, dict(patterns.WAIVER_PART))
         if "agree" not in patterns.consents_asked(words):
@@ -187,6 +187,11 @@ def main(argv=None) -> int:
         print(f"{args.block!r} is not one common section the catalog has fields for: choose its questions as usual, then component.py build")
         return 3
     left = asked_fields(pattern, variant, args.block)[1]
+    own = {str(p["label"]) for p in patterns.whole_parts(pattern, variant)}
+    extra = [p for p in patterns.asked_parts(pattern, args.block, variant)[0] if p not in own] if variant == "participant" else []
+    if extra and len(left) == len(own) and not args.with_:  # "the camper's age only": never its name and birthdate instead (issue 741)
+        print(f"{args.block!r} asks only {', '.join(extra)}, which the common section has no field for: choose its questions as usual, then component.py build")
+        return 3
     try:
         made = choices(pattern, variant, args, left)
     except Refused as error:
@@ -198,6 +203,8 @@ def main(argv=None) -> int:
     shape = patterns.section(pattern) or {}
     print(f"common section: {shape.get('title')}{' (' + variant + ')' if variant else ''}, "
           f"{len([f for s in made['sections'] for f in s['fields'] if f['field'] != 'Id'])} questions; choices in {beside}")
+    if extra:
+        print(f"asked, and the common section has no part for it: {', '.join(extra)}. Add it to {beside}, then component.py build")
     if left:
         print("not asked, add with --with: " + ", ".join(left))
     for rule in made["rules"]:

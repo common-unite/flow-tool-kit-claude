@@ -32,6 +32,32 @@ def of(title: str, fields: list, obj: str | None = None) -> str | None:
     return found
 
 
+# A signature that comes with something to certify or agree to: its words, its title, or a tick box beside the pad
+STATEMENT = re.compile(r"\b(certif(?!icate)\w*|attest\w*|declar\w*|acknowledg\w*|agree\w*|consents?|waivers?|true and (correct|complete|accurate))\b", re.I)
+TICKED = re.compile(r"(^|__)(Boolean_Question_|Agree|Certif|Attest|Acknowledg|\w*(Consent|Waiver|Agreement)__c$)", re.I)
+
+
+def certifies(title: str, fields: list, words: str = "") -> bool:
+    """Whether a library component beside a signature may also have the person certify or agree to something (issue 741): a tick box
+    with no words of its own counts, since what it says is not known until it is read."""
+    return bool(STATEMENT.search(f"{title} {words}")) or any(
+        f.get("control") == "Checkbox" or STATEMENT.search(str(f.get("label") or "")) or TICKED.search(str(f.get("field") or "")) for f in fields)
+
+
+# A question that takes an answer of its own: "Certification number" certifies nothing
+ANSWERED = re.compile(r"^(Text|Formatted|Number|Date|File|Image|Lookup|MultiPick|Address)")
+
+
+def asks_to_certify(section: dict) -> bool:
+    """Whether what the person asked has them certify or agree: its words, the attestation box, or a consent's own field. A tick box
+    beside a signature ("Email me a copy") is no certification (issue 741)."""
+    fields = section.get("fields") or []
+    title = str(section.get("Header_Title__c") or section.get("Title__c") or "")
+    return bool(STATEMENT.search(f"{title} {section.get('rich_text') or ''}")) or any(
+        f.get("variant") == "attestation" or not ANSWERED.match(str(f.get("control") or ""))
+        and (STATEMENT.search(str(f.get("label") or "")) or TICKED.search(str(f.get("field") or "")) and "Boolean_Question_" not in str(f.get("field"))) for f in fields)
+
+
 def _place(title: str) -> set:
     return {m.group(0).lower() for m in PLACE.finditer(title)}
 
@@ -49,4 +75,6 @@ def same(section: dict, title: str, obj: str | None, fields: list, score: float 
         return False
     if holds in OF_ONE_PERSON and wants != holds:
         return False
+    if holds == "signature" and certifies(named, fields) and not asks_to_certify(section):
+        return False  # a certification nobody asked for is never added (Q59), and a component that has one adds it
     return holds != "address" or _place(named) <= _place(label)

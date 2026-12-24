@@ -257,12 +257,13 @@ def catalog_parts(plan: dict, components: dict, used: set, kept: dict | None = N
     rows = {fm.bare(r["name"]): r for r in fieldfit.packaged_rows()}
     marked = [s for page in plan.get("pages") or [] for s in page.get("sections") or [] if s.get("common_section")
               and not (s["common_section"] == "signature" and s.get("common_variant") == "guardian")]
-    own, held = {}, {}
+    own, held, second = {}, {}, second_contact(plan, rows)
     for section in sorted(marked, key=lambda s: s["common_section"] in LISTS_PEOPLE):
         pattern, title = section["common_section"], str(section.get("Header_Title__c") or "")
         fields = section.get("fields") or []
         theirs = {n for n, keys in (kept or {}).items() if section.get("component") not in keys}
-        for i, names in patterns.claims(pattern, fields, title).items():
+        theirs |= second if section.get("common_variant") != "participant" else set()
+        for i, names in patterns.claims(pattern, fields, title, section.get("common_variant")).items():
             field = fields[i]
             if not on_submission(field, section, components):
                 continue
@@ -274,6 +275,39 @@ def catalog_parts(plan: dict, components: dict, used: set, kept: dict | None = N
             if fit:
                 own[id(field)] = (N + fit, f"the {(patterns.section(pattern) or {}).get('title')} common section's own field")
     return own, held
+
+
+def second_contact(plan: dict, names) -> set:
+    """The Contact 2 fields, kept for who takes part when the form asks one: a grandparent's phone is never the camper's."""
+    from . import commonshape  # noqa: E402
+    return {fm.bare(n) for n in names if fm.bare(n).startswith("Contact2_")} if commonshape.participants(plan) else set()
+
+
+def settle_people(plan: dict, new: set = frozenset(), typed: set = frozenset()) -> None:
+    """Who fills in the form and who takes part, on their packaged fields before anything reads them (issue 741): the parent's name was
+    given its Contact 1 field only at the draw, after spec_plan.py had placed the respondent's questions on the Contact, and the draw
+    was refused. `new`: the questions the spec wants on a new field; `typed`: those whose control or choices it types. The rest of the ladder runs at the draw, after the org's library."""
+    if not fieldfit.packaged_rows() or plan.get("build"):
+        return
+    from . import commonshape  # noqa: E402
+    commonshape.mark(plan)
+    commonshape.free_second_contact(plan, typed)
+    components = {c.get("key"): c for c in plan.get("components") or []}
+    own, _ = catalog_parts(plan, components, used_names(plan))
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            if section.get("common_section") not in ("contact", "second_person"):
+                continue
+            for field in section.get("fields") or []:
+                if id(field) not in own or not field.get("new_field") or field.get("source_id") in new:
+                    continue
+                old, (name, why) = field["field"], own[id(field)]
+                for key in ("new_field", "meaning_check", "length"):
+                    field.pop(key, None)
+                field.update(field=name, placement=f"submission: {why}", status="supported")
+                for part in ("pages", "payment", "url_parameters"):
+                    rename(plan.get(part), old, name, field.get("source_id"), field.get("object"))
+                forget(plan, old)
 
 
 def fits_part(field: dict, row: dict) -> bool:
@@ -344,11 +378,12 @@ def place(plan: dict) -> list[str]:
     merge_runs(plan, ch)
     from . import commonshape  # noqa: E402  it reads the plan the way the starter leaves it
     commonshape.mark(plan)
+    commonshape.free_second_contact(plan)
     components = {c.get("key"): c for c in plan.get("components") or []}
     used, kept = used_names(plan), suggested_names(plan)
+    theirs = second_contact(plan, types := {name: info["type"] for name, info in cat["fields_index"][fm.SUBMISSION]["fields"].items()})
     others = otherparty.of_plan(plan)
     drafted = not planrules.has_source_form(plan)
-    types = {name: info["type"] for name, info in cat["fields_index"][fm.SUBMISSION]["fields"].items()}
     for page in plan.get("pages") or []:
         for section in page.get("sections") or []:
             for field in section.get("fields") or []:
@@ -364,6 +399,8 @@ def place(plan: dict) -> list[str]:
                     continue
                 refused = rejected(field)
                 taken = used | {name for name, who in held.items() if who != id(field)} | {n for n, keys in kept.items() if section.get("component") not in keys}  # another question's part
+                if section.get("common_variant") != "participant":
+                    taken |= theirs
                 meant = named(field, cat, taken, refused, section["fields"][:i], str(section.get("Header_Title__c") or ""), drafted)
                 mine = own.get(id(field))
                 # A consent's packaged field of its own (the liability waiver's) says more than "I agree" does
