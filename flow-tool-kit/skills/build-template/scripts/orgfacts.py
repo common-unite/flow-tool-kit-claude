@@ -11,9 +11,9 @@ draw. The canvas is drawn from its answers, the reply says them, and the build u
               for what the reads covered: anything else is asked of the org as before
     wrote     what the build itself made since (a field, its permission set), laid over the answers, so it is never read to be told of it
 
-The answers stand for chatbuild.SETTLED_FOR. Older ones are one batch again, never used. Two things are the org's own answer after every yes: which
-org it is, and whether a form has this name (checked). Both then stand for what the steps of that yes work out, never for a change: before its
-first one, each step reads which org it writes to (chatbuild.give). Python 3 standard library only. Changes nothing in the org.
+The answers stand for chatbuild.SETTLED_FOR. Older ones are one batch again, never used. One thing is the org's own answer after every yes: which
+org it is (checked). It then stands for what the steps of that yes work out, never for a change: before its first one, each step reads which
+org it writes to (chatbuild.give). Whether a form has this name was said before the yes, so it is not read a second time (issue 743). Python 3 standard library only. Changes nothing in the org.
 """
 from __future__ import annotations
 
@@ -65,11 +65,12 @@ def _objects(plan: dict):
                         yield guestread.object_of(rule.get("object") or "Form_Submission__c", None), {"field": c.get("field")}
     for parameter in plan.get("url_parameters") or []:
         yield cb.SUBMISSION, {"field": parameter.get("field")}
+    lists = {f.get("source_id"): f["options"] for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or [] if f.get("source_id") and f.get("options")}
     for c in components.values():  # a component offered for a section asks fields of its own
         holds = (c.get("library_match") or {}).get("holds") or {}
-        own = [x for q in holds.get("questions") or [] for x in q.get("to") or []] + (holds.get("adds") or []) + (c.get("adds") or [])
-        for x in own:
-            yield guestread.object_of(x.get("object") or "Form_Submission__c", None), {"field": x.get("field")}
+        own = [(x, lists.get(q.get("source_id"))) for q in holds.get("questions") or [] for x in q.get("to") or []] + [(x, None) for x in (holds.get("adds") or []) + (c.get("adds") or [])]
+        for x, options in own:  # a list question's own choices are read on the component's field too
+            yield guestread.object_of(x.get("object") or "Form_Submission__c", None), {"field": x.get("field"), **({"options": options} if options else {})}
 
 
 def free_names(plan: dict, obj: str, name: str, namespace: str | None = None) -> list[str]:
@@ -226,7 +227,7 @@ def _of_yes(state: dict | None) -> str:
 
 
 def _standing(held: dict, mark: str) -> dict:
-    """{query: rows}: which org answers and which forms it has, read after the very yes with this mark."""
+    """{query: rows}: which org answers, read after the very yes with this mark."""
     said = held.get("checked") or {}
     try:
         return said["rows"] if mark and mark in said["for"] and cb.now() - datetime.datetime.fromisoformat(said["at"]) <= cb.SETTLED_FOR else {}
@@ -235,23 +236,21 @@ def _standing(held: dict, mark: str) -> dict:
 
 
 def checked(folder, state: dict, rows: str | None = None) -> bool:
-    """After a yes (the file that has it): which org answers and whether a form has this name were read just now (`rows`, that run's file of answers), and stand
-    for what the steps that yes starts work out, never for their changes (chatbuild.give). Whether both stand, for that yes and that org alone."""
+    """After a yes (the file that has it): which org answers was read just now (`rows`, that run's file of answers), and stands
+    for what the steps that yes starts work out, never for their changes (chatbuild.give). Whether it stands, for that yes and that org alone."""
     held, mark = _load(folder), _of_yes(state)
     if not held.get("rows") or not mark:
         return False
-    names = [n for r in held["asked"] if r["kind"] == "forms" for n in r["covers"]]
-    both = [cb.ORGANIZATION, *(FORMS + quoted([n]) for n in names)]
     if rows:
         try:
             given = json.loads(pathlib.Path(rows).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             given = {}
-        own = {soql: given[cb.row_key(soql)] for soql in both if cb.row_key(soql) in given}
-        if _org_of(own.get(cb.ORGANIZATION)) == str(state["namespace_check"]["org_id"])[:15]:
-            held["checked"] = {"at": cb.now().isoformat(), "for": [mark], "rows": {**_standing(held, mark), **own}}
+        now = given.get(cb.row_key(cb.ORGANIZATION))
+        if _org_of(now) == str(state["namespace_check"]["org_id"])[:15]:
+            held["checked"] = {"at": cb.now().isoformat(), "for": [mark], "rows": {cb.ORGANIZATION: now}}
             _save(folder, held)
-    return set(both) <= set(_standing(held, mark))
+    return cb.ORGANIZATION in _standing(held, mark)
 
 
 def _org_of(rows) -> str:
@@ -270,7 +269,7 @@ def same_yes(folder, old: dict, new: dict) -> None:
 
 
 def unchecked(folder) -> None:
-    """A question is about to be asked: after its yes the org says both again."""
+    """A question is about to be asked: after its yes the org says again which one it is."""
     held = _load(folder)
     if held.pop("checked", None):
         _save(folder, held)
@@ -383,8 +382,12 @@ class Facts:
 
     def answer(self, soql: str, tooling: bool = False) -> list[dict] | None:
         """The rows the org would give, from what is here, in the shape the question asked for them."""
-        if soql == cb.ORGANIZATION or soql.startswith(FORMS):  # the org's own answer, after every yes
+        if soql == cb.ORGANIZATION:  # the org's own answer, after every yes
             return cb.answer_rows(self.standing[soql]) if soql in self.standing else None
+        if soql.startswith(FORMS):
+            wanted = {n.casefold() for n in _names("Name IN (" + soql[len(FORMS):] + ")", "Name")}
+            rows = self.rows("forms", lambda cs: wanted and wanted <= {n.casefold() for c in cs for n in c})
+            return rows if rows is None else [{"Id": r.get("Id")} for r in rows if str(r.get("Name")).casefold() in wanted]
         if (soql, tooling) in self.exact:
             return cb.answer_rows(self.exact[(soql, tooling)])
         found = OF_ONE.match(soql) or PERMISSIONABLE.match(soql)

@@ -158,8 +158,12 @@ def _counts(before: dict, after: dict) -> list[str]:
     """The counts the canvas reply said, when the plan to be built says others (chat test F1/C2: the canvas said 3 new fields
     and submitting creates a Contact, the build question 0 new fields and no conversion; issue 636): each named with what changed."""
     import conversionwords  # the shared folder is on the path: buildtemplate puts it there
+    import paymentstep
 
     out = []
+    pays = [bool((p := paymentstep.step(plan)) and paymentstep.required(p)) for plan in (before, after)]
+    if pays[0] != pays[1]:  # switched off after the yes, and nobody was asked (issue 743)
+        out.append("people have to pay to finish the form, which the canvas did not say" if pays[1] else "the payment the canvas requires is not required when built")
     was, now = [q for q in _questions(before) if q["new"]], [q for q in _questions(after) if q["new"]]
     if len(was) != len(now):
         kept = {(q["section"], q["label"]) for q in now}

@@ -17,10 +17,16 @@ carries it), so the values are handed over. Python 3 standard library only.
 import argparse
 import json
 import os
+import pathlib
 import re
 import subprocess
 import sys
 import tempfile
+
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
+import cardstop  # noqa: E402  no section asks for a card's details (issue 743)
 
 NS = "FlowToolKit__"
 SECTION_OBJECT = NS + "Form_Template_Page_Section__c"
@@ -47,6 +53,8 @@ def section_fields(component, form=None, form_json=None, form_object=SUBMISSION_
             raise ValueError(f"the form JSON does not parse: {error}") from None
         if not isinstance(parsed, dict):
             raise ValueError("the form JSON must be one form component's configuration (an object)")
+        if found := cardstop.problems(parsed):
+            raise ValueError("; ".join(found))
         fields[NS + "FormConfigJSON__c"] = json.dumps({"formSelectionMode": "custom", "object": form_object, "formJsonConfig": json.dumps(parsed)})
     return fields
 

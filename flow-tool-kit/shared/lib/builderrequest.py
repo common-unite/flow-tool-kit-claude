@@ -43,6 +43,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cardstop  # noqa: E402  no form asks for a card's details (issue 743)
+
 API_VERSION = "v67.0"
 ACTION = "FormBuilderRequest_Invocable"
 MINIMUM = (5, 10)
@@ -721,6 +724,9 @@ def deploy_form(org, design, namespace, record=None, object_api_name=None, send=
     tooling = tooling or (lambda soql: tooling_query(org, soql))
     obj = object_api_name or design_object(design, namespace)
     report = {"object": obj, "form_object": None, "steps": []}
+    if found := cardstop.problems(design):  # before the Form Object too: nothing is sent (issue 743)
+        report["stop"] = "Stopped, nothing was sent: " + "; ".join(found)
+        return None, report
     form_object = form_object_for(query(form_object_soql(namespace)), obj)
     if not form_object:
         ensured = one("ensureFormObject", {"objectApiName": obj}, send)
@@ -902,6 +908,9 @@ def main(argv=None):
     with open(args.request_file, encoding="utf-8") as handle:
         loaded = json.load(handle)
     requests = loaded if isinstance(loaded, list) else [loaded]
+    if args.op == "deployMetadataForm" and (found := cardstop.problems(requests)):
+        print("Stopped, nothing was sent: " + "; ".join(found), file=sys.stderr)
+        return 1
     report = call(args.target_org, args.op, requests, args.namespace, follow=not args.one_page)
     for result in report["results"]:
         if not result["ok"]:

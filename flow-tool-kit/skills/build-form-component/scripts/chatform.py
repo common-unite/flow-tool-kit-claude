@@ -38,6 +38,7 @@ _SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(SKILL_DIR)), "shared"
 os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
 sys.path[:0] = [_SHARED_LIB, HERE]  # its own folder too: python3 -I does not look there
 import builderrequest as br  # noqa: E402
+import cardstop  # noqa: E402  no form asks for a card's details (issue 743)
 import chatchange as cc  # noqa: E402
 
 FORM_ROUTE = "A metadata form component, on Flow Tool Kit 5.10 or later"
@@ -93,6 +94,8 @@ def form_object(org, namespace: str, obj: str) -> str | None:
 
 
 def object_change(args, design: dict, read, org, cb) -> dict:
+    if found := cardstop.problems(design):
+        raise ValueError("; ".join(found) + ". Nothing was written")
     namespace = the_action(read)
     obj = args.object or br.design_object(design, namespace)
     if not obj:
@@ -112,6 +115,8 @@ def object_change(args, design: dict, read, org, cb) -> dict:
 
 
 def form_change(args, design: dict, read, org, cb) -> dict:
+    if found := cardstop.problems(design):
+        raise ValueError("; ".join(found) + ". Nothing was written")
     namespace = the_action(read)
     record_file = args.record or br.record_path(args.design)
     record = load_json(record_file, "deployed record") if pathlib.Path(record_file).is_file() else None

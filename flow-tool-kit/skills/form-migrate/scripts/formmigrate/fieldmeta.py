@@ -20,6 +20,9 @@ from __future__ import annotations
 import html
 import os
 
+from . import commonsections  # noqa: F401  puts the plugin's shared/lib on the path
+import cardstop  # noqa: E402  no field is made for a card's details (issue 743)
+
 # New staging picklists are unrestricted so the org's admins can add values
 # without a deploy. (Packaged picklists are restricted, but a subscriber org can
 # still add values to them; see decisions.extend_packaged.)
@@ -143,6 +146,10 @@ def emit(proposals, out_dir: str, *, dispositions=("create_form_specific",
     Compound Address fields are skipped by default: one Address field replaces a
     block, and it is emitted once elsewhere, not once per part.
     """
+    asked = [{"label": p.label or p.staging_label, "field": p.staging_field, "control": p.proposed_type}
+             for p in proposals if p.disposition in dispositions and p.staging_field]
+    if found := cardstop.problems(asked):
+        raise ValueError("; ".join(found))
     os.makedirs(out_dir, exist_ok=True)
     written = []
     claimed: dict[str, object] = {}

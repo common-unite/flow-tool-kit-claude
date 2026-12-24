@@ -44,6 +44,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import cardstop  # noqa: E402  no component asks for a card's details (issue 743)
 from formbuilder import FormBuilder, UNDEFINED, USER_VALIDATIONS, _clone  # noqa: E402
 
 __all__ = ["build_component", "extend_component", "copy_component", "choice_from_field", "with_namespace", "field_name", "package_key", "plain_checkbox", "ChoiceError",
@@ -547,6 +548,9 @@ def main(argv=None) -> int:
         component = build_component(choices, field_options=rows, user_id=args.user_id, notes=notes)
     except ChoiceError as error:
         print(f"formchoices: {error}", file=sys.stderr)
+        return 1
+    if found := cardstop.problems(component):
+        print("formchoices: " + "; ".join(found), file=sys.stderr)
         return 1
     text = json.dumps(component, indent=2, ensure_ascii=False)
     if args.out:

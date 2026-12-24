@@ -33,7 +33,7 @@ def candidates(plan: dict) -> list[dict]:
 def settle(plan: dict) -> None:
     """The amount on a new payment step: named when one question holds it, and asked whenever it is not sure."""
     payment = plan.get("payment")
-    if not payment or payment.get("amount"):
+    if not payment or payment.get("amount") or payment.get("later"):  # left for later: what it charges is asked when it is turned on
         return
     found = candidates(plan)
     reads = "The payment step charges the submission's Amount"
@@ -55,6 +55,8 @@ def said(plan: dict) -> str:
     670); until then the question is a proposal the person has not answered."""
     amount = (plan.get("payment") or {}).get("amount") or {}
     label = amount.get("label")
+    if not label and (plan.get("payment") or {}).get("later"):
+        return "What it charges is settled when it is turned on"
     if not label:
         return "The amount it charges is not settled yet: see For you to decide"
     field = next((f.get("field") for _, _, f in conditions.iter_fields(plan) if f.get("source_id") and f["source_id"] == amount.get("source_id")),

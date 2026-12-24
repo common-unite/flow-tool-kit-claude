@@ -65,6 +65,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the parts of an address, each a text field of its own
 import apiname  # noqa: E402  a name Salesforce takes, made from the form's words
+import cardstop  # noqa: E402  no field is made for a card's details (issue 743)
 import brandimages  # noqa: E402  flow-tool-kit.json's entry for one org, one copy with brand-kit and the emails
 from addressparts import permission_field  # noqa: E402  an address part's access is its compound field's (issue 693)
 import chatcreates  # noqa: E402  what a single new field cannot be, said before it is promised (issue 705)
@@ -175,6 +176,12 @@ def field_xml(field: dict, form: str) -> str:
             f"    {help_text}<externalId>false</externalId>\n    <label>{esc(label)}</label>\n"
             f"    <required>false</required>\n    <trackHistory>false</trackHistory>\n    <type>{kind}</type>\n    {extra}\n"
             "</CustomField>\n").replace("    \n", "")
+
+
+def no_card_fields(plan: dict) -> None:
+    """No field is made for a card's or a bank account's detail, before a form is built or without one (issue 743)."""
+    if found := cardstop.problems(plan):
+        raise ValueError("; ".join(found))
 
 
 def new_fields(plan: dict) -> list[tuple[str, dict]]:
@@ -437,6 +444,7 @@ def permission_set_xml(label: str, entries: list[tuple[str, dict]], says: str | 
 
 
 def write(plan: dict, out: pathlib.Path, permission_set: str | None = None) -> list[str]:
+    no_card_fields(plan)
     form = (plan.get("template") or {}).get("Name") or "this"
     entries = new_fields(plan)
     written = []
@@ -747,6 +755,7 @@ def chat_fields(plan: dict, org: str, check: dict, reader, only=None) -> dict | 
     known, then one Tooling read of all their Ids, which alone shows the names the org gave them. One whose name the org has already is
     never sent. None while a read is missing."""
     import chatbuild as cb
+    no_card_fields(plan)
     form, requests, names = (plan.get("template") or {}).get("Name") or "this", [], []
     able = [(o, f) for o, f in chosen(plan, only) if chat_creates(f)]
     there = []

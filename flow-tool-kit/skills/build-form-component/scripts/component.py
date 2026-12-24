@@ -41,6 +41,7 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
+import cardstop  # noqa: E402  no component asks for a card's details (issue 743)
 import checked  # noqa: E402  the record of a passing check, which build-template reads
 import fieldmeaning  # noqa: E402  the meaning check: a field that already means the same is used before a new one
 import formchoices  # noqa: E402  component JSON is made only by the Python Form Builder, from the model's choices
@@ -375,6 +376,8 @@ class Checker:
         self.values(root, "root", "root")
         self.edition_checks(root)
         self.mapping(root)
+        for line in cardstop.problems(root):
+            self.add("error", "card", "root", line)
 
         names = {"rule": {}, "section": {}, "field": {}, "condition": {}}
         tag = FormBuilder.form_id_tag(name) if name != "?" else ""
@@ -975,6 +978,9 @@ def plan_check(plan, key, catalog_data=None):
                                  "created as a new component")
         return findings
     obj = c.get("object") or "Form_Submission__c"
+    shown = [{**p, "sections": [s for s in p.get("sections") or [] if s.get("component") == key]} for p in plan.get("pages") or []]
+    for line in cardstop.problems({"pages": shown, "components": [c]}):
+        add("error", "card", line)
     fields = checked.design_fields(checked.component_design(plan, c))
     added = [f.get("field") if isinstance(f, dict) else f for f in c.get("add_fields") or []]
     match = c.get("catalog_match") or {}
@@ -1094,13 +1100,20 @@ def command_check_plan(args):
     return 0
 
 
+def no_card(component):
+    """Nothing is written for a design that asks for a card's or a bank account's details (issue 743)."""
+    if found := cardstop.problems(component):
+        raise ValueError("; ".join(found) + ". Nothing was written")
+
+
 def command_build(args):
     choices = load_json(args.choices)
     rows = load_json(args.fields) if args.fields else None
     notes = []
     try:
         component = formchoices.build_component(choices, field_options=rows, user_id=args.user_id or "", notes=notes)
-    except formchoices.ChoiceError as error:
+        no_card(component)
+    except ValueError as error:  # a ChoiceError is one
         print(f"error: {error}", file=sys.stderr)
         return 2
     pathlib.Path(args.out).write_text(json.dumps(component, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -1121,6 +1134,7 @@ def command_extend(args):
         added = [added]
     try:
         root = extend_component(load_json(args.component), args.name, added, args.label, args.description)
+        no_card(root)
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

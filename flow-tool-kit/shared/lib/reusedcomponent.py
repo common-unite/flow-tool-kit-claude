@@ -93,10 +93,20 @@ def _follow(plan: dict, entry: dict, old: str, new: str) -> None:
         walk(plan.get(part))
 
 
+TAKEN = "the reused component leaves it"
+
+
+def _before(entry: dict) -> bool:
+    """The design's own required flag, before any reuse. A plan taken over before issue 743 kept only the words that it changed."""
+    return entry.get("required_before", bool(entry.get("required")) != str(entry.get("required_change") or "").startswith(TAKEN))
+
+
 def _mark(entry: dict, required: bool) -> None:
-    """The component's own required flag. One that is not the original's is the person's answer to the reuse question, which says it."""
+    """The component's own required flag. One that is not the original's is the person's answer to the reuse question, which says it.
+    The design's own flag stays beside it: required_change may hold a reason the person gave before any reuse (issue 743)."""
+    entry.setdefault("required_before", _before(entry))
     if bool(entry.get("required")) != bool(required) and not entry.get("required_change"):
-        entry["required_change"] = f"the reused component leaves it {'required' if required else 'optional'}, as the reuse question said"
+        entry["required_change"] = f"{TAKEN} {'required' if required else 'optional'}, as the reuse question said"
     entry["required"] = bool(required)
 
 
@@ -148,6 +158,7 @@ def take(plan: dict, component: dict, section: dict, holds: dict) -> None:
                 _follow(plan, entry, old, own["field"])
             if " ".join(str(entry.get("label") or "").split()).casefold() != " ".join(str(own["label"] or "").split()).casefold():
                 entry.setdefault("label_change", WORDS)
+            entry["object"] = bare(own.get("object") or "Form_Submission__c")  # the field's own object goes with it: a Contact question reused here is no longer one of the Contact's
             entry.update(field=own["field"], label=own["label"], placement=OWN if bare(own.get("object") or "Form_Submission__c") == "Form_Submission__c" else OWN.replace("submission", "source-object", 1))
             if "required" in own:
                 _mark(entry, own["required"])
@@ -180,6 +191,23 @@ def as_reused(plan: dict) -> dict:
                 fields.append({**{k: row[k] for k in ("object", "widths") if k in row}, "control": "Address", "variant": "Country", "field": own["field"],
                                "label": own.get("label") or "Country", "required": bool(own.get("required")), "placement": OWN, "status": "supported"})
     return out
+
+
+def changes(section: dict, match: dict) -> str:
+    """What the reuse changes on this section, in sentences for the reply before the yes (issue 743: an address the original requires became
+    optional, and the person read it after the build). What the org itself says of the component is in match["holds"]."""
+    holds, fields = match.get("holds") or {}, section.get("fields") or []
+    harder, softer = [], []
+    for q in holds.get("questions") or []:
+        sid = q.get("source_id")
+        entry = next((f for f in fields if (f.get("source_id") == sid if sid else bare(f.get("field")) in {bare(q.get("field")), *(bare(o.get("field")) for o in q.get("to") or [])})), None)
+        for own in q.get("to") or [] if entry else []:
+            if "required" in own and bool(own["required"]) != _before(entry):
+                (harder if own["required"] else softer).append(str(own.get("label") or bare(own.get("field")).removesuffix("__c").replace("_", " ")))
+    out = [f"It leaves {named(softer)} optional, which {'is' if len(softer) == 1 else 'are'} required in your design."] if softer else []
+    out += [f"It makes {named(harder)} required, which {'is' if len(harder) == 1 else 'are'} optional in your design."] if harder else []
+    adds = adds_words(holds.get("adds"))
+    return " ".join(out + ([f"It also asks {adds}."] if adds else []))
 
 
 def differences(section: dict, component: dict, real: list) -> list[str]:

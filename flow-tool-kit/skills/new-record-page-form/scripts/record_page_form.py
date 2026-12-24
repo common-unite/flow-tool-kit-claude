@@ -39,6 +39,11 @@ import re
 import shutil
 import sys
 
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
+import cardstop  # noqa: E402  no form asks for a card's details (issue 743)
+
 NS = "FlowToolKit__"
 STAR = "*__"
 FTK_OBJECTS = {"Form_Submission__c", "Form_Template__c", "Form_Template_Page__c", "Form_Template_Page_Section__c",
@@ -218,6 +223,8 @@ def inspect(text, name=None, label=None, component_name=None, object_name=None):
         qualified = (re.sub(r"_v\d+$", "", root.get("QualifiedApiName") or get(root, "QualifiedApiName__c") or "")
                      or plan.get("component_name") or None)
         if component is not None:
+            for line in cardstop.problems(component):
+                add("error", line)
             if not get(root, "sections__r"):
                 add("error", "the form has no sections, so it would render nothing")
             if not label:

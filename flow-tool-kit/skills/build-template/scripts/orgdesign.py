@@ -31,6 +31,10 @@ N = "FlowToolKit__"
 HOLDS = {"Text": {"string", "textarea"}, "LongTextArea": {"textarea"}, "Html": {"textarea"}, "Picklist": {"picklist", "combobox"}, "MultiselectPicklist": {"multipicklist"},
          "Checkbox": {"boolean"}, "Number": {"double", "int", "currency", "percent"}, "Currency": {"currency", "double"}, "Date": {"date"}, "DateTime": {"datetime"},
          "Time": {"time"}, "Email": {"email"}, "Phone": {"phone"}, "Url": {"url"}}
+LISTS = {"picklist", "multipicklist", "combobox"}
+KINDS = {"multipicklist": "several answers", "picklist": "one answer from a list", "combobox": "one answer from a list", "boolean": "yes or no", "double": "a number", "int": "a number",
+         "currency": "an amount of money", "percent": "a percentage", "date": "a date", "datetime": "a date and time", "time": "a time", "reference": "another record", "email": "an email address",
+         "phone": "a phone number", "url": "a link"}
 NAMED = 5  # questions named one by one in the reply; the rest are counted
 
 
@@ -78,6 +82,42 @@ def _rename(plan: dict, field: dict, of: str, obj: str, new: str, namespace: str
             rename(plan.get(part), old, new, other.get("source_id"), of)
 
 
+def _other_kind(field: dict, held: str) -> bool:
+    """Whether a field that is there keeps another kind of answer than its question asks: one of a list on a field that takes several, a date on a number. Text holds any
+    answer, and a text question fits a field for an address, a phone or a link."""
+    try:
+        kind = newfields.control_type(field)[0]
+    except ValueError:
+        return False  # no field of its own: a row, a part of an address
+    fits = HOLDS.get(kind, set()) | {"string", "textarea"} | ({"email", "phone", "url", "encryptedstring", "address", "id"} if kind in ("Text", "LongTextArea", "Email", "Phone", "Url") else set())
+    return bool(held and kind in HOLDS and held not in fits)
+
+
+def _kinds(field: dict, held: str, found: dict) -> None:
+    """Said before the yes (issue 743: "which site?" was drawn as one choice on a field that takes several, without a word)."""
+    row = [_label(field), str(field["field"]).replace("*__", ""), KINDS.get(held, held)]
+    if _other_kind(field, held) and row not in found["kinds"]:
+        found["kinds"].append(row)
+
+
+def _choices_there(field: dict, facts, obj: str, name: str, found: dict) -> None:
+    """The choices its field does not offer, on the question: none of them there is the same finding as one that is not."""
+    offered = _choices(facts, obj, name)
+    gap = picklists.gap(picklists.planned(field), offered) if offered else None
+    if gap:
+        field["add_values"] = gap["missing"]
+    elif offered:
+        field.pop("add_values", None)
+    elif not field.get("add_values"):
+        _unread(field, name, found)
+
+
+def _unread(field: dict, name: str, found: dict) -> None:
+    """A field whose choices no read gave, the question's own or the one a reuse moves it to."""
+    if (row := [_label(field), name.replace("*__", "")]) not in found["unread"]:
+        found["unread"].append(row)
+
+
 def _planned_fields(plan: dict, facts, namespace: str | None, found: dict) -> None:
     for field, of in _fields(plan):
         obj, name = guestread.object_of(of, namespace), str(field["field"])
@@ -105,13 +145,34 @@ def _planned_fields(plan: dict, facts, namespace: str | None, found: dict) -> No
                 found["made_new"].append([_label(field), name])
             else:
                 found["lacking"].append([_label(field), name.replace("*__", N)])
-        elif picklists.is_choice(field):
+        else:
+            _kinds(field, rows[0]["type"], found)
+            if picklists.is_choice(field) and rows[0]["type"] in LISTS:
+                _choices_there(field, facts, obj, rows[0]["name"], found)
+
+
+def _reused_fields(plan: dict, facts, namespace: str | None, found: dict) -> None:
+    """The same two checks on the questions a reuse moves to a component's own fields: what it changes is said with the rest."""
+    shown = reusedcomponent.as_reused(plan)
+    if shown is plan:
+        return
+    keep = lambda f, of: (f.get("source_id"), guestread.object_of(of, namespace), str(f["field"]))  # noqa: E731  the same name on another object is another field
+    before = {keep(f, of) for f, of in _fields(plan)}
+    for field, of in _fields(shown):
+        if keep(field, of) in before:
+            continue
+        obj = guestread.object_of(of, namespace)
+        rows = facts.particles(obj, sorted(cb.spellings(str(field["field"]), namespace)))
+        if not rows:
+            continue
+        _kinds(field, rows[0]["type"], found)
+        if picklists.is_choice(field) and rows[0]["type"] in LISTS:
             offered = _choices(facts, obj, rows[0]["name"])
             gap = picklists.gap(picklists.planned(field), offered) if offered else None
-            if gap and not gap["shows_all"]:
-                field["add_values"] = gap["missing"]
-            elif offered and not gap:
-                field.pop("add_values", None)
+            if gap:
+                found["reuse_lacks"].append([_label(field), str(field["field"]).replace("*__", ""), gap["missing"]])
+            elif not offered:
+                _unread(field, str(field["field"]), found)
 
 
 def _own(name) -> tuple[bool, str]:
@@ -190,9 +251,10 @@ def settle(plan: dict, facts, audiences=None, same_org: bool = False) -> dict:
         return intake["org_read"]
     intake.pop("org_unresolved", None)
     intake["org_id"], intake["build_in"] = row["Id"], {"name": found["name"], **({} if sandbox else {"production": True})}
-    found.update(there=[], renamed=[], made_new=[], lacking=[])
+    found.update(there=[], renamed=[], made_new=[], lacking=[], kinds=[], unread=[], reuse_lacks=[])
     _planned_fields(plan, facts, check["namespace"], found)
     _component_asks(plan, facts)
+    _reused_fields(plan, facts, check["namespace"], found)
     found["same_name"] = str((plan.get("template") or {}).get("Name") or "").casefold() in {n.casefold() for n in facts.forms()}
     found["styles_shut"] = check["namespace"] != N.removesuffix("__")
     shown, reader = reusedcomponent.as_reused(plan), cb.RowsOrg()
@@ -278,6 +340,11 @@ def said(plan: dict, asked_for: str = "") -> list[str]:
     if read.get("lacking"):
         out.append("Your org does not have, or this connection cannot see: " + "; ".join(f"{label} ({name})" for label, name in read["lacking"])
                    + ". The build stops on that until the question has a field that is there.")
+    out += [f"{label}: your org's field {name} takes {held}, and this design asks the question another way. The answers save there unless you say to make a new field for it." for label, name, held in read.get("kinds") or []]
+    if read.get("unread"):
+        out.append("I could not read which choices these fields offer, so one that is missing there would not show on the form: " + "; ".join(f"{label} ({name})" for label, name in read["unread"]) + ".")
+    out += [f"{label}: the component's own field ({name}) does not offer {', '.join(map(str, missing))}, so the form cannot show {'it' if len(missing) == 1 else 'them'}. Say to build that section new to keep every choice."
+            for label, name, missing in read.get("reuse_lacks") or []]
     guests = read.get("guests", {})
     if guests is None:
         out.append("Whether people who are not signed in can see each question was not checked: this connection cannot read who sees which field (it needs View Setup and Configuration).")

@@ -9,6 +9,7 @@ empty one, is no payment step; form-design's plan check (checks.py) reports a ma
     import paymentstep
     payment = paymentstep.step(plan)          # the payment dictionary, or None when the plan has no payment step
     paymentstep.required(payment)             # Payment Required as build-template writes it
+    paymentstep.later(payment)                # the person left it for later: its step is drawn, and Payment Required stays off
     paymentstep.waits_for(plan)               # the flow, custom component or prefill flow that gives the amount, or None
 
 A payment is never required while nothing on the form can give its amount (issue 712: three questions and the amount sat in a Flow
@@ -26,11 +27,17 @@ def required(payment: dict) -> bool:
     return bool(payment.get("required", True))
 
 
+def later(payment: dict) -> bool:
+    """``{"required": false, "later": true}``: "leave the payment for later" (issue 743). The step keeps its place, so its card questions go to it and every other question
+    of the payment page stays, and nothing is switched off after the yes."""
+    return payment.get("later") is True and not required(payment)
+
+
 def step(plan: dict) -> dict | None:
     """The plan's payment step, as the canvas draws it and the build writes it, or None: a nonempty payment dictionary
-    whose ``required`` is not false. Never raises on a malformed value; the plan check names it."""
+    whose ``required`` is not false, or one left for later. Never raises on a malformed value; the plan check names it."""
     payment = plan.get("payment") if isinstance(plan, dict) else None
-    if not isinstance(payment, dict) or not payment or not required(payment):
+    if not isinstance(payment, dict) or not payment or not (required(payment) or later(payment)):
         return None
     return payment
 
@@ -40,7 +47,7 @@ FILLS = ("To turn it on: choices with their prices or a flow that works the amou
 PARTS = {"Flow": ("FlowApiName__c", "flow"), "Lightning Web Component": ("lwcComponentName__c", "custom component")}
 AMOUNT = "Amount__c"
 PREFILL = "prefill flow"
-SKILLS = {"nothing": "form-design", "flow": "build-flow-section", PREFILL: "Flow Builder (Claude Code for a deploy)"}  # who makes what the amount waits for
+SKILLS = {"nothing": "form-design", "later": "form-design", "flow": "build-flow-section", PREFILL: "Flow Builder (Claude Code for a deploy)"}  # who makes what the amount waits for
 
 
 def _bare(name) -> str:
@@ -65,11 +72,13 @@ def _prefilled(plan: dict, f: dict) -> bool:
 def waits_for(plan: dict) -> dict | None:
     """What gives the amount this payment charges and may not be in the org: {"place" (p2.s1, or "prefill"), "kind", "name", "title",
     "label" (the amount's question)}. Kind "flow" or "custom component": the section's. Kind "prefill flow": the plan says the prefill gives it.
-    Kind "nothing": the amount is shown and never typed, and nothing in the plan fills it in ("prefill" then names a prefill flow the plan
+    Kind "later": the person left the payment for later. Kind "nothing": the amount is shown and never typed, and nothing in the plan fills it in ("prefill" then names a prefill flow the plan
     does not say gives it, and "declared" another one the plan says does). None with no payment step, or an amount a person or a link gives."""
     payment = step(plan)
     if payment is None:
         return None
+    if later(payment):
+        return {"place": "", "kind": "later", "name": "", "title": "", "label": "payment"}
     amount = payment.get("amount") if isinstance(payment.get("amount"), dict) else {}
     sid, field, shown = amount.get("source_id"), _bare(amount.get("field") or AMOUNT), None
     for p, page in enumerate(plan.get("pages") or [], 1):
@@ -119,6 +128,9 @@ def _named_prefill(waits: dict, names: bool = False) -> str:
 
 def waiting(waits: dict) -> str:
     """The rule, true before anybody knows what is in the org: what the canvas says."""
+    if waits["kind"] == "later":
+        return ("The payment is left for later, as you asked, so the build leaves it off, and every question of the payment page but the card's own stays on the form. "
+                "Until it is turned on people can send the form without paying, so do not share it yet")
     if waits["kind"] == "nothing":
         return (f"Nothing on this form fills in “{waits['label']}”, the amount to charge, and people cannot type it, so the build leaves the payment off. {FILLS}{_named_prefill(waits)} "
                 "Until then people can send the form without paying, so do not share it yet")
@@ -129,6 +141,9 @@ def waiting(waits: dict) -> str:
 
 def left_off(waits: dict) -> str:
     """What this build does, in its question and its follow-ups, when that flow or component is not there."""
+    if waits["kind"] == "later":
+        return ("Payment is not required yet: it is left for later, as you asked, so this build leaves Payment Required off, and people could send the form without paying. "
+                "To turn it on, say so: it goes into the design, and this build runs again. Do not share the form before that.")
     if waits["kind"] == "nothing":
         return (f"Payment is not required yet: nothing on this form fills in “{waits['label']}”, the amount to charge, and people cannot type it. A required payment with no amount "
                 f"would stop everyone, so this build leaves Payment Required off, and people could send the form without paying. {FILLS}{_named_prefill(waits, True)} Do not share the form before that.")

@@ -20,7 +20,19 @@ Section type `formComponent` is not a rung: it embeds another Form Builder form,
 
 **A component's contract is its Form Submission fields.** The rung changes who writes the fields, not whether they exist: stage the inputs the logic reads and the outputs it computes. Only card data and billing addresses are exempt.
 
-**Payments use Flow Tool Kit's own payment step** on the Form Template. Never rebuild a legacy gateway, never stage card data. Card details leave the plan only with that step in their place (`payment` in the plan).
+**Payments use Flow Tool Kit's own payment step** on the Form Template. Never rebuild a legacy gateway, never stage card data. Card details leave the plan only with that step in their place (`payment` in the plan). Left for later (`payment: later`), only the card's own fields leave: a total due and a billing address stay.
+
+A question dropped for the payment comes back by itself only when it is surely ordinary, and this list is all of it (`carddetails.py`, `planrules.billing_part`):
+
+| Ordinary | Such as |
+|---|---|
+| Billing name | Billing name, Billing first name |
+| Billing address part | Street, City, State, ZIP beside them, Country |
+| Amount or total due | Donation amount, Membership dues, Total due |
+| Quantity | Quantity, Number of tickets |
+| Fund or designation | Which fund would you like to support? |
+
+A card's number, expiry, security code, holder or type, and a bank account's routing or account number, always go to the payment step. Any other question of the payment section is left out and **named in the reply for the person to decide**; add it only on their word. The draw and the build refuse a question that asks for a card or bank detail, whoever wrote it.
 
 **Drop nothing a person sees.** Only a value no person sees (a hidden prefill flag, a record id, a matching key) is dropped. A question shown only under a condition is kept, its rule carried: on the form's own question, else asked of everyone with the old rule recorded as a decision.
 

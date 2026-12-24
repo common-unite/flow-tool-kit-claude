@@ -293,10 +293,12 @@ def payment_and_prefill(head: dict, errors: list) -> tuple:
     said = str(head.get("payment") or "").strip()
     if said.lower() in ("always", "yes", "every submission"):
         payment = "always"
+    elif said.lower() == "later":
+        payment = "later"
     elif said.lower().startswith("when "):
         payment = parse_when("show " + said, 0, errors)
     elif said:
-        errors.append(f"payment: {said!r}: write \"payment: always\" or \"payment: when <question> = <value>\"")
+        errors.append(f"payment: {said!r}: write \"payment: always\", \"payment: when <question> = <value>\" or \"payment: later\"")
     prefill = []
     for pair in (x.strip() for x in str(head.get("prefill") or "").split(";") if x.strip()):
         param, _, ref = pair.replace("=", " ").partition(" ")
@@ -497,7 +499,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     asked = asked_fields(ir, dates)
     from_catalog(spec, ir, asked, dates)
     nodes = {n.get("id"): n for n in ir.get("structure") or [] if n.get("id") is not None}
-    for line in billingkept.keep(spec, asked, dates, resolve, lambda f: starter_plan.place_of(f, nodes)[0], lambda key: starter_plan.title_of(nodes.get(key))):
+    for line in billingkept.keep(spec, asked, dates, resolve, lambda f: starter_plan.place_of(f, nodes)[0], lambda key: starter_plan.title_of(nodes.get(key)), nodes):
         print(line)  # what the payment step does not take stays, with no failed step (issue 734)
     head = spec.head
     brief = ((ir.get("source") or {}).get("platform") or "") == "brief"
@@ -573,6 +575,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
             placed[field.get("id")] = (section, q, question_opts(q, errors))
     dropped: dict = {}
     refused: set = set()  # a drop line refused below, named once
+    paying = planrules.in_payment(ir) if spec.drops else set()
+    left_to_person = lambda f, why: str(f.get("id")) in paying and planrules.PAY.search(why) and not planrules.surely_ordinary(f)  # noqa: E731  the reply names it (planrules.not_carried)
     shell_titled = source_sections(ir, asked) if shell else None  # a shell section listed by title takes these later
     for ref, reason, line in spec.drops:
         group = dates.get(ref.strip().strip("\"'"))
@@ -587,7 +591,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
             errors.append(f"line {line}: drop {field.get('id')} with its reason: \"drop: {field.get('id')} | <why>\"")
         elif field.get("id") in placed:
             errors.append(f"line {line}: {field.get('id')} is both dropped and listed under a section")
-        elif (row := row_held(reason, field, spec, placed, by_id, shell_titled)) is None and not planrules.is_card_detail(field):
+        elif (row := row_held(reason, field, spec, placed, by_id, shell_titled)) is None and not planrules.is_card_detail(field) and not left_to_person(field, reason):
             # Drop nothing (issue 622): every question here is one a person sees, a conditional one included. A Repeater's
             # other row names the section that asks it, checked here, never taken from the reason's words (issue 626)
             refused.add(field.get("id"))
@@ -606,10 +610,11 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     rules += [(page.get("when"), page["line"]) for page in spec.pages]
     payment, prefill = spec.payment, spec.prefill = payment_and_prefill(head, errors)
     rules.append((payment, "payment"))
-    cards = [by_id[i] for i in dropped if i in by_id and planrules.is_card_detail(by_id[i]) and not dropped[i].get("row_of")]
+    cards = [by_id[i] for i in dropped if i in by_id and not dropped[i].get("row_of")
+             and (planrules.is_card_detail(by_id[i]) or left_to_person(by_id[i], dropped[i]["reason"]))]
     if cards and not payment:
         errors.append(f"drop: {', '.join(str(f.get('id')) for f in cards)}: card details leave the form only for the payment step, and the "
-                      "spec has none: add \"payment: always\" or \"payment: when <q> = <value>\" (drawn as a marked placeholder after "
+                      "spec has none: add \"payment: always\", \"payment: when <q> = <value>\", or \"payment: later\" when the person leaves it for later (drawn as a marked placeholder after "
                       "the last page)")
     for param, ref in prefill:
         field, why = resolve(ref, asked, dates)
@@ -1494,8 +1499,8 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         for rule in _reads(plan["pages"], i):
             rule["field"] = entry.get("field")
     if spec.payment:
-        plan["payment"] = {"required": True}
-        if spec.payment != "always":
+        plan["payment"] = {"required": False, "later": True} if spec.payment == "later" else {"required": True}
+        if spec.payment not in ("always", "later"):
             rule = condition(spec.payment, entries, "payment", errors)
             if rule:
                 plan["payment"]["condition"] = dict(rule, label=rule["label"][:40])
