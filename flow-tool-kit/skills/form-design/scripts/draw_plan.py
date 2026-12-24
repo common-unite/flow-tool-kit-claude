@@ -55,7 +55,7 @@ sys.path.insert(0, str(HERE))
 from formdesign import boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import builtrecord  # noqa: E402  the rows a decision says are the section's
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
-from formdesign import built, closing, correcting, fieldfit, firstdraw, grouprules, hiddenrules, original, orgread, placing, replycheck, rowcheck, rulecount, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
+from formdesign import built, closing, conditions, correcting, fieldfit, firstdraw, grouprules, hiddenrules, keptasked, original, orgread, placing, replycheck, rowcheck, rulecount, sourcecheck, sourcetext, usefield  # noqa: E402  the plan against the source the person gave
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -169,6 +169,8 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true", help="change nothing; exit 1 when a plan is out of step or fails a check")
     ap.add_argument("--title", help="the canvas title (default: the first form's name)")
     ap.add_argument("--edits", metavar="FILE", help="JSON fixes for the plan, applied before the checks, all or none; - reads them from the command's input")
+    ap.add_argument("--use-field", metavar="QUESTION=FIELD", action="append", default=[],
+                    help="the person said to use a field the org already has: puts that question on it, its choices and rules with it, and draws")
     ap.add_argument("--verbose", action="store_true", help="chat mode: list every value written into the plan, not only their count")
     ap.add_argument("--keep-fields", action="store_true", help="build-template's redraw: no question moves to another field (the field ladder is a "
                                                                 "design step, and the fields may exist already)")
@@ -189,6 +191,16 @@ def main(argv=None) -> int:
 
     paths = [pathlib.Path(p).resolve() for p in args.plans]
     plans = [(p, json.loads(p.read_text())) for p in paths]
+    # A plan is changed in memory and written once, when the form is drawn: a command that is refused leaves the file as it was (issue 741). A form not
+    # drawn yet, run with no change of its own, keeps the rules' values on its plan, which is where its errors are then fixed.
+    unwritten: list = []
+    drawn_before = {p: bool(plan.get("ledger", {}).get("first_draw")) for p, plan in plans}
+
+    def write() -> None:
+        for path, plan in plans:
+            if path in unwritten:
+                path.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
+        unwritten.clear()
     for path, plan in plans:
         try:
             short = whole_sections(plan)
@@ -196,7 +208,7 @@ def main(argv=None) -> int:
             print(f"Stopped: {path}: {exc}. Nothing was changed.")
             return 1
         if short and not args.check:
-            path.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
+            unwritten.append(path)
             print(f"{path}: {short} section(s) written out from the catalog")
     out = pathlib.Path(args.out).resolve() if args.out else paths[0].parent / "design"
     canvas_url = plans[0][1].get("canvas_url")
@@ -217,19 +229,41 @@ def main(argv=None) -> int:
         if args.check or len(plans) != 1:
             ap.error("--edits changes one plan.json: give one plan, without --check")
         try:
-            edited, lines = edits.apply(plans[0][1], edits.load(args.edits))
+            given = edits.load(args.edits)
+            old = paths[0].parent / keptasked.FILE
+            if args.edits == "-" or pathlib.Path(args.edits).resolve() != old:
+                old.unlink(missing_ok=True)  # an earlier run's: the only one there is this run's
+            before_edits = copy.deepcopy(plans[0][1])
+            edited, lines = edits.apply(plans[0][1], given)
         except edits.EditError as exc:
             print(f"Stopped: {exc}. Nothing was changed.")
             return 1
         plans = [(paths[0], edited)]
-        paths[0].write_text(json.dumps(edited, indent=1, ensure_ascii=False) + "\n")
+        unwritten.append(paths[0])
         print(f"{paths[0]}: {len(lines)} edit(s) applied")
+    if args.use_field:
+        if args.check or len(plans) != 1:
+            ap.error("--use-field changes one plan.json: give one plan, without --check")
+        taken = copy.deepcopy(plans[0][1])
+        try:
+            lines = [line for said in args.use_field for line in usefield.use(taken, paths[0].parent, said)]
+        except edits.EditError as exc:
+            print(f"Stopped: {exc}. Nothing was changed.")
+            return 1
+        plans = [(paths[0], taken)]
+        unwritten.append(paths[0])
+        print("\n".join(f"USED: {line}" for line in lines))
     config, config_path = find_config(paths[0].parent, args.config)
     kit = find_kit(args.kit)
     kits = find_kits(kit)
     if args.org_rows and not args.check:  # before the checks: the canvas is drawn from what the org said (issue 734)
         for line in orgread.take(plans, args.org_rows, lambda plan: org_settings(config, plan).get("audiences")):
             print(line)
+        unwritten += [path for path, _ in plans]
+        import spec_plan  # noqa: E402  here only: it draws through this module
+        for path, plan in plans:
+            for line in spec_plan.match_answered(plan, path):
+                print(line)
     types_path = kit_file("components/index.d.ts", kit)
     types = kittypes.load(types_path) if types_path else None
     if types is None:
@@ -255,7 +289,10 @@ def main(argv=None) -> int:
         changes += [] if args.keep_fields else placing.repair(trial)  # a respondent's question on the record it is about, never refused for it (issue 741)
         changes += fieldnames.apply(trial, base)  # a package field an edit named without its prefix (issue 729)
         changes += hiddenrules.apply(trial, planrules.load_ir(trial, base))  # and each rule that reads another answer than the original's (issue 712)
+        changes += usefield.notes(trial, bool(args.edits))  # a note an edit wrote in other words (issue 741)
         changes += built.look_for_pictures(trial, org_settings(config, trial))
+        shorter = conditions.fit_labels(trial)  # a rule's name an edit wrote too long (issue 741)
+        changes += shorter
         changes += rowcheck.apply(trial)  # last: what the build checks of repeating rows, on the section as it is drawn (issue 726)
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
@@ -263,8 +300,10 @@ def main(argv=None) -> int:
         elif changes:
             plan.clear()
             plan.update(trial)
-            path.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
+            unwritten.append(path)
             print(f"{path}: updated {len(changes)} value(s)")
+        for line in [] if args.check else shorter:
+            print(f"REPAIRED: {line}")
         for line in changes if args.mode == "code" or args.check or args.verbose else []:
             print(f"  {line}")
         settings = org_settings(config, trial)
@@ -286,7 +325,17 @@ def main(argv=None) -> int:
         for e in brand + errors:
             print(f"  ERROR: {e}")
         failed = failed or bool(errors) or bool(brand)
+    if failed and not args.check and (args.edits or args.use_field or any(drawn_before.values())):
+        kept, fixes = keptasked.without(before_edits, given, planrules.load_ir(before_edits, paths[0].parent)) if args.edits else (None, [])
+        for line in fixes:
+            print(f"    {line}")
+        if kept is not None:
+            print(f"CORRECTED: {keptasked.write(paths[0].parent, kept)} holds the edits without those: use it with --edits, any other error above fixed in it.")
+        print("Stopped: nothing was written or drawn: plan.json is as it was before this command. "
+              + ("Run it again with the whole --edits list, each error above fixed in it." if args.edits else "Fix the errors above and run it again: a fix of the plan goes in as an --edits list."))
+        return 1
     if failed:
+        write()
         print("Stopped: fix the errors above in plan.json and run again. Nothing was drawn.")
         if not args.check and len(plans) == 1:
             print("Every error is listed: fix them all in one run, with --edits - and the JSON fixes as the command's input.")
@@ -359,6 +408,7 @@ def main(argv=None) -> int:
     if drawn:
         print("Stopped: a board names a picture that would not load, so nothing is published:\n  " + "\n  ".join(drawn))
         return 1
+    write()
     if kit:
         _, standalone, _ = draw(publish.image_refs(files))
         for b in standalone:
@@ -425,6 +475,8 @@ def main(argv=None) -> int:
         closing_out += [f'    {closing.STATED}: "{line}"' for line in fieldnames.unchecked(plan, base)]
         closing_out += [f"    {line}" for line in closing.facts(plan, planrules.load_ir(plan, base), args.mode == "chat")]
         closing_out += [f'    {closing.ORG}: "{line}"' for line in orgread.lines(plan, base)]
+        for line in usefield.offers(plan, base / "plan.json") if not closing.in_org(plan) else []:
+            print(line)
         dropped = rulecount.line(plan, planrules.load_ir(plan, base), warned.get(base / "plan.json", []))
         closing_out += [f'    {closing.RULES}: "{dropped}"'] if dropped else []
     org_read, org_named, one_org = [], "", False

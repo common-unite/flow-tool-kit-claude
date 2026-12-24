@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 import re
 
-from . import planrules
+from . import controller, planrules
 import addressparts  # noqa: E402  the shared lib, on the path through planrules
 import otherparty  # noqa: E402
 
@@ -74,9 +74,7 @@ def split_off(plan: dict, page: dict, section: dict, comp: dict, obj: str) -> di
     stays = [f for f in section["fields"] if there(f)]
     if not rest or not stays:
         return None
-    asked = lambda fields: {f.get("source_id") for f in fields} - {None}
-    reads = lambda fields: {c.get("source_id") for f in fields for c in (f.get("condition") or {}).get("conditions") or []}
-    if reads(rest) & asked(stays) or reads(stays) & asked(rest):
+    if any(controller.reads(f.get("condition"), there) for here, there in ((rest, stays), (stays, rest)) for f in here):
         return None
     keys, key, n = {c.get("key") for c in plan["components"]}, f"{comp['key']}b", 2
     while key in keys:

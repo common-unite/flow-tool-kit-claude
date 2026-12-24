@@ -224,7 +224,7 @@ def free_second_contact(plan: dict, typed: set = frozenset()) -> None:
     takes = participants(plan)
     if not takes or (plan.get("contact_records") or {}).get("choice") == "contacts" or not any(f.get("new_field") for f in takes[0].get("fields") or []):
         return
-    from . import ladder, planrules  # noqa: E402
+    from . import controller, planrules  # noqa: E402
     import apiname  # noqa: E402
     drafted = not planrules.has_source_form(plan)
     for section in [s for page in plan["pages"] for s in page["sections"] if s.get("common_section") == "emergency_contact"]:
@@ -235,8 +235,7 @@ def free_second_contact(plan: dict, typed: set = frozenset()) -> None:
             label = str(f.get("label") or "")
             f.update(field=apiname.make(label if "emergency" in label.lower() else f"Emergency Contact {label}", "Q", 37) + "__c", new_field=True, status="verify",
                      placement="submission: an answer on the submission; the form's second contact is who takes part")
-            for part in ("pages", "payment", "url_parameters"):
-                ladder.rename(plan.get(part), old, f["field"], f.get("source_id"), f.get("object") or "Form_Submission__c")
+            controller.follow(plan, f, old)
             if drafted and f.get("control") == "Picklist" and f.get("source_id") not in typed:  # the catalog's own list, not the person's: a line of text needs no new field
                 f.update(control="TextInput", variant="standard")
                 f.pop("options", None)

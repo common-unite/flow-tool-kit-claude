@@ -17,7 +17,7 @@ import copy
 import itertools
 import re
 
-from . import planrules
+from . import conditions as rulewords, planrules
 import checked  # noqa: E402  the shared lib, on the path through planrules
 
 
@@ -196,7 +196,11 @@ def coded(rule: dict, check) -> dict | None:
 
     ir = check.source.ir
     if rule.get("when"):  # a fillable PDF's script, read as conditions already
-        return starter_plan.when_condition(rule, {i: f["field"] for i, (_, f) in check.form.placed.items() if f.get("field")})
+        out = starter_plan.when_condition(rule, {i: f["field"] for i, (_, f) in check.form.placed.items() if f.get("field")})
+        for c in (out or {}).get("conditions") or []:  # the script's words, on a question whose field may hold its own value for them
+            if "value" in c:
+                c["value"] = rulewords.stored_value(check.form.placed[c["source_id"]][1], c["value"])
+        return out
     tree = _tree(rule)
     if not tree:
         return None

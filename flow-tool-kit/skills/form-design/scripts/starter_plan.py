@@ -37,7 +37,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import commonshape, consistency, fieldfit, ladder, original as originalrule, planrules, starterlook, suggestions  # noqa: E402
+from formdesign import conditions as rulewords, commonshape, consistency, fieldfit, ladder, original as originalrule, planrules, starterlook, suggestions  # noqa: E402
 import canvas_state  # noqa: E402  this org's entry in the project config
 import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
@@ -272,10 +272,17 @@ def seen_part(rule: dict, by_option: dict, hidden: set) -> dict:
 
 def compared(controller: dict, value: str, equal: bool = True) -> tuple[str, str]:
     """(operator, value) for one choice of a question, as the question saves it: a question of several choices holds the
-    choice among others (INCLUDES), never only that one; a single box saves true, whatever words stand beside it (issue 656)."""
+    choice among others (INCLUDES), never only that one; a single box saves true, whatever words stand beside it (issue 656). A
+    field may hold its own value for the choice's words (issue 741)."""
+    value = rulewords.stored_value(controller, value)
     if controller.get("control") == "MultiPicklist":
         return "INCLUDES" if equal else "EXCLUDES", value
     return "==" if equal else "!=", "true" if controller.get("control") == "Checkbox" else value
+
+
+def in_view(controller: dict, value: str) -> str:
+    """The choice as a rule's own words say it: as the form shows it, a single box as ticked."""
+    return "true" if controller.get("control") == "Checkbox" else value
 
 
 def short_rule(label: str) -> str:
@@ -345,23 +352,24 @@ def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
         return None
     if len(found) > 1 and any(negated for negated, _, _ in found):
         return mixed_condition(tree, by_option, entries)
-    conditions = []
+    written, words = [], []
     for negated, owner, value in found:
         controller = entries[owner]
         operator, saved = compared(controller, value, not negated)
-        conditions.append({"field": controller["field"], "operator": operator, "value": saved, "source_id": owner})
+        written.append({"field": controller["field"], "operator": operator, "value": saved, "source_id": owner})
+        words.append(f"{owner} {'!=' if negated else '='} {in_view(controller, value)}")
     joiner = " and " if op == "and" else " or "
     label = f"{joiner.join(value for _, _, value in found)} {'not chosen' if found[0][0] else 'chosen'}"
     return {"label": label if len(label) <= 40 else "Shown by the answers that lead here",
-            "show_when": joiner.join(f"{c['source_id']} {'!=' if found[0][0] else '='} {c['value']}" for c in conditions),
+            "show_when": joiner.join(words),
             "object": "Form_Submission__c", "mode": "showWhen", "type": "AND" if op == "and" or len(found) == 1 else "OR",
-            "conditions": conditions}
+            "conditions": written}
 
 
 def mixed_condition(tree: dict, by_option: dict, entries: dict) -> dict | None:
     """A rule that joins "and", "or" and "not", with the package's own custom logic over its conditions: "1 AND (2 OR 3)". A "not" is
     written into its condition, or turned over the group it stands before. None when a choice it reads is not on the form."""
-    conditions, words = [], []
+    written, words = [], []
 
     def walk(node, negated: bool, inside: bool) -> str:
         if node.get("op") == "not":
@@ -372,9 +380,9 @@ def mixed_condition(tree: dict, by_option: dict, entries: dict) -> dict | None:
             return f"({join.join(parts)})" if inside and len(parts) > 1 else join.join(parts)
         owner, value = by_option[node["ref"]]
         operator, saved = compared(entries[owner], value, not negated)
-        conditions.append({"field": entries[owner]["field"], "operator": operator, "value": saved, "source_id": owner})
-        words.append(f"{owner} {'!=' if negated else '='} {saved}")
-        return str(len(conditions))
+        written.append({"field": entries[owner]["field"], "operator": operator, "value": saved, "source_id": owner})
+        words.append(f"{owner} {'!=' if negated else '='} {in_view(entries[owner], value)}")
+        return str(len(written))
 
     try:
         logic = walk(tree, False, False)
@@ -383,7 +391,7 @@ def mixed_condition(tree: dict, by_option: dict, entries: dict) -> dict | None:
     joins = {j for j in ("AND", "OR") if j in logic}
     said = re.sub(r"\d+", lambda n: words[int(n[0]) - 1], logic).replace(" AND ", " and ").replace(" OR ", " or ")
     return {"label": "Shown by the answers chosen", "show_when": said, "object": "Form_Submission__c", "mode": "showWhen",
-            "conditions": conditions, **({"type": "CUSTOM", "custom": logic} if len(joins) > 1 else {"type": joins.pop() if joins else "AND"})}
+            "conditions": written, **({"type": "CUSTOM", "custom": logic} if len(joins) > 1 else {"type": joins.pop() if joins else "AND"})}
 
 
 def page_of(structure: list) -> dict:

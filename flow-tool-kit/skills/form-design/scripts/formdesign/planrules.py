@@ -23,7 +23,7 @@ import pathlib
 import re
 import sys
 
-from . import conditions, requiredness, tokens
+from . import conditions, controller, requiredness, tokens
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -1900,9 +1900,7 @@ def same_section(section: dict, frame: dict, places: dict) -> bool | None:
 
 def reads(rule: dict | None, fields: list) -> bool:
     """Whether a rule reads one of these questions."""
-    bare = lambda name: str(name or "").replace("*__", "").removeprefix("FlowToolKit__")  # noqa: E731
-    names, ids = {bare(f.get("field")) for f in fields if f.get("field")}, {f.get("source_id") for f in fields if f.get("source_id")}
-    return any(bare(c.get("field")) in names if c.get("field") else c.get("source_id") in ids for c in (rule or {}).get("conditions") or [])
+    return controller.reads(rule, fields)
 
 
 def same_rule(a: dict | None, b: dict | None) -> bool:

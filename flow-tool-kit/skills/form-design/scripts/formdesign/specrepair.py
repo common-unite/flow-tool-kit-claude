@@ -17,7 +17,7 @@ from __future__ import annotations
 import copy
 import re
 
-from . import grouprules, planrules
+from . import checks, grouprules, planrules
 import patterns  # noqa: E402  the shared lib, on the path through planrules
 
 SAID = "REPAIRED"
@@ -279,15 +279,50 @@ class _Repair:
         new = [o for o in other["opts"] if not self.host.question_opts({**other, "opts": [o]}, []).keys() <= said[0].keys()]
         return [*one["opts"], *new]
 
+    def cards(self) -> None:
+        """A card's own questions are the payment step's as soon as the spec has a payment line, left for later included: listed, dropped, both or neither is
+        one answer. A live chat was refused for both, took the lines off, and was refused for neither (issue 741)."""
+        pays, of_card = self.spec.head.get("payment"), planrules.card_ids(self.ir)
+        owned = {f.get("id"): f for f in self.asked if str(f.get("id")) in of_card}
+        gone = {f.get("id") for d in self.spec.drops if (f := self.host.resolve(d[0], self.asked, self.dates)[0])}
+        moved = [i for i in owned if i not in gone] if pays else []
+        for section in self.spec.sections():
+            for q in list(section["questions"]):
+                field = self.host.resolve(q["ref"], self.asked, self.dates)[0]
+                if field and field.get("id") in owned:
+                    section["questions"].remove(q)
+                    self.theirs.update(q["opts"])
+                    moved += [field.get("id")] if field.get("id") not in moved else []
+        self.spec.drops += [(str(i), "Taken by the payment step", 0) for i in owned if i in moved and i not in gone]
+        if moved:
+            later = str(pays or "").strip().lower() == "later"
+            self.said.append(f"{_joined([_name(owned[i]) for i in self.order if i in moved])}: a card's own, so the payment step takes {'it' if len(moved) == 1 else 'them'}"
+                             f"{', set up later' if later else ''}, wherever the spec had {'it' if len(moved) == 1 else 'them'}")
+
+    def nothing(self) -> None:
+        """A section that asks nothing (hidden values only, card details only, a common section the source has no match for) is not on the form."""
+        if self.shell:
+            return
+        bare = [s for s in self.spec.sections() if not s["questions"]]
+        if not bare or len(bare) == len(self.spec.sections()):
+            return
+        for page in self.spec.pages:
+            for section in [s for s in page["sections"] if any(s is b for b in bare)]:
+                page["sections"] = [s for s in page["sections"] if s is not section]
+                self.theirs.update(section["opts"])
+                had = f", with its {_joined([repr(o) for o in section['opts']])}" if section["opts"] else ""
+                self.said.append(f"line {section['line']}: section {section['title']!r}{had} asks nothing of the source, so it is not on the form")
+
     def empty(self) -> None:
         """A section that lists nothing takes the questions of the source's section of its title."""
         if self.shell:
             return
+        of_card = planrules.card_ids(self.ir) & {str(d[0]) for d in self.spec.drops}  # the payment step's: never asked for here again
         for section in self.spec.sections():
             if section["questions"] or any(o.lower().split()[:1] == ["common"] for o in section["opts"]):
                 continue
             key, listed = self.titled(section), self.listed()
-            ids = [i for i in self.order if key is not None and self.home[i] == key and i not in listed]
+            ids = [i for i in self.order if key is not None and self.home[i] == key and i not in listed and str(i) not in of_card]
             if ids:
                 section["questions"] = [{"ref": str(i), "opts": [], "line": section["line"]} for i in ids]
                 self.said.append(f"line {section['line']}: {section['title']!r} listed no question: it asks the source's {_joined([self.called(i) for i in ids])}")
@@ -481,6 +516,12 @@ class _Repair:
             self.said.append(f"kind {kind!r} is not one of the kinds: it is {head['kind']}")
         if not head.get("objects") and not self.shell:
             self.said.append("no objects line: the form saves on the Form Submission, and the reply asks which records it also updates")
+        for page in self.spec.pages:
+            if page["button"] and page["button"] not in checks.PAGE_BUTTONS:  # the package's restricted list: the org refuses any other word
+                near = checks.nearest_button(page["button"])
+                self.said.append(f"line {page['line']}: page {page['title']!r}: its button {page['button']!r} is not one the package has for a page, so it reads {near!r}, the nearest: say so with the draft")
+                self.theirs.add(page["button"])
+                page["button"] = near
         if self.shell and "signers" not in head:
             return
         signs = self.host.source_signers(self.ir, self.asked)
@@ -540,6 +581,6 @@ def apply(host, spec, ir: dict, asked: list, dates: dict, look: str, brief: bool
     repair.step(repair.head)
     if spec.sections():
         # A dropped question leaves its drop line and comes back on its section: one repair, said once
-        for steps in ((repair.hidden,), (repair.ambiguous,), (repair.twice,), (repair.empty,), (repair.drops, repair.missing), (repair.titles,), (repair.as_printed,), (repair.rows,)):
+        for steps in ((repair.cards,), (repair.hidden,), (repair.ambiguous,), (repair.twice,), (repair.empty,), (repair.nothing,), (repair.drops, repair.missing), (repair.titles,), (repair.as_printed,), (repair.rows,)):
             repair.step(*steps)
     return repair.said, repair.back

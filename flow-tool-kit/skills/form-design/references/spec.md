@@ -51,6 +51,6 @@ python3 scripts/spec_plan.py _forms/<slug> --spec - <<'SPEC'
 SPEC
 ```
 
-Publish what it prints. The spec is kept as `spec.txt` beside the plan; a later change to the drawn plan is an `--edits` list ([chat.md](chat.md), step 5), never a new spec over a plan the person has changed.
+Publish what it prints. A later change to the drawn plan is an `--edits` list ([chat.md](chat.md), step 5), never a new spec over a plan the person has changed.
 
-A refused draw names a rule: open the full page it names ([drawing.md](drawing.md), The design checks; [plan-format.md](../../../shared/standards/plan-format.md); [form-type-rules.md](../../../shared/standards/form-type-rules.md)), one page per command.
+A refused spec: run the file named after `CORRECTED:`; with none, settle its lines in yours. A refused draw names a rule: open the full page it names ([drawing.md](drawing.md), The design checks; [plan-format.md](../../../shared/standards/plan-format.md); [form-type-rules.md](../../../shared/standards/form-type-rules.md)), one page per command.

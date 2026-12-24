@@ -98,17 +98,25 @@ def _field(plan: dict, source_id: str, path: str) -> tuple[list, int]:
     return found[0]
 
 
-def _apply(plan: dict, edit: dict) -> str:
+def locate(plan: dict, edit: dict) -> tuple[str, list]:
+    """(what the edit does, [(the list or object, the index or key in it)] from the first it names to the place it changes): the one reading of a path."""
     path, actions = edit.get("at"), [k for k in ACTIONS if k in edit]
     if not isinstance(path, str) or len(actions) != 1 or set(edit) - {"at", *ACTIONS} or ("remove" in edit and edit["remove"] is not True):
         raise EditError(f'{json.dumps(edit)[:120]} needs "at" and one of "set": value, "append": value or "remove": true')
-    action, where, value = actions[0], steps(path), plan
+    where, value, trail = steps(path), plan, []
     if where[0] == "field" and len(where) > 1 and isinstance(where[1], tuple):
         value, index = _field(plan, where[1][1], path)
         where = [index, *where[2:]]
-    for step in where[:-1]:
-        value = _next(value, step, path)
-    last = where[-1]
+    for n, step in enumerate(where):
+        there = _next(value, step, path) if n < len(where) - 1 else None
+        trail.append((value, _index(value, step, path) if isinstance(value, list) else step))
+        value = there
+    return actions[0], trail
+
+
+def _apply(plan: dict, edit: dict) -> str:
+    action, trail = locate(plan, edit)
+    path, (value, last) = edit["at"], trail[-1]
     if action == "append":
         target = value.setdefault(last, []) if isinstance(value, dict) and isinstance(last, str) else _next(value, last, path)
         if not isinstance(target, list):
@@ -117,11 +125,9 @@ def _apply(plan: dict, edit: dict) -> str:
         return f"{path}: added an item"
     if action == "remove":
         _next(value, last, path)  # says what is there when it is not
-        del value[_index(value, last, path) if isinstance(value, list) else last]
+        del value[last]
         return f"{path}: removed"
-    if isinstance(value, list):
-        last = _index(value, last, path)
-    elif not isinstance(value, dict) or not isinstance(last, str):
+    if not isinstance(value, list) and (not isinstance(value, dict) or not isinstance(last, str)):
         raise EditError(f"{path!r}: {last!r} is not a place in the plan")
     value[last] = edit["set"]
     return f"{path}: set"

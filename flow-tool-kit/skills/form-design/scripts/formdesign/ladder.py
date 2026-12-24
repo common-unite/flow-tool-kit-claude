@@ -35,7 +35,7 @@ import pathlib
 import re
 import sys
 
-from . import fieldfit, planrules
+from . import controller, fieldfit, planrules, samechoice
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -200,8 +200,7 @@ def merge_runs(plan: dict, ch: list) -> None:
 def owner(field: dict, before: list) -> str | None:
     """The words of the choice question a bare "Other" box belongs to: the one its show rule reads, else the question just
     before it that offers Other. None when there is none."""
-    reads = {c.get("source_id") for c in (field.get("condition") or {}).get("conditions") or [] if isinstance(c, dict)}
-    asked = [f for f in before if f.get("source_id") in reads] or [f for f in before[-1:] if any(re.match(r"\s*other\b", o, re.I) for o in options(f))]
+    asked = [f for f in before if controller.reads(field.get("condition"), [f])] or [f for f in before[-1:] if any(re.match(r"\s*other\b", o, re.I) for o in options(f))]
     return str(asked[-1].get("label") or "") if asked else None
 
 
@@ -233,8 +232,7 @@ def named(field: dict, cat: dict, used: set, refused: set, before: list = (), ti
     def fits(name: str) -> bool:
         if fm.bare(name) in used or fm.bare(name) in refused or (third and fm.PERSON.match(fm.bare(name))):
             return False
-        held = {v.casefold() for v in values.get(name) or []}
-        return not asked or (bool(held) and all(o.casefold() in held for o in asked))
+        return not asked or samechoice.stored(asked, values.get(name) or []) is not None
 
     if BARE_OTHER.match(label):
         return other_field(field, owner(field, list(before)), cat, fits)
@@ -325,8 +323,7 @@ def settle_people(plan: dict, new: set = frozenset(), typed: set = frozenset()) 
                 for key in ("new_field", "meaning_check", "length"):
                     field.pop(key, None)
                 field.update(field=name, placement=f"submission: {why}", status="supported")
-                for part in ("pages", "payment", "url_parameters"):
-                    rename(plan.get(part), old, name, field.get("source_id"), field.get("object"))
+                controller.follow(plan, field, old)
                 forget(plan, old)
 
 
@@ -361,31 +358,8 @@ def forget(plan: dict, name: str) -> None:
         plan["questions"] = [q for q in plan["questions"] if not said.search(json.dumps(q))]
 
 
-def rename(node, old: str, new: str, sid=None, obj: str = "Form_Submission__c", on: str = "") -> None:
-    """What reads this one question goes with it to its field, every rule, amount and link parameter: by its source id, else by the
-    field's name on the question's own object. Another object's field of the same name, its question and its rules stay as they are
-    (issue 717, second review; issue 729), and so does another question here: the question itself is the caller's to change. A
-    packaged field of the same name is another field: a new "Mailing_Street__c" moved to a slot never takes the Address
-    component's FlowToolKit__Mailing_Street__c with it."""
-    if isinstance(node, list):
-        for v in node:
-            rename(v, old, new, sid, obj, on)
-    elif isinstance(node, dict):
-        on = "" if "control" in node else node.get("object") or on  # a question's object is not that of the rule on it
-        if "control" not in node and isinstance(node.get("field"), str):
-            named = not node.get("source_id") and fm.object_key(on) == fm.object_key(obj) and same_field(node["field"], old)
-            if sid and node.get("source_id") == sid or named:
-                node["field"] = new
-        for v in node.values():
-            rename(v, old, new, sid, obj, on)
-
-
-def same_field(a: str, b: str) -> bool:
-    return fm.bare(a) == fm.bare(b) and _packaged(a) == _packaged(b)
-
-
-def _packaged(name: str) -> bool:
-    return name.replace("*__", N).startswith(N)
+rename = controller.rename  # build-template's orgdesign.py takes it by this name
+same_field = controller.same_field
 
 
 def place(plan: dict) -> list[str]:
@@ -403,6 +377,7 @@ def place(plan: dict) -> list[str]:
     used, kept = used_names(plan), suggested_names(plan)
     theirs = second_contact(plan, types := {name: info["type"] for name, info in cat["fields_index"][fm.SUBMISSION]["fields"].items()})
     others = otherparty.of_plan(plan)
+    listed = {r["name"]: r.get("picklistValues") for r in fieldfit.packaged_rows()}
     drafted = not planrules.has_source_form(plan)
     for page in plan.get("pages") or []:
         for section in page.get("sections") or []:
@@ -432,12 +407,16 @@ def place(plan: dict) -> list[str]:
                 for key in ("new_field", "meaning_check", "length"):
                     field.pop(key, None)
                 field.update(field=new, placement=f"submission: {why}")
+                controller.follow(plan, field, old)
+                words = samechoice.settle(plan, field, listed.get(new) or [])
+                if words:  # the form shows the question's own words, and the field keeps its values
+                    why += f"; {samechoice.said(words)}"
+                    plan.setdefault("decisions", []).append({"what": f"{str(field.get('label') or '').strip()!r} saves in the packaged field: {samechoice.said(words)}",
+                                                             "why": "The field's own values say the same in other words, so no new field is made"})
                 if field.get("control") == "TextArea" and types.get(new) == "Text":
                     field.update(control="TextInput", variant="standard")
                 if field.get("status") == "verify":
                     field["status"] = "supported"
-                for part in ("pages", "payment", "url_parameters"):
-                    rename(plan.get(part), old, new, field.get("source_id"), field.get("object"))
                 forget(plan, old)
                 ch.append(f"pages[{p}].sections[{s}].fields[{i}].field: {json.dumps(old)} -> {json.dumps(new)} ({why})")
     if drafted:

@@ -13,7 +13,7 @@ import pathlib
 import fieldmeaning
 import savedlibrary
 
-from . import conditions, fieldfit, ladder
+from . import conditions, controller, fieldfit
 
 N = "FlowToolKit__"
 OWN = "submission: the org's own field, the spec's pick"
@@ -76,8 +76,7 @@ def apply(plan: dict, base: pathlib.Path) -> list[str]:
         if full == f["field"] or wrong:
             continue
         old, f["field"] = f["field"], full
-        for part in ("pages", "payment", "url_parameters"):
-            ladder.rename(plan.get(part), old, full, f.get("source_id"), f.get("object"))
+        controller.follow(plan, f, old)
         out.append(f"{f.get('label')!r}: {old} is the package's {full}")
     return out
 

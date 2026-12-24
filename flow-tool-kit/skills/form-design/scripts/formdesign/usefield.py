@@ -1,0 +1,169 @@
+"""The person's yes to a field the org already has, put on the plan by one command (issue 741).
+
+    draw_plan.py <plan.json> --use-field "camp_weeks=Camp_Weeks__c"
+
+A live chat was told its camp weeks would get a second field beside the org's own, the person said to use the one that is there, and the
+chat wrote seven edits by hand: the field, its choices, its rules, its note, each its own chance to be refused. Here the question takes the
+field, its choices take the field's own values behind the words the form shows, and every rule and amount follows. Python 3 standard library only.
+"""
+from __future__ import annotations
+
+import pathlib
+import re
+
+import fieldmeaning
+
+from . import conditions, controller, edits, fieldfit, fieldnames, ladder, orgread, samechoice
+
+CHOICES = ("Picklist", "MultiPicklist")
+FIELD_FACTS = ("field_type", "field_values", "record_type_values", "restricted", "value_set")  # what a question keeps of the field it saves in
+KINDS = {"picklist": "Picklist", "boolean": "Checkbox", "checkbox": "Checkbox", "string": "Text", "text": "Text", "textarea": "TextArea", "longtextarea": "LongTextArea",
+         "longtext": "LongTextArea", "richtextarea": "Html", "richtext": "Html", "html": "Html", "double": "Number", "int": "Number", "integer": "Number", "number": "Number",
+         "currency": "Currency", "percent": "Percent", "date": "Date", "datetime": "DateTime", "time": "Time", "email": "Email", "phone": "Phone", "url": "Url",
+         "reference": "Lookup", "lookup": "Lookup", "masterdetail": "Lookup"}
+LONG = {"TextArea", "LongTextArea", "Html"}
+TYPED = {"Text", "Email", "Phone", "Url", *LONG}
+SAVES = {"TextInput": TYPED, "TextArea": TYPED, "FormattedInput": TYPED, "RichTextInput": LONG, "SignaturePad": LONG, "NumberInput": {"Number", "Currency", "Percent"},
+         "Checkbox": {"Checkbox"}, "Lookup": {"Lookup"}, "DateInput": {"Date", "DateTime", "Time"}}  # a choice question has its own rule
+ASKED = {"Picklist": "a question with choices of its own", "MultiPicklist": "a question with choices of its own", "NumberInput": "a number", "DateInput": "a date", "Checkbox": "a box to tick",
+         "Lookup": "a record to pick", "SignaturePad": "a signature", **dict.fromkeys(("TextInput", "TextArea", "FormattedInput", "RichTextInput"), "typed freely")}
+PLACED = ("submission:", "source-object:", "mapped:")
+
+
+def _plain(text) -> str:
+    return " ".join(str(text or "").casefold().split()).rstrip(" :*?")
+
+
+def _question(plan: dict, ref: str) -> tuple[dict, dict]:
+    held = [(s, f) for _, s, f in conditions.iter_fields(plan) if f.get("field")]
+    hits = [x for x in held if str(x[1].get("source_id")) == ref] or [x for x in held if _plain(x[1].get("label")) == _plain(ref)]
+    if len(hits) != 1:
+        ids = ", ".join(str(f.get("source_id") or f.get("field")) for _, f in (hits or held)[:20])
+        raise edits.EditError(f"--use-field: {ref!r} is {'the words of ' + str(len(hits)) if hits else 'not one of the'} questions: name it by its id ({ids})")
+    return hits[0]
+
+
+def _kind(said) -> str:
+    """A field's type as a plan writes it (`field_type`): the org says "multipicklist", its library "Picklist (Multi-Select)". "" when it says none we know."""
+    said = str(said or "").casefold()
+    if re.match(r"formula|roll|summary|auto", said):
+        return "Calculated"
+    return "MultiselectPicklist" if "multi" in said else KINDS.get(re.sub(r"\(.*|[^a-z]", "", said), "")
+
+
+def _offers(plan: dict, base: pathlib.Path, obj: str, name: str) -> tuple[str, dict]:
+    """(the field's name as the org writes it, what is known of it): the org's own answer, else the library's, both as the plan keeps them on a question
+    (FIELD_FACTS); else {"package": True}, the package's own list, which every check reads by the field's name."""
+    facts, design = orgread.builder("orgfacts"), orgread.builder("orgdesign")
+    held = facts.load(base) if facts else None
+    space = held.organization().get("NamespacePrefix") if held else None
+    of = design.guestread.object_of(obj, space) if held and design else ""
+    rows = held.particles(of, sorted(design.cb.spellings(name, space))) if of else None
+    listed = ((fieldnames._library(plan, base).get("objects") or {}))
+    known = next((d.get("fields") or {} for o, d in listed.items() if fieldmeaning.object_key(o) == fieldmeaning.object_key(obj)), {})
+    found = next((n for n in known if n.casefold() == name.casefold()), None)
+    info = {}
+    if rows:
+        info = {"type": rows[0].get("type"), "values": [{"value": v, "label": label} for v, label in design._choices(held, of, rows[0]["name"])]}
+    elif found:
+        name, info = found, known[found]
+    if not info:
+        own = fieldfit.known({"field": name}, obj)
+        return name, {"package": True, "values": own.get("values") or [], "field_type": own.get("type") or ""}
+    values = info.get("values") or []
+    return name, {"values": values, "field_type": _kind(info.get("type")), "field_values": [str(v.get("value")) if isinstance(v, dict) else str(v) for v in values],
+                  **{k: info[k] for k in ("record_type_values", "restricted", "value_set") if info.get(k) is not None}}
+
+
+def _unfit(field: dict, kind: str) -> str:
+    """Why a field of this type cannot save the question's answer, or ""."""
+    control = field.get("control")
+    if control in CHOICES:
+        return "" if not kind or "Picklist" in kind else f"holds no list of choices ({kind})"
+    if kind == "Calculated":
+        return "" if field.get("read_only") else "is worked out by the org, so no answer saves in it"
+    takes = SAVES.get(control)
+    return f"is a {kind} field" if kind and takes and kind not in takes else ""
+
+
+def use(plan: dict, base: pathlib.Path, said: str) -> list[str]:
+    """Puts the named field on the question, in place; what it did, one line each. EditError when that field cannot hold the answer."""
+    ref, _, name = (x.strip() for x in said.partition("="))
+    if not ref or not name:
+        raise edits.EditError(f"--use-field {said!r}: write \"<question id>=<Field__c>\"")
+    section, field = _question(plan, ref)
+    component = next((c for c in plan.get("components") or [] if c.get("key") == section.get("component")), {})
+    obj = field.get("object") or component.get("object") or "Form_Submission__c"
+    name, wrong, _ = fieldnames.settled(name, None, obj)
+    if wrong:
+        raise edits.EditError(f"--use-field: {wrong}")
+    other = next((f for _, _, f in conditions.iter_fields(plan) if f is not field and ladder.same_field(str(f.get("field") or ""), name)
+                  and fieldmeaning.object_key(f.get("object")) == fieldmeaning.object_key(field.get("object"))), None)
+    if other:
+        raise edits.EditError(f"--use-field: {other.get('label')!r} on this form saves in {name} already, and a field holds one answer")
+    name, facts = _offers(plan, base, obj, name)
+    values, kind = facts["values"], facts["field_type"]
+    several = kind == "MultiselectPicklist"
+    label = str(field.get("label") or "").strip()
+    lacking: list = []
+    if why := _unfit(field, kind):
+        raise edits.EditError(f"--use-field: {name} {why}, and {label!r} is {ASKED.get(field.get('control'), 'another kind of question')}: it keeps the field it has")
+    if field.get("control") in CHOICES:
+        if kind and several != (field.get("control") == "MultiPicklist"):
+            raise edits.EditError(f"--use-field: {name} holds {'several choices' if several else 'one choice'}, and {label!r} asks for "
+                                  f"{'one' if several else 'several'}: it keeps its new field")
+        found = samechoice.each(ladder.options(field), values)
+        lacking = [o for o in ladder.options(field) if values and o not in found]
+        if lacking and len(lacking) == len(ladder.options(field)):
+            raise edits.EditError(f"--use-field: {name} offers none of the choices of {label!r}, so it holds another answer: it keeps its new field")
+    old = str(field["field"])
+    for key in ("new_field", "meaning_check", "add_values", "length", *FIELD_FACTS):  # what is known of the field it had, not of this one
+        field.pop(key, None)
+    on = "submission" if fieldmeaning.object_key(obj) == fieldmeaning.object_key(None) else "source-object"
+    field.update(field=name, status="supported", placement=f"{on}: the org's own field, used because the person said so")
+    if not facts.get("package"):
+        field.update({k: facts[k] for k in FIELD_FACTS if facts.get(k) not in (None, "", []) and not (k == "field_type" and kind == "Calculated")})
+    controller.follow(plan, field, old)
+    ladder.forget(plan, old)
+    out = [f"{label!r} saves in the org's own {name}, no new field"]
+    if field.get("control") in CHOICES and values:
+        changed = samechoice.settle(plan, field, values, some=True)
+        if changed:
+            out.append(samechoice.said(changed))
+        if lacking:
+            field["add_values"] = lacking
+            out.append(f"{name} does not offer {', '.join(map(repr, lacking))} yet: the form shows them once the field has them")
+    read = (plan.get("intake") or {}).get("org_read") or {}
+    if read.get("renamed"):
+        read["renamed"] = [r for r in read["renamed"] if not (r[0] == label.rstrip(" :*") and r[1] == name)]
+    if isinstance(read.get("guests"), dict) and label.rstrip(" :*") in (read["guests"].get("new") or []):
+        read["guests"]["new"].remove(label.rstrip(" :*"))
+    plan["library_matches"] = [m for m in plan.get("library_matches") or [] if not (m.get("kind") == "near" and m.get("source_id") == field.get("source_id"))]
+    plan.setdefault("decisions", []).append({"what": f"{label!r} saves in the org's own {name}", "why": "The person said to use the field that is there"})
+    return out
+
+
+def offers(plan: dict, path: pathlib.Path) -> list[str]:
+    """The command for each field the org has that a question did not take, for when the person says to use it."""
+    out = []
+    for label, was, now in ((plan.get("intake") or {}).get("org_read") or {}).get("renamed") or []:
+        field = next((f for _, _, f in conditions.iter_fields(plan) if str(f.get("field")) == now), None)
+        if field and field.get("source_id"):
+            out.append(f"IF THEY SAY TO USE THE ORG'S OWN {was} for {label!r}: python3 {pathlib.Path(__file__).resolve().parents[1] / 'draw_plan.py'} {path} --use-field "
+                       f"\"{field['source_id']}={was}\" --published all, with the draw's other options. Never edit the plan or the spec for it")
+    return out
+
+
+def notes(plan: dict, edited: bool = False) -> list[str]:
+    """A question's placement note in the form every reader takes: which record its field is on, then the reason as it was written.
+    An edit that gave a question another field was refused for that word alone, a run after the person had answered (issue 741)."""
+    out = []
+    for _, section, field in conditions.iter_fields(plan):
+        said = str(field.get("placement") or "").strip()
+        if said.startswith(PLACED) or not field.get("field") or field.get("status") == "gap" or not said and not edited:
+            continue
+        obj = field.get("object") or next((c.get("object") for c in plan.get("components") or [] if c.get("key") == section.get("component")), None)
+        on = "submission" if fieldmeaning.object_key(obj) == fieldmeaning.object_key(None) else "source-object"
+        field["placement"] = f"{on}: {said or 'the field this design gives it'}"
+        out.append(f"field[{field.get('source_id') or field.get('field')}].placement: {on}, then its reason as it was written")
+    return out
