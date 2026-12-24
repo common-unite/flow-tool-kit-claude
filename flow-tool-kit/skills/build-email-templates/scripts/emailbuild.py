@@ -45,6 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "shared", "lib")  # the plugin's one shared folder, beside its skills/
 os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
 sys.path.insert(0, _SHARED_LIB)
+import addresses  # noqa: E402  the one reader and validator of an email address
 import recordid  # noqa: E402
 import orgread  # noqa: E402  whether a saved answer is a whole one
 import staffflow as sf  # noqa: E402  which flow of the org is a form's staff notice, and the one this skill makes
@@ -92,7 +93,6 @@ LINK_USES = ("saved", "resume", "start")
 # A test email never goes to a real mailbox: not the person's, an admin's, a client's or one found in the org. The test
 # recipient is always this address, on a domain reserved for examples (RFC 2606), which no one can receive mail at.
 TEST_RECIPIENT = {"first": "Test", "last": "Recipient", "email": "ftk.test.recipient@example.org"}
-ADDRESS = re.compile(r"[\w.+'-]+@([\w-]+(?:\.[\w-]+)*)")
 
 
 class InputError(Exception):
@@ -324,6 +324,8 @@ def check_email(use: str, email: dict, plan: dict, fields: set | None) -> list:
         out.append(("error", f"{where}: a pv9 or recordId address; merge {lh.RESUME_LINK} (Save Progress Resume Link) instead"))
     if button.get("url") and not (button["url"].startswith(("https://", "http://", "mailto:", "tel:")) or lh.MERGE.fullmatch(button["url"])):
         out.append(("error", f"{where}.button.url: a full https:// address or one merge field"))
+    if str(button.get("url") or "").casefold().startswith("mailto:") and not addresses.valid(button["url"][7:].partition("?")[0]):
+        out.append(("error", f"{where}.button.url: {button['url']!r} leads to no one whole email address"))
     if button.get("url") and not button.get("label"):
         out.append(("error", f"{where}.button: a url with no label"))
     if use in LINK_USES and not (lh.MERGE.fullmatch(button.get("url") or "") and lh.merges(button["url"]) == [lh.RESUME_LINK_FIELD]):
@@ -374,13 +376,15 @@ def check_email(use: str, email: dict, plan: dict, fields: set | None) -> list:
             to = [to]
         if not to and email.get("to_later") is True:
             out.append(("warning", f"{where}: nobody is named to get it yet, so its flow is not made"))
-        elif not to or not all(re.fullmatch(r"[^@\s,]+@[^@\s,]+\.[^@\s,]+", a) for a in to):
-            out.append(("error", f"{where}.to: one or more staff email addresses"))
+        elif not to or (bad := [a for a in to if not addresses.valid(a)]):
+            out.append(("error", f"{where}.to: one or more staff email addresses" + (f", each whole and by itself, not {', '.join(map(repr, bad))}" if to else "")))
     return out
 
 
 def check_plan_uses(plan: dict, emails: dict) -> list:
     out = []
+    if (to := (emails.get("letterhead") or {}).get("email")) and not addresses.valid(to):  # the footer's link
+        out.append(("error", f"emails.letterhead.email: one whole email address, not {to!r}"))
     flags = template_flags(plan)
     if emails.get("saved"):
         if flags["stages"]:
@@ -879,12 +883,12 @@ def only_fake(value) -> bool:
 
 
 def other_addresses(*values) -> list:
-    """Every address in the values that is not the one fake test recipient, a reserved example domain included."""
+    """Every address in the values that is not the one fake test recipient, a reserved example domain included, and every word that would be one and is not whole."""
     found = []
     for value in values:
-        for m in ADDRESS.finditer(str(value or "")):
-            if not only_fake(m.group(0)) and m.group(0) not in found:
-                found.append(m.group(0))
+        for word, _, _ in addresses.found(value):
+            if not only_fake(word) and word not in found:
+                found.append(word)
     return found
 
 
@@ -1301,7 +1305,7 @@ def cmd_verify(a) -> int:
         print(f"email: {subject!r} to {latest.get('ToAddress')} (cc {latest.get('CcAddress') or 'none'}), status {latest.get('Status')}, "
               f"attachment {latest.get('HasAttachment')}")
         real = other_addresses(*[row.get(k) for row in emails for k in ("ToAddress", "CcAddress", "BccAddress")])
-        if not other_addresses(latest.get("ToAddress")) and not any(only_fake(m.group(0)) for m in ADDRESS.finditer(str(latest.get("ToAddress") or ""))):
+        if not other_addresses(latest.get("ToAddress")) and not any(only_fake(word) for word, _, _ in addresses.found(latest.get("ToAddress"))):
             fails.append(f"the email row names no address it went to, so nothing shows it went only to {TEST_RECIPIENT['email']}: "
                          "query ToAddress, CcAddress and BccAddress")
         if real:

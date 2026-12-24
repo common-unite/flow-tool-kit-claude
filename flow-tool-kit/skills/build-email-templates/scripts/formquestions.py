@@ -98,7 +98,7 @@ def planned(f: dict) -> dict:
     control = f.get("control")
     return {"field": None if f.get("ux_only") else f.get("field"), "object": f.get("object"), "label": str(f.get("label") or ""), "options": choices(f.get("options")),
             "required": bool(f.get("required")), "new": bool(f.get("new_field")), "several": control == "MultiPicklist", **({"no_words": True} if control in PICTURES else {}),
-            **({"row": True} if control == "Address" and (f.get("variant") or "Address") == "Address" else {})}
+            **({"row": True, "place": "Address"} if control == "Address" and (f.get("variant") or "Address") == "Address" else {"place": f["variant"]} if control == "Address" else {})}
 
 
 def in_json(node, obj=None, mapping=None, asked=False) -> tuple[list[dict], list[str], list[tuple[str, str]]]:
@@ -124,7 +124,7 @@ def in_json(node, obj=None, mapping=None, asked=False) -> tuple[list[dict], list
             fields.append({"field": name, "object": on or obj, "map": mapping, "label": str(inside.get("customLabel__c") or ""), "required": bool(inside.get("required__c")), "new": True,
                            "options": [x.strip() for x in str(inside.get("picklistOptionOverrides__c") or "").split(";") if x.strip()],
                            "several": "multi" in str(inside.get("picklistType__c") or "").lower(), **({"no_words": True} if re.search("signature|file|image", drawn) else {}),
-                           **({"part": title} if title else {}), **({"row": True} if inside.get("addressFieldType__c") == "Address" else {})})
+                           **({"part": title} if title else {}), **({"row": True, "place": place} if (place := inside.get("addressFieldType__c")) == "Address" else {"place": place} if place else {})})
             return
         obj = inside.get("ObjectApiName__c") or (inside.get("object") if "formJsonConfig" in inside or "formSelectionMode" in inside else None) or obj
         mapping = copied(inside.get("Submission_Field_Map__c")) or mapping
@@ -219,7 +219,7 @@ def questions(design: dict | None = None, sections: list[dict] | None = None, he
             name = on_submission(f.get("field"), f.get("object") or block["object"], f.get("map") or block["map"])
             if name:
                 whose = next((t for t in (f.get("part"), block["title"]) if t and t != NO_TITLE and not re.fullmatch(r"\w*_\w*", t)), "")  # never a component's API name
-                known.append({"field": name, **{k: f[k] for k in ("label", "options", "required", "new", "several", "no_words") if k in f}, "whose": re.sub(r"<[^>]+>", " ", whose).strip().rstrip(":")})
+                known.append({"field": name, **{k: f[k] for k in ("label", "options", "required", "new", "several", "no_words", "place") if k in f}, "whose": re.sub(r"<[^>]+>", " ", whose).strip().rstrip(":")})
             elif not f.get("row"):  # the row that only draws an address: its parts are questions of their own
                 left.append((f["label"] or bare(f.get("field")) or "a question with no label", NOWHERE if not f.get("field") else UNREAD if block.get("unread") else ELSEWHERE))
         left += block["left"]
@@ -238,7 +238,7 @@ def whose_answers(known: list[dict]) -> list[dict]:
     for q in known:
         whose, label, own = q.get("whose"), plain(q["label"]), bare(q["field"])
         unclear = label and own not in dict(CONTACT_ASKS) and (len(named[label]) > 1 or own.startswith("Contact2_"))
-        out.append({**{k: v for k, v in q.items() if k != "whose"}, **({"of": whose} if whose and unclear and plain(whose) not in label else {})})
+        out.append({**{k: v for k, v in q.items() if k != "whose"}, **({"section": whose} if whose else {}), **({"of": whose} if whose and unclear and plain(whose) not in label else {})})
     return out
 
 
