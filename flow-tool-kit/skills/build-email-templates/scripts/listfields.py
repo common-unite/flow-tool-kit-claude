@@ -410,12 +410,11 @@ def chat(new: list[dict], form: str, read, org, cb) -> tuple[list[dict], list[st
                         "batch": "fields", **({"skillId": cb.FIELD_SKILL_ID} if cb.FIELD_SKILL_ID else {}), "body": newfields.body("CustomField", full, xml),
                         "waits_for": [], "say": f"The field {f['label']}: created.", "label": f["label"], "read_back": f"{cb.API}/tooling/sobjects/CustomField/{cb.whole_id(step)}",
                         "expect": {f"Metadata.{k}": f[k] for k in ("label", "description", "formula")}})
-    ids = ", ".join(f"'{cb.whole_id(r['step'])}'" for r in creates)
-    names = {**cb.read("fields/names", f"SELECT Id, DeveloperName, NamespacePrefix FROM CustomField WHERE Id IN ({ids})", "fields/names", "The new field: found in the org.", tooling=True),
-             "names_of": {r["step"]: r["body"]["fullName"] for r in creates}}
-    if len(creates) == 1:  # one field's whole definition comes with its name, so it is not read again at the end (Salesforce gives it for one record a query)
-        names = {**names, **cb.read("fields/names", f"SELECT Id, DeveloperName, NamespacePrefix, Metadata FROM CustomField WHERE Id = {ids}", "fields/names", "The new field: found in the org.", tooling=True),
-                 "reads_back": creates[0]["step"]}
+    names = []  # each field's whole definition comes with its name, so none is read again at the end (Salesforce gives it for one record a query)
+    for n, r in enumerate(creates, 1):
+        step = "fields/names" + (f":{n}" if n > 1 else "")
+        names.append({**cb.read(step, f"SELECT Id, DeveloperName, NamespacePrefix, Metadata FROM CustomField WHERE Id = '{cb.whole_id(r['step'])}'", step, "The new field: found in the org.", tooling=True),
+                      "names_of": {r["step"]: r["body"]["fullName"]}, "reads_back": r["step"]})
     free_still = {**cb.read_again("names", cb.get(soql), taken, "Its name and its label: read again."), "until": "set"}
     made = {"step": "set", "kind": "create", "method": "POST", "path": newfields.METADATA_PATH, "type": "PermissionSet", "waits_for": [],
             "body": newfields.body("PermissionSet", name, newfields.set_xml({"label": label, "description": set_says(form)})), "say": f"The permission set {name}: created.",
@@ -432,4 +431,4 @@ def chat(new: list[dict], form: str, read, org, cb) -> tuple[list[dict], list[st
              "Salesforce shows a field in an email only to a user who can read it.",
              f"One yes covers all of it. If you would rather have no new field, say so: the email then shows the choices as Salesforce keeps them, and says that {NOTE}."]
     # what needs no answer of the one before it stands side by side, so it can be sent together (chatemail.py go): the two reads, then who can read what
-    return [free_still, *creates, made, names, account, *[{**r, "wave": "access"} for r in (*access, *given)]], lines
+    return [free_still, *creates, made, *names, account, *[{**r, "wave": "access"} for r in (*access, *given)]], lines
