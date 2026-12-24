@@ -11,7 +11,7 @@ finds the permission set chat made for a plan (``known_set``), and reads what th
 (``org.asked(text, shall)``), "requests", "yes_to": the words its
 own yes may use, as chatbuild reads them, "next" when its answers are recorded another way than NEXT says, "also" (what else is printed
 with the question) and "keep" (what else the file holds, sealed with it)} or {"nothing_to_do"}. A route the org connector standard marks ``not yet`` writes nothing: ``on(cb)`` says
-whether the change's own is on, and ``make`` raises NotYet for another. Nothing here reaches an org. Python 3 standard library only.
+whether the change's own is on, and ``make`` raises NotYet for another. ``args.reads_with``: a reader of its own, made from chatbuild's. Nothing here reaches an org. Python 3 standard library only.
 """
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ def run(tool: str, skill_dir, on, what: str, args, make) -> int:
     try:
         if not on(cb):
             sys.exit(f"{tool}: Not from chat yet: {what}. Nothing was written.")
-        reader = cb.RowsOrg(saved(args))
+        reader = (getattr(args, "reads_with", None) or cb.RowsOrg)(saved(args))
         try:
             row = cb.organization(reader)
             if row is None:

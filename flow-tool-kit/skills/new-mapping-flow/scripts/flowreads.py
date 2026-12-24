@@ -10,8 +10,15 @@ left out. Python 3 standard library only.
 """
 from __future__ import annotations
 
+import os
 import re
+import sys
 import urllib.parse
+
+_SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "shared", "lib")  # the plugin's one shared folder, beside its skills/
+os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
+sys.path.insert(0, _SHARED_LIB)
+import recordid  # noqa: E402
 
 N = "FlowToolKit__"
 SUBMISSION = N + "Form_Submission__c"
@@ -331,9 +338,7 @@ def is_record_id(text: str) -> bool:
     if not re.search(r"\d", body) or body == MASTER_RECORD_TYPE or not body.strip("0"):
         return False
     if len(text) == 18:
-        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
-        checks = "".join(alphabet[sum(1 << i for i, c in enumerate(body[at:at + 5]) if c.isupper())] for at in (0, 5, 10))
-        return text[15:] == checks and not body[0].isupper()
+        return text[15:] == recordid.ending(body) and not body[0].isupper()
     zeros = body[6:8] == "00"
     if body.isdigit():
         return body[0] == "0" and body[6:9] == "000"
