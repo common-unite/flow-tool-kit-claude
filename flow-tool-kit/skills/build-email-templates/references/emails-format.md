@@ -77,7 +77,7 @@ Rows can be pasted as a connector returns them: a list, `{"records": [...]}` or 
 |---|---|
 | `force-app/main/default/email/unfiled$public/<name>.email` and `.email-meta.xml` | Each template as metadata: a Lightning template (`uiType` SFX, type custom) on Form Submission, in the public unfiled folder |
 | `force-app/main/default/objects/FlowToolKit__Form_Submission__c/fields/<Field>_List__c.field-meta.xml` (or `<Field>_Lines__c`), `permissionsets/<Form>_Email_Fields.permissionset-meta.xml` | Only for an answer with several choices the org has no list field for ([merge-fields.md](merge-fields.md)) |
-| `force-app/main/default/flows/Form_Submission_After_Save_Notify_Staff_<Form>.flow-meta.xml` | A staff notification flow, active, one per form that asks for one |
+| `force-app/main/default/flows/Form_Submission_After_Save_Notify_Staff_<the form's record>.flow-meta.xml` | A staff notification flow, active, one per form that asks for one. It is named by the form's record, so no other form's deploy replaces it; a form with no Id yet gives its name, and a flow the form has already keeps its own |
 | `_forms/<slug>/emails/build.json` | Every template with its `record` (the same template as an EmailTemplate record, which `chatemail.py` sends from chat after its own yes), the Form Template `settings` to set per form, the flows and the warnings |
 | `_forms/<slug>/emails/preview.html` | Every email with the sample values, for review; publish it as an artifact if the person wants a link |
 

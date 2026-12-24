@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Emails from claude.ai chat: written, built, asked about once and put in the org, in two commands.
 
+    python3 chatemail.py start                                                                                         # the page a chat works from, and _canvas/
     python3 chatemail.py all --form "<form>" --emails confirmation,staff [--choices "<question>"] [--show "<question>"] [--staff-to <address>] [--brand brand-kit.json]
                          [--design plan.json] [--rows reads.json] [--connector "<name>"] --out email.json
     python3 chatemail.py all <plan.json> [more plans] [--rows reads.json] [--connector "<name>"] --out email.json      # emails already in a plan
@@ -10,7 +11,9 @@
 all        everything at once: the reads, the build and its preview, and one question that names every change (each template, the list field
            and its access and who gets it, the templates named on the form). One yes covers what it names and nothing else. With --emails it
            writes the plan itself (emailplan.py): the look from the brand kit's own file, the questions and words from the form's saved
-           design, or from the form as the org has it. It says every email the form names that the org does not have.
+           design, or from the form as the org has it. It says every email the form names that the org does not have. The form is its record:
+           of several with one name the newest, said in the question with the others, or the one --form-id gives. A name the org has
+           already gets a number, in the same run. The answers it was given are kept beside --out and used again: nothing is read twice.
 go         takes the yes, then gives what can be sent together, a group at a time, records every answer from one file, compares the lot with
            what was sent, and ends with what to say and the staff flow's file and commands.
 
@@ -52,6 +55,7 @@ import pathlib
 import re
 import shlex
 import sys
+import time
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,6 +67,7 @@ import chatchange as cc  # noqa: E402
 import picklistvalues  # noqa: E402  the active choices of a field, one query shape
 import emailbuild as eb  # noqa: E402
 import emailplan as ep  # noqa: E402
+import formquestions as fq  # noqa: E402  the one list of what a form asks
 import listfields as lf  # noqa: E402
 
 N = "FlowToolKit__"
@@ -159,8 +164,16 @@ def to_send(found: dict, org) -> dict:
     return record
 
 
+class Taken(Exception):
+    """An email's name is another one's in the org: `all` gives this one the next free name and goes on, in the same run (issue 732)."""
+
+    def __init__(self, names: dict):
+        super().__init__(", ".join(names))
+        self.names = names  # {the name in the build: whether its developer name is taken, or only what it is called}
+
+
 def is_there(found: dict, record: dict, taken: list[dict], cb) -> bool:
-    """Whether the org has this very template already. Another one by its developer name is a stop."""
+    """Whether the org has this very template already. Another one by its developer name is a stop, but in `all`, which looks before it asks this."""
     if len(taken) == 1 and all(cb.same_field("EmailTemplate", k, v, taken[0].get(k)) for k, v in record.items()):
         return True
     if taken:
@@ -247,7 +260,7 @@ def hand_over(flow: dict, out: pathlib.Path, alias: str, form_id: str | None, ma
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"{folder}/sfdx-project.json", json.dumps({"packageDirectories": [{"path": "force-app", "default": True}], "sourceApiVersion": "62.0"}, indent=1) + "\n")
-        z.writestr(f"{folder}/{path}/{flow['name']}.flow-meta.xml", eb.staff_flow_xml(flow["form"], flow["template"], flow["to"], form_id))
+        z.writestr(f"{folder}/{path}/{flow['name']}.flow-meta.xml", eb.staff_flow_xml(flow["form"], flow["template"], flow["to"], form_id, flow.get("mark") or ""))
     return {"file": str(out), "commands": [f"unzip {out.name}", f"cd {folder}", f"sf org login web --alias {alias}",
                                            f"sf project deploy start --source-dir {path}/{flow['name']}.flow-meta.xml --target-org {alias}"],
             "say": [*([] if made else [not_sending(out)]), f"The staff email's template is made in chat. Its flow, {flow['name']}, is not: the connector has answered new flows with a server error, so it comes as this file.",
@@ -260,12 +273,15 @@ def hand_over(flow: dict, out: pathlib.Path, alias: str, form_id: str | None, ma
             "next": "give them the file and the commands as they are, with each line of say"}
 
 
+NOT_SENDING = "The staff notice does not send yet"
+
+
 def not_sending(at) -> str:
     """The one plain line on a staff notice whose flow is still a file, with who it goes to as the file itself has it (issue 732)."""
     with zipfile.ZipFile(at) as z:
         flow = z.read(next(n for n in z.namelist() if n.endswith(".flow-meta.xml"))).decode("utf-8")
     to = re.search(r"<name>emailAddresses</name>\s*<value>\s*<stringValue>([^<]+)</stringValue>", flow)
-    return f"The staff notice does not send yet: nothing goes to {html.unescape(to[1])} until {pathlib.Path(at).name} is deployed." if to else ""
+    return f"{NOT_SENDING}: nothing goes to {html.unescape(to[1])} until {pathlib.Path(at).name} is deployed." if to else ""
 
 
 def staff(args) -> int:
@@ -582,7 +598,7 @@ def from_canvas(args) -> tuple[list[tuple[dict, pathlib.Path, object]], list[str
     if args.canvas and args.canvas.lower() == "none":
         return [], [], True
     folder = pathlib.Path(args.canvas or CANVAS)
-    if not folder.is_dir():
+    if not folder.is_dir() or not args.canvas and not any(folder.iterdir()):  # `start` makes it, empty
         if args.canvas:
             raise ToFix(f"--canvas {args.canvas}: there is no such folder. Save the canvas's files in it first, or --canvas none when the account has none of this form")
         return [], [], False
@@ -612,6 +628,7 @@ def from_canvas(args) -> tuple[list[tuple[dict, pathlib.Path, object]], list[str
             continue
         for entry, plan in plans:
             slug = free_slug(entry["slug"], plan)
+            args.canvases = {**(getattr(args, "canvases", None) or {}), str(pathlib.Path("_forms") / slug / "plan.json"): {"canvas": str(one), "drawn": str(state.get("written_on") or "")[:16]}}
             out.append((str(state.get("written_on") or ""), plan, pathlib.Path("_forms") / slug / "plan.json", back(state, entry, plan, slug)))
     return [x[1:] for x in sorted(out, key=lambda x: x[0], reverse=True)], unread, True  # the one drawn last first
 
@@ -633,7 +650,7 @@ def saved_design(args, org_id=None, row: dict | None = None) -> tuple[dict | Non
     its name; with the emails somebody wrote beside it (emails.json), whose words come first. All are read, and never written.
     `args.design_from` says where it came from, or why none is used."""
     given = args.design or next(iter(args.plans), None)
-    args.design_from, args.looked, args.may_be = None, True, False
+    args.design_from, args.looked, args.may_be, args.alike, twins = None, True, False, [], getattr(args, "twins", None) or []
     if given:
         return with_written(eb.read_json(given, "design"), pathlib.Path(given)), pathlib.Path(given)
     if not args.form:
@@ -642,7 +659,9 @@ def saved_design(args, org_id=None, row: dict | None = None) -> tuple[dict | Non
     def mine(plans):
         """The one whose record is this form's, else one of its name that is not another record's."""
         by_id = [(p, at) for p, at in plans if row and str(row["Id"])[:15] in record_of(p)[1]]
-        by_name = [(p, at) for p, at in plans if record_of(p)[0] == str(args.form).strip().casefold() and not another_forms(p, args.form, org_id, row)]
+        by_name = [(p, at) for p, at in plans if record_of(p)[0] == str(args.form).strip().casefold() and not another_forms(p, args.form, org_id, row)
+                   and (not twins or record_of(p)[1])]  # two forms have the name, and this design does not say which of them it is of
+        args.alike += [p for p, _ in plans if record_of(p)[0] == str(args.form).strip().casefold()]
         return next(iter([*by_id, *by_name]), None)
     here = []
     for name in ("plan.json", WRITTEN):
@@ -664,6 +683,10 @@ def saved_design(args, org_id=None, row: dict | None = None) -> tuple[dict | Non
         args.design_from = OTHERS if drawn and not args.may_be else None
         return None, None
     args.design_from = SAVED if ep.of_design(found[0]) else None
+    if not drawn and str(found[1]) not in (getattr(args, "canvases", None) or {}):  # brought back by an earlier run: which canvas it was is said all the same
+        with contextlib.suppress(ToFix, ValueError, OSError):
+            from_canvas(args)
+    args.design_used = {"file": str(found[1]), **((getattr(args, "canvases", None) or {}).get(str(found[1])) or {}), "record": next(iter(sorted(record_of(found[0])[1])), None)}
     return with_written(*found), found[1]
 
 
@@ -715,30 +738,42 @@ SECTION, PAGE = N + "Form_Template_Page_Section__c", N + "Form_Template_Page__r.
 
 def asked_file(path: pathlib.Path | None, form: str, args) -> pathlib.Path:
     """Where the plan of these answers goes: a file of the script's own, never the one it was given."""
-    folder = path.parent if path else pathlib.Path("_forms") / (re.sub(r"[^a-z0-9]+", "-", form.lower()).strip("-") or "form")
+    folder = path.parent if path else pathlib.Path("_forms") / ((re.sub(r"[^a-z0-9]+", "-", form.lower()).strip("-") or "form")
+                                                                + (f"-{eb.record_key(args.record).lower()}" if getattr(args, "twins", None) and args.record else ""))  # each form of one name its own
     return place(folder / ASKED, args, holds("template", "emails"), [path] if path else ())
 
 
+def of_this_form(sections: list[dict], row: dict | None) -> list[dict]:
+    """The sections of this form's record alone: another form can have its name (issue 732)."""
+    whose = [((s.get(N + "Form_Template_Page__r") or {}).get(N + "Form_Template__c"), s) for s in sections]
+    return [s for of, s in whose if not of or not row or str(of)[:15] == str(row["Id"])[:15]]
+
+
 def sections_soql(form: str) -> str:
-    return (f"SELECT Id, {N}Component_Type__c, {N}FormQualifiedApiName__c, {N}FormConfigJSON__c, {N}Form_Component__r.{N}ObjectApiName__c, {N}Form_Component__r.{N}Submission_Field_Map__c, "
-            f"{N}Form_Component__r.{N}FormConfigJSON__c FROM {SECTION} WHERE {PAGE} = {cc.quoted([form])}")
+    return (f"SELECT Id, {N}Title__c, {N}Component_Type__c, {N}FormQualifiedApiName__c, {N}FormConfigJSON__c, {N}Form_Component__r.{N}ObjectApiName__c, {N}Form_Component__r.{N}Submission_Field_Map__c, "
+            f"{N}Form_Component__r.{N}FormConfigJSON__c, {N}Form_Template_Page__r.{N}Form_Template__c FROM {SECTION} WHERE {PAGE} = {cc.quoted([form])} "
+            f"ORDER BY {N}Form_Template_Page__r.{N}Form_Template__r.CreatedDate DESC")
 
 
 def components_soql(names: list[str], metadata: bool = False) -> str:
     """The components a design or a section only names: where the answers they collect are copied to, and what they ask."""
     if metadata:
         return f"SELECT QualifiedApiName, {N}config__c FROM {N}Form__mdt WHERE QualifiedApiName IN ({cc.quoted(names)})"
-    return (f"SELECT Id, {N}QualifiedApiName__c, {N}Version__c, {N}ObjectApiName__c, {N}Submission_Field_Map__c, {N}FormConfigJSON__c FROM {N}Form_Component__c "
+    return (f"SELECT Id, RecordType.DeveloperName, {N}QualifiedApiName__c, {N}Version__c, {N}ObjectApiName__c, {N}Submission_Field_Map__c, {N}FormConfigJSON__c FROM {N}Form_Component__c "
             f"WHERE {N}QualifiedApiName__c IN ({cc.quoted(names)})")
 
 
-def components_read(reader, records: list[str], metadata: list[str] = ()) -> dict:
-    """emailplan.components_held of these, read once; {} while the read is missing."""
-    rows = [r for names, kind in ((records, False), (metadata, True)) if names for r in reader.ask(components_soql(list(names), kind))]
-    return ep.components_held(rows)
+def components_read(cb, reader, wanted: tuple[list[str], list[str]]) -> tuple[dict, bool]:
+    """(formquestions.components_held of these, whether a read is still missing). A metadata component's questions come from build-template's own read of them."""
+    import recordcomponents  # beside chatbuild, whose folder cc.chatbuild put on the path
+    (records, metadata), before = wanted, len(reader.needs)
+    rows = reader.ask(components_soql(records)) if records else []
+    maps = reader.ask(components_soql(metadata, True)) if metadata else []
+    designs = recordcomponents.metadata_designs(reader, metadata) if metadata else {}
+    return fq.components_held(rows, maps, designs), len(reader.needs) > before
 
 
-LOOK = ("send this read with the others, look at its answer, and do not save it (it is long): find {asked} in it. Then run the same command again with each question they asked for written as "
+LOOK = ("send this read with the others, look at its answer, and do not save it (it is long): find {asked} in it{whose}. Then run the same command again with each question they asked for written as "
         "\"<fieldName>=<customLabel>=<picklistOptionOverrides>\", as the answer has them ( *__ in a name is FlowToolKit__ ; a question of a section on Contact or another object is written by the FlowToolKit__ field that the section's own Submission_Field_Map__c copies it to, and one in a Repeater or a Table cannot be shown), with its staff: or confirmation: still before it, and --person \"<fieldName>\" for the form's own first name, last name, "
         "email and phone questions, where it has them (a section with no JSON and no component record, only FormQualifiedApiName " + ep.CONTACT_COMPONENT + ", asks " + ", ".join(N + f for f, _ in ep.CONTACT_ASKS) + "), or --person none when it asks none")
 
@@ -753,7 +788,15 @@ def from_answers(args, cb, reader) -> tuple[str | None, list[str]]:
     if len(args.plans) > 1:
         raise ValueError("--emails writes the emails of one form at a time: give one design")
     space_row = cb.organization(reader)
-    held = held_form(cb, reader, args.form) if args.form else None
+    if args.form_id and not args.form:  # the record alone: its name is read first
+        found = reader.ask(forms_soql([{"id": args.form_id}], FORM_MORE))
+        if reader.needs:
+            reads_out(reader)
+            return None, []
+        if not found:
+            raise ToFix(NO_RECORD.format(id=args.form_id))
+        args.form = found[0]["Name"]
+    held = held_form(cb, reader, args.form, args) if args.form else None
     design, path = saved_design(args, cb.checked_org(space_row)["org_id"] if space_row else None, held)
     form = args.form or ((design or {}).get("template") or {}).get("Name")
     if not form:
@@ -762,33 +805,37 @@ def from_answers(args, cb, reader) -> tuple[str | None, list[str]]:
         raise ValueError(wrong)
     row = space_row
     space = (cb.checked_org(row) if row else {"namespace": None})["namespace"]
-    rows = reader.ask(form_soql(form))
+    rows = list(filter(None, [which_of(args, reader.ask(form_soql(form)), form)]))
+    args.record = rows[0]["Id"] if rows else None
     guess, likely = names_read(cb, reader, form, design)  # in the same message as the form, by the names these emails nearly always have
     guesses, there = [guess], reader.ask(guess)
+    if "staff" in uses:
+        reader.ask(flows_soql(form))
     if (args.choices or every_answer(args)) and not args.no_list_field:  # the set a new list field needs: whether its name is free
         import orgsets
         reader.ask(orgsets.taken_soql(lf.set_pairs(form)))
     if not args.looked:  # the canvas first: the form is read from the org only when the account has none (issue 724)
         reads_out(reader, find_design=FIND.format(form=form), next=FIND_NEXT)
         return None, []
-    if not reader.needs and len(rows) != 1:
-        raise ToFix(f"{len(rows) or 'no'} Form Template{'s are' if len(rows) != 1 else ' is'} named {form} in this org: "
-                         + ("ask them which name the form has there" if not rows else "give the one they mean a name of its own first"))
+    if not reader.needs and not rows:
+        reader.forget()  # what is read next time has to be new: they may rename it, or build it
+        raise ToFix(NO_FORM.format(form=form))
     if rows and row and (wrong := another_forms(design or {}, form, row["Id"], rows[0])):
         raise ValueError(wrong)
-    held_ones = components_read(reader, *ep.unread(design))  # a shared component the design only names: its map says which submission field has each answer
-    waiting = any("Form_Component__c" in str(n.get("soql")) or "Form__mdt" in str(n.get("soql")) for n in reader.needs)
-    known, look, unshown = ep.of_design(design, held_ones), None, ep.left_out(design, held_ones)
+    every, look = every_answer(args), None
+    held_ones, waiting = components_read(cb, reader, fq.to_read(design, every=every))  # a shared component: what it asks, and which submission field has each answer
+    known, unshown = fq.questions(design, held=held_ones, every=every)
     if not known and args.may_be:  # a canvas holds a form of another name: whether it is this one renamed is known once the form is read
         reads_out(reader)
         return None, []
     if not known:
         soql = sections_soql(form)
         key = cb.row_key(soql)
-        sections = cb.answer_rows(reader.saved[key]) if key in reader.saved else []
-        held_ones = components_read(reader, ep.named_only(sections))
-        waiting = waiting or any("Form_Component__c WHERE" in str(n.get("soql")) for n in reader.needs)
-        known = ep.of_sections(sections, held_ones, unshown)
+        sections = of_this_form(cb.answer_rows(reader.saved[key]), rows[0] if rows else None) if key in reader.saved else []
+        held_ones, more_to_read = components_read(cb, reader, fq.to_read(sections=sections))
+        waiting = waiting or more_to_read
+        known, not_shown = fq.questions(sections=sections, held=held_ones)
+        unshown = [*unshown, *not_shown]
         if every_answer(args):  # every question is wanted, so the script reads them itself, and nobody looks for one in it
             reader.ask(soql)
             waiting = waiting or key not in reader.saved
@@ -816,7 +863,7 @@ def from_answers(args, cb, reader) -> tuple[str | None, list[str]]:
     written = {u for u, e in ((design or {}).get("emails") or {}).items() if isinstance(e, dict)}
     greets = look and not args.person and not {"confirmation", "staff"}.isdisjoint(set(uses) - written)  # who the person is comes from the form alone
     if lost or more or greets:
-        print(json.dumps({"say_first": [cc.siblings.version_line()], "reads": reader.needs, "look_at": {**look, "how": LOOK.format(asked=" and ".join(f'"{x}"' for x in [*lost, *more]) or "who the person is")},
+        print(json.dumps({"say_first": [cc.siblings.version_line()], "reads": reader.needs, "look_at": {**look, "how": LOOK.format(whose=WHOSE.format(id=rows[0]["Id"]) if rows else NEWEST, asked=" and ".join(f'"{x}"' for x in [*lost, *more]) or "who the person is")},
                           "next": "one message for all of them. Save each answer of `reads` whole under its key in one JSON file, and run the command again with --rows <that file> and what "
                                   "look_at says"}, indent=1, ensure_ascii=False))
         return None, []
@@ -836,7 +883,8 @@ def from_answers(args, cb, reader) -> tuple[str | None, list[str]]:
     names |= {f"{space}__{n}" for n in names if space and n.count("__") == 1}
     lists = {n for q in several for n in ep.spellings(q)} | (names & several_of([design or {}]))
     needed = names | (list_ways(lists, space)["all"] if lists else set())
-    fields = {r["QualifiedApiName"]: r for r in fields_read(reader, needed, known, space)} if names else {}
+    alike = [*known, *(q for p in args.alike for q in ep.of_design(p))]  # the designs of every form with this name: which one it is may turn on a read not made yet
+    fields = {r["QualifiedApiName"]: r for r in fields_read(reader, needed, alike, space)} if names else {}
     order = {"pages": [*((design or {}).get("pages") or []), {"sections": [{"fields": several}]}], "components": (design or {}).get("components")}
     values, orders = choices_read(reader, lists, [order]) if lists else ([], {})
     if lists and not args.no_list_field:
@@ -844,7 +892,7 @@ def from_answers(args, cb, reader) -> tuple[str | None, list[str]]:
         reader.ask(orgsets.taken_soql(lf.set_pairs(form)))
     late = {n for n, r in fields.items() if n in names and r.get("DataType") in lf.MULTI} - lists  # one shown as an ordinary answer that takes several
     if late:
-        fields.update({r["QualifiedApiName"]: r for r in fields_read(reader, list_ways(late, space)["all"], known, space)})
+        fields.update({r["QualifiedApiName"]: r for r in fields_read(reader, list_ways(late, space)["all"], alike, space)})
         more_values, more_orders = choices_read(reader, late, [order])
         values, orders = [*values, *more_values], {**orders, **more_orders}
     kit, found = eb.read_kit(args.brand), rows[0] if rows else {}
@@ -881,6 +929,7 @@ def from_answers(args, cb, reader) -> tuple[str | None, list[str]]:
         told.append("The words written for " + " and ".join(ON_FORM.get(u, "staff alert") for u in drawn) + " already are kept.")
     if left_said:
         told.append(left_said)
+    plan = told_from_others(args, plan)
     if args.design_from:
         told.insert(0, args.design_from)
     if "staff" in uses:
@@ -896,9 +945,10 @@ def from_answers(args, cb, reader) -> tuple[str | None, list[str]]:
 
 EVERY = "all"  # --show staff:all: every answer of every section
 PICTURE = "picture"
-CANNOT = {PICTURE: "a picture or a file, shown only when it is asked for by name", ep.UNREAD: "a shared component whose questions I could not read",
-          ep.ROWS: "each of its rows is a record of its own, and an email of the submission merges the submission's own answers alone",
-          ep.ELSEWHERE_KEPT: "the form saves it to another record and copies it to no Form Submission field, so no email of the submission can merge it"}
+CANNOT = {PICTURE: "a picture or a file, shown only when it is asked for by name", fq.UNREAD: "a shared component whose questions I could not read",
+          fq.ROWS: "each of its rows is a record of its own, and an email of the submission merges the submission's own answers alone",
+          fq.OWN: "a flow or a component of its own asks there, and its answers are not the form's", fq.NOWHERE: "it is saved to no field",
+          fq.ELSEWHERE: "the form saves it to another record and copies it to no Form Submission field, so no email of the submission can merge it"}
 WIDE = 4000  # characters of names in one read: a query goes in an address, which has a length
 
 
@@ -949,26 +999,38 @@ def before_the_question(args, cb) -> tuple[dict | None, dict]:
             return None, {}
         args.plans = [plan]
     plans = [eb.read_json(p, "plan") for p in args.plans]
+    args.which = [(args.twins, args.record)] if args.emails and args.twins else []
+    own = None if args.emails else its_own_form(args, cb, reader, plans)
     if not getattr(args, "staff_said", None):  # emails somebody wrote in a plan
         args.staff_said = {((plan.get("template") or {}).get("Name") or plan.get("slug"), e.get("name")): goes_to(e, f", as the plan of these emails has it{OTHER}") for plan in plans
                            if isinstance(e := (plan.get("emails") or {}).get("staff"), dict)}
     names = sorted({str(e.get("name")) for plan in plans for u, e in (plan.get("emails") or {}).items() if u in eb.USES and isinstance(e, dict) and e.get("name")})
     forms = [{"id": (plan.get("template") or {}).get("Id") or (plan.get("build") or {}).get("template_id"), "form_template": (plan.get("template") or {}).get("Name") or plan.get("slug")}
              for plan in plans]
+    for soql in dict.fromkeys(flows_soql(p["template"]["Name"]) for p in plans if isinstance((p.get("emails") or {}).get("staff"), dict) and (p.get("template") or {}).get("Name")):
+        reader.ask(soql)  # with the rest of them
     here, found = gather(args, cb, reader, plans)
+    flows = [r for p in plans if isinstance((p.get("emails") or {}).get("staff"), dict) and (p.get("template") or {}).get("Name") for r in reader.ask(flows_soql(p["template"]["Name"]))]
+    if here is not None and flows:
+        here["staff_flows"] = [{k: r.get(k) for k in ("ApiName", "Description", "IsActive")} for r in flows]
     held = getattr(args, "seen", {}).get("form")
-    if held is None and len(forms) == 1 and (one := held_form(cb, reader, forms[0]["form_template"])) and str(forms[0]["id"] or one["Id"])[:15] == str(one["Id"])[:15]:
-        held = [one]  # read for these very emails, before their plan was changed by hand: never a second time
-    if held is None and all(f["form_template"] or f["id"] for f in forms):
-        held = reader.ask(forms_soql(forms))
+    held = own if held is None else held
     # the ones to make are read at once, the others the form names as soon as the form is read: each name once
     others = sorted({v for r in held or [] for _, v in named_on(r)} - set(names))
+    # what the new ones would be called, just as it is: another email may be called that already, with its number or in words of the plan's own
+    called = {e.get("label") or eb.default_label(str((p.get("template") or {}).get("Name") or ""), u, e["name"]) for p in plans for u, e in (p.get("emails") or {}).items()
+              if u in eb.USES and u not in ep.SHARED and isinstance(e, dict) and e.get("name")}
     reads = getattr(args, "seen", {}).get("templates")
     if not reads:
         guess, likely = names_read(cb, reader, str(forms[0]["form_template"]), plans[0])
-        reads = [guess, *([there_soql(more)] if (more := uncovered({*names, *others}, likely)) else [])] if cb.row_key(guess) in reader.saved else [there_soql(part) for part in (names, others) if part]
+        reads = [guess, *([there_soql(more)] if (more := uncovered({*names, *others}, likely)) else [])] if cb.row_key(guess) in reader.saved else [there_soql(part, called=called if part is names else ()) for part in (names, others) if part]
+    called -= {n for soql in reads for n in read_for(soql)[1]}
+    if more := uncovered({*names, *others}, sorted({n for soql in reads for n in read_for(soql)[0]})):  # a name given in this run, in place of one that is taken
+        reads = [*reads, there_soql(more, called=called)]
+    elif called:
+        reads = [*reads, f"SELECT Id, Name, DeveloperName, {', '.join(KIND)} FROM EmailTemplate WHERE Name IN ({cc.quoted(sorted(called))})"]
     there = [t for soql in reads for t in reader.ask(soql)]
-    if mine := [t["DeveloperName"] for t in there if t["DeveloperName"] in {e.get("name") for p in plans for e in (p.get("emails") or {}).values() if isinstance(e, dict)}]:
+    if mine := by_name(there, names):
         reader.ask(taken_soql(mine))
     found.update(form_rows=held or [], template_reads=reads, told=told, shared=getattr(args, "seen", {}).get("shared") or set())
     if found["several"] and not args.no_list_field and all(cb.route_on(x) for x in (lf.ROUTE, lf.ACCESS, lf.ASSIGN)):
@@ -998,6 +1060,17 @@ def before_the_question(args, cb) -> tuple[dict | None, dict]:
     return {**eb.read_build(str(folder / "build.json")), "preview": str(folder / "preview.html")}, found
 
 
+def by_name(there: list[dict], names) -> list[str]:
+    """The names of the org's templates among these. Salesforce takes two spellings of one name, in capitals or not, for the same."""
+    low = {str(n).casefold() for n in names}
+    return sorted({t["DeveloperName"] for t in there if t["DeveloperName"].casefold() in low})
+
+
+def flows_soql(form: str) -> str:
+    """The staff flow by the name it had before it went by the form's record: its description says which record it is of."""
+    return f"SELECT ApiName, Description, IsActive FROM FlowDefinitionView WHERE ApiName = {cc.quoted([eb.flow_name(form)])}"
+
+
 def taken_soql(names: list[str]) -> str:
     return f"SELECT Id, {', '.join(RECORD)} FROM EmailTemplate WHERE DeveloperName IN ({cc.quoted(sorted(names))})"
 
@@ -1005,32 +1078,77 @@ def taken_soql(names: list[str]) -> str:
 RESUMES = "Resume_Link"  # how the organization's one resume email ends (emailplan.ENDINGS): its name comes from the org's, which is not read yet
 
 
-def there_soql(names, ending: str | None = None) -> str:
-    """Which of these the org has, with no email's HTML: what the question rests on. A template that is there is read whole only to compare it."""
+def there_soql(names, ending: str | None = None, called=()) -> str:
+    """Which of these the org has, with no email's HTML: what the question rests on. A template that is there is read whole only to compare it.
+    `called`: what the new ones would be called, to people."""
     return (f"SELECT Id, Name, DeveloperName, {', '.join(KIND)} FROM EmailTemplate WHERE DeveloperName IN ({cc.quoted(sorted(names))})"
-            + (f" OR DeveloperName LIKE '%{ending}'" if ending else ""))
+            + (f" OR DeveloperName LIKE '%{ending}'" if ending else "") + (f" OR Name IN ({cc.quoted(sorted(called))})" if called else ""))
+
+
+def read_for(soql: str) -> tuple[list[str], list[str]]:
+    """(the developer names a read of the templates asks for, the names people see)."""
+    own, _, seen = soql.partition(" Name IN (")
+    return tuple([re.sub(r"\\(.)", r"\1", n) for n in re.findall(r"'((?:[^'\\]|\\.)*)'", part)] for part in (own, seen))
 
 
 def likely_names(form: str, design: dict | None) -> list[str]:
     """The names this form's emails nearly always have, known before the form is read: its own, the ones its design draws and the ones it is saved with."""
     template, emails = (design or {}).get("template") or {}, (design or {}).get("emails") or {}
     own = {ep.apiname.make(form, ending=ep.ENDINGS[u]) for u in ("confirmation", "staff")}
+    own |= {ep.numbered(n, k) for n in own for k in range(1, 6)}  # the free one is known in the same read
     return sorted(own | {str(template[f]) for f in NAMES if template.get(f)} | {str(e["name"]) for u, e in emails.items() if u in eb.USES and isinstance(e, dict) and e.get("name")})
+
+
+def told_from_others(args, plan: dict) -> dict:
+    """The plan with the numbers its emails need to be told from others: a name the org has already, or another form with this form's name (issue 732).
+    args.marks: {(the form's record, or "" where any form has it, a name as it was written): (its number, whether the developer name takes it too)}, so two
+    records of one name in one build never have one number."""
+    marks, was = args.__dict__.setdefault("marks", {}), args.__dict__.setdefault("was", {})
+    form, k = str((plan.get("template") or {}).get("Name") or ""), place_among(args)
+    emails = dict(plan.get("emails") or {})
+    for use in [u for u in emails if u in eb.USES and isinstance(emails[u], dict) and emails[u].get("name")]:
+        name = emails[use]["name"]
+        key = (args.record, name) if k and use not in ep.SHARED else ("", name)
+        if key[0]:
+            marks.setdefault(key, (k, name == ep.apiname.make(form, ending=ep.ENDINGS.get(use, "")) or shares(args, key)))
+            emails[use] = {**emails[use], **({"mark": args.record[:15]} if use == "staff" else {})}
+        if key in marks:
+            number, own = marks[key]
+            now = ep.numbered(name, number) if own else name
+            was[now] = key
+            emails[use] = {**emails[use], "name": now, "label": ep.labelled(emails[use].get("label") or eb.default_label(form, use, name), number)}
+    return {**plan, "emails": emails}
+
+
+def shares(args, key: tuple) -> bool:
+    """Whether another record of this build has an email by the same name."""
+    return any(name == key[1] and record and record != key[0] for record, name in args.marks)
+
+
+def next_number(args, key: tuple, own: bool) -> tuple[int, bool]:
+    """The next number no other record of this build has for that name."""
+    number, had = args.marks.get(key, (1, False))
+    others = {n for (record, name), (n, _) in args.marks.items() if name == key[1] and record != key[0]}
+    number += 1
+    while number in others:
+        number += 1
+    return number, own or had
 
 
 def names_read(cb, reader, form: str, design: dict | None) -> tuple[str, list[str]]:
     """(the read of the templates by their likely names, those names): the very one that was made already, when a design or a plan came after it."""
     bare = {k: v for k, v in (design or {}).items() if k != "emails"}
     ways = [likely_names(form, d) for d in (design, bare, None)]
-    likely = next((x for x in ways if cb.row_key(there_soql(x, RESUMES)) in reader.saved), ways[0])
-    return there_soql(likely, RESUMES), likely
+    called = [x for u in ("confirmation", "staff") for label in [eb.default_label(form, u, "")] for x in (label, *(ep.labelled(label, k) for k in range(1, 6)))]
+    likely = next((x for x in ways if cb.row_key(there_soql(x, RESUMES, called)) in reader.saved), ways[0])
+    return there_soql(likely, RESUMES, called), likely
 
 
 def uncovered(names, asked: list[str]) -> list[str]:
     return sorted(n for n in names if n not in asked and not n.endswith(RESUMES))
 
 
-FORM_MORE = [*ep.WORDS, "Stages_Mode__c", "Allow_Save_Progress__c", "Logo_Override__c", "Form_Banner_Image_URL__c"]
+FORM_MORE = [*ep.WORDS, "Stages_Mode__c", "Allow_Save_Progress__c", "Logo_Override__c", "Form_Banner_Image_URL__c", "CreatedDate"]
 
 
 def form_soql(form: str) -> str:
@@ -1038,11 +1156,124 @@ def form_soql(form: str) -> str:
     return forms_soql([{"form_template": form}], FORM_MORE)
 
 
-def held_form(cb, reader, form) -> dict | None:
+def held_form(cb, reader, form, args) -> dict | None:
     """The form's row where that read was made already; it asks for nothing."""
     key = cb.row_key(form_soql(str(form)))
-    rows = cb.answer_rows(reader.saved[key]) if key in reader.saved else []
-    return rows[0] if len(rows) == 1 else None
+    return which_of(args, cb.answer_rows(reader.saved[key]), form) if key in reader.saved else None
+
+
+NO_FORM = ("no Form Template is named {form} in this org: ask them which name the form has there, or whether it is still to be built (its emails come after it). Never give a name in its "
+           "place that is not the form's own. Once it is there, run this with --fresh and no --rows")
+NO_RECORD = "this org has no Form Template with the Id {id}. Ask them which form they mean"
+WHOSE = " (the sections whose Form_Template__c is {id} alone)"
+NEWEST = " (where the sections are of more than one Form_Template__c, two forms have this name: the first one's alone, the newest)"
+
+
+def which_of(args, rows: list[dict], form) -> dict | None:
+    """The one form record these emails are for. Where several have the name: the Id they gave, else the record of the design they gave, else the newest, and
+    the question says which and lists the others (args.twins, the oldest first). Never a stop, and nobody is asked to rename a form (issue 732)."""
+    args.twins = sorted(rows, key=lambda r: (str(r.get("CreatedDate") or ""), r["Id"])) if len(rows) > 1 else []
+    if args.form_id:
+        one = next((r for r in rows if str(r["Id"])[:15] == args.form_id[:15]), None)
+        if rows and not one:
+            raise ToFix(f"no Form Template named {form} has the Id {args.form_id} in this org. " + " ".join(f"{r['Name']}: {r['Id']}, {made_on(r)}." for r in rows) + " Ask them which one they mean, by when it was made, and give its Id")
+        return one
+    if not args.twins:
+        return rows[0] if rows else None
+    given, ids = args.design or next(iter(args.plans), None), set()
+    if given:
+        with contextlib.suppress(eb.InputError, OSError, ValueError):
+            ids = record_of(eb.read_json(given, "design"))[1]
+    return next((r for r in args.twins if str(r["Id"])[:15] in ids), args.twins[-1])
+
+
+def place_among(args) -> int:
+    """This form's number among those with its name, the oldest 1; 0 where it is the only one."""
+    twins = getattr(args, "twins", None) or []
+    return next((n for n, r in enumerate(twins, 1) if r["Id"] == args.record), 0)
+
+
+def made_on(row: dict) -> str:
+    at = re.match(r"(\d{4}-\d\d-\d\d)T(\d\d:\d\d)", str(row.get("CreatedDate") or ""))
+    return f"made on {at[1]} at {at[2]} UTC" if at else "made on a date I could not read"
+
+
+def which_lines(args) -> tuple[list[str], list[dict]]:
+    """(what the question says where several forms have this name, the same for the chat, with each Id)."""
+    lines, all_said, drawn = [], [], []
+    with contextlib.suppress(ToFix, ValueError, OSError):
+        drawn = [p for p, *_ in from_canvas(args)[0]]
+
+    def words(x):
+        return ", ".join(filter(None, [f"the one {x['made']}", x["emails"], x["canvas"]]))
+    for twins, record in getattr(args, "which", None) or []:
+        if any(x["id"] == record for x in all_said):
+            continue
+        all_of = {r for ones, r in args.which if {x["Id"] for x in ones} == {x["Id"] for x in twins}}  # several of them in one build
+        said = the_ones(twins, all_of, drawn)
+        mine, others = [x for x in said if x["this_one"]], [x for x in said if not x["this_one"]]
+        newest = " (the newest)" if mine == said[:1] else ""
+        all_said += said
+        lines.append(f"{len(said)} forms are named {twins[0]['Name']}. All of this is for {', and for '.join(map(words, mine))}{newest}. "
+                     + (f"Not touched: {'; '.join(map(words, others))}. If you mean another one, say which, and I draft it for that one. " if others else "") + "No form has to be renamed.")
+    return lines, all_said
+
+
+def told(args, row: dict) -> str:
+    """The form's name, with when it was made where another one has it too."""
+    one = next((x for twins, _ in getattr(args, "which", None) or [] for x in twins if x["Id"][:15] == str(row.get("Id"))[:15]), None)
+    return f"{one['Name']}, {made_on(one)}," if one else row["Name"]
+
+
+def the_ones(twins: list[dict], records: set, drawn: list[dict]) -> list[dict]:
+    """The forms of one name, the newest first, each with what tells it from the others."""
+    said = []
+    for r in reversed(twins):
+        emails = [ON_FORM[u] for u, _ in named_on(r)]
+        said.append({"id": r["Id"], "created": str(r.get("CreatedDate") or ""), "made": made_on(r), "emails": f"it names a {' and a '.join(emails)} already" if emails else "it names no emails yet",
+                     "canvas": "its review canvas is in this account" if any(str(r["Id"])[:15] in record_of(p)[1] for p in drawn) else None, "this_one": r["Id"] in records})
+    return said
+
+
+def its_own_form(args, cb, reader, plans: list[dict]) -> list[dict] | None:
+    """Emails somebody wrote in a plan: each plan's form as a record of this org, read with every other form of its name; None while that read is missing. A plan
+    that had only a name gets the record's Id, in a copy. A name the org does not have is a stop: nothing is drafted for a form nobody could find."""
+    if args.form_id and len(plans) > 1:
+        raise ValueError("--form-id says which form one plan is of: give one plan with it, or put each form's Id in its plan (template.Id)")
+    names = [str((p.get("template") or {}).get("Name") or p.get("slug")) for p in plans]
+    ids = [args.form_id or next(iter(sorted(filter(None, ((p.get("template") or {}).get("Id"), (p.get("build") or {}).get("template_id"))), key=len, reverse=True)), None) for p in plans]
+    if len(plans) == 1 and (key := cb.row_key(form_soql(names[0]))) in reader.saved and (kept := cb.answer_rows(reader.saved[key])) and (
+            not ids[0] or any(str(r["Id"])[:15] == str(ids[0])[:15] for r in kept)):
+        found = kept  # read for these very emails, before their plan was changed by hand: never a second time
+    else:
+        before = len(reader.needs)
+        found = reader.ask(forms_soql([*({"id": i} for i in ids if i), *({"form_template": n} for n in names)], ["CreatedDate"]))
+        if len(reader.needs) > before:
+            return None
+    out = []
+    for n, (plan, name, own) in enumerate(zip(plans, names, ids)):
+        row = next((r for r in found if own and str(r["Id"])[:15] == str(own)[:15]), None)
+        if args.form_id and not row:
+            raise ToFix(NO_RECORD.format(id=args.form_id))
+        alike = [r for r in found if r["Name"] == (row or {"Name": name})["Name"]]
+        if own and not row and alike:  # a plan made for another org: said in the question, as it is
+            alike = []
+        elif not alike:
+            reader.forget()
+            raise ToFix(NO_FORM.format(form=name))
+        args.twins = sorted(alike, key=lambda r: (str(r.get("CreatedDate") or ""), r["Id"])) if len(alike) > 1 else []
+        row = row or (alike[-1] if len(alike) == 1 else args.twins[-1] if alike else None)
+        args.record = row["Id"] if row else None
+        now = plan if not row or own and not args.form_id else {**plan, "template": {**(plan.get("template") or {}), "Id": row["Id"]}}
+        now = told_from_others(args, now) if args.twins or args.marks else now
+        if row:
+            out.append(row)
+        if now != plan and (args.twins or args.marks or args.form_id):
+            path = pathlib.Path(args.plans[n])
+            plans[n], args.plans[n] = now, str(place(path.with_name(ASKED), args, holds("template", "emails"), [pathlib.Path(p).resolve() for p in args.plans]))
+            cc.write(args.plans[n], now)
+        args.which = [*getattr(args, "which", []), *([(args.twins, args.record)] if args.twins else [])]
+    return out
 
 
 ONE_FOR_ALL = ("a resume email shows no answers: it is one email for every form of the organization, so it cannot name a question of this one. "
@@ -1118,7 +1349,16 @@ def reader_of(cb, args):
     """The saved answers, with one thing more than chatbuild's reader: a read whose names were all in an earlier one of the same kind is answered
     from that one. The queries of this file are kept beside it (issue 724: an email changed before the question had its form and fields read again)."""
     kept = place(pathlib.Path(args.out).with_name(pathlib.Path(args.out).stem + "-queries.json"), args, holds(QUERIES))
-    before = [x for x in json.loads(kept.read_text(encoding="utf-8"))[QUERIES] if isinstance(x, list) and len(x) == 2] if kept.exists() else []
+    args.held_rows = None  # a second pass of this run reads the file it was given again, and what is kept
+    given = cc.saved(args)
+    if getattr(args, "fresh", False) and not getattr(args, "fresh_on", False):
+        args.fresh_on = True
+        if not fresh_goes_on(cb, kept, args):
+            given, args.rows = {}, None
+            cc.write(kept, {QUERIES: [], "connector": args.connector, "org": None, "since": time.time(), "answers": {}, "fresh": True})
+    before, stored, since = answers_kept(cb, kept, args, given)
+    stored = {**stored, **{k: v for k, v in given.items() if answered(cb, v)}}
+    args.held_rows = {**stored, **given}
 
     class Held(cb.RowsOrg):
         def held(self, soql: str, tooling: bool = False) -> list[dict] | None:
@@ -1153,10 +1393,81 @@ def reader_of(cb, args):
 
         def keep(self) -> None:
             new = [[n["soql"], bool(n.get("tooling"))] for n in self.needs if n.get("soql")]
-            cc.write(kept, {QUERIES: [*before, *(x for x in new if x not in before)]})
+            cc.write(kept, {QUERIES: [*before, *(x for x in new if x not in before)], "connector": args.connector, "org": org_in(cb, stored), "since": since or time.time(), "answers": stored,
+                            "fresh": bool(getattr(args, "fresh", False))})
+
+        def settled_now(self) -> None:
+            """There is a question: a --fresh after this one starts over."""
+            if kept.exists():
+                cc.write(kept, {**json.loads(kept.read_text(encoding="utf-8")), "fresh": False})
+
+        def forget(self) -> None:
+            """The next run reads the org again."""
+            if kept.exists():
+                cc.write(kept, {QUERIES: before, "connector": args.connector, "org": None, "since": None, "answers": {}})
     held = Held(cc.saved(args))
+    if given:
+        held.keep()
     held.skills_wanted = to_look_up(cb, args) if not held.saved else []
+    args.reader = held
     return held
+
+
+KEEPS_FOR = 60 * 60  # seconds an answer of the org is used again in this chat, before the question. After the yes the org is read again whatever is kept
+
+
+def kept_files(folder: pathlib.Path) -> list[pathlib.Path]:
+    return [p for p in sorted(folder.glob("*-queries*.json")) if holds(QUERIES)(p)]
+
+
+def answers_kept(cb, kept: pathlib.Path, args, given: dict) -> tuple[list, dict, float | None]:
+    """(the queries this chat made before, their answers, since when): so a run that comes with the newest answers alone, or writes to another file, reads
+    nothing twice (issue 732: the org, the form, its fields and the emails' names each were). Of one connector and one org, for an hour, until something is sent:
+    a file that does not say which org it is of, or says two, is not used. --fresh drops them all once, at its first run, and keeps what its own runs collect."""
+    files, now, queries = {}, org_in(cb, given), []
+    for path in (p for p in kept_files(kept.parent) if p.resolve() not in inputs(args)):
+        said = json.loads(path.read_text(encoding="utf-8"))
+        queries += [x for x in said[QUERIES] if isinstance(x, list) and len(x) == 2 and x not in queries]  # what was asked: of use only with an answer to it
+        answers, since = said.get("answers"), said.get("since")
+        whose = org_in(cb, answers) if isinstance(answers, dict) else None
+        if (whose and whose == said.get("org") and isinstance(since, (int, float)) and 0 <= time.time() - since < KEEPS_FOR
+                and not (said.get("connector") and args.connector and said["connector"] != args.connector)):
+            files[path] = said
+    own = files.get(kept)
+    if getattr(args, "fresh", False):
+        files = {kept: own} if own and own.get("fresh") else {}
+        own = files.get(kept)
+    orgs = {x["org"] for x in files.values()}
+    now = now or (own["org"] if own else next(iter(orgs)) if len(orgs) == 1 else None)  # which org these are for is not known where two are left
+    stored, since = {}, None
+    for said in files.values():
+        if said["org"] == now:
+            stored.update(said["answers"])
+            since = min(filter(None, [since, said["since"]]))
+    return queries, stored, since
+
+
+def org_in(cb, answers: dict) -> str | None:
+    """The org these answers are of, by the read of its own record; None where that is not among them."""
+    row = answers.get(cb.row_key(cb.ORGANIZATION))
+    return next((str(r["Id"])[:15] for r in cb.answer_rows(row) if r.get("Id")), None) if row is not None and answered(cb, row) else None
+
+
+def fresh_goes_on(cb, kept: pathlib.Path, args) -> bool:
+    """Whether this run is a later one of a --fresh that is under way: it comes with answers, and the first run said so in the file. The first run takes no answers
+    it is given: they are from before."""
+    if not args.rows or not kept.exists():
+        return False
+    said = json.loads(kept.read_text(encoding="utf-8"))
+    return bool(said.get("fresh")) and isinstance(said.get("since"), (int, float)) and 0 <= time.time() - said["since"] < KEEPS_FOR
+
+
+def answered(cb, answer) -> bool:
+    try:
+        cb.answer_rows(answer)
+    except cb.BuildError:
+        return False
+    return True
 
 
 def in_row(row: dict, column: str):
@@ -1213,7 +1524,7 @@ def forms_soql(forms: list[dict], more=()) -> str:
     """The Form Templates these emails are for: the fields that name an email, what turns each on, and whether a submission is converted."""
     ids, names = sorted({str(f["id"]) for f in forms if f.get("id")}), sorted({str(f["form_template"]) for f in forms if not f.get("id")})
     where = " OR ".join([*([f"Id IN ({cc.quoted(ids)})"] if ids else []), *([f"Name IN ({cc.quoted(names)})"] if names else [])])
-    fields = sorted({N + f for pair in NAMES.items() for f in pair if f} | {CONVERSION} | {N + f for f in more})
+    fields = sorted({N + f for pair in NAMES.items() for f in pair if f} | {CONVERSION} | {f if f == "CreatedDate" else N + f for f in more})
     return f"SELECT Id, Name, {', '.join(fields)} FROM {FORM_TEMPLATE} WHERE {where}"
 
 
@@ -1244,7 +1555,7 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
     if not templates:
         raise ValueError("the plan has no emails (emails.confirmation and the others): write them first")
     there = list({(t["Id"], t["DeveloperName"]): t for soql in found["template_reads"] for t in read(soql)}.values())
-    mine = [t["DeveloperName"] for t in there if t["DeveloperName"] in {x["name"] for x in templates}]
+    mine = by_name(there, {x["name"] for x in templates})
     taken = org.rest(taken_soql(mine)) if mine else []
     narrow = forms_soql([{"id": f.get("id"), "form_template": f["form_template"]} for f in forms])
     keep = {"attributes", *re.findall(r"\w+", narrow.split(" FROM ")[0])}
@@ -1256,7 +1567,8 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
     new = [f for f in lists if not f["exists"]]
     before, field_lines = lf.chat(new, forms[0]["form_template"], read, org, cb) if new else ([], [])
     field_lines = [x.removeprefix("One yes covers all of it. ") for x in field_lines]  # said once, at the top
-    creates, lines, ready, said_of = [], [], [], getattr(args, "staff_said", None) or {}
+    creates, lines, ready, said_of, in_the_way = [], [], [], getattr(args, "staff_said", None) or {}, {}
+    which, same_name = which_lines(args)
     many_forms = len(forms) > 1
 
     def who_gets(name: str, only=lambda line: True) -> list[str]:
@@ -1268,21 +1580,31 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
         record = own_names(read, to_send(t, org), org.namespace, spelled_here(lists, org), found["stored"])
         record["HtmlValue"] = as_stored(record["HtmlValue"])
         title = f"{t['label']} ({t['name']})"
-        have = [x for x in taken if x["DeveloperName"] == t["name"]]
+        have = [x for x in taken if x["DeveloperName"].casefold() == t["name"].casefold()]
         who = who_gets(t["name"]) if "staff" in t["uses"] else []  # said whether the email is new or there already (issue 724)
         if t["name"] in found.get("shared", ()) and len(have) == 1 and all(have[0].get(k) == v for k, v in KIND.items()) and have[0].get("IsActive") is not False and eb.lh.has_resume_link(have[0].get("HtmlValue")):
             ready.append(f"Your org has the shared resume email {have[0].get('Name')} ({t['name']}) already: it is used as it is and not changed, so its words may differ from the preview.")
+            continue
+        alike = [x for x in there if x["DeveloperName"].casefold() != t["name"].casefold() and str(x.get("Name")).casefold() == t["label"].casefold()]
+        if have and not all(cb.same_field("EmailTemplate", k, v, have[0].get(k)) for k, v in record.items()) or alike and not have:
+            in_the_way[t["name"]] = bool(have)
             continue
         if is_there(t, record, have, cb):
             ready.append(f"The email template {title} is in the org already, exactly as it was built here." + "".join(f" {x}" for x in who))
             continue
         step = "email" + (f":{len(creates) + 1}" if creates else "")
         creates.append({**cc.create(cb, step, "EmailTemplate", record, f"The email template {t['label']}: created.", taken_soql([t["name"]])), "wave": "emails"})
-        lines.append(f"- New email template: {title}, in Public Email Templates, for the form {', '.join(t['forms'])}. Subject: {subject(t)}")
+        whose = ((getattr(args, "was", None) or {}).get(t["name"]) or ("",))[0]
+        lines.append(f"- New email template: {title}, in Public Email Templates, for the form {told(args, {'Id': whose, 'Name': ', '.join(t['forms'])}).rstrip(',')}. Subject: {subject(t)}")
+        if (was := (getattr(args, "was", None) or {}).get(t["name"], ("", None))[1]) and not which:
+            lines.append(f"  Your org has another email named {was} already, so this one has a number: {t['name']}. The other one is not changed." if was != t["name"] else
+                         f"  Your org has another email called {t['label'].rpartition(' (')[0]} already, so this one has a number, and you can tell them apart.")
         if "staff" in t["uses"]:
             lines.append("  No form names this one: its notification flow sends it. That flow is not made from chat" +
                          (": you get its file and its commands after this, and no staff notice goes out until that file is deployed." if any(f["template"] == t["name"] for f in flows if f not in away) else "."))
             lines += ["  " + x for x in who]
+    if in_the_way:
+        raise Taken(in_the_way)
     updates, form_lines, needed, start, stands = [], [], [], [], []
     rows_of = {}
     for form in forms:
@@ -1311,17 +1633,17 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
         needed += still_needed(form, row)
         if changes:
             updates.append(name_it("form" + (f":{len(updates) + 1}" if updates else ""), row, changes, cb))
-            form_lines += [f"On the form {row['Name']}, and nothing else on it:", *said]
+            form_lines += [f"On the form {told(args, row)}{'' if told(args, row).endswith(',') else ','} and nothing else on it:", *said]
         else:
-            form_lines += [f"The form {row['Name']} names {' and '.join(sorted(set(wanted.values())))} already, so nothing on it is changed.", *said]
-    goes_live = {x["name"] for x in templates if set(x["uses"]) - {"staff"}} | {v for r in held for _, v in named_on(r)}
-    # whether an email made here is live at once rests on what the form names and on its switches, whoever wrote them there: read again after the yes,
-    # with a stop when any of it changed. A staff notice no form names rests on none of it (issue 732)
-    if updates or any(c["body"]["DeveloperName"] in goes_live for c in creates):
+            form_lines += [f"The form {told(args, row)} names {' and '.join(sorted(set(wanted.values())))} already, so nothing on it is changed.", *said]
+    # read again after the yes, before the first change, whatever is made: what the form names and its switches decide whether an email made here is live at
+    # once, a staff notice too when somebody has put its name on the form since. Any difference is a stop (issue 732)
+    if forms:
         org.rested.append((narrow, held, False))
     gone, result = missing_lines(held, there, {t["name"] for t in templates}, {u["path"].rsplit("/", 1)[1]: u["body"] for u in updates})
     needed += [f"The staff alert's flow for {f['form']} is not made yet: it finds the form by its record, which differs in each org, and this org has no form with the plan's Id, "
                f"{f['form_id']}. Once the form is here (its Id in the plan, template.Id), I make the flow for this org." for f in away]
+    needed += [OLDER_FLOW.format(flow=f["older"], form=f["form"]) for f in flows if f.get("older") and f not in away]
     after = list(dict.fromkeys(filter(None, [*start, *needed])))
     hand, zips = [], []
     for f in [f for f in flows if f not in away]:
@@ -1339,15 +1661,20 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
     return {"change": "emails", "requests": [*before, *creates, *updates], "ids": {u["step"]: u["path"].rsplit("/", 1)[1] for u in updates},
             "yes_to": {"do": ["create", "make", "add", *(["name", "set", "use"] if updates else [])], "what": what, "names": [x for t in templates for x in (t["label"], t["name"])],
                        "count": max(1, len(creates)), "many": many, "said": ["in Public Email Templates"], "where": ["on the form", *(f"on {r['Name']}" for r in rows_of.values())]},
-            "question": org.asked("\n".join([f"In {org.words}, may I make these changes? One yes covers what is named here and nothing else.", *lines, *ready, *field_lines, *there_now, *pictures, *form_lines,
+            "question": org.asked("\n".join([f"In {org.words}, may I make these changes? One yes covers what is named here and nothing else.", *which, *lines, *ready, *field_lines, *there_now, *pictures, *form_lines,
                                               *after, f"No email is sent.\n{UNCHECKED}\n{UNSHOWN}"]),
                                   f"Shall I {'create all of it' if creates and many else 'create it' if creates else 'name them on the form'} in {org.words}?",
                                   cb.namespace_line(org.check, creates[0]["body"]["DeveloperName"], "An email template") if creates else ""),
-            "keep": {**({"skills": skills} if (skills := skills_given(cb, args.skills)) else {}), "then_say": list(dict.fromkeys(filter(None, [*map(not_sending, zips), *result, *stands, *after, *nobody]))), **({"hand_over": hand} if hand else {})},
-            "also": {"say_first": [cc.siblings.version_line(), *gone, *there_now], "emails": [{"template": t["name"], "for": t["uses"], "subject": subject(t), "shows": shows(t), "words": words(t)} for t in templates],
+            "keep": {**({"skills": skills} if (skills := skills_given(cb, args.skills)) else {}), "then_say": list(dict.fromkeys(filter(None, [*map(not_sending, zips), *result, *stands, *after, *nobody]))), **({"hand_over": hand} if hand else {}), **({"same_name": same_name} if same_name else {})},
+            "also": {"say_first": [cc.siblings.version_line(), *gone, *there_now], **({"forms_with_this_name": same_name} if same_name else {}),
+                     **({"design": args.design_used} if getattr(args, "design_used", None) else {}), "emails": [{"template": t["name"], "for": t["uses"], "subject": subject(t), "shows": shows(t), "words": words(t)} for t in templates],
                      "preview": summary["preview"], "say_with_the_preview": " ".join([PREVIEW, *found.get("told", [])]), **({"warnings": summary["warnings"]} if summary.get("warnings") else {})},
-            "next": ("one reply: each line of say_first, the preview shown (preview.html) with each subject, say_with_the_preview, each warning, then this question word for word, last. "
+            "next": ((f"they mean another of forms_with_this_name: the same command with --form-id <its id>. " if same_name else "") + "one reply: each line of say_first, the preview shown (preview.html) with each subject, say_with_the_preview, each warning, then this question word for word, last. "
                      f"End the turn. On their answer: python3 scripts/chatemail.py go {shlex.quote(str(args.out))} --question <the id above> --words \"<their whole message>\"")}
+
+
+OLDER_FLOW = ("Your org has a staff notice flow from before, {flow}, that goes by the form's name: it sends for every form named {form}, this one too. Once each of them has a flow of its "
+              "own, turn it off in Setup, Flows, or people get two notices.")
 
 
 def opens_with() -> str:
@@ -1381,10 +1708,21 @@ def everything_asked(args) -> int:
         raise ToFix("which emails? Give --emails (confirmation, staff, saved, resume) with --form \"<the form's name>\", or the plan that has them")
     if pathlib.Path(args.out).name in (WRITTEN, ASKED, "plan.json"):
         raise ValueError(f"--out {args.out} is a file this reads or somebody wrote, and it would be written over: give another name, such as email.json")
-    summary, found = before_the_question(args, cb)
-    if summary is None:
-        return 0
-    return cc.run("chatemail", SKILL_DIR, lambda cb: True, NOT_YET, args, lambda read, org, cb: everything(args, summary, found, read, org, cb))
+    args.marks, args.was, args.twins, args.record, plans = {}, {}, [], None, list(args.plans)
+    for _ in range(9):
+        args.plans, args.staff_said, args.seen = list(plans), None, {}
+        summary, found = before_the_question(args, cb)
+        if summary is None:
+            return 0
+        try:
+            code = cc.run("chatemail", SKILL_DIR, lambda cb: True, NOT_YET, args, lambda read, org, cb: everything(args, summary, found, read, org, cb))
+            args.reader.settled_now()
+            return code
+        except Taken as taken:  # the next number, here: no other run, and nobody is asked for a name
+            for name, own in taken.names.items():
+                key = args.was.get(name, ("", name))
+                args.marks[key] = next_number(args, key, own)
+    raise ToFix("the org has ten emails by these names. Ask them for another name, and give it as \"name\" beside the email's words, in --words")
 
 
 # ---------------------------------------------------------------- the yes, and what it starts: a group at a time
@@ -1636,6 +1974,74 @@ def group(cb, state: dict, file: str) -> dict:
     return {**({"first": skill} if skill else {}), **({"find": find} if find else {}), "send": send, "say": "; ".join(dict.fromkeys(say)), "next": TOGETHER.format(file=file)}
 
 
+MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+A_FORM = r"(?:\s+(?:one|form|version|application|record)\b)"
+OLD_ONE, OTHER_ONE = re.compile(rf"\b(?:oldest|older|old|first|earlier|original|previous){A_FORM}|\b(?:oldest|older)(?=\W*$)", re.I), re.compile(rf"\bother{A_FORM}|\bthe other(?=\W*$)", re.I)
+NEW_ONE = re.compile(rf"\b(?:newest|newer|new|latest|most recent|last|second){A_FORM}|\b(?:newest|newer|latest|most recent)(?=\W*(?:$|,))", re.I)
+LEFT_ALONE = re.compile(r"\b(?:leave|keep|ignore|not|never|don'?t|do not|without)\b[^.;!?]*$", re.I)
+AS_IT_IS = re.compile(r"\s*(?:(?:can|should|will|must)\s+)?(?:stays?|remains?|is (?:left|fine|not)|as it is|alone)\b", re.I)
+
+
+def made_words(made: str) -> str:
+    """How a person writes the day and the time a form was made, as a pattern."""
+    at = re.match(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)", made or "")
+    if not at:
+        return r"(?!)"
+    month = MONTHS[int(at[2]) - 1]
+    name, day = rf"{month[:3]}(?:{month[3:]})?\.?", rf"0?{int(at[3])}(?:st|nd|rd|th)?"
+    clock = rf"(?:,? (?:at )?{at[4]}:{at[5]}(?: ?UTC)?)"
+    return rf"(?:\b(?:on )?(?:the one |the form )?(?:made )?(?:on )?(?:{at[1]}-{at[2]}-{at[3]}|{name} {day}(?:,? {at[1]})?|{day} (?:of )?{name}(?: {at[1]})?){clock}?|\b{at[4]}:{at[5]}(?: ?UTC)?)(?!\d)"
+
+
+def which_said(cb, state: dict, words: str) -> dict | None:
+    """What an answer that says which form, where several have the name, leads to; None for every other answer, which the one yes function reads. It is neither a
+    yes nor a refusal: nothing is sent on it, and the question stays open (issue 732, with the yes of issue 723)."""
+    ones = state.get("same_name") or []
+    if sum(x["this_one"] for x in ones) != 1 or (state.get("question") or {}).get("answered"):
+        return None
+    words = str(words or "").replace("\u2019", "'")
+    order = sorted(ones, key=lambda x: (x["created"], x["id"]))
+    here, others = next(x for x in ones if x["this_one"]), [x for x in ones if not x["this_one"]]
+    said, spans = set(), []  # the forms the answer points to, and where
+
+    def points(pattern, to) -> None:
+        for m in re.finditer(pattern, words, re.I) if isinstance(pattern, str) else pattern.finditer(words):
+            before = LEFT_ALONE.search(words[:m.start()])
+            after = AS_IT_IS.match(words, m.end())
+            spans.append((before.start() if before else m.start(), after.end() if after else m.end()))
+            if not before and not after:
+                said.update(x["id"] for x in to)
+    older = [x for x in order if x is not here and order.index(x) < order.index(here)]
+    points(OLD_ONE, [order[0]] if len(order) == 2 or re.search(r"\b(?:oldest|first|original)\b", words, re.I) else older or [order[0]])
+    points(NEW_ONE, [order[-1]])
+    points(OTHER_ONE, others)
+    for x in ones:
+        points(rf"\b{re.escape(x['id'][:15])}\w*", [x])
+        alike = [o for o in ones if o["created"][:10] == x["created"][:10]]
+        for m in re.finditer(made_words(x["created"]), words, re.I):
+            if len(alike) == 1 or x["created"][11:16] in m[0]:
+                points(re.escape(m[0]), [x])
+    if not spans or re.search(r"\b(?:delete|remove|rename|deactivate)\b", words, re.I):
+        return None
+    meant = [x for x in ones if x["id"] in said]
+    if meant and here not in meant:
+        if len(meant) == 1:
+            return {"form_id": meant[0]["id"], "next": f"they mean another form of this name, so this question is over and nothing was sent. Run `chatemail.py all` again as it was, with --form-id {meant[0]['id']}, "
+                                                        "and ask the question it prints. It is no refusal: say nothing about a yes"}
+        return {"tell_them": "Which one do you mean? " + " ".join(f"The one {x['made']}, {x['emails']}." for x in meant),
+                "next": "say tell_them, and end the turn. On their answer, `chatemail.py all` again as it was, with --form-id: " + ", ".join(f"{x['id']} {x['made']}" for x in meant)}
+    if cb.why_not(state, words) is None:
+        return None  # a yes that says which form as well: the yes function takes it, whole
+    rest = words
+    for a, b in sorted(spans, reverse=True):
+        rest = rest[:a] + rest[b:]
+    why = cb.why_not(state, rest) if re.search(r"\w", rest) else None
+    if why and not why.startswith("There is no yes"):
+        return None  # something else in it speaks against the list, and that is what the yes function says
+    return {"tell_them": f"That is the one this is for, {here['made']}. {cb.ask_short(state)}", "question": state["question"]["id"],
+            "next": f"say tell_them, and end the turn: nothing was sent and nothing was refused. Their next message is the answer: the same go command, with --question {state['question']['id']}"}
+
+
 def go(args) -> int:
     """The yes, then every group of requests, then the comparison: each run records what came back and prints what is next."""
     cb = cc.chatbuild(SKILL_DIR)
@@ -1644,6 +2050,13 @@ def go(args) -> int:
     if not isinstance(answers, dict):
         raise ValueError("--answers takes one JSON object: each whole answer under its step")
     state = cb.load(path)
+    if args.words is not None and args.question == (state.get("question") or {}).get("id") and (which := which_said(cb, state, args.words)):
+        print(json.dumps(which, indent=1, ensure_ascii=False))
+        return 0
+    if answers:  # the org is being read again and changed: what was read before the question is not used after this
+        for kept in kept_files(path.parent):
+            held = json.loads(kept.read_text(encoding="utf-8"))
+            cc.write(kept, {**held, "since": None, "answers": {}})
     try:
         if args.words is not None:
             cb.say_yes(state, args.words, args.question, str(path))
@@ -1661,8 +2074,12 @@ def go(args) -> int:
             if out.get("question"):
                 out["next"] = f"ask it, as written, and end the turn. On their answer: python3 scripts/chatemail.py go {shlex.quote(str(fix))} --question <the id above> --words \"<their whole message>\""
             elif out["passed"]:
-                out["next"] = "say that every value reads back as it was sent, then each line of say_with_it" + (", then each hand_over: attach its file and give its commands and its say lines as printed. "
-                                                                                                                "Write no command of your own" if out.get("hand_over") else "")
+                first = [x for x in out["say_with_it"] if x.startswith(NOT_SENDING)]
+                made = [cb.title(r) for r in state["requests"] if r["kind"] != "read" and r.get("object") in ("EmailTemplate", FORM_TEMPLATE)]
+                lines = [*first, f"In {state['org']}, and every value reads back as it was sent: {'; '.join(made)}.", *(x for x in out["say_with_it"] if x not in first)]
+                out = {"say_with_it": lines, **{k: v for k, v in out.items() if k != "say_with_it"}}  # first in what is printed, and first in the reply (issue 732)
+                out["next"] = "the reply is say_with_it: every line, in this order, and nothing before its first line" + (". Then each hand_over: attach its file and give its commands and its "
+                                                                                                                "say lines as printed. Write no command of your own" if out.get("hand_over") else "")
             code = unread_back(out)
         else:
             out = record(cb, state, answers) or group(cb, state, file)
@@ -1678,6 +2095,14 @@ def go(args) -> int:
         path.write_text(json.dumps(cb.sealed(state), indent=1, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(out, indent=1, ensure_ascii=False))
     return code
+
+
+def start_here(args) -> int:
+    """The page a chat works from, and the folder it saves a canvas in. There is nothing to look for in the working folder: it starts empty."""
+    pathlib.Path(CANVAS).mkdir(exist_ok=True)
+    print(pathlib.Path(SKILL_DIR, "references", "from-chat.md").read_text(encoding="utf-8").strip())
+    print(f"\n{CANVAS}/ is made. Every other folder and file is made by the command that needs it: list and look for none.\nThis page's scripts/: {HERE}{opens_with()}")
+    return 0
 
 
 def main(argv=None) -> int:
@@ -1716,6 +2141,9 @@ def main(argv=None) -> int:
             p.add_argument("--no-list-field", action="store_true", help="they want no new field: the email shows several choices as Salesforce keeps them")
             p.add_argument("--source-dir", help="where the metadata goes (default: force-app/main/default)")
             p.add_argument("--build-dir", help="where build.json, org.json and preview.html go (default: an emails folder beside the first plan)")
+            p.add_argument("--form-id", help="the form's record Id, where several forms have its name and they mean another than the newest")
+            p.add_argument("--fresh", action="store_true", help="they changed something in the org in this chat: read it again, and use no answer from before")
+    sub.add_parser("start")
     p = sub.add_parser("go")
     p.add_argument("file", help="the file `all` wrote")
     p.add_argument("--question", help="the id of the question they answered")
@@ -1735,7 +2163,7 @@ def main(argv=None) -> int:
     if getattr(args, "out", None) and pathlib.Path(args.out).resolve() in inputs(args):
         sys.exit(f"chatemail: --out {args.out} is a file this reads or somebody wrote, and it would be written over: give another name, such as email.json"
                  + (opens_with() if args.change == "all" else ""))
-    single = {"context": context, "check": check, "staff": staff, "all": all_of_it, "go": go}
+    single = {"context": context, "check": check, "staff": staff, "all": all_of_it, "go": go, "start": start_here}
     if args.change in single:
         try:
             return single[args.change](args)

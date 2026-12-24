@@ -478,23 +478,54 @@ def meta_xml(t: dict) -> str:
             "</EmailTemplate>\n")
 
 
-def flow_name(form: str) -> str:
+def record_key(record_id: str) -> str:
+    """What tells one record from every other of its object, the same for both spellings of its Id and in any capitals: the 18-character Id without its object's
+    first three."""
+    own = str(record_id)[:15]
+    own += "".join("ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"[sum(1 << i for i, c in enumerate(own[at:at + 5]) if "A" <= c <= "Z")] for at in (0, 5, 10))
+    return own[3:]
+
+
+def flow_name(form: str, form_id: str | None = None, there=(), alone: bool = True) -> str:
+    """The staff flow's name. A deploy by a name the org has replaces that flow, so it goes by the form's record: never by its name, which another form can have
+    or take, nor by its place among those (issue 732). The one this form has already keeps its name, or both would send: `there` holds what is known of
+    earlier ones, {"name", "form_id"}; one that goes by the form's name (no record in it) is this form's where it is the only one of that name (`alone`)."""
     words = re.sub(r"[^A-Za-z0-9]+", "_", form).strip("_") or "Form"
-    return ("Form_Submission_After_Save_Notify_Staff_" + words)[:80].rstrip("_")
+    by_name = ("Form_Submission_After_Save_Notify_Staff_" + words)[:80].rstrip("_")
+    if not form_id:
+        return by_name
+    whose = {}
+    for f in there:  # the org's own word first: a name that is another record's there is never taken for this one
+        # two forms whose names differ in signs alone, or after the 80th character, have one name by name: what the flow says of its form decides
+        whose.setdefault(f["name"], f.get("form_id") or (None if (f.get("form") or form) == form else "another form"))
+    for name, record in whose.items():
+        if record and record[:15] == form_id[:15] or not record and alone and name == by_name:
+            return name
+    return "Form_Submission_After_Save_Notify_Staff_" + record_key(form_id)
+
+
+def flows_there(org: dict, before: dict) -> list[dict]:
+    """The staff flows known from before: the org's, by what their description says, then those the last build in this folder wrote."""
+    out = []
+    for r in org.get("staff_flows") or []:
+        said = re.search(r"found by its record \((\w{15,18})\)", str(r.get("Description") or ""))
+        form = re.search(r"when a (.+) submission is received", str(r.get("Description") or ""), re.S)
+        out.append({"name": r["ApiName"], "form_id": said[1] if said else None, "form": form[1] if form else None, "in_org": r.get("IsActive") is not False})
+    return [*out, *({"name": f["name"], "form_id": f.get("form_id"), "form": f.get("form")} for f in before.get("flows") or [] if isinstance(f, dict) and f.get("name"))]
 
 
 def soql_text(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
-def staff_flow_xml(form: str, template: str, to: list, form_id: str | None = None) -> str:
+def staff_flow_xml(form: str, template: str, to: list, form_id: str | None = None, mark: str = "") -> str:
     """A record-triggered flow on Form Submission: after a submission is received (Status becomes Submitted with a Submission
     Date, not a child row) for this Form Template, it renders the template with the package's Render Email Template action and
     sends it to the staff addresses. It runs after the respondent's save is committed, so a failed email never fails a submit.
     With the Form Template's Id the form is found by its record alone, so renaming it stops nothing (issue 714) and another form that takes
     its old name sends nothing here (issue 716). In another org the form has another Id, so the flow is made again for that org. Fifteen
     characters are compared, the part both spellings of an Id share. Without the Id, the name is all there is (name_only says so)."""
-    label = f"Form Submission (After Save --> Notify Staff, {form})"[:80]
+    label = f"Form Submission (After Save --> Notify Staff, {form[:33 - len(mark)] if mark else form}{mark})"[:80]
     addresses = ", ".join(to)
     this_form = (f"LEFT({{!$Record.FlowToolKit__Form_Template__c}}, 15) = '{form_id[:15]}'" if form_id else
                  f"{{!$Record.FlowToolKit__Form_Template__r.Name}} = '{soql_text(form)}'")
@@ -879,8 +910,12 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                 to = email.get("to") or []
                 to = [to] if isinstance(to, str) else to
                 if to:
-                    flows.append({"name": flow_name(form), "form": form, "template": name, "to": to,
-                                  "form_id": next((str(i) for i in (tpl.get("Id"), (plan.get("build") or {}).get("template_id")) if AN_ID.match(str(i))), None)})
+                    mark = f" ({email['mark']})" if email.get("mark") else ""  # another form has its name: its record tells the two apart in the list of flows
+                    own = next((str(i) for i in (tpl.get("Id"), (plan.get("build") or {}).get("template_id")) if AN_ID.match(str(i))), None)
+                    known = org.get("flows_known") or []
+                    older = next((x["name"] for x in known if mark and x.get("in_org") and not x["form_id"] and (x["form"] or form) == form), None)
+                    flows.append({"name": flow_name(form, own, known, not mark), "mark": mark, **({"older": older} if older else {}), "form": form, "template": name, "to": to,
+                                  "form_id": own})
         problems += [(level, f"{slug}: {msg}" if not msg.startswith(slug) else msg) for level, msg in local]
         made = plan.get("build") or {}
         forms.append({"slug": slug, "form_template": form, "id": tpl.get("Id") or made.get("template_id"), "settings": settings,
@@ -1039,6 +1074,12 @@ def cmd_build(a, write: bool) -> int:
             org[key] = rows(org[key])
     catalog = read_json(a.catalog, "catalog") or {}
     brand = read_kit(a.brand)
+    out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.plans[0])), "emails")
+    try:
+        last = json.loads(held(os.path.join(out, "build.json")) or "{}")
+    except ValueError:
+        last = {}
+    org["flows_known"] = flows_there(org, last if isinstance(last, dict) else {})
     result = build(plans, org, catalog, brand, kit_names(brand, a.plans[0], org.get("org_id"), a.config), not a.no_list_field)
     errors = report(result["problems"])
     if errors:
@@ -1047,13 +1088,12 @@ def cmd_build(a, write: bool) -> int:
     if not write:
         print(f"check passed: {len(result['templates'])} template(s), {len(result['flows'])} flow(s)")
         return 0
-    out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.plans[0])), "emails")
     src = a.source_dir
     earlier, files = Earlier(out, result["forms"]), []
     for t in result["templates"].values():
         base = os.path.join(src, "email", "unfiled$public", t["name"])
         files += [(base + ".email", t["html"]), (base + ".email-meta.xml", meta_xml(t))]
-    files += [(os.path.join(src, "flows", f["name"] + ".flow-meta.xml"), staff_flow_xml(f["form"], f["template"], f["to"], f["form_id"])) for f in result["flows"]]
+    files += [(os.path.join(src, "flows", f["name"] + ".flow-meta.xml"), staff_flow_xml(f["form"], f["template"], f["to"], f["form_id"], f["mark"])) for f in result["flows"]]
     sets, more = access_sets(result, src, earlier)
     files += [*more, (os.path.join(out, "preview.html"), preview_page(result))]
     summary = {
