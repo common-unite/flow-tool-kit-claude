@@ -199,6 +199,12 @@ def stated_limits(words):
     return found
 
 
+def section_most(value):
+    """The most rows a Repeater on a page gives for its section's Max__c: not set, a new section takes the field's default; 0 is read as ten."""
+    most = None if value in (None, "") else int(float(value))
+    return DEFAULT_MAX if most is None else most or SECTION_ZERO_MAX
+
+
 def limits(spec):
     """(min, max) the build writes: the spec's own numbers, else the person's stated ones, else None. A Table always
     writes both, and 0 is no limit: left out, a new section would take the field defaults, 1 and 5, which nobody asked for."""
@@ -309,8 +315,10 @@ def check_common(spec, org_tags=None):
     eff_lo = lo if good(lo) else DEFAULT_MIN
     if kind == "table":
         eff_hi = hi if good(hi) and hi else ROW_LIMIT
+    elif section and (hi is None or good(hi)):
+        eff_hi = section_most(hi)
     else:
-        eff_hi = hi if good(hi) and hi else (DEFAULT_MAX if hi is None else (SECTION_ZERO_MAX if section else DEFAULT_MAX))
+        eff_hi = hi if good(hi) and hi else DEFAULT_MAX
     if good(lo) and good(hi) and hi and lo > hi:
         out.append(error("rows", "rows.min (%d) is above rows.max (%d)" % (lo, hi)))
     elif eff_lo > eff_hi:

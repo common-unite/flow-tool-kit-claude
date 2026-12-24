@@ -23,6 +23,7 @@ from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
 from .planrules import headings  # the shared lib: how the package draws a heading
 import availability  # noqa: E402  the shared lib (on the path through built): the window and format checks
+import repeating  # noqa: E402  how many rows a section really gives
 import reusedcomponent  # noqa: E402  a reused component by its label, and what it adds (issue 674)
 import writtenform  # noqa: E402  a statement that already says its question's words, one rule with the build (issue 705)
 import chatcreates  # noqa: E402  a choice the field does not offer
@@ -205,7 +206,8 @@ def repeat_node(section: dict) -> dict:
         # added and edited in a window, which asks every question and enforces required (table_window)
         cols = [{**c, "editable": False, "required": False} for c in cols]
     return el("FTK.Repeater", {"layout": "table" if table else "card", "columns": cols, "min": int(section["Min__c"] if section.get("Min__c") not in (None, "") else 1),
-                               "max": int(section.get("Max__c") or design.get("max") or 10),
+                               "max": int(section.get("Max__c") or design.get("max") or 10) if table else repeating.section_most(
+                                   section["Max__c"] if section.get("Max__c") not in (None, "") else design.get("max")),  # its own limit first: 0 is ten
                                "newButtonLabel": section.get("New_Action_Button_Label__c") or design.get("newButtonLabel") or "Add",
                                "recordTitle": design.get("recordTitle") or "", "allowNew": section.get("Enable_New_Action__c", True) is not False,
                                "allowDelete": section.get("Enable_Delete_Action__c", True) is not False,
@@ -234,6 +236,8 @@ def table_window(section: dict, ctx: Ctx) -> dict:
 
 
 NUMBER_FORMATS = {"Currency": "currency", "Percent": "percent"}
+# An address that never asks its country: Flow Tool Kit's box for it is there, locked and empty (flowFormFieldAddress, countryDisabled),
+# and the canvas drew one that could be filled in (issue 726)
 ADDRESS_PARTS = {"Street": "street", "City": "city", "State": "province", "PostalCode": "postalCode", "Country": "country"}
 
 
@@ -309,7 +313,8 @@ def control_node(f: dict, hide_label: bool = False) -> dict | None:
                                    "recordTitle": r.get("recordTitle") or "", "allowDelete": True})
     if c == "Address":
         hints, names = f.get("part_placeholders") or {}, f.get("part_labels") or {}
-        return el("FTK.Address", {"showLookup": True, "lookupPlaceholder": hint, "placeholders": hints or None, "labels": names or None, **common})
+        return el("FTK.Address", {"showLookup": True, "lookupPlaceholder": hint, "placeholders": hints or None, "labels": names or None,
+                                  "countryDisabled": True if f.get("country_locked") else None, **common})
     if c == "DateInput":
         kind = {"Time": "time", "DateTime": "datetime"}.get(f.get("field_type")) or (v if v in ("time", "datetime") else "date")
         return el("FTK.DateInput", {"type": kind, **common})
@@ -342,9 +347,10 @@ def with_part_words(fields: list) -> list:
     out, row = [], None
     for f in fields:
         if f.get("control") == "Address" and f.get("variant") == "Address":
-            f = row = {**f, "part_placeholders": {}, "part_labels": {}}
+            f = row = {**f, "part_placeholders": {}, "part_labels": {}, "country_locked": True}
         elif planrules.is_address_part(f) and row is not None:
             hint, part = built.text(built.keys(f), "placeholder__c"), ADDRESS_PARTS.get(f.get("variant"))
+            row["country_locked"] = row["country_locked"] and part != "country"
             if hint and part:
                 row["part_placeholders"][part] = hint
             if part and built.part_label(f):

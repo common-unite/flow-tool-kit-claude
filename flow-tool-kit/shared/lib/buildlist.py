@@ -5,9 +5,10 @@ The reply counted every question marked new and named no field, so it could say 
 fields, their API names, types and objects, the permission set's name and who gets it are build-template's newfields.py, read
 from there and never copied here:
 
-    creates(plan, skill_dir, chat)   {"fields": newfields.summary's rows, "permission_set": its name, "given_to": who gets it}, or
+    creates(plan, skill_dir, chat)   {"own", "who", "fields": newfields.summary's rows, "permission_set": its name, "given_to": who gets it}, or
                                      None when that list cannot be made (the skill is not here, or a field it would refuse)
     said(made)                       the same as one sentence part and its lines
+    access(made)                     who needs which permission set, and that the build gives none on a field that was there before
     kind_named(org)                  "sandbox" or "production" when the words that name an org say which, else ""
     wrong_org(plan, organization)    why the build stops: the org read is production and a sandbox was named (intake.org_kind), "" when it goes on
     where(plan)                      said when the org it goes into is production, "" for any other or one that is not known (intake.build_in)
@@ -28,6 +29,7 @@ CHAT = "the account this chat is connected with"  # wholebuild.py's default: who
 ONE_SET = "one permission set"
 GIVEN_TO = f"given to {CHAT}"
 PRODUCTION = "this is production, not a sandbox"
+MOST = 4  # fields of the org's own named in the first reply; the build's question names every one
 
 
 def builder(skill_dir):
@@ -53,7 +55,9 @@ def creates(plan: dict, skill_dir, chat: bool = True) -> dict | None:
         rows = fields.summary(plan)
     except (KeyError, ValueError):  # a question the build refuses to make one field of: it says so itself
         return None
-    return {"fields": rows, "permission_set": fields.permission_set_name(plan) if rows else "", "given_to": (CHAT if chat else fields.ASSIGNED_TO) if rows else ""}
+    new = {str(r["api_name"]) for r in rows}
+    own = [label for name, label in fields.asked_fields(plan, None).items() if name.split(".", 1)[1] not in new]
+    return {"own": own, "who": fields.who_fills_it_in(plan), "fields": rows, "permission_set": fields.permission_set_name(plan) if rows else "", "given_to": (CHAT if chat else fields.ASSIGNED_TO) if rows else ""}
 
 
 # Words only a sandbox's name holds. "dev" is not one: a Developer Edition org is no sandbox
@@ -78,6 +82,17 @@ def wrong_org(plan: dict, organization: dict) -> str:
 def where(plan: dict) -> str:
     org = (plan.get("intake") or {}).get("build_in") or {}
     return f" It is built in {org['name']}, and {PRODUCTION}." if org.get("production") and org.get("name") else ""
+
+
+def access(made: dict) -> str:
+    """Who has to be given what, said before the first yes: it was read and said only after it, and the yes was asked for again (issue 726).
+    No org is read for the first canvas, so the sets of the org's own are named by the build, in its question."""
+    own, who = made["own"], made["who"]
+    ours = "the permission set Form (Flow User), which opens most of Flow Tool Kit's own questions"
+    shown = ", ".join(x.rstrip(" :*") for x in own[:MOST]) + (f" and {len(own) - MOST} more" if len(own) > MOST else "")
+    theirs = (f", and a permission set of yours that opens {'the field' if len(own) == 1 else f'the {len(own)} fields'} your org already had ({shown})") if own else ""
+    return (f" Before you share the form, give {who} {ours}{theirs}, in Setup. "
+            f"The build gives no access to a field that was there before; it reads which sets open each one and names them, and does not ask you again for that.")
 
 
 def said(made: dict) -> str:

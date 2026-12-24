@@ -52,6 +52,7 @@ import availability  # noqa: E402  the window and format checks (issue 544), one
 import brandlook  # noqa: E402
 import brandstyles  # noqa: E402
 import chatbuild  # noqa: E402  the requests claude.ai chat sends, one at a time
+import rowspec  # noqa: E402  everything the repeating rows' check read
 import checked  # noqa: E402  the record a specialist skill's check leaves in plan.json
 import conversionwords  # noqa: E402  what submissions create, said as the canvas said it
 import fieldmap  # noqa: E402
@@ -60,6 +61,7 @@ import formchoices  # noqa: E402  every form, section and header JSON, made by t
 import formlabels  # noqa: E402
 import formnames  # noqa: E402
 import chatcreates  # noqa: E402  what a chat can add to a list, and which choices the plan changed (issue 705)
+import builtrecord  # noqa: E402  the plan's own record of what was built (issue 726)
 import buildlist  # noqa: E402  the list a yes covers, and the org it was for
 import canvasdrift  # noqa: E402  what the plan changes from the approved canvas, named in the build question
 import header  # noqa: E402
@@ -79,7 +81,7 @@ import respondenttexts  # noqa: E402
 import reviewpage  # noqa: E402
 import wholebuild  # noqa: E402  one question for the whole chat build
 import writtenform  # noqa: E402  rules, switches and page headers as written, one copy shared with form-design
-from originallook import is_original  # noqa: E402  the original-look test, one copy shared with form-design
+import copyrules  # noqa: E402  the words a page and a section need, one copy shared with form-design
 import guestread  # noqa: E402  which questions a site's guest user cannot read, and what opens them
 import sforg  # noqa: E402
 import shortform  # noqa: E402  a section's form as Form Builder itself saves it: what chat has to write (issue 671)
@@ -365,29 +367,8 @@ def required_when_problems(field: dict, where: str) -> list[str]:
 
 
 def check_copy(plan: dict) -> list[str]:
-    """Every page needs a description of two or more sentences; every titled section a Title__c, header title and subtitle.
-    Stage cards show the page description, and the stages accordion lists each section's title and subtitle.
-    A match-the-original plan (originallook.is_original) keeps the source's own wording: no page description or subtitle
-    is asked for, since one the source lacks is invented copy, and each section needs only its Title__c (the source's heading)."""
-    problems = []
-    original = is_original(plan)
-    for page in plan.get("pages") or []:
-        label = page.get("Page_Label__c") or "?"
-        description = (page.get("Description__c") or "").strip()
-        sentences = [s for s in re.split(r"(?<=[.!?])\s+", plain(description)) if s]
-        # A Form Label token ({{$Label.X}}, from a translated plan) stands for copy already checked in the source language.
-        if not original and len(sentences) < 2 and not re.fullmatch(r"\{\{\$Label\.[A-Za-z0-9_]+\}\}", description):
-            problems.append(f"page {label}: Description__c needs at least two sentences built from the page's questions")
-        for section in page.get("sections") or []:
-            if section.get("Component_Type__c") in ("Flow", "Lightning Web Component") and section.get("Title__c"):
-                continue
-            # A headerless section (a follow-up, a lone question, a note) still needs its name in the section list
-            headerless = section.get("Show_Header__c") is False or not section.get("Header_Title__c")
-            wanted = ("Title__c",) if original or headerless else ("Title__c", "Header_Title__c", "Header_Subtitle__c")
-            missing = [k for k in wanted if not section.get(k)]
-            if missing:
-                problems.append(f"page {label}, section {section.get('Header_Title__c') or section.get('component') or '?'}: missing {', '.join(missing)}")
-    return problems
+    """The words each page and section needs, by the rule the design was drawn with (shared/lib/copyrules.py, issue 726)."""
+    return copyrules.problems(plan)
 
 
 def check_components(plan: dict, edition: str, components: dict) -> tuple[list[str], list[str]]:
@@ -2625,7 +2606,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     who_can = access_lines(plan, facts["check"]["namespace"], facts.get("open_to"))
     differ = (own or {}).get("not_as_designed") or []  # before the yes, not only after the build (issue 694)
     ask = with_look(ask, formchange.before_the_yes(changes, differ) if template_id else formchange.not_as_drawn(differ))
-    ask = with_look(ask, part_lines(plan, run) + ([paymentstep.left_off(run.payment_waits)] if run.payment_waits else []) + picklist_lines(run.picklist_gaps, run.picklists_unread, plan, run.names.namespace) + ([] if make else made_field_lines(plan)) + who_can + look + picture_notes
+    ask = with_look(ask, part_lines(plan, run) + ([paymentstep.left_off(run.payment_waits)] if run.payment_waits else []) + picklist_lines(run.picklist_gaps, run.picklists_unread, plan, run.names.namespace) + ([] if make else made_field_lines(plan)) + who_can + ([guests["what"]] if (guests or {}).get("sites") else []) + look + picture_notes
                     + list(settings.get("canvas_changes") or []) + library_lines(plan))  # never a silent change after the canvas's yes
     ask = under_first(ask, conversion_lines(plan))
     whole = {"whole": {"covers": make["covers"], "asked": ask.split("\n")}} if make else {}
@@ -2679,7 +2660,7 @@ def specialist_problems(plan: dict, mode: str = "metadata") -> list[str]:
             if kind not in SPECIALIST_SECTIONS:
                 continue
             skill, script = SPECIALIST_SECTIONS[kind]
-            reason = checked.problem(section, script)
+            reason = checked.problem(section, script, rowspec.basis(plan, section))
             if reason:
                 problems.append(f"{section_where(section)} is a {kind} section, and {reason}. Load `flow-tool-kit:{skill}` with the "
                                 f"Skill tool (in chat, read its SKILL.md), then run: python3 {skill}/scripts/{script} check <spec.json>, "
@@ -3236,6 +3217,7 @@ def main(argv=None):
             plan.setdefault("build", {})["review_page"] = review  # the round trip says so too while the page is older than the build
         else:
             plan.get("build", {}).pop("review_page", None)
+        builtrecord.built(plan)
         plan.get("build", {}).pop("rendered", None)  # the last build's check says nothing about this one
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))  # keeps build.prefix and form_ids, so a rebuild keeps every name
         report = rendered.after_build(path, plan, org, settings, report, args.form_url)

@@ -21,7 +21,7 @@ Each row restates a rule in ftk-start's SKILL.md. Read it when a run went wrong 
 | Skipping the plan and running skills straight away | One short plan, stated in plain words, then carry on |
 | Asking "should I use the form-migrate skill?" or waiting for a go-ahead on a clear request | Choose the skills yourself; ask only about an open use case, in plain words |
 | Drawing a source form, or taking the catalog, before the look is answered; asking the look a second time, beside a second question, or when the request said which | The look is the first reply's one question, once; an answer already given is recorded |
-| Asking the look, then the fillable PDF's read in another message, or designing before the read is confirmed | One message holds both, the read first; both answered before any design |
+| Asking "Is that read right?" of a fillable PDF, beside the look or on its own | The read is a statement beside the look question; the look said, the first canvas is its check |
 | A round of questions about the gaps before or after the draft (the confirmation, senders, Save Progress, images, reviewers) | Draft with each taken as its recommendation, list them as assumptions, and ask only what blocks the build |
 | Asking about something because it feels important | If no script or standard refuses to go on without the answer, it is an assumption |
 | Planning a request you did not understand | One plain question first, with a best guess |

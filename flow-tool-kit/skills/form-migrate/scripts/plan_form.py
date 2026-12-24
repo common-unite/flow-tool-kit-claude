@@ -4,16 +4,16 @@
     python3 <skill>/scripts/plan_form.py <form_dir>
         [--org <alias> | --use-default-org | --describe-file <file>] [--force-app force-app]
         [--edition paid|free] [--org-id <00D...>] [--config flow-tool-kit.json]
-        [--compound-address] [--edits <mappings.csv|mappings.json>] [--read-confirmed "<the person's words>"]
+        [--compound-address] [--edits <mappings.csv|mappings.json>] [--look original|optimised] [--read-confirmed "<the person's words>"]
 
 The edition comes from flow-tool-kit.json, the project config ftk-start writes (found at or above the form
 folder or the working directory, the org's entry picked by org Id, alias, or as the only entry). --edition
 overrides it. With neither, placement stays open and the edition becomes the first question.
 
 The read comes first: the run prints what was read ("READ: ..."), and a fillable PDF's stops there (a STOP line, nothing
-written; main() returns 3, the command exits 0) until the person has seen that line and confirmed it. --read-confirmed takes their answer and is kept in
-read-confirmed.txt, so later runs do not ask again. "Go with your recommendations" answers the questions it was sent
-for; it never confirms a read that was not shown. After the plan it prints a line for each thing the chat's plan.json keeps
+written; main() returns 3, the command exits 0) while its look is still to ask, or while the read is unsure of one thing it names: that is
+asked, and nothing else. --look says the look is known: the read goes on, and the first canvas, whose reply says what was read, is its
+check (issue 726). --read-confirmed takes the answer to a stop and is kept in read-confirmed.txt, so later runs do not ask again. After the plan it prints a line for each thing the chat's plan.json keeps
 from the read (formmigrate/chatlines.py): TITLES (page and section titles from the labels, never an id), REPEATS, DATES
 (Month, Day and Year are one date question) and MULTI (a pick-several question is one MultiPicklist).
 
@@ -34,13 +34,14 @@ mappings.json), then run it again. The newer of the two files is read back unles
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from formmigrate import (chatlines, commonsections, decisions, fieldplan, ir, ladder, mappings, projectconfig,  # noqa: E402
-                         questions, review, schema, sensitive, validate)
+                         questions, review, schema, sensitive, titles, validate)
 
 _SCHEMA_SOURCE = {
     "org": "read live from the org",
@@ -52,6 +53,8 @@ _SCHEMA_SOURCE = {
 
 
 CONFIRMED_FILE = "read-confirmed.txt"
+READ = "Read: "  # its second line: which read the answer was given to
+ASKED = "Asked: "  # its third line, when the read was unsure of one thing
 
 
 # The READ line's words are chatlines', the one source of a reply's counts: every capture prints the same line
@@ -64,19 +67,47 @@ def repeating_lines(document: dict) -> list[str]:
     return chatlines.repeats(document)
 
 
-def read_gate(form_dir: str, confirmed: str | None = None) -> tuple[str, bool]:
-    """(the READ line, whether planning may go on). Keeps the person's confirmation beside the read."""
+def _digest(document: dict) -> str:
+    """What was read, whatever its counts: another PDF with as many questions is another read. Only what the read itself writes is in it,
+    since planning adds its own marks to the same file."""
+    said = [[f.get(k) for k in ("id", "label", "label_as_printed", "input_type", "required", "pdf_field_name", "pdf_field_names", "source_row", "section_id",
+                                      "help_text", "default_value", "validation", "multiple")]
+            + [[o.get("label") if isinstance(o, dict) else o for o in f.get("options") or []]] for f in document.get("fields") or []]
+    said += [[n.get(k) for k in ("id", "tag", "label", "parent_id")] for n in document.get("structure") or []]
+    said += [[c.get(k) for k in ("element_id", "action", "reads_as", "expression", "tree", "when", "logic")] for c in document.get("conditions") or []]
+    return hashlib.sha256(json.dumps(said, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def unsure_of(form_dir: str, document: dict | None = None) -> str:
+    """The one question a fillable PDF's read still has, "" for none or once it was answered."""
+    document = document or ir.load(os.path.join(form_dir, "ir.json"))
+    doubt = titles.question(document.get("findings")) if is_fillable_pdf(document) else ""
+    return "" if doubt and _answered(form_dir, document) == doubt else doubt
+
+
+def _answered(form_dir: str, document: dict) -> str | None:
+    """The question the answer kept here was given to, "" when that read had none; None with no answer to this very read. An answer to an
+    earlier read of another PDF, or of the same one read differently, settles nothing."""
+    try:
+        with open(os.path.join(form_dir, CONFIRMED_FILE), encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return None
+    if lines[:2] != [read_summary(document), READ + _digest(document)]:
+        return None
+    return lines[2].removeprefix(ASKED) if len(lines) > 2 and lines[2].startswith(ASKED) else ""
+
+
+def read_gate(form_dir: str, confirmed: str | None = None, look: str | None = None) -> tuple[str, bool]:
+    """(the READ line, whether planning may go on). Keeps the person's answer beside the read."""
     document = ir.load(os.path.join(form_dir, "ir.json"))
     path = os.path.join(form_dir, CONFIRMED_FILE)
     summary = read_summary(document)
     if (confirmed or "").strip():
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write(f"{summary}\n{confirmed.strip()}\n")
-    held = ""
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as handle:
-            held = handle.read()
-    open_ = not is_fillable_pdf(document) or held.startswith(summary + "\n")
+            doubt = titles.question(document.get("findings"))
+            handle.write(f"{summary}\n{READ}{_digest(document)}\n" + (f"{ASKED}{doubt}\n" if doubt else "") + f"{confirmed.strip()}\n")
+    open_ = not is_fillable_pdf(document) or not unsure_of(form_dir, document) and (bool(look) or _answered(form_dir, document) is not None)
     return chatlines.read_line(document), open_
 
 
@@ -216,19 +247,25 @@ def main(argv=None):
                       help="only when the org already stores addresses in custom Address fields (state and country as codes)")
     args.add_argument("--edits", help="the edited mappings file to read back (default: the newer of the two)")
     args.add_argument("--read-confirmed", metavar="WORDS",
-                      help="the person's answer to the READ line, once it was shown to them")
+                      help="the person's answer to what a stop asked")
+    args.add_argument("--look", metavar="LOOK", help="original or optimised, when the person said which: a fillable PDF's read then waits for nothing")
     options = args.parse_args(argv)
-    line, confirmed = read_gate(options.form_dir, options.read_confirmed)
+    line, confirmed = read_gate(options.form_dir, options.read_confirmed, options.look)
     print(line)
     if not confirmed:
         print(chatlines.siblings.version_line())  # under the read line, in the first reply only
-        # One question in the message, never two (issue 452): with the look still to ask, the read is said and
-        # the look's answer confirms it
-        print("\n".join(chatlines.look_question("PDF", confirms=True)))
+        doubt = unsure_of(options.form_dir)
+        if options.look and doubt:
+            print(f"{doubt}\nSTOP: say the line above as a statement, then ask this one thing the read is unsure of, and end the turn. "
+                  "Then run this again with --read-confirmed \"<their words>\".")
+            return 3
+        # One question in the message, never two (issue 452): with the look still to ask, the read is a statement. It is never a
+        # question of its own (issue 726): the first canvas shows what was read, and its reply says it
+        print("\n".join([*chatlines.look_question("PDF", confirms=True), *([f"Beside it, as one line: {doubt}"] if doubt else [])]))
         print("STOP: show the person that line first in the reply, its counts as printed and no other (a gap the findings "
-              "name is said by its words, never as a second count), as a statement, then the look question. Their answer "
-              "confirms the read. The look already said: ask \"Is that right?\" alone. End the turn there, in chat too, "
-              "before any plan or canvas. Then run this again with --read-confirmed \"<their words>\".")
+              "name is said by its words, never as a second count), as a statement, then the look question, and end the turn. Then run this "
+              "again with --read-confirmed \"<their words>\". The look already said: ask nothing and run this again now with --look <original "
+              "or optimised>. The first canvas is the check of the read, and its reply says this line.")
         return 3
     result = plan(options.form_dir, options.edition, options.org, options.use_default_org,
                   options.describe_file, options.force_app, options.compound_address, options.edits,

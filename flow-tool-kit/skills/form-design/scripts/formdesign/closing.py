@@ -45,6 +45,8 @@ VERSION = f"The reply's second line, right under the opening, {IN_VIEW}"
 READ = f"Then the read's own line, {IN_VIEW}"
 CREATES = "What the build creates, said in this reply as printed, a statement. The build compares its own list with this one, and asks again only for what is not here"
 ORG_READ = "Before the build I check your org for a field with these exact choices, and use it if it is there."
+ORG_LINES = "(what the ORG READ found, its lines as given.)"
+QUERY = "/services/data/v67.0/query"  # build-template's chatbuild.API, whose own reads these are
 SKILL = pathlib.Path(__file__).resolve().parents[2]
 SHOWN = ("Confirmation_Page_Message__c", "Offline_Message__c")  # the template's words the Confirmation board draws
 
@@ -64,7 +66,7 @@ def creates(plan: dict, chat: bool = True) -> str:
     form = str((plan.get("template") or {}).get("Name") or "").strip()
     made = f"The build creates the form template{' ' + form if form else ''} with its {count(len(pages), 'page')} and {count(sections, 'section')}"
     more = buildlist.creates(plan, SKILL, chat)
-    return made + (buildlist.said(more) if more else ". The build lists the new fields it needs before it asks.") + buildlist.where(plan)
+    return made + (buildlist.said(more) + buildlist.access(more) if more else ". The build lists the new fields it needs before it asks.") + buildlist.where(plan)
 
 
 def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", forms: int = 1) -> list[str]:
@@ -89,7 +91,7 @@ LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, PAYMENT, FLOWS, PICTURES, TABLE, 
 REPLY = "THE REPLY, said as printed. Your assumptions and any difference left go after its look line, one short line each:"
 
 
-def reply(lines_out: list, opening: str, look: str, link: str) -> list[str]:
+def reply(lines_out: list, opening: str, look: str, link: str, org_read: bool = False) -> list[str]:
     """The finished reply, from the closing lines a draw gathered (issue 717): what each line says, without the words that tell
     the chat how to say it. The version and the read's line come right under the opening, the one ask last before the link."""
     head, middle, ask = [], [], []
@@ -106,7 +108,7 @@ def reply(lines_out: list, opening: str, look: str, link: str) -> list[str]:
             said = text[len(label) + 2:].strip()
             said = said[1:-1] if said[:1] == '"' and said[-1:] == '"' else said
             (head if label in (VERSION, READ) else middle).append(said)
-    return [REPLY, opening, *head, look, *middle, *ask, link, "END OF THE REPLY"]
+    return [REPLY, opening, *head, look, *middle, *([ORG_LINES] if org_read else []), *ask, link, "END OF THE REPLY"]
 
 
 def together(asked: list) -> list:
@@ -157,7 +159,39 @@ def facts(plan: dict, ir: dict | None, chat: bool = True) -> list[str]:
     out += [f'{FLOWS}: "{line}."'.replace('.."', '."') for line in partwords.design(plan)] if not in_org(plan) else []
     out += [f'{CREATES}: "{creates(plan, chat)}"'] if not in_org(plan) else []
     out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan)]
+    out += [f'{STATED}: "{line}"' for line in tables(plan) if not in_org(plan)]
+    out += [f'{STATED}: "{c["change"]}."' for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("always_shown")]
     return out + [f'{TABLE}: "{line}"' for line in steptables.lines(ir)]
+
+
+def org_check(plans: list, org: str) -> list[str]:
+    """What is read in the org the ask names, beside the publish calls and before the reply (issue 726): a build found a form of the same
+    name, and that the org was production, only after the yes, and asked for another. Everything else its question rests on is in the
+    component library or the plan."""
+    fresh = [p for p in plans if not in_org(p)]
+    names = [str((p.get("template") or {}).get("Name") or "").strip() for p in fresh]
+    names = list(dict.fromkeys(n for n in names if n))
+    if not org or not names:
+        return []
+    quoted = ["'" + n.replace("\\", "\\\\").replace("'", "\\'") + "'" for n in names]
+    out = [f"ORG READ, in the same message as the first call, read only, in {org}. One query each (Headless 360: dispatch_readonly, GET, {QUERY}, the query as `q`):",
+           # One row a name, however many forms have it, so no name is crowded out; a long list goes in several reads
+           *(f"  SELECT Name, COUNT(Id) FROM FlowToolKit__Form_Template__c WHERE Name IN ({', '.join(quoted[n:n + 40])}) GROUP BY Name" for n in range(0, len(quoted), 40)),
+           '    Each row: the reply says "Your org already has a form named <Name>, and a yes makes another one with that name."']
+    if any((p.get("intake") or {}).get("org_unresolved") or not (p.get("intake") or {}).get("org_kind") for p in fresh):
+        out += ["  SELECT Name, IsSandbox FROM Organization",
+                f'    The reply says "<Name> is a sandbox." or "<Name> is production, not a sandbox.", in place of the line that says it is not checked.']
+    return out + [f"  These lines go where the reply says {ORG_LINES} No row, no line. No connector here, or a read that fails: \"I could not check your org for a form "
+                  "with this name.\", and nothing waits for it."]
+
+
+def tables(plan: dict) -> list[str]:
+    """What a Table waits for, said before the yes (issue 726). Its window loads a second form by name, which holds every question of a row.
+    The draw cannot check that form, so it records no check of the Table: the build does, and refuses it without one."""
+    waits = [str(s.get("Header_Title__c") or s.get("Title__c") or "One section") for p in plan.get("pages") or [] for s in p.get("sections") or []
+             if (s.get("Component_Type__c") or s.get("component_type")) == "Table" and (s.get("checked") or {}).get("by") != "table.py"]
+    return [f"{title} is a table, and its rows open in a window with a form of their own. That form has to be in your org before I can build this one. "
+            "Shown as repeating questions on the page instead, it needs nothing first." for title in waits]
 
 
 def in_org(plan: dict) -> bool:

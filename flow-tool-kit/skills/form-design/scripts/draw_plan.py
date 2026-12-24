@@ -53,8 +53,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from formdesign import boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
+import builtrecord  # noqa: E402  the rows a decision says are the section's
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
-from formdesign import built, closing, correcting, fieldfit, firstdraw, hiddenrules, original, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
+from formdesign import built, closing, correcting, fieldfit, firstdraw, grouprules, hiddenrules, original, rowcheck, sourcecheck, sourcetext  # noqa: E402  the plan against the source the person gave
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -69,6 +70,7 @@ import source_brief  # noqa: E402  the read's own line
 # kits.json is in the ftk-design-system skill (FTK_DESIGN_SYSTEMS_DIR, the folder holding it, overrides that)
 KITS_ENV = "FTK_DESIGN_SYSTEMS_DIR"
 CONFIG_NAME = "flow-tool-kit.json"
+PICTURES_FIRST = "Nothing is published yet"
 FIRST_CANVAS = ("First canvas: create the canvas and publish these calls now, before any other step (no plan edit, rule page, "
                 "field lookup or org read). The warnings and questions above, and every refinement, go in a later redraw.")
 NO_KIT = ("the FlowToolKit Forms kit was not found: it ships as the plugin's design-system folder, so install the whole "
@@ -207,10 +209,6 @@ def main(argv=None) -> int:
         except ValueError as exc:
             print(f"Stopped: {exc}. Nothing was changed.")
             return 1
-        if not args.check and sentstate.complete(out):  # every call of it, edits or not: the ledger's publish (issue 717)
-            for path, plan in plans:
-                if firstdraw.published(plan):
-                    path.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
     if args.edits:
         if args.check or len(plans) != 1:
             ap.error("--edits changes one plan.json: give one plan, without --check")
@@ -243,9 +241,12 @@ def main(argv=None) -> int:
                    + ([] if args.check else suggestions.propose_sections(trial, planrules.load_ir(trial, base))))
         # Last, so nothing above can put it back: the original look adds no content (original.py, the one enforcement point)
         changes += original.enforce(trial, planrules.load_ir(trial, base), lambda: planrules.normalize(trial, base))
+        changes += builtrecord.rows(trial)
+        changes += grouprules.apply(trial, planrules.load_ir(trial, base))  # and carries the rules the original puts on a group (issue 726)
         changes += sourcetext.apply(trial, planrules.load_ir(trial, base))  # each text the form no longer shows is named (issue 656)
         changes += hiddenrules.apply(trial, planrules.load_ir(trial, base))  # and each rule that reads another answer than the original's (issue 712)
         changes += built.look_for_pictures(trial, org_settings(config, trial))
+        changes += rowcheck.apply(trial)  # last: what the build checks of repeating rows, on the section as it is drawn (issue 726)
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
             failed = True
@@ -372,7 +373,7 @@ def main(argv=None) -> int:
         ir = planrules.load_ir(plan, base)
         sys.stdout.write("".join(line + "\n" for line in sourcecheck.said(plan, ir, "    ")))
         asks = asked.setdefault(slug, [])
-        state = sourcecheck.round_of(plan, ir, base) if args.mode == "chat" else None
+        state = sourcecheck.round_of(plan, ir, base, pictures=bool(args.record_blobs) and not args.edits) if args.mode == "chat" else None
         if state:  # the correcting loop: what this round found, and whether the turn goes on, is done or stops
             sys.stdout.write("".join(line + "\n" for line in correcting.lines(state, "    ")))
             unsettled = unsettled or state["verdict"] == correcting.CORRECT
@@ -411,13 +412,15 @@ def main(argv=None) -> int:
         closing_out += [f'    {closing.REUSED}: "{line}"' for line in closing.reuses(plan)]
         closing_out += [f'    {closing.CHOICES}: "{line}"' for line in closing.choices(plan)]
         closing_out += [f"    {line}" for line in closing.facts(plan, planrules.load_ir(plan, base), args.mode == "chat")]
+    org_read: list = []
     if real and talk:  # one question for the whole reply, whatever number of forms (the build line, printed, until every form is in an org)
         named = [(str((plan.get("template") or {}).get("Name") or slug), asked[slug]) for slug, plan, _ in real]
         found = [firstdraw.target(plan, base, config) for _, plan, base in real]
         targets = {says for says, _ in found}
         closing_out += [f'    {closing.STATED}: "{line}"' for line in dict.fromkeys(line for _, line in found) if line]
         closing_out += closing.lines(closing.together(named), built=all(closing.in_org(plan) for _, plan, _ in real),
-                                     org=targets.pop() if len(targets) == 1 else "", forms=len(real))
+                                     org="".join(targets) if len(targets) == 1 else "", forms=len(real))
+        org_read = closing.org_check([plan for _, plan, _ in real], "".join(targets)) if finished and len(targets) == 1 else []
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
     for line in pics["notes"]:
@@ -450,7 +453,12 @@ def main(argv=None) -> int:
           "never open or look for this file")
     # The pictures come after the publish calls, onto the canvas they made: one upload call, one copy call, then their urls
     # recorded (a progressive first canvas brings them with its last batch)
-    picture_calls = publish.canvasimages.calls(pics, canvas_url, args.mode, record_command(paths, args.mode)) if talk else []
+    picture_calls = publish.canvasimages.calls(pics, canvas_url, args.mode, record_command(paths, args.mode)) if talk and not (first and args.record_blobs) else []  # refused once: not asked again before the reply
+    if args.mode == "chat" and first and not step and (pics["copy"] or pics["upload"]) and args.record_blobs is None:  # their logo and photo are on the canvas from its first publish
+        print(PICTURES_FIRST + ": make the canvas, then these calls, then the last command, which draws the pictures in and prints the publish calls. "
+              "A picture that is refused is left out of that command ('{}' with none), and its place is drawn. What a Round line above names is fixed in that same command, with --edits -.")
+        print("\n".join(publish.canvasimages.calls(pics, canvas_url, args.mode, record_command(paths, args.mode, sent=False))))
+        return 0
     if picture_calls:
         picture_calls.insert(0, f"{len(pics['upload']) + len(pics['copy'])} picture(s) to bring onto the canvas after the publish calls "
                                 "(until then each board draws its place):")
@@ -460,7 +468,8 @@ def main(argv=None) -> int:
         if finished:
             looks = " ".join(f"{brandlook.said(plan)}{publish.banner_said(plan)}" for _, plan, _ in real)
             link = f"Your canvas: {canvas_url or '<the canvas URL, written out>'}"
-            closing_out = closing.reply(closing_out, opening(triples).strip('"'), looks, link)
+            org_read = org_read if first and batches["batches"] else []
+            closing_out = closing.reply(closing_out, opening(triples).strip('"'), looks, link, bool(org_read))
             if unsettled:
                 closing_out.insert(0, "Correct what the Round line above names first: the draw that settles it prints the reply again, and that one is said.")
         elif first and batches["batches"] and not step:  # a whole first draw: its questions sit above the calls, for a later redraw
@@ -468,7 +477,7 @@ def main(argv=None) -> int:
             closing_out = []
         for line in publish.call_lines(batches, canvas_url):
             print(line)
-        sys.stdout.write("".join(line + "\n" for line in picture_calls))
+        sys.stdout.write("".join(line + "\n" for line in [*picture_calls, *org_read]))
         if batches["batches"] and not talk:  # a shell or a batch: the reply comes after the last one
             print("Make these calls one after another with no text to the person before, between or after them, not one working note.")
         elif batches["batches"] and finished:
@@ -492,9 +501,9 @@ def main(argv=None) -> int:
     return 0
 
 
-def record_command(paths: list, mode: str) -> str:
+def record_command(paths: list, mode: str, sent: bool = True) -> str:
     """The draw that records the pictures' urls and shows them: only the boards with a picture change."""
-    return (f"python3 scripts/draw_plan.py {' '.join(str(p) for p in paths)} --mode {mode} --published all --record-blobs")
+    return (f"python3 scripts/draw_plan.py {' '.join(str(p) for p in paths)} --mode {mode}{' --published all' if sent else ''} --record-blobs")
 
 
 def canvasimages_check(out: pathlib.Path, written: list) -> list[str]:

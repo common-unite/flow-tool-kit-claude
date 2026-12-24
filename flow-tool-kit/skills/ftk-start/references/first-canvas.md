@@ -6,7 +6,7 @@ Read right after ftk-start's page, in chat, for a form to convert or describe. T
 
 **The source, read whole:**
 
-- **A PDF:** `python3 <form-migrate>/scripts/pdf_text.py --check <file>`. Fillable: `python3 <form-design>/scripts/first_pass.py _forms/<slug> --pdf <file>` too; its STOP line is a wait, never a failure. The look's answer confirms the read: one question, never two. No pypdf: offer `pip install pypdf` beside the look question.
+- **A PDF:** `python3 <form-migrate>/scripts/pdf_text.py --check <file>`. Fillable: `python3 <form-design>/scripts/first_pass.py _forms/<slug> --pdf <file>` too, with `--look <original or optimised>` when the request says which; its STOP line is a wait, never a failure. The read is never a question of its own. No pypdf: offer `pip install pypdf` beside the look question.
 - **A public FormAssembly link:** `python3 -I <form-migrate>/scripts/capture_public.py <form id> _forms/formassembly-<form id> "<form name>"`. A STOP line: read it in Claude in Chrome as it prints (`<form-migrate>/references/chat-extraction.md` if stuck).
 - **Any other link:** open it in Claude in Chrome, checked first (off: say how to turn it on, beside the look question). The page is read from its link, so nobody downloads, saves or attaches it; the only fallback is pasting the questions and choices.
 - **A link:** one line says what the form creates in Salesforce.
@@ -17,18 +17,18 @@ Read right after ftk-start's page, in chat, for a form to convert or describe. T
 | In the list | Read, into | When |
 |---|---|---|
 | "<Org> component library" | `project/org-components.json`, `project/fields.json`, `project/design-principles.json`, into `_library/project/` | The org is known: named, in the project config, or one connector is on and the list holds one library |
-| "<Organization> brand" | `project/brand-kit.json`, `project/design-system.json`, into `_kit/project/` | They asked for their brand or named the organization, and exactly one kit is theirs. Any other kit: its title only |
+| "<Organization> brand" | `project/brand-kit.json`, `project/design-system.json`, into `_kit/project/` | The request names that brand; or asks for theirs and one kit is their own; or names that organization. Never by the name the source prints. Any other kit: its title only |
 
 The catalog's common sections need no read: the source's read matches them. No org known: nothing about a library.
 
-**Then the printed look question,** when the look is not said, and the turn ends there. The look is said: a fillable PDF still asks "Is that right?"; anything else goes on.
+**Then the printed look question,** when the look is not said, and the turn ends there. The look is said: go on; the first canvas is the check of the read.
 
 ## 2. The read, the spec, one draw
 
-1. **The read:** `python3 <form-design>/scripts/first_pass.py _forms/<slug> --pdf <file> --read-confirmed "<their words, a fillable PDF only>"`; a link: no `--pdf`, its one read is done. A brief: `_forms/brief-<slug> --capture - <<'CAPTURE'` ... `CAPTURE`, the capture `{"platform": "brief", "form_name", "description": "<their words>", "coverage": {"conditions": "none_exist"}, "pages": [{"name", "intro", "show_when": "Date of Birth::under 18", "repeat": true, "fields": [{"label", "type", "required", "options", "help", "note"}]}]}`: only the `asked` sections, in order, their asked parts once; an `asked` section is its `pattern`, never its questions: `{"common": "emergency_contact"}`, plus only what differs (`"without"`: its `more_parts`; `"labels": {"Phone": "Best phone"}`; `"fields"`: questions added); contact details bring the Address after the person's section; references: one page "References", `"repeat": true`, four parts once; a signature: Printed Name, Date, the pad; no certification or signature unasked; dates, amounts and names as written.
+1. **The read:** `python3 <form-design>/scripts/first_pass.py _forms/<slug> --pdf <file> --look <original or optimised>`; a link: no `--pdf`, its one read is done. A brief: `_forms/brief-<slug> --capture - <<'CAPTURE'` ... `CAPTURE`, the capture `{"platform": "brief", "form_name", "description": "<their words>", "coverage": {"conditions": "none_exist"}, "pages": [{"name", "intro", "show_when": "Date of Birth::under 18", "repeat": true, "fields": [{"label", "type", "required", "options", "help", "note"}]}]}`: only the `asked` sections, in order, their asked parts once; an `asked` section is its `pattern`, never its questions: `{"common": "emergency_contact"}`, plus only what differs (`"without"`: its `more_parts`; `"labels": {"Phone": "Best phone"}`; `"fields"`: questions added); contact details bring the Address after the person's section; references: one page "References", `"repeat": true`, four parts once; a signature: Printed Name, Date, the pad; no certification or signature unasked; dates, amounts and names as written.
    It prints the source once, the lines to follow (`TITLES`, `REPEATS`, `DATES`, `MULTI`) and `LOADED:` for what is here: a file it says is missing is read now. In the same message read the spec guide, `<form-design>/references/spec.md`. A source section that is one of the catalog's is named there (`section: <title> | common <name>`), its questions never typed: `contact`, `address`, `emergency_contact`, `second_person`, `household_members`, `references`, `organization`, `consents`, `signature` (a guardian's: `signature guardian`), `optional_identity`, `food_and_access`, `availability`, `files`, `survey_ratings`.
 2. **The whole spec, one command:** `python3 <form-design>/scripts/spec_plan.py _forms/<slug> --spec -`. It writes `plan.json` (never by hand), puts on their brand, matches the library, follows its principles and draws every section. Its `org:` line names the connected org as its connector does. A refusal lists every line to fix: fix all, run again.
-3. **Publish:** create the canvas from the Design type (skip its design system copy) and make the calls it prints, local files only, then its `PICTURES:` lines. A `Round` line: its `DIFFERENCE` lines are fixed in one `--edits -` list, this turn. Nothing else redraws before the reply: wording or order you would now change belonged in the spec, and is offered in the reply.
+3. **Publish:** create the canvas from the Design type (skip its design system copy) and make the calls it prints, in order, local files only. With their kit those are first the `PICTURES:` lines, then the command that draws the logo in and prints the publish calls. A `Round` line: its `DIFFERENCE` lines are fixed in one `--edits -` list, this turn. An `ORG READ` is made beside them. Nothing else redraws before the reply, and a changed spec is refused: wording, order, a suggested component or a box of its own for some questions is offered in the reply.
 4. **Steps running out:** the spec first, then "The plan is written. Say continue and I'll draw the canvas."
 
 ## 3. The reply
@@ -37,4 +37,4 @@ The catalog's common sections need no read: the source's read matches them. No o
 
 ## After "All sections drawn"
 
-The library offer or what it reused (form-design's `references/chat.md`, step 6), a brief's objects (`references/brief-mode.md`, step 6), the rest (`references/after-first-canvas.md`). The org is read only after a yes.
+The library offer or what it reused (form-design's `references/chat.md`, step 6), a brief's objects (`references/brief-mode.md`, step 6), the rest (`references/after-first-canvas.md`). Beyond the printed `ORG READ`, the org is read only after a yes.

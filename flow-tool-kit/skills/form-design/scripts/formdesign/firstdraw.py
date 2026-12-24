@@ -10,13 +10,13 @@ holds is read while the source is, and the canvas is drawn once:
 and `problems` refuses a first draw that left one of them out. The ledger is written here and nowhere else:
 
     read_started, plan_written, first_draw    this run's clock, UTC. first_draw is the draw whose publish calls were printed
-    first_publish                             when a later run was told every one of those calls went through (absent until then)
+                                              When the canvas was on the screen is not here: a script only hears of it at its next run (issue 726)
     asked       whose words brand it: asked, organization, saved, or "" for nobody's
     branded     whether that first draw wore the kit
     kit         the kit's title, "" with none on the form; kit_found says one of theirs was in the account
     library     {title, components, principles, fields}, null with none. principles is true, false, or "none in the library"
     sections    [{title, common, how, with}]: common is the catalog's section it is, how is reused, matched or new
-    later       {at, and each of library, sections, branded, kit that differs}: what a later spec uses, never the first canvas's
+    later       {each of library, sections, branded, kit that differs}: what a later spec uses, never the first canvas's
 
 The library's name in a section's `with` is an offer or a reuse as the plan's own component says; nothing here decides one.
 Python 3 standard library only.
@@ -24,6 +24,7 @@ Python 3 standard library only.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import pathlib
@@ -34,6 +35,7 @@ import time
 from . import planrules  # noqa: F401  it puts the shared lib on the path
 import brandlook  # noqa: E402
 import buildlist  # noqa: E402
+import builtrecord  # noqa: E402
 import orgprinciples  # noqa: E402
 import savedlibrary  # noqa: E402
 import siblings  # noqa: E402
@@ -216,16 +218,29 @@ def loaded(folder: pathlib.Path) -> list[str]:
 
 
 # ---------------------------------------------------------------- the brand kit
+def called(kits: list, said: str) -> list:
+    """The kits a brand's name in the request can mean: titled just so, else one whose name holds every word of it, is held by it, or has
+    it as its initials ("Riverbend", "the RCG brand")."""
+    words = lambda text: [w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if w not in ("the", "our", "brand", "kit", "of", "and", "s")]  # noqa: E731
+    name = words(said)
+    if not name:
+        return []
+    exact = [k for k in kits if words(k["title"]) == name]
+    return exact or [k for k in kits if words(k["title"]) and (
+        set(name) <= set(words(k["title"])) or set(words(k["title"])) <= set(name) or "".join(w[0] for w in words(k["title"])) == "".join(name))]
+
+
 def theirs(plan: dict, asked: str, saved: dict | None = None) -> dict | None:
-    """The one kit this form wears with no question: the request asked for the person's brand, or named the organization it is
-    for, and exactly one kit of theirs is in the account; or it is the choice saved for this org. None asks as before."""
+    """The one kit this form wears with no question: the request asked for a brand, and it is the one it named or, with none named, the one
+    kit of theirs in the account; or the request named the organization the form is for, and exactly one kit is titled for it; or it is the choice saved for this org. None asks as before."""
     kits, org = brandlook.found(plan), brandlook.whose(plan)
     if asked == "saved":
         named = [k for k in kits if (saved or {}).get("choice") == "use" and k["title"] == (saved or {}).get("title")]
-    elif org:
-        named = [k for k in kits if k["title"] == org + brandlook.SUFFIX]
+    elif asked == "asked":  # the brand the request names, else the one that is there. Never the name the source prints (issue 726)
+        said = str(brandlook.record(plan).get("asked_for") or "")
+        named = called(kits, said) if said else [k for k in kits if k.get("owner") == "own"]
     else:
-        named = [k for k in kits if k.get("owner") == "own"] if asked == "asked" else []
+        named = [k for k in kits if org and k["title"] == org + brandlook.SUFFIX]
     if asked == "organization" and (brandlook.originallook.is_original(plan) or any(k.get("owner") != "own" for k in named)):
         return None  # they chose their original's look, or the kit is somebody else's: it is asked about
     return named[0] if asked in ASKED and len(named) == 1 else None
@@ -275,15 +290,7 @@ def record(plan: dict, folder: pathlib.Path, asked: str, saved: dict | None = No
     from it: what a later spec loads or matches goes under `later`, never into what the first canvas used."""
     before = (_json(folder / "plan.json") or {}).get("ledger") or {}
     met = (plan.get("intake") or {}).get("library")
-    components = {c.get("key"): c for c in plan.get("components") or []}
-    sections = []
-    for page in plan.get("pages") or []:
-        for s in page.get("sections") or []:
-            c = components.get(s.get("component")) or {}
-            match = c.get("library_match") or {}
-            how = "reused" if c.get("decision") == "reuse" else "matched" if match.get("name") else "new"
-            sections.append({"title": str(s.get("Header_Title__c") or s.get("Title__c") or ""),
-                             "common": s.get("common_section") or "", "how": how, "with": "" if how == "new" else c.get("name") or match.get("name") or ""})
+    sections = builtrecord.sections(plan)
     try:
         read = (folder / CLOCK).read_text().strip()
     except OSError:
@@ -298,7 +305,7 @@ def record(plan: dict, folder: pathlib.Path, asked: str, saved: dict | None = No
         now_uses = {k: ledger[k] for k in ("library", "sections", "branded", "kit")}
         ledger = {k: v for k, v in before.items() if k != "later"}
         if any(ledger.get(k) != v for k, v in now_uses.items()):
-            ledger["later"] = {"at": now(), **{k: v for k, v in now_uses.items() if ledger.get(k) != v}}
+            ledger["later"] = {k: v for k, v in now_uses.items() if ledger.get(k) != v}
     plan["ledger"] = ledger
 
 
@@ -311,13 +318,21 @@ def drawn(plan: dict) -> bool:
     return True
 
 
-def published(plan: dict) -> bool:
-    """A later run was told every call of the first draw went through; True when its time was written now."""
-    ledger = plan.get("ledger")
-    if not isinstance(ledger, dict) or not ledger.get("first_draw") or ledger.get("first_publish"):
-        return False
-    ledger["first_publish"] = now()
-    return True
+def spec_digest(text: str) -> str:
+    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()[:16]
+
+
+def second(folder: pathlib.Path, text: str, words: str | None) -> str:
+    """Why a changed spec is not drawn over a form already drawn, "" when it is. In a test chat the spec was written again twice before the
+    first reply: a suggested component was undone and a section split, which nobody asked for (issue 726)."""
+    plan = _json(folder / "plan.json") or {}
+    if not (plan.get("ledger") or {}).get("first_draw") or (plan.get("spec") or {}).get("shell") or str(words or "").strip():
+        return ""
+    if plan["spec"].get("digest") in (None, spec_digest(text)):
+        return ""
+    return ("Stopped: this form is drawn, and a changed spec draws it again. Nothing was written or drawn. Publish the draw you have and say its reply: what you "
+            "would change, a suggested component or an order of your own included, is offered there. After the reply, a change they ask for goes in with "
+            "draw_plan.py --edits, or here with --their-words \"<what they said>\".")
 
 
 def problems(plan: dict) -> list[str]:

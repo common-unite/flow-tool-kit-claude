@@ -27,6 +27,9 @@ def without_badges(lines: list[str]) -> tuple[list[str], list[str]]:
     return out, dropped
 
 
+UNSURE = "A number that may be a badge"
+
+
 def unsure(lines: list[str]) -> list[str]:
     """The headings only a person can tell: they are kept as printed."""
     return [heading for heading in map(sectiontitles.unsure, lines) if heading]
@@ -34,8 +37,17 @@ def unsure(lines: list[str]) -> list[str]:
 
 def asked(headings: list[str]) -> str:
     """The line that asks about them, with the read."""
-    return ("A number that may be a badge, kept as printed because the text cannot tell. Look at the page, and when it does not settle it ask "
+    return (UNSURE + ", kept as printed because the text cannot tell. Look at the page, and when it does not settle it ask "
             f"with the read whether the first number is part of the title: {sectiontitles.named(headings)}")
+
+
+def question(findings) -> str:
+    """The one thing a read is unsure of, as the person is asked it, "" when it is sure (issue 726)."""
+    for finding in findings or []:
+        message = str(finding.get("message") if isinstance(finding, dict) else finding)
+        if message.startswith(UNSURE):
+            return f"Is the first number part of the title in {message.rpartition('part of the title: ')[2].rstrip('.')}?"
+    return ""
 
 
 def said(dropped: list[str]) -> str:

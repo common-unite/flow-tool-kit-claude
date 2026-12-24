@@ -332,7 +332,8 @@ def record(blobs_path, pending_path, returned: dict) -> list[str]:
         blobs[item["name"]] = {"url": url, "size": item.get("size"), "via": "copy" if copied else "upload",
                                **({"from": item.get("from"), "from_id": item["id"]} if copied else {"sha1": item.get("sha1")})}
         done.append(item["name"])
-    blobs_file.write_text(json.dumps(blobs, indent=1) + "\n")
+    if done:  # none recorded: every picture was refused, and its place is drawn
+        blobs_file.write_text(json.dumps(blobs, indent=1) + "\n")
     return done
 
 

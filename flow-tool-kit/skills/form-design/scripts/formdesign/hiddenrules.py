@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from . import built, conditions, planrules
+from . import built, conditions, grouprules, planrules
 
 JOINS = re.compile(r"\s+(?:or|and)\s+", re.I)
 OPPOSITE = {"!=": "==", "EXCLUDES": "INCLUDES"}  # told in one line with the parts that show on the same answer
@@ -52,13 +52,17 @@ def found(plan: dict, ir: dict) -> list[dict]:
     rules = [r for r in ir.get("conditions") or [] if r.get("action") != "require"]
     owners = {id(r): [str(by_option.get(ref, (ref,))[0]) for ref in r.get("references") or []] for r in rules}
     governs = {id(r): set(source.governed(r.get("element_id"))) for r in rules}
-    stands_in, left_out, index = {}, {}, conditions.field_index(plan)
+    stands_in, left_out, shown, index = {}, {}, {}, conditions.field_index(plan)
     for rule in rules:
         hidden = [o for o in owners[id(rule)] if not planrules.seen_in_source(every.get(o) or {})]
         if not hidden:
             continue
         visible = [str((every.get(o) or {}).get("label") or "").strip(" :*") for o in owners[id(rule)] if o not in hidden]
         words = _hidden_words(rule, visible)
+        placed = [i for i in source.ids if i in governs[id(rule)] and i in form.placed]
+        always = [i for i in placed if not any(x.get("condition") for x in (*form.placed[i], form.page.get(id(form.placed[i][0])) or {}))]
+        if always and grouprules.unseen(rule, ir):  # nothing on this form decides it: these questions always show (issue 726)
+            shown.setdefault(words, {"key": str(rule.get("element_id")), "ids": {}})["ids"].update(dict.fromkeys(always))  # one line a hidden value, not one a rule
         for sid in [i for i in source.ids if i in governs[id(rule)] and i in form.placed]:
             section, field = form.placed[sid]
             read = set().union(*(owners[id(r)] for r in rules if sid in governs[id(r)]))
@@ -92,6 +96,11 @@ def found(plan: dict, ir: dict) -> list[dict]:
                     "why": "this form does not hold that hidden value, so the nearest answer it has decides"})
     out += [{"key": sid, "change": f"“{at['title']}” shows by the answers on this form alone. Your original also shows it by a value people never see ({at['words']})",
              "why": "this form does not hold that hidden value"} for sid, at in left_out.items()]
+    for words, at in shown.items():
+        first, more = _clip(form.placed[next(iter(at["ids"]))][1].get("label"), 60), len(at["ids"]) - 1
+        out.append({"key": at["key"], "change": f"“{first}”{f' and {more} more' if more else ''} always show{'' if more else 's'}. "
+                                                f"Your original decides that by a value people never see ({words})",
+                    "why": "this form does not hold that hidden value", "always": True})
     return out
 
 
@@ -101,7 +110,7 @@ def apply(plan: dict, ir: dict | None) -> list[str]:
         return []
     held = plan.get("changes_from_source") or []
     kept = [c for c in held if not (isinstance(c, dict) and c.get("rule_read"))]
-    lines = [{"change": f["change"], "why": f["why"], "kind": "web", "rule_read": f["key"]} for f in found(plan, ir)]
+    lines = [{"change": f["change"], "why": f["why"], "kind": "web", "rule_read": f["key"], **({"always_shown": True} if f.get("always") else {})} for f in found(plan, ir)]
     if kept + lines == held:
         return []
     plan["changes_from_source"] = kept + lines

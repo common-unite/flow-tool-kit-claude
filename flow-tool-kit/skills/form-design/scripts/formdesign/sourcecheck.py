@@ -50,7 +50,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from . import original, planrules, requiredness, suggestions
+from . import grouprules, original, planrules, requiredness, suggestions
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -873,18 +873,23 @@ class Check:
         if source.unread("conditions"):
             self.add(NOTE, "rules.unread", "The original's show and hide rules could not be read, so they are not compared.")
             return
+        hidden: dict = {}  # one line for each value nobody sees, whatever number of groups it decides
         for rule in source.ir.get("conditions") or []:
             if rule.get("action") == "require":
                 continue  # a required toggle hides nothing; the For you to decide board names it
-            placed = [i for i in source.governed(rule.get("element_id")) if i in form.placed]
+            placed = grouprules.waiting(rule, self)
             if not placed:
-                continue  # it governs nothing the form asks
-            if any(form.placed[i][1].get("condition") or form.placed[i][0].get("condition") or self.page_rule(i) or self.row_rule(i)
-                   for i in placed):
-                continue
+                continue  # it governs nothing the form asks, or each question it governs is shown by it
             when = clip(rule.get("reads_as") or rule.get("expression") or "a rule the read kept only as a tree", 110)
-            self.add(ERROR, "rule.missing", f"The original shows {listed([source.label(i) for i in placed], 3)} only when {when}; the form always shows it.",
+            if grouprules.unseen(rule, source.ir):  # no draw can carry it: the form has no such value (issue 726)
+                hidden.setdefault(when, (str(rule.get("element_id")), {}))[1].update(dict.fromkeys(placed))
+                continue
+            shown = "shows it by another rule" if all(grouprules.held(self, i) for i in placed) else "always shows it"
+            self.add(ERROR, "rule.missing", f"The original shows {listed([source.label(i) for i in placed], 3)} only when {when}; the form {shown}.",
                      str(rule.get("element_id")), "write the question's show rule, or record why it is always shown")
+        for when, (key, ids) in hidden.items():
+            self.add(NOTE, "rule.hidden", f"The form always shows {listed([source.label(i) for i in ids], 3)}; the original decides it by a value "
+                     f"people never see ({when}).", key)
         # No count beside the rules: each one was compared above and a missing one is named. A count of the form's ruled
         # questions against the original's rules read "8 where your original had 9" with every rule drawn (issue 467)
         self.rules_added({i for rule in source.ir.get("conditions") or [] if rule.get("action") != "require"
@@ -980,7 +985,7 @@ def recognised(known: dict, ir: dict | None = None) -> list[str]:
 KNOWN_HEAD = "Known changes recognised, each said with the assumptions as it is, one line each:"
 
 
-def round_of(plan: dict, ir: dict | None, base) -> dict | None:
+def round_of(plan: dict, ir: dict | None, base, pictures: bool = False) -> dict | None:
     """One round of the correcting loop for a form drawn to its end: the check's result, kept beside the plan with the
     loop's state (correcting.py). None for a brief, or a source this check cannot read."""
     from . import correcting
@@ -991,7 +996,7 @@ def round_of(plan: dict, ir: dict | None, base) -> dict | None:
         findings, known = compare(plan, ir)
     except Exception:
         return None
-    return correcting.step(base, plan, findings, known)
+    return correcting.step(base, plan, findings, known, pictures=pictures)
 
 
 def said(plan: dict, ir: dict | None, indent: str = "") -> list[str]:

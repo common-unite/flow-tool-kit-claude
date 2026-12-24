@@ -78,16 +78,16 @@ FIELD_TYPES = {"Email": ("FormattedInput", "email"), "Phone": ("FormattedInput",
 WEEKDAY = re.compile(r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b\W*$", re.I)
 
 
-def fillable_unconfirmed(ir: dict, folder: pathlib.Path) -> bool:
-    """A fillable PDF whose read the person has not confirmed: form-migrate's own gate (plan_form.py), so the read is shown
-    and confirmed before any plan or canvas, on every surface."""
+def read_unsure(ir: dict, folder: pathlib.Path) -> str:
+    """The one thing a fillable PDF's read is unsure of and nobody answered: form-migrate's own gate (plan_form.py), on every surface.
+    A sure read waits for nobody: the first canvas is its check (issue 726)."""
     try:
         sys.path.insert(0, siblings.find(str(HERE.parent), "form-migrate", "scripts", markers=["plan_form.py"]))
         import plan_form  # noqa: E402
     except (siblings.NotFound, ImportError):
         raise SystemExit("Stopped: form-migrate was not found beside this skill, so a fillable PDF's read cannot be checked. "
                          "Install the whole Flow Tool Kit plugin. Nothing was written.")
-    return plan_form.is_fillable_pdf(ir) and not (folder / plan_form.CONFIRMED_FILE).exists()
+    return plan_form.unsure_of(str(folder), ir)
 
 
 def slugify(text: str) -> str:
@@ -326,7 +326,7 @@ def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
     condition over every path that reaches it), as a page rule in the plan's rule shape (plan-format.md, Rules): Flow Tool
     Kit has no "go to page", so the page is shown only when an answer that leads to it is chosen. One condition per
     choice, joined by OR (or AND, or a single NOT, as the read's tree says); two controlling questions are one condition
-    per question and choice. A tree of mixed logic, or a choice of a question not on the form, gives None: the source
+    per question and choice. Mixed logic is a CUSTOM rule (issue 726). A choice of a question not on the form gives None: the source
     check then names the rule for the person (rule.missing), never a guess."""
     tree = rule.get("tree") or {}
     op = tree.get("op")
@@ -336,11 +336,15 @@ def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
         negated = isinstance(leaf, dict) and leaf.get("op") == "not"
         leaf = leaf.get("operand") if negated else leaf
         ref = leaf.get("ref") if isinstance(leaf, dict) else None
+        if isinstance(leaf, dict) and leaf.get("op"):
+            return mixed_condition(tree, by_option, entries)
         if ref not in by_option or by_option[ref][0] not in entries:
             return None
         found.append((negated, *by_option[ref]))
-    if not found or len(found) > 1 and any(negated for negated, _, _ in found):
+    if not found:
         return None
+    if len(found) > 1 and any(negated for negated, _, _ in found):
+        return mixed_condition(tree, by_option, entries)
     conditions = []
     for negated, owner, value in found:
         controller = entries[owner]
@@ -352,6 +356,34 @@ def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
             "show_when": joiner.join(f"{c['source_id']} {'!=' if found[0][0] else '='} {c['value']}" for c in conditions),
             "object": "Form_Submission__c", "mode": "showWhen", "type": "AND" if op == "and" or len(found) == 1 else "OR",
             "conditions": conditions}
+
+
+def mixed_condition(tree: dict, by_option: dict, entries: dict) -> dict | None:
+    """A rule that joins "and", "or" and "not", with the package's own custom logic over its conditions: "1 AND (2 OR 3)". A "not" is
+    written into its condition, or turned over the group it stands before. None when a choice it reads is not on the form."""
+    conditions, words = [], []
+
+    def walk(node, negated: bool, inside: bool) -> str:
+        if node.get("op") == "not":
+            return walk(node["operand"], not negated, inside)
+        if node.get("op") in ("and", "or"):
+            join = " AND " if (node["op"] == "and") != negated else " OR "
+            parts = [walk(part, negated, True) for part in node["operands"]]
+            return f"({join.join(parts)})" if inside and len(parts) > 1 else join.join(parts)
+        owner, value = by_option[node["ref"]]
+        operator, saved = compared(entries[owner], value, not negated)
+        conditions.append({"field": entries[owner]["field"], "operator": operator, "value": saved, "source_id": owner})
+        words.append(f"{owner} {'!=' if negated else '='} {saved}")
+        return str(len(conditions))
+
+    try:
+        logic = walk(tree, False, False)
+    except (KeyError, TypeError, AttributeError):
+        return None
+    joins = {j for j in ("AND", "OR") if j in logic}
+    said = re.sub(r"\d+", lambda n: words[int(n[0]) - 1], logic).replace(" AND ", " and ").replace(" OR ", " or ")
+    return {"label": "Shown by the answers chosen", "show_when": said, "object": "Form_Submission__c", "mode": "showWhen",
+            "conditions": conditions, **({"type": "CUSTOM", "custom": logic} if len(joins) > 1 else {"type": joins.pop() if joins else "AND"})}
 
 
 def page_of(structure: list) -> dict:
@@ -1196,7 +1228,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
                  "kind": "web", "source_id": group.anchor})
         if any(f.get("control") == "Address" for f in fields):
             plan.setdefault("changes_from_source", []).append(
-                {"change": "The address is Flow Tool Kit's Address component: one address with its five parts",
+                {"change": "The address is Flow Tool Kit's Address component: one address with its street, city, state and ZIP",
                  "why": "every address is the Address component, with search, the original look included", "kind": "web"})
             plan["changes_from_source"] += list_changes(ir, fields)
         if any(f.get("control") == "SignaturePad" for f in fields):
@@ -1246,10 +1278,10 @@ def main(argv=None) -> int:
         print(f"Stopped: {out} exists and holds decisions already made. Draw it as it is; nothing was written.")
         return 1
     brief = ((ir.get("source") or {}).get("platform") or "") == "brief"
-    if fillable_unconfirmed(ir, folder):
-        print("Stopped: a fillable PDF's read is confirmed by the person before any plan or canvas. Run form-migrate's plan_form.py, "
-              "show its READ line (with the look still to ask, as a statement the look's answer confirms; else \"Is that right?\"); "
-              "their answer goes in with --read-confirmed. Nothing was written.")
+    doubt = read_unsure(ir, folder)
+    if doubt:
+        print(f"Stopped: the PDF's read is unsure of one thing, asked before the canvas: {doubt} Their answer goes in with form-migrate's "
+              "plan_form.py --read-confirmed. Nothing was written.")
         return 1
     if not brief and not args.look:
         print("Stopped: a source form's look is the person's answer, asked before drawing: \"Do you want the form to look like your "

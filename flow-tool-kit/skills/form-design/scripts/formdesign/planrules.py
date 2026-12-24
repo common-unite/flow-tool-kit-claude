@@ -30,6 +30,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
 import apiname  # noqa: E402  the one rule for a name Salesforce takes
+import checked  # noqa: E402  the questions a row asks, one copy for the drawing, the check and the build
 import conversionwords  # noqa: E402  what submissions create, in the build question's own words
 import sectiontitles  # noqa: E402  a section's number written once, one copy for the read and the design
 import headings  # noqa: E402  how the package draws a heading, one copy for the drawing and the build
@@ -2003,9 +2004,7 @@ def label_problems(plan: dict, ir: dict | None = None) -> list[str]:
 
 
 def repeat_columns(section: dict) -> list:
-    """The questions one row of a Repeater or Table section asks: the section's fields, else repeater_design's columns."""
-    fields = [f for f in section.get("fields") or [] if not is_address_part(f)]
-    return fields or ((section.get("repeater_design") or {}).get("repeater") or {}).get("columns") or []
+    return checked.row_questions(section)
 
 
 # A source's own id where the respondent reads words: a FormAssembly tfa_ id anywhere in it, or a whole Salesforce record Id

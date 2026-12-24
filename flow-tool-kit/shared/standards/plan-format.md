@@ -118,7 +118,7 @@ Copy the shape of the example below (invented). Contributors only (repository, n
 | Key | Rule |
 |---|---|
 | `Page_Label__c` | Meaningful, never Welcome |
-| `Description__c` | At least two sentences, except with the original look: only the source's words (`description_source`), or none. Shown on the stages overview only |
+| `Description__c` | Two sentences or more, or none; with the original look only the source's words (`description_source`). On the stages overview only |
 | `Page_Title__c`, `Details__c`, `Page_Footer__c` | Page rich text: the first two above its sections, the last below them |
 | `Button_Label__c` | Ordinary pages: Continue (written by the run). Stages mode: the overview row's start label (empty means Start Step; Learn More or Get Started for an About page). Allowed: Continue, Submit, Save, Submit Form, Submit Application, Save Proposal, Apply Now, Learn More, Get Started, Register, Submit Registration, Submit Payment, Start Step, Add Documents |
 | `Estimated_Time__c` | *Written by the run*, counted from the questions. With the original look and a total time in the source's banner ("About 20 minutes"; a range: its larger number), they are scaled to that total, each page at least 1. The form-type row counts these minutes |

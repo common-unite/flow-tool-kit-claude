@@ -91,6 +91,7 @@ import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 from sforg import BuildError, quoted  # noqa: E402
+import builtrecord  # noqa: E402  the plan's own record of what was built (issue 726)
 import restates  # noqa: E402  a yes that says the plan again (issue 705)
 import shortform  # noqa: E402  a section's form, short as it is written and whole as it is compared (issue 671)
 
@@ -3429,6 +3430,8 @@ def with_ids(plan: dict, state: dict) -> None:
     build.pop("chat_unfinished", None)
     if state["requests"][0]["kind"] == "create" and any(r["kind"] != "read" and r["step"] not in state["done"] for r in state["requests"]):
         build["chat_unfinished"] = True
+    else:
+        builtrecord.built(plan)
 
 
 def keep_ids(state: dict, plan_path: pathlib.Path) -> bool:

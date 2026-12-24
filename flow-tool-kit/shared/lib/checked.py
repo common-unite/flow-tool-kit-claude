@@ -11,7 +11,7 @@ when the skill that owns its rules has checked it:
   onto that component's entry in plan.json when its checks pass.
 
 ``checked`` is ``{"by": <script>, "verdict": "pass", "keys": [...], "sha256": <fingerprint>}``. The fingerprint covers
-exactly what was checked: a section's keys and their values, or a component's entry and the fields of the design it is
+exactly what was checked: a section's keys and their values (and, for rows the draw checked, rowspec.py's whole spec), or a component's entry and the fields of the design it is
 built from. Change any of them and the record no longer matches, so the build refuses until the check runs again.
 
     import checked
@@ -24,11 +24,23 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 PASS = "pass"
 REPEATING = ("repeater.py", "table.py")
 # Keys build-template itself writes back onto a component entry after a build, never part of what was checked
 WRITTEN_BY_BUILD = ("checked", "built_name", "built_shape")
+
+
+def bare(name) -> str:
+    """A field's own name, with no namespace and no "*__" placeholder for one."""
+    return re.sub(r"^(?:\*|[A-Za-z0-9]+)__(?=.+__c$)", "", str(name or ""))
+
+
+def row_questions(section: dict) -> list:
+    """The questions one row of a Repeater or Table section asks: the section's fields, else its repeater_design's columns."""
+    fields = [f for f in section.get("fields") or [] if f.get("control") != "Address" or f.get("variant") == "Address"]  # its parts are its row's
+    return fields or ((section.get("repeater_design") or {}).get("repeater") or {}).get("columns") or []
 
 
 def fingerprint(value) -> str:
@@ -65,6 +77,12 @@ def problem(entry: dict, by: str, basis: dict | None = None) -> str | None:
         return (f"its rows convert on {entry['Conversion_Rule__c']}, the main person's rule, and {by} checked it before rows of people "
                 "moved to Contact 2. Nothing was changed. In its spec say what one row is (row_is); for people set a Contact2 rule "
                 "and put the row's questions on the Contact 2 fields. Records its rows already became stay as they are")
+    if by in REPEATING and str(entry.get("Conversion_Rule__c") or "").startswith("Contact2") and entry.get("row_is") != "record" and "row_spec" not in keys:
+        # A record its own script wrote covers the settings alone, so a question moved to the main person's field is looked for here (issue 726)
+        moved = sorted({name for name in (bare(f.get("field")) for f in row_questions(entry)) if name.startswith("Contact1_")})
+        if moved:
+            return (f"its rows convert on {entry['Conversion_Rule__c']} and its questions save to {', '.join(moved)}, the main person's: put each on its "
+                    "Contact 2 field, or the row converts without it")
     return None
 
 

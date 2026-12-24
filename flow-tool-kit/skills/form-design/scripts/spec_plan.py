@@ -468,9 +468,11 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     head = spec.head
     brief = ((ir.get("source") or {}).get("platform") or "") == "brief"
     look = head.get("look", "").lower().replace("optimized", "optimised")
-    branding = {"none": "", "no": ""}.get(head.get("branding", "").strip().lower(), head.get("branding", "").strip().lower())
+    branding, _, brand_asked = head.get("branding", "").strip().partition(" ")  # "asked Riverbend Gardens": the brand the request names (issue 726)
+    branding = branding.lower().rstrip(",:")
+    branding = "" if branding in ("none", "no") else branding
     if branding and branding not in firstdraw.ASKED:
-        errors.append(f"branding: {branding!r} is not one of {', '.join(firstdraw.ASKED)}: asked when the request asks for their brand, "
+        errors.append(f"branding: {branding!r} is not one of {', '.join(firstdraw.ASKED)}: asked when the request asks for their brand, with the brand's name after it when it names one, "
                       "organization when it names who the form is for, saved for the choice this org's settings hold")
     if not brief and look not in ("original", "optimised"):
         errors.append("no look line: write \"look: original\" or \"look: optimised\", the person's answer to the look question")
@@ -779,6 +781,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     plan = starter_plan.build(work, folder, look or None, head.get("form") or None, kind, edition, org_id, named_sections=True,
                               additions=additions or None)
     if brand:
+        if branding == "asked" and brand_asked.strip(" ,:\"'"):
+            brand["asked_for"] = brand_asked.strip(" ,:\"'")
         plan["intake"]["brand"] = brand  # what was really looked at: the draw prints the kit's question, or the offer to make one
     done = finish(plan, spec, placed, dropped, repeat_of, owner, by_id, head, library, shell)
     if done[0]:
@@ -1260,7 +1264,7 @@ def library_sections(plan: dict, placed: dict, library: dict, ocmatch) -> list:
                 + ("mapped to Form Submission" if mapped else "not mapped") + ". Drawn as a suggestion and asked by name in the build "
                 + ("question, which reuses it unless they say to build it new: recommend it, with its score. " if reusedcomponent.by_default(component["library_match"])
                    else "question; built new without a yes: name it, with its score. ")
-                + f"To leave it out: \"section: {placed[first][0]['title']} | new\"")
+                + f"It stays as drawn until they answer; only their no takes it out (\"section: {placed[first][0]['title']} | new\")")
         out.append({"at": order.index(id(section)), "kind": "section", "auto": True, "asked": True, "section": title, "component": row["name"], "mapped": mapped, "why": why,
                     "score": fit["score"], "line": line})
     out.sort(key=lambda m: m.pop("at"))  # in the form's order, whichever was placed first
@@ -1632,7 +1636,11 @@ def split_off(plan: dict, page: dict, section: dict, comp: dict, obj: str) -> di
     while key in keys:
         key, n = f"{comp['key']}b{n}", n + 1
     title = str(section.get("Header_Title__c") or section.get("Title__c") or "this section")
-    box = {"Title__c": f"{title}, continued", "component": key, "Show_Header__c": False, "continues": comp["key"], "fields": rest,
+    title = re.sub(r", continued(?: \d+)?$", "", title) if section.get("continues") else title  # a third box is not "continued, continued"
+    names, name, k = {s.get("Title__c") for s in page["sections"]}, f"{title}, continued", 2
+    while name in names:
+        name, k = f"{title}, continued {k}", k + 1
+    box = {"Title__c": name, "component": key, "Show_Header__c": False, "continues": comp["key"], "fields": rest,
            **{k: copy.deepcopy(section[k]) for k in ("Section_Frame__c", "Top_Margin__c", "Bottom_Margin__c", "condition") if section.get(k) is not None}}
     if box.get("Section_Frame__c") in (None, "clean"):
         box["outside_frame"] = "it saves to another record than the section above it"
@@ -1725,6 +1733,7 @@ def main(argv=None) -> int:
     ap.add_argument("--spec", help="the compact spec: a file, or - for the command's input")
     ap.add_argument("--rematch", metavar="LIBRARY", help="no spec: this plan as it is, matched again against the refreshed component library in that "
                                                          "folder (org_components.py build and the build's dry run do it by themselves)")
+    ap.add_argument("--their-words", metavar="TEXT", help="a changed spec once the form is drawn: what the person asked for, in their words")
     ap.add_argument("--shell", action="store_true", help="the first canvas from the page and section lines: draw_plan.py --shell")
     ap.add_argument("--next", nargs="?", const=0, type=int, metavar="N", help="draw the next sections: draw_plan.py --next")
     ap.add_argument("--published", help="the last draw's calls that went through (all or N), passed to draw_plan.py")
@@ -1754,9 +1763,14 @@ def main(argv=None) -> int:
             print(f"Stopped: {out} was not written from a spec and holds decisions already made; run with --force only on the person's "
                   "word. Nothing was written.")
             return 1
-    if starter_plan.fillable_unconfirmed(ir, folder):
-        print("Stopped: a fillable PDF's read is confirmed by the person before any plan or canvas (first_pass.py --read-confirmed). "
-              "Nothing was written.")
+    again = "" if args.shell or args.next is not None or args.force else firstdraw.second(folder, text, args.their_words)
+    if again:
+        print(again)
+        return 1
+    doubt = starter_plan.read_unsure(ir, folder)
+    if doubt:
+        print(f"Stopped: the PDF's read is unsure of one thing, asked before the canvas: {doubt} Their answer goes in with first_pass.py "
+              "--read-confirmed. Nothing was written.")
         return 1
     config, _ = draw_plan.find_config(folder, None)
     org_id, entry = canvas_state.org_entry(config, {"intake": {}})
@@ -1769,6 +1783,7 @@ def main(argv=None) -> int:
             print(f"  ERROR: spec: {e}")
         print("Stopped: fix every line above in the spec and run again. Nothing was written or drawn.")
         return 1
+    plan["spec"]["digest"] = firstdraw.spec_digest(text)
     (folder / SPEC_FILE).write_text(text if text.endswith("\n") else text + "\n")
     out.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
     count = sum(len(s["fields"]) for p in plan["pages"] for s in p["sections"])
