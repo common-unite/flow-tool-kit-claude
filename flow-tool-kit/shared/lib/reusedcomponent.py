@@ -24,10 +24,18 @@ OWN = "submission: the reused component's own question"
 WORDS = "the reused component's own words, as the reuse question said"
 # A match this strong is the recommendation, and the build's plain yes reuses it (issue 693); a weaker one is only named
 STRONG = 0.8
+# Under this, a component asks more than it holds: a phone question and a component with a phone among its four fields is no match, and naming it
+# is noise the person has to read past (issue 734: 25% and 33%, each for one question)
+WORTH = 0.5
 
 
 def by_default(match: dict | None) -> bool:
     return bool((match or {}).get("name")) and float(match.get("score") or 0) >= STRONG
+
+
+def worth(match: dict | None) -> bool:
+    """Whether a match is close enough to be named. One with no score was chosen by name."""
+    return bool((match or {}).get("name")) and (not match.get("score") or float(match["score"]) >= WORTH)
 
 
 def percent(match: dict) -> str:

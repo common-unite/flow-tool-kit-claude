@@ -25,6 +25,7 @@ import time
 
 import chatbuild as cb
 import newfields
+import orgfacts
 import orgsets
 from sforg import BuildError
 
@@ -135,6 +136,7 @@ def unnamed(state: dict, covers: dict, asked_lines=(), done_lines=(), learned=()
         else:
             same = not state.get("set_record") and ((state.get("permission_set"), state.get("set_label")) == (wanted["name"], wanted["label"]) or renamed(state, wanted))
         out += [] if same else [f"the permission set {state.get('set_label') or state.get('permission_set')} as it is now"]
+        out += [f"giving it to {OWN}" for r in creates if r.get("object") == "PermissionSetAssignment" and (covers["people"] != OWN or r["body"]["AssigneeId"] != cb.whole_id("owner"))]
         return out + [f"access to {r['body']['Field']}" for r in creates if r.get("object") == "FieldPermissions" and r["body"]["Field"] not in covers["fields"]]
     if state.get("change") == "assign":
         gives, people = state.get("gives") or {}, covers["people"]
@@ -149,6 +151,18 @@ def unnamed(state: dict, covers: dict, asked_lines=(), done_lines=(), learned=()
         known = {x for line in (*asked_lines, *done_lines) for x in without_learned(facts, line)}
         return [x.removeprefix("- ") for x in without_learned(facts, cb.as_asked(state["ask"])) if x not in known and not only_counts(state, x)]
     return ["this change"]
+
+
+def given_at_once(state: dict, old: dict) -> dict:
+    """The access step, giving the new set to the account that has just made it, when the yes named that account (issue 734). The set was made in this very file, so all it
+    opens is what this file sent, and reading its contents before giving it said nothing new: ten reads for one. Any other set, or person, has its own step."""
+    covers = ((old.get("whole") or {}).get("covers") or {})
+    if not old.get("yes") or covers.get("people") != OWN or "id" in (covers.get("set") or {"id": ""}) or state.get("set_record") or not any(r["step"] == "set" for r in state["requests"]):
+        return state
+    name = state["permission_set"]
+    who = cb.read("owner", f"SELECT Id, CreatedById FROM PermissionSet WHERE Id = '{cb.whole_id('set')}'", "owner", "Which account made it.")
+    give = {**newfields.assignments(cb.whole_id("set"), {"people": [cb.whole_id("owner")], "names": [OWN]})[0], "say": f"The permission set {name} for {OWN}: added."}
+    return {**state, "requests": [*state["requests"], {**who, "field": "CreatedById"}, {**give, "waits_for": cb.waits(give)}]}
 
 
 def renamed(state: dict, wanted: dict) -> bool:
@@ -236,8 +250,14 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, reuse
             was["made_as"] = new["permission_set"]  # the step that gives it to the person the question named looks for this one
             news = [f"Your org has another permission set named {was['label']} now, made since your yes. I leave that one alone and make this form's own as {new['set_label']}, with the same access and nothing more."]
         new.update({"say_now": news, "next": f"Say each line of say_now, asking nothing. {COVERED}"} if news else {})
+        folder = pathlib.Path(str(old.get("plan") or "plan.json")).parent
         if read_since(rows, old) and new["namespace_check"].get("namespace") == old["namespace_check"].get("namespace"):  # the same org: usable
-            cb.just_read(new, contents="build_mode" not in new)  # the form's file can hold answers of the question itself (still_stands): of those only the org's is new
+            cb.just_read(new, contents="build_mode" not in new, rows=rows)  # the form's file can hold answers of the question itself (still_stands): of those only the org's is new
+            orgfacts.checked(folder, old, rows)
+        elif orgfacts.checked(folder, old):  # the names were read after this very yes; one taken since is refused by the org itself. Which org this step writes to is read again (cb.give)
+            new["done"] = [*new.get("done", []), *(r["step"] for r in new["requests"] if r["step"] == "names" and "names" not in new.get("done", []))]
+        if new.get("whole"):
+            orgfacts.same_yes(folder, old, new)
         old["active"] = cb.now().isoformat()  # the build goes on, so its yes is not one left for hours
         cb.sealed(old)
         return cb.sealed(new)
@@ -272,6 +292,8 @@ def next_steps(state: dict, file: str = "<this file>") -> str:
     newer = f"python3 scripts/newfields.py {plan} --chat"
     steps = [f"{newer} fields --only {fields} --rows {rows['fields']} {answered} --out {out['fields']}",
              f"{newer} access --from {out['fields']} --rows {rows['access']} {answered} --out {out['access']}"]
+    if people == OWN and "id" not in state["whole"]["covers"]["set"]:
+        people = []  # the access step gives it (given_at_once), or prints that its own step does
     steps += [f"{newer} assign{'' if people == OWN else ''.join(f' --person {p}' for p in people)} --rows {rows['assign']} {answered} --out {out['assign']}"] if people else []
     steps += [f"python3 scripts/buildtemplate.py {plan} --dry-run --chat{cb.run_with(state)} --org-rows {rows['form-requests']} {answered} --out {out['form-requests']}"]
     return ("That yes covers all of it, and no step asks again unless it prints a question. Run these in order, as printed, each file it writes through chatbuild.py "

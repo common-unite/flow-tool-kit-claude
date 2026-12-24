@@ -216,6 +216,27 @@ def as_reused(before: dict, after: dict) -> dict:
     return out
 
 
+def after_build(plan_path: pathlib.Path) -> list[str] | None:
+    """What the canvas shows otherwise than the form just built, in words (issue 734): a component reused that the boards drew with the design's own questions, and
+    anything else changed since they were drawn. None when there is no drawing to compare with. New fields made on the way are no difference."""
+    import reusedcomponent
+    try:
+        plan = json.loads(pathlib.Path(plan_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    before = drawn(plan_path, plan)
+    if before is None:
+        return None
+    shown = {c.get("key") for c in before.get("components") or [] if c.get("decision") == "reuse"
+             or reusedcomponent.by_default(c.get("library_match")) and not c["library_match"].get("answer") and c["library_match"].get("holds")}
+    titles = {s.get("component"): _title(s) for p in plan.get("pages") or [] for s in p.get("sections") or []}
+    out = [f"{titles.get(c.get('key')) or 'a section'} is drawn with the design's questions, and the form asks the component's" for c in plan.get("components") or []
+           if c.get("decision") == "reuse" and c.get("key") not in shown]
+    was = as_reused(before, plan)
+    counts = _counts(was, plan)
+    return out + [x for x in changes(was, plan) if x not in counts]
+
+
 def lines(plan_path: pathlib.Path, plan: dict) -> list[str]:
     """The lines the build question says, above its last line: none when the plan is the one drawn, or nothing was drawn."""
     before = drawn(plan_path, plan)

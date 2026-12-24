@@ -88,6 +88,7 @@ import re
 import shlex
 import sys
 import tempfile
+import time
 import urllib.parse
 import uuid
 
@@ -464,12 +465,18 @@ def row_digest(rows) -> str:
 class RowsOrg:
     """An org chat reads through its connector: a query is answered from the saved rows, or listed in `needs` to run."""
 
+    facts = None  # what was read before the canvas was drawn (orgfacts.Facts)
+
     def __init__(self, saved: dict | None = None, wanted: dict | None = None):
         self.saved, self.wanted, self.needs, self.settled = saved or {}, wanted or {}, [], {}
         self.package, self.own = {}, {}  # {object: its fields}, read once, or as the last build in this org left them in the plan (asbuilt)
 
     def ask(self, soql: str, tooling: bool = False) -> list[dict]:
         name = ("tooling " if tooling else "") + soql
+        if "FROM FlowToolKit__Form_Style_Defaults__c" in soql and row_key(name) not in self.saved and not self.styles_open():
+            raise BuildError("Flow Tool Kit keeps an org's Form Style to itself (a protected setting), so no read from outside the package answers.")
+        if self.facts is not None and row_key(name) not in self.saved and self.facts.of_this(self.saved) and (known := self.facts.answer(soql, tooling)) is not None:
+            return known  # read with the design, and still so (orgfacts, issue 734)
         if not CHANGES_WITH_THE_FIELDS.search(soql) and (key := row_key(name)) in self.saved:
             self.settled[key] = row_digest(self.saved[key])
         return self.look_up(name, {**apart(get(soql, tooling)), "soql": soql, "tooling": tooling})
@@ -497,6 +504,12 @@ class RowsOrg:
             self.needs.append({"key": key, "method": "GET", **how})
         return []
 
+    def styles_open(self) -> bool:
+        """Whether this org can answer for its Form Style: only the one the package is made in. Everywhere else the read failed with
+        "sObject type is not supported" on the person's screen, for an answer it can never give (issue 734)."""
+        rows = self.saved.get(row_key(ORGANIZATION))
+        return rows is not None and answer_rows(rows)[0].get("NamespacePrefix") == N.removesuffix("__")
+
     def query(self, soql: str) -> list[dict]:
         if soql == "SELECT NamespacePrefix FROM Organization" and row_key(ORGANIZATION) in self.saved:
             return self.ask(ORGANIZATION)  # that row is here already
@@ -504,7 +517,7 @@ class RowsOrg:
 
     def listed(self, obj: str) -> set[str]:
         """Every field of one of the package's objects, as the org lists them."""
-        return {r.get("QualifiedApiName") for r in self.ask(f"SELECT QualifiedApiName FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = '{obj}'")}
+        return {r.get("QualifiedApiName") for r in self.ask(listed_soql(obj))}
 
     def tooling_query(self, soql: str) -> list[dict]:
         return self.ask(soql, True)
@@ -528,6 +541,11 @@ class RowsOrg:
 
 
 ORGANIZATION = "SELECT Id, Name, IsSandbox, NamespacePrefix FROM Organization"
+
+
+def listed_soql(obj: str) -> str:
+    """Every field of one of the package's objects."""
+    return f"SELECT QualifiedApiName FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = '{obj}'"
 
 
 def organization(org: RowsOrg) -> dict | None:
@@ -694,15 +712,27 @@ def compare(request: dict, say: str) -> dict:
     return {**found, "waits_for": waits(found)}
 
 
-def listing(kind: str) -> dict:
+def made_and_compared(request: dict, say: str) -> dict:
+    """The new form as it was saved, its Pre-fill Template and the page Flow Tool Kit made for it, in one read: three reads were two too many (issue 734)."""
+    of = N + "Form_Template__r"
+    fields = ", ".join(["Id", *(f"{of}.{k}" for k in dict.fromkeys([*STAMPED, N + "Prefill_Template__c", *request["body"]]))])
+    return {**read("template/compare", f"SELECT {fields} FROM {PAGE} WHERE {N}Form_Template__c = '{whole_id('template')}'", "template/compare", f"{say}: compared with the design."),
+            "compares": "template", "through": of, "brings": "page:1"}
+
+
+def listing(kind: str, records: list = ()) -> dict:
     """Every page, or section, of the form with when it last changed: what changed since it was compared is compared again, and a record
-    nobody planned is found."""
-    soql = (f"SELECT Id, SystemModstamp, {N}Form_Template__r.SystemModstamp FROM {PAGE} WHERE {N}Form_Template__c = '{whole_id('template')}'" if kind == "page" else
-            f"SELECT Id, SystemModstamp FROM {SECTION} WHERE {N}Form_Template_Page__r.{N}Form_Template__c = '{whole_id('template')}'")
-    return {**read(f"every:{kind}", soql, f"every:{kind}", f"Every {kind} of the form: counted."), "lists": kind}
+    nobody planned is found. records: the pages this build wrote. Putting a section on a page changes the page, so each would be read once more after this
+    list: they are compared in it instead."""
+    small = kind == "page" and records and sum(len(json.dumps(r["body"])) for r in records) <= LEVEL_SIZE
+    more = "".join(f", {k}" for k in dict.fromkeys(k for r in records for k in r["body"]) if k != "Id") if small else ""
+    soql = (f"SELECT Id, SystemModstamp, {N}Form_Template__r.SystemModstamp{more} FROM {PAGE} WHERE {N}Form_Template__c = '{whole_id('template')}'" if kind == "page" else
+            f"SELECT Id, SystemModstamp, {N}Title__c FROM {SECTION} WHERE {N}Form_Template_Page__r.{N}Form_Template__c = '{whole_id('template')}'")
+    return {**read(f"every:{kind}", soql, f"every:{kind}", f"Every {kind} of the form: counted."), "lists": kind,
+            **({"level": PAGE, "compares_all": [r["step"] for r in records]} if small else {})}
 
 
-LEVEL_SIZE = 20000  # what one level's read back holds, as sent: no answer is larger than the call that wrote it, so a long form's sections are read in parts (issue 721: at 9 KB, 19 sections took 14 reads)
+LEVEL_SIZE = 45000  # what one level's read back holds, as sent: well under what a connector gives in one answer, so only a long form's sections are read in parts (issue 721: at 9 KB, 19 sections took 14 reads)
 PLACE = N + "Position__c"
 LEVELS = {PAGE: "page", SECTION: "section"}
 
@@ -711,10 +741,10 @@ def of_template(obj: str) -> str:
     return f"{N}Form_Template__c = '{whole_id('template')}'" if obj == PAGE else f"{N}Form_Template_Page__r.{N}Form_Template__c = '{whole_id('template')}'"
 
 
-def level_reads(obj: str, records: list, name: str, counts: bool = True) -> list[dict]:
+def level_reads(obj: str, records: list, name: str, counts: bool = True, listed_next: bool = False) -> list[dict]:
     """The read back of one level, every page or every section (issue 361): each record compared with what was sent, and the level counted, so a
     record the package added or moved is found before the next level is written. One query when the level is small: every record of the form at
-    that level. A larger one in parts by Id, and its count in one more."""
+    that level. A larger one in parts by Id, and its count in one more, unless the list of them all is read right after (listed_next)."""
     kind = LEVELS[obj]
     fields = ", ".join(dict.fromkeys(["Id", "SystemModstamp", *(k for r in records for k in r["body"])]))
 
@@ -734,7 +764,7 @@ def level_reads(obj: str, records: list, name: str, counts: bool = True) -> list
     parts += [part] if part else []
     out = [level(f"{name}:{n}" if len(parts) > 1 else name, f"SELECT {fields} FROM {obj} WHERE Id IN ({', '.join(repr(whole_id(r['step'])) for r in p)})", p, False,
                  f"The {kind}s, {'part ' + str(n) + ' of ' + str(len(parts)) if len(parts) > 1 else 'each one'}: compared with the design.") for n, p in enumerate(parts, 1)]
-    if counts:
+    if counts and not listed_next:
         named = N + ("Page_Label__c" if obj == PAGE else "Title__c")
         out.append(level(f"{name}:count", f"SELECT Id, SystemModstamp, {named} FROM {obj} WHERE {of_template(obj)}", [], True, f"Every {kind} of the form: counted."))
     return out
@@ -760,12 +790,7 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
     template = {**worded(TEMPLATE, template), **{N + k: None for k in empty.get(ids.get("template")) or () if N + k in known[TEMPLATE]}}
     requests.append(write("template", TEMPLATE, template, f"The form itself, {template.get('Name')}: {'updated' if rebuild else 'created'}.",
                           "template" if rebuild else None))
-    if not rebuild:
-        requests.append(read("template/made", f"SELECT Id, {N}Prefill_Template__c FROM {TEMPLATE} WHERE Id = '{whole_id('template')}'", "prefill",
-                             "Flow Tool Kit made its Pre-fill Template."))
-        requests.append(read("page:1/made", f"SELECT Id FROM {PAGE} WHERE {N}Form_Template__c = '{whole_id('template')}'", "page:1",
-                             "Found the page Flow Tool Kit made."))
-    requests.append(compare(requests[0], f"The form itself, {template.get('Name')}"))
+    requests.append((compare if rebuild else made_and_compared)(requests[0], f"The form itself, {template.get('Name')}"))
     by_key = {r.get(N + "ExternalId__c"): r for r in existing.get("pages") or [] if r.get(N + "ExternalId__c")}
     used, page_writes, section_writes, new_pages = set(), [], [], []
     for n, (page, sections) in enumerate(pages, 1):
@@ -807,8 +832,8 @@ def build_requests(template: dict, pages: list, known: dict, ids: dict | None = 
         soql = f"SELECT Id, {N}Form_Template_Page__c FROM {SECTION} WHERE {N}Form_Template_Page__c IN ({', '.join(repr(whole_id(s)) for s in new_pages)})"
         requests.append({**read("sections/made", soql, "sections/made", "Found the section Flow Tool Kit made on each new page."),
                          "parents": {s: f"{s}/section:1" for s in new_pages}})
-    requests += section_writes + (level_reads(SECTION, section_writes, "level:section") if section_writes else [])
-    requests += [listing("page"), listing("section")]
+    requests += section_writes + (level_reads(SECTION, section_writes, "level:section", listed_next=True) if section_writes else [])
+    requests += [listing("page", page_writes), listing("section")]
     return requests, ids, left
 
 
@@ -918,8 +943,12 @@ def reused_line(reused: list) -> str:
 
 def redraw_line(state: dict) -> str:
     """A section drawn as the design's own shows the component's questions once it is reused, and so does the canvas (issue 705)."""
+    import canvasdrift
     plan = state.get("plan") or "<the plan's file>"
-    return ("the form shows the reused component's own questions, and the canvas may still show the design's: before the reply, run form-design's "
+    differs = canvasdrift.after_build(pathlib.Path(plan))
+    if differs == []:  # the boards were drawn with the component's own questions already (issue 734)
+        return f"the canvas shows the reused component as it is built, so draw nothing: run form-design's canvas_state.py write {plan} and publish the one call it prints"
+    return ("".join(f"{x}; " for x in differs or []) + "the form shows the reused component's own questions, and the canvas may still show the design's: before the reply, run form-design's "
             f"draw_plan.py {plan} --mode chat --published all and publish the calls it prints, in place of canvas_state.py write (plan.json is in them)")
 
 
@@ -1071,25 +1100,46 @@ def org_folder() -> pathlib.Path:
 
 
 def org_is_read(state: dict, mark: bool = False) -> bool:
-    """Whether the Organization read was made here, after this very yes. It is kept beside the session, one small file for each yes,
-    never in the requests file."""
+    """Whether the Organization read was made here for this very file, after its yes and within JUST_READ: what each change waits for (give). A
+    step's file has a yes_id of its own, so no step is let through by the read of the one before: the connector may reach another org since
+    (issue 734). It is kept beside the session, one small file for each yes, never in the requests file."""
     kept_at = org_folder() / org_mark(state)
     try:
         if mark:
             org_folder().mkdir(exist_ok=True)
             kept_at.write_text(now().isoformat())
-        return bool(state.get("yes_id")) and now() - datetime.datetime.fromisoformat(kept_at.read_text()) <= IDLE
+        return bool(state.get("yes_id")) and now() - datetime.datetime.fromisoformat(kept_at.read_text()) <= JUST_READ
     except (OSError, ValueError, TypeError):
         return False
+
+
+def org_in(rows: str | None, state: dict) -> bool:
+    """Whether this file of answers, saved just now, holds the org's own answer to which one it is, and that is the org of the yes. An answer
+    taken from anywhere else (what was read for the canvas, or by the step before) is none."""
+    try:
+        path = pathlib.Path(str(rows or ""))
+        found = answer_rows(json.loads(path.read_text(encoding="utf-8"))[row_key(ORGANIZATION)])
+        return time.time() - path.stat().st_mtime <= JUST_READ.total_seconds() and str(found[0]["Id"])[:15] == str(state["namespace_check"]["org_id"])[:15]
+    except (BuildError, OSError, ValueError, KeyError, IndexError, TypeError):
+        return False
+
+
+def org_again(state: dict) -> None:
+    """A change is looked for before it is sent again: the org says once more which one it is."""
+    try:
+        (org_folder() / org_mark(state)).unlink()
+    except (OSError, KeyError):
+        pass
 
 
 AGAINST = ("expects_rows", "expects_whole", "expects_xml")  # a read of what the question rested on, compared with what it was
 
 
-def just_read(state: dict, contents: bool) -> None:
-    """The answers this file was written from came after its yes, just now: the org's own is its Organization read, and with `contents` so are
-    those its question rested on. If the first change does not follow within JUST_READ, those are read again after all (give)."""
-    org_is_read(state, mark=True)
+def just_read(state: dict, contents: bool, rows: str | None = None) -> None:
+    """The answers this file was written from (rows) came after its yes, just now: the org's own, when they hold it, is its Organization read, and
+    with `contents` so are those its question rested on. If the first change does not follow within JUST_READ, those are read again after all (give)."""
+    if org_in(rows, state):
+        org_is_read(state, mark=True)
     steps = [r["step"] for r in state["requests"] if set(AGAINST) & set(r) and r["step"] not in state.get("done", [])] if contents else []
     if steps:
         state["done"] = [*state.get("done", []), *steps]
@@ -1386,6 +1436,7 @@ def give(state: dict, file: str = "<this file>") -> dict:
                 "next": "run it, save what came back, and chatbuild.py sent --rows"}
     look = next((x for x in (state.get("unclear") or {}).get("looks") or [] if "rows" not in x), None)
     if look:  # whatever was answered meanwhile: what is in the org is read first
+        org_again(state)
         return {"step": look["step"], "kind": "read", "method": "GET", **asked(look), "by": look["by"],
                 "say": "I am checking whether that went through.", "next": "run it, save what came back, and chatbuild.py sent --rows"}
     if state.get("refused"):
@@ -1962,6 +2013,7 @@ def give_batch(state: dict, name: str) -> dict:
         b["looks"] = batch_looks(state, [find(state, s) for s in b["unclear"]])
     waiting = [x for x in b["looks"] if "rows" not in x]
     if waiting:
+        org_again(state)
         return {"reads": [{"step": x["step"], "kind": "read", "method": "GET", **asked(x)} for x in waiting], "say": "I am checking whether those went through.",
                 "next": "send these reads together, save each answer whole, record each with chatbuild.py sent --step <its step> --rows <its file>, then chatbuild.py next"}
     first_skill = bool(b["skill"]) and not b["described"]
@@ -2081,7 +2133,7 @@ MOST = 200  # Salesforce's own limit for one collection call
 WRITE_SIZE = 60000  # what one collection call carries, as sent
 SECTIONS_SIZE = 20000  # and one of sections, whose forms the model writes letter by letter: a call that fails costs about a minute, not three (issue 671)
 A_LITTLE_OVER = 1.4  # how far over that a call goes when it saves a call for a few records left (issue 712: 25 KB of sections went in two calls, 48 KB in three)
-TOGETHER_NEXT = ("send it as printed, in one call (Headless 360: dispatch with url = path, method and body; no skillId is printed for it). Save the whole answer, "
+TOGETHER_NEXT = ("send it as printed, in one call (Headless 360: dispatch with url = path, method and body, the JSON itself typed in the call: the connector takes no file; no skillId is printed for it). Save the whole answer, "
                  "the list with one result for each record, and record it with chatbuild.py sent --step <its step> --rows <that file>, then chatbuild.py next. "
                  "Say the say line, and nothing else")
 KEYS = {"FieldPermissions": ("Field",), "PermissionSetAssignment": ("AssigneeId",), PAGE: (N + "ExternalId__c", N + "Page_Label__c"),
@@ -2162,6 +2214,7 @@ def give_together(state: dict, request: dict) -> dict:
             return {"tell_them": state["stuck"]}
     waiting = [x for x in t["looks"] if "rows" not in x]
     if waiting:
+        org_again(state)
         return {"reads": [{"step": x["step"], "kind": "read", "method": "GET", **asked(x)} for x in waiting], "say": "I am checking whether those went through.",
                 "next": "send these reads together, save each answer whole, record each with chatbuild.py sent --step <its step> --rows <its file>, then chatbuild.py next"}
     if t["failed"]:
@@ -2637,8 +2690,14 @@ def compared(state: dict, request: dict, rows) -> dict:
         raise BuildError(f"{error} {again}") from None
     if "lists" in request:
         listed(state, request, found, again)
+        if "compares_all" in request:
+            levelled(state, request, found, again)
     elif "compares_all" in request:
         levelled(state, request, found, again)
+    elif "through" in request:
+        stop = brought(state, request, found, again)
+        if stop:
+            return stop
     else:
         one(state, request, found, again)
     state["done"].append(step)
@@ -2693,7 +2752,7 @@ def level_settled(state: dict, request: dict) -> dict | None:
     """Once every read of a level is in, before the next level is written: a record only out of its place (the package moves what it adds) is put
     back by one update of its place, and the whole level is read and counted again. Anything else not as designed, or a place still wrong after
     that, is a stop, each thing named, and the next level waits for a new yes. A read made at the end (again) only records."""
-    if request.get("again") or "compares" not in request and "compares_all" not in request:
+    if request.get("again") or "lists" in request or "compares" not in request and "compares_all" not in request:
         return None
     if "compares" in request:  # the form itself, the first level: its own read
         if request["compares"] != "template" or not state["compared"]["template"]["differences"]:
@@ -2735,6 +2794,28 @@ def level_stop(state: dict, request: dict, what: str, lines: list[str]) -> dict:
 def stamp_of(row) -> str:
     got = str((row or {}).get("SystemModstamp") or "") if isinstance(row, dict) else ""
     return got if re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", got) else ""
+
+
+def brought(state: dict, request: dict, found: list[dict], again: str) -> dict | None:
+    """The new form's own read, taken through its first page: the page's Id, the Pre-fill Template's, and the form compared. An org whose Flow Tool Kit makes no page
+    gives no row: the page is created instead, and the form is read by itself."""
+    say = request["say"].removesuffix(": compared with the design.")
+    if not found and find_update(state, request["brings"]):
+        as_create(state, request["brings"])
+        for k in ("soql", "params", "path", "through", "brings"):
+            request.pop(k, None)
+        request.update(compare(find(state, request["compares"]), say))
+        return {"say": f"{say}: saved.", "left": len(state["requests"]) - len(state["done"])}
+    if len(found) != 1:
+        return refused(state, request["step"], f"{len(found)} pages are there where one was expected")
+    page, row = found[0], found[0].get(request["through"])
+    if not RECORD_ID.match(str(page.get("Id"))) or not isinstance(row, dict):
+        raise BuildError(f"That is not the org's whole answer: the page's Id or the form's own values are not in it. {again}")
+    one(state, request, [row], again)
+    state["ids"][request["brings"]] = page["Id"]
+    if row.get(N + "Prefill_Template__c"):
+        state["ids"]["prefill"] = row[N + "Prefill_Template__c"]
+    return None
 
 
 def one(state: dict, request: dict, found: list[dict], again: str) -> None:
@@ -2934,6 +3015,7 @@ def listed(state: dict, request: dict, found: list[dict], again: str) -> None:
     if not found or not all(RECORD_ID.match(str(r.get("Id"))) and stamp_of(r) and (kind != "page" or stamp_of(r.get(over))) for r in found):
         raise BuildError(f"That is not the org's whole answer: every row has an Id and a SystemModstamp. {again}")
     state.setdefault("listed", {})[kind] = {r["Id"][:15]: stamp_of(r) for r in found}
+    state["listed"][f"{kind} names"] = {r["Id"][:15]: str(r.get(N + ("Page_Label__c" if kind == "page" else "Title__c")) or "untitled") for r in found}
     if kind == "page":
         state["listed"]["template"] = {state["ids"]["template"][:15]: max(stamp_of(r[over]) for r in found)}
 
@@ -2950,7 +3032,7 @@ def second_look(state: dict) -> None:
             if request["object"] in LEVELS:
                 changed.setdefault(request["object"], []).append(request)
                 continue
-            read_it = find(state, f"{step}/compare")
+            read_it = compare(request, find(state, f"{step}/compare")["say"].removesuffix(": compared with the design."))
             state["requests"].append({**read_it, "step": f"{step}/compare:again", "gives": f"{step}/compare:again", "again": True})
     for obj, records in changed.items():
         state["requests"] += [{**x, "again": True} for x in level_reads(obj, records, f"level:{LEVELS[obj]}:again", counts=False)]
@@ -2976,8 +3058,10 @@ def found_out(state: dict) -> dict:
             continue
         differ += [{"where": title(r), "sent": "a record", "in_the_org": None, "plain": f"{title(r)}: it is not in the org."} for r in planned if state["ids"].get(r["step"], "")[:15] not in there_now]
         if len(there_now) != many:
-            differ.append({"where": f"how many {kind}s the form has", "sent": many, "in_the_org": len(there_now),
-                           "plain": f"The form has {len(there_now)} {kind}{'s' if len(there_now) != 1 else ''} in the org, and the design has {many}."})
+            known = {state["ids"].get(r["step"], "")[:15] for r in planned} | {str(x.get("id"))[:15] for x in [*(state.get("stay") or []), *(state.get("as_is") or [])]}
+            over = [name for i, name in state["listed"].get(f"{kind} names", {}).items() if i not in known]
+            differ.append({"where": f"how many {kind}s the form has", "sent": many, "in_the_org": len(there_now), **({"not_in_the_design": over} if over else {}),
+                           "plain": f"The form has {len(there_now)} {kind}{'s' if len(there_now) != 1 else ''} in the org, and the design has {many}.{' Not in the design: ' + ', '.join(over) + '.' if over else ''}"})
     return {"passed": not (unsent or unread or differ), "not_sent": unsent, "not_read_back": unread, "differences": differ}
 
 
@@ -3130,6 +3214,8 @@ def keep(state: dict, plan_path: pathlib.Path) -> None:
                         field["field_values"] = [*(field.get("field_values") or []), state["value"]]
     with_ids(plan, state)
     plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
+    import orgfacts
+    orgfacts.wrote(plan_path.parent, state)  # what this step made joins the answers read with the design (issue 734)
 
 
 def with_ids(plan: dict, state: dict) -> None:

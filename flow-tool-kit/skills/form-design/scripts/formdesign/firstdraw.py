@@ -152,6 +152,45 @@ def resolve(org: str, config: dict | None, index: dict | None) -> tuple[str | No
     return key, not orgs or any(k[:15] == short for k in orgs)
 
 
+NO_ORG = frozenset("salesforce mcp connector claude headless 360 our my".split())  # a line of these names whatever is connected, not one org
+SANDBOX, LIVE = frozenset(("sandbox", "scratch")), frozenset(("production", "prod"))
+
+
+def org_line(folder: pathlib.Path) -> str:
+    """The org as the spec names it. Read again each time and never saved: it can be a connector's name, and the canvas carries the plan."""
+    try:
+        line = next((x.partition(":")[2].strip() for x in (folder / "spec.txt").read_text().splitlines() if x.strip().lower().startswith("org:")), "")
+    except OSError:
+        line = ""
+    return " ".join(line.split()).rstrip("?.")[:120]
+
+
+def asked_org(line: str) -> tuple[str, bool]:
+    """(the org's name in the spec's line, whether the request itself named it). "connected: <the connector's name>" is a request that named none: the org that
+    is connected is the one meant, whatever its connector is called."""
+    found = re.match(r"connected\b\s*[:,-]?\s*(.*)", str(line or "").strip(), re.I)
+    return (found[1].strip(), False) if found else (str(line or "").strip(), bool(str(line or "").strip()))
+
+
+def answers_to(line: str, organization: dict, address: str) -> bool:
+    """Whether the org that answered is the one the line names (issue 734): by its Id, its My Domain address, or its name with the sandbox's own.
+    A word that tells one org from another and is not this one's leaves it unmatched: production and its sandboxes share one name."""
+    if not asked_org(line)[1]:
+        return True
+    of, said, sandbox = customers(), _words(line), organization.get("IsSandbox") in (True, "true")
+    if re.fullmatch(r"00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?", line.strip()):
+        return line.strip()[:15] == str(organization.get("Id"))[:15]
+    at, here = (of.parse(line), of.parse(address)) if of else (None, None)
+    if at:
+        return bool(here) and at["host"] == here["host"]
+    if buildlist.kind_named(line) == "production" and sandbox:
+        return False
+    own, kinds = _words((here or {}).get("sandbox")), SANDBOX if sandbox else LIVE
+    left = said - NO_ORG - kinds
+    names = [_words(n) for n in (organization.get("Name"), (here or {}).get("customer")) if n]
+    return not left or said in names or any(left in (n - kinds, (n | own) - kinds) for n in names) or bool(own) and left == own
+
+
 def build_in(index: dict | None, config: dict | None, org_id: str | None) -> dict | None:
     """The org a yes would build in, as the person can tell it apart: {"name", "says", "production" when it is known to be}. A
     customer's name alone is shared by its production and every sandbox, so it is never enough: the environment is the library's
@@ -185,15 +224,15 @@ def target(plan: dict, folder: pathlib.Path, config: dict | None) -> tuple[str, 
     folder's own files: the config, the library and the spec's org line. An org line that matches nothing here is asked about in its own
     words, never dropped and never another org: a fresh chat has no config, and the build's first read settles which org it is."""
     intake = plan.get("intake") or {}
+    from . import orgread
+    read = orgread.says(plan)
+    if read is not None:  # the org's own answer (issue 734)
+        return read, ""
     met = intake.get("library") if isinstance(intake.get("library"), dict) else {}
     index = (savedlibrary.read(place(folder, str(met.get("folder") or LIBRARY))) or {}).get("index")
     if not intake.get("org_unresolved"):
         return (build_in(index if met else None, config, intake.get("org_id")) or {}).get("says", ""), ""
-    try:
-        line = next((x.partition(":")[2].strip() for x in (folder / "spec.txt").read_text().splitlines() if x.strip().lower().startswith("org:")), "")
-    except OSError:
-        line = ""
-    line = " ".join(line.split()).rstrip("?.")[:120]
+    line = asked_org(org_line(folder))[0]
     if not line:
         return "", ""
     here = [(build_in(index, config, k) or {}).get("says") or str((v or {}).get("name") or k) for k, v in ((config or {}).get("orgs") or {}).items()]

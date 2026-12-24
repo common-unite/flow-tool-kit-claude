@@ -1370,6 +1370,8 @@ def chat_main(args, plan: dict, only) -> int:
                 raise NotYet(NOT_YET[args.chat])
             keeps_its_inputs(args.out, answered=args.answered, **{"from": args.made}, rows=args.rows, plan=args.plan)
             made, reader = saved_rows(args.made), cb.RowsOrg(saved_rows(args.rows, new=True))
+            import orgfacts
+            reader.facts = orgfacts.load(pathlib.Path(args.plan).parent, args.answered)
             row = cb.organization(reader)
             if row is None:
                 print(json.dumps({"reads": reader.needs, "next": "run it through the connector, save what came back under its key in one JSON file, and run this "
@@ -1396,7 +1398,7 @@ def chat_main(args, plan: dict, only) -> int:
                 import wholebuild
                 whole = saved_rows(args.answered)
                 cb.intact(whole)
-                state = wholebuild.carried(state, whole, rows=args.rows)
+                state = wholebuild.carried(wholebuild.given_at_once(state, whole) if args.chat == "access" else state, whole, rows=args.rows)
                 pathlib.Path(args.answered).write_text(json.dumps(whole, indent=1, ensure_ascii=False))
             pathlib.Path(args.out).write_text(json.dumps(state, indent=1, ensure_ascii=False))
             if state.get("yes"):
