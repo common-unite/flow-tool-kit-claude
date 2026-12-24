@@ -36,7 +36,7 @@ The build reads form-design's `plan.json` as it is. It uses these keys and ignor
 | `emails.saved` | An ordinary form with Save Progress: the Save Progress email. Never with stages mode |
 | `emails.resume` | A stages-mode form: the Email me a resume link email |
 | `emails.start` | Optional: the start-form invitation an admin's flow sends |
-| `emails.staff` | Optional: a staff notification, with `to` (one or more addresses). Builds a flow too |
+| `emails.staff` | Optional: a staff notification, with `to` (one or more addresses). Builds a flow too. `"to_later": true` with no `to`: the email alone, its flow once somebody says who gets it (chat writes it) |
 | `name` | The template's developer name: letters, digits and single underscores, starting with a letter, at most 80 characters. Name it for the form and its job (`Volunteer_Application_Confirmation`); a shared one for the organization (`Riverside_Resume_Link`) |
 | `label` | Optional display name; default "<form name> Confirmation" and so on, or the developer name with spaces for a shared template |
 | `subject`, `heading`, `body`, `button` | The words. `button.url` is a full `https://` address or one merge |

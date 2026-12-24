@@ -95,6 +95,59 @@ def plain(text) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", str(text or "").lower()))
 
 
+FOR = re.compile(r"(confirmation|staff|saved|resume):\s*(?=\S)")
+
+
+def for_email(text) -> tuple[str | None, str]:
+    """(the one email an answer is for, the answer): "staff:Bed size" is the staff notice's alone, "Bed size" is every email's."""
+    m = FOR.match(str(text).strip())
+    return (m[1], str(text).strip()[m.end():]) if m else (None, str(text))
+
+
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# An address is taken only from the instruction it belongs to: a verb that leads to it in its own sentence ("contact us at ...", "Email ..."), or a
+# sentence on questions that it ends or that stands right before it ("For questions: ...", "Questions? ...").
+ABOUT = r"\b(?:questions|question(?! \d)|preguntas?|dudas?)\b"
+VERB = r"\b(?:contact|e-?mail|write(?: to)?|reach|ask|escr[ií]b\w+(?: a)?)\b"
+LEADS = re.compile(rf"(?<!your )(?<!their )(?<!we )(?<!we'll )(?<!we\u2019ll )(?<!will ){VERB}(?:\s+(?:us|me))?(?:(?:\s+(?!(?:you|your|yours|yourself|it|this|a copy)\b)[\w'\u2019,-]+){{1,7}}\s*(?:\bat\b|[(:])|\s+at)?\s*:?\s*$", re.I)
+ENDS = re.compile(rf"{ABOUT}(?:[^.?!]*\b(?:at|to|with|is|are|contact)\b)?\s*[:,(]?\s*$", re.I)
+LABEL = re.compile(r"\s*e-?mail\s*:\s*", re.I)  # "Email: ..." alone may be anybody's
+ELSEWHERE = re.compile(r"\b(?:cop(?:y|ies)|b?cc|archiv\w*|forward\w*|receipts?|submissions?|responses?|answers?)\b", re.I)
+NOT_REAL = re.compile(r"\b(?:for example|for instance|examples?|sample|such as|e\.g|like|ejemplo)\b", re.I)
+NOT_WORDS = re.compile(r"sample|default|placeholder|example|option|value", re.I)  # what a person might type, not what the form says
+
+
+def contacts_in(text) -> list[str]:
+    """The addresses a rich text gives to write to, never one that only stands in it (a sample answer, where a copy goes)."""
+    out = []
+    for words in paragraphs(text):
+        for m in ADDRESS.finditer(words):
+            before = re.sub(r"\0(?:\s*(?:,|/|&|\b(?:or|and|o|y)\b))*", "", ADDRESS.sub("\0", words[:m.start()]))  # "a@... or b@...": both are given
+            *earlier, own = re.split(r"(?<=[.?!])\s+", before)
+            asked = bool(earlier and re.search(ABOUT + r"[^.?!]*[.?!]$", earlier[-1], re.I))
+            if NOT_REAL.search(own) or ELSEWHERE.search(own) or m[0].casefold().startswith(("noreply", "no-reply", "donotreply")):
+                continue
+            if ENDS.search(own) or LEADS.search(own) and (asked or not LABEL.fullmatch(own)) or asked and not own.strip():
+                out.append(m[0])
+    return out
+
+
+def write_to(design: dict | None, form: dict) -> str | None:
+    """The address the form itself gives for questions: in its own words after a submission, else its contact, else in the words of its design.
+    One that stands anywhere else is nobody's to propose, and of two nobody knows which."""
+    template = (design or {}).get("template") or {}
+
+    def look(node) -> list[str]:
+        if isinstance(node, dict):
+            return [x for k, v in node.items() if not NOT_WORDS.search(str(k)) for x in look(v)]
+        return [x for v in node for x in look(v)] if isinstance(node, list) else contacts_in(node) if isinstance(node, str) else []
+    for given in (*(contacts_in(template.get(k) or form.get(N + k)) for k in WORDS), ADDRESS.findall(str(((design or {}).get("intake") or {}).get("contact") or "")),
+                  look({k: v for k, v in (design or {}).items() if k != "emails"})):
+        if every := {x.casefold(): x for x in given}:
+            return next(iter(every.values())) if len(every) == 1 else None
+    return None
+
+
 def wanted(texts, known: list[dict]) -> tuple[list[dict], list[str]]:
     """(the questions these texts mean, the texts that mean none or more than one). "Field__c=question=choice;choice" is a question by itself:
     what a chat that looked at the form writes down, and nothing else of it."""
@@ -136,6 +189,10 @@ def asked_in_words(q: dict) -> str:
     """The question as an email says it before its answer: "Where do you garden?" or "Location of garden:"."""
     label = ASIDE.sub("", q["label"]).strip().rstrip(":").strip() or dict(CONTACT_ASKS).get(bare(q["field"])) or re.sub(r"_+", " ", bare(q["field"]).removesuffix("__c"))
     return label if label.endswith("?") else label + ":"
+
+
+def label_of(q: dict) -> str:
+    return asked_in_words(q).rstrip(":")
 
 
 def confirmation(form: str, words: list[str], people: dict, shown: list[str], contact_in, contact: str | None) -> dict:
@@ -200,20 +257,35 @@ def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: 
     design, given = design or {}, given or {}
     drawn, called, told = design.get("emails") or {}, form.get("Name"), []
     known = {bare(q["field"]): q["field"] for q in [*several, *also]} | people
+    asks = list({q["field"]: q for q in [*also, *several]}.values())
+
+    def apart(use: str) -> set[str]:
+        """The answers asked for in another email only: whatever would show one here (the form's own message, the contact lines of a staff notice and
+        its subject), it is left out (issue 724). One asked for twice is in both; one with no email named is in every one."""
+        into: dict = {}
+        for q in [*several, *also]:
+            into.setdefault(bare(q["field"]), []).append(q.get("in") or set())
+        return {f for f, uses_of in into.items() if all(uses_of) and not any(use in x for x in uses_of)}
+    not_there = apart("confirmation") - {FIRST}  # its greeting stays
     source, words = next(((k, w) for k in WORDS for w in [paragraphs((design.get("template") or {}).get(k) or form.get(N + k))] if w), ("", []))
 
     def settled(text: str) -> str | None:
-        """The same words with each merge by its stored name; None where one is not an answer this email knows."""
-        if any(bare(m) not in known for m in merges(text)):
+        """The same words with each merge by its stored name; None where one is not an answer the confirmation may show."""
+        if any(bare(m) not in known or bare(m) in not_there for m in merges(text)):
             return None
         return MERGE.sub(lambda m: "{{" + known[bare(m[1])] + "}}", text)
     kept = [w for w in map(settled, words) if w]
     if len(kept) < len(words):
-        told.append(f"{len(words) - len(kept)} sentence(s) of the form's own message show an answer that was not named, so the email leaves them out.")
-    lines = [(q["field"], f"{asked_in_words(q)} {{{{{q['field']}}}}}") for q in {q["field"]: q for q in [*also, *several]}.values()]
-    rest = [t for f, t in lines if f not in people.values()]  # the ones no email shows by itself
+        told.append(f"{len(words) - len(kept)} sentence(s) of the form's own message show an answer that was not named for it, so the email leaves them out.")
+
+    def shown_in(use: str) -> list[tuple[str, str]]:
+        """The answers this email was asked to show: a question named for one email is in no other."""
+        return [(q["field"], f"{asked_in_words(q)} {{{{{q['field']}}}}}") for q in asks if bare(q["field"]) not in apart(use)]
+    address = contact or write_to(design, form)
     emails: dict = {}
     for use in uses:
+        lines = shown_in(use)
+        rest = [t for f, t in lines if f not in people.values()]  # the ones no email shows by itself
         made = dict(drawn[use]) if isinstance(drawn.get(use), dict) else None
         if made:  # drawn on the canvas, or written by hand, and approved: its words stay, and what was asked for now is added
             pass
@@ -222,14 +294,21 @@ def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: 
             if source and not given.get(use):
                 told.append("The confirmation's words are the form's own " + ("confirmation email text." if source == WORDS[0] else "confirmation page message."))
         elif use == "staff":
-            made = staff(called, people, rest)
+            made = staff(called, {p: f for p, f in people.items() if bare(f) not in apart("staff")}, rest)
         else:
             made = {**resume(), "shared": True, "label": names[use].replace("_", " ")[:80]}
         made = {**made, **{k: v for k, v in (given.get(use) or {}).items() if k in ("subject", "heading", "body", "button")}, "name": names[use]}
         if use not in SHARED:
             made = with_shown(made, lines, contact_in)
+        held_back = not_there if use == "confirmation" else apart(use) if use == "staff" else set()
+        if still := sorted(label_of(q) for q in asks if bare(q["field"]) in held_back & {bare(m) for m in merges(json.dumps(made, ensure_ascii=False))}):
+            told.append(f"The words written for the {'confirmation' if use == 'confirmation' else 'staff notice'} show {' and '.join(still)}, which was asked for in another email: "  # approved: kept, and said
+                        f"{'whoever fills the form in sees it' if use == 'confirmation' else 'staff see it'}. Say so if it should go.")
         if use == "staff":
-            made["to"] = list(staff_to) or made.get("to") or []
+            own = made.get("to") or []
+            made["to"] = list(staff_to) or ([own] if isinstance(own, str) else own) or ([address] if address else [])
+            if not made["to"]:
+                made["to_later"] = True  # the email is made; its flow, which holds the address, once they say who gets it (issue 724)
         emails[use] = made
     if several:
         emails["choices_as"] = way

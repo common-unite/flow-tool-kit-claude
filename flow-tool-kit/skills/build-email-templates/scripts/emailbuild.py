@@ -365,7 +365,9 @@ def check_email(use: str, email: dict, plan: dict, fields: set | None) -> list:
         to = email.get("to") or []
         if isinstance(to, str):
             to = [to]
-        if not to or not all(re.fullmatch(r"[^@\s,]+@[^@\s,]+\.[^@\s,]+", a) for a in to):
+        if not to and email.get("to_later") is True:
+            out.append(("warning", f"{where}: nobody is named to get it yet, so its flow is not made"))
+        elif not to or not all(re.fullmatch(r"[^@\s,]+@[^@\s,]+\.[^@\s,]+", a) for a in to):
             out.append(("error", f"{where}.to: one or more staff email addresses"))
     return out
 
@@ -876,8 +878,9 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
             if use == "staff":
                 to = email.get("to") or []
                 to = [to] if isinstance(to, str) else to
-                flows.append({"name": flow_name(form), "form": form, "template": name, "to": to,
-                              "form_id": next((str(i) for i in (tpl.get("Id"), (plan.get("build") or {}).get("template_id")) if AN_ID.match(str(i))), None)})
+                if to:
+                    flows.append({"name": flow_name(form), "form": form, "template": name, "to": to,
+                                  "form_id": next((str(i) for i in (tpl.get("Id"), (plan.get("build") or {}).get("template_id")) if AN_ID.match(str(i))), None)})
         problems += [(level, f"{slug}: {msg}" if not msg.startswith(slug) else msg) for level, msg in local]
         made = plan.get("build") or {}
         forms.append({"slug": slug, "form_template": form, "id": tpl.get("Id") or made.get("template_id"), "settings": settings,

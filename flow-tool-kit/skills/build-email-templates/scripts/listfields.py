@@ -87,9 +87,26 @@ def own_row(rows: dict, name: str) -> dict | None:
                  or (not n.startswith("FlowToolKit__") and f"{plain(n)}__c".casefold() == name.casefold())), None)
 
 
+# a cut label never ends in one of these: "Which Seed Swap Tables Would You" says no more than "Which Seed Swap Tables"
+SMALL = frozenset("a an and any are as at be by can could did do does for from had has have how if in into is it its like may might my of on or our shall she should so than that the "
+                  "their them then these they this those to us was we were what when where which who will with would you your".split())
+
+
 def list_label(label: str, way: str = LIST) -> str:
+    """The list field's label: the answer's own, shortened at a word where the two are longer than a label may be (issue 724)."""
     end = " Lines" if way == LINES else " List"
-    return label[:LABEL - len(end)].rstrip() + end
+    room, whole = LABEL - len(end), label.strip()
+    if len(whole) <= room:
+        return whole + end
+    kept = whole[:room + 1].rsplit(None, 1)[0].split() if re.search(r"\s", whole[:room + 1]) else []
+    while len(kept) > 1 and kept[-1].strip(".,:;?!()'\"").casefold() in SMALL:
+        kept.pop()
+    return (" ".join(kept).rstrip(" .,:;(-/&") or whole[:room].rstrip()) + end
+
+
+def in_words(labels: list[str], most: int = 15) -> str:
+    """The choices in their order, as the question says them."""
+    return ", ".join(labels[:most]) + (f", and {len(labels) - most} more" if len(labels) > most else "")
 
 
 def multi_selects(org: dict, catalog: dict | None = None) -> dict:
@@ -211,7 +228,7 @@ def offer(m: dict, way: str = LIST) -> dict:
     made = formula(m["api"], m["values"], way)
     if len(made) > MOST:
         return {"why": f"its {len(m['values'])} choices need a formula of {len(made)} characters, and Salesforce takes {MOST}"}
-    return {"name": name, "label": list_label(m["label"], way), "way": way, **({"beside": beside} if beside else {}), "source": m["api"], "source_label": m["label"], "choices": len(m["values"]), "ordered": bool(m.get("ordered")), "formula": made,
+    return {"name": name, "label": list_label(m["label"], way), "way": way, **({"beside": beside} if beside else {}), "source": m["api"], "source_label": m["label"], "choices": len(m["values"]), "order": [label for _, label in m["values"]], "ordered": bool(m.get("ordered")), "formula": made,
             **({"own": in_formula(m["api"], m["there"].get("formula"), way)} if m.get("there") else {}),
             "description": description(m["api"], m["label"], separator(m["values"]), way), "exists": bool(m.get("there"))}
 
@@ -336,11 +353,19 @@ def how(f: dict) -> str:
     return "one on each line" if f.get("way") == LINES else "as a list"
 
 
+def order_said(f: dict) -> str:
+    return "the form's own order" if f.get("ordered") else "the order the org lists them"
+
+
 def already(f: dict) -> str:
     """What the org has for this answer already, and what using or changing it means: said in the first reply (issue 714)."""
     grows = f"A choice added to {f['source_label']} later shows in it only once it is added to its formula."
     if f["exists"]:
-        shown = f": {', '.join(label for _, label in f['own'])}" if f.get("own") else ", which was not read, so the preview may show another"
+        own = [label for _, label in f.get("own") or []]
+        shown = f": {in_words(own)}" if own else ", which was not read, so the preview may show another"
+        asked = f.get("order") or []
+        if f.get("ordered") and own and [x for x in asked if x in own] != [x for x in own if x in asked]:
+            shown += f". The form shows them in another order: {in_words(asked)}"
         return (f"Your org has the field {f['label']} ({f['name']}) already, which shows {f['source_label']} {how(f)}: this email uses it as it is, and no new field is made. "
                 f"The choices keep the order its formula has{shown}. "
                 f"{grows} Changing it changes every email that shows it.")
@@ -388,18 +413,21 @@ def chat(new: list[dict], form: str, read, org, cb) -> tuple[list[dict], list[st
     ids = ", ".join(f"'{cb.whole_id(r['step'])}'" for r in creates)
     names = {**cb.read("fields/names", f"SELECT Id, DeveloperName, NamespacePrefix FROM CustomField WHERE Id IN ({ids})", "fields/names", "The new field: found in the org.", tooling=True),
              "names_of": {r["step"]: r["body"]["fullName"] for r in creates}}
+    if len(creates) == 1:  # one field's whole definition comes with its name, so it is not read again at the end (Salesforce gives it for one record a query)
+        names = {**names, **cb.read("fields/names", f"SELECT Id, DeveloperName, NamespacePrefix, Metadata FROM CustomField WHERE Id = {ids}", "fields/names", "The new field: found in the org.", tooling=True),
+                 "reads_back": creates[0]["step"]}
     free_still = {**cb.read_again("names", cb.get(soql), taken, "Its name and its label: read again."), "until": "set"}
     made = {"step": "set", "kind": "create", "method": "POST", "path": newfields.METADATA_PATH, "type": "PermissionSet", "waits_for": [],
             "body": newfields.body("PermissionSet", name, newfields.set_xml({"label": label, "description": set_says(form)})), "say": f"The permission set {name}: created.",
             "read_back": f"{cb.API}/sobjects/PermissionSet/{cb.whole_id('set')}?fields=" + ",".join(cb.SET_FIELDS),
             "expect": {"Name": name, "NamespacePrefix": org.namespace, "Label": label, "Description": set_says(form)}}
     access = [{**r, "body": {**r["body"], "PermissionsEdit": False}, "say": r["say"].replace("Access to", "Read on")} for r in newfields.grants([(r, r["body"]["fullName"]) for r in creates])]
-    account = {**cb.read("account", f"SELECT CreatedById FROM PermissionSet WHERE Id = '{cb.whole_id('set')}'", "account", "The account this chat is connected with: read."), "field": "CreatedById"}
+    account = {**cb.read("account", f"SELECT CreatedById, {', '.join(cb.SET_FIELDS)} FROM PermissionSet WHERE Id = '{cb.whole_id('set')}'", "account", "The account this chat is connected with: read."), "field": "CreatedById", "reads_back": "set"}
     given = [{**r, "waits_for": cb.waits(r)} for r in newfields.assignments(cb.whole_id("set"), {"people": [cb.whole_id("account")], "names": [wholebuild.OWN]})]
     one = len(new) == 1
     lines = [f"It also needs {'a new field' if one else 'new fields'}. {KEPT}",
              *(f"- New field: {f['label']} ({newfields.stored(f['name'], org.namespace)}), a formula on Form Submission that shows the choices of {f['source_label']} {how(f)}. It knows "
-               f"every choice there now ({f['choices']}); one added later shows only once it is added to the formula." for f in new),
+               f"every choice there now ({f['choices']}), in {order_said(f)}: {in_words(f['order'])}; one added later shows only once it is added to the formula." for f in new),
              f"- New permission set: {label} (API name {name}), with Read on {'that field' if one else 'those fields'} and nothing else, given to {wholebuild.OWN}. "
              "Salesforce shows a field in an email only to a user who can read it.",
              f"One yes covers all of it. If you would rather have no new field, say so: the email then shows the choices as Salesforce keeps them, and says that {NOTE}."]
