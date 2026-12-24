@@ -43,7 +43,8 @@ def fields_for(obj: str, plan: dict, known: set) -> list[str]:
     named = {k.removeprefix(N) for h in holders for k in h if str(k).endswith("__c")}
     wrote = (plan.get("build") or {}).get("wrote")
     texts = {k for x in wrote.values() if isinstance(x, dict) for k in x.get("texts") or ()} if isinstance(wrote, dict) and wrote else set(cb.TEXTS[obj])
-    wanted = {*SENDS[obj], *named, *(texts & set(cb.TEXTS[obj])), *(k for k in cb.CLEARED.get(obj, ()))}
+    sent = {k.removeprefix(N) for k in ((plan.get("build") or {}).get("has") or {}).get(obj) or ()}  # what the last build sent beside those (issue 740: a page's heading style was one more read)
+    wanted = {*SENDS[obj], *named, *sent, *(texts & set(cb.TEXTS[obj])), *(k for k in cb.CLEARED.get(obj, ()))}
     # Name and SystemModstamp are standard: they are on every object
     return ["Id", *sorted({N + k for k in wanted if k.endswith("__c") and N + k in known} | {k for k in wanted if not k.endswith("__c")})]
 
@@ -84,7 +85,7 @@ def keep(state: dict, plan: dict) -> None:
         record = str(state["ids"].get(step) or "")[:15]
         stamp = listed.get(record) or ((state.get("compared") or {}).get(step) or {}).get("stamp") or (before.get(record) or [None])[0]
         if record and stamp:
-            now[record] = [stamp, *said]
+            now[record] = [stamp, *said, "section" if "/section:" in step else "page"]
     if now:
         plan.setdefault("build", {})["as_built"] = now
 
@@ -113,19 +114,29 @@ def familiar(obj: str) -> set:
     return {N + k for k in (*SENDS[obj], *cb.TEXTS[obj], *cb.CLEARED.get(obj, ())) if k.endswith("__c")}
 
 
-def leaves(reader, plan_says: str) -> dict:
-    """What the plan keeps of the fields a build found, for the next change in the same org: the few no build asks about by itself, and the ones the org lacks."""
-    out = {"has": {}, "lacks": {}, "asks": plan_says}
+def leaves(reader) -> dict:
+    """What the plan keeps of the package's own fields a build found, for the next change in the same org: the few no build asks about by itself, and the ones the
+    org lacks. Never what it found about the org's own fields, their choices, who may see them, or a theme: an administrator changes those (issue 740)."""
+    out = {"has": {}, "lacks": {}}
     for obj, fields in reader.package.items():
         out["has"][obj] = sorted(k for k in fields.asked - familiar(obj) if set.__contains__(fields, k))
         out["lacks"][obj] = sorted(k for k in fields.asked | familiar(obj) if not set.__contains__(fields, k))
-    out["has"].update({obj: sorted(names) for obj, names in reader.own.items()})
     return out
 
 
-def use_kept(plan: dict, check: dict, plan_says: str, reader) -> bool:
-    """The fields as the last build in this org found them, so they are not listed again: the package's own, and the form's own object's while the form asks the
-    same questions. False for a plan of an older build or of another org: then they are read."""
+def kept_org(plan: dict) -> dict | None:
+    """The org the last build of this form was made in, as its row: every read of a change goes out with the one that says which org this is, not after it
+    (issue 740). Another org's answer, once it is here, is the one that counts."""
+    build = plan.get("build") or {}
+    check = build.get("namespace_check") or {}
+    if not build.get("template_id") or not isinstance(build.get("lacks"), dict) or not check.get("org_id") or "namespace" not in check:
+        return None
+    return {"Id": check["org_id"], "Name": check.get("name"), "NamespacePrefix": check["namespace"]}
+
+
+def use_kept(plan: dict, check: dict, reader) -> bool:
+    """The package's own fields as the last build in this org found them, so they are not listed again. False for a plan of an older build or of another org:
+    then they are read. The org's own fields are read for every change: they can be gone since."""
     build = plan.get("build") or {}
     if not isinstance(build.get("lacks"), dict) or (build.get("namespace_check") or {}).get("org_id") != check["org_id"]:
         return False
@@ -133,13 +144,20 @@ def use_kept(plan: dict, check: dict, plan_says: str, reader) -> bool:
     for obj in cb.PACKAGE:
         lacking = set(build["lacks"].get(obj) or ())
         reader.package[obj] = Fields((familiar(obj) | set(has.get(obj) or ())) - lacking, reader, obj, lacking)
-    if build.get("asks") != plan_says:
-        return False
-    reader.own.update({obj: set(names) for obj, names in has.items() if obj not in cb.PACKAGE})
     return True
 
 
+def _asked(f: dict, s: dict, of: dict, resolve, namespace: str | None) -> tuple[str, str]:
+    """A question of the plan as (object, field), the field the build writes: an org can have Status__c of its own beside Flow Tool Kit's."""
+    import formchange
+    obj = f.get("object") or (of.get(s.get("component")) or {}).get("object") or s.get("object") or cb.SUBMISSION
+    return formchange.plain_object(obj, namespace), formchange.plain_field(resolve(obj, str(f.get("field") or "")), namespace)
+
+
 # ---------------------------------------------------------------- the next change
+OBJECTS = {"pages": cb.PAGE, "sections": cb.SECTION}
+
+
 def stamps_soql(template_id: str) -> str:
     """Each section and its page, with when each last changed: one read for the whole form."""
     return f"SELECT Id, SystemModstamp, {N}Form_Template_Page__c, {OVER}.SystemModstamp FROM {cb.SECTION} WHERE {OVER}.{TOP}.Id = '{template_id}'"
@@ -149,7 +167,19 @@ def existing(plan: dict, said: dict, template_id: str, known: dict, reader) -> d
     """The form's pages and sections as the org has them. One that is as the last build left it, and as the design has it, is a stub: its Id and its step."""
     build, stubs, named = plan.get("build") or {}, {"pages": [], "sections": []}, {}
     was = build.get("as_built") if isinstance(build.get("as_built"), dict) else {}
+    whole = lambda obj, only: f"SELECT {', '.join(fields_for(obj, plan, known[obj]))} FROM {obj} WHERE Id IN ({cb.quoted(sorted(only))})"  # noqa: E731
+    first, ahead = {}, {}  # what the design says another thing of: read whole with the first reads, not after them (issue 740)
     if was:
+        design: dict = {}
+        for step, of in said.items():
+            design.setdefault(of, []).append(step)
+        wrote = build.get("wrote") if isinstance(build.get("wrote"), dict) else {}
+        for record, kept in was.items():
+            full, w = next(((k, x) for k, x in wrote.items() if k[:15] == record and isinstance(x, dict)), (record, None))
+            kind = kept[3] if len(kept) > 3 else ("page" if w.get("of") else "section") if w else None  # a build before issue 740 kept none: a page by its key
+            if kind and len(design.get(kept[1]) or []) != 1:
+                first.setdefault(f"{kind}s", []).append(full)
+        ahead = {what: reader.query(whole(OBJECTS[what], only)) for what, only in sorted(first.items())}
         rows, there = reader.query(stamps_soql(template_id)), {}
         if reader.needs:
             return {"pages": [], "sections": []}
@@ -157,24 +187,22 @@ def existing(plan: dict, said: dict, template_id: str, known: dict, reader) -> d
             page = str(r.get(N + "Form_Template_Page__c"))
             there[str(r["Id"])[:15]] = (r["Id"], cb.stamp_of(r), page)
             there[page[:15]] = (page, cb.stamp_of(r.get(OVER)), None)
-        design: dict = {}
-        for step, of in said.items():
-            design.setdefault(of, []).append(step)
         if set(there) == set(was):  # nothing was added or taken away since
             for key, (record, stamp, page) in there.items():
                 steps = design.get(was[key][1]) or []
                 if stamp == was[key][0] and len(steps) == 1:
                     stubs["sections" if page else "pages"].append({"Id": record, "stub": steps[0], "holds": was[key][2], **({N + "Form_Template_Page__c": page} if page else {})})
-                else:
+                elif key not in {str(r.get("Id"))[:15] for r in ahead.get("sections" if page else "pages") or ()}:  # somebody changed it since
                     named.setdefault("sections" if page else "pages", []).append(record)
         else:
-            was = {}
+            was, first, ahead = {}, {}, {}
     out = {}
     for what, obj, over in (("pages", cb.PAGE, f"{N}Form_Template__c"), ("sections", cb.SECTION, f"{OVER}.{N}Form_Template__c")):
-        only = named.get(what)
-        where = f"Id IN ({cb.quoted(sorted(only))})" if was and only else f"{over} = '{template_id}'"
-        rows = reader.query(f"SELECT {', '.join(fields_for(obj, plan, known[obj]))} FROM {obj} WHERE {where}") if only or not was else []
-        if not reader.needs and was and only and {str(r.get("Id"))[:15] for r in rows} != {x[:15] for x in only}:
+        only = named.get(what) or []
+        rows = [*(ahead.get(what) or [])]
+        if only or not was:
+            rows += reader.query(whole(obj, only) if was else f"SELECT {', '.join(fields_for(obj, plan, known[obj]))} FROM {obj} WHERE {over} = '{template_id}'")
+        if not reader.needs and was and only and {x[:15] for x in only} - {str(r.get("Id"))[:15] for r in rows}:
             raise cb.BuildError(f"The read of {len(only)} of the form's {what} came back without {'it' if len(only) == 1 else 'all of them'}, so this update cannot say what it changes. Nothing was "
                                 "written. Run that read again and save every row it gives (no access to the record, or an empty answer, is said to the person as it is).")
         out[what] = [*stubs[what], *rows]
@@ -236,29 +264,24 @@ def only_changes(requests: list, ids: dict, rows: list) -> tuple[list, list]:
     return [*out, cb.listing("page"), cb.listing("section")], same
 
 
-def newly_asked(requests: list, ids: dict, rows: list, build: dict | None = None, namespace: str | None = None) -> set[tuple[str, str]]:
-    """{(object, field)} the form asks from now on and did not before: who may fill them in, and their choices, are said of these."""
+def newly_asked(requests: list, ids: dict, rows: list, namespace: str | None = None, components=()) -> set[tuple[str, str]]:
+    """{(object, field)} the form asks from now on and did not before: who may fill them in, and their choices, are said of these.
+    components: the designs of the org's components its sections leave, whose questions were on the form."""
     import formchange
     held, now = cb.held_rows(rows), set()
-    was = {(formchange.plain_object(obj, namespace), formchange.plain_field(k, namespace)) for obj, names in ((build or {}).get("has") or {}).items() if obj not in cb.PACKAGE for k in names}  # a reused component's own questions too
+    was = {x for design in components for x in formchange.asked_on(design, namespace)}
     for row in held.values():
         was |= formchange.asked_on(row.get(N + "FormConfigJSON__c"), namespace)
     for r in requests:
         if r["kind"] != "read" and r.get("object") == cb.SECTION:
             now |= formchange.asked_on(r["body"].get(N + "FormConfigJSON__c"), namespace)
-    return {(obj, k) for obj, k in now if not {(obj, k), (obj, k.removeprefix(N.casefold()))} & was}
+    return now - was
 
 
-def only_asking(plan: dict, new_fields: set, namespace: str | None = None) -> dict:
+def only_asking(plan: dict, new_fields: set, namespace: str | None = None, resolve=lambda obj, name: name) -> dict:
     """The plan with those questions alone, for what an update says of who may fill in the fields it adds."""
-    import formchange
     of = {c.get("key"): c for c in plan.get("components") or []}
-
-    def keeps(f: dict, s: dict) -> bool:
-        obj = f.get("object") or (of.get(s.get("component")) or {}).get("object") or s.get("object") or cb.SUBMISSION
-        obj, name = formchange.plain_object(obj, namespace), formchange.plain_field(f.get("field"), namespace)
-        return bool({(obj, name), (obj, N.casefold() + name)} & new_fields)  # a plan may leave the package's prefix out
-    return {**plan, "pages": [{**p, "sections": [{**s, "fields": [f for f in s.get("fields") or [] if keeps(f, s)]} for s in p.get("sections") or []]} for p in plan.get("pages") or []]}
+    return {**plan, "pages": [{**p, "sections": [{**s, "fields": [f for f in s.get("fields") or [] if _asked(f, s, of, resolve, namespace) in new_fields]} for s in p.get("sections") or []]} for p in plan.get("pages") or []]}
 
 
 def texts_again(requests: list, ids: dict, rows: list) -> list:
@@ -288,7 +311,7 @@ def about(changes: list, later: list, new_fields: set, pictures=()) -> list:
     said, out = "\n".join(changes), []
     for row in later:
         kind = row.get("follow_up")
-        if kind in ("pictures to upload and assign", "turning the form's emails on"):  # each says itself when it is news
+        if kind in ("pictures to upload and assign", "turning the form's emails on", "questions a site's guest user cannot read"):  # each says itself when it is news
             out.append(row)
         elif kind in ("access to this form's own fields", "picklist values by record type", "guest access to this form's own fields"):
             out += [row] if new_fields else []

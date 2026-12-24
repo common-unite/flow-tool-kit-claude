@@ -189,6 +189,24 @@ def batch(plans: list, folder) -> list[dict]:
     return reader.needs
 
 
+def of_a_change(plan: dict, reader) -> Facts:
+    """What an administrator can change on a built form's fields between two builds: that each is there, its choices, who may see and fill it in, and what an active
+    site's guest can. Read for every change, in one batch with the form's own records, never taken from the last build or from what was read with the design
+    (issue 740). While an answer is not here yet its rows are empty and reader.needs says so."""
+    asked = [r for r in reads([plan]) if r["kind"] in ("fields", "values", *MAY_BE_REFUSED) or r["soql"] in (cb.ORGANIZATION, VIEW_SETUP, guestread.SITES)]
+    reader.facts, rows = None, {}
+    for r in asked:
+        try:
+            reader.ask(r["soql"], r["tooling"])  # one that is here already is marked as what the question rests on
+        except BuildError:  # refused: whoever asks for it says so
+            pass
+        rows[r["key"]] = reader.saved.get(r["key"], [])
+    for need in reader.needs:
+        if any(need["key"] == r["key"] and (r["kind"] in MAY_BE_REFUSED or r["soql"] in (VIEW_SETUP, guestread.SITES)) for r in asked):
+            need["if_refused"] = REFUSED
+    return Facts({"asked": asked, "rows": rows})
+
+
 def keep(folder, rows: dict) -> list[str]:
     """The answers, into the file beside the plan. What came back for no key is returned, by what it was to say."""
     held = _load(folder)

@@ -30,6 +30,7 @@ _SHARED_LIB = SKILL_DIR.parents[1] / "shared" / "lib"  # the plugin's one shared
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import headings  # noqa: E402  how the package draws a heading, and the limit its words need
+import placeholders  # noqa: E402  the words still in brackets on the form
 import pagewords  # noqa: E402  the words it shows around a page's sections, and the footer
 import siblings  # noqa: E402
 
@@ -747,7 +748,8 @@ def after_build(path: pathlib.Path, plan: dict, org, settings: dict, report: dic
     result = check(copy.deepcopy(plan), org, settings.get("audiences"), path.parent, url)
     record(path, plan, result)
     report.pop("before_you_share_it", None)
-    out = {"result": result["say"], "rendered": {k: v for k, v in result.items() if k != "say"}, **report}
+    waiting = placeholders.after(plan)  # said first: the form shows them to everyone who opens it (issue 740)
+    out = {**({"placeholders": waiting} if waiting else {}), "result": result["say"], "rendered": {k: v for k, v in result.items() if k != "say"}, **report}
     if result["status"] != "passed":
         out["before_you_share_it"] = PREVIEW
     return out

@@ -96,6 +96,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under 
 from sforg import BuildError, quoted  # noqa: E402
 from readanswer import (NO, announced, as_asked, build_new, later_steps, library_named, odd, offered, one_line, org_names, plain, repeats, reused_by_default, unseen,
                         why_not, without_org, yes_pattern)  # noqa: E402,F401  whether an answer is a yes: the other scripts call these on this one
+import headings  # noqa: E402  which org answers for its Form Style (issue 740)
 import builtrecord  # noqa: E402  the plan's own record of what was built (issue 726)
 import restates  # noqa: E402  a yes that says the plan again (issue 705)
 import shortform  # noqa: E402  a section's form, short as it is written and whole as it is compared (issue 671)
@@ -508,11 +509,11 @@ class RowsOrg:
         """Whether this org can answer for its Form Style: only the one the package is made in. Everywhere else the read failed with
         "sObject type is not supported" on the person's screen, for an answer it can never give (issue 734)."""
         rows = self.saved.get(row_key(ORGANIZATION))
-        return rows is not None and answer_rows(rows)[0].get("NamespacePrefix") == N.removesuffix("__")
+        return rows is not None and headings.styles_open(answer_rows(rows)[0].get("NamespacePrefix"))
 
     def query(self, soql: str) -> list[dict]:
-        if soql == "SELECT NamespacePrefix FROM Organization" and row_key(ORGANIZATION) in self.saved:
-            return self.ask(ORGANIZATION)  # that row is here already
+        if soql == "SELECT NamespacePrefix FROM Organization" and (row_key(ORGANIZATION) in self.saved or any(n["key"] == row_key(ORGANIZATION) for n in self.needs)):
+            return self.ask(ORGANIZATION)  # that row is here already, or asked for in this very batch
         return self.ask(soql)
 
     def listed(self, obj: str) -> set[str]:
@@ -1234,6 +1235,8 @@ def not_listed(plan: dict, state: dict) -> list[str]:
     matches = [(c, c["library_match"]) for c in plan.get("components") or [] if (c.get("library_match") or {}).get("name")]
     listed, there = {one(m) for m in state.get("library") or []}, {one(m) for _, m in matches}
     listed |= {one(c["library_match"]) for c in (state.get("as_planned") or {}).get("components") or [] if (c.get("library_match") or {}).get("answer") == "new"}  # said new, before this question
+    import libraryreuse
+    listed |= {one(c["library_match"]) for c in libraryreuse.offered_before(state.get("as_planned") or {})}  # a build of this form offered it, so this question did not
     new = [m for c, m in matches if not m.get("answer") and c.get("decision") != "reuse" and one(m) not in listed]
     return [m.get("question") or m["name"] for m in new] + [f"{m.get('label') or m['name']} is not offered for {m.get('section') or 'its section'} any more."
                                                            for m in state.get("library") or [] if one(m) not in there]
@@ -3089,7 +3092,15 @@ def as_designed(later: list) -> str:
 
 
 def closing(state: dict) -> dict:
-    """The words a reply about this build opens with, from what the comparison found and from nothing else."""
+    """The words a reply about this build opens with, from what the comparison found and from nothing else. A placeholder that went onto the form comes
+    before them all (issue 740): a form is not ready to share while its thank-you page says "[program contact]"."""
+    out = _closing(state)
+    if state.get("placeholders") and not out["compared"]["not_sent"]:
+        out["say_first"] = "\n\n".join(x for x in (state["placeholders"], out["say_first"]) if x)
+    return out
+
+
+def _closing(state: dict) -> dict:
     found, org = found_out(state), state.get("org") or state["namespace_check"].get("name")
     writes = [r for r in state["requests"] if r["kind"] != "read" and not r.get("fix")]
     pages, sections = (sum(r.get("object") == kind for r in writes) for kind in (PAGE, SECTION))

@@ -54,6 +54,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import brandkit  # noqa: E402  (puts ../../shared/lib on the path)
 import brandimages  # noqa: E402  the words to upload and assign pictures chat never uploads: one copy, build-template says them too
+import headings  # noqa: E402  which org answers for its Form Style (issue 740)
 import picturecheck  # noqa: E402
 
 API = "v62.0"
@@ -66,7 +67,6 @@ QUERIES = {
     "assets": "SELECT Id, DeveloperName, MasterLabel, NamespacePrefix, IsVisibleByExternalUsers, ContentDocumentId FROM ContentAsset",
     "checksums": "SELECT ContentDocumentId, Checksum, FileExtension FROM ContentVersion WHERE IsLatest = true AND ContentDocumentId IN (SELECT ContentDocumentId FROM ContentAsset)",
     "libraryDocs": "SELECT ContentDocumentId FROM ContentWorkspaceDoc WHERE ContentWorkspaceId = '<library Id>'",
-    "styleRow": "SELECT <every field of the setting> FROM FlowToolKit__Form_Style_Defaults__c WHERE SetupOwnerId = '<org Id>'",
     "folders": "SELECT Id, Name FROM ContentFolder WHERE ParentContentFolderId = '<root folder Id>' (only when the library has a RootContentFolderId)",
     "subfolders": "SELECT Id, Name, ParentContentFolderId FROM ContentFolder WHERE ParentContentFolderId IN ('<each Id from folders>') "
                   "(only when folders found any)",
@@ -81,15 +81,14 @@ def kind_folder(role):
     return "photos" if role.startswith("photos/") else KIND_FOLDERS.get(role)
 
 STATE_SHAPE = {
-    "orgId": "00D000000000001AAA", "orgNamespace": None, "namespace": "FlowToolKit__",
+    "orgId": "00D000000000001AAA", "orgNamespace": None, "namespace": None,
     "library": {"Id": "058000000000001AAA", "RootContentFolderId": None},
     "assets": [{"Id": "03S000000000001AAA", "DeveloperName": "Riverside_Logo", "NamespacePrefix": None, "IsVisibleByExternalUsers": True,
                 "ContentDocumentId": "069000000000001AAA", "Checksum": "<md5>"}],
     "libraryDocs": ["069000000000001AAA"],
     "folders": [{"Id": "07H000000000001AAA", "Name": "Riverside Community Garden"},
                 {"Id": "07H000000000002AAA", "Name": "logos", "ParentContentFolderId": "07H000000000001AAA"}],
-    "styleFields": ["FlowToolKit__Color_Primary__c", "..."],
-    "styleRow": {"Id": "a00000000000001AAA", "FlowToolKit__Color_Primary__c": None},
+    "styleFields": None, "styleRow": None,  # the org's Form Style defaults: a protected setting, never read here
 }
 
 
@@ -157,7 +156,7 @@ def collect(org):
                         for r in query(QUERIES["subfolders"].split(" (only")[0].replace("<each Id from folders>", ids), org)]
     state = {"orgId": org_id, "orgNamespace": organization.get("NamespacePrefix"), "library": {k: library.get(k) for k in ("Id", "Name", "RootContentFolderId")} if library else None,
              "assets": assets, "libraryDocs": docs, "folders": folders, "namespace": None, "styleFields": None, "styleRow": None}
-    for namespace in ("FlowToolKit__", ""):
+    for namespace in ("FlowToolKit__",) if headings.styles_open(state["orgNamespace"]) else ():  # no other org answers for it (issue 740)
         try:
             described = sf(["sobject", "describe", "--sobject", f"{namespace}Form_Style_Defaults__c"], org)
         except OrgError:
@@ -537,8 +536,7 @@ def command(argv=None):
     p.add_argument("--state", help="an org-state.json from collect (default: read the org now)")
     a = parser.parse_args(argv)
     if a.command == "queries":
-        print(json.dumps({"queries": QUERIES, "describe": "the field names of FlowToolKit__Form_Style_Defaults__c (styleFields)",
-                          "stateShape": STATE_SHAPE}, indent=1))
+        print(json.dumps({"queries": QUERIES, "stateShape": STATE_SHAPE}, indent=1))
         return 0
     if a.command == "older-file":
         try:

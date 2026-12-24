@@ -1265,7 +1265,7 @@ def found_plans(build: str, given=None) -> list:
 
 def found_config(build: str, given=None):
     """(path, config): the one passed, else flow-tool-kit.json in the build's folder or one above it, or the current folder."""
-    if given:
+    if given and os.path.isfile(given):  # one that is not there is looked for beside the build (issue 740)
         return given, read_json(given, "config")
     for start in (os.path.dirname(os.path.abspath(build)), os.getcwd()):
         while True:

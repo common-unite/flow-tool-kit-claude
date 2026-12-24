@@ -132,7 +132,7 @@ FTK = [
     {"key": "style_defaults", "optional": True,
      "soql": f"SELECT SetupOwnerId, {NS}Color_Primary__c, {NS}Color_On_Primary__c, {NS}Font_Family__c, {NS}Font_Family_Heading__c, "
              f"{NS}Default_Logo__c, {NS}Default_Logo_Alt_Text__c FROM {NS}Form_Style_Defaults__c",
-     "why": "the brand in the org's Form Style defaults (a protected setting: an installed package may refuse this read)"},
+     "why": "the brand in the org's Form Style defaults (a protected setting: asked only in the org the package is made in)"},
     {"key": "themes", "optional": True,
      "soql": f"SELECT QualifiedApiName, NamespacePrefix, MasterLabel, {', '.join(NS + f for f in THEME_FIELDS)} FROM {NS}Form_Theme__mdt",
      "why": "the Form Themes, so a new form can wear the one the org's templates wear (public custom metadata)"},
@@ -583,6 +583,11 @@ def chosen(raw, fields=None, detail=None):
     return picked
 
 
+def styles_open(raw):
+    """Whether this org answers for its Form Style defaults: only the one Flow Tool Kit is made in. Everywhere else the read failed on the person's screen (issue 740)."""
+    return val((records(raw, "org") or [{}])[0], "NamespacePrefix") == NS.removesuffix("__")
+
+
 def next_queries(raw, fields=None, detail=None, templates=None, page_chars=PAGE_CHARS, budget=DETAIL_CHARS):
     """The queries raw.json still needs, each {key, soql, tooling, optional, why} (a paged one also {page, limit}).
     [] means the reads are complete.
@@ -595,7 +600,7 @@ def next_queries(raw, fields=None, detail=None, templates=None, page_chars=PAGE_
     no_package = ran(raw, "platform_objects") and not failed(raw, "platform_objects") and not ftk_present(raw)
     first = []
     for query in (FIRST if no_package else FIRST_READ):
-        if pending(raw, query["key"]):
+        if pending(raw, query["key"]) and (query["key"] != "style_defaults" or styles_open(raw)):
             first.append(page_of(query, raw, page_chars) if query["key"] in PAGED else dict(query))
     first = [q for q in first if q is not None]  # a custom metadata read waiting for the forms read's partitions
     later = field_queries(raw, fields) if fields is not None else []

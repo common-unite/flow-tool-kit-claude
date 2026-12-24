@@ -18,7 +18,7 @@ The kit is the "<Organization> brand" design system ([brand-design-system.md](br
 | The Asset Library (`ContentWorkspace`) | Where every image goes |
 | Every `ContentAsset`, and the `Checksum` of each one's latest `ContentVersion` | `Checksum` is the file's MD5, so an image already in the org is found without downloading anything |
 | `ContentWorkspaceDoc` for the library | Which of those files are already in the library |
-| The fields of `FlowToolKit__Form_Style_Defaults__c` and its org row (`SetupOwnerId` = the org Id) | Add-only needs the current values. It is a protected setting; when the read is refused, the save falls back to the import file |
+| The fields of `FlowToolKit__Form_Style_Defaults__c` and its org row (`SetupOwnerId` = the org Id) | Add-only needs the current values. It is a protected setting, asked only in the org Flow Tool Kit is made in; in every other org nothing is asked and the save writes the import file |
 
 In chat, put the results in `org-state.json` in the shape `orgsave.py queries` prints (`stateShape`), then run `orgsave.py chat _brand/<slug> --state org-state.json`, with `--org-wide` only when the person answered org-wide for this save ([In chat](#in-chat-the-person-uploads-the-pictures)).
 
@@ -74,7 +74,7 @@ The hover and pressed shades follow the brand color by themselves. Layout values
 
 For each field: blank takes the kit's value; the same value does nothing; a different value stays, and the plan reports it under `keptOrgValue`. The write is one `POST /sobjects/FlowToolKit__Form_Style_Defaults__c` (with `SetupOwnerId` = the org Id) when the org has no row yet, or one `PATCH` of the row.
 
-**When the org refuses** the read or the write, the save writes `global-styles-import.json` and carries on. In Form Builder, open **Global Styles**, select **Import**, paste the file, **Preview import**, then **Save org defaults**. Import replaces every saved org style, so the file holds the org's current values plus the brand. When even the current values could not be read, the file holds only the brand: export the Global Styles first, then `python3 scripts/brandkit.py global-styles brand-kit.json --org-wide --export exported.json --out global-styles-import.json` merges them. Set Default Logo in the same tab with **Select Image**.
+**In every org that installed the package** (the setting is protected), the save writes `global-styles-import.json` and carries on. In Form Builder, open **Global Styles**, select **Import**, paste the file, **Preview import**, then **Save org defaults**. Import replaces every saved org style, so the file holds the org's current values plus the brand. When even the current values could not be read, the file holds only the brand: export the Global Styles first, then `python3 scripts/brandkit.py global-styles brand-kit.json --org-wide --export exported.json --out global-styles-import.json` merges them. Set Default Logo in the same tab with **Select Image**.
 
 ## In chat: the person uploads the pictures
 

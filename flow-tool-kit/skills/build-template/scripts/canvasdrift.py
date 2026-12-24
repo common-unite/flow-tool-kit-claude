@@ -210,7 +210,7 @@ def as_reused(before: dict, after: dict) -> dict:
     reused = {c.get("key"): c["library_match"].get("name") for c in after.get("components") or []
               if c.get("decision") == "reuse" and (c.get("library_match") or {}).get("answer") == "reuse"}
     out = json.loads(json.dumps(before))
-    for c in libraryreuse.library_asks(out):
+    for c in libraryreuse.unanswered(out):
         if reused.get(c.get("key")) == c["library_match"]["name"]:
             libraryreuse.reuse_it(out, c)
     return out

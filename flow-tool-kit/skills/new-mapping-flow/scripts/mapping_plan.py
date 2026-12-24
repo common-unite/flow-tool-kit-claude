@@ -74,7 +74,7 @@ def read_json(path: pathlib.Path | None) -> dict:
 
 
 def find_config(plan_path: pathlib.Path, explicit: str | None) -> tuple[dict, str | None]:
-    if explicit:
+    if explicit and pathlib.Path(explicit).is_file():  # one that is not there is looked for beside the plan (issue 740)
         return read_json(pathlib.Path(explicit)), explicit
     folder = plan_path.resolve().parent
     for candidate in [folder, *folder.parents]:

@@ -16,9 +16,42 @@ from sforg import BuildError
 
 def library_asks(plan: dict) -> list[dict]:
     """The components with a component library match not answered yet (form-design's library_match, issue 545): the canvas
-    drew each as a suggestion, and the one build question names each. The strong ones are answered before it (with_defaults); one left here is built new unless the yes names it."""
+    drew each as a suggestion, and the one build question names each. The strong ones are answered before it (with_defaults); one left here is built new unless the yes names it.
+    One a build of this form offered already is not offered with every change after it (issue 740): the person can still name it."""
+    before = offered_before(plan)
+    return [c for c in unanswered(plan) if not any(c is x for x in before)]
+
+
+def offered_before(plan: dict) -> list[dict]:
+    """The matches the last build of this form offered in these very words, for that section. A form built by an older version kept no list: there a match is taken
+    as offered only while its section and its component are as that build left them (as_built has a digest of both, the match in it)."""
+    build = plan.get("build") or {}
+    if not build.get("template_id"):
+        return []
+    if isinstance(build.get("offered"), list):
+        return [c for c in unanswered(plan) if offer(c) in build["offered"]]
+    import asbuilt
+    left = {kept[1] for kept in (build.get("as_built") or {}).values()} if isinstance(build.get("as_built"), dict) else set()
+    now = asbuilt.says(plan)
+    of = {s.get("component"): now[f"page:{n}/section:{m}"] for n, p in enumerate(plan.get("pages") or [], 1) for m, s in enumerate(p.get("sections") or [], 1)}
+    return [c for c in unanswered(plan) if of.get(c.get("key")) in left]
+
+
+def offer(c: dict) -> str:
+    """One offer as two are compared: the section's component, and all the match says."""
+    import asbuilt
+    return asbuilt.digest([c.get("key"), {k: v for k, v in c["library_match"].items() if k not in ("answer", "by_default")}])
+
+
+def unanswered(plan: dict) -> list[dict]:
+    """The components with a component library match nobody has answered."""
     return [c for c in plan.get("components") or [] if (c.get("library_match") or {}).get("name")
             and not c["library_match"].get("answer") and c.get("decision") != "reuse"]
+
+
+def offered(plan: dict) -> list[str]:
+    """What the plan keeps of the offers once this question was answered: each match nobody answered, now or before."""
+    return sorted(offer(c) for c in unanswered(plan))
 
 
 def with_defaults(plan: dict, new: list[str]) -> tuple[dict, list[str]]:
@@ -191,7 +224,7 @@ def reuse_words(matches: list[dict]) -> dict[str, set[int]]:
 def take_library_answers(plan: dict, names: list[str]) -> list[str]:
     """The answers given with the yes (--reuse): a named match becomes a reuse of that component, recorded as a catalog match
     answered reuse; every other match is built new, and says so. Returns the names that are no match, so nothing is guessed."""
-    asks = library_asks(plan)
+    asks = unanswered(plan)
     # One answered reuse already (a chat dry run run again after its reads) is the same answer
     offered = asks + [c for c in plan.get("components") or [] if (c.get("library_match") or {}).get("answer") == "reuse"]
     by_name = reuse_words([c["library_match"] for c in offered])
