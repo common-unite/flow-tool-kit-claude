@@ -5,7 +5,7 @@ description: Builds the emails a Flow Tool Kit (FTK) Form Template sends (confir
 
 # Build Email Templates
 
-**In claude.ai chat, stop reading here**, read [references/from-chat.md](references/from-chat.md): the whole path there, every query and request printed. Read no other page and look up nothing in the org first.
+**In claude.ai chat, stop reading here**, and run `python3 scripts/chatemail.py start`. It prints [references/from-chat.md](references/from-chat.md), the whole path there. Read no other page and look up nothing in the org first.
 
 Every real form needs a confirmation, and most need a way back to a saved draft. This skill turns the emails form-design drew (or a short brief) into Lightning Email Templates on Form Submission, so each email merges the respondent's own answers, wraps them in the organization's letterhead, names them on the Form Template, and sends one test to prove it.
 
@@ -43,9 +43,7 @@ Every one offers **A. do it now, or B. list it as a follow-up**. A yes covers on
 | claude.ai chat, with a Salesforce connector | `chatemail.py all` builds and previews in code execution and asks. Then, while the `Email templates` route is on (What chat builds, Chat's routes, [../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)), `chatemail.py go` makes what its one question named: the templates (a staff notification's too), a list field with its access, and the names on the Form Template. While that route says `not yet`, say one line and hand over `build.json` and the template files: "Not from chat yet: putting the email in your org. Its files are ready for Claude Code, or for someone in Setup." Never a test email from chat, whoever asks |
 | claude.ai chat, no connector | Build and preview in code execution, then hand the person `build.json` and the template files |
 
-Say first what stays out of chat: a staff notification's flow (handed over), the answers PDF's running user, the test.
-
-**In chat, the whole path is two commands**, `chatemail.py all` and `chatemail.py go`: write nothing in the org with requests of your own.
+Say first what stays out of chat: a staff notification's flow (handed over), the answers PDF's running user, the test. In chat, write nothing in the org but through `chatemail.py`.
 
 ## Before building
 

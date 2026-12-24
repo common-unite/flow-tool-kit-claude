@@ -20,220 +20,23 @@ import json
 import re
 
 import apiname
+from formquestions import CONTACT_ASKS, CONTACT_COMPONENT, EMAIL, FIELD, FIRST, LAST, N, PHONE, bare, questions
 from letterhead import MERGE, merges  # what a merge is: the renderer's own rule
 
-N = "FlowToolKit__"
-FIRST, LAST, EMAIL, PHONE = "Contact1_First_Name__c", "Contact1_Last_Name__c", "Contact1_Email__c", "Contact1_Phone__c"
 SAMPLES = {FIRST: "Jordan", LAST: "Rivera", EMAIL: "jordan@example.org", PHONE: "555-0142"}
 RESUME = "{{" + N + "Internal_Resume_Link__c}}"
 WORDS = ("Email_Template_Body_Confirmation__c", "Confirmation_Page_Message__c")  # the form's own words after a submission, the email's first
-FIELD = re.compile(r"[A-Za-z]\w*__c")
 ASIDE = re.compile(r"\s*\((?:please\s+)?(?:check|select|choose|pick|mark|tick)\b[^)]*\)", re.I)  # "(check all that apply)" is for the form, not the email
-
-
-def bare(name) -> str:
-    """A field's name with no package's or form's prefix."""
-    return str(name or "").split(".")[-1].replace("*__", "").removeprefix(N)
-
-
-def choices(options) -> list[str]:
-    return [str(o.get("value", o.get("label")) if isinstance(o, dict) else o) for o in options or []]
-
-
-SUBMISSION = "Form_Submission__c"
-REPEATS = ("Repeater", "Table")
-NOT_WORDS_IN = ("SignaturePad", "FileUpload", "ImageUpload")  # a picture or a file: "all" leaves it out, and it is still shown when it is named
-ROWS, ELSEWHERE_KEPT, UNREAD = "rows", "elsewhere", "unread"  # why an answer cannot be merged
-
-
-def copied(mapping) -> dict[str, str]:
-    """{a field of the component's own object, bare and in lower case: the Form Submission field its answer is copied to}: from the plan's
-    form_template_mapping ({component field: submission field}) or the package's own Submission Field Map (the other way round, with a lookupField)."""
-    if isinstance(mapping, str):
-        try:
-            mapping = json.loads(mapping)
-        except ValueError:
-            return {}
-    fields = mapping.get("fields") if isinstance(mapping, dict) else None
-    if not isinstance(fields, dict):
-        return {}
-    pairs = [(own, to) for to, own in fields.items()] if "lookupField" in mapping else [(own, t) for own, to in fields.items() for t in (to if isinstance(to, list) else [to])]
-    out: dict = {}
-    for own, to in pairs:
-        to = str(to or "").replace("*__", N)
-        if own and FIELD.fullmatch(to):
-            out.setdefault(bare(own).casefold(), to)
-    return out
-
-
-def on_submission(field, obj, mapping: dict) -> str | None:
-    """The Form Submission field that holds this question's answer, whatever object the question is on; None when none does."""
-    name = str(field or "").replace("*__", N)
-    if bare(obj or SUBMISSION) != SUBMISSION and not name.startswith((N + "Contact1_", N + "Contact2_")):  # those are the submission's whatever object a row names
-        return mapping.get(bare(name).casefold())
-    return name if FIELD.fullmatch(name) else None
-
-
-def contact_asks(have) -> list[dict]:
-    """What the package's own contact component asks, without what is there already."""
-    return [{"field": N + f, "label": label, "required": False, "new": True, "options": [], "several": False} for f, label in CONTACT_ASKS if N + f not in have]
-
-
-def asked_in(design: dict | None, held: dict | None = None):
-    """(a question whose answer an email of the submission can merge, or None; its label; why not), of every section in the design's own order: one on
-    a Contact or another object by the submission field its component copies the answer to (issue 732). `held` is components_held of the org's rows."""
-    components = {c.get("key"): c for c in (design or {}).get("components") or [] if isinstance(c, dict)}
-    to_read = {n for names in unread(design) for n in names}
-    for page in (design or {}).get("pages") or []:
-        for section in page.get("sections") or []:
-            component = components.get(section.get("component")) or {}
-            stored_one = (held or {}).get(plain_name(component.get("name"))) or {}
-            mapping = {**(CONTACT_MAP if plain_name(component.get("name")) == CONTACT_COMPONENT else {}), **copied(stored_one.get("map")), **copied(component.get("submission_field_map")), **copied(component.get("form_template_mapping") or section.get("form_template_mapping"))}
-            repeats = section.get("component_type") in REPEATS or section.get("Component_Type__c") in REPEATS
-            fields = section.get("fields") or (component.get("section") or {}).get("fields") or []
-            for f in fields:
-                if not f.get("field"):
-                    continue
-                name = on_submission(f["field"], f.get("object") or component.get("object") or section.get("object"), mapping)
-                label = str(f.get("label") or "")
-                if repeats or not name:
-                    if not (f.get("control") == "Address" and (f.get("variant") or "Address") == "Address"):  # the row that only draws an address: its parts follow
-                        yield None, label or bare(f["field"]), ROWS if repeats else UNREAD if plain_name(component.get("name")) in to_read and not stored_one.get("map") else ELSEWHERE_KEPT
-                    continue
-                yield {"field": name, "label": label, "options": choices(f.get("options")), "required": bool(f.get("required")), "new": bool(f.get("new_field")),
-                       "several": f.get("control") == "MultiPicklist", **({"no_words": True} if f.get("control") in NOT_WORDS_IN else {})}, label, None
-            if not fields:  # a reused component whose questions the design does not repeat
-                asks = contact_asks(()) if plain_name(component.get("name")) == CONTACT_COMPONENT else stored_one.get("questions") or []
-                yield from ((q, q["label"], None) for q in asks)
-                if not asks and plain_name(component.get("name")) in to_read:
-                    yield None, str(component.get("label") or section.get("Header_Title__c") or section.get("Title__c") or component["name"]), UNREAD
 
 
 def of_design(design: dict | None, held: dict | None = None) -> list[dict]:
     """The questions whose answers are on the Form Submission, in the design's own order, each section's."""
-    return [q for q, _, _ in asked_in(design, held) if q]
+    return questions(design, held=held)[0]
 
 
-def left_out(design: dict | None, held: dict | None = None) -> list[tuple[str, str]]:
-    """[(a question no email of the submission can show, why)]"""
-    return list(dict.fromkeys((label, why) for q, label, why in asked_in(design, held) if not q))
-
-
-CONTACT_ASKS = ((FIRST, "First Name"), (LAST, "Last Name"), (EMAIL, "Email"), (PHONE, "Phone"))  # what the package's own contact component asks
-CONTACT_MAP = {"firstname": N + FIRST, "lastname": N + LAST, "email": N + EMAIL, "phone": N + PHONE}
-CONTACT_COMPONENT = N + "Primary_Contact_Default"
-
-
-def plain_name(name) -> str:
-    """A component's name as the org keeps it, without the version a section may add to it."""
-    return re.sub(r"_v\d+$", "", str(name or "").replace("*__", N))
-
-
-def unread(design: dict | None) -> tuple[list[str], list[str]]:
-    """(the record components, the metadata components) of the design whose map or questions it does not hold, and which are read in the org."""
-    records, metadata = set(), set()
-    components = {c.get("key"): c for c in (design or {}).get("components") or [] if isinstance(c, dict)}
-    for page in (design or {}).get("pages") or []:
-        for section in page.get("sections") or []:
-            c = components.get(section.get("component")) or {}
-            name = plain_name(c.get("name"))
-            if c.get("decision") != "reuse" or not name or name == CONTACT_COMPONENT or section.get("component_type") in REPEATS or section.get("Component_Type__c") in REPEATS:
-                continue
-            other = [f for f in section.get("fields") or [] if f.get("field") and not on_submission(f["field"], f.get("object") or c.get("object"), {})]
-            if (other or not section.get("fields")) and not copied(c.get("form_template_mapping")) and not copied(c.get("submission_field_map")):
-                (metadata if c.get("shape") == "metadata" or c.get("packaged") else records).add(name)
-    return sorted(records), sorted(metadata)
-
-
-def components_held(rows: list[dict]) -> dict:
-    """{a component's name: {"map": its Submission Field Map, "questions": what it asks}} from the org's rows of record or metadata components, the newest version."""
-    out: dict = {}
-    for row in sorted(rows, key=lambda r: float(r.get(N + "Version__c") or 0)):
-        stored_map = row.get(N + "Submission_Field_Map__c")
-        for key in ("FormConfigJSON__c", "config__c"):
-            try:
-                root = json.loads(row.get(N + key) or "null")
-            except ValueError:
-                root = None
-            stored_map = stored_map or next((v for k, v in (root or {}).items() if bare(k) == "Submission_Field_Map__c" and v), None)
-        out[plain_name(row.get(N + "QualifiedApiName__c") or row.get("QualifiedApiName"))] = {"map": stored_map, "questions": of_sections([{N + "Form_Component__r": row}])}
-    return out
-
-
-def shows_contact(row: dict) -> bool:
-    """Whether a section shows the package's contact component. Its name stays on a section that holds a form of its own, where it shows nothing."""
-    return row.get(N + "FormQualifiedApiName__c") == CONTACT_COMPONENT and not row.get(N + "FormConfigJSON__c") and not row.get(N + "Form_Component__r")
-
-
-def named_only(rows: list[dict]) -> list[str]:
-    """The components these sections name and hold nothing of: their questions are in the component's own record."""
-    out = set()
-    for row in rows:
-        if row.get(N + "Component_Type__c") in REPEATS:
-            continue
-        name = row.get(N + "FormQualifiedApiName__c") if not row.get(N + "FormConfigJSON__c") and not row.get(N + "Form_Component__r") else None
-        with_json = row.get(N + "FormConfigJSON__c")
-        if with_json:
-            try:
-                root = json.loads(with_json)
-            except ValueError:
-                root = {}
-            name = root.get("formQualifiedApiName") if isinstance(root, dict) and not root.get("formJsonConfig") else None
-        if name and plain_name(name) != CONTACT_COMPONENT:
-            out.add(plain_name(name))
-    return sorted(out)
-
-
-def of_sections(rows: list[dict], held: dict | None = None, unshown: list | None = None) -> list[dict]:
-    """The same, from the form's sections as the org keeps them: each one's questions are JSON, inside JSON, with the map of a section on another object.
-    `unshown` is given each question that is left out, with why, as left_out gives them."""
-    out, unshown, repeats = [], [] if unshown is None else unshown, False
-
-    def look(node, obj, mapping, asked=False):
-        if isinstance(node, str) and node.lstrip()[:1] in ("{", "["):
-            try:
-                node = json.loads(node)
-            except ValueError:
-                return
-        if isinstance(node, list):
-            for x in node:
-                look(x, obj, mapping, asked)
-        elif isinstance(node, dict):
-            inside = {bare(k): v for k, v in node.items()}
-            if asked and inside.get("fieldName__c"):
-                on, _, name = str(inside["fieldName__c"]).replace("*__", N).rpartition(".")
-                field = None if repeats else on_submission(name, on or obj, mapping)
-                if not field and inside.get("addressFieldType__c") != "Address":
-                    unshown.append((str(inside.get("customLabel__c") or "") or bare(name), ROWS if repeats else ELSEWHERE_KEPT))
-                if field:
-                    several = str(inside.get("picklistType__c") or "")
-                    drawn = str(inside.get("richTextType__c") or inside.get("longTextType__c") or "").lower()
-                    out.append({"field": field, "label": str(inside.get("customLabel__c") or ""), "required": bool(inside.get("required__c")), "new": True,
-                                "options": [x.strip() for x in str(inside.get("picklistOptionOverrides__c") or "").split(";") if x.strip()], "several": "multi" in several.lower(),
-                                **({"no_words": True} if re.search("signature|file|image", drawn) else {})})
-                return
-            obj = inside.get("ObjectApiName__c") or (inside.get("object") if "formJsonConfig" in inside or "formSelectionMode" in inside else None) or obj
-            mapping = copied(inside.get("Submission_Field_Map__c")) or mapping
-            name = inside.get("formQualifiedApiName") if not inside.get("formJsonConfig") else None
-            if repeats:
-                pass
-            elif plain_name(name) == CONTACT_COMPONENT:
-                out.extend(contact_asks([q["field"] for q in out]))
-            elif name:
-                out.extend((held or {}).get(plain_name(name), {}).get("questions") or [])
-            for k, v in node.items():
-                look(v, obj, mapping, bare(k) == "fields__r")
-    for row in rows:
-        repeats = row.get(N + "Component_Type__c") in REPEATS  # each of its rows is a record of its own, never an answer of the submission
-        look(row, SUBMISSION, {})
-        if repeats:
-            continue
-        if not row.get(N + "FormConfigJSON__c") and not row.get(N + "Form_Component__r"):
-            out += (held or {}).get(plain_name(row.get(N + "FormQualifiedApiName__c")), {}).get("questions") or []
-    unshown += [(name, UNREAD) for name in named_only(rows) if not (held or {}).get(name, {}).get("questions")]
-    if any(shows_contact(r) for r in rows):
-        out += contact_asks([q["field"] for q in out])
-    return [q for q in out if FIELD.fullmatch(q["field"])]
+def of_sections(rows: list[dict], held: dict | None = None) -> list[dict]:
+    """The same, from the form's sections as the org keeps them."""
+    return questions(sections=rows, held=held)[0]
 
 
 def plain(text) -> str:
@@ -386,6 +189,18 @@ def names_for(form: str, uses, in_design: dict, named: dict, there, org: str, us
         out[use] = drawn or (held if held and (held not in there or use in SHARED and held in usable) and apiname.valid(held)
                              else apiname.make(org if use in SHARED else form, ending=ENDINGS[use]))
     return out
+
+
+def numbered(name: str, k: int) -> str:
+    """The same name with a number before what it is for: Garden_Application_2_Confirmation."""
+    ending = next((e for e in dict.fromkeys(ENDINGS.values()) if name.endswith(e)), "")
+    return apiname.make(name[:len(name) - len(ending)], ending=f"_{k}{ending}")
+
+
+def labelled(label: str, k: int) -> str:
+    """The same display name with its number at the end, in the 80 characters a template's name has."""
+    end = f" ({k})"
+    return label[:80 - len(end)].rstrip() + end
 
 
 def with_shown(email: dict, lines: list[tuple[str, str]], contact_in) -> dict:

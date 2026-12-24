@@ -102,6 +102,9 @@ def print_reads(reader) -> int:
 
 
 def saved(args) -> dict:
+    """What came back for each read: the file given, or what the script holds of this chat's own (`held_rows`), which has that file in it."""
+    if getattr(args, "held_rows", None) is not None:
+        return dict(args.held_rows)
     return json.loads(pathlib.Path(args.rows).read_text(encoding="utf-8")) if args.rows else {}
 
 
