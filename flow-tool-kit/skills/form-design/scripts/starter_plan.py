@@ -690,6 +690,11 @@ def signers_of(section: dict, marks: dict) -> dict:
     return {"respondent": parts}
 
 
+def read_labels(ir: dict) -> dict:
+    """{source id: the label the reader gave it}, whatever words a spec or the look shows for it."""
+    return {f.get("id"): f.get("label") for f in ir.get("read_fields") or ir.get("fields") or []}
+
+
 def printed_copies(ir: dict, section: dict) -> int:
     """How many numbered copies of one block ("Reference 1 ...", "Reference 2 ...") the source prints in the source
     section(s) this section's questions come from, listed in the spec or not; 0 when the read says no section."""
@@ -959,10 +964,10 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
             control, variant = "TextInput", "standard"
             no_choices.append(repr(str(field.get("label") or "").strip()))  # the person reads words, never a source id (issue 461)
         target = mapped.get(field.get("id"))
-        # With the original look a question keeps the words the source prints beside it (form-migrate's label_as_printed),
+        # A question keeps the words the source prints beside it (form-migrate's label_as_printed), in either look (issue 729),
         # "(optional)" and all, only a closing colon dropped; else the reader's label (a fillable PDF's tooltip)
         printed = str(field.get("label_as_printed") or "").strip().rstrip(":").strip()
-        entry = {"source_id": field.get("id"), "label": printed if original and printed else field["label"].strip(),
+        entry = {"source_id": field.get("id"), "label": printed or field["label"].strip(),
                  "object": "Form_Submission__c"}
         if target and not target[1] and fieldfit.misfit(control, target[0]):
             target = None  # words typed freely never save on a picklist or a lookup: a new field, or the org's own (issue 656)
@@ -1051,7 +1056,7 @@ def build(ir: dict, folder: pathlib.Path, look: str | None, name: str | None, ki
         # row for each (issue 481)
         for section in page["sections"]:
             section["source_copies"] = printed_copies(ir, section)
-        found, folded, said = commonshape.apply([page], asked_words)
+        found, folded, said = commonshape.apply([page], asked_words, None if brief else read_labels(ir))
         for section in page["sections"]:
             section.pop("source_copies", None)
         people += [p for p in found if p not in people]

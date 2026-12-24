@@ -92,7 +92,7 @@ def read_choices(org, plan: dict) -> dict:
     components = {c.get("key"): c for c in plan.get("components") or []}
     wanted = (plan.get("intake") or {}).get("record_type")
     for _, obj, f in bt.written_fields(plan, components, names):
-        if not picklists.is_choice(f) or bt.bare_field(f.get("field")) in pending:
+        if not picklists.is_choice(f) or f.get("new_field") and bt.bare_field(f.get("field")) in pending:
             continue
         if obj not in types:
             types[obj] = picklists.record_type(org, obj, wanted if obj.endswith("Form_Submission__c") else None)
@@ -134,7 +134,7 @@ def read_org(org, template_id: str, plan: dict | None = None) -> dict:
                          f"ORDER BY {N}Form_Template_Page__r.{N}Position__c, {N}Position__c")
     names = set()
     for s in sections:
-        config = json.loads(s.get(N + "FormConfigJSON__c") or "{}")
+        config = shortform.section_form(s.get(N + "FormConfigJSON__c"))
         if config.get("formSelectionMode") == "component":
             names.add((config.get("formQualifiedApiName") or "").removesuffix("_v0"))
     components, inactive = {}, set()
@@ -275,7 +275,7 @@ def left_out(plan: dict) -> tuple[set, list]:
 def as_built(fields: list, pending: set) -> list:
     """The planned fields as the build made them: a left-out field is not there, and a rule that reads one is not either."""
     return [dict(f, condition=None, required_when=None) if bt.reads_any(f.get("condition") or f.get("required_when"), pending) else f
-            for f in fields if bt.bare_field(f.get("field")) not in pending]
+            for f in fields if not f.get("new_field") or bt.bare_field(f.get("field")) not in pending]
 
 
 def known_gaps(plan: dict) -> tuple[list, list]:
@@ -356,7 +356,7 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
                 rows.append((spot, "custom LWC", section.get("lwcComponentName__c"), b.get(N + "lwcComponentName__c")))
             if kind in ("Flow", "Lightning Web Component") or section.get("display_text"):
                 continue
-            config = json.loads(b.get(N + "FormConfigJSON__c") or "{}")
+            config = shortform.section_form(b.get(N + "FormConfigJSON__c"))
             component = components.get(section.get("component")) or {}
             decision = component.get("decision")
             # A component section: every shared, reused or extended one, and a one-off component (form-only in the record
@@ -399,7 +399,7 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
                 if config.get("formSelectionMode") != "custom":
                     rows.append((spot, "form", "its own JSON", config.get("formSelectionMode") or "none"))
                     continue
-                root = shortform.expand(json.loads(config.get("formJsonConfig") or "{}"))  # short from chat or Form Builder's own save: the whole form is compared
+                root = shortform.expand(config.get("formJsonConfig") or {})  # short from chat or Form Builder's own save: the whole form is compared
                 # A field rule equal to its section's rule is built once, on the section
                 planned = [dict(f, condition=None) if f.get("condition") and f.get("condition") == section.get("condition") else f
                            for part in fieldmap.section_parts(section) for f in part.get("fields") or []]

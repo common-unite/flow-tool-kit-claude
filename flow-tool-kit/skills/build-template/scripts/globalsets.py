@@ -199,7 +199,7 @@ def yes_state(asked: dict | None = None, name: str = "", value: str = "") -> dic
     asked = asked or {}
     text = asked.get("ask") or (f"The value to add: {value}. {SURE}" if value else SURE)
     return {"question": {"text": text}, "namespace_check": {"name": None},
-            "yes_to": {"do": ["add"], "what": ["value", "choice", "option"], "names": [x for x in (value,) if x], "alone": list(ALONE),
+            "yes_to": {"only_yes": True, "do": ["add"], "what": ["value", "choice", "option"], "names": [x for x in (value,) if x], "alone": list(ALONE),
                        "where": [f"to {x}" for x in ("it", "the set", "this set", "the value set", "the global value set", *[x for x in (name,) if x])]}}
 
 
@@ -208,6 +208,8 @@ def answer_of(words: str, asked: dict | None = None, name: str = "", value: str 
     said = re.sub(r"\s+", " ", str(words or "").replace("’", "'")).strip()
     if chatbuild.NO.match(said) or NO.match(said):
         return "no"
+    if re.search(r"\b(?:everything|all of|the list|whatever)\b", said, re.I):
+        return None  # said of a list of questions, and this value is one that asks its own
     return "yes" if chatbuild.why_not(yes_state(asked, name, value), str(words or "")) is None else None
 
 

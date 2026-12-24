@@ -37,7 +37,7 @@ import pathlib
 import re
 import sys
 
-from . import fieldfit, ladder, original as originalrule, planrules, starterlook
+from . import fieldfit, ladder, original as originalrule, planrules, starterlook, topicline
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -654,8 +654,7 @@ def questions_line(fields: list, title: str = "") -> str:
         return ""
     words = topic.split()
     topic = " ".join(w if (w.isupper() and len(w) > 1) or w.lower() in PROPER else w.lower() for w in words)
-    plain = words[0].lower() in ("your", "my", "our", "the", "a", "an", "why", "what", "how", "when", "where", "who", "which")
-    return f"Tell us about {'' if plain else 'your '}{topic}."
+    return topicline.line(topic, asked)  # a sentence that is sure to read as one (issue 729)
 
 
 def _stems(text) -> set:

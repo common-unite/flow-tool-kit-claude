@@ -23,7 +23,7 @@ import header
 
 # ---------------------------------------------------------------- the words
 FINE = (r"(?:is|are|sounds|looks|seems|works|would be|will be)(?: just| all| totally| perfectly| absolutely)?(?: (?:fine|ok|okay|good|great|right|correct|perfect|alright))"
-        r"|works|work")
+        r"|(?<!needs )(?<!some )(?<!more )(?:works|work)")
 TAIL = re.compile(rf" (?:{FINE})(?: (?:with|by|for|to) (?:me|us))?(?: too| also| as well)?$")
 LEAD = re.compile(r"^(?:(?:(?:i'm|i am|we're|we are) )?(?:fine|ok|okay|good|happy) with|(?:i|we) (?:accept|agree with|agree to|like)) ")
 WITHOUT = re.compile(r" without (?:the |a |any |its )?(?P<a>[a-z ]+?)(?:(?:,| and| or|, and) (?:the |a )?(?P<b>[a-z ]+?))?(?: for now)?$")
@@ -42,6 +42,7 @@ ASIDE = re.compile(r"\b(?:(?:just )?(?:as|like|the way|exactly as|exactly like) 
                    r"go ahead(?: and| with)?|you can|you may|feel free to|please|thanks|thank you|i'd like (?:you )?to|i would like (?:you )?to|we'd like (?:you )?to|i want (?:you )?to|we want (?:you )?to|"
                    r"i want|we want|i'd like|we'd like|let's|from now on|as well|(?:that's|that is|which is|this is)(?: all| just)? (?:fine|ok|okay|good|great|right|correct|perfect)(?: (?:with|by|for) (?:me|us))?|(?:on|in) (?:the|this|my|our) form)\b")
 ASKS = re.compile(r"(?:should|can|is|are|was|does|did|will|has|have) (?:the|it|that|this|these|those|we|i|you|they|my|our|all)\b")  # a question with no question mark
+ON_OFF = re.compile(r"\b(?:turn|turning|switch|switching) (?:[\w']+ ){0,4}(?:on|off)\b", re.I)  # no list of the form's changes says that
 NEVER = set("""no not never none nobody nothing neither nor cannot without but except unless if whether when whenever until till once after before while only just instead
     maybe perhaps probably possibly might may could would i'd rather hopefully think guess hold wait stop later soon tomorrow today tonight yet still again back or first second third last
     next previous other others another every each any some all both more less most least fewer extra else everything anything something half almost nearly why what's
@@ -79,6 +80,7 @@ def said(text) -> str:
     return " ".join(WORD.findall(str(text or "").replace("\u2019", "'").casefold()))
 
 
+@functools.lru_cache(maxsize=20000)
 def stem(word: str) -> str:
     """A word less its ending, so that "gardening", "gardened" and "garden" are one, and "years" is "year"."""
     word = word.removesuffix("'s")
@@ -397,7 +399,7 @@ def true_of(clause: str, everything: list[Item], names: list[str], asking=frozen
     if re.search(r"\bfor now\b", text):
         return None
     text = re.sub(r"\s+", " ", ASIDE.sub(" ", re.sub(r"\binstead of\b", "in place of", text))).strip(" ,")
-    if ASKS.match(text):
+    if re.match(r"\W*(?:how|why|what|who|where|which|when) (?:do|does|did|is|are|will|would|can|could|should|has|have)\b", text, re.I) or ASKS.match(text) or ON_OFF.search(text) or re.search(r"\b(?:again|more)\b", text) or re.search(r"\b(?:can|could|has to|have to|must|should|needs? to) go\b(?! (?:to|in|on|at|after|before|right|under|into|straight|directly|just)\b)", text):
         return None
     bare = TAIL.sub("", LEAD.sub("", text))
     accepted = bare != text
@@ -417,6 +419,10 @@ def true_of(clause: str, everything: list[Item], names: list[str], asking=frozen
             return None  # two questions of one name, and only one of them is so
     if len({i.subject for i in found}) > 1:
         return None
+    if re.match(r"(?:go|going|stick|stay|settle) (?:with|for|to)\b", bare) and len({i.subject for i in everything if i.listed}) > 1:
+        return None  # one of them, and the others are not said
+    if (re.match(r"(?:(?:and|just|so) )*(?:keep|leave|keeping|leaving)\b", bare) or re.search(r"\b(?:stays?|remains?)(?: put)?$", bare)) and not (read["to"] or read["states"]) and any(i.listed and i.subject == found[0].subject and i.acts - {"stay", "save"} for i in everything):
+        return None  # "leave the email label", of one the list changes
     return found[0]
 
 
@@ -531,6 +537,9 @@ def the_new_fields(state: dict, clause: str) -> bool:
     return bool(listed and found and (not found["n"] or int(NUMBERS.get(found["n"], found["n"])) == listed))
 
 
+AT_ONCE = 24  # how many clauses in a row are read as one statement: a long message takes time in step with its length
+
+
 def left_of(state: dict, words: str, named) -> str:
     """The words less every statement the question makes itself. `named`: chatbuild.library_named."""
     everything, names, asking = items(state)
@@ -542,7 +551,7 @@ def left_of(state: dict, words: str, named) -> str:
     small = not state.get("as_planned") and "\nWhat changes on the form" not in str((state.get("question") or {}).get("text") or "")
     ahead = bool(GOES_AHEAD.search(words.casefold()))
     while n < len(pieces):
-        for end in range(len(pieces), n, -1):  # the longest first: a question's own words may hold a comma or an "and"
+        for end in range(min(len(pieces), n + AT_ONCE), n, -1):  # the longest first: a question's own words may hold a comma or an "and"
             clause = "".join(a + b for a, b in pieces[n:end - 1]) + pieces[end - 1][0]
             again = component(state, clause, named)
             if again:

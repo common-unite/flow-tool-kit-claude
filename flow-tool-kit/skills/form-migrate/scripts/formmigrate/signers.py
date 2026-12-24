@@ -152,6 +152,12 @@ def mark(document: dict) -> list[dict]:
         part = _part(entry, matched.get(entry["id"]) or entry.get("label") or "")
         if part:
             parts[entry["id"]] = part
+    # Two signatures, one the parent's and one not, are two people even when the form asks no name of its own: on one field the
+    # second signature would replace the first (issue 729). Whose each is: its own label, then its section's heading
+    pads = [f for f in fields if parts.get(f["id"]) == "pad"]
+    whose = {_named(f) or ("guardian" if about_guardian(f) and not _OTHER.search(_title(f)) else "respondent") for f in pads}
+    if len(whose) == 2 and not two_people:
+        guardians, two_people = {f["id"] for f in fields if about_guardian(f) and not _OTHER.search(_title(f))}, True
     signed = {f.get("section_path") for f in fields if parts.get(f["id"]) == "pad"}
     # "Printed name" and a bare "Date" in a signature's section say nothing about signing on their own.
     for entry in fields:

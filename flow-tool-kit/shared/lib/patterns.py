@@ -700,6 +700,27 @@ def consents_asked(description: str) -> set:
     return {kind for kind, said in (("photo", photo), ("waiver", waiver), ("agree", other)) if said}
 
 
+CONSENT_TITLES = {"photo": "Photo consent", "waiver": "Liability waiver", "agree": "Consents"}
+
+
+def consent_kinds(words: list) -> list[str]:
+    """The consents a short line names beside the common section ("consents photo", "consents waiver"), or [] for all of it."""
+    said = [str(w).lower() for w in words[1:]] if words and str(words[0]).lower() == "consents" else []
+    return said if said and all(w in CONSENT_FIELDS for w in said) else []
+
+
+def consent_block(kinds: list, labels: dict | None = None) -> dict:
+    """The named consents alone, one packaged field each, titled for them (issue 729: each was typed out in full)."""
+    own = {p["field"]: p for p in [*whole_parts("consents"), WAIVER_PART]}
+    fields = [dict(own[CONSENT_FIELDS[kind]]) for kind in kinds]
+    unknown = set(labels or {}) - {f["label"] for f in fields}
+    if unknown:
+        raise ValueError(f"consents {' '.join(kinds)} has no part {', '.join(sorted(unknown))}; its parts: {', '.join(f['label'] for f in fields)}")
+    for f in fields:
+        f["label"] = (labels or {}).get(f["label"], f["label"])
+    return {"common_section": "consents", "Header_Title__c": CONSENT_TITLES[kinds[0]] if len(kinds) == 1 else CONSENT_TITLES["agree"], "fields": fields}
+
+
 PEOPLE = ("contact", "emergency_contact", "second_person", "references", "household_members", "optional_identity")  # sections about a person
 
 
@@ -745,6 +766,57 @@ def _different(text: str) -> bool:
     return any(w in text.lower() for w in rule.get("words") or [])
 
 
+_BEFORE = re.compile(r"\b(?:for|of)\s+(?:(?:an?|the|their|your|each|one)\s+)?$", re.I)
+_PRONOUN = re.compile(r"\b(their|them|they|his|her|that person)\b", re.I)
+_RESPONDENTS = re.compile(r"\b(applicants?|participants?|registrants?|respondents?|volunteers?|members?|students?|campers?|clients?|attendees?|"
+                          r"guests?|people|everyone|visitors?|donors?)\b", re.I)
+
+
+_LIST_OPENS = re.compile(r"\s*(?:'s\b|:|\bwith\b|\bincluding\b|\bincl\.?|[-\u2013]\s)\s*(?:(?:an?|the|their|his|her)\s+)?", re.I)
+_DETAIL = re.compile(r"\s*(?:(?:and|or|plus|an?|the|their|his|her|full|first|last|home|street|mobile|cell|work|day|evening|best)\s+)*"
+                     r"(?:names?|e-?mails?|(?:tele)?phones?|mobile|cell|address(?:es)?|relationships?|numbers?|date of birth|birthdays?|age)"
+                     r"(?:\s+(?:address(?:es)?|numbers?|to \w+(?: \w+)?))*\s*(?:,|/|&|\band\b|\bor\b|$|(?=[.;!?]))", re.I)
+
+
+def _their_list(rest: str) -> int:
+    """How much of the words after a person's section name lists that person's details: all of a bracket, else each item in a row
+    after "with" or ":" that is a detail of a person. A comma right after the name starts the next section instead."""
+    bracket = re.match(r"\s*\([^)]*\)", rest)
+    if bracket:
+        return bracket.end()
+    opens = _LIST_OPENS.match(rest)
+    at = opens.end() if opens else 0
+    while opens and at < len(rest) and (item := _DETAIL.match(rest, at)):
+        at = item.end()
+    return at
+
+
+def _said_of(pattern_id: str, text: str) -> str:
+    """The words of a request that are about another person's section: from its name to the next section's, or the sentence's
+    end; the list right before "for the emergency contact"; and the next sentences that say "their" and name nobody else. "Name,
+    email, phone, an emergency contact": the email is the respondent's own (issue 729)."""
+    if pattern_id not in _OF_THEIR_OWN:
+        return text
+    said = dict(ASKED_AS)
+    others = [words for pid, words in ASKED_AS if pid not in (pattern_id, "contact")]
+    out = []
+    for m in said[pattern_id].finditer(text):
+        before, rest = text[:m.start()], text[m.end():]
+        start = m.start()
+        if _BEFORE.search(before):  # "email and phone for the emergency contact": that one list, from its sentence's start or its own "a"
+            start = max((b.end() for b in re.finditer(r"[.;:!?](?:\s+|$)|,\s*(?:and\s+)?(?=an?\s)", before)), default=0)
+        parts_ = re.split(r"(?<=[.;!?])\s+", rest)
+        listed = _their_list(parts_[0])  # what is listed for the person is theirs, an address among it too
+        ends = [listed + n.start() for words in others for n in [words.search(parts_[0][listed:])] if n]
+        ends += [listed + n.start() for n in [_RESPONDENTS.search(parts_[0][listed:])] if n and listed]  # "and the participant's email"
+        out.append(text[start:m.end()] + parts_[0][:min(ends, default=len(parts_[0]))])
+        for sentence in parts_[1:]:
+            if not _PRONOUN.search(sentence) or _RESPONDENTS.search(sentence) or any(w.search(sentence) for w in others):
+                break
+            out.append(sentence)
+    return " ".join(out) or text
+
+
 def asked_parts(pattern_id: str, description: str) -> tuple[list[str], list[str]]:
     """(the parts the description asks, the parts it leaves to a suggestion) of one asked common section. The request decides
     content (issue 465: "which days they can come" drew "Times of day" too): when the description names some of a
@@ -755,7 +827,7 @@ def asked_parts(pattern_id: str, description: str) -> tuple[list[str], list[str]
     step 4: references are their four parts)."""
     shape = parts(pattern_id)
     labels = [str(f.get("label") or "") for f in shape]
-    said = set(WORD.findall(str(description or "").lower()))
+    said = set(WORD.findall(_said_of(pattern_id, str(description or "")).lower()))
 
     def names(label: str) -> bool:
         return bool({w for w in _words(label) if len(w) > 2 and w not in GENERIC} & said)
@@ -1000,7 +1072,12 @@ def brief_start(description: str, person_words: str = "") -> dict:
             entries += address_entries(description)
             continue
         kept, left = asked_parts(p, description)
-        entries.append({"pattern": p, "title": (section(p) or {}).get("title"), "parts": kept, **({"more_parts": left} if left else {})})
+        kinds = consents_asked(description) if p == "consents" else set()
+        if "waiver" in kinds:  # it saves on a field of its own, never on "I agree"
+            kept = [*(x for x in kept if x != "I agree" or "agree" in kinds), WAIVER_PART["label"]]
+        lines = [f"consents {kind}" for kind in CONSENT_TITLES if kind in kinds]  # each consent as the capture and the spec name it
+        entries.append({"pattern": p, "title": (section(p) or {}).get("title"), "parts": kept, **({"common": lines} if lines else {}),
+                        **({"more_parts": left} if left else {})})
         more += [f"{label} (in {(section(p) or {}).get('title') or p})" for label in left]
     offered = [str((section(p) or {}).get("title") or p) for p in suggested] + more
     out = {"first_reply": first_reply(description), "version_line": siblings.version_line(), "asked": entries,

@@ -101,13 +101,14 @@ def row_limits(count: int, required: bool, max_set=None) -> dict:
     return {"Min__c": low, "Max__c": max(low, count, int(max_set or shape.get("max") or count))}
 
 
-def references(section: dict, later: list | tuple = (), words: str = "") -> tuple[list[dict], list[dict]]:
+def references(section: dict, later: list | tuple = (), words: str = "", read: dict | None = None) -> tuple[list[dict], list[dict]]:
     """References as one Repeater: the first copy's questions are a row, the later copies fold into its rows, the copies
     numbered in this section and each later references section asked right after it ("Reference 1", "Reference 2": one
     block each in a brief) alike. `words`: a brief's description, whose count ("two references") is the minimum
-    (ftk-start brief-mode, step 4). Returns (the folded questions for plan.dropped, the changes from the source)."""
+    (ftk-start brief-mode, step 4). `read`: a converted source's own labels by id: they say which questions are copies, whatever
+    words the form shows, and the source's count of blocks is the rows' maximum too (issue 729). Returns (the folded questions for plan.dropped, the changes from the source)."""
     fields = list(section["fields"])
-    groups = patterns.copies([f.get("label") for f in fields])
+    groups = patterns.copies([(read or {}).get(f.get("source_id")) or f.get("label") for f in fields])
     for other in later:  # each later section is one more copy
         groups.append(list(range(len(fields), len(fields) + len(other["fields"]))))
         fields += other["fields"]
@@ -135,7 +136,7 @@ def references(section: dict, later: list | tuple = (), words: str = "") -> tupl
     if by_spec is not None and not by_spec.get("add"):
         section.pop("New_Action_Button_Label__c", None)
     if stated or by_spec is not None or section.get("component_type") != "Repeater":
-        limits = row_limits(stated or asked, any(f.get("required") for f in row), None if by_spec is not None else section.get("Max__c"))
+        limits = row_limits(stated or asked, any(f.get("required") for f in row), asked if read else None if by_spec is not None else section.get("Max__c"))
         section.update(limits, Max__c=max(limits["Max__c"], asked))  # room for every block the source prints
     section.update(fields=out, component_type="Repeater", Enable_New_Action__c=True, common_section="references",
                    common_rows={"Min__c": section["Min__c"], "Max__c": section["Max__c"]})
@@ -219,8 +220,9 @@ def own_rules(plan: dict) -> int:
     return count
 
 
-def apply(pages: list, words: str = "") -> tuple[list[str], list[dict], list[dict]]:
-    """Every emergency contact and references section on the pages, in its common shape. `words`: a brief's description.
+def apply(pages: list, words: str = "", read: dict | None = None) -> tuple[list[str], list[dict], list[dict]]:
+    """Every emergency contact and references section on the pages, in its common shape. `words`: a brief's description; `read`: a converted
+    source's own labels by id (references).
     Returns (the common sections found, the questions folded into a Repeater's rows, the changes from the source)."""
     found, folded, changes = [], [], []
     for page in pages:
@@ -250,7 +252,7 @@ def apply(pages: list, words: str = "") -> tuple[list[str], list[dict], list[dic
                         break
                     later.append(other)
                 skip |= {id(s) for s in later}
-                more, said = references(section, later, words)
+                more, said = references(section, later, words, read)
                 folded += more
                 changes += said
             else:

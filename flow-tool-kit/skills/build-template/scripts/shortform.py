@@ -8,6 +8,7 @@ own save (Utilities_Form.queryFormComponent) leaves it out. So chat writes what 
     shorten(form)    the form without what the package puts back, for the write
     expand(form)     the form as the package holds it once loaded, from a short or a long one: what two forms are compared by
     wrapper(object, form)   FormConfigJSON__c of a section, short, with no spaces
+    section_form(value)     what a section's FormConfigJSON__c says, whichever of the two shapes it is stored in, its own form opened
     opened(value)    a section's stored FormConfigJSON__c with the form inside it opened and expanded; None when it is no form
 
 A key is left out only when the package was read to give the same form without it, both drawn and opened and saved in
@@ -25,8 +26,11 @@ sectionMarginClass, sectionVerticalPadding, richTextClass and showRichText (only
 the is...Section flags, a section's Label (an address's message uses it), a condition's fieldName__r, Object__r and
 conditionalLogic__r (a rule on a field this visitor cannot read is judged by them), and every setting not named here.
 
-The names stay whole: they key the pieces, and the org has them unique. The form inside the section stays JSON text
-inside JSON text: the package reads it only as text. Python 3 standard library only.
+The names stay whole: they key the pieces, and the org has them unique.
+
+The form is always written inside its wrapper, as Claude Code and Form Builder write it: a value with no wrapper loads and draws, but submitting it,
+Convert to Metadata, the PDF, answer reporting, a Repeater, a Table and older package versions are not proven (issue 723). One is still read.
+Python 3 standard library only.
 """
 from __future__ import annotations
 
@@ -37,6 +41,7 @@ from formbuilder import FormBuilder
 from formchoices import with_namespace
 
 NS, STAR = "FlowToolKit__", "*__"
+SUBMISSION = NS + "Form_Submission__c"
 SECTIONS, FIELDS, RULES, CONDITIONS = (NS + k for k in ("sections__r", "fields__r", "conditionalLogic__r", "conditions__r"))
 FORM, OBJECT, OBJECT_REF, RULE = NS + "Form__r", NS + "Object__c", NS + "Object__r", NS + "conditionalLogic__c"
 NAME, NAME_REF, FORM_OBJECT, API = NS + "fieldName__c", NS + "fieldName__r", NS + "Form_Object__r", "QualifiedApiName"
@@ -177,17 +182,40 @@ def expand(form: dict, drawn: bool = True) -> dict:
     return out
 
 
+def filed(form: dict) -> dict:
+    """The form with the four settings Form Builder's Settings tab shows. The package never fills in one that is missing: the tab shows it blank, and a save keeps it so (issue 723)."""
+    own = {k.replace(STAR, NS) for k in form}
+    usual = {"Description__c": str(form.get("Label") or ""), "Folder__c": "", "Tags__c": "", "CategoryTag__c": "Component(s)"}
+    return {**form, **{NS + k: v for k, v in usual.items() if NS + k not in own}}
+
+
 def wrapper(obj: str, form: dict) -> str:
-    """FormConfigJSON__c of a section that holds its own form. The form inside is text: Form Builder and the form read it as text."""
-    return packed({"formSelectionMode": "custom", "object": obj, "formJsonConfig": packed(shorten(form))})
+    """FormConfigJSON__c of a section that holds its own form."""
+    return stored(obj, shorten(form))
+
+
+def stored(obj: str, short: dict) -> str:
+    """A form already short, as a section stores it: JSON text inside the wrapper that names its object."""
+    return packed({"formSelectionMode": "custom", "object": obj, "formJsonConfig": packed(short)})
+
+
+def section_form(value) -> dict:
+    """What a section's FormConfigJSON__c says: {"formSelectionMode", "object", "formJsonConfig": its own form, opened}. {} when it says nothing."""
+    whole = json.loads(value) if isinstance(value, str) and value.strip() else {}
+    if not isinstance(whole, dict):
+        return {}
+    if "formSelectionMode" not in whole and (SECTIONS in whole or SECTIONS.replace(NS, STAR) in whole):
+        return {"formSelectionMode": "custom", "object": SUBMISSION, "formJsonConfig": whole}
+    inner = whole.get("formJsonConfig")
+    return {**whole, "formJsonConfig": json.loads(inner)} if isinstance(inner, str) and inner.strip() else whole
 
 
 def opened(value) -> dict | None:
     """What a section's FormConfigJSON__c holds, its own form opened and expanded, so a short one and a long one of the
-    same form are equal; the drawing classes follow from the widths and are not compared twice."""
+    same form are equal, in the wrapper or not; the drawing classes follow from the widths and are not compared twice."""
     try:
-        whole = json.loads(value) if isinstance(value, str) else None
-        inner = json.loads(whole["formJsonConfig"]) if isinstance(whole, dict) and isinstance(whole.get("formJsonConfig"), str) else None
+        whole = section_form(value)
+        inner = whole.get("formJsonConfig")
         return {**whole, "formJsonConfig": expand(inner, drawn=False)} if isinstance(inner, dict) else None
     except (ValueError, TypeError, AttributeError, KeyError):
         return None
