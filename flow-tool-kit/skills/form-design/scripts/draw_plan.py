@@ -63,6 +63,7 @@ sys.path.insert(0, str(_SHARED_LIB))
 import reusedcomponent  # noqa: E402  a section drawn as the component the build reuses for it
 import brandlook  # noqa: E402  whose look a form has
 import patterns  # noqa: E402  a section said by its common section's name (issue 719)
+import stopfirst  # noqa: E402  why it stopped, in the first line
 import siblings  # noqa: E402
 from formdesign import fieldnames  # noqa: E402  every question on a field the org has
 import source_brief  # noqa: E402  the read's own line
@@ -191,6 +192,10 @@ def main(argv=None) -> int:
 
     paths = [pathlib.Path(p).resolve() for p in args.plans]
     plans = [(p, json.loads(p.read_text())) for p in paths]
+    wrong = orgread.not_its_library(plans, args.org_rows) if args.org_rows else ""
+    if wrong:  # before the first thing this run writes
+        print(f"Stopped: {wrong}. Nothing was changed or drawn.")
+        return 1
     # A plan is changed in memory and written once, when the form is drawn: a command that is refused leaves the file as it was (issue 741). A form not
     # drawn yet, run with no change of its own, keeps the rules' values on its plan, which is where its errors are then fixed.
     unwritten: list = []
@@ -601,4 +606,4 @@ def opening(triples: list) -> str:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(stopfirst.run(main))

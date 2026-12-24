@@ -2,7 +2,7 @@
 """claude.ai chat's changes in the org, one request at a time, through the person's Salesforce connector.
 
     python3 chatbuild.py yes <requests.json> --question <id> --words "<what the person said>"
-    python3 chatbuild.py next <requests.json>
+    python3 chatbuild.py next <requests.json> [--org <the org's answer to the read it gave, a JSON file>]
     python3 chatbuild.py sent <requests.json> --step <step> [--id <Id>] [--rows <what came back, a JSON file>]
     python3 chatbuild.py sent <requests.json> --answers <a folder, each answer whole in <step>.json; or one JSON file, {"<step>": what came back}>
     python3 chatbuild.py refused <requests.json> --step <step> --error "<the exact message>" [--rows <the whole answer, a JSON file>]
@@ -31,7 +31,8 @@ next      the one request to send now, its Ids filled in. Send it as printed: no
           Reads that stand one after another go out together (`also_send`, issue 721): nothing is written between them.
 sent      records what came back: the Id of a create (--id), or the rows of a read (--rows). --answers records those of several reads, in
           order, each as strictly as alone, and ends at the first stop.
-          Before the first change after a yes it gives the Organization read: another org, or another namespace, than the
+          Before the first change after a yes `next` gives the Organization read, asked under a name used once, and takes its answer itself (--org): it is
+          never recorded as done, and an answer saved earlier is refused (issue 748). Another org, or another namespace, than the
           question named is a stop that says both. A change is handed out once: asked for again with no answer recorded, it is unclear.
 refused   only an answer that carries a Salesforce error code or a 4xx status the connector reported is a refusal. Anything else
           ("Network error", "null", nothing) is unclear, and is read first. A refused request is a stop: it prints what exists and what is missing. Nothing is deleted and nothing is
@@ -88,7 +89,6 @@ import re
 import shlex
 import sys
 import tempfile
-import time
 import urllib.parse
 import uuid
 
@@ -1110,7 +1110,7 @@ def org_folder() -> pathlib.Path:
 def org_is_read(state: dict, mark: bool = False) -> bool:
     """Whether the Organization read was made here for this very file, after its yes and within JUST_READ: what each change waits for (give). A
     step's file has a yes_id of its own, so no step is let through by the read of the one before: the connector may reach another org since
-    (issue 734). It is kept beside the session, one small file for each yes, never in the requests file."""
+    (issue 734). It is kept beside the session, one small file for each yes, never in the requests file. org_read alone marks it (issue 748)."""
     kept_at = org_folder() / org_mark(state)
     try:
         if mark:
@@ -1119,6 +1119,43 @@ def org_is_read(state: dict, mark: bool = False) -> bool:
         return bool(state.get("yes_id")) and now() - datetime.datetime.fromisoformat(kept_at.read_text()) <= JUST_READ
     except (OSError, ValueError, TypeError):
         return False
+
+
+ORG_ONCE = "SELECT Id {name}, Name org_name, IsSandbox org_sandbox, NamespacePrefix org_prefix FROM Organization GROUP BY Id, Name, IsSandbox, NamespacePrefix"
+
+
+def org_ask(state: dict) -> dict:
+    """The read a step's changes wait for, asked under a name made for it now, for this step alone. The org gives its Id back under that name, so its answer is the answer to this
+    read: one saved before, by the step before or for the design, does not hold it (issue 748, where a chat recorded the last step's answer here)."""
+    kept_at = org_folder() / (org_mark(state) + ".ask")
+    try:
+        held = json.loads(kept_at.read_text())
+        name = held["name"] if now() - datetime.datetime.fromisoformat(held["at"]) <= JUST_READ else ""
+    except (OSError, ValueError, TypeError, KeyError):
+        name = ""
+    if not name:
+        name = f"asked_{uuid.uuid4().hex[:10]}"
+        org_folder().mkdir(exist_ok=True)
+        kept_at.write_text(json.dumps({"name": name, "at": now().isoformat()}))
+    soql = ORG_ONCE.format(name=name)
+    return {"step": "org", "kind": "read", "method": "GET", **apart(get(soql)), "soql": soql}
+
+
+def org_answer(state: dict, rows) -> list[dict]:
+    """The org's answer to that very read, as the Organization row it is. Anything else is refused, and the read is asked again."""
+    kept_at = org_folder() / (org_mark(state) + ".ask")
+    try:
+        held = json.loads(kept_at.read_text())
+        name = held["name"] if now() - datetime.datetime.fromisoformat(held["at"]) <= JUST_READ else ""
+    except (OSError, ValueError, TypeError, KeyError):
+        name = ""
+    if not name:
+        raise BuildError("No read of the org is open for this step, or it was asked too long ago, so that answer counts for nothing: chatbuild.py next gives the read to run now.")
+    found = answer_rows(rows)
+    if len(found) == 1 and name not in found[0]:
+        raise BuildError(f"That is not the org's answer to this step's own read, which comes back with {name} in it. An answer saved before, by another step or for the design, does "
+                         "not stand for it, and nothing is sent. Run the read chatbuild.py next gives, exactly as printed, and give what comes back.")
+    return [{**{to: r[k] for k, to in (("org_name", "Name"), ("org_sandbox", "IsSandbox"), ("org_prefix", "NamespacePrefix")) if k in r}, "Id": r.get(name)} for r in found]
 
 
 file_name = savedanswers.file_name
@@ -1152,36 +1189,22 @@ def org_answers(path, form: str | None = None) -> dict:
     return answers
 
 
-def org_in(rows: str | None, state: dict) -> bool:
-    """Whether these answers, saved just now, hold the org's own answer to which one it is, and that is the org of the yes. An answer
-    taken from anywhere else (what was read for the canvas, or by the step before) is none."""
-    if not rows:
-        return False
-    answers, key = saved_answers(rows), row_key(ORGANIZATION)
-    try:
-        return (time.time() - savedanswers.saved_at(rows, key) <= JUST_READ.total_seconds()
-                and str(answer_rows(answers[key])[0]["Id"])[:15] == str(state["namespace_check"]["org_id"])[:15])
-    except (BuildError, OSError, KeyError, IndexError, TypeError):
-        return False
-
-
 def org_again(state: dict) -> None:
     """A change is looked for before it is sent again: the org says once more which one it is."""
-    try:
-        (org_folder() / org_mark(state)).unlink()
-    except (OSError, KeyError):
-        pass
+    for end in ("", ".ask"):
+        try:
+            (org_folder() / (org_mark(state) + end)).unlink()
+        except (OSError, KeyError):
+            pass
 
 
 AGAINST = ("expects_rows", "expects_whole", "expects_xml")  # a read of what the question rested on, compared with what it was
 
 
-def just_read(state: dict, contents: bool, rows: str | None = None) -> None:
-    """The answers this file was written from (rows) came after its yes, just now: the org's own, when they hold it, is its Organization read, and
-    with `contents` so are those its question rested on. If the first change does not follow within JUST_READ, those are read again after all (give)."""
-    if org_in(rows, state):
-        org_is_read(state, mark=True)
-    steps = [r["step"] for r in state["requests"] if set(AGAINST) & set(r) and r["step"] not in state.get("done", [])] if contents else []
+def just_read(state: dict) -> None:
+    """The answers this file was written from came after its yes, just now, and are those its question rested on. If the first change does not follow within
+    JUST_READ, they are read again after all (give). Which org answers is never taken from them: that is this step's own read (org_ask)."""
+    steps = [r["step"] for r in state["requests"] if set(AGAINST) & set(r) and r["step"] not in state.get("done", [])]
     if steps:
         state["done"] = [*state.get("done", []), *steps]
         state["just_read"] = {"at": now().isoformat(), "steps": steps}
@@ -1505,8 +1528,11 @@ def give(state: dict, file: str = "<this file>") -> dict:
     if missing:
         raise BuildError(f"{request['step']} waits for the Id of {', '.join(missing)}: record it first (chatbuild.py sent).")
     if request["kind"] != "read" and not org_is_read(state):
-        return {"step": "org", "kind": "read", "method": "GET", **apart(get(ORGANIZATION)), "say": "I am checking that this is still the org I asked about.",
-                "next": "run it, save what came back, and chatbuild.py sent --rows"}
+        return {**org_ask(state), "say": "I am checking that this is still the org I asked about.",
+                "next": "run it, save its whole answer in a new file, then chatbuild.py next <this file> --org <that file>: that command takes the answer and gives the change"}
+    once_more = not_answered(state) if request["kind"] != "read" else None
+    if once_more:
+        return once_more
     if batched(request):
         return give_batch(state, request["batch"])
     if together_now(state, request):
@@ -1514,7 +1540,7 @@ def give(state: dict, file: str = "<this file>") -> dict:
         if out:
             return out
     if request["kind"] != "read" and state.get("out") == request["step"]:  # handed out before, and no answer recorded: never again without a read
-        unclear(state, request["step"], "no answer was recorded")
+        look_first(state, request["step"])
         return give(state)
     if request["kind"] != "read":
         state["out"] = request["step"]
@@ -1522,7 +1548,53 @@ def give(state: dict, file: str = "<this file>") -> dict:
     keys = ("step", "kind", "method", "path", "params", "soql", "tooling", "body", "say")
     out = {**fill({k: request[k] for k in keys if k in request}, state["ids"]), "of": f"{state['requests'].index(request) + 1} of {len(state['requests'])}"}
     more = reads_with(state, request)
+    if request["kind"] != "read":
+        handed(state, [request], out)
     return {**out, "also_send": [{"step": r["step"], "method": "GET", **fill(asked(r), state["ids"])} for r in more], "next": READS_TOGETHER} if more else out
+
+
+# ---------------------------------------------------------------- a request that was printed, and no answer to it is recorded (issue 748)
+NO_ANSWER = "no answer was recorded"
+THE_SAME = "No answer to this is recorded, so here it is again, unchanged: send it, and record what comes back. Your org takes it once, however often it is sent"
+IS_THERE = re.compile(r"\bDUPLICATE_|\balready (?:exists|in use|a field|been used|assigned)|\bduplicate\b", re.I)
+
+
+def takes_once(request: dict) -> bool:
+    """Whether the org itself makes no second one of it: an update of one record, or a thing whose name or pair can be there only once. A form, a page and a section can
+    be made twice, so those are looked for before they are sent again."""
+    return request["kind"] == "update" or request.get("type") in ("CustomField", "PermissionSet") or request.get("object") in ("FieldPermissions", "PermissionSetAssignment")
+
+
+def handed(state: dict, requests: list[dict], out: dict) -> None:
+    """What `next` printed, kept as it is until its answer is in: live, its output was thrown away, and the change was never sent (issue 748)."""
+    state["unanswered"] = {"of": [r["step"] for r in requests], "as": out, "yes": state.get("yes_id")} if all(map(takes_once, requests)) else None
+
+
+def not_answered(state: dict) -> dict | None:
+    """The request that was printed and has no answer yet, again as it was; None when there is none, or it could be made twice."""
+    last, out = state.get("unanswered") or {}, {state.get("out"), *(state.get("batch") or {}).get("out", []), *(state.get("together") or {}).get("out", [])}
+    left = [s for s in last.get("of") or [] if s in out]
+    if not left or last.get("yes") != state.get("yes_id") or "handed" in state:  # a new yes reads first; the email steps keep their own list of what went out
+        return None
+    state["sent_again"] = sorted({*(state.get("sent_again") or []), *left})
+    same = {k: v for k, v in last["as"].items() if k != "requests"}
+    return {**same, **({"requests": [r for r in last["as"]["requests"] if r["step"] in left]} if "requests" in last["as"] else {}), "again": THE_SAME}
+
+
+def there_before(state: dict, step: str, said) -> bool:
+    """Whether a refusal says only that it is there: it was printed twice, so it may be the first one that went through. It is read, never counted as refused."""
+    return step in (state.get("sent_again") or []) and bool(IS_THERE.search(str(said)))
+
+
+def look_first(state: dict, step: str) -> dict:
+    """No answer to this change is recorded: the org says whether it is there, and the build goes on under the same yes."""
+    kept_so = {k: state[k] for k in ("yes", "question") if k in state}
+    out = unclear(state, step, NO_ANSWER, looked_at=True)
+    if (state.get("unclear") or {}).get("step") == step and "yes" in kept_so:
+        state.update(kept_so)
+        state["unclear"]["same_yes"] = True
+        return {"say": "I am checking whether that went through.", "next": "chatbuild.py next"}
+    return out
 
 
 READS_TOGETHER = ("send this read and every one under also_send in one message, as parallel tool calls. Save every answer whole, as it came back, in a file of its own, in one new "
@@ -1599,6 +1671,8 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
         if wanted:
             return wanted
         if is_refusal(rows):
+            if there_before(state, step, words(rows)):
+                return look_first(state, step)
             return refused(state, step, words(rows), rows, looked_at=True)
         expected = str(new_id or (state["ids"].get(step) if request["kind"] != "create" else None) or made_id(rows))
         if not says_made(rows) or str(made_id(rows) or expected)[:15] != expected[:15]:
@@ -1716,14 +1790,16 @@ def another_org(state: dict, rows) -> str | None:
 
 
 def org_read(state: dict, rows) -> dict:
+    """The one way a step's changes are let out: the org's own answer to the read this step was given (org_ask), of the org the yes named."""
     if not state.get("yes") or state.get("refused"):
         raise BuildError("Nothing was to be sent here: there is no yes, or a request was refused.")
-    other = another_org(state, rows)
+    other = another_org(state, org_answer(state, rows))
     if other:
         state["stuck"] = other
         state.pop("yes", None)
         return {"tell_them": other}
-    org_is_read(state, mark=True)
+    if not org_is_read(state):  # given a second time it lets nothing out for longer
+        org_is_read(state, mark=True)
     return {"say": "It is the org I asked about.", "next": "chatbuild.py next"}
 
 
@@ -1929,6 +2005,8 @@ def looked(state: dict, step: str, rows) -> dict:
             state["ids"][request["step"]] = found
         state["done"].append(request["step"])
         left = len(state["requests"]) - len(state["done"])
+        if doubt.get("same_yes") and state.get("yes"):  # it was printed and never answered: nobody is asked about that
+            return {"say": f"It did go through: {title(request)} is there.", "next": "chatbuild.py next"}
         text = f"It did go through: {title(request)} is there. {left} {'step is' if left == 1 else 'steps are'} left. Shall I go on{in_org(state)}?"
     elif request.get("hand_over") and SERVER_ERROR.search(str(doubt.get("error") or "")):
         # Issue 633: a change the connector answers with a server error (a flow save: 500 "Internal error" on every create) is never sent
@@ -1936,6 +2014,9 @@ def looked(state: dict, step: str, rows) -> dict:
         hand = request["hand_over"]
         state["stuck"] = hand["words"]
         return {"tell_them": hand["words"], **{k: hand[k] for k in ("validate", "file") if k in hand}, "next": hand["next"]}
+    elif doubt.get("same_yes") and state.get("yes") and request["step"] not in (state.get("not_there") or []):  # once: a second time is a stop
+        state["not_there"] = [*(state.get("not_there") or []), request["step"]]
+        return {"say": f"Not there, so it goes once more under the same yes: {title(request)}.", "next": "chatbuild.py next"}
     else:
         text = f"It did not go through: {title(request)} is not there. Shall I send it once more{in_org(state)}?"
     text = (state.pop("listing") + " " if state.get("listing") else "") + text
@@ -2079,7 +2160,9 @@ def give_batch(state: dict, name: str) -> dict:
             state.setdefault("given", {})[r["step"]] = at
         out = {"requests": [printed(state, r) for r in to_send], "say": "I am creating the field." if len(to_send) == 1 else f"I am creating {len(to_send)} fields together.",
                "next": SEND_TOGETHER}
-        return {"first": field_skill_words(), **out} if first_skill else out
+        out = {"first": field_skill_words(), **out} if first_skill else out
+        handed(state, to_send, out)
+        return out
     if b["failed"]:
         return batch_stop(state, group)
     return give(state)
@@ -2111,7 +2194,7 @@ def batch_sent(state: dict, step: str, new_id: str | None, answer, refusal: bool
     request = find(state, step)
     b["out"].remove(step)
     errors = None if answer is None or doubt else result_errors(answer)
-    if errors and (set(re.findall(r"\b[A-Z]+(?:_[A-Z0-9]+)*\b", errors)) & UNSURE or UNSURE_WORDS.search(errors)
+    if errors and (there_before(state, step, errors) or set(re.findall(r"\b[A-Z]+(?:_[A-Z0-9]+)*\b", errors)) & UNSURE or UNSURE_WORDS.search(errors)
                    or any(s >= 500 or s in UNSURE_STATUS for s in opened(answer)[0])):
         doubt, answer = True, words(answer)  # success false, and its error may have been applied all the same: read first
     if doubt:
@@ -2279,9 +2362,11 @@ def give_together(state: dict, request: dict) -> dict:
         t["tries"][r["step"]] = t["tries"].get(r["step"], 0) + 1
         state.setdefault("given", {})[r["step"]] = at
     saying = "saving" if request["kind"] == "update" else "creating"
-    return {"step": t["step"], "kind": "together", "method": "PATCH" if request["kind"] == "update" else "POST", "path": TOGETHER_PATH,
+    out = {"step": t["step"], "kind": "together", "method": "PATCH" if request["kind"] == "update" else "POST", "path": TOGETHER_PATH,
             "body": {"allOrNone": False, "records": [as_record(state, r) for r in to_send]},
             "say": f"I am {saying} {len(to_send)} records together: {'; '.join(title(r) for r in to_send)}.", "records": len(to_send), "next": TOGETHER_NEXT}
+    handed(state, to_send, out)
+    return out
 
 
 def together_looks(state: dict, requests: list[dict]) -> list[dict]:
@@ -2352,7 +2437,7 @@ def together_sent(state: dict, step: str, answer, refusal: bool = False, doubt: 
             continue
         said = "; ".join(": ".join(str(x) for x in (e.get("statusCode") or e.get("errorCode"), e.get("message")) if x)
                          for e in result.get("errors") or [] if isinstance(e, dict)) or "the org answered success: false, with no error"
-        if set(re.findall(r"\b[A-Z]+(?:_[A-Z0-9]+)*\b", said)) & UNSURE or UNSURE_WORDS.search(said):
+        if there_before(state, r["step"], said) or set(re.findall(r"\b[A-Z]+(?:_[A-Z0-9]+)*\b", said)) & UNSURE or UNSURE_WORDS.search(said):
             t["unclear"][r["step"]] = {"error": said, "id": None}
         else:
             t["failed"][r["step"]] = said
@@ -3412,7 +3497,7 @@ def main(argv=None) -> int:
     parser.add_argument("action", choices=["yes", "next", "sent", "refused", "unclear", "resume", "words", "reads", "check", "compare"])
     parser.add_argument("file")
     parser.add_argument("other", nargs="?")
-    for flag in ("--question", "--words", "--step", "--id", "--rows", "--answers", "--error", "--plan"):
+    for flag in ("--question", "--words", "--step", "--id", "--rows", "--answers", "--error", "--plan", "--org"):
         parser.add_argument(flag)
     parser.add_argument("--expect", action="append", default=[])
     args = parser.parse_args(argv)
@@ -3448,8 +3533,11 @@ def main(argv=None) -> int:
         if args.action == "yes":
             out = say_yes(state, args.words, args.question, str(path))
         elif args.action == "next":
-            out = give(state, str(path))
+            out = org_read(state, answered(args.org)) if args.org else {}
+            out = out if "tell_them" in out else give(state, str(path))
         elif args.action == "sent":
+            if args.step == "org":
+                raise BuildError("Nothing records that read as done: chatbuild.py next <this file> --org <its answer> takes the answer itself, and gives the change.")
             out = sent_all(state, saved_answers(args.answers, ["org", *(r["step"] for r in state.get("requests") or [])])) if args.answers else sent(state, args.step, args.id, answered(args.rows))
             if not compares(state) and state.get("yes") and not upcoming(state) and not any(state.get(k) for k in ("refused", "resume", "stuck", "unclear")):
                 out.update(give(state, str(path)))  # all sent: its reads come with this answer

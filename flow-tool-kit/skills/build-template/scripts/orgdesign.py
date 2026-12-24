@@ -10,6 +10,7 @@ Python 3 standard library only. Reads no org: every answer comes from the facts.
 from __future__ import annotations
 
 import collections
+import importlib
 import re
 import sys
 
@@ -36,6 +37,7 @@ KINDS = {"multipicklist": "several answers", "picklist": "one answer from a list
          "currency": "an amount of money", "percent": "a percentage", "date": "a date", "datetime": "a date and time", "time": "a time", "reference": "another record", "email": "an email address",
          "phone": "a phone number", "url": "a link"}
 NAMED = 5  # questions named one by one in the reply; the rest are counted
+SHOWN = 6  # choices of a list a line names
 
 
 def _label(field: dict) -> str:
@@ -53,33 +55,56 @@ def _fields(plan: dict):
                     yield field, field.get("object") or component.get("object") or section.get("object") or "Form_Submission__c"
 
 
+def alone(plan: dict, field: dict) -> bool:
+    """Whether this question can be told from every other by its object and its source id, and is the only one on its field: then an offer for it is for it alone."""
+    on = next((guestread.object_of(of, None) for f, of in _fields(plan) if f is field), "")
+    here = [f for f, of in _fields(plan) if guestread.object_of(of, None) == on]
+    return bool(field.get("source_id")) and sum(f.get("source_id") == field["source_id"] for f in here) == 1 and sum(str(f["field"]) == str(field["field"]) for f in here) == 1
+
+
 def _choices(facts, obj: str, name: str) -> list[tuple]:
     import picklistvalues
     rows = facts.answer(picklistvalues.soql(obj, [name])) or []
     return [(str(r.get("Value")), str(r.get("Label") or r.get("Value"))) for r in rows]
 
 
-def _lacks(field: dict, facts, obj: str, name: str) -> dict | None:
-    offered = _choices(facts, obj, name) if picklists.is_choice(field) else []
-    return picklists.gap(picklists.planned(field), offered) if offered else None
+def _lacks(plan: dict, field: dict, offered: list) -> dict | None:
+    """The choices its field does not have in any words that are surely the same ("Youth S" for "Youth Small", issue 741): None when it has each of them. A rule that could not
+    follow counts as none of them there, so the field is not taken."""
+    same = design("samechoice")
+    found = same.of(field, offered)
+    if any(k != v for k, v in found.items()) and same.unsure(plan, field, offered, some=True):
+        return {"missing": [v for v, _ in picklists.planned(field)], "shows_all": True}
+    missing = [v for v, _ in picklists.planned(field) if v not in found and v not in {value for value, _ in offered}]
+    return {"missing": missing, "shows_all": not found} if missing else None
 
 
-def _renamer():
-    """form-design's rename, the one that keeps to a question's own object (issue 729)."""
-    folder = str(siblings.find(__file__.rsplit("/scripts/", 1)[0], "form-design", subdir="scripts", markers=["formdesign/ladder.py"]))
+def _same_choices(plan: dict, field: dict, offered: list) -> dict | None:
+    """Its field's own values go behind the question's words, on it and in every rule; what the field lacks comes back."""
+    same = design("samechoice")
+    if gap := _lacks(plan, field, offered):
+        if gap["shows_all"]:
+            return picklists.gap(picklists.planned(field), offered)
+    changed = same.settle(plan, field, offered, some=True)
+    if changed:
+        plan.setdefault("decisions", []).append({"what": f"{_label(field)!r} saves in the org's own field: {same.said(changed)}", "why": "The field's own values say the same in other words, and the form shows yours"})
+    return gap
+
+
+def design(name: str):
+    """One of form-design's modules: `controller`, which question a rule reads, and `samechoice`, which choices are the same. Both skills go by those alone (issues 741 and 748)."""
+    folder = str(siblings.find(__file__.rsplit("/scripts/", 1)[0], "form-design", subdir="scripts", markers=["formdesign/samechoice.py"]))
     if folder not in sys.path:
         sys.path.append(folder)
-    from formdesign import ladder
-    return ladder.rename
+    return importlib.import_module(f"formdesign.{name}")
 
 
 def _rename(plan: dict, field: dict, of: str, obj: str, new: str, namespace: str | None) -> None:
     """The field takes the next free name, with every rule, amount and link that reads it on its own object. Another object's field of this name keeps it."""
-    old, rename = str(field["field"]), _renamer()
+    old = str(field["field"])
     for other in [f for f, on in _fields(plan) if str(f["field"]) == old and guestread.object_of(on, namespace) == obj]:
         other["field"] = new
-        for part in ("pages", "payment", "url_parameters"):
-            rename(plan.get(part), old, new, other.get("source_id"), of)
+        design("controller").follow(plan, other, old)
 
 
 def _other_kind(field: dict, held: str) -> bool:
@@ -100,10 +125,10 @@ def _kinds(field: dict, held: str, found: dict) -> None:
         found["kinds"].append(row)
 
 
-def _choices_there(field: dict, facts, obj: str, name: str, found: dict) -> None:
+def _choices_there(plan: dict, field: dict, facts, obj: str, name: str, found: dict) -> None:
     """The choices its field does not offer, on the question: none of them there is the same finding as one that is not."""
     offered = _choices(facts, obj, name)
-    gap = picklists.gap(picklists.planned(field), offered) if offered else None
+    gap = _same_choices(plan, field, offered) if offered else None
     if gap:
         field["add_values"] = gap["missing"]
     elif offered:
@@ -128,16 +153,22 @@ def _planned_fields(plan: dict, facts, namespace: str | None, found: dict) -> No
             if not rows:
                 continue
             kind = newfields.field_type(field)[0] if newfields.chat_creates(field) else ""
-            gap = _lacks(field, facts, obj, rows[0]["name"])
+            offered = _choices(facts, obj, rows[0]["name"]) if picklists.is_choice(field) else []
+            gap = _lacks(plan, field, offered) if offered else None
             if (not rows[0]["type"] or rows[0]["type"] in HOLDS.get(kind, ())) and not (gap and gap["shows_all"]):
                 field.pop("new_field"), field.pop("meaning_check", None)
                 found["there"].append([_label(field), name.replace("*__", "")])
+                gap = _same_choices(plan, field, offered) if offered else None
                 if gap:
                     field["add_values"] = gap["missing"]
                 continue
             other = next((x for x in orgfacts.free_names(plan, obj, name, namespace) if facts.particles(obj, sorted(cb.spellings(x, namespace))) == []), None)  # read, and not there
             if other:
-                found["renamed"].append([_label(field), name.replace("*__", ""), other])
+                same = rows[0]["type"] in HOLDS.get(kind, ()) and bool(gap)  # the same kind of answer under other choices: the person can still take it (yesgives)
+                offer = {"has": [x for _, x in offered], "yours": [x or v for v, x in picklists.planned(field)]} if same else {}
+                if same and alone(plan, field):
+                    offer.update(object=guestread.object_of(of, None), source_id=field["source_id"])
+                found["renamed"].append([_label(field), name.replace("*__", ""), other, offer])  # one shape for every reader
                 _rename(plan, field, of, obj, other, namespace)
         elif not rows:
             if orgsets.own_field(name.replace("*__", N)) and newfields.chat_creates(field):
@@ -148,7 +179,7 @@ def _planned_fields(plan: dict, facts, namespace: str | None, found: dict) -> No
         else:
             _kinds(field, rows[0]["type"], found)
             if picklists.is_choice(field) and rows[0]["type"] in LISTS:
-                _choices_there(field, facts, obj, rows[0]["name"], found)
+                _choices_there(plan, field, facts, obj, rows[0]["name"], found)
 
 
 def _reused_fields(plan: dict, facts, namespace: str | None, found: dict) -> None:
@@ -237,6 +268,44 @@ def _by_set(rows: list, shown: dict) -> tuple[list, list]:
     return out, [shown.get(q, q) for q in left]
 
 
+def _free_name(plan: dict, facts, found: dict) -> None:
+    """A name another form in the org has: this one takes the next number, said in a line of its own, and nothing is asked (issue 748: the org held pairs of one name)."""
+    form, there = str((plan.get("template") or {}).get("Name") or ""), {n.casefold() for n in facts.forms()}
+    free = next((x for x in orgfacts.numbered(form) if x.casefold() not in there), None) if form.casefold() in there else None
+    found["same_name"] = form.casefold() in there and free is None
+    before = ((plan.get("intake") or {}).get("org_read") or {}).get("name_taken")  # drawn again from the same answers
+    if free:
+        plan["template"]["Name"], found["name_taken"] = free, form
+    elif before and form in orgfacts.numbered(before):
+        found["name_taken"] = before
+
+
+def _free_set(plan: dict, facts, found: dict) -> None:
+    """The permission set's name before the yes is the one that is built: the first the org has none of (issue 748: X was promised, taken, and X_2 made)."""
+    if newfields.new_fields(plan):
+        for pair in newfields.set_pairs(plan, None):
+            rows = facts.answer(orgsets.taken_soql([pair]))
+            if rows == []:
+                found["permission_set"] = {"form": (plan.get("template") or {}).get("Name"), "name": pair[0]}
+            if not rows:  # free, or not read
+                return
+
+
+def _other_choices(offer: dict) -> str:
+    """"other choices (Eastside, Westside; yours: Northrup Park)": what is true of it, never another kind of answer (issue 748)."""
+    cut = lambda names: ", ".join(names[:SHOWN]) + (f" and {len(names) - SHOWN} more" if len(names) > SHOWN else "")  # noqa: E731
+    return f"other choices ({cut(offer['has'])}; yours: {cut(offer['yours'])})" if offer.get("has") else "other choices"
+
+
+def _own_field(label: str, was: str, now: str, offer: dict) -> str:
+    """Why a question gets a field of its own, though the org has one of that name."""
+    if not offer:
+        return f"Your org's field {was} holds another kind of answer, so {label} gets its own new field, {now}."
+    return f"Your org's field {was} has {_other_choices(offer)}, so {label} gets its own new field, {now}." + (
+        f" A yes that says to reuse {was} takes that field, with its own choices, instead. To use it with your choices added to it, say so and I draw the form that way first."
+        if offer.get("source_id") else "")
+
+
 def settle(plan: dict, facts, audiences=None, same_org: bool = False) -> dict:
     """Put what the org answered on the plan, and what was found in plan["intake"]["org_read"]. same_org: this is the org the request names, where
     nothing on file told which one that is (intake.org_unresolved)."""
@@ -255,7 +324,8 @@ def settle(plan: dict, facts, audiences=None, same_org: bool = False) -> dict:
     _planned_fields(plan, facts, check["namespace"], found)
     _component_asks(plan, facts)
     _reused_fields(plan, facts, check["namespace"], found)
-    found["same_name"] = str((plan.get("template") or {}).get("Name") or "").casefold() in {n.casefold() for n in facts.forms()}
+    _free_name(plan, facts, found)
+    _free_set(plan, facts, found)
     found["styles_shut"] = check["namespace"] != N.removesuffix("__")
     shown, reader = reusedcomponent.as_reused(plan), cb.RowsOrg()
     reader.facts = facts
@@ -330,11 +400,12 @@ def said(plan: dict, asked_for: str = "") -> list[str]:
         return [f"{f'You named {asked_for}' if asked_for else 'This design is set up for another org'}; the connected org is {read['name']} ({'a sandbox or scratch org' if read['sandbox'] else 'production'}). I could not match the two, so nothing "
                 f"here was checked against it, and nothing is built until the right connector is on or you tell me that {read['name']} is the org you mean."]
     out = [buildlist.SAME_NAME.format(form=form)] if read.get("same_name") else []
+    out += [buildlist.NAME_TAKEN.format(form=read["name_taken"], name=form)] if read.get("name_taken") and form.casefold() != str(read["name_taken"]).casefold() else []
     if read.get("there"):
         one = len(read["there"]) == 1
         out.append(f"{'This question uses a field' if one else 'These questions use fields'} your org already has, so {'it is' if one else 'they are'} not made again: "
                    + "; ".join(f"{label} ({name})" for label, name in read["there"]) + ".")
-    out += [f"Your org's field {was} holds another kind of answer, so {label} gets its own new field, {now}." for label, was, now in read.get("renamed") or []]
+    out += [_own_field(*(*r, {})[:4]) for r in read.get("renamed") or []]
     if read.get("made_new"):
         out.append("Not in your org, though your component library lists it, so it is made new: " + "; ".join(f"{label} ({name})" for label, name in read["made_new"]) + ".")
     if read.get("lacking"):

@@ -26,7 +26,7 @@ HEAD = ("Changed since the canvas you approved, and not drawn on it (to see them
         "before you answer):")
 PAGE_TEXTS = {"Page_Label__c": "label", "Description__c": "description", "Details__c": "text"}
 SECTION_TEXTS = {"Header_Subtitle__c": "subtitle", "rich_text": "text"}
-TEMPLATE_TEXTS = {"Template_Header_Text__c": "header text"}
+TEMPLATE_TEXTS = {"Name": "name", "Template_Header_Text__c": "header text"}
 BANNER_TEXTS = {"title": "title", "subtitle": "subtitle"}
 
 
@@ -241,8 +241,8 @@ def after_build(plan_path: pathlib.Path) -> list[str] | None:
     return out + [x for x in changes(was, plan) if x not in counts]
 
 
-def lines(plan_path: pathlib.Path, plan: dict) -> list[str]:
-    """The lines the build question says, above its last line: none when the plan is the one drawn, or nothing was drawn."""
-    before = drawn(plan_path, plan)
+def lines(plan_path: pathlib.Path, plan: dict, before: dict | None = None) -> list[str]:
+    """The lines the build question says, above its last line: none when the plan is the one drawn, or nothing was drawn. `before`: that drawing with what the yes gave (yesgives)."""
+    before = before or drawn(plan_path, plan)
     found = changes(as_reused(before, plan), plan) if before is not None else []
     return [HEAD, *(f"- {line}" for line in found)] if found else []

@@ -97,7 +97,7 @@ def reader(cb):
 def expected(cb, state: dict, step: str) -> str | None:
     """The query a step of a requests file reads with, or one like it that names the object; None where the step is a change."""
     if step == "org":
-        return cb.ORGANIZATION
+        return "FROM AggregateResult"  # asked under a name of its own (chatbuild.org_ask), so its row is one of a grouped read
     if step in ("emails/read", "who/read"):
         return "FROM " + ("EmailTemplate" if step == "emails/read" else "PermissionSet")
     request = next((r for r in state.get("requests") or [] if r["step"] == step), None)

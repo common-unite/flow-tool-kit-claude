@@ -537,6 +537,54 @@ def the_new_fields(state: dict, clause: str) -> bool:
     return bool(listed and found and (not found["n"] or int(NUMBERS.get(found["n"], found["n"])) == listed))
 
 
+# "It did not go through: The permission set X is not there. Shall I send it once more?", and what a list of them says: "- The page Two: your org said: ..."
+_MISSED = re.compile(r"\bIt did not go through: (.+?) is not there\. Shall I send it once more\b", re.S)
+_ONES = re.compile(r"^- (.+?): [^\n]*$", re.M)
+_ONCE = r"(?: (?:again|once more|once again|one more time|over|another time))?(?: now)?"
+_THE_REST = re.compile(r"(?:then |after that,? |afterwards,? )?(?:(?:please|just) )?(?:(?:go on|carry on|continue|proceed) (?:with|to) |(?:build|finish|complete|do|make|create|send) )"
+                       r"(?:the rest|what is left|what's left|the remaining (?:steps|parts|changes))(?: of (?:the|this|my|our) (?:form|build|list|steps))?")
+
+
+def sends_again(state: dict, clause: str) -> bool:
+    """Whether a clause says only what a question about a change that did not go through proposes: to send that very thing once more, by the name the question gives it, or then to go
+    on with the rest, which is what follows it (issue 748: "send the permission set X and then build the rest of the form" was read as a change)."""
+    question = str((state.get("question") or {}).get("text") or "")
+    asked = re.search(r"Shall I send (it|them) once more\b", question)
+    if not asked:
+        return False
+    text = re.sub(r"\s+", " ", clause.replace("\u2019", "'").casefold()).strip(" .!,;:")
+    text = re.sub(r"^(?:(?:yes|please|go ahead|just|and|then|so)[,:]? )+(?=(?:re-?)?(?:send|try|create|make|add)\b)", "", text)
+    if _THE_REST.fullmatch(text):
+        return True
+    one = _MISSED.search(question)
+    names = [one[1]] if one else _ONES.findall(question.rpartition("Shall I send")[0]) if asked[1] == "it" else []
+    things = {"it", "that", "this", "that one"} if asked[1] == "it" else {"them", "those", "these", "all of them", "them all"}
+    if len(names) == 1:
+        whole = re.sub(r"\s+", " ", names[0].casefold()).strip()
+        things |= {whole, whole.removeprefix("the ")}
+        kind = re.match(r"(?:the )?((?:new )?(?:permission set|field|page|section|form template|form|email template|value))\b", whole)
+        things |= {f"{a} {kind[1]}" for a in ("the", "that", "this")} if kind else set()
+    return bool(re.fullmatch(rf"(?:re-?)?(?:send|try|create|make|add) (?:{'|'.join(re.escape(x) for x in sorted(things, key=len, reverse=True))}){_ONCE}", text))
+
+
+_YES_FIRST = re.compile(r"\W*(?:yes|yep|yeah|ok|okay|sure)\b(?:,? (?:please|go ahead|do|do that|do it))*(?=[,:.!;]| (?=(?:re-?)?send|try))", re.I)
+
+
+def _does(clause: str, names: list[str]) -> bool:
+    """Whether a clause says that something is done, or kept, with nothing that can be compared: "leave the email label", and not "put billing street on Text Question 8"."""
+    read = _read(TAIL.sub("", LEAD.sub("", re.sub(r"\s+", " ", clause.replace("\u2019", "'").casefold()).strip(" .!,;"))), names)
+    return bool(read["verbs"]) and not (read["to"] or read["at"] or read["states"])
+
+
+def without_again(state: dict, words: str) -> str:
+    """The words less each clause that sends_again; the caller takes them only when what is left is a plain yes."""
+    parts = []
+    for clause, gap in clauses(words):
+        lead = _YES_FIRST.match(clause)
+        parts.append([lead[0] if lead and sends_again(state, clause[lead.end():]) else "" if sends_again(state, clause) else clause, gap])
+    return together(parts)
+
+
 AT_ONCE = 24  # how many clauses in a row are read as one statement: a long message takes time in step with its length
 
 
@@ -564,6 +612,8 @@ def left_of(state: dict, words: str, named) -> str:
             # "Yes, build page 1" may be a yes to that part alone; with a go-ahead for the whole beside it, it is not
             if item and small and re.search(r"\balso\b", clause.casefold()):
                 continue  # beside a question about one thing it is one more thing
+            if item and not item.listed and not small and _does(clause, names):
+                item = None  # the list of changes has nothing about it: what is said to be done to it, or kept, is read as a request (issue 748)
             if item and (ahead or item.whole or not re.match(rf"(?:please )?(?:{'|'.join(own)})\b(?!.*\b(?:required|optional|mandatory)\b)", clause.casefold())):
                 about = item.subject
                 break

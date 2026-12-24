@@ -112,10 +112,12 @@ def use(plan: dict, base: pathlib.Path, said: str) -> list[str]:
         if kind and several != (field.get("control") == "MultiPicklist"):
             raise edits.EditError(f"--use-field: {name} holds {'several choices' if several else 'one choice'}, and {label!r} asks for "
                                   f"{'one' if several else 'several'}: it keeps its new field")
-        found = samechoice.each(ladder.options(field), values)
+        found = samechoice.of(field, values)
         lacking = [o for o in ladder.options(field) if values and o not in found]
         if lacking and len(lacking) == len(ladder.options(field)):
             raise edits.EditError(f"--use-field: {name} offers none of the choices of {label!r}, so it holds another answer: it keeps its new field")
+        if values and (left := samechoice.unsure(plan, field, values, some=True)):
+            raise edits.EditError(f"--use-field: {samechoice.not_sure(name, left)}. Ask which of its choices each should look for, and change the rule first")
     old = str(field["field"])
     for key in ("new_field", "meaning_check", "add_values", "length", *FIELD_FACTS):  # what is known of the field it had, not of this one
         field.pop(key, None)
@@ -135,7 +137,7 @@ def use(plan: dict, base: pathlib.Path, said: str) -> list[str]:
             out.append(f"{name} does not offer {', '.join(map(repr, lacking))} yet: the form shows them once the field has them")
     read = (plan.get("intake") or {}).get("org_read") or {}
     if read.get("renamed"):
-        read["renamed"] = [r for r in read["renamed"] if not (r[0] == label.rstrip(" :*") and r[1] == name)]
+        read["renamed"] = [r for r in read["renamed"] if not (r[0] == label.rstrip(" :*") and r[1] == name)]  # [the question, the org's field, the new field, the offer or {}]
     if isinstance(read.get("guests"), dict) and label.rstrip(" :*") in (read["guests"].get("new") or []):
         read["guests"]["new"].remove(label.rstrip(" :*"))
     plan["library_matches"] = [m for m in plan.get("library_matches") or [] if not (m.get("kind") == "near" and m.get("source_id") == field.get("source_id"))]
@@ -146,9 +148,9 @@ def use(plan: dict, base: pathlib.Path, said: str) -> list[str]:
 def offers(plan: dict, path: pathlib.Path) -> list[str]:
     """The command for each field the org has that a question did not take, for when the person says to use it."""
     out = []
-    for label, was, now in ((plan.get("intake") or {}).get("org_read") or {}).get("renamed") or []:
-        field = next((f for _, _, f in conditions.iter_fields(plan) if str(f.get("field")) == now), None)
-        if field and field.get("source_id"):
+    for label, was, now, offer in ((*r, {})[:4] for r in ((plan.get("intake") or {}).get("org_read") or {}).get("renamed") or []):
+        field = next((f for _, _, f in conditions.iter_fields(plan) if offer.get("source_id") and f.get("source_id") == offer["source_id"] and str(f.get("field") or "").replace("*__", "") == now), None)
+        if field:  # a field that holds another kind of answer is no offer
             out.append(f"IF THEY SAY TO USE THE ORG'S OWN {was} for {label!r}: python3 {pathlib.Path(__file__).resolve().parents[1] / 'draw_plan.py'} {path} --use-field "
                        f"\"{field['source_id']}={was}\" --published all, with the draw's other options. Never edit the plan or the spec for it")
     return out

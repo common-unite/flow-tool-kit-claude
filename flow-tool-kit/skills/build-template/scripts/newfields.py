@@ -64,6 +64,7 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the parts of an address, each a text field of its own
+import stopfirst  # noqa: E402  why it stopped, in the first line
 import apiname  # noqa: E402  a name Salesforce takes, made from the form's words
 import cardstop  # noqa: E402  no field is made for a card's details (issue 743)
 import brandimages  # noqa: E402  flow-tool-kit.json's entry for one org, one copy with brand-kit and the emails
@@ -230,6 +231,13 @@ def type_text(field: dict) -> str:
 
 
 def permission_set_name(plan: dict, override: str | None = None) -> str:
+    """The set's name, as it is said before the yes and as it is built: the first one free in the org, once the org was read (issue 748)."""
+    read = ((plan.get("intake") or {}).get("org_read") or {}).get("permission_set") or {}
+    free = read.get("name") if read.get("form") == (plan.get("template") or {}).get("Name") else None
+    return override or (plan.get("build") or {}).get("permission_set") or free or first_set_name(plan)
+
+
+def first_set_name(plan: dict, override: str | None = None) -> str:
     form = (plan.get("template") or {}).get("Name") or "this"
     return override or (plan.get("build") or {}).get("permission_set") or (apiname.make(form, ending="_Form_Fields", limit=72) if apiname.words(form) else "Form_Fields")
 
@@ -434,12 +442,12 @@ def for_whom(plan: dict) -> str:
             "signed-in people." if "guest" in who else ""))
 
 
-def permission_set_xml(label: str, entries: list[tuple[str, dict]], says: str | None = None) -> str:
+def permission_set_xml(label: str, entries: list[tuple[str, dict]], says: str | None = None, title: str | None = None) -> str:
     perms = "".join(f"    <fieldPermissions>\n        <editable>true</editable>\n        <field>{esc(obj)}.{esc(f['field'])}</field>\n"
                     "        <readable>true</readable>\n    </fieldPermissions>\n" for obj, f in sorted(entries, key=lambda e: (e[0], e[1]["field"])))
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">\n'
             f"    <description>{esc(says or set_says(label, {}))}</description>\n"
-            f"{perms}    <hasActivationRequired>false</hasActivationRequired>\n    <label>{esc((label + ' Form Fields')[:80])}</label>\n"
+            f"{perms}    <hasActivationRequired>false</hasActivationRequired>\n    <label>{esc(title or (label + ' Form Fields')[:80])}</label>\n"
             "</PermissionSet>\n")
 
 
@@ -458,7 +466,8 @@ def write(plan: dict, out: pathlib.Path, permission_set: str | None = None) -> l
         name = permission_set_name(plan, permission_set)
         path = base / "permissionsets" / f"{name}.permissionset-meta.xml"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(permission_set_xml(form, entries, set_says(form, plan)))
+        title = next((label for n, label in set_pairs(plan, permission_set) if n == name), None)
+        path.write_text(permission_set_xml(form, entries, set_says(form, plan), title))
         written.append(str(path))
     return written
 
@@ -929,7 +938,7 @@ def set_pairs(plan: dict, permission_set: str | None) -> list[tuple[str, str]]:
     import orgsets
     if permission_set:
         orgsets.check_name(permission_set)
-    return orgsets.candidates((plan.get("template") or {}).get("Name") or "this", permission_set_name(plan, permission_set))
+    return orgsets.candidates((plan.get("template") or {}).get("Name") or "this", first_set_name(plan, permission_set))
 
 
 def in_setup(plan: dict, row: dict) -> str:
@@ -1428,7 +1437,7 @@ def chat_main(args, plan: dict, only) -> int:
                 print(json.dumps({"requests": len(state["requests"]), **({"say_now": state["say_now"]} if state.get("say_now") else {}), "next": state["next"]}, indent=1, ensure_ascii=False))
                 return 0
             out = {"ask": state["ask"], "question": state["question"]["id"], "requests": len(state["requests"]), "next": "ask it, as written, in its own message, "
-                   "and end the turn; on the yes, chatbuild.py yes with this question's id, then next and sent, " + ("every field at once, sent together in one message, "
+                   "and end the turn; on the yes, chatbuild.py yes with this question's id, then next (the read of the org goes back with next --org) and sent, " + ("every field at once, sent together in one message, "
                    if args.chat == "fields" else "one request at a time, ") + "then reads and check"}
             left = [question_label(f) for _, f in chosen(plan, only) if args.chat == "fields" and not chat_creates(f)]
             if left:
@@ -1527,4 +1536,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(stopfirst.run(main))

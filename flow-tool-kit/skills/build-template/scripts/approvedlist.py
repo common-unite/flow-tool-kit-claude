@@ -14,6 +14,7 @@ component nobody was told of are each a thing of their own. Python 3 standard li
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import sys
@@ -25,6 +26,7 @@ import formchange
 import newfields
 import orgdesign
 import siblings
+import yesgives
 
 MADE = {cb.TEMPLATE, cb.PAGE, cb.SECTION}
 
@@ -164,16 +166,25 @@ def goes_with(args, parser) -> None:
         parser.error("--approved goes with --dry-run --chat --out, for a form's first build: never with --answered or --resume")
 
 
-def take(state: dict, words: str | None, plan: dict, drawn: dict | None, file: str | None, org_lines: str | None = None) -> dict:
+def take(state: dict, words: str | None, plan: dict, drawn: dict | None, file: str | None, org_lines: str | None = None, not_reused: str = "") -> dict:
     """The build's file with the yes the canvas's reply had, or with its own question. No words: as it is."""
     if words is None:
         return state
+    wanted, got = yesgives.asked(drawn), {"name": "", "fields": []}
+    if wanted["name"] or wanted["fields"]:  # what the reply asked for or offered, and this plan now has
+        state["asked_for"] = {**wanted, "now": yesgives._name(plan), "on": yesgives.on_fields(plan, wanted)}
+        got = yesgives.given(words, wanted)[0] if yesgives.less(state, words) != words else got
+        drawn = yesgives.take(json.loads(json.dumps(drawn)), got)
+    if not_reused:  # a rule on it compares with a choice that field does not have (issue 748)
+        state["question"] = cb.question(f"{not_reused}\n{cb.as_asked(state['ask'])}")
+        state["ask"] = state["question"]["text"]
+        return cb.sealed(state)
     cb.sealed(state)
     why = cb.why_not(state, words)
     if why or cb.NO.match(words.strip().replace("\u2019", "'")):
-        return {**state, "approved_not_taken": _kind(why or "That was a no") + NOW_ASK}
+        return cb.sealed({**state, "approved_not_taken": _kind(why or "That was a no") + NOW_ASK})  # sealed as it is written: the next yes is to this very file (issue 748)
     if any(x["how"] != "yes" for x in cb.heard()):  # they refused or stopped a question since: the older yes starts nothing any more
-        return {**state, "approved_not_taken": "A question in this chat was refused after that yes" + NOW_ASK}
+        return cb.sealed({**state, "approved_not_taken": "A question in this chat was refused after that yes" + NOW_ASK})
     told = _told(state, plan, drawn, org_lines)
     told_already = cb.another_form_line((plan.get("template") or {}).get("Name")) if "same name" in told else ""
     left = not_named(state, plan, drawn, told)
@@ -182,4 +193,4 @@ def take(state: dict, words: str | None, plan: dict, drawn: dict | None, file: s
         state["ask"] = state["question"]["text"]
         return cb.sealed(state)
     said = cb.say_yes(state, words, state["question"]["id"], file)
-    return cb.sealed({**state, "next": said["next"], "say_now": told_now(state, told_already, _told_before(state, drawn))})
+    return cb.sealed({**state, "next": said["next"], "say_now": yesgives.said(got) + told_now(state, told_already, _told_before(state, drawn))})

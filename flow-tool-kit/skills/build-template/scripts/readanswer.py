@@ -12,6 +12,7 @@ import collections
 import re
 import restates
 import yescheck
+import yesgives
 
 # The whole answer has to be a plain yes, in the words of its own question: the verbs and the things the question names (state["yes_to"]),
 # its org's whole name, and nothing after them. Anything else is asked again.
@@ -353,17 +354,36 @@ def reused_by_default(state: dict) -> list[dict]:
 
 def why_not(state: dict, words: str) -> str | None:
     """Why these words are not a yes to this file's question, or None when they are one. The one reading of a yes: every script that takes one comes here.
-    A yes is refused for what speaks against it (yescheck.against), and never for a word nobody listed (issue 723)."""
+    A yes is refused for what speaks against it (yescheck.against), and never for a word nobody listed (issue 723). Only the person's own words count, never what they
+    quote, and a doubt anywhere in them is no yes (issue 748)."""
     if not words.strip():
         return "There are no words in that answer"
+    own, quoted = yescheck.own_words(state, words)
+    why = _why_not(state, own) if own.strip() else f"There is no yes in \"{one_line(words)}\""
+    if quoted and not why:  # a yes in quotes beside theirs changes nothing: theirs has to be one without it
+        rest = "" if quoted[0].startswith((">", "&gt;")) else yescheck.without_quoted_yes(own).strip()
+        quoted = quoted if not rest or _why_not(state, rest) else None
+    against = None if why else quoted or yescheck.doubt(state, own)
+    return why or (f"I read \"{one_line(against[0]).strip(chr(34))}\" in your answer as {against[1]}" if against else None)
+
+
+def _why_not(state: dict, words: str) -> str | None:
     if isinstance((state.get("question") or {}).get("text"), str):  # "You answered: ..." is what was refused, and no part of what is asked
         state = {**state, "question": {**state["question"], "text": as_asked(state["question"]["text"])}}
     state = with_earlier(state, words)
-    whole, words = words, yescheck.agreed(state, less_pictures(words))
-    names, strange = org_names(state), odd(state, words)
+    strange, whole = odd(state, yescheck.agreed(state, less_pictures(words))), words  # looked at as it came, before anything is taken out of it
     if strange:
         return f"\"{one_line(whole)}\" holds a character that " + ("cannot be seen" if unseen(strange) else f"I cannot take as plain words ({strange})")
+    asked = yesgives.less(state, words)  # the name and the field the reply itself asked for (issue 748), once the whole answer holds no condition, doubt or no
+    against = (yesgives.speaks_against(state, words) if asked != words else None) or yesgives.not_taken(state, asked)
+    if against:
+        return f"I read \"{one_line(against[0])}\" in your answer as {against[1]}"
+    words = asked
+    whole, words = words, yescheck.agreed(state, less_pictures(words))
+    names = org_names(state)
     a_yes = lambda text: bool(yes_pattern(state).match(without_org(plain(text), names, repeats(state))))  # noqa: E731
+    if a_yes(less := restates.without_again(state, words)):  # the rest is a plain yes, and this only says what the question asks (issue 748)
+        words = less
     if state.get("library") or not a_yes(words):  # not a plain yes as it is
         words = restates.left_of(state, words, library_named)  # what only says the question again asks for nothing (issues 705 and 713)
     told, unknown, said = library_named(state, words)

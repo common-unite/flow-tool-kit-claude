@@ -2390,7 +2390,7 @@ def group(cb, state: dict, file: str) -> dict:
             send.append(as_sent_now(cb, state, r))
             say.append(r["say"])
         if org_read:
-            send.insert(0, {"step": "org", "kind": "read", "method": "GET", **cb.apart(cb.get(cb.ORGANIZATION)), "soql": cb.ORGANIZATION})
+            send.insert(0, cb.org_ask(state))
         say = ["I am reading your org once more, to see that it is as it was when I asked."] if first["kind"] == "read" and org_read else say
     state["handed"] = [*(r["step"] for r in send), *waiting]
     skill = state.pop("first", None)

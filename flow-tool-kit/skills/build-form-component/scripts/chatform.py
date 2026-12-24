@@ -111,7 +111,7 @@ def object_change(args, design: dict, read, org, cb) -> dict:
                                   "Nothing else changes, and nothing is deleted.\n- It is a deploy: I read it back by its Id, and the form waits until it has "
                                   "Succeeded. Its own question comes after.", f"Shall I set up {obj} for forms in {org.words}?"),
             "next": "ask it, as written, in its own message, and end the turn; on the yes, build-template's chatbuild.py: yes with this question's id, then "
-                    "next, one request at a time; the action's answer goes to chatform.py answer (never chatbuild.py sent), then chatform.py check. "
+                    "next, one request at a time (the read of the org goes back with next --org); the action's answer goes to chatform.py answer (never chatbuild.py sent), then chatform.py check. "
                     "Nothing is called done before the check passes"}
 
 
@@ -155,7 +155,7 @@ def form_change(args, design: dict, read, org, cb) -> dict:
             "question": org.asked(f"{verb.capitalize()} this metadata form in {org.words}?\n" + "\n".join(lines),
                                   f"Shall I {verb} the metadata form {label} in {org.words}?"),
             "next": "ask it, as written, in its own message, and end the turn; on the yes, build-template's chatbuild.py: yes with this question's id, then "
-                    "next, one request at a time; the action's answer goes to chatform.py answer (never chatbuild.py sent), then chatform.py check. "
+                    "next, one request at a time (the read of the org goes back with next --org); the action's answer goes to chatform.py answer (never chatbuild.py sent), then chatform.py check. "
                     "Nothing is called done before the check passes"}
 
 

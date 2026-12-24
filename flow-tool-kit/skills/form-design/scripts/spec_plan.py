@@ -815,7 +815,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         unresolved, org_kind = not known_here, firstdraw.org_kind(head["org"], (read or {}).get("index"), org_id) if asked or org_id else ""  # a connector's own name asks for no kind
         edition = None if unresolved else canvas_state.org_entry(config or {}, {"intake": {"org_id": org_id}})[1].get("edition")
     if "library" not in head:  # the one that was read, only when it is the intended org's (issue 717)
-        head["library"], unused = firstdraw.library_line(folder, [head.get("organization"), head.get("org")], config, org_id)
+        head["library"], unused = firstdraw.library_line(folder, [head.get("organization"), head.get("org")], config, org_id, bool(head["org"]) and not asked)
     if head["library"].lower() == "none":
         head["library"] = ""
     if not head["library"] and (reused := [(s["line"], o) for s in spec.sections() if s["settings"].get("reuse") for o in s["opts"] if o.lower().startswith("reuse ")]):
@@ -1067,7 +1067,7 @@ def _fits(entry: dict, info: dict) -> bool:
         values = info.get("values")
         if not isinstance(values, list):
             return False
-        return samechoice.stored(ladder.options(entry), values) is not None  # the stored values, whatever words the choice shows
+        return samechoice.takes(entry, values)  # the stored values, whatever words the choice shows
     return True
 
 
@@ -1099,10 +1099,10 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
             name = next((n for n in known if n.lower() == str(entry.get("field") or "").lower()), None)
             why = "the same API name"
             held = name
-            if name and ((obj, name.lower()) in used or not _fits(entry, known[name])):
+            if name and ((obj, name.lower()) in used or not _fits(entry, known[name]) or samechoice.unsure(plan, entry, known[name].get("values") or [])):
                 name = None
             if name is None and sid and not refused:
-                hits = {n: said for n, info in known.items() if (said := _same_question(entry, settings, info, n)) and _fits(entry, info)}
+                hits = {n: said for n, info in known.items() if (said := _same_question(entry, settings, info, n)) and _fits(entry, info) and not samechoice.unsure(plan, entry, info.get("values") or [])}
                 name, why = next(iter(hits.items())) if len(hits) == 1 else (None, "")
             if name is None or (obj, name.lower()) in used:
                 if held and (obj, held.lower()) in used:
@@ -1945,6 +1945,7 @@ def match_answered(plan: dict, path: pathlib.Path) -> list:
     library = read_library(firstdraw.LIBRARY, path.parent, [])
     if library is None or not firstdraw.is_theirs(library.get("index") or {}, [], None, answered):
         return []
+    library["fields"] = fieldnames.answered(library.get("fields") or {}, plan, path.parent)  # the org has just answered, and its answers are the newer ones
     lines = matched(plan, library)
     if lines is None:
         return []

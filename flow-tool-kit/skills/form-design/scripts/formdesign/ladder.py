@@ -232,7 +232,7 @@ def named(field: dict, cat: dict, used: set, refused: set, before: list = (), ti
     def fits(name: str) -> bool:
         if fm.bare(name) in used or fm.bare(name) in refused or (third and fm.PERSON.match(fm.bare(name))):
             return False
-        return not asked or samechoice.stored(asked, values.get(name) or []) is not None
+        return not asked or samechoice.takes(field, values.get(name) or [])
 
     if BARE_OTHER.match(label):
         return other_field(field, owner(field, list(before)), cat, fits)
@@ -400,7 +400,7 @@ def place(plan: dict) -> list[str]:
                 mine = own.get(id(field))
                 # A consent's packaged field of its own (the liability waiver's) says more than "I agree" does
                 found = (meant or mine if section.get("common_section") == "consents" else mine or meant) or slot(field, taken, refused)
-                if not found:
+                if not found or samechoice.unsure(plan, field, listed.get(found[0]) or []):  # a rule on it could not follow
                     continue
                 old, (new, why) = field["field"], found
                 used.add(fm.bare(new))

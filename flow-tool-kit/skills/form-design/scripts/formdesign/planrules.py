@@ -41,6 +41,7 @@ from originallook import fidelity, has_source_form, is_original  # noqa: E402,F4
 import brandlook  # noqa: E402  whose look a form has, one copy for the drawing and the build
 import patterns  # noqa: E402  the common sections, with where each part goes on its record (issue 719)
 import otherparty  # noqa: E402  whose answer a question asks for (issue 666)
+import sourcequestions  # noqa: E402
 import cardstop  # noqa: E402,F401  the build's own stop, which the draw's check says first
 import carddetails  # noqa: E402  a card's or a bank account's own detail, and what a payment page asks besides (issue 743)
 import paymentstep  # noqa: E402  the payment step, one rule for the canvas, this check and the build (issue 626)
@@ -384,7 +385,7 @@ def form_row(plan: dict) -> int:
 def source_questions(ir: dict | None) -> list:
     """The source's questions a respondent sees: shown, not hidden, with a label. The one count of them the drawing and the
     reply use."""
-    return [f for f in (ir or {}).get("fields") or [] if f.get("present_in_rendered_form", True) and f.get("input_type") != "hidden" and f.get("label")]
+    return sourcequestions.of(ir)
 
 
 def facts(plan: dict, ir: dict | None) -> str:
@@ -442,7 +443,11 @@ def facts(plan: dict, ir: dict | None) -> str:
     # One rule count in every reply, the READ line's (issue 467: "10", then "8 where your original had 9")
     rules = source_rule_count(ir)
     marked = canvas_rule_places(plan)
-    if rules and marked and marked != rules:
+    from . import rulecount  # here: it reads this module
+    told = rulecount.line(plan, ir)  # an original with no rules can get some here (issue 748)
+    if told:  # some are left out or added: the reply's own line counts them, each kind apart (issue 748)
+        parts.append(f"the rules, in these words alone: \"{told}\"")
+    elif rules and marked and marked != rules:
         # One "when" on several questions is one rule and several tags: the canvas showed 8 tags beside "6 rules" (issue 467)
         parts.append(f"{rules} show-and-hide rule(s) from your original, tagged on {marked} questions or sections of the canvas: "
                      f"say \"{rules} rule{'' if rules == 1 else 's'} showing {marked} questions or sections\", the only rule count to say")
