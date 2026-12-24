@@ -20,6 +20,7 @@ import os
 import pathlib
 import sys
 
+import savedanswers
 import siblings
 
 NEXT = ("ask it, as written, in its own message, and end the turn; on the yes, build-template's chatbuild.py: yes with this question's id, then next and "
@@ -90,7 +91,7 @@ def create(cb, step: str, obj: str, body: dict, say: str, look: str) -> dict:
 
 
 def arguments(parser) -> None:
-    parser.add_argument("--rows", help="what came back for each read, by its key, in one JSON file")
+    parser.add_argument("--rows", help="what came back for each read, by its key: one JSON file, or a folder with a file for each")
     parser.add_argument("--connector", help="the connector's name, as the chat shows it")
     parser.add_argument("--out", required=True, help="the requests file to write, for chatbuild.py")
 
@@ -105,7 +106,7 @@ def saved(args) -> dict:
     """What came back for each read: the file given, or what the script holds of this chat's own (`held_rows`), which has that file in it."""
     if getattr(args, "held_rows", None) is not None:
         return dict(args.held_rows)
-    return json.loads(pathlib.Path(args.rows).read_text(encoding="utf-8")) if args.rows else {}
+    return savedanswers.saved(args.rows) if args.rows else {}
 
 
 def write(path, value) -> None:

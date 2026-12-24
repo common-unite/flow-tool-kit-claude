@@ -67,6 +67,7 @@ import chatchange as cc  # noqa: E402
 import orgread  # noqa: E402  (beside this file) whether a saved answer of the org is a whole one
 import ownfile  # noqa: E402  (beside this file) what these scripts wrote, and nothing else, is written over
 import staffflow as sf  # noqa: E402  (beside this file) which flow of the org is a form's staff notice
+import savedanswers  # noqa: E402  the one reader of the answers a chat saved
 import picklistvalues  # noqa: E402  the active choices of a field, one query shape
 import emailbuild as eb  # noqa: E402
 import emailplan as ep  # noqa: E402
@@ -1540,7 +1541,7 @@ ONCE = ("each read once: what it gave counts however the chat shows it, so write
 def given_rows(args) -> dict:
     """Every answer this run was given: --rows, and --row for one the chat has in a file of its own (issue 732: five reads were run again only to have them in files).
     They are put together here and in no file."""
-    rows = json.loads(pathlib.Path(args.rows).read_text(encoding="utf-8")) if args.rows else {}
+    rows = savedanswers.saved(args.rows) if args.rows else {}
     for text in getattr(args, "row", None) or []:
         key, file = one_row(text)
         rows[key] = json.loads(file.read_text(encoding="utf-8"))
@@ -2285,10 +2286,9 @@ def go(args) -> int:
     """The yes, then every group of requests, then the comparison: each run records what came back and prints what is next."""
     cb = cc.chatbuild(SKILL_DIR)
     path = pathlib.Path(args.file)
-    file, answers, code = shlex.quote(str(path)), json.loads(pathlib.Path(args.answers).read_text(encoding="utf-8")) if args.answers else {}, 0
-    if not isinstance(answers, dict):
-        raise ValueError("--answers takes one JSON object: each whole answer under its step")
     state = cb.load(path)
+    file, code = shlex.quote(str(path)), 0
+    answers = savedanswers.saved(args.answers, ["org", *(r["step"] for r in state.get("requests") or [])]) if args.answers else {}
     if args.words is not None and args.question == (state.get("question") or {}).get("id") and (which := which_said(cb, state, args.words)):
         print(json.dumps(which, indent=1, ensure_ascii=False))
         return 0

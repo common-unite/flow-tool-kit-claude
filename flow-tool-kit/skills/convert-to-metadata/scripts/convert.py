@@ -1462,10 +1462,20 @@ def command_deploy(args):
     return 0
 
 
+def saved_rows(path):
+    """What a connector returned, saved: one JSON file by key, or a folder with a file for each (the shared reader)."""
+    sys.path.insert(0, str(HERE.parents[2] / "shared" / "lib"))
+    import savedanswers
+    try:
+        return savedanswers.saved(path)
+    except ValueError as error:
+        raise ConvertError(str(error)) from None
+
+
 def command_verify(args):
     conversion = as_deployed(load_json(args.conversion), load_deployed(args.conversion))
     if args.rows:
-        rows = load_json(args.rows)
+        rows = saved_rows(args.rows)
     else:
         org = Org(args.target_org)
         rows = {q["key"]: strip_attributes(org.query(q["soql"])) for q in verify_queries(conversion)}

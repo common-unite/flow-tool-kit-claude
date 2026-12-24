@@ -461,7 +461,7 @@ def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: di
 
 def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str, ds: dict, kit: pathlib.Path | None,
                     state: dict | None = None, confirmed: dict | None = None,
-                    canvas_url: str | None = None) -> dict:
+                    canvas_url: str | None = None, handed: bool = True) -> dict:
     """design/publish-batches.json: the publish as `files` maps (root design/), in order, each within the mode's per-call limit.
 
     code with a design system link: its files copied server side from the person's own artifact. chat, and code with no
@@ -491,13 +491,13 @@ def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str,
             if old.is_file() and old.suffix.lower() in IMAGE_EXT:
                 old.unlink()
                 entries.append((old.relative_to(design).as_posix(), None))
-    entries += [(f"project/{name}", None) for name in stale]
+    entries += [(f"project/{name}", None) for name in sentstate.left_over(design, stale, written, handed)]
     size = BATCH[mode]
     last = {**(state or {}), sentstate.CANVAS: sentstate.CANVAS}
     if len(last) > size:
         raise SystemExit(f"Stopped: one canvas holds the plans of at most {size - 2} forms, so a later chat can read them all in its "
                          "last publish call. Draw fewer forms on one canvas.")
-    batches, kept = sentstate.batch(design, entries, last, size, confirmed, canvas_url)
+    batches, kept = sentstate.batch(design, entries, last, size, confirmed, canvas_url, ahead_of(design, state or {}), handed)
     out = {"mode": mode, "root": str(design), "per_call": BATCH[mode], "batches": batches, "unchanged": kept}
     if server_side(mode, ds):
         out["design_system"] = ds.get("url")
@@ -507,10 +507,34 @@ def publish_batches(design: pathlib.Path, written: list, stale: list, mode: str,
     return out
 
 
+def ahead_of(design: pathlib.Path, state: dict) -> dict | None:
+    """For a publish of several calls over an earlier one: the plan, and settings that say nothing of what the canvas holds, go in the first call too. The settings
+    there are of the publish before, and a publish that stops halfway would leave them saying that its new boards are still the old ones (issue 740)."""
+    settings = next((p for p in state if p.endswith("/ftk-settings.json")), None)
+    if not settings or not any((design / name).exists() for name in (sentstate.STATE, sentstate.PENDING)):
+        return None
+    said = json.loads((design / state[settings]).read_text(encoding="utf-8"))
+    (design / "settings-first.json").write_text(json.dumps({k: v for k, v in said.items() if k != "holds"}, indent=1, ensure_ascii=False) + "\n")
+    return {**{p: s for p, s in state.items() if s is not None and p != settings}, settings: "settings-first.json"}
+
+
+def holds(design: pathlib.Path, written: list, mode: str, ds: dict, kit: pathlib.Path | None) -> dict:
+    """What the canvas holds once this draw is published, kept in it (canvas_state): each file's digest and each picture's address."""
+    files = {f"project/{name}": sentstate.digest(design, "", f"project/{name}") for name in written}
+    for path, src in DS_FILES.items():
+        if server_side(mode, ds):
+            files[path] = sentstate.digest(design, path, {"artifact": ds["url"], "path": src})
+        elif kit:
+            files[path] = sentstate.digest(kit, path, src[len(PUBLISHED):])
+    blobs = design / "blobs.json"
+    return {"files": files, "pictures": json.loads(blobs.read_text()) if blobs.exists() else {}}
+
+
 def call_lines(out: dict, canvas_url: str | None) -> list[str]:
     """The publish, call by call, for the run to print: publish-batches.json never has to be opened in chat. Every file is
     published at the path it has below the root."""
-    return sentstate.call_lines(out["batches"], out.get("unchanged") or [], canvas_url, out["root"], CHAT_FILES)
+    return sentstate.call_lines(out["batches"], out.get("unchanged") or [], canvas_url, out["root"], CHAT_FILES,
+                                redraw="draw or canvas_state.py write, whichever is next")
 
 
 def write_uploads(design: pathlib.Path, result: dict, canvas_url: str | None) -> dict:

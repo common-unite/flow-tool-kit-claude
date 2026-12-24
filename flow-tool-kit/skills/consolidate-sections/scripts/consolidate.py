@@ -470,10 +470,20 @@ def strip_attributes(node):
     return node
 
 
+def saved_rows(path):
+    """What a connector returned, saved: one JSON file by key, or a folder with a file for each (the shared reader)."""
+    sys.path.insert(0, str(HERE.parents[2] / "shared" / "lib"))
+    import savedanswers
+    try:
+        return savedanswers.saved(path)
+    except ValueError as error:
+        raise ConsolidateError(str(error)) from None
+
+
 def read_rows(queries, target_org=None, rows_file=None, sf=run_sf):
     """{key: rows} for each query: from the CLI, or from a file of rows a connector returned (saved under each key)."""
     if rows_file:
-        given = load_json(rows_file)
+        given = saved_rows(rows_file)
         missing = [q["key"] for q in queries if q["key"] not in given and not q.get("optional")]
         if missing:
             raise ConsolidateError(f"{rows_file} has no rows for: {', '.join(missing)} (run each query and save its rows under its key)")

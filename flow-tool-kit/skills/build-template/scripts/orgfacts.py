@@ -21,12 +21,14 @@ import datetime
 import json
 import pathlib
 import re
+import time
 
 import chatbuild as cb
 import guestread
 import newfields
 import orgsets
 import picklistvalues
+import savedanswers
 from addressparts import permission_field
 from sforg import BuildError, quoted
 
@@ -126,19 +128,20 @@ def _parts(values: list, soql) -> list[list]:
     return out
 
 
-def reads(plans: list) -> list[dict]:
-    """[{"kind", "soql", "tooling", "covers"}]: the batch. Every one can go out at once: none waits for another's answer."""
+def reads(plans: list, also: dict | None = None) -> list[dict]:
+    """[{"kind", "soql", "tooling", "covers"}]: the batch. Every one can go out at once: none waits for another's answer. also: {object: more fields} to look for."""
     of = scope(plans)
     objects = sorted(of["fields"])
-    names = sorted({developer(x) for fs in of["fields"].values() for f in fs for x in (f, permission_field(f))})
+    here = sorted({*objects, *(o for o, fs in (also or {}).items() if fs)})
+    names = sorted({developer(x) for fs in (also or {}).values() for x in fs} | {developer(x) for fs in of["fields"].values() for f in fs for x in (f, permission_field(f))})
     full = sorted({f"{obj}.{x}" for obj, fs in of["fields"].items() for f in fs for x in (f, permission_field(f)) if x != "Id"})
     # One object a read: every row would have to name its object, and the three lists together passed the size a chat takes in one answer
     out = [("exact", cb.ORGANIZATION, False, None), *(("exact", cb.listed_soql(obj), False, None) for obj in cb.PACKAGE)]
     on = lambda part: ("SELECT EntityDefinition.QualifiedApiName, QualifiedApiName, FieldDefinition.QualifiedApiName, IsPermissionable, DataType FROM EntityParticle WHERE "  # noqa: E731
-                       f"EntityDefinition.QualifiedApiName IN ({quoted(objects)}) AND DeveloperName IN ({quoted(part)})")
+                       f"EntityDefinition.QualifiedApiName IN ({quoted(here)}) AND DeveloperName IN ({quoted(part)})")
     opens = lambda part: ("SELECT Field, ParentId, PermissionsEdit FROM FieldPermissions WHERE PermissionsRead = true AND Parent.IsOwnedByProfile = false "  # noqa: E731
                           f"AND Field IN ({quoted(part)})")
-    out += [("fields", on(part), True, {"objects": objects, "names": part}) for part in _parts(names, on)]
+    out += [("fields", on(part), True, {"objects": here, "names": part}) for part in _parts(names, on)]
     out += [("opens", opens(part), False, part) for part in _parts(full, opens)]
     # The sets by the objects they open, and a guest's own profile the same way: naming every field again made each of these as long as the one above
     out += [("sets", "SELECT ParentId, Parent.Name, Parent.Label, Parent.NamespacePrefix, Parent.Type, COUNT(Id) n FROM FieldPermissions WHERE Parent.IsOwnedByProfile = false "
@@ -193,8 +196,8 @@ def batch(plans: list, folder) -> list[dict]:
 def of_a_change(plan: dict, reader) -> Facts:
     """What an administrator can change on a built form's fields between two builds: that each is there, its choices, who may see and fill it in, and what an active
     site's guest can. Read for every change, in one batch with the form's own records, never taken from the last build or from what was read with the design
-    (issue 740). While an answer is not here yet its rows are empty and reader.needs says so."""
-    asked = [r for r in reads([plan]) if r["kind"] in ("fields", "values", *MAY_BE_REFUSED) or r["soql"] in (cb.ORGANIZATION, VIEW_SETUP, guestread.SITES)]
+    (issue 740). The same read looks for the fields the package lacked at the last build (asbuilt.upgraded). While an answer is not here yet its rows are empty and reader.needs says so."""
+    asked = [r for r in reads([plan], (plan.get("build") or {}).get("lacks")) if r["kind"] in ("fields", "values", *MAY_BE_REFUSED) or r["soql"] in (cb.ORGANIZATION, VIEW_SETUP, guestread.SITES)]
     reader.facts, rows = None, {}
     for r in asked:
         try:
@@ -242,13 +245,10 @@ def checked(folder, state: dict, rows: str | None = None) -> bool:
     if not held.get("rows") or not mark:
         return False
     if rows:
-        try:
-            given = json.loads(pathlib.Path(rows).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            given = {}
-        now = given.get(cb.row_key(cb.ORGANIZATION))
-        if _org_of(now) == str(state["namespace_check"]["org_id"])[:15]:
-            held["checked"] = {"at": cb.now().isoformat(), "for": [mark], "rows": {cb.ORGANIZATION: now}}
+        now = cb.saved_answers(rows).get(cb.row_key(cb.ORGANIZATION))
+        at = cb.now() - datetime.timedelta(seconds=max(0, time.time() - savedanswers.saved_at(rows, cb.row_key(cb.ORGANIZATION)))) if now is not None else None
+        if at and cb.now() - at <= cb.JUST_READ and _org_of(now) == str(state["namespace_check"]["org_id"])[:15]:
+            held["checked"] = {"at": at.isoformat(), "for": [mark], "rows": {cb.ORGANIZATION: now}}
             _save(folder, held)
     return cb.ORGANIZATION in _standing(held, mark)
 

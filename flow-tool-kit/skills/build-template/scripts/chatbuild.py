@@ -4,7 +4,7 @@
     python3 chatbuild.py yes <requests.json> --question <id> --words "<what the person said>"
     python3 chatbuild.py next <requests.json>
     python3 chatbuild.py sent <requests.json> --step <step> [--id <Id>] [--rows <what came back, a JSON file>]
-    python3 chatbuild.py sent <requests.json> --answers <{"<step>": what came back}, a JSON file>
+    python3 chatbuild.py sent <requests.json> --answers <a folder, each answer whole in <step>.json; or one JSON file, {"<step>": what came back}>
     python3 chatbuild.py refused <requests.json> --step <step> --error "<the exact message>" [--rows <the whole answer, a JSON file>]
     python3 chatbuild.py resume <requests.json>
     python3 chatbuild.py unclear <requests.json> --step <step> [--id <Id>] --error "<what came back>"
@@ -94,10 +94,11 @@ import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 from sforg import BuildError, quoted  # noqa: E402
-from readanswer import (NO, announced, as_asked, build_new, later_steps, library_named, odd, offered, one_line, org_names, plain, repeats, reused_by_default, unseen,
+from readanswer import (with_earlier, NO, announced, as_asked, build_new, later_steps, library_named, odd, offered, one_line, org_names, plain, repeats, reused_by_default, unseen,
                         why_not, without_org, yes_pattern)  # noqa: E402,F401  whether an answer is a yes: the other scripts call these on this one
 import headings  # noqa: E402  which org answers for its Form Style (issue 740)
 import builtrecord  # noqa: E402  the plan's own record of what was built (issue 726)
+import savedanswers  # noqa: E402  the one reader of the answers a chat saved (issue 740)
 import restates  # noqa: E402  a yes that says the plan again (issue 705)
 import shortform  # noqa: E402  a section's form, short as it is written and whole as it is compared (issue 671)
 
@@ -470,6 +471,7 @@ class RowsOrg:
 
     def __init__(self, saved: dict | None = None, wanted: dict | None = None):
         self.saved, self.wanted, self.needs, self.settled = saved or {}, wanted or {}, [], {}
+        self.came = {}  # {object: the fields the package lacked at the last build that the org has now} (asbuilt.upgraded)
         self.package, self.own = {}, {}  # {object: its fields}, read once, or as the last build in this org left them in the plan (asbuilt)
 
     def ask(self, soql: str, tooling: bool = False) -> list[dict]:
@@ -954,7 +956,7 @@ def redraw_line(state: dict) -> str:
     if differs == []:  # the boards were drawn with the component's own questions already (issue 734)
         return f"the canvas shows the reused component as it is built, so draw nothing: run form-design's canvas_state.py write {plan} and publish the one call it prints"
     return ("".join(f"{x}; " for x in differs or []) + "the form shows the reused component's own questions, and the canvas may still show the design's: before the reply, run form-design's "
-            f"draw_plan.py {plan} --mode chat --published all and publish the calls it prints, in place of canvas_state.py write (plan.json is in them)")
+            f"draw_plan.py {plan} --mode chat (with --published all when every call of the last draw went through) and publish the calls it prints, in place of canvas_state.py write (plan.json is in them)")
 
 
 # Settings of the form that no board of the canvas shows: a change to these alone draws nothing (issue 723)
@@ -968,7 +970,8 @@ def canvas_after(state: dict, writes: list) -> str:
     plan = state.get("plan") or "<the plan's file>"
     if all(r.get("object") == TEMPLATE and set(r["body"]) <= NOT_DRAWN for r in writes):
         return f"no board shows this setting, so draw nothing: run form-design's canvas_state.py write {plan} and publish the one call it prints"
-    return f"the canvas follows now, once: run form-design's draw_plan.py {plan} --mode chat --published 0 and publish the calls it prints, in place of canvas_state.py write (plan.json is in them)"
+    return (f"the canvas follows now, once: run build-template's scripts/changeform.py {plan} --after <this file> and publish the calls it prints, "
+            "in place of canvas_state.py write (plan.json is in them). It prints the reply too")
 
 
 def open_line(name: str | None, org: str | None = None, link: str | None = None) -> str:
@@ -1118,14 +1121,47 @@ def org_is_read(state: dict, mark: bool = False) -> bool:
         return False
 
 
-def org_in(rows: str | None, state: dict) -> bool:
-    """Whether this file of answers, saved just now, holds the org's own answer to which one it is, and that is the org of the yes. An answer
-    taken from anywhere else (what was read for the canvas, or by the step before) is none."""
+file_name = savedanswers.file_name
+
+
+def saved_answers(path, keys=()) -> dict:
+    """The answers a chat saved, in one file or in a folder (savedanswers.py), or a stop that names what could not be read."""
     try:
-        path = pathlib.Path(str(rows or ""))
-        found = answer_rows(json.loads(path.read_text(encoding="utf-8"))[row_key(ORGANIZATION)])
-        return time.time() - path.stat().st_mtime <= JUST_READ.total_seconds() and str(found[0]["Id"])[:15] == str(state["namespace_check"]["org_id"])[:15]
-    except (BuildError, OSError, ValueError, KeyError, IndexError, TypeError):
+        return savedanswers.saved(path, keys)
+    except ValueError as error:
+        raise BuildError(str(error)) from None
+
+
+def named(form: str) -> str:
+    """Whether the org has a form of this name."""
+    return f"SELECT Id FROM {TEMPLATE} WHERE Name = {quoted([form])}"
+
+
+def org_answers(path, form: str | None = None) -> dict:
+    """The answers a command works from. In a folder each has its own age: one that no longer stands is read again, and a form's name that was not looked for with the
+    org's own read is looked for again beside it (issues 740 and 743)."""
+    try:
+        answers = savedanswers.recent(path, SETTLED_FOR.total_seconds())
+    except ValueError as error:
+        raise BuildError(str(error)) from None
+    org = row_key(ORGANIZATION)
+    if pathlib.Path(path).is_dir() and org in answers:
+        since = savedanswers.saved_at(path, org) - JUST_READ.total_seconds()
+        name = row_key(named(form)) if form else None
+        answers = {k: v for k, v in answers.items() if k != name or savedanswers.saved_at(path, k) >= since}
+    return answers
+
+
+def org_in(rows: str | None, state: dict) -> bool:
+    """Whether these answers, saved just now, hold the org's own answer to which one it is, and that is the org of the yes. An answer
+    taken from anywhere else (what was read for the canvas, or by the step before) is none."""
+    if not rows:
+        return False
+    answers, key = saved_answers(rows), row_key(ORGANIZATION)
+    try:
+        return (time.time() - savedanswers.saved_at(rows, key) <= JUST_READ.total_seconds()
+                and str(answer_rows(answers[key])[0]["Id"])[:15] == str(state["namespace_check"]["org_id"])[:15])
+    except (BuildError, OSError, KeyError, IndexError, TypeError):
         return False
 
 
@@ -1249,6 +1285,11 @@ def not_listed(plan: dict, state: dict) -> list[str]:
 def of_plan(plan: dict) -> str:
     """A digest of the design in a plan, its build record aside."""
     return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k != "build"}, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def bound_to(plan: dict) -> str:
+    """The same, the canvas's link and the times a draw notes aside: what the finished requests are held to (issue 740)."""
+    return of_plan({k: v for k, v in plan.items() if k not in ("canvas_url", "ledger")})
 
 
 def not_by_default(state: dict, named: list[str]) -> list[str]:
@@ -1384,7 +1425,8 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
     if any(r["kind"] != "read" and r["step"] not in state["done"] for r in state["requests"]):
         again = {r["step"] for r in state["requests"] if set(AGAINST) & set(r) and r.get("until") not in state["done"]}
         state["done"] = [s for s in state["done"] if s not in again]  # what a question rests on is read after its own yes, every time
-    named = not_by_default(state, library_named(state, restates.left_of(state, words, library_named))[0])
+    offers = with_earlier(state, words)
+    named = not_by_default(state, library_named(offers, restates.left_of(offers, words, library_named))[0])
     if not named and state.get("whole"):
         return {"yes": words, "next": next_after(state, file)}
     if named:  # the build question listed them: the yes answers it, and the requests are written again with them (issue 545)
@@ -1483,9 +1525,9 @@ def give(state: dict, file: str = "<this file>") -> dict:
     return {**out, "also_send": [{"step": r["step"], "method": "GET", **fill(asked(r), state["ids"])} for r in more], "next": READS_TOGETHER} if more else out
 
 
-READS_TOGETHER = ("send this read and every one under also_send in one message, as parallel tool calls. Save every answer whole, as it came back, in one new file, "
-                  "{\"<its step>\": <its answer>, ...}, then in one run: python3 scripts/chatbuild.py sent <this file> --answers <that new file> && "
-                  "python3 scripts/chatbuild.py next <this file>")
+READS_TOGETHER = ("send this read and every one under also_send in one message, as parallel tool calls. Save every answer whole, as it came back, in a file of its own, in one new "
+                  "folder: <its step, with a dash for : and />.json. One the app saved as a file already is copied there with cp, never typed again. Then in one run: "
+                  "python3 scripts/chatbuild.py sent <this file> --answers <that folder> && python3 scripts/chatbuild.py next <this file>")
 
 
 def reads_with(state: dict, request: dict) -> list[dict]:
@@ -3119,7 +3161,8 @@ def _closing(state: dict) -> dict:
                  None if only_settings else state.get("before_you_share_it")]
         return {"compared": found, "say_first": "\n\n".join(x for x in first if x), "follow_ups": later, "open_it": open_line(state.get("form"), org),
                 **({"reused": reused_line(state["reused"])} if state.get("reused") else {}), "canvas": canvas_after(state, writes),
-                "next": "do canvas first, then open the reply with say_first, word for word, then open_it and the follow_ups, when there are any"}
+                "next": "do canvas first, then the reply: its first line is the first line of say_first, all of it word for word, then open_it and the follow_ups, when there are any. "
+                        "Nothing goes before it, and it asks nothing of yours: a placeholder is said there, never asked about"}
     if found["passed"]:
         first = [state.get("before_you_share_it"), f"Built in {org}, and compared with the design: {whole} read back as they were " + as_designed(later),
                  pictures_not_set(later)]
@@ -3400,12 +3443,14 @@ def main(argv=None) -> int:
             print(json.dumps({"only_what_was_asked": not extra and not missing, "also_changed": extra, "did_not_change": missing}, indent=1, ensure_ascii=False))
             return 1 if extra or missing else 0
         state = load(path)
+        plan_file = pathlib.Path(str(args.plan or state.get("plan") or ""))
+        own_plan = plan_file.is_file() and state.get("plan_is") == bound_to(json.loads(plan_file.read_text(encoding="utf-8")))
         if args.action == "yes":
             out = say_yes(state, args.words, args.question, str(path))
         elif args.action == "next":
             out = give(state, str(path))
         elif args.action == "sent":
-            out = sent_all(state, loaded(args.answers)) if args.answers else sent(state, args.step, args.id, answered(args.rows))
+            out = sent_all(state, saved_answers(args.answers, ["org", *(r["step"] for r in state.get("requests") or [])])) if args.answers else sent(state, args.step, args.id, answered(args.rows))
             if not compares(state) and state.get("yes") and not upcoming(state) and not any(state.get(k) for k in ("refused", "resume", "stuck", "unclear")):
                 out.update(give(state, str(path)))  # all sent: its reads come with this answer
         elif args.action == "refused":
@@ -3424,7 +3469,7 @@ def main(argv=None) -> int:
         elif args.action == "reads":
             out = reads_back(state)
         else:
-            out = check(state, loaded(args.rows) if args.rows else {})
+            out = check(state, saved_answers(args.rows, [r["step"] for r in reads_back(state)["reads"]]) if args.rows else {})
             plan_path = args.plan or state.get("plan")
             if out["passed"] and plan_path and pathlib.Path(plan_path).is_file():
                 keep(state, pathlib.Path(plan_path))
@@ -3442,9 +3487,12 @@ def main(argv=None) -> int:
                     out["then"] = give(state)  # its read back, so it needs no call of its own
                 except BuildError:
                     pass  # chatbuild.py next says it; what was recorded is kept
+        if own_plan:  # what these steps write in it is theirs; an edit of anybody else's since leaves another design (issue 740)
+            state["plan_is"] = bound_to(json.loads(plan_file.read_text(encoding="utf-8")))
         for part in (out, out.get("then") or {}):
-            if isinstance(part.get("next"), str):
-                part["next"] = part["next"].replace("<this file>", shlex.quote(str(path)))
+            for k in ("next", "canvas"):
+                if isinstance(part.get(k), str):
+                    part[k] = part[k].replace("<this file>", shlex.quote(str(path)))
     except Steps as error:  # a person watching sees a failed step for any other exit code
         print(laid_out({"next": str(error).replace("<this file>", shlex.quote(str(path)))}))
         return 0

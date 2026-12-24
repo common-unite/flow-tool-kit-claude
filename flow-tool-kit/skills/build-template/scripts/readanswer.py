@@ -262,6 +262,16 @@ def _words(name) -> str:
     return re.sub(r"[\s|_/&()\[\]-]+", " ", plain(name).replace(",", " ")).strip()
 
 
+def with_earlier(state: dict, words: str) -> dict:
+    """The state with the components an earlier build of this form offered beside the ones its question shows (issue 740), when the words ask to reuse one of them by
+    its own name. Nobody was shown them now, so no other word stands for one: not "it" or "all", and not its section's title."""
+    said = f" {_words(words)} "
+    if any(m.get("earlier") for m in state.get("library") or []) or not re.search(r"\bre[- ]?us(?:e|es|ing)\b", said):
+        return state
+    named = [m for m in state.get("offered_before") or [] if any(_words(m.get(k)) and f" {_words(m.get(k))} " in re.sub(r"[.,;:!]", " ", said) for k in ("name", "label"))]
+    return {**state, "library": [*(state.get("library") or []), *({**m, "earlier": True} for m in named)]} if named else state
+
+
 def offered(state: dict) -> dict:
     """{the words that name it: (the component, its section or None)} for every library match the question lists: its name, its label,
     and its section's title ("reuse our References") while only one match is for a section called that."""
@@ -272,7 +282,7 @@ def offered(state: dict) -> dict:
     keys.update({_words(match["name"]): (match["name"], None) for match in state.get("library") or [] if _words(match.get("name"))})
     for match in state.get("library") or []:
         title = _words(match.get("section"))
-        if title and titles[title] == 1:
+        if title and titles[title] == 1 and not match.get("earlier"):
             keys.setdefault(title, (match["name"], match["section"]))
     return keys
 
@@ -281,6 +291,7 @@ def library_named(state: dict, words: str) -> tuple[list[str], list[str], str]:
     """A yes to a build question that listed component library matches (issue 545) may name the ones to reuse ("Yes, build it, and
     reuse our Emergency Contact"): (the match names said, the names said that are no match, the words without those clauses). One offered
     for several sections is every one of them, or "<name> for <section>" when the yes says which."""
+    state = with_earlier(state, words)
     keys = offered(state)
     if not keys:
         return [], [], words
@@ -347,6 +358,7 @@ def why_not(state: dict, words: str) -> str | None:
         return "There are no words in that answer"
     if isinstance((state.get("question") or {}).get("text"), str):  # "You answered: ..." is what was refused, and no part of what is asked
         state = {**state, "question": {**state["question"], "text": as_asked(state["question"]["text"])}}
+    state = with_earlier(state, words)
     whole, words = words, yescheck.agreed(state, less_pictures(words))
     names, strange = org_names(state), odd(state, words)
     if strange:

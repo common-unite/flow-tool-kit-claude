@@ -21,10 +21,12 @@ import hashlib
 import json
 import pathlib
 import shlex
+import sys
 import time
 
 import chatbuild as cb
 import newfields
+import savedanswers
 import orgfacts
 import orgsets
 from sforg import BuildError
@@ -221,10 +223,10 @@ def usable(old: dict, new: dict, reuse: bool = False) -> str | None:
 
 def read_since(rows: str | None, old: dict) -> bool:
     """Whether the answers in this file came after that very yes, and just now: next_steps names a step's file of rows by the yes, whose id is made when
-    it is given, and the file was written within cb.JUST_READ. Each file counts once: used again, its older answers are not known to be new."""
+    it is given, and the oldest of its answers was saved within cb.JUST_READ (in a folder, one new answer makes no other one new). Each file counts once: used again, its older answers are not known to be new."""
     path, yes_id = pathlib.Path(str(rows or "")), str(old.get("yes_id") or "")
     try:
-        new = bool(yes_id) and path.stem.endswith(f"-{yes_id[:6]}") and path.name not in old.get("rows_used", []) and time.time() - path.stat().st_mtime <= cb.JUST_READ.total_seconds()
+        new = bool(yes_id) and path.stem.endswith(f"-{yes_id[:6]}") and path.name not in old.get("rows_used", []) and time.time() - savedanswers.oldest(path) <= cb.JUST_READ.total_seconds()
     except OSError:
         return False
     old["rows_used"] = [*old.get("rows_used", []), path.name]
@@ -276,7 +278,11 @@ def still_stands(file: str | None) -> dict:
         settled = (old.get("whole") or {}).get("settled") or {}
         if not settled or not old.get("yes") or cb.stale(old) or cb.now() - datetime.datetime.fromisoformat(old["whole"]["settled_at"]) > cb.SETTLED_FOR:
             return {}
-        rows = json.loads(pathlib.Path(old["rows_file"]).read_text(encoding="utf-8"))
+        try:
+            rows = cb.saved_answers(old["rows_file"])
+        except BuildError as error:  # said by its name, and the org is asked again: nothing is taken for an answer
+            print(f"warning: {error}. The org is read again for them", file=sys.stderr)
+            return {}
     except (BuildError, OSError, KeyError, TypeError, ValueError):
         return {}
     return {k: rows[k] for k, of in settled.items() if k in rows and cb.row_digest(rows[k]) == of}

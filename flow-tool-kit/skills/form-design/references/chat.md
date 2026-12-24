@@ -60,7 +60,7 @@ A chat's working folder is emptied between chats, so the run keeps the plan and 
 
 - **Name no file at the end.** The reply ends with the canvas link and what chat does not do yet. No `plan.json`, `field-audit.csv` or `flow-tool-kit.json` is named, listed or offered, and nothing is suggested for a claude.ai Project.
 - **Files only when the person asks** ("send me the files", "give me the JSON"), in the same message as the design or later: then write them to the outputs and offer them, as they are.
-- **After a build writes the form's Ids into the plan**, put it back in the canvas before the reply, or the next chat builds a second form: `python3 scripts/canvas_state.py write _forms/<slug>/plan.json`, then the one publish call it prints, with no line to the person around it.
+- **After a build writes the form's Ids into the plan**, put it back in the canvas before the reply, or the next chat builds a second form: `python3 scripts/canvas_state.py write _forms/<slug>/plan.json` (with `--published all` when every call of the last draw went through), then the one publish call it prints, with no line to the person around it.
 - The canvas may be shared with a client: the settings copy holds the org's Id, name, edition, audiences, brand kit link and platforms, and this account's design system links, never the org's alias, its connector name, its catalog file or its picture names.
 
 ## Restyle with the kit, in one pass
@@ -73,13 +73,21 @@ When a brand kit arrives after the form was drawn (made as its own step after th
 
 ## A canvas link in a new chat
 
-The person pastes a canvas link, or names a canvas, and asks for a change or the build:
+The person pastes a canvas link, or names a canvas or a form, and asks for a change or the build. **Named without a link, it is found among this account's canvases by the form's name, never in the org:** the canvas knows its org and its records, and the build's own batch reads both.
 
 1. **Read its `project/ftk-settings.json` and `project/plan.json` by their paths, in one step**, and save each exactly as it came into `_canvas/`, one file for each read. A canvas of several forms has no `project/plan.json`: the run names the `plan-<slug>.json` files to read.
 2. **`python3 scripts/canvas_state.py read _canvas`** writes `_forms/<slug>/plan.json` and `flow-tool-kit.json`, after checking each plan against the digest the canvas holds for it. Exit 3: read the files it names, save them, and run it again. Exit 1: a file was not saved as it came; read it again by its path. Exit 2: a canvas drawn before it kept its plan. Tell the person that in plain words and offer to draw the form again from what the canvas shows or from the original, never guess the questions. Exit 4: a plan the person attached differs from the canvas's; ask which to keep in one line (the canvas's: run it again with `--use-canvas`).
 3. **A `flow-tool-kit.json` the person attached, or their claude.ai Project holds, is still read**: the run merges it org by org, the newer answers winning (`answered_on`), and prints which it used. Say that in one line when it chose. The connector is never in the canvas: with more than one Salesforce connector on, ask which, as in any chat ([../../shared/standards/org-connector.md](../../../shared/standards/org-connector.md)).
 4. **Open the reply with the line it prints** ("Your Volunteer Application form, last drawn 2026-12-02, for Riverside Community Garden."), naming no file, with the plugin's version line it prints under it when this is the conversation's first reply, then do what was asked: `draw_plan.py` on the restored plan publishes to the same canvas (`canvas_url` is in the plan). Reading a canvas never writes to it.
-5. **A change to a form that is in the org already goes one way, however small:** one label, a required switch or a button's words too. The change goes in the plan (`draw_plan.py --edits`), the canvas is published, then build-template's dry run asks with its short list and one yes, and only the requests it prints are sent (its chat-build.md, A rebuild). Never update the Form Template, a page or a section with a call of your own. When a check refuses the value, say in one line what it takes and ask which; never write the value past the check.
+5. **A change to a form that is in the org already goes one way, however small:** one label, a required switch or a button's words too. No read of the org, its name and the form included, before this one command, right after step 2:
+
+   ```bash
+   python3 ../build-template/scripts/changeform.py _forms/<slug>/plan.json --edits - <<'EDITS'
+   [{"at": "field[grade].required", "set": false}]
+   EDITS
+   ```
+
+   (build-template's scripts folder: `python3 ../../shared/lib/siblings.py build-template`.) It puts the change in the plan, publishes nothing, and prints every read the build needs at once, or its question: go on as it says (build-template's chat-build.md, A rebuild). Once the change is in the org, the last `next` gives one command that brings the boards it touched onto the canvas and prints the reply, whole. **"Leave that for now", of a placeholder or a suggestion, is a full answer:** never ask about it again in this chat. Never update the Form Template, a page or a section with a call of your own. When a check refuses the value, say in one line what it takes and ask which; never write the value past the check.
 
 ## A title or a frame that stops a run
 
