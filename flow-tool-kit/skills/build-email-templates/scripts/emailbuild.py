@@ -462,6 +462,11 @@ def website_line(pictures: dict) -> str:
             f"{'it disappears' if one else 'they disappear'} from every email, the ones already sent too. A Public Asset File in your org would stay.")
 
 
+def marked(form: str, record: str) -> str:
+    """A form told from the others of its name, by its record: how the next request for its emails finds this one, and changes it in place (issue 732)."""
+    return f"{form} (record {record})"
+
+
 def description(uses: list, forms: list, pictures: dict | None = None) -> str:
     """Summary first, then what uses it and its limits (the plugin's documentation standard). One template can serve the
     Save Progress and the stages resume fields at once, since both merge the same link."""
@@ -473,6 +478,25 @@ def description(uses: list, forms: list, pictures: dict | None = None) -> str:
             else " Rendered by the form's staff notification flow.")
     where_from = "; " + pictures_said(pictures) if pictures else ""
     return (f"{whats}{where}: {sent}.{tail} Merges direct Form Submission fields only{where_from}.")[:1000]
+
+
+A_PICTURE = r"the (?:logo|banner|logo and banner) (?:is a Public Asset File|are Public Asset Files|loads? from the website [\w.:-]+)"
+NOTHING_MORE = re.compile(rf"\.|; the images are Public Asset Files\.|(?:; {A_PICTURE})+\.")  # how a description ends, in every version there has been
+
+
+def our_mark(text) -> tuple[list[str], str] | None:
+    """(the uses, whom it is for) where a template's Description is, from its first word to its last, one that `description` writes; else None.
+
+    That text is the mark of an email made here. Every released version wrote it, on a deploy and from chat, since the first one, so an email without it was not made here. Any other
+    word in it, before, between or after, is somebody's own: then it is theirs. The name of a template says nothing: anybody can give one that name (issue 732)."""
+    text = str(text or "").strip()
+    for n in range(1, len(USES) + 1):
+        for uses in itertools.permutations(USES, n):
+            head, end = " and ".join(USES[u]["what"] for u in uses) + " for ", description(list(uses), []).split(": ", 1)[1]
+            at = text.find(": " + end[:-1])
+            if text.startswith(head) and at > len(head) and NOTHING_MORE.fullmatch(text[at + 1 + len(end):]):
+                return list(uses), text[len(head):at]
+    return None
 
 
 def meta_xml(t: dict) -> str:
@@ -582,7 +606,7 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                      "subject": "", "html": "", "preview": lh.merge_sample(lh.inner_body(markup), sample),
                      "preview_subject": lh.merge_sample(_html.escape(email.get("subject", "")), sample),
                      "images": [u for u in images.values() if u], "pictures": {r: u for r, u in images.items() if u}, "list_fields": lists,
-                     "forms": [form], "uses": [use]}
+                     "forms": [form], "uses": [use], "record": email.get("mark")}
             try:
                 entry["subject"] = lh.merge_lightning(email.get("subject", ""))
                 entry["html"] = lh.merge_lightning(markup)
@@ -632,7 +656,7 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                            "order in both plans (the order the emails are to show), or build with --no-list-field")
                  for said in lf.two_orders(shows)]
     for t in templates.values():
-        t["description"] = description(t["uses"], ["any form of the organization"] if t["shared"] else t["forms"], t["pictures"])
+        t["description"] = description(t["uses"], ["any form of the organization"] if t["shared"] else [marked(t["forms"][0], t["record"])] if t.get("record") else t["forms"], t["pictures"])
         if len(t["forms"]) > 1 and not t["label_given"]:
             t["label"] = t["name"].replace("_", " ")[:80]  # shared by several forms: named for itself, not the first form
     return {"templates": templates, "forms": forms, "flows": flows, "problems": problems, "org": org or {}}

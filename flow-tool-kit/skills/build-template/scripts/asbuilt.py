@@ -173,12 +173,14 @@ OBJECTS = {"pages": cb.PAGE, "sections": cb.SECTION}
 
 
 def stamps_soql(template_id: str) -> str:
-    """Each section and its page, with when each last changed: one read for the whole form."""
-    return f"SELECT Id, SystemModstamp, {N}Form_Template_Page__c, {OVER}.SystemModstamp FROM {cb.SECTION} WHERE {OVER}.{TOP}.Id = '{template_id}'"
+    """Each section and its page, with when each last changed: one read for the whole form. The component named on each section comes with it: Flow Tool Kit fills its default
+    in on a save, which no build wrote, so a change to another section never offered to clear it (issue 740)."""
+    return f"SELECT Id, SystemModstamp, {N}Form_Template_Page__c, {N}FormQualifiedApiName__c, {OVER}.SystemModstamp FROM {cb.SECTION} WHERE {OVER}.{TOP}.Id = '{template_id}'"
 
 
 def existing(plan: dict, said: dict, template_id: str, known: dict, reader) -> dict:
     """The form's pages and sections as the org has them. One that is as the last build left it, and as the design has it, is a stub: its Id and its step."""
+    import formchange
     build, stubs, named = plan.get("build") or {}, {"pages": [], "sections": []}, {}
     was = build.get("as_built") if isinstance(build.get("as_built"), dict) else {}
     whole = lambda obj, only: f"SELECT {', '.join(fields_for(obj, plan, known[obj]))} FROM {obj} WHERE Id IN ({cb.quoted(sorted(only))})"  # noqa: E731
@@ -194,18 +196,20 @@ def existing(plan: dict, said: dict, template_id: str, known: dict, reader) -> d
             if kind and len(design.get(kept[1]) or []) != 1:
                 first.setdefault(f"{kind}s", []).append(full)
         ahead = {what: reader.query(whole(OBJECTS[what], only)) for what, only in sorted(first.items())}
-        rows, there = reader.query(stamps_soql(template_id)), {}
+        rows, there, named_on = reader.query(stamps_soql(template_id)), {}, {}
         if reader.needs:
             return {"pages": [], "sections": []}
         for r in rows:
             page = str(r.get(N + "Form_Template_Page__c"))
             there[str(r["Id"])[:15]] = (r["Id"], cb.stamp_of(r), page)
+            named_on[r["Id"]] = r.get(formchange.COMPONENT)
             there[page[:15]] = (page, cb.stamp_of(r.get(OVER)), None)
         if set(there) == set(was):  # nothing was added or taken away since
             for key, (record, stamp, page) in there.items():
                 steps = design.get(was[key][1]) or []
                 if stamp == was[key][0] and len(steps) == 1:
-                    stubs["sections" if page else "pages"].append({"Id": record, "stub": steps[0], "holds": was[key][2], **({N + "Form_Template_Page__c": page} if page else {})})
+                    stubs["sections" if page else "pages"].append({"Id": record, "stub": steps[0], "holds": was[key][2], **({N + "Form_Template_Page__c": page} if page else {}),
+                                                                       **({formchange.COMPONENT: named_on[record]} if named_on.get(record) == formchange.DEFAULT_COMPONENT else {})})
                 elif key not in {str(r.get("Id"))[:15] for r in ahead.get("sections" if page else "pages") or ()}:  # somebody changed it since
                     named.setdefault("sections" if page else "pages", []).append(record)
         else:

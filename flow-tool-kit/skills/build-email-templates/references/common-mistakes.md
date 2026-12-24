@@ -16,10 +16,10 @@ Read this before reporting an email build done. Each row is a mistake seen on a 
 | Testing the confirmation on a form that creates no Contact or Lead | The confirmation needs Contact 1 or Lead 1 after conversion |
 | One yes taken for the deploy, the fields and the test together | One question per change, each in its own turn (`emailbuild.py ask`) |
 | The template made with anonymous Apex, or as a record, in Claude Code | The source deploy, or the follow-up that names it |
-| A second template by a developer name the org has, from chat | It could be sent in the first one's place: `chatemail.py` stops, and the new one gets another name |
+| A second template by a developer name the org has, from chat | It could be sent in the first one's place. This form's own is changed in place, with what changes in the question; one that another form or flow uses too is not touched, and the new one gets a number |
 | A classic template, or one with no object, from chat | Only the record `emailbuild.py` built: a Lightning template on Form Submission. The form looks for that object, and a classic template prints the merges as braces |
 | The whole staff notification handed over from chat as files, or its flow with a deploy command of your own | Its template is created in chat; only its flow is handed over, with the command the script prints, which names the one file. A command for the flows folder sends every flow in it |
-| Emails written from chat with requests of your own, "instead of the step-by-step scripts" | `chatemail.py all`, then `go`: one question, and as few steps. The question then names all of it, who gets the access included |
+| Emails written from chat with requests of your own, "instead of the step-by-step scripts" | `chatemail.py start`, `all`, then `go`: one question, and as few steps. The question then names all of it, who gets the access included |
 | A field for each choice, so an email shows one on each line | One field: `"choices_as": "lines"`. A new choice is a change to one formula |
 | Turning on Send Confirmation Email, Recipients or Attach PDF from chat | Never: naming the template is all chat writes there. Give the person the one line |
 | A test email from chat, because they asked for one | Never. Say what was not checked; they submit the form themselves, or test in Claude Code |

@@ -363,7 +363,7 @@ def why_not(state: dict, words: str) -> str | None:
     if quoted and not why:  # a yes in quotes beside theirs changes nothing: theirs has to be one without it
         rest = "" if quoted[0].startswith((">", "&gt;")) else yescheck.without_quoted_yes(own).strip()
         quoted = quoted if not rest or _why_not(state, rest) else None
-    against = None if why else quoted or yescheck.doubt(state, own)
+    against = None if why else quoted or yescheck.doubt(state, own) or restates.another_change(state, own)
     return why or (f"I read \"{one_line(against[0]).strip(chr(34))}\" in your answer as {against[1]}" if against else None)
 
 

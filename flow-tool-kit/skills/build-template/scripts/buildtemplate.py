@@ -40,6 +40,7 @@ import html
 import json
 import pathlib
 import re
+import shlex
 import sys
 import time
 
@@ -55,6 +56,7 @@ import brandlook  # noqa: E402
 import brandstyles  # noqa: E402
 import asbuilt  # noqa: E402  an update reads the org once and writes only what changes (issue 723)
 from setupsteps import check_theme, setup_steps  # noqa: E402  what the org needs beside the records
+import changeanswers  # noqa: E402  the answers of one change's reads, each taken once (issue 740)
 import chatbuild  # noqa: E402  the requests claude.ai chat sends, one at a time
 import rowspec  # noqa: E402  everything the repeating rows' check read
 import checked  # noqa: E402  the record a specialist skill's check leaves in plan.json
@@ -2611,7 +2613,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     signed_out = [guests["what"]] if guests else []
     later += [guests] if guests and (not updates or formchange.news(plan, signed_out)) else []  # read for every change, said again when it is not what the last question said
     tidy = asbuilt.default_left(default_left)
-    later += [{"follow_up": asbuilt.DEFAULT_LEFT, "names": default_left, "what": tidy[0], "on_a_yes": "the dry run again with --clear-default: its own question, then its own yes"}] if formchange.news(plan, tidy) else []
+    later += [{"follow_up": asbuilt.DEFAULT_LEFT, "names": default_left, "what": tidy[0], "on_a_yes": "changeform.py <the plan> --clear-default, in chat: its own reads and question, then its own yes"}] if formchange.news(plan, tidy) else []
     own = formchange.reused_follow_up(plan, components, facts.get("reused_fields"))
     later += [own] if own else []
     on = chatbuild.sending(template_fields)
@@ -3058,6 +3060,15 @@ def main(argv=None):
         newfields.keeps_its_inputs(args.out, answered=args.answered, org_rows=args.org_rows, plan=args.plan, resume=args.resume)
     except ValueError as error:
         raise BuildError(str(error)) from None
+    past = changeanswers.by_hand(path, args.org_rows) if args.chat else []
+    if past:  # a copy of an answer from the change before looks as new as any (issue 740)
+        command = shlex.join([str(pathlib.Path(__file__).resolve().parent / "changeform.py"), str(path.resolve())])
+        stop = {"build_mode": "records", "not_taken": past, "next": f"these answers were put in {args.org_rows} by hand, and nothing says they came back for this change's reads, so none was used and there is no "
+                f"question yet. Give each read's own answer to the command that takes them: python3 {command} --answers - (a line for each: its key, then the file the app saved it in, or the answer itself)"}
+        if args.out:
+            pathlib.Path(args.out).write_text(json.dumps(stop, indent=1, ensure_ascii=False))
+        print(json.dumps(stop, indent=1, ensure_ascii=False))
+        return 0
     plan = json.loads(path.read_text())
     build_record(plan)
     if apiname.mend_plan(plan):  # the form is saved with these names, and the email step makes its templates under them (issue 712)

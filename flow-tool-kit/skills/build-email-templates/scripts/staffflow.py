@@ -536,6 +536,33 @@ def says(found: dict, form: str, form_id: str | None) -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------- the one decision
+def sends(form: str, form_id: str | None, rows, submission: str | None) -> list[str]:
+    """The email templates the org's own flows for this very record send, those that are on first. `rows`: inventory's."""
+    out = []
+    for r in candidates(list(rows), submission):
+        found = definition(r.get("Metadata"))
+        if found and says(found, form, form_id)[0] == "mine":
+            out += [(not r.get("ActiveVersionId"), t) for t in templates_in(found)]
+    return list(dict.fromkeys(t for _, t in sorted(out)))
+
+
+def mentions(node, name: str, record: str) -> bool:
+    """Whether a flow has this template's name or its Id anywhere in it: in an action, a constant, a formula or a record it looks up."""
+    if isinstance(node, (list, dict)):
+        return any(mentions(x, name, record) for x in (node.values() if isinstance(node, dict) else node))
+    return isinstance(node, str) and bool(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", node, re.I) or re.search(rf"(?<!\w){re.escape(record[:15])}(?:\w{{3}})?(?!\w)", node))
+
+
+def templates_in(node) -> list[str]:
+    if isinstance(node, list):
+        return [t for x in node for t in templates_in(x)]
+    if not isinstance(node, dict):
+        return []
+    value = node.get("value")
+    own = [value["stringValue"]] if node.get("name") == "emailTemplate" and isinstance(value, dict) and value.get("stringValue") else []
+    return [*own, *(t for x in node.values() for t in templates_in(x))]
+
+
 def own_name(form: str, form_id: str | None) -> str:
     """The name a new one gets: of the form's record, the same for both spellings of its Id and in any capitals; of the form's name where it has no record yet."""
     if form_id:

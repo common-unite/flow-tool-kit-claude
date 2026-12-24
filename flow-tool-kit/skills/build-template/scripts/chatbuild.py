@@ -291,9 +291,9 @@ def answer_rows(value) -> list[dict]:
         raise BuildError(f"A read of the org failed, so nothing is sent: {failed.get('message') or failed.get('error') or failed.get('errorCode')}. "
                          "Say which read it was, and stop.")
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
-        raise BuildError(f"A read of the org did not answer, so nothing is sent: {str(value)[:120] or 'nothing came back'}. Say which read it was, and stop.")
+        raise BuildError(f"A read of the org did not answer, so nothing is sent: {'words came back, and no records' if str(value or '').strip() else 'nothing came back'}. Say which read it was, and stop.")
     if rows is not value and isinstance(value, dict) and "records" not in value and not any(k in value for k in ("Id", "attributes", "Metadata", "QualifiedApiName")):
-        raise BuildError(f"A read of the org did not answer with a record, so nothing is sent: {str(value)[:120]}. Say which read it was, and stop.")
+        raise BuildError(f"A read of the org did not answer with a record, so nothing is sent. Say which read it was, and stop.")
     if isinstance(value, dict) and (value.get("done") is False or isinstance(value.get("totalSize"), int) and rows and value["totalSize"] != len(rows)):
         raise BuildError("A read came back with more rows than one page. Read the rest, save every row and run again.")
     return rows
@@ -969,7 +969,8 @@ def canvas_after(state: dict, writes: list) -> str:
     goes back to the canvas after every build, so the boards that changed go with it, and nobody waits for them before the question."""
     plan = state.get("plan") or "<the plan's file>"
     if all(r.get("object") == TEMPLATE and set(r["body"]) <= NOT_DRAWN for r in writes):
-        return f"no board shows this setting, so draw nothing: run form-design's canvas_state.py write {plan} and publish the one call it prints"
+        return (f"no board shows this setting, so only the canvas's own copy of the plan follows: run build-template's scripts/changeform.py {plan} --after <this file> and publish what it "
+                "prints. It prints the reply too")
     return (f"the canvas follows now, once: run build-template's scripts/changeform.py {plan} --after <this file> and publish the calls it prints, "
             "in place of canvas_state.py write (plan.json is in them). It prints the reply too")
 
@@ -1389,6 +1390,7 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
     asked = state["question"]
 
     def close(how: str):
+        state["not_taken"] = True  # until a yes is taken (issue 740)
         _REFUSED_IN_THIS_RUN.append(asked["id"])
         asked["answered"] = True
         hear(asked, how, words)
@@ -1437,6 +1439,7 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
     asked["answered"] = True
     state.update(yes=words, yes_id=uuid.uuid4().hex, session=here(), active=now().isoformat())
     state.pop("refused", None)
+    state.pop("not_taken", None)
     if state.get("batch"):  # the fields that were not created go again under this yes, each counted anew
         batch_of(state).update(failed={}, tries={})
     if state.get("together"):  # so do the records of a collection call the org refused
@@ -1514,6 +1517,8 @@ def give(state: dict, file: str = "<this file>") -> dict:
     if state.get("refused"):
         raise BuildError("A request was refused, so nothing more is sent. Say what exists and what is missing, and go on only after a new yes "
                          "(chatbuild.py yes).")
+    if not state.get("yes") and state.get("not_taken"):  # a chat runs yes and next in one line
+        raise Steps("Their last answer was no yes, so nothing is sent: say what chatbuild.py yes printed, and end the turn.")
     if not state.get("yes"):
         raise BuildError("No yes is recorded for this file's question. Ask it, as written, in its own message, and end the turn.")
     no_longer_just_read(state)
@@ -3586,7 +3591,8 @@ def main(argv=None) -> int:
         return 0
     except NotTaken as error:  # its question is closed, in the file too
         path.write_text(json.dumps(sealed(state), indent=1, ensure_ascii=False), encoding="utf-8")
-        sys.exit(f"chatbuild: {error}")
+        print(f"chatbuild: {error}")  # an answer to a question, and no failed step (issue 740): nothing is sent without a yes, whatever this ends with
+        return 0
     except BuildError as error:
         sys.exit(f"chatbuild: {error}".replace("<this file>", shlex.quote(str(path))))
     path.write_text(json.dumps(sealed(state), indent=1, ensure_ascii=False), encoding="utf-8")
