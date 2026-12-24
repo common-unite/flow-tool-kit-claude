@@ -77,7 +77,6 @@ def take(plans: list, given: str, audiences) -> list[str]:
         except (ValueError, KeyError, IndexError, facts.cb.BuildError) as why:  # the org did not answer: said, and nothing waits for it
             plan.setdefault("intake", {})["org_read"] = {"not_read": True}
             out.append(f"{path}: drawn without the org's answers ({why})")
-        path.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
     return out
 
 

@@ -28,7 +28,10 @@ Python 3 standard library only.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
+import difflib
+import io
 import json
 import pathlib
 import re
@@ -40,8 +43,9 @@ sys.path.insert(0, str(HERE))
 import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
-from formdesign import billingkept, checks, fieldnames, firstdraw, ladder, nearfield, payamount, planrules, sourceref, specrepair, subject  # noqa: E402
+from formdesign import billingkept, checks, conditions, controller, corrected, fieldfit, fieldnames, firstdraw, ladder, nearfield, payamount, planrules, samechoice, sourceref, specrepair, subject  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
+from formdesign.corrected import ask, cut, near, refuse, word  # noqa: E402  each refusal with the lines that put it right (issue 741)
 from formdesign.placing import place_on_objects, respread, split_off  # noqa: E402,F401  one section saves to one record
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
@@ -69,6 +73,7 @@ NO_BRAND_LINE = ("no brand line: write what the one look at this Claude account'
                  "question or offer for the first canvas's reply: \"brand: none\" (the list was read and holds no \"<Organization> brand\"), "
                  "\"brand: unlisted\" (this session cannot list them; never write none for a list that was not read), or each kit as "
                  "\"brand: <its title> | own, shared or unknown | <its link>\", several with \";\" between them")
+BRAND_WAYS = ([("head", "brand", "none")], [("head", "brand", "unlisted")])  # what the list held is the chat's to say
 # A control said in one word, and the (control, variant) the plan writes
 CONTROL_WORDS = {
     "text": ("TextInput", "standard"), "long": ("TextArea", "standard"), "textarea": ("TextArea", "standard"),
@@ -131,13 +136,14 @@ def parse(text: str) -> Spec:
             spec.head[key] = rest.strip()
         elif key == "page" and colon:
             page = {"title": parts[0], "button": "", "line": n, "sections": []}
-            for word in parts[1:]:
-                if word.lower().startswith("button "):
-                    page["button"] = word[7:].strip()
-                elif word.lower().startswith("show when"):
-                    page["when"] = parse_when(word, n, spec.errors)  # a page rule: the page shows only while it holds
+            for said in parts[1:]:
+                if said.lower().startswith("button "):
+                    page["button"] = said[7:].strip()
+                elif said.lower().startswith("show when"):
+                    page["rule"] = said
+                    page["when"] = parse_when(said, n, spec.errors)  # a page rule: the page shows only while it holds
                 else:
-                    spec.errors.append(f"line {n}: {word!r} is not a page setting (button <label>, show when <q> = <value>)")
+                    spec.errors.append(refuse(f"line {n}: {said!r} is not a page setting (button <label>, show when <q> = <value>)", corrected.setting(n, said, (), ("button", "show"))))
             spec.pages.append(page)
         elif key == "section" and colon:
             if not spec.pages:
@@ -149,7 +155,8 @@ def parse(text: str) -> Spec:
         else:
             if not spec.pages or not spec.pages[-1]["sections"]:
                 if colon and re.fullmatch(r"[a-z_]+", key):  # a head line this spec has no word for, never a question
-                    spec.errors.append(f"line {n}: {key!r} is not a head line: one of {', '.join(HEAD)}")
+                    meant = near(key, HEAD)
+                    spec.errors.append(refuse(f"line {n}: {key!r} is not a head line: one of {', '.join(HEAD)}", [cut(n), *([corrected.head(meant, rest.strip())] if meant and meant not in spec.head else [])]))
                     continue
                 spec.said.append(f"line {n}: {parts[0]!r} comes before any section line: it starts the page's first section")
                 if not spec.pages:
@@ -176,11 +183,13 @@ def brand_record(head: dict, errors: list) -> dict | None:
         title, owner, link = ([p.strip() for p in kit.split("|")] + ["", ""])[:3]
         who, _, by = owner.partition(" by ")
         if (who.strip().lower() or "unknown") not in OWNERS:
-            errors.append(f"brand: {owner!r} is not whose the kit is: write own, shared (shared by <name>) or unknown")
+            right = "own" if re.search(r"\b(mine|my|ours|our|own)\b", owner, re.I) else near(owner, OWNERS) or "unknown"
+            errors.append(refuse(f"brand: {owner!r} is not whose the kit is: write own, shared (shared by <name>) or unknown", [corrected.head(
+                "brand", said.replace(f"{kit}", " | ".join(x for x in (title, right, link) if x), 1))]))
             continue
         found.append({"title": title, "owner": who.strip().lower() or "unknown", "by": by.strip(), "link": link})
     if not found and not errors:
-        errors.append(NO_BRAND_LINE)
+        errors.append(refuse(NO_BRAND_LINE, *BRAND_WAYS))
     return {"looked": "account", "found": found, **record} if found else None
 
 
@@ -262,7 +271,8 @@ def source_signers(ir: dict, asked: list) -> dict:
 def parse_when(word: str, line: int, errors: list):
     m = WHEN.match(word)
     if not m:
-        errors.append(f"line {line}: {word!r}: write a show rule as \"show when <question> = <value>\"")
+        right = corrected.rule(word) or corrected.rule(re.sub(r"^show when\b", "when", word, flags=re.I))
+        errors.append(refuse(f"line {line}: {word!r}: write a show rule as \"show when <question> = <value>\"", [corrected.word(line, word, right)] if right and WHEN.match(right) else []))
         return None
     return m.group(1).strip(), m.group(2), m.group(3).strip()
 
@@ -296,21 +306,32 @@ def payment_and_prefill(head: dict, errors: list) -> tuple:
     elif said.lower() == "later":
         payment = "later"
     elif said.lower().startswith("when "):
-        payment = parse_when("show " + said, 0, errors)
+        payment, right = parse_when("show " + said, 0, bad := []), corrected.rule(said)
+        errors += [refuse(f"payment: {said!r}: write \"payment: when <question> = <value>\"", [corrected.head("payment", right[5:])] if right else []) for _ in bad]
     elif said:
-        errors.append(f"payment: {said!r}: write \"payment: always\", \"payment: when <question> = <value>\" or \"payment: later\"")
+        right = corrected.rule(said)
+        errors.append(refuse(f"payment: {said!r}: write \"payment: always\", \"payment: when <question> = <value>\" or \"payment: later\"", [corrected.head("payment", right[5:] if right else "always")]))
     prefill = []
-    for pair in (x.strip() for x in str(head.get("prefill") or "").split(";") if x.strip()):
+    pairs = [x.strip() for x in str(head.get("prefill") or "").split(";") if x.strip()]
+    for pair in pairs:
         param, _, ref = pair.replace("=", " ").partition(" ")
         if param == "sourceId" or param not in checks.URL_PARAMETERS or not ref.strip():
-            errors.append(f"prefill: {pair!r}: write \"<parameter> <question>\", the parameter one of {', '.join(checks.URL_PARAMETERS)} "
-                          "(never sourceId or a resume link: the form reads those by itself)")
+            meant = near(param, [x for x in checks.URL_PARAMETERS if x != "sourceId"]) if ref.strip() and param != "sourceId" else None
+            errors.append(refuse(f"prefill: {pair!r}: write \"<parameter> <question>\", the parameter one of {', '.join(checks.URL_PARAMETERS)} "
+                                 "(never sourceId or a resume link: the form reads those by itself)", [prefill_as(pairs, pair, f"{meant} {ref.strip()}" if meant else None)]))
             continue
         if param in [x for x, _ in prefill]:
-            errors.append(f"prefill: {param} fills two questions: one parameter, one question")
+            errors.append(refuse(f"prefill: {param} fills two questions: one parameter, one question", [prefill_as(pairs, pair, None)], [prefill_as(
+                pairs, next(x for x in pairs if x.replace("=", " ").partition(" ")[0] == param), None)]))
             continue
         prefill.append((param, ref.strip()))
     return payment, prefill
+
+
+def prefill_as(pairs: list, pair: str, right: str | None) -> tuple:
+    """The prefill line with this pair written right, or without it."""
+    left = [right if p == pair else p for p in pairs if p != pair or right]
+    return corrected.head("prefill", "; ".join(left) or None)
 
 
 def question_opts(q: dict, errors: list) -> dict:
@@ -345,12 +366,19 @@ def question_opts(q: dict, errors: list) -> dict:
             # A Record Picker's filter (recordPickerConfig__c): "Type = School; BillingState = {{state}}", each one must hold
             pairs = [[x.strip() for x in part.split("=", 1)] for part in word[7:].split(";") if part.strip()]
             if not pairs or any(len(pair) != 2 or not re.fullmatch(r"[A-Za-z][\w.]*", pair[0]) or not pair[1] for pair in pairs):
-                errors.append(f"line {q['line']}: {word!r}: write \"filter <Field> = <value>\", \"; \" between two")
+                right = [re.match(r"\s*([A-Za-z][\w.]*)\s*(?:=|:|\bis\b|\bequals\b)\s*(.+)$", part) for part in word[7:].split(";") if part.strip()]
+                errors.append(refuse(f"line {q['line']}: {word!r}: write \"filter <Field> = <value>\", \"; \" between two", [corrected.word(
+                    q["line"], word, "filter " + "; ".join(f"{m[1]} = {m[2].strip()}" for m in right) if right and all(right) else None)]))
             else:
                 out["filter"] = pairs
         else:
-            errors.append(f"line {q['line']}: {word!r} is not a question setting (see references/spec.md and spec-more.md)")
+            errors.append(refuse(f"line {q['line']}: {word!r} is not a question setting (see references/spec.md and spec-more.md)", corrected.setting(
+                q["line"], word, [*CONTROL_WORDS, "required", "optional", "always", "new"], ("label", "options", "field", "filter", "lookup", "picker", "new"))))
     return out
+
+
+def common_word(section: dict) -> str:
+    return next(o for o in section["opts"] if o.lower().split()[:1] == ["common"])
 
 
 def from_catalog(spec, ir: dict, asked: list, dates: dict) -> None:
@@ -372,44 +400,85 @@ def from_catalog(spec, ir: dict, asked: list, dates: dict) -> None:
     used: set = set()
     listed = {id(s): {f.get("id") for f in (resolve(q["ref"], asked, dates)[0] for q in s["questions"]) if f} for s, _ in named}
     carved = sourceref.carve(named, groups, title_of, taken, brief, {k for k in groups if (nodes.get(k) or {}).get("tag") == "page"}, listed)  # asked under another heading: found by its questions (issue 729)
+
+    def participant(key) -> bool:  # said by name, or one of two people on the form, so a word that may be either ("Student") is enough (issue 741)
+        asks = {"Header_Title__c": title_of[key], "fields": groups[key]}
+        return patterns.takes_part(asks) or patterns.takes_part(asks, perhaps=True)
+    readers = []  # [(section, known, words, kinds, is_it)]: each common line that can be read
     for section, words in named:
         known = patterns.section(words[0].lower()) if words else None
         kinds = patterns.consent_kinds(words)  # "consents photo" (issue 729)
         words = words[:1] if kinds else words
         variants = [v["id"] for v in (known or {}).get("variants") or []]
         if known is None or len(words) > 2 or words[1:] and words[1].lower() not in variants:
-            spec.errors.append(f"line {section['line']}: common {' '.join(words)!r} is not a common section" + (
-                f" with that variant ({', '.join(variants) or 'it has none'})" if known else f": {', '.join(s['id'] for s in patterns.sections())}"))
+            meant = known["id"] if known else near("_".join(words), [s["id"] for s in patterns.sections()]) or (near(words[0], [s["id"] for s in patterns.sections()]) if words else None)
+            which = near(words[1], variants) if known and words[1:] else None
+            spec.errors.append(refuse(f"line {section['line']}: common {' '.join(words)!r} is not a common section" + (
+                f" with that variant ({', '.join(variants) or 'it has none'})" if known else f": {', '.join(s['id'] for s in patterns.sections())}"),
+                [word(section["line"], common_word(section), f"common {meant}{' ' + which if which else ''}" if meant else None)]))
             continue
         want = (known["id"], words[1].lower() if words[1:] else None)
 
-        def is_it(key) -> bool:
+        def is_it(key, want=want, kinds=kinds) -> bool:
             asks = {"Header_Title__c": title_of[key], "fields": groups[key], "component_type": "Repeater" if (nodes.get(key) or {}).get("repeat") else None}
-            if want == ("second_person", "participant"):  # said by name, so a word that may be either ("Student") is enough (issue 741)
-                return patterns.takes_part(asks) or patterns.takes_part(asks, perhaps=True)
+            if want == ("second_person", "participant"):
+                return participant(key)
             if kinds and set().union(*(patterns.consents_asked(f.get("label")) for f in groups[key])) != set(kinds):
                 return False
             return patterns.best_section(asks) == want[0] and (want[1] in (None, "second_address") or patterns.variant_of(want[0], asks) == want[1])
+        readers.append((section, known, words, kinds, is_it))
+
+    def heads(key) -> bool:  # a whole page of a source is never taken for one section on its questions alone: a described form's pages are its sections
+        return brief or (nodes.get(key) or {}).get("tag") != "page"
+
+    def titled(section, key) -> bool:
+        return bool(section["title"]) and _plain(_unnumbered(title_of[key])) == _plain(_unnumbered(section["title"]))
+
+    def takes(section, is_it) -> list:
         free = [key for key in groups if key not in used]
-        hits = [key for key in free if section["title"] and _plain(_unnumbered(title_of[key])) == _plain(_unnumbered(section["title"]))]
-        # a whole page of a source is never taken for one section on its questions alone: a described form's pages are its sections
-        hits = hits or [key for key in free if (brief or (nodes.get(key) or {}).get("tag") != "page") and is_it(key)]
-        if id(section) in carved:
-            hits = [""]
+        return [key for key in free if titled(section, key)] or [key for key in free if heads(key) and is_it(key)]
+    first_of = {}
+    for section, _, _, _, is_it in readers:
         lines = [(resolve(q["ref"], asked, dates)[0], q) for q in section["questions"]]
-        first, fill = next((f for f, _ in lines if f), None), carved.get(id(section))
-        on_page = first and (nodes.get(starter_plan.place_of(first, nodes)[0]) or {}).get("tag") == "page"
+        first_of[id(section)] = (lines, next((f for f, _ in lines if f), None))
+    # The lines only one section answers to are settled first: a camper's line that leaves the parent's as the only one left (issue 741)
+    several = {id(r[0]): hits for r in readers if id(r[0]) not in carved and len(hits := takes(r[0], r[4])) > 1}
+    # A participant's question typed under the respondent's line is the participant's: it goes with that section, which another line takes
+    for section, known, *_ in readers:
+        for q in [q for q in section["questions"] if known["id"] == "contact" and not q["opts"]] if id(section) in several else []:
+            field = resolve(q["ref"], asked, dates)[0]
+            key = starter_plan.place_of(field, nodes)[0] if field else None
+            if key in groups and participant(key) and any(r[4](key) for r in readers if r[0] is not section and r[1]["id"] != "contact"):
+                section["questions"].remove(q)
+                taken.discard(field.get("id"))
+                left = [(f, line) for f, line in first_of[id(section)][0] if line is not q]
+                first_of[id(section)] = (left, next((f for f, _ in left if f), None))
+                spec.said.append(f"line {q['line']}: {str(field.get('label')).strip()!r} ({field.get('id')}) is asked in the source's {title_of[key]!r}, so it is on that section, not on the respondent's")
+    for section, known, words, kinds, is_it in sorted(readers, key=lambda r: id(r[0]) in several):
+        hits = [""] if id(section) in carved else takes(section, is_it)
+        (lines, first), fill = first_of[id(section)], carved.get(id(section))
+        home = starter_plan.place_of(first, nodes)[0] if first else None
+        usual = hits
+        if len(hits) > 1:  # the section its own line starts, else the first the source asks that no other line of the spec is
+            theirs = [s for s in spec.sections() if s is not section]
+            usual = [key for key in hits if not any(titled(s, key) for s in theirs) and not (known["id"] == "contact" and participant(key))] or hits
+            hits = [home] if home in usual else usual[:1]
+        if id(section) in several and hits and hits[0]:
+            others = [title_of[k] for k in several[id(section)] if k != hits[0]]
+            whose = "the person who fills in the form is asked there" if known["id"] == "contact" and hits[0] == usual[0] else "its first question is listed there" if hits[0] == home else "the first the source asks"
+            spec.said.append(f"line {section['line']}: common {' '.join(words)} is the source's {title_of[hits[0]]!r}: {whose}, and {' and '.join(map(repr, others))} {'is a section' if len(others) == 1 else 'are sections'} of {'its' if len(others) == 1 else 'their'} own")
+        on_page = first and (nodes.get(home) or {}).get("tag") == "page"
         if first and not kinds and (not hits or fill is not None and on_page):  # a source with no section headings (a PDF's pages): from the first question listed to the next one listed
             mine = {f.get("id") for f in [*(f for f, _ in lines if f), *(fill or [])]}
-            place = starter_plan.place_of(first, nodes)[0]
             hits, fill = [""], list(fill or [])
             for f in asked[asked.index(first):]:
-                if f.get("id") in taken and f.get("id") not in mine or starter_plan.place_of(f, nodes)[0] != place:
+                if f.get("id") in taken and f.get("id") not in mine or starter_plan.place_of(f, nodes)[0] != home:
                     break
                 fill += [f] if f not in fill else []
-        if len(hits) != 1:
-            which = f"{len(hits)} sections of the source are that ({', '.join(repr(title_of[k]) for k in hits)})" if hits else "nothing the source asks reads as that"
-            spec.errors.append(f"line {section['line']}: common {' '.join(words)}: {which}: type the source id of its first question on the line under it")
+        if not hits:
+            section["opts"] = [o for o in section["opts"] if o != common_word(section)]
+            section["title"] = section["title"] or (known["title"] if first else "")
+            spec.said.append(f"line {section['line']}: common {' '.join(words)}: nothing the source asks reads as that, so {'the section is its own questions' if first else 'it is left out'}")
             continue
         key = hits[0]
         if fill is None:
@@ -448,8 +517,8 @@ def section_opts(section: dict, errors: list) -> dict:
         elif first in PLACEHOLDERS and len(word.split()) == 2:
             out["placeholder"] = (first, word.split()[1])
         else:
-            errors.append(f"line {section['line']}: {word!r} is not a section setting (repeater, table, once, show when, reuse, new, "
-                          "likert, flow <ApiName>, lwc <name>)")
+            errors.append(refuse(f"line {section['line']}: {word!r} is not a section setting (repeater, table, once, show when, reuse, new, "
+                                 "likert, flow <ApiName>, lwc <name>)", corrected.setting(section["line"], word, ("repeater", "table", "once", "new", "likert"), ("reuse", "common", "flow", "lwc"))))
     return out
 
 
@@ -511,50 +580,80 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     branding = branding.lower().rstrip(",:")
     branding = "" if branding in ("none", "no") else branding
     if branding and branding not in firstdraw.ASKED:
-        errors.append(f"branding: {branding!r} is not one of {', '.join(firstdraw.ASKED)}: asked when the request asks for their brand, with the brand's name after it when it names one, "
-                      "organization when it names who the form is for, saved for the choice this org's settings hold")
+        meant = near(branding, firstdraw.ASKED)
+        errors.append(refuse(f"branding: {branding!r} is not one of {', '.join(firstdraw.ASKED)}: asked when the request asks for their brand, with the brand's name after it when it names one, "
+                      "organization when it names who the form is for, saved for the choice this org's settings hold", *(
+            [[corrected.head("branding", f"{meant} {brand_asked}".strip())]] if meant else [[corrected.head("branding", "asked " + head["branding"].strip())], [corrected.head("branding", "organization")]])))
     if not brief and look not in ("original", "optimised"):
-        errors.append("no look line: write \"look: original\" or \"look: optimised\", the person's answer to the look question")
+        errors.append(refuse("no look line: write \"look: original\" or \"look: optimised\", the person's answer to the look question",
+                             [corrected.head("look", "original")], [corrected.head("look", "optimised")]))
     brand = None
     if "brand" in head:
         brand = brand_record(head, errors)
     elif not shell:
-        errors.append(NO_BRAND_LINE)
+        errors.append(refuse(NO_BRAND_LINE, *BRAND_WAYS))
     kind = head.get("kind", "other").lower() or "other"
     if kind not in starter_plan.KINDS:
-        errors.append(f"kind {kind!r}: one of {', '.join(starter_plan.KINDS)}")
+        errors.append(refuse(f"kind {kind!r}: one of {', '.join(starter_plan.KINDS)}", [corrected.head("kind", near(kind, starter_plan.KINDS) or "other")]))
     if not spec.pages:
-        errors.append("no page line: write \"page: <title>\", then its \"section: <title>\" lines")
+        errors.append(refuse("no page line: write \"page: <title>\", then its \"section: <title>\" lines", [corrected.end(*laid_out(ir, asked, head))]))
     elif look == "original" and not brief and not shell:  # a shell may draw its first pages before the rest exist
         # The original look keeps the source's pages (issue 461: a two-page FormAssembly form was written as one page, and the
         # reply then called the original "one scrolling page"; the text the second page held moved with it)
         source_pages = [n for n in ir.get("structure") or [] if n.get("tag") == "page"]
         if len(source_pages) > 1 and len(spec.pages) != len(source_pages):
             names = ", ".join(repr(starter_plan.title_of(n) or f"Page {i}") for i, n in enumerate(source_pages, 1))
-            errors.append(f"the source has {len(source_pages)} pages ({names}) and the spec {len(spec.pages)}: the original look keeps "
-                          "the source's pages, so write one \"page:\" line for each, in its order, each with its own sections")
+            theirs = on_their_pages(spec, ir, asked, dates, source_pages)
+            errors.append(refuse(f"the source has {len(source_pages)} pages ({names}) and the spec {len(spec.pages)}: the original look keeps "
+                                 "the source's pages, so write one \"page:\" line for each, in its order, each with its own sections"
+                                 + ("" if theirs else ". Questions under different page rules or buttons are on one page of the source, or a common section is on two: which rule, button or "
+                                    "part each page has is the spec's to say"), [corrected.body(*theirs)] if theirs else []))
     # A bare "section:" (no title) leaves the grouping to the run, only where the person named no sections: a brief, or a
     # source with no titled sections of its own. The run groups its questions (starterlook.regroup) and the org's rows per
     # section guides the groups (consistency.follow_rows); a section the person or the source named never splits
     # With the original look a bare "section:" is the source's own: questions it asks outside any titled section stay there,
     # untitled (the source check says so when a question was moved out of a section the source titles)
+    def section_named(section) -> list:
+        own = [t for f in (resolve(q["ref"], asked, dates)[0] for q in section["questions"]) if f and (t := starter_plan.title_of(nodes.get(starter_plan.place_of(f, nodes)[0])))]
+        return [corrected.ref(section["line"], _unnumbered(own[0]) if own else "Your answers")] if section["questions"] else [cut(section["line"])]
     run_groups = brief or look == "original" or not source_sections(ir, asked_fields(ir, starter_plan.date_groups(ir)))
     additions = [w.strip().lower().replace(" ", "_") for w in re.split(r"[,;]", head.get("add", "")) if w.strip()]
     for name in additions:
         if name not in originalrule.ADDITIONS:
-            errors.append(f"add: {name!r} is not something the original look can add: one of {', '.join(originalrule.ADDITIONS)}")
+            meant = near(name, originalrule.ADDITIONS)
+            errors.append(refuse(f"add: {name!r} is not something the original look can add: one of {', '.join(originalrule.ADDITIONS)}",
+                                 [corrected.head("add", ", ".join(dict.fromkeys(a if a != name else meant for a in additions if a != name or meant)) or None)]))
     for i, page in enumerate(spec.pages, 1):
         if not page["title"]:
-            errors.append(f"page {i} (line {page['line']}) has no title: write it after \"page:\"")
+            errors.append(refuse(f"page {i} (line {page['line']}) has no title: write it after \"page:\"", [corrected.ref(page["line"], f"Page {i}")]))
         if not page["sections"]:
-            errors.append(f"page {i} {page['title']!r} has no section line")
+            errors.append(refuse(f"page {i} {page['title']!r} has no section line", [cut(page["line"])] if len(spec.pages) > 1 else [corrected.end(*laid_out(ir, asked, head)[1:])]))
         for section in page["sections"]:
             if not section["title"] and not run_groups:
-                errors.append(f"line {section['line']}: a section with no title: write the title the source prints after \"section:\"")
+                errors.append(refuse(f"line {section['line']}: a section with no title: write the title the source prints after \"section:\"", section_named(section)))
             elif planrules.looks_like_id(section["title"]):
-                errors.append(f"line {section['line']}: {section['title']!r} is an id, not a title: write the title the source prints")
+                errors.append(refuse(f"line {section['line']}: {section['title']!r} is an id, not a title: write the title the source prints", section_named(section)))
 
     asked_ids = [f.get("id") for f in asked]
+    named_already = {f.get("id") for f in (resolve(q["ref"], asked, dates)[0] for s in spec.sections() for q in s["questions"]) if f} - set(put_back)  # one a repair put back may be what the line meant
+
+    def meant_by(ref: str) -> list:
+        """The questions a line that names none, or more than one, can only mean: each that its words are the label of, else the closest by id or label."""
+        key = _plain(ref.strip().strip("\"'"))
+        same = [f for f in asked if key in (_plain(f.get("label")), _plain(f.get("label_as_printed")))]
+        if same:
+            return [str(f.get("id")) for f in same if f.get("id") not in named_already] or [str(same[0].get("id"))]
+        said = {str(x): str(f.get("id")) for f in reversed(asked) for x in (f.get("id"), f.get("label")) if x and f.get("id") not in named_already}
+        hit = near(ref, said) or near(ref.replace("_", " "), said)
+        return [said[hit]] if hit else []
+
+    def elsewhere(field_id) -> list:
+        """The question in a section of the source's own title, on the page of the question before it that everyone sees."""
+        before = asked_ids[:asked_ids.index(field_id)]
+        pages = [p for i in reversed(before) for p in spec.pages if any(q["ref"] == str(i) or (resolve(q["ref"], asked, dates)[0] or {}).get("id") == i for s in p["sections"] for q in s["questions"])]
+        page = next((p for p in [*pages, *spec.pages] if not p.get("when")), None)
+        title = _unnumbered(starter_plan.title_of(nodes.get(starter_plan.place_of(by_id[field_id], nodes)[0])) or str(by_id[field_id].get("label") or "More").strip())
+        return [corrected.own(page["line"], title, field_id)] if page else [corrected.end("page: " + title, "section: " + title, str(field_id))]
     by_id = {f.get("id"): f for f in ir.get("fields") or []}
 
     # Each question line, and each drop, to its source question
@@ -564,13 +663,14 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         for q in section["questions"]:
             field, why = resolve(q["ref"], asked, dates)
             if field is None:
-                errors.append(f"line {q['line']}: {why}")
+                errors.append(refuse(f"line {q['line']}: {why}", *([[corrected.ref(q["line"], i)] for i in meant_by(q["ref"])] or [[cut(q["line"])]])))
                 continue
             ref_id = str(q["ref"]).strip().strip("\"'")
             if dates.get(ref_id) and ref_id != dates[ref_id].anchor:
                 continue  # a Month, Day or Year part: its date question is the anchor's line
             if field.get("id") in placed:
-                errors.append(f"line {q['line']}: {field.get('id')} is listed twice (also line {placed[field.get('id')][1]['line']})")
+                errors.append(refuse(f"line {q['line']}: {field.get('id')} is listed twice (also line {placed[field.get('id')][1]['line']})",
+                                     [cut(q["line"])], [cut(placed[field.get("id")][1]["line"])]))
                 continue
             placed[field.get("id")] = (section, q, question_opts(q, errors))
     dropped: dict = {}
@@ -586,54 +686,70 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         if field is None and any(str(f.get("id")) == ref.strip() for f in ir.get("fields") or []):
             continue  # a hidden or system value: the run leaves it out itself, so naming it is no mistake
         if field is None:
-            errors.append(f"line {line}: {why}")
+            errors.append(refuse(f"line {line}: {why}", [cut(line)]))
         elif not reason:
-            errors.append(f"line {line}: drop {field.get('id')} with its reason: \"drop: {field.get('id')} | <why>\"")
+            errors.append(refuse(f"line {line}: drop {field.get('id')} with its reason: \"drop: {field.get('id')} | <why>\"",
+                                 [word(line, None, "Taken by the payment step")] if planrules.is_card_detail(field) else [cut(line)]))
         elif field.get("id") in placed:
-            errors.append(f"line {line}: {field.get('id')} is both dropped and listed under a section")
+            errors.append(refuse(f"line {line}: {field.get('id')} is both dropped and listed under a section", [cut(line)], [cut(placed[field.get("id")][1]["line"])]))
         elif (row := row_held(reason, field, spec, placed, by_id, shell_titled)) is None and not planrules.is_card_detail(field) and not left_to_person(field, reason):
             # Drop nothing (issue 622): every question here is one a person sees, a conditional one included. A Repeater's
             # other row names the section that asks it, checked here, never taken from the reason's words (issue 626)
             refused.add(field.get("id"))
-            errors.append(f"line {line}: {field.get('id')} {str(field.get('label') or '').strip()!r} is a question the person sees in the "
+            errors.append(refuse(f"line {line}: {field.get('id')} {str(field.get('label') or '').strip()!r} is a question the person sees in the "
                           "source, so it is never dropped: list it under its section, with \"show when <q> = <value>\" when the rule's "
                           "question is on the form, else \"always\" (the run records the old rule as a decision). Another row of a "
-                          "Repeater or Table names that section by its title, which lists the same question for its first row")
+                          "Repeater or Table names that section by its title, which lists the same question for its first row", [cut(line), *elsewhere(field.get("id"))]))
         else:
             dropped[field.get("id")] = {"reason": reason, **({"row_of": row} if row else {})}
     folded = {i: g for i, g in dates.items() if i != g.anchor}
     dropped.update({i: dict(dropped[g.anchor]) for i, g in folded.items() if g.anchor in dropped})  # a date's parts go with it
 
     # Every show rule names a question on the form and one of its choices, checked now so one run lists every error
-    rules = [(placed[i][2].get("when"), placed[i][1]["line"]) for i in placed]
-    rules += [(s["settings"].get("when"), s["line"]) for s in spec.sections()]
-    rules += [(page.get("when"), page["line"]) for page in spec.pages]
+    rules = [(placed[i][2].get("when"), placed[i][1]["line"], placed[i][1]["opts"], "always") for i in placed]
+    rules += [(s["settings"].get("when"), s["line"], s["opts"], None) for s in spec.sections()]
+    rules += [(page.get("when"), page["line"], [page["rule"]] if page.get("rule") else [], None) for page in spec.pages]
     payment, prefill = spec.payment, spec.prefill = payment_and_prefill(head, errors)
-    rules.append((payment, "payment"))
+    rules.append((payment, "payment", [], None))
     cards = [by_id[i] for i in dropped if i in by_id and not dropped[i].get("row_of")
              and (planrules.is_card_detail(by_id[i]) or left_to_person(by_id[i], dropped[i]["reason"]))]
     if cards and not payment:
-        errors.append(f"drop: {', '.join(str(f.get('id')) for f in cards)}: card details leave the form only for the payment step, and the "
+        errors.append(refuse(f"drop: {', '.join(str(f.get('id')) for f in cards)}: card details leave the form only for the payment step, and the "
                       "spec has none: add \"payment: always\", \"payment: when <q> = <value>\", or \"payment: later\" when the person leaves it for later (drawn as a marked placeholder after "
-                      "the last page)")
+                      "the last page)", [corrected.head("payment", "always")], *([[corrected.head("payment", their_rule)]] if (their_rule := card_rule(ir, cards, nodes)) else []),
+                             [corrected.head("payment", "later")]))
     for param, ref in prefill:
         field, why = resolve(ref, asked, dates)
         if field is None or field.get("id") in dropped:
-            errors.append(f"prefill: {param} {ref!r}: " + (why or "that question is dropped"))
-    for when, line in rules:
+            meant = meant_by(ref) if field is None else []
+            errors.append(refuse(f"prefill: {param} {ref!r}: " + (why or "that question is dropped"),
+                                 *([[corrected.head("prefill", "; ".join(f"{p} {i if x == ref else x}" for p, x in prefill))] for i in meant]
+                                   or [[corrected.head("prefill", "; ".join(f"{p} {x}" for p, x in prefill if x != ref) or None)]])))
+    for when, line, opts, instead in rules:
         if not isinstance(when, tuple):
             continue
         field, why = resolve(when[0], asked, dates)
+        typed = next((o for o in opts if parse_when(o, 0, []) == when), None)
+
+        def written(ref, value) -> list:
+            """The rule with this question and this choice; None: without the rule, which for a question is "always"."""
+            if ref is None:
+                return [corrected.head("payment", "always")] if line == "payment" else [word(line, typed, instead)]
+            return [corrected.head("payment", f"when {ref} {when[1]} {value}")] if line == "payment" else [word(line, typed, f"show when {ref} {when[1]} {value}")]
         if field is None or field.get("id") in dropped:
             key = str(when[0]).strip().strip("\"'")
             if field is None and any(key == str(f.get("id")) or _plain(f.get("label")) == _plain(key) for f in ir.get("fields") or [] if f.get("id") not in dates):
                 why = "a hidden value of the source, which nobody answers on the form, so no rule can read it: write \"always\", or a rule on a question people see"
-            errors.append(f"line {line}: show when {when[0]!r}: " + (why or "that question is dropped"))
+            hidden = "a hidden value" in (why or "")
+            near_by = {str(f.get("id")): f for f in asked}
+            meant = [] if field is not None or hidden else [str(near_by[i].get("id")) for i in (meant_by(when[0]) or [
+                str(f.get("id")) for f in asked if near(when[0], [str(f.get("id")), str(f.get("label"))])][:1])]
+            errors.append((ask if meant else refuse)(f"line {line}: show when {when[0]!r}: " + (why or "that question is dropped"), *([written(i, when[2]) for i in meant] or [written(None, None)])))
             continue
         options = starter_plan.option_labels(field)
         values, missing = picked(when[2], options) if options else ([when[2]], [])
         if missing:
-            errors.append(not_picked(line, when[0], when[2], missing, options))
+            errors.append(ask(not_picked(line, when[0], when[2], missing, options), *(written(when[0], v) for v in meant_choices(when[2], missing, options))))
         elif values != [when[2]] and any(v not in values for v in _either(when[2])):
             said.append(f"{f'line {line}' if isinstance(line, int) else line}: show when {when[0]} {when[1]} {when[2]!r} is {' or '.join(map(repr, values))}, as {_said_name(field)} offers it")
 
@@ -646,8 +762,10 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
                 continue
             ids = [i for i in titled.get(_plain(section["title"]), []) if i not in placed and i not in dropped]
             if not ids:
-                errors.append(f"line {section['line']}: section {section['title']!r}: the source has no section of that title, so list "
-                              "its first question under it")
+                meant = near(section["title"], [t for t, held in titled.items() if any(i not in placed and i not in dropped for i in held)])
+                own_words = next((starter_plan.title_of(n) for n in nodes.values() if meant and _plain(starter_plan.title_of(n)) == meant), None)
+                errors.append(refuse(f"line {section['line']}: section {section['title']!r}: the source has no section of that title, so list "
+                                     "its first question under it", [corrected.ref(section["line"], own_words)] if own_words else [cut(section["line"])]))
             for i in ids:
                 placed[i] = (section, {"ref": i, "opts": [], "line": section["line"]}, {})
         last = next((placed[i][0] for i in asked_ids if i in placed), None)
@@ -659,11 +777,13 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     else:
         for i in asked_ids:
             if i not in placed and i not in dropped and i not in refused:
-                errors.append(f"{i} {str(by_id[i].get('label') or '').strip()!r} is on no section and not dropped: list it under its "
-                              "section" + (f", or write \"drop: {i} | <why>\" with the payment step" if planrules.is_card_detail(by_id[i]) else ""))
+                card = planrules.is_card_detail(by_id[i])
+                errors.append(refuse(f"{i} {str(by_id[i].get('label') or '').strip()!r} is on no section and not dropped: list it under its "
+                                     "section" + (f", or write \"drop: {i} | <why>\" with the payment step" if card else ""),
+                                     [corrected.end(f"drop: {i} | Taken by the payment step"), *([] if head.get("payment") else [corrected.head("payment", "always")])] if card else elsewhere(i)))
         for section in spec.sections():
             if not section["questions"]:
-                errors.append(f"line {section['line']}: section {section['title'] or '(no title)'!r} lists no question")
+                errors.append(refuse(f"line {section['line']}: section {section['title'] or '(no title)'!r} lists no question", [cut(section["line"])]))
 
     # The source's repeat groups: each one the spec places needs its choice (a Repeater, a Table, or asked once)
     nodes = {n.get("id"): n for n in ir.get("structure") or [] if n.get("id") is not None}
@@ -676,9 +796,12 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         for section in sections.values():
             if not section["settings"].get("repeat") and not shell:
                 beside = [i for i in placed if placed[i][0] is section and i not in ids]
-                errors.append(f"line {section['line']}: section {section['title']!r} holds {', '.join(ids)}, which the source repeats "
-                              f"({nodes[node_id].get('repeat_label') or 'add another'}): add \"| repeater\", \"| table\" or \"| once\""
-                              + (f", and give {', '.join(beside)}, asked once, a section of its own" if beside else ""))
+                lines_of = {i: placed[i][1]["line"] for i in beside}
+                away = [e for i in beside for e in (cut(lines_of[i]), corrected.own(section["line"], f"About {section['title']}" if section["title"] else "Your details", " | ".join([str(placed[i][1]["ref"]), *placed[i][1]["opts"]])))]
+                errors.append(refuse(f"line {section['line']}: section {section['title']!r} holds {', '.join(ids)}, which the source repeats "
+                                     f"({nodes[node_id].get('repeat_label') or 'add another'}): add \"| repeater\", \"| table\" or \"| once\""
+                                     + (f", and give {', '.join(beside)}, asked once, a section of its own" if beside else ""),
+                                     [word(section["line"], None, "repeater"), *away], [word(section["line"], None, "once")]))
             repeat_of[id(section)] = nodes[node_id]
 
     library = None
@@ -695,15 +818,21 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         head["library"], unused = firstdraw.library_line(folder, [head.get("organization"), head.get("org")], config, org_id)
     if head["library"].lower() == "none":
         head["library"] = ""
-    if head["library"] or any(s["settings"].get("reuse") for s in spec.sections()):
+    if not head["library"] and (reused := [(s["line"], o) for s in spec.sections() if s["settings"].get("reuse") for o in s["opts"] if o.lower().startswith("reuse ")]):
+        here = firstdraw.savedlibrary.read(firstdraw.place(folder, firstdraw.LIBRARY))
+        errors.append(refuse("reuse needs the linked component library: add \"library: <its folder>\"" + ("" if here else "; none is loaded here, so without one the section is built new"),
+                             [corrected.head("library", firstdraw.LIBRARY)] if here else [word(line, o) for line, o in reused]))
+    elif head["library"]:
         library = read_library(head.get("library"), folder, errors)
         known = {c.get("name"): c for c in library_rows(library)}
         for s in spec.sections():
             name = s["settings"].get("reuse")
             if name and library is not None and name not in known:
-                errors.append(f"line {s['line']}: reuse {name!r}: the linked component library has no component of that name")
+                typed, meant = next(o for o in s["opts"] if o.lower().startswith("reuse ")), near(name, known)
+                errors.append(refuse(f"line {s['line']}: reuse {name!r}: the linked component library has no component of that name", [word(s["line"], typed, f"reuse {meant}" if meant else None)]))
             if name and s["settings"].get("new"):
-                errors.append(f"line {s['line']}: reuse and new on one section: keep the one the person chose")
+                errors.append(refuse(f"line {s['line']}: reuse and new on one section: keep the one the person chose", *(
+                    [word(s["line"], o)] for o in s["opts"] if o.lower() == "new" or o.lower().startswith("reuse "))))
     if errors:
         return None, errors
 
@@ -831,9 +960,6 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
 def read_library(path, folder: pathlib.Path, errors: list) -> dict | None:
     """The org component library from the spec's library line: {index: org-components.json, fields: fields.json or {}}.
     A relative folder is the form's own, else the current folder's, else the one that holds _forms/. A library from before the mapped mark loads the same."""
-    if not path:
-        errors.append("reuse needs the linked component library: add \"library: <its folder>\"")
-        return None
     places = [pathlib.Path(path)] if pathlib.Path(path).is_absolute() else [folder / path, pathlib.Path(path), savedlibrary.home(folder / "plan.json") / path]
     for base in places:
         found = savedlibrary.read(base)  # with the files of a refresh noted beside it (issue 668)
@@ -842,7 +968,8 @@ def read_library(path, folder: pathlib.Path, errors: list) -> dict | None:
         principles = next((p for p in map(orgprinciples.load, found["folders"]) if p), None)
         return {"index": found["index"], "fields": found["fields"], "principles": principles,
                 "folder": savedlibrary.called(folder / "plan.json", base)}
-    errors.append(f"library {path!r}: no project/org-components.json there")
+    errors.append(refuse(f"library {path!r}: no project/org-components.json there", [corrected.head("library", firstdraw.LIBRARY if firstdraw.savedlibrary.read(
+        firstdraw.place(folder, firstdraw.LIBRARY)) else "none")]))
     return None
 
 
@@ -917,20 +1044,10 @@ def _own_name(plan: dict, entry: dict, held: str, known: dict, used: set, obj: s
         n += 1
     old, name = entry["field"], f"{held[:-3]}_{n}__c"
     entry["field"] = name
-    for part in ("pages", "payment", "url_parameters"):
-        for rule in _reads(plan.get(part), sid):
-            rule["field"] = name
+    controller.follow(plan, entry, old)
     why = "another question here saves on it"
     return {"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": why,
             "line": f"LIBRARY: {sid or 'the added line'} {entry.get('label')!r} needs a new field, {name}: the org's {old} is there, but {why}"}
-
-
-def _reads(node, sid) -> list:
-    """Every rule condition, amount or link parameter that names this question by its source id."""
-    if isinstance(node, dict):
-        own = [node] if sid and node.get("source_id") == sid and "field" in node and "control" not in node else []
-        return own + [r for v in node.values() for r in _reads(v, sid)]
-    return [r for v in node for r in _reads(v, sid)] if isinstance(node, list) else []
 
 
 _object = fieldmeaning.object_key  # one rule for whether two names are the same object
@@ -950,9 +1067,7 @@ def _fits(entry: dict, info: dict) -> bool:
         values = info.get("values")
         if not isinstance(values, list):
             return False
-        offered = {str(v if isinstance(v, str) else v.get("value")).casefold() for v in values}
-        offered |= {str(v.get("label")).casefold() for v in values if isinstance(v, dict)}
-        return all(o.casefold() in offered for o in ladder.options(entry))  # the stored values, whatever words the choice shows
+        return samechoice.stored(ladder.options(entry), values) is not None  # the stored values, whatever words the choice shows
     return True
 
 
@@ -1003,16 +1118,24 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
             old = entry.get("field")
             entry.update(field=name, status="supported", placement=f"{where}: the org's existing field, from the component library")
             if old and old != name:  # every rule, payment line and link parameter follows the question to its field
-                for part in ("pages", "payment", "url_parameters"):
-                    ladder.rename(plan.get(part), old, name, sid, entry.get("object"))
+                controller.follow(plan, entry, old)
+            words = samechoice.settle(plan, entry, known[name].get("values")) if entry.get("control") in CHOICE_CONTROLS else []
             line = (f"LIBRARY: {sid or 'the added line'} {entry.get('label')!r} uses the org's existing field {entry.get('object') or 'Form_Submission__c'}."
-                    f"{name} ({why}), no new field")
+                    f"{name} ({why}), no new field" + (f"; {samechoice.said(words)}" if words else ""))
             out.append({"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": why, "line": line})
     for entry, obj, known, sid in near:  # once every question has its field: one that holds another answer is never offered
         said = nearfield.said(entry, {n: i for n, i in known.items() if (obj, n.lower()) not in used}, sid, _fits)
         used |= {(obj, m["field"].lower()) for m in said}
         out += said
     return out
+
+
+def held_values(library, entry: dict) -> list:
+    """What the field a question names offers: the library's own reading of the org, else the package's list."""
+    objects = {_object(o): d.get("fields") or {} for o, d in (((library or {}).get("fields") or {}).get("objects") or {}).items()}
+    known = objects.get(_object(entry.get("object"))) or {}
+    info = next((i for n, i in known.items() if n.lower() == str(entry.get("field")).lower()), None)
+    return (info or {}).get("values") or fieldfit.known(entry, entry.get("object")).get("values") or []
 
 
 def _whole_list(plan: dict, entry: dict, known: dict, used: set, sid: str) -> dict | None:
@@ -1030,8 +1153,7 @@ def _whole_list(plan: dict, entry: dict, known: dict, used: set, sid: str) -> di
     used.add((obj, name.lower()))
     entry.update(field=name, status="supported", field_values=stored(known[name]),
                  placement=f"{'submission' if obj == _object(None) else 'source-object'}: the org's existing field, from the component library")
-    for part in ("pages", "payment", "url_parameters"):
-        ladder.rename(plan.get(part), old, name, sid, obj)
+    controller.follow(plan, entry, old)
     gone = f"{entry.get('label')!r} offers {', '.join(map(str, lacked))}, not in the list its field"
     plan["decisions"] = [d for d in plan.get("decisions") or [] if not str(d.get("what")).startswith(gone)]
     return {"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": "the same label and every choice",
@@ -1367,7 +1489,9 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             if control in CHOICE_CONTROLS and not entry.get("options"):
                 options = starter_plan.plan_options(by_id.get(i) or {})
                 if not options:
-                    errors.append(f"line {q['line']}: {i} as {control} needs its choices: add \"| options A; B; C\"")
+                    typed = next((o for o in q["opts"] if CONTROL_WORDS.get(o.lower()) == (control, variant) or o == f"{control}/{variant}"), None)
+                    errors.append(refuse(f"line {q['line']}: {i} as {control} needs its choices: add \"| options A; B; C\"; the source gives none, so without them it is typed freely",
+                                         [word(q["line"], typed, "text")]))
                     continue
                 entry["options"] = options
             entry.update(control=control, variant=variant, widths=list(starter_plan.WIDTHS.get(control, [12, 12, 12])))
@@ -1382,29 +1506,41 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             packaged = next((n for n, target in planrules.OWN_FIELDS.get(obj, {}).items() if target == own), None)
             asks = entries[i][0]
             if packaged and (asks.get("common_section") in ("second_person", "emergency_contact", "references") or patterns.takes_part(asks, perhaps=True) or planrules.other_person(asks, [entry], {})):
-                errors.append(f"line {q['line']}: {i}: {settings['field']} is the field of the person who fills in the form, and {asks.get('Header_Title__c') or 'this section'!r} "
-                              "asks about someone else: leave the field out, and the run gives it that person's own")
+                errors.append(refuse(f"line {q['line']}: {i}: {settings['field']} is the field of the person who fills in the form, and {asks.get('Header_Title__c') or 'this section'!r} "
+                              "asks about someone else: leave the field out, and the run gives it that person's own", [word(q["line"], f"field {settings['field']}")]))
                 continue
             if packaged:  # "Contact.FirstName": the form reaches it through the packaged field it stands for, never by that name here (issue 741)
                 (said if said is not None else []).append(f"line {q['line']}: {_said_name(by_id.get(i) or entry)}: {settings['field']} is reached through its packaged field, {packaged}")
                 settings["field"] = fieldnames.N + packaged
             name, wrong, sure = fieldnames.settled(settings["field"], (library or {}).get("fields"), entry.get("object"))
             if wrong and not settings.get("lookup"):  # a lookup the org lacks is a line on the decide board (missing_lookup)
-                errors.append(f"line {q['line']}: {i}: {wrong}: name one it has, or write \"| new\"")
+                meant = near(settings["field"], [*(fieldnames.known((library or {}).get("fields"), entry.get("object")) or {}).values(), *fieldnames.package().values()], 0.85)
+                errors.append(refuse(f"line {q['line']}: {i}: {wrong}: name one it has, or write \"| new\"", [word(q["line"], next(
+                    o for o in q["opts"] if o.lower().startswith("field ")), f"field {meant}" if meant else "new")]))
+            old = str(entry.get("field") or "")
             entry.update(field=name, placement=fieldnames.OWN if sure and not name.startswith(fieldnames.N) else starter_plan.commonshape.PICKED, status="supported")
+            controller.follow(plan, entry, old)
+            if entry.get("control") in CHOICE_CONTROLS and (same := samechoice.settle(plan, entry, held_values(library, entry))):
+                (said if said is not None else []).append(f"line {q['line']}: {_said_name(by_id.get(i) or entry)}: {name} holds these choices in its own words: {samechoice.said(same)}")
         elif "new" in settings:
+            old = str(entry.get("field") or "")
             entry.update(field=settings["new"] or starter_plan.api_name(entry["label"], set()), new_field=True, status="verify",
                          placement="submission: a new field, the spec's pick")
+            controller.follow(plan, entry, old)
         if settings.get("lookup"):
             entry.setdefault("config", {}).update(referenceTo=settings["lookup"], objectLabel=settings["lookup"].removesuffix("__c").replace("_", " "))
             if entry.get("new_field") or not settings.get("field"):
-                errors.append(f"line {q['line']}: {i} as a lookup saves into a lookup field to {settings['lookup']} the org already has: "
-                              "add \"| field <ApiName>\" (a new field cannot be a lookup)")
+                typed = next(o for o in q["opts"] if o.lower().split()[0] in LOOKUPS and o.split()[1:] == [settings["lookup"]])
+                errors.append(refuse(f"line {q['line']}: {i} as a lookup saves into a lookup field to {settings['lookup']} the org already has: "
+                                     "add \"| field <ApiName>\" (a new field cannot be a lookup); with none there, it is typed", [word(q["line"], typed, "text"), *(
+                                         word(q["line"], o) for o in q["opts"] if o.lower().startswith("filter "))]))
             elif missing_lookup(entry, library):
                 plan.setdefault("gaps", []).append(missing_lookup(entry, library))
         if settings.get("filter"):
             if entry.get("variant") != "recordpicker":
-                errors.append(f"line {q['line']}: {i}: a filter is a Record Picker's: write \"| picker <Object>\" with it")
+                typed = next(o for o in q["opts"] if o.lower().startswith("filter "))
+                errors.append(refuse(f"line {q['line']}: {i}: a filter is a Record Picker's: write \"| picker <Object>\" with it", *([[word(
+                    q["line"], f"lookup {settings['lookup']}", f"picker {settings['lookup']}")]] if settings.get("lookup") else []), [word(q["line"], typed)]))
             else:  # the standard record picker's shape, which build-template writes as the field's recordPickerConfig__c
                 criteria = [{"fieldPath": name, "operator": "eq", "value": value} for name, value in settings["filter"]]
                 entry.setdefault("config", {})["recordPickerConfig__c"] = json.dumps({"filter": {"criteria": criteria}}, separators=(",", ":"))
@@ -1425,8 +1561,8 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             if rule:
                 entry["condition"] = rule
         elif not shell and entry.get("condition") and "conditions" not in entry["condition"]:
-            errors.append(f"line {q['line']}: {i}'s show rule is in the source's words only ({entry['condition'].get('show_when')!r}): "
-                          "write \"show when <question> = <value>\", or \"always\"")
+            errors.append(refuse(f"line {q['line']}: {i}'s show rule is in the source's words only ({entry['condition'].get('show_when')!r}): "
+                                 "write \"show when <question> = <value>\", or \"always\"", [word(q["line"], None, in_words(entry["condition"].get("show_when"), i, by_id.values()) or "always")]))
     for section in spec.sections():
         # A spec section that lists exactly one source Likert matrix's rows (form-migrate's likert_id) keeps it as one
         marks = [(by_id.get(i) or {}).get("likert_id") for i, (s, _, _) in placed.items() if s is section]
@@ -1445,8 +1581,9 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         if built.get("common_section") == "references" and settings.get("repeat") in ("table", "once"):
             # The common section's control is final in both looks (Q52): a Table drew "0 of 0" in its place (issue 477). The spec asked for
             # another in words, so it is told, never overruled in silence (issue 741)
-            errors.append(f"line {section['line']}: {section['title'] or 'References'!r} is the References common section, one Repeater, a row "
-                          f"per reference ({built.get('Min__c')} to {built.get('Max__c')} rows): write the line with no \"| {settings['repeat']}\"")
+            typed = next((o for o in section["opts"] if o.lower().split()[:1] == [settings["repeat"]]), None)
+            errors.append(refuse(f"line {section['line']}: {section['title'] or 'References'!r} is the References common section, one Repeater, a row "
+                          f"per reference ({built.get('Min__c')} to {built.get('Max__c')} rows): write the line with no \"| {settings['repeat']}\"", [word(section["line"], typed)]))
             settings.pop("repeat")
         if settings.get("likert"):
             # A Likert matrix: the rows are the section's questions, the scale is the first row's options (plan-format.md, inner_type)
@@ -1456,8 +1593,9 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             rows = built["fields"]
             scale = next((r.get("options") for r in rows if r.get("options")), None)
             if not scale and settings["likert"] != "Number":
-                errors.append(f"line {section['line']}: likert section {section['title']!r}: its rows share one scale and the source gives "
-                              "none: add \"| options A; B; C\" to the first row")
+                typed = next((o for o in section["opts"] if o.lower().split()[:1] in (["likert"], ["matrix"])), None)
+                errors.append(refuse(f"line {section['line']}: likert section {section['title']!r}: its rows share one scale and the source gives "
+                                     "none: add \"| options A; B; C\" to the first row; without it each row is a question of its own", [word(section["line"], typed)]))
             for row in rows:
                 if settings["likert"] != "Number":
                     row.update(control="Picklist", variant="radio", options=row.get("options") or scale)
@@ -1496,7 +1634,7 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     if not any(isinstance(e.get("condition"), dict) and "conditions" not in e["condition"] for _, e in entries.values()):
         plan["questions"] = [q for q in plan["questions"] if not q.get("ask", "").startswith("Show/hide rules kept in the source's words")]
     for i, (_, entry) in entries.items():  # a rule names its question's field as the spec left it
-        for rule in _reads(plan["pages"], i):
+        for rule in controller.reading(plan["pages"], i, [], frozenset()):
             rule["field"] = entry.get("field")
     if spec.payment:
         plan["payment"] = {"required": False, "later": True} if spec.payment == "later" else {"required": True}
@@ -1522,8 +1660,9 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         hit = entries.get(ref) or next((v for v in entries.values() if _plain(v[1].get("label")) == _plain(ref)), None)
         field = (hit or (None, {}))[1]
         if str(field.get("object") or "Form_Submission__c").removeprefix("FlowToolKit__") != "Form_Submission__c" or not field.get("field"):
-            errors.append(f"prefill: {param} {ref!r}: a link fills a Form Submission field, and this question saves on "
-                          f"{field.get('object') or 'no field'}: give it \"| field <Form Submission field>\" or leave it out")
+            errors.append(refuse(f"prefill: {param} {ref!r}: a link fills a Form Submission field, and this question saves on "
+                                 f"{field.get('object') or 'no field'}: give it \"| field <Form Submission field>\" or leave it out",
+                                 [corrected.head("prefill", "; ".join(f"{p} {x}" for p, x in spec.prefill if x != ref) or None)]))
             continue
         plan.setdefault("url_parameters", []).append({"param": param, "field": field["field"], "source_id": field.get("source_id")})
     template = plan["template"]
@@ -1642,18 +1781,15 @@ def rematch(plan: dict, library: dict) -> list | None:
 
 def picked(value: str, options: list) -> tuple[list, list]:
     """(the choices a rule's value names, those that name none or could be more than one): each written exactly as the question
-    offers it first; other capitals, spaces or quotes only where they leave one choice ("A" and "a" are two, never folded)."""
+    offers it first, else in other words by the rewrites samechoice names and no other ("A" and "a" are two, never folded)."""
     exact, parts = set(options), _either(value)
     if value in exact:
         return [value], []
     if all(v in exact for v in parts):
         return list(dict.fromkeys(parts)), []
-    like: dict = {}
-    for o in exact:
-        like.setdefault(_plain(o), []).append(o)
-    if len(like.get(_plain(value), [])) == 1:
-        return like[_plain(value)], []
-    found = {v: [v] if v in exact else like.get(_plain(v), []) for v in parts}
+    if len(whole := samechoice.meant(value, options)) == 1:
+        return whole, []
+    found = {v: samechoice.meant(v, options) for v in parts}
     return list(dict.fromkeys(hit[0] for hit in found.values() if len(hit) == 1)), [v for v, hit in found.items() if len(hit) != 1]
 
 
@@ -1667,9 +1803,94 @@ def _said_name(field: dict) -> str:
 
 
 def not_picked(line, ref: str, value: str, missing: list, options: list) -> str:
-    several = [v for v in missing if sum(_plain(o) == _plain(v) for o in set(options)) > 1]
+    several = [v for v in missing if len(samechoice.meant(v, options)) > 1]
     why = "could be more than one of its choices" if several else "is not one of its choices"
     return f"line {line}: show when {ref} = {value!r}: {', '.join(map(repr, several or missing))} {why} ({'; '.join(options)}): write it exactly as it is offered"
+
+
+CLOSEST = 12  # how many choices a refusal prints as lines; the message names them all
+
+
+def meant_choices(value: str, missing: list, options: list) -> list:
+    """Ways to write a rule's value with choices the question offers, to choose from: those the first unknown value could be, else its closest. Each is a guess
+    about what an answer means, so none is ever applied (issue 741), and never every pair of them: the message names the rest."""
+    part = missing[0]
+    found = samechoice.meant(part, options) or sorted(options, key=lambda o: -difflib.SequenceMatcher(None, _plain(o), _plain(part)).ratio())[:CLOSEST]
+    return [o if part == value else " or ".join(o if v == part else v for v in _either(value)) for o in found]
+
+
+def _rule_as(line, when: tuple, value: str | None) -> list:
+    if line == "payment":
+        return [corrected.head("payment", f"when {when[0]} {when[1]} {value}" if value else "always")]
+    return [word(line, f"show when {when[0]} {when[1]} {when[2]}", f"show when {when[0]} {when[1]} {value}" if value else None)]
+
+
+def card_rule(ir: dict, cards: list, nodes: dict) -> str | None:
+    """The source's own rule on when a card is paid, as a payment line, when it reads one choice."""
+    owners = starter_plan.option_owners(ir)
+    around = {i for f in cards for i in (f.get("id"), *ancestors(f.get("section_id") or f.get("section_path"), nodes))}
+    for c in ir.get("conditions") or []:
+        ref, choice = owners.get((c.get("tree") or {}).get("ref"), (None, ""))
+        if c.get("element_id") in around and c.get("action") != "require" and ref and choice:
+            return f"when {ref} = {choice}"
+    return None
+
+
+def in_words(said, asked_here, fields) -> str | None:
+    """A rule the source gives in words as a spec writes one, when they are one question's label and one of its choices: 'I am a: is "Member"'."""
+    m = re.fullmatch(r"\s*(.+?)\s+is\s+[\"\u201c'](.+?)[\"\u201d']\s*\.?\s*", str(said or ""), re.I)
+    hits = [f for f in fields if m and f.get("id") != asked_here and _plain(f.get("label")) == _plain(m[1])]
+    choice = samechoice.meant(m[2], [str(x.get("label") or x.get("value") or "").strip() if isinstance(x, dict) else str(x) for f in hits[:1] for x in f.get("options") or []]) if hits else []
+    return f"show when {hits[0].get('id')} = {choice[0]}" if len(hits) == 1 and len(choice) == 1 else None
+
+
+def laid_out(ir: dict, asked: list, head: dict) -> list:
+    """The source's own sections and questions as a spec's lines, on one page."""
+    nodes, out, last = {n.get("id"): n for n in ir.get("structure") or [] if n.get("id") is not None}, [f"page: {head.get('form') or 'Your form'}"], object()
+    for f in asked:
+        key = starter_plan.place_of(f, nodes)[0]
+        if key != last:
+            out.append(f"section: {_unnumbered(starter_plan.title_of(nodes.get(key)) or 'Your answers')}")
+            last = key
+        out.append(str(f.get("id")))
+    return out
+
+
+def on_their_pages(spec, ir: dict, asked: list, dates: dict, pages: list) -> list | None:
+    """The spec's own sections and lines, each question on the page the source asks it, each page with the rule and the button it was given. None where that
+    is the person's to say: a page of the source whose questions had two rules, or two buttons, or a common section cut in two."""
+    nodes = {n.get("id"): n for n in ir.get("structure") or [] if n.get("id") is not None}
+
+    def on(f):
+        key = f.get("section_id") or f.get("section_path")
+        return next((n for n in [key, *ancestors(key, nodes)] if (nodes.get(n) or {}).get("tag") == "page"), pages[0].get("id"))
+    held: dict = {p.get("id"): [] for p in pages}  # {source page: [(the spec's page, its section, the questions of it that go there)]}
+    for page in spec.pages:
+        for section in page["sections"]:
+            parts: dict = {}
+            for q in section["questions"]:
+                field = resolve(q["ref"], asked, dates)[0]
+                if field:
+                    parts.setdefault(on(field), []).append(q)
+            if len(parts) != 1 and any(o.lower().startswith("common ") for o in section["opts"]):
+                return None
+            for where, questions in parts.items():
+                held[where].append((page, section, questions))
+    out, buttons = [], {}
+    for page in spec.pages:
+        last = [i for i, rows in held.items() if any(p is page for p, _, _ in rows)][-1:]
+        if page["button"]:
+            if not last or buttons.setdefault(last[0], page["button"]) != page["button"]:
+                return None
+    for i, node in enumerate(pages, 1):
+        rows = held[node.get("id")]
+        rules = {p.get("rule") for p, _, _ in rows}
+        if len(rules) > 1:
+            return None
+        out.append(" | ".join([f"page: {starter_plan.title_of(node) or f'Page {i}'}", *(x for x in rules if x), *([f"button {buttons[node.get('id')]}"] if node.get("id") in buttons else [])]))
+        for _, section, questions in rows:
+            out += [" | ".join([f"section: {section['title']}".rstrip(), *section["opts"]]), *(" | ".join([str(q["ref"]), *q["opts"]]) for q in questions)]
+    return out + [f"drop: {ref}" + (f" | {reason}" if reason else "") for ref, reason, _ in spec.drops]
 
 
 def condition(when: tuple, entries: dict, line: int, errors: list) -> dict | None:
@@ -1677,15 +1898,19 @@ def condition(when: tuple, entries: dict, line: int, errors: list) -> dict | Non
     ref, op, value = when
     hit = entries.get(ref) or next((v for k, v in entries.items() if _plain(v[1].get("label")) == _plain(ref)), None)
     if hit is None:
-        errors.append(f"line {line}: show when {ref!r}: no question of that id or label is on the form")
+        errors.append(refuse(f"line {line}: show when {ref!r}: no question of that id or label is on the form", _rule_as(line, when, None)))
         return None
     controller = hit[1]
-    options = ladder.options(controller)  # the stored values: a choice drawn in the source's longer words keeps its value
+    # A rule is written and checked in the words the form shows; the field's own value for each goes in last (issue 741)
+    saved = {o["label"]: o["value"] for o in reversed(conditions.options_of(controller))}
+    options, stored = list(reversed(saved)), ladder.options(controller)
     values, said = [value], value
     if options and value not in options:
         values, missing = picked(value, options)
+        if missing and options != stored and not picked(value, stored)[1]:  # a rule the source gave with the value itself
+            values, missing = [next(o for o in options if saved[o] == v) for v in picked(value, stored)[0]], []
         if missing:
-            errors.append(not_picked(line, ref, value, missing, options))
+            errors.append(ask(not_picked(line, ref, value, missing, options), *(_rule_as(line, when, v) for v in meant_choices(value, missing, options))))
             return None
         said = " or ".join(values)
     if controller.get("control") == "Checkbox":
@@ -1697,7 +1922,47 @@ def condition(when: tuple, entries: dict, line: int, errors: list) -> dict | Non
     label = f"{' or '.join(values)} {'chosen' if op == '=' else 'not chosen'}"
     return {"label": label if len(label) <= 40 else starter_plan.short_rule(label), "show_when": f"{sid} {op} {said}",
             "object": controller.get("object") or "Form_Submission__c", "mode": "showWhen", "type": "OR" if len(values) > 1 and op == "=" else "AND",
-            "conditions": [{"field": controller.get("field"), "operator": operator, "value": v, "source_id": sid} for v in values]}
+            "conditions": [{"field": controller.get("field"), "operator": operator, "value": saved.get(v, v), "source_id": sid} for v in values]}
+
+
+def matched(plan: dict, library: dict) -> list | None:
+    """rematch, on a form drawn before its org's library was known to be its own: the org's design principles come with it."""
+    first = not (plan.get("intake") or {}).get("library")
+    lines = rematch(plan, library)
+    if first and lines is not None and library.get("principles") is not None:
+        plan["principles"] = orgprinciples.for_plan(library["principles"], ((library.get("index") or {}).get("title")))
+    return lines
+
+
+def match_answered(plan: dict, path: pathlib.Path) -> list:
+    """The library left out because nothing said whose it is, once the org that answered is the one it was read from (issue 741): a live chat
+    wrote it into the spec after the draw, was refused, and drew the whole form a third time."""
+    intake = plan.get("intake") or {}
+    answered = str((intake.get("org_read") or {}).get("org_id") or "")[:15]
+    if intake.get("library") or not answered or intake["org_read"].get("other") or (plan.get("build") or {}).get("template_id") \
+            or not any(m.get("kind") == "unused" for m in plan.get("library_matches") or []):
+        return []
+    library = read_library(firstdraw.LIBRARY, path.parent, [])
+    if library is None or not firstdraw.is_theirs(library.get("index") or {}, [], None, answered):
+        return []
+    lines = matched(plan, library)
+    if lines is None:
+        return []
+    return [f"LIBRARY: {plan['intake']['library']['title']} was read from the org that answered, so this form is matched against it now", *lines]
+
+
+def only_library(folder: pathlib.Path, text: str) -> str:
+    """The library a spec adds to a form already drawn when that line is all it changes, else "": matched on the plan as it is, never drawn from the spec again."""
+    head = lambda t: [line for line in (raw.strip() for raw in t.splitlines()) if line]  # noqa: E731
+    try:
+        before, plan = head((folder / SPEC_FILE).read_text()), json.loads((folder / "plan.json").read_text())
+    except (OSError, ValueError):
+        return ""
+    named = [line.partition(":")[2].strip() for line in head(text) if line.lower().startswith("library:")]
+    rest = lambda lines: [line for line in lines if not line.lower().startswith("library:")]  # noqa: E731
+    drawn = (plan.get("ledger") or {}).get("first_draw") and not (plan.get("spec") or {}).get("shell") and not (plan.get("build") or {}).get("template_id")  # built: nothing is matched, so nothing is recorded
+    return named[0] if drawn and len(named) == 1 and named[0].lower() != "none" and rest(head(text)) == rest(before) and named != [
+        line.partition(":")[2].strip() for line in before if line.lower().startswith("library:")] else ""
 
 
 def match_again(path: pathlib.Path, folder: str) -> int:
@@ -1715,7 +1980,7 @@ def match_again(path: pathlib.Path, folder: str) -> int:
     if (plan.get("build") or {}).get("template_id"):
         print(f"{path}: this form is built, so its sections stay as they are. Nothing was written.")
         return 0
-    lines = rematch(plan, library)
+    lines = matched(plan, library)
     if lines is None:
         print("Stopped: org-catalog's matcher was not found beside this skill. Nothing was written.", file=sys.stderr)
         return 1
@@ -1723,6 +1988,28 @@ def match_again(path: pathlib.Path, folder: str) -> int:
     print(f"{path.resolve()}: matched again against {plan['intake']['library']['title']}, as it was on {plan['intake']['library']['changed'] or 'an unknown day'}")
     print("\n".join(lines) or "LIBRARY: no component of it holds a section of this form")
     return 0
+
+
+def kept(plan: pathlib.Path, spec: pathlib.Path) -> dict:
+    """{file: what it held} of a form already drawn, {} of one that is not: its plan is what the first draw's errors are fixed in."""
+    try:
+        drawn = (json.loads(plan.read_text()).get("ledger") or {}).get("first_draw")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {path: path.read_bytes() for path in (plan, spec) if path.exists()} if drawn else {}
+
+
+def drawn_or_back(draw: list, before: dict) -> int:
+    """draw_plan.main, and on a refusal the drawn form's plan and spec as they were: a spec that cannot be drawn replaces neither (issue 741)."""
+    code = 1
+    try:
+        code = draw_plan.main(draw)
+    finally:
+        if code == 1 and before:
+            for path, held in before.items():
+                path.write_bytes(held)
+            print("The plan and the spec are the drawn form's, as they were before this run: put the errors above right in the spec and run it again.")
+    return code
 
 
 def main(argv=None) -> int:
@@ -1752,6 +2039,9 @@ def main(argv=None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     out = folder / "plan.json"
+    fixed = folder / corrected.FILE
+    if fixed.exists() and not (args.spec != "-" and pathlib.Path(args.spec).resolve() == fixed.resolve()):
+        fixed.unlink()  # an earlier run's: a corrected spec is only ever this run's
     if out.exists() and not args.force:
         try:
             ours = "spec" in json.loads(out.read_text())
@@ -1761,6 +2051,17 @@ def main(argv=None) -> int:
             print(f"Stopped: {out} was not written from a spec and holds decisions already made; run with --force only on the person's "
                   "word. Nothing was written.")
             return 1
+    before = kept(out, folder / SPEC_FILE)
+    added = "" if args.shell or args.next is not None or args.force else only_library(folder, text)
+    if added:
+        code = match_again(out, added)
+        if code:
+            return code
+        plan = json.loads(out.read_text())
+        plan["spec"]["digest"] = firstdraw.spec_digest(text)
+        (folder / SPEC_FILE).write_text(text if text.endswith("\n") else text + "\n")
+        out.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
+        return 0 if args.no_draw else drawn_or_back([str(out), "--mode", args.mode, *(["--published", args.published] if args.published else [])], before)
     again = "" if args.shell or args.next is not None or args.force else firstdraw.second(folder, text, args.their_words)
     if again:
         print(again)
@@ -1777,9 +2078,30 @@ def main(argv=None) -> int:
     except ValueError as exc:
         plan, errors = None, [str(exc)]
     if errors:
-        for e in errors:
+        def again(words: str) -> list:
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    return expand(words, folder, ir, shell=args.shell, edition=entry.get("edition"), org_id=org_id, config=config)[1]
+                except ValueError as exc:
+                    return [str(exc)]
+        right, done, left = corrected.settle(text, errors, again)
+        put = {str(e): [f"FIX: {line}" for line in lines] for e, lines in reversed(done)}
+        for e in [*errors, *(e for e, _ in done if str(e) not in map(str, errors))]:
             print(f"  ERROR: spec: {e}")
-        print("Stopped: fix every line above in the spec and run again. Nothing was written or drawn.")
+            for line in put.get(str(e)) or ([] if right and str(e) not in map(str, left) else corrected.said(text, e)):
+                print(f"    {line}")
+        if right:
+            path = fixed
+            path.write_text(right)
+            print("Stopped. Nothing was written or drawn but the corrected spec.")
+            print(f"CORRECTED: {path} is this spec with every FIX above" + (", checked: run this same command with --spec on that file, and say what changed with the draft." if not left else
+                  ". Before you run this same command with --spec on that file, settle these in it:"))
+            for e in left:
+                print(f"  {e}")
+                for line in corrected.said(right, e):
+                    print(f"    {line}")
+        else:
+            print("Stopped: fix every line above in the spec and run again. Nothing was written or drawn.")
         return 1
     plan["spec"]["digest"] = firstdraw.spec_digest(text)
     (folder / SPEC_FILE).write_text(text if text.endswith("\n") else text + "\n")
@@ -1806,7 +2128,7 @@ def main(argv=None) -> int:
         draw.append("--shell")
     elif args.next is not None:
         draw += ["--next"] + ([str(args.next)] if args.next else [])
-    return draw_plan.main(draw)
+    return drawn_or_back(draw, before)
 
 
 if __name__ == "__main__":

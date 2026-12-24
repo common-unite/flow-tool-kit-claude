@@ -31,11 +31,25 @@ SHAPES = ("metadata", "record", "json")
 CHOSEN_SHAPE = ("form-only", "shared-new", "extend")
 LEGACY_SHAPE = {"form-only": "json", "shared-new": "record", "extend": "record", "shared-record": "record"}
 BUILD_SKILL = {"flow-section": "build-flow-section", "custom-lwc": "build-custom-lwc"}
-# The package's own picklists, every value (issue 713: two were missing here). tests/skills/form-design/fixtures/package-button-labels.json is the package's copy
+# The package's own picklists, every value (issue 713: two were missing here). A page's button is a restricted list, so only these save. The submit
+# button's is not restricted: the org saves any words and the form shows them, so these are the ready ones Translation Workbench knows (issue 741). tests/skills/form-design/fixtures/package-button-labels.json is the package's copy
 PAGE_BUTTONS = ("Continue", "Next", "Submit", "Save", "Submit Form", "Submit Application", "Save Proposal", "Apply Now", "Learn More",
                 "Get Started", "Register", "Submit Registration", "Submit Payment", "Start Step", "Add Documents")
 SUBMIT_BUTTONS = ("Submit", "Submit Form", "Submit Survey", "Submit Application", "Submit Registration", "Submit Request", "Submit Report",
                   "Submit Payment", "Save", "Save Proposal", "Register", "Apply Now", "Update")
+
+
+def nearest_button(said: str) -> str:
+    """The page button of the package's list closest to these words: one that starts or shares them, else Continue, which is what a page's button does."""
+    words = lambda text: re.findall(r"[a-z]+", str(text).casefold())  # noqa: E731
+    mine = words(said)
+    alike = {"send": "submit", "finish": "submit", "done": "submit", "join": "register", "sign": "register", "enroll": "register", "start": "started", "begin": "started", "apply": "apply"}
+    mine += [alike[w] for w in mine if w in alike]
+    ranked = [(len(set(mine) & set(words(b))), -len(words(b)), -n, b) for n, b in enumerate(PAGE_BUTTONS) if b != "Next"]
+    best = max(ranked)
+    return best[3] if best[0] else "Continue"
+
+
 FREE_OBJECTS = ("Form_Submission__c", "Account", "Contact", "Lead", "Case", "Campaign", "CampaignMember")  # mapping-preference.md
 PAGE_OF = re.compile(r"\bpage\s+(\d+|\{\{\s*\$Page\.Number\s*\}\})\s+of\s+(\d+|\{\{\s*\$Page\.Count\s*\}\})", re.I)  # typed, or the merge fields
 # Values the package shows as plain text: markup in them is drawn as written (issue 511: "<p>...</p>" on a board)
@@ -222,9 +236,6 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
         if where.endswith(PLAIN_KEYS) and readtext.TAG.search(text):
             errors.append(f"{where}: markup {text[:60]!r} in a plain-text value: it is drawn as written, tags and all. Write the "
                           "source's words as plain text")
-    submit = template.get("Submit_Button_Label__c")
-    if submit and submit not in SUBMIT_BUTTONS:
-        errors.append(f"template.Submit_Button_Label__c {submit!r} is not in the package's list: use the one nearest to it, and say so with the draft: {', '.join(SUBMIT_BUTTONS)}")
     errors += kit_picture_problems(plan)
 
     # Pages and sections
@@ -246,7 +257,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
             errors.append(f"{where}: the page description needs at least two sentences (what the page asks, then why or what to have ready)")
         button = page.get("Button_Label__c")
         if button and button not in PAGE_BUTTONS:
-            errors.append(f"{where}: Button_Label__c {button!r} is not in the package's list: use the one nearest to it, and say so with the draft: {', '.join(PAGE_BUTTONS)}")
+            errors.append(f"{where}: Button_Label__c {button!r} is not in the package's list: use the one nearest to it, {nearest_button(button)!r}, and say so with the draft: {', '.join(PAGE_BUTTONS)}")
         if button == "Next" and not long_form:
             errors.append(f"{where}: the forward button reads Continue, never Next")
         header = page.get("header") or {}

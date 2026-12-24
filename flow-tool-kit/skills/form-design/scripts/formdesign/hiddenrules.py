@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from . import built, conditions, grouprules, planrules
+from . import built, conditions, controller, grouprules, planrules
 
 JOINS = re.compile(r"\s+(?:or|and)\s+", re.I)
 OPPOSITE = {"!=": "==", "EXCLUDES": "INCLUDES"}  # told in one line with the parts that show on the same answer
@@ -27,6 +27,11 @@ def _effective(rule, level: str) -> list[dict]:
     held = _conditions(rule)
     hides = bool(held) and built.rule({**rule, "conditions": held}, level)["mode"] == "hideWhen"
     return [{**c, "hides": hides} for c in held]
+
+
+def _named(plan: dict, held: list[dict], rule) -> list[dict]:
+    """Each condition with the source id of the question it reads, also one that names it by its field."""
+    return [c if c.get("source_id") else {**c, "source_id": (controller.question(plan, c, (rule or {}).get("object") or "") or {}).get("source_id")} for c in held]
 
 
 def _clip(text, limit: int) -> str:
@@ -66,8 +71,8 @@ def found(plan: dict, ir: dict) -> list[dict]:
         for sid in [i for i in source.ids if i in governs[id(rule)] and i in form.placed]:
             section, field = form.placed[sid]
             read = set().union(*(owners[id(r)] for r in rules if sid in governs[id(r)]))
-            asked = _effective(field.get("condition"), "field")
-            held = asked + [c for at in (section, form.page.get(id(section)) or {}) for c in _effective(at.get("condition"), "section")]
+            asked = _named(plan, _effective(field.get("condition"), "field"), field.get("condition"))
+            held = asked + [c for at in (section, form.page.get(id(section)) or {}) for c in _named(plan, _effective(at.get("condition"), "section"), at.get("condition"))]
             others = [c for c in held if c.get("source_id") and str(c["source_id"]) not in read and c.get("value") not in (None, "")]
             own = any(c in others for c in asked)  # the question's own rule, or its section's or page's
             title = _clip(field.get("label") if own else sourcecheck.title_of(section) or field.get("label"), 60)
@@ -78,6 +83,7 @@ def found(plan: dict, ir: dict) -> list[dict]:
                 op = str(c.get("operator") or "==")
                 at = stands_in.setdefault((str(c["source_id"]), OPPOSITE.get(op, op), str(c["value"])), {"shown": [], "other": [], "words": words})
                 into = at["other" if (op in OPPOSITE) != c["hides"] else "shown"]
+                at["value"] = conditions.shown_value(c, index)
                 at["said"] = conditions.said({**c, "operator": OPPOSITE.get(op, op)}, index)
                 if title not in into:
                     into.append(title)
@@ -87,8 +93,8 @@ def found(plan: dict, ir: dict) -> list[dict]:
         more = f" (and {len(names) - 1} more)" if len(names) > 1 else ""
         rest = f", {len(also)} other part{'s' if len(also) > 1 else ''} only when it {'does' if op in ('INCLUDES', 'CONTAINS') else 'is'} not" if also else ""
         # only an equality needs the exact wording; the other operators are said as the canvas's own tag says them (issue 716)
-        said = f"is exactly “{_clip(value, 40)}”" if op == "==" else at["said"]
-        so = f", so any other wording counts as not “{_clip(value, 40)}”" if op == "==" else ", whatever else is chosen with it" if op == "INCLUDES" else ""
+        said = f"is exactly “{_clip(at['value'], 40)}”" if op == "==" else at["said"]
+        so = f", so any other wording counts as not “{_clip(at['value'], 40)}”" if op == "==" else ", whatever else is chosen with it" if op == "INCLUDES" else ""
         label = _clip((every.get(sid) or {}).get("label") or "another answer", 50)
         out.append({"key": f"{sid}={value}" if op == "==" else f"{sid} {op} {value}",
                     "change": f"“{names[0]}”{more} {'shows' if at['shown'] else 'hides'} only when “{label}” {said}{rest}{so}. "

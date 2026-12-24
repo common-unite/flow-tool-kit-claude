@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from . import built
+from . import built, controller
 
 NO_VALUE = ("TRUE", "FALSE", "BLANK", "NOTBLANK")
 OPERATORS = ("==", "!=", "CONTAINS", "INCLUDES", "EXCLUDES", "<", ">", "<=", ">=") + NO_VALUE
@@ -29,6 +29,11 @@ def options_of(field: dict) -> list[dict]:
         else:
             out.append({"label": option, "value": option})
     return out
+
+
+def stored_value(field: dict | None, shown):
+    """What the question's field holds for a choice in the words the form shows: what a rule compares, whoever writes it and whenever (issue 741)."""
+    return next((o["value"] for o in options_of(field or {}) if str(o["label"]) == str(shown)), shown)
 
 
 def iter_fields(plan: dict):
@@ -58,6 +63,9 @@ def field_index(plan: dict) -> dict:
         for key in (field.get("field"), field.get("source_id")):
             if key:
                 index.setdefault(key, field)
+        if field.get("field"):
+            for obj in controller.objects(plan, field):
+                index.setdefault((obj, field["field"]), field)
     return index
 
 
@@ -138,11 +146,14 @@ def _bare(name) -> str:
     return str(name or "").replace("*__", "FlowToolKit__").removeprefix("FlowToolKit__")
 
 
-def _controller(condition: dict, index: dict) -> dict | None:
-    """The question a condition reads: by its field, whichever way the plan spells the namespace. A source id stands in only
-    when the condition has no field: a rule on a calculated field (an age) reads no question of the form."""
-    name = condition.get("field")
+def _controller(condition: dict, index: dict, on: str = "") -> dict | None:
+    """The question a condition reads, said by the field the build writes: on the rule's own object first (controller.py), whichever way the plan
+    spells the namespace. A source id stands in only when the condition has no field: a rule on a calculated field (an age) reads no question of the form."""
+    obj, name = controller.split(condition.get("field"), on)
     if name:
+        own = next((f for k, f in index.items() if isinstance(k, tuple) and controller.is_read({"field": condition["field"]}, None, [k[1]], frozenset({k[0]}), on)), None)
+        if own:
+            return own
         return next((index[k] for k in (name, _bare(name), "FlowToolKit__" + _bare(name)) if k in index), None)
     return index.get(condition.get("source_id"))
 
@@ -193,6 +204,11 @@ def said(condition: dict, index: dict) -> str:
     return _said(condition, _controller(condition, index))
 
 
+def shown_value(condition: dict, index: dict) -> str:
+    """The answer a condition compares, in the words the form shows."""
+    return _value_label(_controller(condition, index), condition.get("value"))
+
+
 def describe(rule: dict | None, index: dict, level: str = "section") -> str:
     """'Shows when "Interest" is "Volunteering" or "Mentoring"', the tag the canvas puts above a governed field or section.
     Its operators, values, logic and mode are the ones build-template writes (built.rule), not a second reading of the plan."""
@@ -208,9 +224,9 @@ def describe(rule: dict | None, index: dict, level: str = "section") -> str:
     joiner = " or " if written["type"] == "OR" else " and "
     parts: list = []
     for given, c in zip(rule.get("conditions") or [], written["conditions"]):
-        controller = _controller(given, index)
-        label = _short((controller or {}).get("label") or _bare(c["field"]).removesuffix("__c").replace("_", " ").strip() or "a question", 60)
-        said = _said(c, controller)
+        asked = _controller(given, index, rule.get("object") or "")
+        label = _short((asked or {}).get("label") or _bare(c["field"]).removesuffix("__c").replace("_", " ").strip() or "a question", 60)
+        said = _said(c, asked)
         # Several values of one question read as one phrase: "is A or B"; "is none of A, B" when every one must hold
         same = next((p for p in parts if p["field"] == c["field"] and p["operator"] == c["operator"]), None)
         together = c["operator"] == "==" or (c["operator"] == "!=" and written["type"] == "AND")
@@ -272,12 +288,39 @@ def unread_problems(plan: dict) -> list[str]:
     for where, rule in iter_rules(plan):
         for n, c in enumerate(rule.get("conditions") or [], 1):
             name = c.get("field")
-            if not name or str(name).endswith("_Age_Calculated__c") or _controller(c, index):
+            if not name or str(name).endswith("_Age_Calculated__c") or _controller(c, index, rule.get("object") or ""):
                 continue
             problems.append(f"{where}: the rule {rule.get('label') or ''!r} reads {name} (condition {n}), which no question on this form "
                             "fills: the question was removed or moved to another field. Point the condition at the question's field, "
                             "or take the rule out")
     return problems
+
+
+WEAK = {"a", "an", "the", "of", "from", "to", "on", "at", "for", "by", "with", "and", "or", "is", "are", "not", "no", "when", "if", "than", "your", "their", "its"}
+
+
+def short_label(label: str) -> str:
+    """A rule's name cut at a word, in the characters the package holds: never ending on a word that needs the next one."""
+    if len(label) <= LABEL_MAX:
+        return label
+    words = label.split()
+    while len(words) > 1 and (len(" ".join(words)) > LABEL_MAX or words[-1].lower().strip(",.;:") in WEAK):
+        words.pop()
+    return " ".join(words)[:LABEL_MAX].rstrip(" ,.;:")
+
+
+def fit_labels(plan: dict) -> list[str]:
+    """Each rule name over the limit, shortened in place, one line each: a length is never a reason for another run (issue 741)."""
+    out = []
+    payment = (plan.get("payment") or {}).get("condition") if isinstance(plan.get("payment"), dict) else None
+    for where, rule in [*iter_rules(plan), *((where, rule) for where, _, rule in iter_required(plan)), ("the payment step", payment)]:
+        if not isinstance(rule, dict):
+            continue
+        label = str(rule.get("label") or "")
+        if len(label) > LABEL_MAX:
+            rule["label"] = short_label(label)
+            out.append(f"{where}: the rule's name {label!r} is over {LABEL_MAX} characters, so it reads {rule['label']!r}")
+    return out
 
 
 def rule_problems(where: str, rule: dict) -> list[str]:
