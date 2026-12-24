@@ -21,6 +21,7 @@ import json
 import re
 from xml.sax.saxutils import escape as xml_escape
 
+import addresses  # the one validator of an email address
 import flowjson  # shared/lib: a flow file as the org keeps it
 import orgread
 import recordid  # shared/lib
@@ -396,8 +397,7 @@ def staff_flow_xml(form: str, template: str, to: list, form_id: str | None = Non
 """
 
 
-ADDRESSES = re.compile(r"[^\s@,;{}!$]+@[^\s@,;{}!$]+\.[^\s@,;{}!$]+(?:\s*,\s*[^\s@,;{}!$]+@[^\s@,;{}!$]+\.[^\s@,;{}!$]+)*")
-ANY = {"emailTemplate": re.compile(r"[^{}]+"), "emailAddresses": ADDRESSES, "flowLabel": re.compile(r"[^{}]+")}  # what differs from one of ours to the next, and how it is always given
+ANY = {"emailTemplate": re.compile(r"[^{}]+").fullmatch, "emailAddresses": addresses.all_valid, "flowLabel": re.compile(r"[^{}]+").fullmatch}  # what differs from one of ours to the next, and how it is always given
 UNSEEN = {"label", "description", "interviewLabel", "defaultConnectorLabel", "locationX", "locationY", "nameSegment", "versionSegment", "versionString", "offset", "status", "apiVersion",
           "environments", "processMetadataValues"}  # words, places on the canvas and versions: they change nothing it does
 
@@ -411,7 +411,7 @@ def shape(node):
         return node
     kept = {k: shape(v) for k, v in node.items() if k not in UNSEEN}
     kept = {k: v for k, v in kept.items() if v not in (None, False, "", [], {})}  # the org gives every name it knows, most of them empty
-    if node.get("name") in ANY and set(kept.get("value") or ()) == {"stringValue"} and ANY[node["name"]].fullmatch(str(kept["value"]["stringValue"]).strip()):
+    if node.get("name") in ANY and set(kept.get("value") or ()) == {"stringValue"} and ANY[node["name"]](str(kept["value"]["stringValue"]).strip()):
         kept["value"] = "any"
     return kept
 

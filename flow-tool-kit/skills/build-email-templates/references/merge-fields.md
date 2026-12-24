@@ -33,6 +33,22 @@ Salesforce keeps the answer to a multi-select picklist as one text, `Composting;
 
 **No new field wanted** (`--no-list-field`), a formula over 3,900 characters, another field by that name, or choices that were not read: the email keeps the stored text, says "(a semicolon separates each choice)" beside it, and the build warns why. `choices_note` in the email holds those words in another language. In a subject or heading there is no such note: move the merge into the body. If the org refuses the formula (its compiled size has a limit of its own), nothing after it is made: build with `--no-list-field` and ask again.
 
+## What a phrase names
+
+`--show` takes the person's own words. They name what is shown and nothing besides; where they fit nothing or several things, the command says so and it is asked.
+
+| Words | What they give | Asked when |
+|---|---|---|
+| A question, alone or with its section ("the helper's first name") | That question. Every word that tells it from another counts: first, last, middle, preferred, home, mobile, mailing | None has all the words, or several do |
+| A whole name ("the helper's name") | The first and the last name of that one person | Several people fit; a middle or preferred name is given only when it is named |
+| A whole address ("address", "the mailing address") | Every part of that one address, also where one part is labelled Address | Several addresses fit, or there is no evidence of one |
+| Part of an address ("street address", "the address line", "the mailing city and zip") | Those parts only | Several addresses have it |
+| A phone ("the helper's phone", "mobile phone") | That one number, never an extension or a country code with it | Several fit |
+| A date | The one question with those words. A month, a day and a year asked apart are three questions, each named by itself | Several fit |
+
+An address is known by a street or address line, by a part of the package's Address component, or by a city and a postal code together. "Code" counts as its postal code only right after its city or
+state where it has no other, and "Unit" only right after its street; one of them anywhere else beside it is asked about.
+
 ## Sample values for the preview
 
 `emails.sample_merge` maps each merge to a realistic invented value for the preview and the review canvas (`"FlowToolKit__Contact1_First_Name__c": "Jordan"`). A merge with no sample shows as its label in brackets, which tells the reviewer a value goes there.
