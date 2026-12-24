@@ -4,6 +4,8 @@ In claude.ai chat a partner often has several Salesforce connectors on at once, 
 
 ## Before the first org read or write in a chat
 
+A change to a form that is built starts with its saved design, not here: `changeform.py --form` (ftk-start's routing.md).
+
 1. **List the Salesforce connectors available**, found by their tools (No Salesforce connector on in this chat, below), each by its name as the chat shows it.
 2. **One connector:** name it in one plan line ("Reading your org through Riverside UAT.") and go on.
 3. **More than one:** ask one multiple-choice question ([asking.md](asking.md)), each connector an option by its name, the recommended one first:
@@ -109,7 +111,7 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 | A page section of a form that has no plan | not yet | A Repeater's or Table's settings, a Flow Section or custom component named on a section, a consolidation's repoint: no script carries the update. A planned form's sections are written by its own build (the first row). Otherwise Claude Code runs the update, or the person sets it in Form Builder |
 | Turning a form's emails on | not yet | No Send, Recipients or Attach PDF switch is written from chat, by any route, a plan or a file edited by hand included. The person turns them on, on the Form Template, once the sender is checked; a rebuild leaves them as they are |
 | A test email | not yet | Never offered: the sender cannot be read from chat, and an email cannot be taken back |
-| Email templates | yes | `POST /sobjects/EmailTemplate` with UiType SFX, TemplateType custom, TemplateStyle none, RelatedEntityType `FlowToolKit__Form_Submission__c` (the package finds a confirmation template only there, and its describe does not list it), FolderId the org's Id, IsActive true; then the Form Template's `Email_Template_Name_*` settings, named in the same question (`chatemail.py all`, then `go`), **and nothing else on it: never a Send, Recipients or Attach PDF switch**, which starts emails. Never the classic kind, which prints merge fields as braces. The developer name is checked first, and a second by that name is never made. Say that the merge fields filling in has not been shown, and the sender (Default Workflow User, Deliverability) cannot be read: say what was not checked, and never offer a test email. A staff notification's too, not its flow |
+| Email templates | yes | `POST /sobjects/EmailTemplate` with UiType SFX, TemplateType custom, TemplateStyle none, RelatedEntityType `FlowToolKit__Form_Submission__c` (the package finds a confirmation template only there, and its describe does not list it), FolderId the org's Id, IsActive true; then the Form Template's `Email_Template_Name_*` settings, named in the same question (`chatemail.py all`, then `go`), **and nothing else on it: never a Send, Recipients or Attach PDF switch**, which starts emails. Never the classic kind, which prints merge fields as braces. The developer name is checked first, and a second by that name is never made: this form's own is changed in place with a `PATCH` of what differs, each difference named in the question, and one that is not its own, or that another form names or another flow sends, is never changed. Say that the merge fields filling in has not been shown, and the sender (Default Workflow User, Deliverability) cannot be read: say what was not checked, and never offer a test email. A staff notification's too, not its flow |
 
 ### What every change in chat keeps to
 

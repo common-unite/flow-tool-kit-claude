@@ -567,7 +567,117 @@ def sends_again(state: dict, clause: str) -> bool:
     return bool(re.fullmatch(rf"(?:re-?)?(?:send|try|create|make|add) (?:{'|'.join(re.escape(x) for x in sorted(things, key=len, reverse=True))}){_ONCE}", text))
 
 
-_YES_FIRST = re.compile(r"\W*(?:yes|yep|yeah|ok|okay|sure)\b(?:,? (?:please|go ahead|do|do that|do it))*(?=[,:.!;]| (?=(?:re-?)?send|try))", re.I)
+# The one change of a list, as formchange.lines says it: another name for a page, a section or the form, or a question that becomes required or optional
+_RENAMES = re.compile(r"(?:(?P<page>Page \d+(?: of \d+)?), )?[^\"\u201c]+: its (?:page label|header title|title|name) from \"(?P<old>[^\"]+)\" to \"(?P<new>[^\"]+)\"\.?")
+_BECOMES = re.compile(r"[^\"\u201c]+: the question \"(?P<of>[^\"]+)\": it becomes (?P<state>required|optional)\.?")
+
+
+def says_the_change(state: dict, clause: str) -> bool:
+    """Whether a clause says only the one change an update's question lists: the same act on the same thing, its new name word for word when one is given (issue 740: "Yes, please
+    rename it." was refused of one page's new name)."""
+    question = str((state.get("question") or {}).get("text") or "")
+    if not question.startswith("Update this form ") or "\nWhat changes on the form" not in question:
+        return False
+    listed = question.split("\nWhat changes on the form", 1)[1].split("\nEverything else on the form", 1)[0]
+    changes = [x[2:] for x in listed.split("\n")[1:] if x.startswith("- ")]
+    if len(changes) != 1:
+        return False
+    text = re.sub(r"\s+", " ", clause.translate({0x2019: "'", 0x201c: '"', 0x201d: '"'}).casefold()).strip(" .!,;:")
+    text = re.sub(r"^(?:(?:yes|please|go ahead|just|and|then|so)[,:]? )+", "", text)
+    name = lambda x: rf'(?:"{re.escape(x.casefold())}"|{re.escape(x.casefold())})'  # noqa: E731
+    one = _BECOMES.fullmatch(changes[0])
+    if one:
+        return bool(re.fullmatch(rf"make (?:it|that|this|(?:the )?{name(one['of'])}(?: question)?) {one['state']}(?: please| now)?", text))
+    one = _RENAMES.fullmatch(changes[0])
+    if not one:
+        return False
+    kind = "page" if one["page"] and "its page label" in changes[0] else "section" if one["page"] else "form"
+    thing = rf"(?:it|this|that|(?:the|that|this) {kind}|(?:the {kind} )?{name(one['old'])})"
+    return bool(re.fullmatch(rf"(?:rename|relabel|retitle) {thing}(?: (?:to|as) {name(one['new'])})?(?: please| now)?", text))
+
+
+def proposed(state: dict, clause: str) -> bool:
+    """The one rule for a yes that says back what its question proposes: a change that did not go through sent once more, or the one change of a form. Whatever else is said is
+    read as it always is, so a condition, a day or a second wish beside it still counts."""
+    return sends_again(state, clause) or says_the_change(state, clause)
+
+
+# What a change that is listed gives new words to, by what its line says: {what the line has: (the kinds of thing that has a new name with it, everything it may be called)}
+_TEXTS = {"its words": ({"question", "field"}, "label name title words wording text question field"), "page label": ({"page"}, "label name title wording text heading page"),
+          "header title": ({"section"}, "label name title wording text heading header section"), "title": ({"section", "form"}, "label name title wording text heading form section"), "name": ({"form"}, "label name title wording text form"),
+          "button label": ({"button"}, "label name wording text button"), "subtitle": (set(), "subtitle wording text header banner"), "description": (set(), "description wording text"), "message": (set(), "message wording text note"),
+          "help text": (set(), "help text wording note"), "choices": (set(), "choice option list wording"), "intro": (set(), "intro text wording")}
+_CALLED = "label name title words wording text heading header subtitle description message help note button order question field section page form banner choice option setting"
+_ONE_OF = rf"(?:{'|'.join(_CALLED.split())})(?:'s|s)?"
+_THING = rf"(?P<it>it all|it|that|this|them|these|those|the lot|all of (?:it|them))|(?:(?:the|that|this|its|their|my|our|your|these|those|all the) )?(?:new )?(?P<of>{_ONE_OF}(?: {_ONE_OF}){{0,2}})"
+_CONFIRMS = re.compile(rf"(?:^|(?<=[,.;:!] )|(?<=\band )|(?<=\bplease )|(?<=\bjust )|(?<=\bto )|(?<=\bthen )|(?<=\byes )|(?<=\bok )|(?<=\bokay )|(?<=\bsure )|(?<=\bcan )|(?<=\bnow ))"
+                       rf"(?:(?P<verb>rename|relabel|retitle|reword|rephrase|change|update|edit|fix|clear|empty|blank|add) (?:{_THING})|(?P<make>make) (?:{_THING.replace('<it>', '<its>').replace('<of>', '<whose>')}) (?:an? )?(?P<state>{'|'.join(STATES)}))"
+                       r"(?=$|[,.;:!]| (?:please|now|too|then|thanks|thank|as|and|to|for|in|on|from|field|question)\b)")
+
+
+def _listed(state: dict) -> list[dict]:
+    """What each change on an update's list is: {"named": the kinds of thing it gives another name, "text": whether it gives new words to one, "called": what may be said for it, "states", "empties", "adds"}."""
+    text, out = str((state.get("question") or {}).get("text") or ""), []
+    for line in text.split("\n"):
+        if not line.startswith("- ") or CONTENTS.match(line):
+            continue
+        line = line[2:].strip()
+        place = PLACE.match(line)
+        where = re.sub(r"^Page \d+(?: of \d+)?, ", "", place[1]) if place else ""
+        at = {"form"} | ({"page"} if place and place[2] else set()) | ({"section"} if place and place[2] and ", " in where else set())
+        for thing in _apart(line[place.end():] if place else line, "; "):
+            bare = f" {OWN.sub(' ', thing).casefold()} "
+            texts = [v for k, v in _TEXTS.items() if re.search(rf"\b{k}\b", bare) and not (k in ("title", "name") and re.search(r"header title|question", bare))]
+            new = bool(re.search(r"\b(?:a new|the new|now asks|gets|copy)\b", bare)) or bool(re.search(r"\bfrom nothing to\b", bare)) or place is not None and not where and "new" in bare
+            called = set(" ".join(x for _, x in texts).split()) | {NOUNS.get(w, w) for w in bare.split() if NOUNS.get(w, w) in _CALLED.split()}
+            named = {k for kinds, _ in texts for k in kinds} if texts and " from " in bare else set()
+            out.append({"named": named & ({"form"} | (at - {"form"}) | {"question", "field", "button"}) if place and place[2] else named, "text": bool(texts), "called": called | at | {"setting"},
+                        "own": called, "words": stems(line), "states": {STATES[w] for w in re.findall(r"[a-z]+", bare) if w in STATES}, "adds": new,
+                        "empties": bool(re.search(r"\b(?:emptied|cleared|taken off|loses|to nothing|no questions)\b", bare))})
+    return out
+
+
+_A_NAME_MADE = re.compile(rf"\bmake (?!it\b|that\b|this\b|them\b|these\b|those\b)(?P<name>[^,.;:!?]{{1,120}}?) (?:an? )?(?P<state>{'|'.join(STATES)})\b")
+
+
+def _is_of(one: dict, verb: str | None, things: set, state: str | None) -> bool:
+    """Whether a statement of this act, on these things (none for "it"), says this change."""
+    if state:
+        return STATES[state] in one["states"] and things <= {"question", "field"}
+    if verb in ("rename", "relabel", "retitle"):
+        kinds, words = things & {"question", "field", "section", "page", "form", "button"}, things & {"label", "name", "title", "heading", "header"}
+        return bool(one["named"] - ({"button"} if verb != "relabel" else set())) and kinds <= one["named"] and words <= one["own"] and things <= kinds | words
+    if verb in ("reword", "rephrase"):
+        return one["text"] and things <= one["called"]
+    if verb in ("clear", "empty", "blank"):
+        return one["empties"] and things <= one["own"] - {"page", "section", "form"}
+    if verb == "add":
+        return one["adds"] and things <= one["own"]
+    return things <= one["called"] | {"page", "form"}
+
+
+def another_change(state: dict, words: str) -> tuple | None:
+    """What an answer confirms that is no change on the list: "Yes, make it optional" to a question about another setting, or "Yes, rename the form" to a question's new words. It
+    says yes to something, and not to this, so it is asked about (issue 740)."""
+    question = str((state.get("question") or {}).get("text") or "")
+    if "\nWhat changes on the form" not in question:
+        return None
+    listed = _listed(state)
+    text = re.sub(r"\s+", " ", OWN.sub(" \ue000 ", words.translate({0x2019: "'", 0x201c: '"', 0x201d: '"'}))).casefold().strip()
+    text = re.sub(r"\bgo ahead,? ", "go ahead and ", ASIDE.sub(lambda m: m[0] if m[0].startswith(("go ahead", "please")) else " ", text))
+    for m in _CONFIRMS.finditer(re.sub(r"\s+", " ", text)):
+        of = m["of"] or m["whose"]
+        things = {NOUNS.get(w, w) if NOUNS.get(w, w) in _CALLED.split() else w.removesuffix("s") if w not in _CALLED.split() else w for w in re.sub(r"'s\b", "", of or "").split()}
+        if not any(_is_of(one, m["verb"], things, m["state"]) for one in listed):
+            return m[0], "another change than the list has"
+    for m in _A_NAME_MADE.finditer(re.sub(r"\s+", " ", words.replace("\u2019", "'").casefold())):  # by its own name: that very question has to become so
+        name = {stem(w) for w in said(m["name"]).split() if w not in NEUTRAL | {"question", "field", "both", "all", "questions", "fields"}}
+        if not any(STATES[m["state"]] in one["states"] and name <= one["words"] for one in listed):
+            return m[0], "another change than the list has"
+    return None
+
+
+_YES_FIRST = re.compile(r"\W*(?:yes|yep|yeah|ok|okay|sure)\b(?:,? (?:please|go ahead|do|do that|do it))*(?=[,:.!;]| (?=(?:re-?)?send|try|rename|relabel|retitle|make))", re.I)
 
 
 def _does(clause: str, names: list[str]) -> bool:
@@ -577,11 +687,22 @@ def _does(clause: str, names: list[str]) -> bool:
 
 
 def without_again(state: dict, words: str) -> str:
-    """The words less each clause that sends_again; the caller takes them only when what is left is a plain yes."""
-    parts = []
-    for clause, gap in clauses(words):
-        lead = _YES_FIRST.match(clause)
-        parts.append([lead[0] if lead and sends_again(state, clause[lead.end():]) else "" if sends_again(state, clause) else clause, gap])
+    """The words less each clause that says only what is proposed; the caller takes them only when what is left is a plain yes."""
+    parts, pieces, n = [], clauses(words), 0
+    while n < len(pieces):
+        for end in range(min(len(pieces), n + AT_ONCE), n, -1):  # the longest first: a name may hold a comma or an "and"
+            clause = "".join(a + (b or "") for a, b in pieces[n:end - 1]) + pieces[end - 1][0]
+            lead = _YES_FIRST.match(clause)
+            if lead and proposed(state, clause[lead.end():]):
+                parts.append([lead[0], pieces[end - 1][1]])
+                break
+            if proposed(state, clause):
+                parts.append(["", pieces[end - 1][1]])
+                break
+        else:
+            parts.append(pieces[n])
+            end = n + 1
+        n = end
     return together(parts)
 
 

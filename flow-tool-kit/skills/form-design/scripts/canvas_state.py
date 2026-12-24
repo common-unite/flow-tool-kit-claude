@@ -338,8 +338,8 @@ def restore(state: dict, loaded: list[tuple[dict, dict]], into: pathlib.Path, co
     print("Under it, in this conversation's first reply only, as it is:")
     print(siblings.version_line())
     if any((plan.get("build") or {}).get("template_id") for _, plan in loaded):
-        print("This form is in the org already. A change to it, one setting included, goes in the plan (draw_plan.py --edits), then build-template's "
-              "dry run: its short list, one yes, and only the requests it prints. Never write to the form directly.")
+        print("This form is in the org already. A change to it, one setting included, goes through build-template's changeform.py: "
+              "its --edits, its short list, one yes, and only the requests it prints. Never write to the form directly.")
     return 0
 
 

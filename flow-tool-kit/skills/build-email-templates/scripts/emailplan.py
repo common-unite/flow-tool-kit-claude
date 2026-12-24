@@ -396,8 +396,9 @@ def confirmation(form: str, words: list[str], people: dict, shown: list[str], co
 SEE_ALL = "To see every answer, open Form Submission {{Name}} in Salesforce."
 
 
-def staff(form: str, people: dict, shown: list[str], whose: dict | None = None) -> dict:
-    """`whose`: {a contact answer: whose it is}, where the notice says it of another person's lines too."""
+def staff(form: str, people: dict, shown: list[str], whose: dict | None = None, asked: bool = False) -> dict:
+    """`whose`: {a contact answer: whose it is}, where the notice says it of another person's lines too. `asked`: they said which answers it shows, some or every one: then it has
+    those and no line of ours besides (issue 732)."""
     name = " ".join("{{" + people[p] + "}}" for p in (FIRST, LAST) if people.get(p))
 
     def says(p: str, label: str) -> str:
@@ -406,7 +407,7 @@ def staff(form: str, people: dict, shown: list[str], whose: dict | None = None) 
     body = [f"{says(next(p for p in (FIRST, LAST) if people.get(p)), 'Name')}: {name}"] if name else []
     body += [f"{says(p, label)}: {{{{{people[p]}}}}}" for p, label in ((EMAIL, "Email"), (PHONE, "Phone")) if people.get(p)]
     return {"subject": f"New {form}" + (f": {name}" if name else ""), "heading": f"New {form}",
-            "body": [*body, *shown, SEE_ALL]}
+            "body": [*body, *shown, *([] if asked and (body or shown) else [SEE_ALL])]}
 
 
 def resume() -> dict:
@@ -454,9 +455,10 @@ def with_shown(email: dict, lines: list[tuple[str, str]], contact_in) -> dict:
 
 
 def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: dict, several: list[dict], also: list[dict], people: dict, contact_in, *, way: str = "lines",
-            staff_to=(), contact=None, given: dict | None = None, assets: dict | None = None, listed: bool = False, who: list[dict] = ()) -> tuple[dict, list[str]]:
+            staff_to=(), contact=None, given: dict | None = None, assets: dict | None = None, listed: bool = False, who: list[dict] = (), every: bool = False) -> tuple[dict, list[str]]:
     """(the plan, what is said about its words). `form` is the Form Template's row. The questions carry their stored names.
-    `who`: the questions the contact answers are of, for whose they are. `listed`: they said what the staff notice shows, so it shows that and nobody's contact details besides (issue 732)."""
+    `who`: the questions the contact answers are of, for whose they are. `listed`: they said what the staff notice shows, so it shows that and nobody's contact details besides (issue 732).
+    `every`: they asked for every answer in it."""
     design, given = design or {}, given or {}
     drawn, called, told = design.get("emails") or {}, form.get("Name"), []
     known = {bare(q["field"]): q["field"] for q in [*several, *also]} | people
@@ -503,7 +505,7 @@ def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: 
             asked = {f for f, _ in lines}
             by_person = any(q.get("of") and q["field"] in asked for q in asks)
             made = staff(called, {p: f for p, f in people.items() if bare(f) not in apart("staff") and (not listed or f in asked)}, rest,
-                         {bare(q["field"]): of_a_person(q, use) for q in reversed(list(who))} if by_person else None)
+                         {bare(q["field"]): of_a_person(q, use) for q in reversed(list(who))} if by_person else None, asked=listed or every)
         else:
             made = {**resume(), "shared": True, "label": names[use].replace("_", " ")[:80]}
         made = {**with_words(made, {k: v for k, v in (given.get(use) or {}).items() if k != "add" and k != "opening"}, contact_in), "name": names[use]}
