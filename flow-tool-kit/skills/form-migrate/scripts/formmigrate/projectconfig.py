@@ -100,7 +100,7 @@ def resolve(start: str | None = None, config_path: str | None = None, org_id: st
     Salesforce CLI when no ``org_id`` is given. Returns the settings plus
     ``config_path``; empty settings when there is no file or no matching org.
     """
-    path = config_path or find(start)
+    path = config_path if config_path and os.path.isfile(config_path) else find(start)  # one that is not there is looked for, as with none given (issue 740)
     config = load(path)
     if use_cli and not org_id:
         org_id = org_id_from_cli(alias)

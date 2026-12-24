@@ -318,7 +318,7 @@ def global_values(plan: dict) -> list[dict]:
 def find_catalog(plan: dict, plan_path: pathlib.Path, config: str | None = None) -> pathlib.Path | None:
     """org-catalog's catalog.json as the project config names it for the plan's org; None when there is none to read."""
     folder = plan_path.resolve().parent
-    for path in [pathlib.Path(config)] if config else [f / "flow-tool-kit.json" for f in (folder, *folder.parents)]:
+    for path in [pathlib.Path(config)] if config and pathlib.Path(config).is_file() else [f / "flow-tool-kit.json" for f in (folder, *folder.parents)]:
         if path.is_file():
             entry = org_entry(read_config(path), plan)
             found = path.resolve().parent / str(entry.get("catalog") or "")

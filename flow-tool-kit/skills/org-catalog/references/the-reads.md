@@ -60,7 +60,7 @@ python3 scripts/catalog.py collect --target-org <org-alias> --fields _forms/<slu
 
 SKILL.md, The org's look
 
-The first read keeps the org's Form Style defaults (`brand_kit.style_defaults`) and the Form Themes its templates wear (`look`), so a new form can look like the ones already built. `catalog.py look <catalog.json> --plan <plan.json> --edits` prints them as plan edits: the brand color and fonts as `style.inherited` (drawn, never saved, so the form keeps following the org's defaults), and the theme most active templates wear (`template.Theme__c` with its row in `style.theme`, a real choice of the template's); with no brand kit chosen, form-design asks about them in its one brand question and puts them on the next draw only on a yes. A theme with a picture behind headings is named, not drawn.
+The first read keeps the org's Form Style defaults (`brand_kit.style_defaults`, only in the org the package is made in: a protected setting) and the Form Themes its templates wear (`look`), so a new form can look like the ones already built. `catalog.py look <catalog.json> --plan <plan.json> --edits` prints them as plan edits: the brand color and fonts as `style.inherited` (drawn, never saved, so the form keeps following the org's defaults), and the theme most active templates wear (`template.Theme__c` with its row in `style.theme`, a real choice of the template's); with no brand kit chosen, form-design asks about them in its one brand question and puts them on the next draw only on a yes. A theme with a picture behind headings is named, not drawn.
 
 ## The change probe
 

@@ -21,6 +21,7 @@ import buildlist  # noqa: E402  what the build creates, the builder's own list
 import chatcreates  # noqa: E402  what a chat can add to a list
 import partwords  # noqa: E402  a flow is a file somebody deploys, and what the form does without it
 import paymentstep  # noqa: E402  a payment that waits for the flow with its amount
+import placeholders as held  # noqa: E402  the words still in brackets
 import reusedcomponent  # noqa: E402  a component as the person knows it, and how well it matches
 
 # Issue 472: this line said "at its end" while the draw's last line says the reply ends with the canvas link, and a brief's
@@ -32,7 +33,7 @@ STATED = "Not asked in this reply, which has its one ask: say it as one statemen
 BUILD = "Nothing is in Salesforce yet; the build starts only after your yes."  # which org is in the list, never asked of them again (issue 734)
 BUILD_SAID = "The build line, said once as printed, a statement before the one ask, never a question about the org"
 # A placeholder the starter writes into the form's own words ("[program contact]", "[two business days]")
-PLACEHOLDER = re.compile(r"\[[^\[\]<>{}]{2,60}\]")
+PLACEHOLDER = held.PLACEHOLDER  # one rule with the build, whose question names each one left (issue 740)
 REUSED = "Each reuse and how well it matches, said in this reply as printed, a statement"
 CHOICES = "Choices a field does not have, said in this reply as printed, a statement. Never another choice in its place: that changes what an answer means"
 PAYMENT = "The payment that waits for its amount, said in this reply as printed, a statement"
@@ -50,7 +51,7 @@ ORG_READ = "Before the build I check your org for a field with these exact choic
 ORG_LINES = "(what the ORG READ found, its lines as given.)"
 QUERY = "/services/data/v67.0/query"  # build-template's chatbuild.API, whose own reads these are
 SKILL = pathlib.Path(__file__).resolve().parents[2]
-SHOWN = ("Confirmation_Page_Message__c", "Offline_Message__c")  # the template's words the Confirmation board draws
+ON_THE_BOARD = {held.WHERE[k] for k in ("Confirmation_Page_Message__c", "Offline_Message__c")}  # the template's words the Confirmation board draws
 
 
 def org_name(plan: dict) -> str:
@@ -207,15 +208,17 @@ def in_org(plan: dict) -> bool:
     return isinstance(build, dict) and bool(build.get("template_id"))
 
 
+def blanks(plan: dict) -> dict:
+    """{a placeholder: where it shows}: the build's own scan (issue 740), on the plan as a plain yes builds it, a close match reused (libraryreuse.with_defaults)."""
+    if in_org(plan):
+        return held.on_form(plan)
+    reused = lambda c: reusedcomponent.by_default(c.get("library_match")) and not c["library_match"].get("answer")  # noqa: E731
+    return held.on_form({**plan, "components": [{**c, "decision": "reuse"} if reused(c) else c for c in plan.get("components") or [] if isinstance(c, dict)]})
+
+
 def placeholders(plan: dict) -> list[str]:
-    """Each placeholder the Confirmation board shows, in order, once."""
-    template = plan.get("template") or {}
-    found: list = []
-    for key in SHOWN:
-        for words in PLACEHOLDER.findall(str(template.get(key) or "")):
-            if words not in found:
-                found.append(words)
-    return found
+    """Each placeholder on the form, in order, once."""
+    return list(blanks(plan))
 
 
 def plain(placeholder: str) -> str:
@@ -226,12 +229,18 @@ def plain(placeholder: str) -> str:
 def placeholder_ask(plan: dict) -> tuple | None:
     """A placeholder on the canvas is named in the closing lines: asked when it is the reply's one ask, else stated. The
     words the person reads never carry the bracketed placeholder itself (issue 488 item 4)."""
-    found = placeholders(plan)
+    shown = blanks(plan)
+    found = list(shown)
     if not found:
         return None
     names = ", ".join(plain(p) for p in found)
     asked = next((str(q.get("ask")) for q in plan.get("questions") or []
                   if q.get("placeholder") in found or any(p in str(q.get("ask") or "") for p in found)), None)
+    if not all(set(places) & ON_THE_BOARD for places in shown.values()):
+        named = "; ".join(f"the {plain(p)}, in {' and in '.join(places[:3])}" for p, places in shown.items())
+        return (f"The design still has a blank the source did not fill: {named}.",
+                asked if asked and len(found) == 1 and not PLACEHOLDER.search(asked) else f"What should the form say for the {names}?",
+                f"The form leaves a blank for now: {named}.")
     return (f"The Confirmation board has a blank for the {names}, which the source did not fill:",
             asked if asked and not PLACEHOLDER.search(asked) else f"What should the confirmation give for the {names}?",
             f"The confirmation leaves the {names} blank for now, and the For you to decide board names it.")

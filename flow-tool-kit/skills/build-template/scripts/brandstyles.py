@@ -167,10 +167,20 @@ def org_defaults(rows) -> dict | None:
             if f.endswith("__c") and f.removeprefix(N) not in logo and str(v or "").strip()}
 
 
+def open_here(org) -> None:
+    """BuildError in every org but the package's own: nothing is asked of a setting no other org answers for (issue 740). Chat's reader refuses it itself."""
+    if hasattr(org, "needs"):
+        return
+    rows = org.query("SELECT Id, NamespacePrefix FROM Organization")
+    if not headings.styles_open(rows[0].get("NamespacePrefix") if rows else None):
+        raise BuildError("Flow Tool Kit keeps an org's Form Style to itself (a protected setting), so no read or write from outside the package reaches it")
+
+
 def read_org_style(org, org_id: str) -> str | None:
-    """Issue 556: "set", "none" or "unknown" (refused) for build.org_style; None while chat has not run the read yet."""
+    """Issue 556: "set", "none" or "unknown" (not to be read) for build.org_style; None while chat has not run the read yet."""
     soql = defaults_query(org_id)
     try:
+        open_here(org)
         found = org_defaults(org.query(soql))
     except BuildError:
         found = None
@@ -217,6 +227,7 @@ def form_tokens(plan: dict) -> dict:
 def org_row(org) -> dict | None:
     """The org's saved brand styles, for the round trip; None when this user cannot read the setting."""
     try:
+        open_here(org)
         fields = sorted({style_field(t) for t in BRAND_TOKENS} & set(org.fields(SETTING)))
         org_id = org.query("SELECT Id FROM Organization")[0]["Id"]
         rows = org.query(f"SELECT {', '.join(['Id', *fields])} FROM {SETTING} WHERE SetupOwnerId = '{org_id}'")
@@ -303,6 +314,7 @@ def _paste_files(out_dir: pathlib.Path, additions: dict, current: dict | None) -
 
 def settings_row(org) -> tuple[set, dict]:
     """(the setting's fields this user can see, the org's own row, {} but for its owner when there is none). Refused or not visible: BuildError."""
+    open_here(org)
     known = org.fields(SETTING)
     if not known:
         raise BuildError("the setting is not visible to this user")

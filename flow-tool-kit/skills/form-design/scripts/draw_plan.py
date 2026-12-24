@@ -79,7 +79,7 @@ NO_KIT = ("the FlowToolKit Forms kit was not found: it ships as the plugin's des
 
 
 def find_config(start: pathlib.Path, given: str | None) -> tuple[dict, pathlib.Path | None]:
-    if given:
+    if given and pathlib.Path(given).is_file():  # one that is not there is looked for beside the plan, as with none given (issue 740)
         path = pathlib.Path(given)
         return read_config(path), path
     for folder in [start, *start.parents]:

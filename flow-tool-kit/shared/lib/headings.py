@@ -109,9 +109,15 @@ def chosen(plan: dict) -> bool:
     return bool((band(plan.get("styleTokens") or {}) or given.get(BAND)) and card and given.get(SURFACE) and weight)
 
 
+def styles_open(namespace) -> bool:
+    """Whether an org answers for its Form Style defaults: only the one Flow Tool Kit is made in, whose own namespace it is. It is a protected setting, so
+    everywhere else each read of it failed with "sObject type is not supported", for an answer it can never give (issues 734 and 740)."""
+    return namespace == "FlowToolKit"
+
+
 def look_query(org_id: str, fields: dict = LOOK_FIELDS) -> str:
     """The read of what the org's Form Style defaults put behind a form's headings (LOOK_FIELDS), or on its labels (LABEL_FIELDS).
-    A protected setting: it may be refused."""
+    A protected setting: asked only where it is open (styles_open)."""
     return (f"SELECT SetupOwnerId, {', '.join(fields.values())} FROM FlowToolKit__Form_Style_Defaults__c "
             f"WHERE SetupOwnerId = '{re.sub(r'[^A-Za-z0-9]', '', str(org_id or ''))}'")
 
