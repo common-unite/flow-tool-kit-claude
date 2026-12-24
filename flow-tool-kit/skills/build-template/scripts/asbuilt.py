@@ -117,7 +117,7 @@ def familiar(obj: str) -> set:
 def leaves(reader) -> dict:
     """What the plan keeps of the package's own fields a build found, for the next change in the same org: the few no build asks about by itself, and the ones the
     org lacks. Never what it found about the org's own fields, their choices, who may see them, or a theme: an administrator changes those (issue 740)."""
-    out = {"has": {}, "lacks": {}}
+    out = {"has": {}, "lacks": {}, "hidden": {obj: sorted(k for k in found if not set.__contains__(reader.package.get(obj) or set(), k)) for obj, found in reader.came.items() if found}}
     for obj, fields in reader.package.items():
         out["has"][obj] = sorted(k for k in fields.asked - familiar(obj) if set.__contains__(fields, k))
         out["lacks"][obj] = sorted(k for k in fields.asked | familiar(obj) if not set.__contains__(fields, k))
@@ -145,6 +145,20 @@ def use_kept(plan: dict, check: dict, reader) -> bool:
         lacking = set(build["lacks"].get(obj) or ())
         reader.package[obj] = Fields((familiar(obj) | set(has.get(obj) or ())) - lacking, reader, obj, lacking)
     return True
+
+
+def upgraded(plan: dict, reader) -> None:
+    """A field Flow Tool Kit lacked at the last build and the org has now, after an upgrade: that object's fields are listed again. The change's own read of its
+    fields looks for them (orgfacts.of_a_change), so nothing is read for it otherwise. One the list did not give the last builder is listed again with
+    the first reads of every change: another person builds now, or somebody gave this one access since (issue 740)."""
+    build = plan.get("build") or {}
+    for obj in [k for k, names in (build.get("hidden") or {}).items() if names and k in reader.package]:
+        if found := reader.listed(obj):
+            reader.package[obj] = Fields(found)
+    for obj, lacking in (build.get("lacks") or {}).items():
+        reader.came[obj] = {r["name"] for r in (reader.facts.particles(obj, lacking) if reader.facts and lacking else None) or []}
+        if reader.came[obj] - set((build.get("hidden") or {}).get(obj) or ()):
+            reader.package[obj] = Fields(reader.listed(obj))
 
 
 def _asked(f: dict, s: dict, of: dict, resolve, namespace: str | None) -> tuple[str, str]:
@@ -264,6 +278,29 @@ def only_changes(requests: list, ids: dict, rows: list) -> tuple[list, list]:
     return [*out, cb.listing("page"), cb.listing("section")], same
 
 
+DEFAULT_LEFT = "Flow Tool Kit's default component"
+
+
+def default_left(sections: list) -> list[str]:
+    """The one line that offers to clear it, and what a yes runs."""
+    return [f"One optional tidy-up, not done: Flow Tool Kit's default component is still set on {', '.join(sections)}. It never shows on the form. Say so if you want it cleared."] if sections else []
+
+
+def leave_default(requests: list, ids: dict, rows: list) -> tuple[list, list]:
+    """(the requests, the sections). Flow Tool Kit's default component on a section that asks its own questions shows nowhere, so an update nobody asked to clear
+    it leaves it there, and offers to (issue 740)."""
+    import formchange
+    held, out, left = cb.held_rows(rows), [], []
+    for r in requests:
+        row = cb.row_of(held, ids[r["step"]]) if r["kind"] == "update" and r.get("object") == cb.SECTION and r["step"] in ids else {}
+        if row.get(formchange.COMPONENT) == formchange.DEFAULT_COMPONENT and cb.blank((r["body"]).get(formchange.COMPONENT)) and formchange.COMPONENT in r["body"] \
+                and formchange.own_questions(row.get(formchange.FORM)):
+            r = {**r, "body": {k: v for k, v in r["body"].items() if k != formchange.COMPONENT}}
+            left.append(row.get(formchange.TITLE) or row.get(N + "Header_Title__c") or cb.title(r))
+        out.append(r)
+    return out, left
+
+
 def newly_asked(requests: list, ids: dict, rows: list, namespace: str | None = None, components=()) -> set[tuple[str, str]]:
     """{(object, field)} the form asks from now on and did not before: who may fill them in, and their choices, are said of these.
     components: the designs of the org's components its sections leave, whose questions were on the form."""
@@ -311,7 +348,7 @@ def about(changes: list, later: list, new_fields: set, pictures=()) -> list:
     said, out = "\n".join(changes), []
     for row in later:
         kind = row.get("follow_up")
-        if kind in ("pictures to upload and assign", "turning the form's emails on", "questions a site's guest user cannot read"):  # each says itself when it is news
+        if kind in ("pictures to upload and assign", "turning the form's emails on", "questions a site's guest user cannot read", DEFAULT_LEFT):  # each says itself when it is news
             out.append(row)
         elif kind in ("access to this form's own fields", "picklist values by record type", "guest access to this form's own fields"):
             out += [row] if new_fields else []

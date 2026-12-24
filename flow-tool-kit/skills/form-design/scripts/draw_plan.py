@@ -172,6 +172,7 @@ def main(argv=None) -> int:
     ap.add_argument("--verbose", action="store_true", help="chat mode: list every value written into the plan, not only their count")
     ap.add_argument("--keep-fields", action="store_true", help="build-template's redraw: no question moves to another field (the field ladder is a "
                                                                 "design step, and the fields may exist already)")
+    ap.add_argument("--not-published", action="store_true", help="the calls of this draw are given to nobody: what the canvas holds stays recorded as it is")
     ap.add_argument("--published", metavar="all|N", help="the publish calls the last draw printed went through: all, or the first N. "
                                                          "Recorded first, so this draw sends only what changed since")
     ap.add_argument("--full", action="store_true", help="send every file again, the design system included (a new canvas, or one changed "
@@ -458,12 +459,13 @@ def main(argv=None) -> int:
         for path, plan in plans:
             if firstdraw.drawn(plan):  # before the plan goes into the canvas, which carries the ledger
                 path.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
-    state = canvas_state.write(out / "project", [(slug, plan) for slug, plan, _ in real], config)
+    state = canvas_state.write(out / "project", [(slug, plan) for slug, plan, _ in real], config,
+                               publish.holds(out, result["written"], args.mode, ds, kit))
     for path in canvas_state.big_plans(out / "project", state):
         print(f"warning: {path} is over 1 MB; it still fits in the canvas")
     first = not sentstate.sent(out, canvas_url)
     batches = publish.publish_batches(out, result["written"], result["stale"], args.mode, ds, kit, state,
-                                      sentstate.sent(out, canvas_url, args.full), canvas_url)
+                                      sentstate.sent(out, canvas_url, args.full), canvas_url, not args.not_published)
     print(f"{(out / 'publish-batches.json').resolve()}: {len(batches['batches'])} call(s) of at most {batches['per_call']} files, in order, "
           f"to the canvas; {len(batches['unchanged'])} file(s) unchanged on it are not sent again. The calls are printed below: "
           "never open or look for this file")

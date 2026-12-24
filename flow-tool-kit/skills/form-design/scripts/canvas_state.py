@@ -37,6 +37,8 @@ SKILL = pathlib.Path(__file__).resolve().parent.parent
 _SHARED_LIB = SKILL.parents[1] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
+import canvasimages  # noqa: E402
+import sentstate  # noqa: E402
 import siblings  # noqa: E402  the plugin's version, for the first reply
 
 STATE = "ftk-settings.json"
@@ -96,7 +98,7 @@ def plan_files(slugs: list[str]) -> list[str]:
     return names
 
 
-def snapshot(forms: list[tuple[str, dict]], config: dict) -> tuple[dict, dict]:
+def snapshot(forms: list[tuple[str, dict]], config: dict, holds: dict | None = None) -> tuple[dict, dict]:
     """(the settings file, {file name: plan}) for these (slug, plan) pairs."""
     names = plan_files([slug for slug, _ in forms])
     orgs, systems = {}, {}
@@ -110,16 +112,36 @@ def snapshot(forms: list[tuple[str, dict]], config: dict) -> tuple[dict, dict]:
     state = {"about": ABOUT, "v": STATE_VERSION, "written_on": today(),
              "plans": [{"slug": slug, "name": (plan.get("template") or {}).get("Name") or slug, "file": name, "digest": digest(plan)}
                        for (slug, plan), name in zip(forms, names)],
-             "orgs": orgs, "design_systems": systems}
+             "orgs": orgs, "design_systems": systems, **({"holds": holds} if holds else {})}
     return state, {name: plan for (_, plan), name in zip(forms, names)}
 
 
-def write(project: pathlib.Path, forms: list[tuple[str, dict]], config: dict) -> dict:
+def checked_holds(holds) -> dict:
+    """What a canvas says it holds: its files by their digest and its pictures by their address, so a later chat sends only what a change touches (issue
+    740). Anything of another shape is left out, and what is left out is sent again."""
+    holds = holds if isinstance(holds, dict) else {}
+    files, pictures = (holds.get(k) if isinstance(holds.get(k), dict) else {} for k in ("files", "pictures"))
+    return {"files": {p: d for p, d in files.items() if re.fullmatch(r"project/[\w./-]{1,160}", str(p)) and ".." not in p and re.fullmatch(r"(?:copy:)?[0-9a-f]{40}", str(d))},
+            "pictures": {n: {k: v for k, v in b.items() if k in ("url", "size", "via", "from", "from_id", "sha1")} for n, b in pictures.items()
+                         if isinstance(b, dict) and canvasimages.BLOB.match(str(b.get("url")))}}
+
+
+def still_holds(design: pathlib.Path) -> dict | None:
+    """For a publish of the plan alone: the boards stay as the canvas has them, so what was confirmed on it, and nothing that was not."""
+    confirmed = sentstate.sent(design, None)
+    try:
+        before = checked_holds(json.loads((design / "project" / STATE).read_text(encoding="utf-8")).get("holds"))
+    except (OSError, ValueError, AttributeError):
+        before = {}
+    return {**before, "files": confirmed} if confirmed else None
+
+
+def write(project: pathlib.Path, forms: list[tuple[str, dict]], config: dict, holds: dict | None = None) -> dict:
     """Write the plan files and the settings into the canvas folder's project/. Returns the publish entries, in order:
     {"project/<file>": "project/<file>"} for each written file and {"project/<file>": None} for a plan file an earlier
     run wrote and this one does not (a canvas that held another set of forms)."""
     project.mkdir(parents=True, exist_ok=True)
-    state, plans = snapshot(forms, config)
+    state, plans = snapshot(forms, config, holds)
     entries = {}
     for name, plan in plans.items():
         (project / name).write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
@@ -290,6 +312,12 @@ def restore(state: dict, loaded: list[tuple[dict, dict]], into: pathlib.Path, co
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
         print(f"{target}: the plan for {entry.get('name') or entry['slug']}, as the canvas holds it")
+    holds = checked_holds(state.get("holds"))
+    design = into / "_forms" / loaded[0][0]["slug"] / "design"
+    if holds["files"] or (design / sentstate.STATE).exists() or (design / sentstate.PENDING).exists():  # a canvas that does not say has nothing known on it
+        sentstate.adopt(design, holds["files"], loaded[0][1].get("canvas_url"))
+    if holds["files"]:
+        (design / "blobs.json").write_text(json.dumps(holds["pictures"], indent=1) + "\n")
     try:
         config = json.loads(config_path.read_text(encoding="utf-8-sig")) if config_path.exists() else {}
     except ValueError:
@@ -329,7 +357,20 @@ def main(argv=None) -> int:
     r.add_argument("--into", default=".", help="the project folder (default: here)")
     r.add_argument("--config", help="the settings file to write or merge into (default: <into>/flow-tool-kit.json)")
     r.add_argument("--use-canvas", action="store_true", help="replace a plan here that differs, on the person's word")
+    n = sub.add_parser("now", help="what the canvas holds now, from its settings file read just now, for the next draw")
+    n.add_argument("plan")
+    n.add_argument("file", help="project/ftk-settings.json as the canvas holds it")
+    w.add_argument("--published", metavar="all|N", help="the publish calls the last draw printed went through: all, or the first N")
     args = ap.parse_args(argv)
+    if args.cmd == "now":
+        plan = pathlib.Path(args.plan).resolve()
+        try:
+            held = checked_holds(load_json(pathlib.Path(args.file), STATE).get("holds"))["files"]
+        except Unreadable:
+            held = {}  # nothing is known, so every board is sent
+        sentstate.adopt(plan.parent / "design", held, json.loads(plan.read_text(encoding="utf-8")).get("canvas_url"))
+        print(f"the canvas says it holds {len(held)} file(s)")
+        return 0
     if args.cmd == "read":
         into = pathlib.Path(args.into).resolve()
         return read(pathlib.Path(args.folder).resolve(), into, pathlib.Path(args.config) if args.config else into / "flow-tool-kit.json",
@@ -345,7 +386,17 @@ def main(argv=None) -> int:
             slug += "-2"
         slugs.append(slug)
     design = pathlib.Path(args.out).resolve() if args.out else paths[0].parent / "design"
-    entries = write(design / "project", list(zip(slugs, plans)), config)
+    if args.published:
+        try:
+            print(sentstate.confirm(design, args.published, plans[0].get("canvas_url")))
+        except ValueError as exc:
+            print(f"Stopped: {exc}. Nothing was changed.")
+            return 1
+    elif sentstate.unanswered(design):
+        print("The last draw's publish is not confirmed. When all its calls went through, run this again with --published all and make the call that one prints; "
+              "otherwise a later chat sends every one of those boards again.")
+    entries = write(design / "project", list(zip(slugs, plans)), config, still_holds(design))
+    sentstate.forget(design, entries)  # these replace what was there, whatever comes of the call
     send = [p for p, s in entries.items() if s]
     gone = [p for p, s in entries.items() if s is None]
     url = plans[0].get("canvas_url")

@@ -1357,9 +1357,23 @@ def chat_value(plan: dict, org: str, check: dict, field: str, value: str, reader
     return cb.sealed(out)
 
 
-def saved_rows(path: str | None, new: bool = False) -> dict:
-    """What a file holds. `new`: a file of rows, which is not there yet the first time its command is run."""
-    return {} if not path or new and not pathlib.Path(path).exists() else json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+OWN_ROWS = re.compile(r"rows-(?:fields|access|assign|form-requests|reuse)-\w+\.json")  # what wholebuild.next_steps and chatbuild.reuse_next call the rows of their steps
+
+
+def rows_there(path: str | None) -> str | None:
+    """The path of the rows, or None for one the printed steps name and this run is the first of: its reads are not made yet. Any other path that is not there is an
+    error when it is read, never an empty answer (issue 740)."""
+    return None if path and OWN_ROWS.fullmatch(pathlib.Path(path).name) and not pathlib.Path(path).exists() else path
+
+
+def org_rows(path: str | None, form: str | None = None) -> dict:
+    """The org's answers a command works from, each while it stands."""
+    return __import__("chatbuild").org_answers(path, form) if path else {}
+
+
+def saved_rows(path: str | None) -> dict:
+    """What a file or a folder of answers holds."""
+    return __import__("chatbuild").saved_answers(path) if path else {}
 
 
 def keeps_its_inputs(out: str | None, **inputs) -> None:
@@ -1378,7 +1392,7 @@ def chat_main(args, plan: dict, only) -> int:
             if args.chat != "fields" and not cb.route_on(ROUTE[args.chat]) or args.chat == "fields" and not any(chat_creates(f) for _, f in chosen(plan, only)):
                 raise NotYet(NOT_YET[args.chat])
             keeps_its_inputs(args.out, answered=args.answered, **{"from": args.made}, rows=args.rows, plan=args.plan)
-            made, reader = saved_rows(args.made), cb.RowsOrg(saved_rows(args.rows, new=True))
+            made, reader = saved_rows(args.made), cb.RowsOrg(org_rows(rows_there(args.rows)))
             import orgfacts
             reader.facts = orgfacts.load(pathlib.Path(args.plan).parent, args.answered)
             row = cb.organization(reader)
@@ -1420,7 +1434,7 @@ def chat_main(args, plan: dict, only) -> int:
             if left:
                 out["not_from_chat_yet"] = left
         else:
-            org = cb.RowsOrg(saved_rows(args.rows, new=True))
+            org = cb.RowsOrg(org_rows(rows_there(args.rows)))
             row = cb.organization(org)
             fits = generic_fits(plan, org, only)
             if org.needs:

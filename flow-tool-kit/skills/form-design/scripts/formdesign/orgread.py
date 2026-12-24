@@ -15,6 +15,7 @@ import json
 import pathlib
 
 from . import closing, firstdraw
+import savedanswers  # noqa: E402
 import buildlist  # noqa: E402
 
 ROWS = "org-rows.json"
@@ -55,9 +56,9 @@ def take(plans: list, given: str, audiences) -> list[str]:
     facts, design = builder("orgfacts"), builder("orgdesign")
     out = []
     try:
-        rows = {} if given == NONE else json.loads(pathlib.Path(given).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        rows = {}
+        rows = {} if given == NONE else savedanswers.saved(given)
+    except ValueError as error:
+        raise SystemExit(f"Stopped: {error}. Nothing was drawn; --org-rows none draws without the org.")
     for path, plan in plans:
         if closing.in_org(plan) or facts is None or design is None:
             continue

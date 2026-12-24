@@ -40,6 +40,7 @@ sys.path[:0] = [_SHARED_LIB, HERE]  # its own folder too: python3 -I does not lo
 import builderrequest as br  # noqa: E402
 import cardstop  # noqa: E402  no form asks for a card's details (issue 743)
 import chatchange as cc  # noqa: E402
+import savedanswers  # noqa: E402
 
 FORM_ROUTE = "A metadata form component, on Flow Tool Kit 5.10 or later"
 OBJECT_ROUTE = "Setting an object up for metadata forms, on Flow Tool Kit 5.10 or later"
@@ -175,10 +176,12 @@ def answer(args) -> int:
     given = cb.upcoming(state)
     if not given or given["step"] != step or state.get("out") != step:
         raise cb.BuildError(f"{step} was not handed out, so it has no answer to record: chatbuild.py next.")
+    if not pathlib.Path(args.rows).is_file():  # never taken for an answer that is empty (issue 740)
+        raise ValueError(f"the answer {args.rows} could not be read: there is no such file. Nothing was recorded")
     try:
         raw = load_json(args.rows, "answer")
-    except ValueError:
-        raw = pathlib.Path(args.rows).read_text(encoding="utf-8") if pathlib.Path(args.rows).is_file() else ""
+    except ValueError:  # words that are no JSON are an answer too
+        raw = pathlib.Path(args.rows).read_text(encoding="utf-8")
     result = br.parse(raw, request["body"])[0]
     out, record_file = None, None
     if result.ok and step == "form" and not cb.RECORD_ID.match(str((result.data or {}).get("deploymentId") or "")):
@@ -305,7 +308,7 @@ def check(args) -> int:
         print(json.dumps({"reads": reads, "next": "run each through the connector, save each answer whole under its step in one JSON file, then chatform.py "
                                                   "check with --rows <that file>"}, indent=1, ensure_ascii=False))
         return 0
-    rows = load_json(args.rows, "read back")
+    rows = savedanswers.saved(args.rows, [r["step"] for r in reads])
     out = cb.check(state, rows)
     if request["step"] in state["ids"]:
         try:

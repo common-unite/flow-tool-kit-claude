@@ -10,7 +10,7 @@ import re
 
 PLACEHOLDER = re.compile(r"\[[^\[\]<>{}]{2,60}\](?!\()")  # never a link's own words, [our site](https://...)
 # Words a form shows in brackets on purpose
-MEANT = re.compile(r"\[\s*(?:optional|required|if (?:any|applicable|known|needed)|\W*|\d[\d\s.,/-]*|e\.?g\.?.*|i\.?e\.?.*|yes|no|y/n|n/a|x)\s*\]", re.I)
+MEANT = re.compile(r"\[\s*(?:optional|required|if (?:any|applicable|known|needed)|\W*|\d[\d\s.,/-]*|(?:e\.g|i\.e)\b.*|(?-i:eg|ie)\b.*|yes|no|y/n|n/a|x)\s*\]", re.I)
 WHERE = {"Confirmation_Page_Message__c": "the thank-you message", "Confirmation_Page_Label__c": "the thank-you page's title", "Offline_Message__c": "the message while the form is closed",
          "Email_Template_Body_Confirmation__c": "the confirmation email", "Form_Template_Subtitle__c": "the form's subtitle", "Template_Header_Text__c": "the text above the form",
          "Template_Footer_Text__c": "the text under the form", "Review_Page_Label__c": "the review page", "Review_Page_Subtitle__c": "the review page"}
@@ -31,9 +31,17 @@ def _texts(value, key: str = ""):
             yield from _texts(v, str(k))
     elif isinstance(value, list):
         for v in value:
-            yield from _texts(v, key if key in ("options", "rich_text", "text") else "")
+            yield from _texts(v, key if key in ("options", "rich_text", "text", "tags") else "")
     elif isinstance(value, str) and (SHOWN.search(key) or key == "options"):
         yield value
+
+
+def _banner(own, template: dict) -> dict:
+    """The banner's words as the builder writes them: the plan's own over the template's (header_choice), and a text the template names itself over both
+    (header.template_fields)."""
+    said = {k.rsplit("FlowToolKit__", 1)[-1] for k in template}
+    over = {"subtitle": "Form_Template_Subtitle__c", "tags": "Header_Tags__c"}
+    return {k: v for k, v in {**(template.get("banner") or {}), **(own or {})}.items() if over.get(k) not in said}
 
 
 def _as_built(section: dict, component: dict) -> dict:
@@ -54,11 +62,11 @@ def on_form(plan: dict) -> dict[str, list[str]]:
             places = out.setdefault(words, [])
             places.append(place) if place not in places else None
 
-    for key, value in (plan.get("template") or {}).items():
+    template = plan.get("template") or {}
+    for key, value in template.items():
         if isinstance(value, str) and (key in WHERE or SHOWN.search(key)):
             add(value, WHERE.get(key, "the form's own words"))
-        elif key == "banner":
-            [add(x, "the banner") for x in _texts(value)]
+    [add(x, "the banner") for x in _texts(_banner(plan.get("banner"), template))]
     components = {c.get("key"): c for c in plan.get("components") or [] if isinstance(c, dict)}
     for n, page in enumerate(plan.get("pages") or [], 1):
         where = f"page {n}" + (f", {page['Page_Label__c']}" if page.get("Page_Label__c") else "")

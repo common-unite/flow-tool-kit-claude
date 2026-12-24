@@ -52,6 +52,11 @@ def _form(value) -> dict:
     return opened if isinstance(opened, dict) else {}
 
 
+def own_questions(value) -> bool:
+    """Whether a section's form asks its own questions, so the component named beside it shows nowhere."""
+    return _form(value).get("formSelectionMode") == "custom"
+
+
 def _component(value) -> str:
     """The org's component a section's form points at, or "" when the section holds its own questions."""
     form = _form(value)
@@ -426,6 +431,7 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
     place and name. library: {a section's step: "asked" while the question asks about a component for it, "reuse" once the yes took it}:
     its form is on a line of its own, and left out once the question's own yes chose the component. moves, came: moved's own."""
     held, library, out, cleared, order, back = cb.held_rows(rows), library or {}, [], [], [], []
+    emptied: list = []  # texts the question names above the list: said here too when they are all that changes (issue 740)
     shown_as = re.compile(r" \(section \d+ of \d+\)$")
     for r in (r for r in requests if r["kind"] != "read" and not r.get("fix")):
         place = shown_as.sub("", cb.title(r))
@@ -448,7 +454,10 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
         values: dict = {}
         for key, value in cb.fill(r["body"], ids).items():
             was = row[key]
-            if cb.same_field(r["object"], key, value, was) or _none(value) and f"{cb.title(r)}: its {cb.named_plainly(key)}" in said:
+            if cb.same_field(r["object"], key, value, was):
+                continue
+            if _none(value) and f"{cb.title(r)}: its {cb.named_plainly(key)}" in said:
+                emptied.append(f"- {place}: its {cb.named_plainly(key)} is emptied")
                 continue
             if key == cb.PLACE and r["object"] == cb.SECTION:
                 order.append(r["step"].split("/")[0])
@@ -479,6 +488,7 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
     out += [f"- Put back by Flow Tool Kit, and never shown on the form: its default component on {'; '.join(back)}"] if back else []
     out += moves
     out += [SAVED_BEFORE] if any(SAVES in x for x in out) else []
+    out = out or emptied
     if not out:
         return ["Nothing on the form changes: all this sends is what your org has now."]
     return ["What changes on the form, from what is in your org now:", *(x if x.endswith((".", '."')) else x + "." for x in out), "Everything else on the form stays as it is."]

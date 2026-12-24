@@ -33,6 +33,7 @@ sys.path.insert(0, str(_SHARED_LIB))
 sys.path.insert(1, str(_SHARED_LIB / "orgreads"))
 import flowreads as fr  # noqa: E402  (beside this file)
 import flowjson  # noqa: E402  (shared/lib)
+import savedanswers  # noqa: E402  (shared/lib)
 from flowreads import N, SUBMISSION, a, bare, plain  # noqa: E402
 
 SKILL_DIR = pathlib.Path(__file__).resolve().parents[1]
@@ -625,7 +626,7 @@ def read_since(saved: dict, path) -> dt.datetime:
     if saved.get("taken_at"):
         since = dt.datetime.fromisoformat(str(saved["taken_at"]).replace("Z", "+00:00"))
         return since if since.tzinfo else since.replace(tzinfo=dt.timezone.utc)
-    return dt.datetime.fromtimestamp(pathlib.Path(path).stat().st_mtime, dt.timezone.utc) if path else dt.datetime.now(dt.timezone.utc)
+    return dt.datetime.fromtimestamp(savedanswers.oldest(path), dt.timezone.utc) if path else dt.datetime.now(dt.timezone.utc)
 
 
 def main(argv=None) -> int:
@@ -638,7 +639,10 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.template and not re.fullmatch(r"[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?", args.template):
         parser.error("--template takes the Form Template's record Id")
-    saved = json.loads(pathlib.Path(args.rows).read_text(encoding="utf-8")) if args.rows and not args.org else {}
+    try:
+        saved = savedanswers.saved(args.rows) if args.rows and not args.org else {}
+    except ValueError as error:
+        parser.error(str(error))
     org, since = Cli(args.org) if args.org else Chat(saved), None if args.org else read_since(saved, args.rows)
     try:
         report = collect(org, args.object, args.template, since)

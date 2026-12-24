@@ -43,7 +43,7 @@ def settle(state: dict, file: str, seal) -> bool:
     not read, and the caller prints the command that reads it."""
     import buildtemplate
     path, rows = pathlib.Path(file), state.get("rows_file")
-    if not path.is_file() or not rows or not pathlib.Path(rows).is_file() or not pathlib.Path(str(state.get("plan") or "")).is_file():
+    if not path.is_file() or not rows or not pathlib.Path(rows).exists() or not pathlib.Path(str(state.get("plan") or "")).is_file():
         return False
     plan = pathlib.Path(state["plan"])
     before, out = plan.read_text(encoding="utf-8"), path.with_name(path.stem + "-as-chosen.json")

@@ -310,7 +310,7 @@ def placeholder_ask(plan: dict) -> tuple | None:
     words the person reads never carry the bracketed placeholder itself (issue 488 item 4)."""
     shown = blanks(plan)
     found = list(shown)
-    if not found:
+    if not found or in_org(plan):  # a form that is built: the build's question and its reply say it, and nothing asks about it again (issue 740)
         return None
     names = ", ".join(plain(p) for p in found)
     asked = next((str(q.get("ask")) for q in plan.get("questions") or []
