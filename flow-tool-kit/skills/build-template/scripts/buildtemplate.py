@@ -75,6 +75,7 @@ import orgfacts  # noqa: E402  what was read before the canvas was drawn (issue 
 import newfields  # noqa: E402
 import placeholders  # noqa: E402  the words still in brackets, named before the yes and after the build (issue 740)
 import partwords  # noqa: E402  what the form does while a flow or a component is not there (issue 712)
+import cardstop  # noqa: E402  no form asks for a card's details, whatever the plan says (issue 743)
 import paymentstep  # noqa: E402  the payment step, one rule shared with form-design's canvas and drop check (issue 626)
 import picklists  # noqa: E402
 import picklistvalues  # noqa: E402  the PicklistValueInfo query and its URL budget, one copy shared with ftk-design-system
@@ -971,7 +972,7 @@ def payment_waits(plan: dict, run, org) -> dict | None:
     """The flow or custom component that gives the payment's amount, when this org does not have it turned on (paymentstep.waits_for);
     None when it does, or no org was read (a dry run by Claude Code says what the canvas says). A read that fails counts as not there."""
     waits = paymentstep.waits_for(plan)
-    if not waits or waits["kind"] == "nothing":  # nothing in the plan fills the amount in: no org can change that
+    if not waits or waits["kind"] in ("nothing", "later"):  # nothing in the plan fills the amount in, or the person left it for later: no org can change that
         return waits
     if run is not None and run.chat:
         return waits if waits["place"] in run.parts_missing else None
@@ -1064,6 +1065,7 @@ def plan_problems(plan: dict, edition: str, mode: str = "metadata", pending: fro
     pending: proposed new fields records mode leaves out, so their own rules, and every rule that reads one, are not counted."""
     components = {c["key"]: c for c in plan.get("components") or [] if c.get("key")}
     problems, warnings = check_components(plan, edition, components)
+    problems += cardstop.problems(plan)
     if mode not in BUILD_MODES:
         problems.append(f"intake.build_mode {(plan.get('intake') or {}).get('build_mode')!r} is not one of {', '.join(BUILD_MODES)}")
     planned = {"page": 0, "section": 0, "field": 0}
@@ -2007,6 +2009,9 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
     """Everything chat has to read before it asks for the yes, in narrow queries, and the stops a read can bring. While a read
     is missing (reader.needs), the rest waits."""
     row = chatbuild.organization(reader)
+    # In the same batch, before anything is written: a form may have taken this name since the canvas was drawn (issue 743). Under a yes that read stands for this one
+    ask_now = run.resuming or bool(reader.needs) or chatbuild.row_key(chatbuild.ORGANIZATION) in reader.saved
+    same_name = [] if (plan.get("build") or {}).get("template_id") else (reader.now if ask_now else reader.query)(f"SELECT Id FROM {chatbuild.TEMPLATE} WHERE Name = {quoted([run.form])}")
     kept = row is None and asbuilt.kept_org(plan)
     if row is None and not kept:
         return {}  # the namespace decides every other read's names, so it comes first, on its own
@@ -2060,7 +2065,7 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
             facts["template"] = reader.query(f"SELECT {', '.join(asbuilt.fields_for(chatbuild.TEMPLATE, plan, facts['known'][chatbuild.TEMPLATE]))} FROM {chatbuild.TEMPLATE} WHERE Id = '{template_id}'")
             facts["existing"] = asbuilt.existing(plan, facts["says"], template_id, facts["known"], reader)
     else:
-        facts["same_name"] = reader.query(f"SELECT Id FROM {chatbuild.TEMPLATE} WHERE Name = {quoted([run.form])}")
+        facts["same_name"] = same_name
     for c in components.values():
         if c.get("decision") == "extend" and not c.get("design_file"):
             rows = reader.query(f"SELECT {N}FormConfigJSON__c FROM {N}Form_Component__c WHERE {N}QualifiedApiName__c = "

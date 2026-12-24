@@ -41,6 +41,8 @@ from originallook import fidelity, has_source_form, is_original  # noqa: E402,F4
 import brandlook  # noqa: E402  whose look a form has, one copy for the drawing and the build
 import patterns  # noqa: E402  the common sections, with where each part goes on its record (issue 719)
 import otherparty  # noqa: E402  whose answer a question asks for (issue 666)
+import cardstop  # noqa: E402,F401  the build's own stop, which the draw's check says first
+import carddetails  # noqa: E402  a card's or a bank account's own detail, and what a payment page asks besides (issue 743)
 import paymentstep  # noqa: E402  the payment step, one rule for the canvas, this check and the build (issue 626)
 
 LONG_KINDS = ("application", "grant")
@@ -397,9 +399,9 @@ def facts(plan: dict, ir: dict | None) -> str:
     # source's own on it plus what the form's blocks add, each kind named
     if asked:
         ids = {f.get("id") for f in asked}
-        on_form = ({f.get("source_id") for f in placed} | {c.get("source_id") for f in placed for c in (f.get("repeater") or {}).get("columns") or []}) & ids
-        dropped = {d.get("source_id") for d in plan.get("dropped") or []} & ids - on_form
-        left = len(ids - on_form - dropped)
+        here = on_form(plan) & ids
+        dropped = {d.get("source_id") for d in plan.get("dropped") or []} & ids - here
+        left = len(ids - here - dropped)
         # A Repeater or Table's columns are questions the person answers: the block counts as its columns, never as one more
         columns = {id(f): (f.get("repeater") or {}).get("columns") or [] for f in placed}
         extra = [f for f in placed if f.get("source_id") not in ids and not columns[id(f)]]
@@ -453,6 +455,12 @@ def facts(plan: dict, ir: dict | None) -> str:
     return "; ".join(parts)
 
 
+def on_form(plan: dict) -> set:
+    """The source ids the form asks, a Repeater's or Table's columns included."""
+    placed = [f for _, _, f in conditions.iter_fields(plan)]
+    return {f.get("source_id") for f in placed} | {c.get("source_id") for f in placed for c in (f.get("repeater") or {}).get("columns") or []}
+
+
 def dropped_names(plan: dict, asked: list, dropped: set) -> str:
     """Each question the form does not ask on its own, by its words, with the plan's reason, one group per reason in the
     plan's order (issue 469: "4 questions were dropped" named none): "Reference 2 Name, Reference 2 Phone, asked as
@@ -466,8 +474,13 @@ def dropped_names(plan: dict, asked: list, dropped: set) -> str:
 
 
 def source_rule_count(ir: dict | None) -> int | None:
-    """The source's show-and-hide rules counted as form-migrate's READ line counts them (formmigrate.ir.show_rules: one
-    per distinct "when" that shows or hides a question), or None when the read has none or form-migrate is not beside."""
+    """How many of them there are, or None when the read has none or form-migrate is not beside: the one count every reply says."""
+    return len(source_rules(ir) or []) or None
+
+
+def source_rules(ir: dict | None) -> list | None:
+    """The source's show-and-hide rules as form-migrate's READ line counts them (formmigrate.ir.show_rules: one per distinct
+    "when" that shows or hides a question, with the conditions it merges), or None when form-migrate is not beside."""
     if not ir:
         return None
     import starter_plan  # here: it puts form-migrate's scripts on the path, as it does for the date reader
@@ -476,7 +489,7 @@ def source_rule_count(ir: dict | None) -> int | None:
         return None
     from formmigrate import ir as read  # noqa: E402
 
-    return len(read.show_rules(ir)) or None  # a rule stated only in words counts too (issue 474)
+    return read.show_rules(ir)  # a rule stated only in words counts too (issue 474)
 
 
 def canvas_rule_places(plan: dict) -> int:
@@ -1244,13 +1257,69 @@ def seen_in_source(field: dict) -> bool:
 
 
 def is_card_detail(field: dict) -> bool:
-    """A card's number, expiry, security code, name on the card or billing ZIP: what Flow Tool Kit's payment step takes,
+    """A card's number, expiry, security code, type, name on the card or billing ZIP, or a bank account's number: what Flow Tool Kit's payment step takes,
     never a form field (conversion-rules.md, Payments). A bare "Expiration Date" or "ZIP" counts only in the source's
     payment or billing section; any other question there is the form's own."""
     label = " ".join(str(field.get("label") or "").split())
-    if CARD_OWN.search(label):
-        return True
-    return bool(CARD_PART.search(label) and CARD_SECTION.search(str(field.get("section_path") or "")))
+    paying = bool(CARD_SECTION.search(str(field.get("section_path") or "")))
+    return bool(CARD_OWN.search(label) or CARD_PART.search(label) and paying or carddetails.detail(label, paying))
+
+
+BILLING = (re.compile(PART_LABEL % r"street(?: address)?|address(?:\W+(?:line\W*)?[12])?|(?:apt|apartment|suite|unit)(?: number)?", re.I), *(words for _, words in PART_LABELS))
+
+
+def billing_part(field: dict) -> bool:
+    """A part of an address by its own name: "Billing Street", "City", "ZIP"."""
+    return any(words.fullmatch(str(field.get("label") or "").strip(" :*")) for words in BILLING)
+
+
+def surely_ordinary(field: dict) -> bool:
+    """On the closed list of what a payment page asks that is the form's own (conversion-rules.md, Payments): nothing else is put back by a script."""
+    return billing_part(field) or bool(carddetails.ordinary(field.get("label"))) and not carddetails.detail(field.get("help_text"), True)
+
+
+PAY = re.compile(r"\b(pay(?:ment|s|ing)?|card|billing|stripe|checkout|charge)\b", re.I)  # a reason that says the payment takes it
+
+
+def in_payment(ir: dict | None) -> set:
+    """The source ids under a section or a page that names the payment."""
+    fields, nodes = (ir or {}).get("fields") or [], {n.get("id"): n for n in (ir or {}).get("structure") or []}
+
+    def named(f: dict) -> bool:
+        at, seen = f.get("section_id"), set()
+        while at in nodes and at not in seen:
+            seen.add(at)
+            if CARD_SECTION.search(str(nodes[at].get("label") or "")):
+                return True
+            at = nodes[at].get("parent_id")
+        return any(nodes.get(x) and CARD_SECTION.search(str(nodes[x].get("label") or "")) for x in str(f.get("section_path") or "").split("/")) or bool(
+            CARD_SECTION.search(str(f.get("section_path") or "")))
+    return {str(f.get("id")) for f in fields if named(f)}
+
+
+def not_carried(plan: dict, ir: dict | None) -> list[dict]:
+    """The questions of the payment part the design left out for the payment, that are neither a card's own nor surely ordinary: named in the reply for the person to
+    decide, and put on the form by nobody else (issue 743: "Enter your card number" came back as a question)."""
+    by_id, of_card = {str(f.get("id")): f for f in (ir or {}).get("fields") or []}, card_ids(ir)
+    here, paying = on_form(plan), None
+    out = []
+    for drop in plan.get("dropped") or [] if payment_stands_in(plan) else []:
+        i = str(drop.get("source_id")) if isinstance(drop, dict) else ""
+        if i not in by_id or i in of_card or i in here or drop.get("row_of") or not PAY.search(str(drop.get("reason") or "")):
+            continue
+        paying = in_payment(ir) if paying is None else paying
+        if i in paying and seen_in_source(by_id[i]) and not surely_ordinary(by_id[i]) and by_id[i] not in out:
+            out.append(by_id[i])
+    return out
+
+
+def card_ids(ir: dict | None) -> set:
+    """The source ids of a card's own details. A ZIP is the billing address's beside a street, a city or a state of its section (issue 743)."""
+    fields = (ir or {}).get("fields") or []
+    address = re.compile(PART_LABEL % r"street(?: address)?|address(?: line)?(?: 1)?|city|state(?:\W+province)?|province", re.I)
+    beside = {f.get("section_path") for f in fields if f.get("section_path") and address.fullmatch(str(f.get("label") or "").strip(" :*"))}
+    return {str(f.get("id")) for f in fields if is_card_detail(f)
+            and not (f.get("section_path") in beside and re.search(r"\b(?:zip|postal)\b", str(f.get("label") or ""), re.I) and not CARD_OWN.search(str(f.get("label") or "")))}
 
 
 def payment_stands_in(plan: dict) -> bool:
@@ -1274,13 +1343,36 @@ def _placed_in(plan: dict) -> dict:
     return found
 
 
-def held_by(plan: dict, drop: dict, placed: dict | None = None) -> bool:
-    """True when a dropped entry names the question that asks it, and the plan places that question: "asked_in" (a date's
-    other parts, a box now one choice of a multi-select) on the form, or "row_of" in a Repeater or Table section."""
-    placed = _placed_in(plan) if placed is None else placed
-    inside, row = drop.get("asked_in"), drop.get("row_of")
-    if inside and str(inside) != str(drop.get("source_id")) and str(inside) in placed:
+def asked_inside(plan: dict, ir: dict | None) -> dict:
+    """{a dropped question: the question that asks it now}, from each claim ("asked_in") the code that makes such merges says is its own. Only two do: the starter
+    folds a date's Month, Day and Year into one question (starter_plan.is_one_date), and the ladder makes the boxes of one question its choices
+    (ladder.is_choice). Any other claim is a question lost: a payment page's billing address was said to be "asked in" the home address (issue 743)."""
+    claims: dict = {}
+    for drop in plan.get("dropped") or []:
+        if isinstance(drop, dict) and drop.get("asked_in") and str(drop["asked_in"]) != str(drop.get("source_id")):
+            claims.setdefault(str(drop["asked_in"]), []).append(drop)
+    if not claims:
+        return {}
+    import starter_plan  # here: both read this module
+    from . import ladder
+    by_id = {str(f.get("id")): f for f in (ir or {}).get("fields") or []}
+    asks = {str(f["source_id"]): f for _, s, q in conditions.iter_fields(plan) for f in [q, *((q.get("repeater") or {}).get("columns") or []), *(repeat_columns(s) or [])]
+            if isinstance(f, dict) and f.get("source_id")}
+    out = {}
+    for holder, drops in claims.items():
+        parts = {i: by_id[i] for i in [holder, *(str(d.get("source_id")) for d in drops)] if i in by_id}
+        if holder not in asks or holder not in by_id:
+            continue
+        date = starter_plan.is_one_date(asks[holder], list(parts.values()))  # all that says it is in there: a second Year is in no date
+        out.update({i: holder for d in drops if (i := str(d.get("source_id"))) in parts and (date or ladder.is_choice(asks[holder], by_id[holder], d, by_id[i]))})
+    return out
+
+
+def held_by(plan: dict, drop: dict, inside: dict, placed: dict | None = None) -> bool:
+    """True when a question the plan places really asks this dropped one: inside itself (asked_inside), or as another row ("row_of") of a Repeater or Table section."""
+    if str(drop.get("source_id")) in inside:
         return True
+    placed, row = _placed_in(plan) if placed is None else placed, drop.get("row_of")
     section = placed.get(str(row)) if row and str(row) != str(drop.get("source_id")) else None
     return bool(section is not None and (section.get("component_type") in REPEATING or section.get("Component_Type__c") in REPEATING
                                          or any((f.get("repeater") or {}).get("columns") for f in section.get("fields") or [])))
@@ -1297,24 +1389,25 @@ def dropped_visible_problems(plan: dict, ir: dict | None) -> list[str]:
     rule's question is on the form, else asked of everyone and the old rule recorded as a decision. Card details dropped
     for payment need the payment step in their place."""
     by_id = {str(f.get("id")): f for f in (ir or {}).get("fields") or []}
-    placed = _placed_in(plan)
-    problems, cards = [], []
+    placed, inside, of_card = _placed_in(plan), asked_inside(plan, ir), card_ids(ir)
+    problems, cards, asks = [], [], {str(f.get("id")) for f in not_carried(plan, ir)}
     for drop in plan.get("dropped") or []:
-        if not isinstance(drop, dict):
+        if not isinstance(drop, dict) or str(drop.get("source_id")) in asks:
             continue
         field = by_id.get(str(drop.get("source_id")))
-        if field is None or not seen_in_source(field) or held_by(plan, drop, placed) or unasked_statement(plan, drop):
+        if field is None or not seen_in_source(field) or held_by(plan, drop, inside, placed) or unasked_statement(plan, drop):
             continue
-        if is_card_detail(field):
+        if str(field.get("id")) in of_card:
             cards.append(field)
             continue
         problems.append(f"dropped {field.get('id')} {field.get('label')!r} ({drop.get('reason') or 'no reason'}): a question the person sees in "
                         "the source is never dropped, a conditional one included. Place it: with its show rule when the rule's question is "
                         "on the form, else asked of everyone (\"always\") or on a question the prefill fills, and the old rule recorded as a decision. "
-                        "A part asked inside another question names it (asked_in, or row_of for a Repeater or Table row)")
+                        "Only a date's part, or a box that is one choice of a question now, is asked inside another one (asked_in; row_of for a Repeater or Table row). "
+                        "A payment left for later takes no question off the form but the card's own: \"payment: later\" in the spec, payment {\"required\": false, \"later\": true} in the plan")
     if cards and not payment_stands_in(plan):
         problems.append(f"dropped {', '.join(repr(f.get('label')) for f in cards)} for the payment step, and the plan has no payment step: "
-                        "add it (\"payment: always\" or \"payment: when <question> = <value>\"), drawn as a marked placeholder after the "
+                        "add it (\"payment: always\", \"payment: when <question> = <value>\", or \"payment: later\" when the person leaves it for later), drawn as a marked placeholder after the "
                         "last page")
     return problems
 

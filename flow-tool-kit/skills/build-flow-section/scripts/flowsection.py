@@ -20,10 +20,16 @@ Python 3 standard library only. Works the same in claude.ai chat (code execution
 """
 import argparse
 import json
+import pathlib
 import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+_SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
+_SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
+sys.path.insert(0, str(_SHARED_LIB))
+import cardstop  # noqa: E402  no section asks for a card's details (issue 743)
 
 MD = "http://soap.sforce.com/2006/04/metadata"
 Q = "{%s}" % MD
@@ -189,6 +195,7 @@ def validate_spec(spec):
             if "required_message" in p and not (isinstance(p["required_message"], str) and p["required_message"].strip()):
                 problems.append("%s.required_message must be text" % pw)
             names.add(p.get("name"))
+        problems += cardstop.problems([{"label": p.get("label"), "field": p.get("name"), "help": p.get("help")} for p in s.get("picks") or []])
     if forms > 1:
         problems.append("only one screen may carry the record's form: each form returns only its own visible fields")
     if rows > 1:
@@ -1025,6 +1032,11 @@ def check(xml_text, audiences=(), namespace=DEFAULT_NAMESPACE, file_name=None):
 
     # screens and their components
     screens = root.findall(Q + "screens")
+    asked = [{"label": text_of(f, "fieldText"), "field": text_of(f, "name"), "help": text_of(f, "helpText"),
+              "control": "Checkbox" if text_of(f, "dataType") == "Boolean" else None}
+             for s in screens for f in s.iter(Q + "fields") if text_of(f, "fieldType") not in ("DisplayText", "ComponentInstance", "RegionContainer", "Region")]
+    for line in cardstop.problems(asked):
+        err("card", line)
     review_screens = set()
     for d in decisions:
         for rule in d.findall(Q + "rules"):

@@ -301,7 +301,7 @@ class _Repair:
             for f in self.of(section):
                 placed.setdefault(f.get("id"), (section, None, None))
         titles = self.host.source_sections(self.ir, self.asked) if self.shell else None
-        cards = []
+        cards, waits, paying = [], [], self.paying()
         for drop in list(self.spec.drops):
             ref, reason, _ = drop
             group = self.dates.get(ref.strip().strip("\"'"))
@@ -316,12 +316,23 @@ class _Repair:
                     self.spec.drops[self.spec.drops.index(drop)] = (ref, "Taken by the payment step", drop[2])
                     self.said.append(f"line {drop[2]}: {_name(field)} was dropped with no reason: the payment step takes it")
                 continue
+            if str(field.get("id")) in paying and planrules.PAY.search(reason) and not planrules.surely_ordinary(field):
+                waits.append((drop, field))
+                continue
             self.spec.drops.remove(drop)
             self.back.add(field.get("id"))
         ruled = {c.get("element_id") for c in self.ir.get("conditions") or []}
         if cards and not self.spec.head.get("payment") and not any(self.ruled(f, ruled) for f in cards):
             self.spec.head["payment"] = "always"
             self.said.append(f"{_joined([_name(f) for f in cards])}: the payment step takes them, so payment: always, as the source asks everyone")
+        for drop, field in waits if not self.spec.head.get("payment") else []:  # no payment step takes it, so it is a question like any other
+            self.spec.drops.remove(drop)
+            self.back.add(field.get("id"))
+
+    def paying(self) -> set:
+        """The payment section's questions. One left out for the payment that is not surely ordinary may be a card's own detail in other words: no script puts it on
+        the form, and the reply names it for the person to decide (planrules.not_carried, issue 743)."""
+        return planrules.in_payment(self.ir)
 
     def ruled(self, field: dict, ruled: set) -> bool:
         """Whether a rule of the source shows this question, itself or through a group around it."""
@@ -336,12 +347,17 @@ class _Repair:
         listed = self.listed()
         if not listed or any(s["title"] and not s["questions"] for s in self.spec.sections()):
             return  # nothing to put them beside, or a section that could not be read: its own line says so first
+        paying = self.paying() if self.spec.head.get("payment") else set()
         for at, i in enumerate(self.order):
             if i in listed or i in gone:
                 continue
             field = self.asked[at]
             if planrules.is_card_detail(field) and i not in self.back:
                 continue  # the payment step's: the person's own choice
+            if str(i) in paying and i not in self.back and not planrules.surely_ordinary(field):
+                self.spec.drops.append((str(i), "Left with the payment step", 0))
+                self.said.append(f"{_name(field)} was on no section: it is in the payment section, so the reply asks whether it goes on the form")
+                continue
             before = [j for j in self.order[:at] if j in listed]
             after_it = next((j for j in self.order[at + 1:] if j in listed), None)
             mine = [j for j in self.order if j in listed and self.home[j] == self.home[i]]

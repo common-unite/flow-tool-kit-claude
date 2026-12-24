@@ -132,6 +132,24 @@ def choice(field: dict) -> str:
     return DAY.get(label.rstrip(":.").lower()) or (DAY.get(day.group(1).lower()) if day else None) or label
 
 
+def is_choice(question: dict, first: dict, drop: dict, box: dict) -> bool:
+    """Whether merge_runs made this box a choice of the question: the box's choice, in merge_runs' own words, is one the question offers now. Its record on the
+    dropped entry (choice_of, with the label it read) says what it joined, and is believed only for what the source asks with a box, or as a yes or a no, on a question
+    that takes several. An entry without that record (drawn before issue 743, or written by hand) is held to the source's own words: each box has a choice of its own."""
+    import starter_plan  # here: it reads this module
+    answers = lambda f: {" ".join(str(o).split()).casefold() for o in starter_plan.option_labels(f)}  # noqa: E731
+    ticked = lambda f: starter_plan.control_for(f)[0] == "Checkbox" or bool(answers(f)) and answers(f) <= {"yes", "no", "true", "false"}  # noqa: E731
+    if question.get("control") != "MultiPicklist" or not ticked(first) or not ticked(box):
+        return False
+    offered = [{" ".join(str(x).split()).casefold() for x in ((o.get("value"), o.get("label")) if isinstance(o, dict) else (o,)) if x} for o in question.get("options") or []]
+    made = drop.get("choice_of")
+    read = lambda f: {"control": "Checkbox", "new_field": True, "label": f.get("label"), "choice_of": made or question.get("label")}  # noqa: E731
+    has = lambda f: bool(box_key(read(f))) and any(" ".join(choice(read(f)).split()).casefold() in o for o in offered)  # noqa: E731
+    if made:
+        return has(drop if drop.get("label") else box)
+    return (has(first) and has(box) and choice(read(first)).casefold() != choice(read(box)).casefold())
+
+
 def field_name(label: str) -> str:
     return (apiname.make(label, "Q", 37) if apiname.words(label) else "Choices") + "__c"
 
@@ -155,6 +173,8 @@ def merge_runs(plan: dict, ch: list) -> None:
                     continue
                 label, choices = key[1], [choice(f) for f in run]
                 merged = {k: v for k, v in run[0].items() if k in ("source_id", "object", "widths", "condition", "help", "sensitive")}
+                if first := next((f["source_id"] for f in run if f.get("source_id")), None):
+                    merged["source_id"] = first  # a box the draft added first names no question of the source
                 merged.update(label=label, field=field_name(label), new_field=True, control="MultiPicklist", variant="multiselectcheckbox",
                               required=any(f.get("required") for f in run), options=choices, status="verify",
                               placement="submission: one multi-select for the choices the source prints as separate check boxes")
@@ -162,9 +182,9 @@ def merge_runs(plan: dict, ch: list) -> None:
                 where = f"pages[{p}].sections[{s}]"
                 ch.append(f"{where}: {len(run)} check boxes ({', '.join(choices)}) -> one multi-select question, {label!r}")
                 plan.setdefault("dropped", []).extend(
-                    {"source_id": f["source_id"], "label": f.get("label") or "", "asked_in": merged.get("source_id"),  # issue 626
+                    {"source_id": f["source_id"], "label": f.get("label") or "", "asked_in": first, "choice_of": label,  # is_choice reads it back (issues 626, 743)
                      "reason": f"a choice of {label!r}: now one option of that multi-select question"}
-                    for f in run[1:] if f.get("source_id"))
+                    for f in run if f.get("source_id") and f["source_id"] != first)
                 for f in run:
                     forget(plan, f.get("field") or "")
                 if planrules.has_source_form(plan):

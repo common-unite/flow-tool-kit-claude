@@ -449,7 +449,18 @@ def dateparts():
 def date_groups(ir: dict) -> dict:
     """{source id: its date group}: the first of a Month, Day and Year trio is asked as one date question, the others fold in."""
     module = dateparts()
-    return {i: group for group in (module.groups(ir) if module else []) for i in group.ids}
+    source, by_id = {f.get("id"): f.get("label") for f in ir.get("read_fields") or []}, {f.get("id"): f for f in ir.get("fields") or []}
+    return {i: group for group in (module.groups(ir) if module else []) for i in group.ids  # three a spec only words as a date are no date of the source's
+            if module.one_date([{**by_id[x], "label": source.get(x) or by_id[x].get("label")} for x in group.ids])}
+
+
+def is_one_date(question: dict, parts: list) -> bool:
+    """Whether build folded these source questions into this one: they are one date by the date reader's own rule, wherever a spec put them (the first is the
+    question itself), and it asks for the date now, not for its Month."""
+    module = dateparts()
+    if module is None or question.get("options") or (question.get("control") != "DateInput" and module.asks_a_part(question)):
+        return False
+    return module.one_date(parts)
 
 
 def text_rule(block: dict, ir: dict, nodes: dict) -> dict | None:

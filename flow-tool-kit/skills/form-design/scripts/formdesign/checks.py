@@ -328,6 +328,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
     warnings += found[1] + titled[1]
     errors += planrules.page_structure_problems(plan, ir) + planrules.dropped_signature_problems(plan, ir)
     errors += planrules.dropped_visible_problems(plan, ir)  # drop nothing a person sees (issue 622)
+    errors += planrules.cardstop.problems(plan)  # what the build refuses is said before the canvas, never after its yes (issue 743)
     warnings += planrules.suggestion_warnings(plan, ir)
     found = planrules.invented_problems(plan, ir)
     errors += found[0] + planrules.label_problems(plan, ir)

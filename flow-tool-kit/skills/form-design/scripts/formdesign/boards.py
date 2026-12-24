@@ -478,7 +478,7 @@ def payment_node(ctx: Ctx) -> dict | None:
     if payment is None:
         return None
     rule = payment.get("condition")
-    when = conditions.describe(rule, ctx.index).replace("Shows when", "Required when") if rule else "Required on every submission"
+    when = conditions.describe(rule, ctx.index).replace("Shows when", "Required when") if rule else "Left for later: not required yet" if paymentstep.later(payment) else "Required on every submission"
     waits = paymentstep.waits_for(ctx.plan)
     waits = f"<br><strong>{esc(paymentstep.waiting(waits))}.</strong>" if waits else ""
     card = raw(f'<div style="border: 2px dashed #6b6b6b; border-radius: 8px; padding: 16px; font-size: 15px; line-height: 1.5; color: #353535">'

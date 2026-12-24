@@ -482,6 +482,10 @@ class RowsOrg:
             self.settled[key] = row_digest(self.saved[key])
         return self.look_up(name, {**apart(get(soql, tooling)), "soql": soql, "tooling": tooling})
 
+    def now(self, soql: str) -> list[dict]:
+        """The org's answer now, never the one the design was drawn from: the form may have been made since (issue 743)."""
+        return self.look_up(soql, {**apart(get(soql)), "soql": soql, "tooling": False})
+
     def record(self, obj: str, record_id: str) -> list[dict]:
         """One record whole, by its Id."""
         path = f"{API}/sobjects/{obj}/{record_id}"

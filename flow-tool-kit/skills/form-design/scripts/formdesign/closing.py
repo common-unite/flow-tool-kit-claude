@@ -36,6 +36,7 @@ BUILD_SAID = "The build line, said once as printed, a statement before the one a
 PLACEHOLDER = held.PLACEHOLDER  # one rule with the build, whose question names each one left (issue 740)
 REUSED = "Each reuse and how well it matches, said in this reply as printed, a statement"
 CHOICES = "Choices a field does not have, said in this reply as printed, a statement. Never another choice in its place: that changes what an answer means"
+KEPT = "How the original's questions add up, said in this reply as printed, a statement: the only count of them to say"
 PAYMENT = "The payment that waits for its amount, said in this reply as printed, a statement"
 FLOWS = ("Each flow this design needs, said in this reply as printed, a statement: the way without a flow first. Never offer to save a flow in the org or ask a yes for it")
 PICTURES = "Each picture that is not on the form yet, said in this reply as printed, a statement"
@@ -92,7 +93,7 @@ def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", 
     return out
 
 
-LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, PAYMENT, FLOWS, PICTURES, TABLE, CREATES, VERSION, READ, ORG, RULES, OPEN_RULE, SECOND)
+LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, KEPT, PAYMENT, FLOWS, PICTURES, TABLE, CREATES, VERSION, READ, ORG, RULES, OPEN_RULE, SECOND)
 REPLY = "THE REPLY, said as printed. Your assumptions and any difference left go after its look line, one short line each:"
 SAID = "What to know before you answer ({n}):"
 
@@ -139,10 +140,54 @@ def together(asked: list) -> list:
     return out
 
 
+def kept(plan: dict, ir: dict | None) -> str:
+    """How the original's questions add up on this form, with each one that is not on it by name: said before the yes, never found out after it
+    (issue 743: 48 of 59 were built, and the reply said only that the payment page was off). "" when every one is there, or there is no source form."""
+    from . import planrules  # here: planrules reads this module's neighbours
+    asked = planrules.source_questions(ir)
+    if not asked or not planrules.has_source_form(plan):
+        return ""
+    here, held = planrules.on_form(plan), {str(d.get("source_id")): d for d in plan.get("dropped") or [] if isinstance(d, dict)}
+    of_card, inside = planrules.card_ids(ir), planrules.asked_inside(plan, ir)
+    asks = {str(f.get("id")) for f in planrules.not_carried(plan, ir)}
+    names = {"card": [], "ask": [], "row": [], "inside": [], "out": []}
+    for f in (f for f in asked if f.get("id") not in here):
+        drop = held.get(str(f.get("id"))) or {}
+        kind = ("ask" if str(f.get("id")) in asks else "card" if str(f.get("id")) in of_card and not drop.get("row_of") else "row" if drop.get("row_of")
+                else "inside" if planrules.held_by(plan, drop, inside) else "out")
+        names[kind].append(re.sub(r"[\s:*]+$", "", str(f["label"])))
+    if not any(names.values()):
+        return ""
+    count = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"  # noqa: E731
+    said = {"card": lambda n: f"{count(n, 'card question')} ({{}}) {'is' if n == 1 else 'are'} replaced by the payment step",
+            "ask": lambda n: f"{n} of the payment section {'was' if n == 1 else 'were'} not carried ({{}})",
+            "row": lambda n: f"{n} {'is' if n == 1 else 'are'} asked as another row of the same questions ({{}})",
+            "inside": lambda n: f"{n} {'is' if n == 1 else 'are'} asked inside another question ({{}})",
+            "out": lambda n: f"{n} {'is' if n == 1 else 'are'} left out ({{}})"}
+    left = [say(len(names[kind])).format(reusedcomponent.named(names[kind]) if kind in ("card", "ask", "out") else _some(names[kind])) for kind, say in said.items() if names[kind]]
+    whole = len(asked) - sum(map(len, names.values()))
+    return f"Your original asks {count(len(asked), 'question')}: {whole} {'is' if whole == 1 else 'are'} on this form, and {reusedcomponent.named(left)}." + (
+        f" {hidden} more that I read {'is a value' if hidden == 1 else 'are values'} people never see." if (hidden := len((ir or {}).get("fields") or []) - len(asked)) else "")
+
+
+def not_carried(plan: dict, ir: dict | None) -> str:
+    """The payment part's questions no script may put on the form, for the person to decide (issue 743)."""
+    from . import planrules
+    names = [re.sub(r"[\s:*]+$", "", str(f["label"])) for f in planrules.not_carried(plan, ir)]
+    one = len(names) == 1
+    return (f"{len(names)} question{'' if one else 's'} in the payment section {'was' if one else 'were'} not carried: {reusedcomponent.named(names)}. I cannot tell whether "
+            f"{'it is' if one else 'they are'} part of the payment. Say which you want on the form and I add {'it' if one else 'them'}; a card's or a bank account's details never go on it") if names else ""
+
+
+def _some(names: list, most: int = 5) -> str:
+    return ", ".join(names[:most]) + f" and {len(names) - most} more" if len(names) > most else reusedcomponent.named(names)
+
+
 def reuses(plan: dict) -> list[str]:
     """Each component of the org or the package a section reuses, or will, with how well it matches: said in the first reply about the
     design, never kept for the build question (issue 705)."""
     out = []
+    sections = {s.get("component"): s for p in plan.get("pages") or [] for s in p.get("sections") or []}
     for c in plan.get("components") or []:
         match = c.get("library_match") or {}
         if not match.get("name") or match.get("answer") == "new" or c.get("decision") != "reuse" and not reusedcomponent.worth(match):
@@ -150,7 +195,8 @@ def reuses(plan: dict) -> list[str]:
         close = f" ({reusedcomponent.percent(match)})" if match.get("score") else ""
         then = ("which it reuses" if c.get("decision") == "reuse" else "which the build reuses unless you say to build it new"
                 if reusedcomponent.by_default(match) else "built new unless you name the component in your yes")
-        out.append(f"{match.get('section') or 'A section'}: {reusedcomponent.called(match)}{close}, {then}.")
+        changed = reusedcomponent.changes(sections.get(c.get("key")) or {}, match) if c.get("decision") == "reuse" or reusedcomponent.by_default(match) else ""
+        out.append(f"{match.get('section') or 'A section'}: {reusedcomponent.called(match)}{close}, {then}.{changed and ' ' + changed}")
     return out
 
 
@@ -165,7 +211,9 @@ def facts(plan: dict, ir: dict | None, chat: bool = True) -> list[str]:
     """The statements about this form a person acts on, each with how it is said (issue 712): the payment that waits for a flow, a picture nobody
     found in the org, a limit in the source's own table that goes the wrong way."""
     waits = paymentstep.waits_for(plan)
-    out = [f'{PAYMENT}: "{paymentstep.waiting(waits)}."'] if waits and not in_org(plan) else []
+    out = [f'{KEPT}: "{line}"' for line in [kept(plan, ir)] if line and not in_org(plan)]
+    out += [f'{PAYMENT}: "{paymentstep.waiting(waits)}."'] if waits and not in_org(plan) else []
+    out += [f'{PAYMENT}: "{line}."' for line in [not_carried(plan, ir)] if line and not in_org(plan)]
     out += [f'{FLOWS}: "{line}."'.replace('.."', '."') for line in partwords.design(plan)] if not in_org(plan) else []
     out += [f'{CREATES}: "{creates(plan, chat)}"'] if not in_org(plan) else []
     out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan)]

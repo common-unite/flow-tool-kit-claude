@@ -43,6 +43,8 @@ def settled(name: str, fields: dict | None, obj: str | None = None) -> tuple[str
             return full, "", True
         if name.startswith(N) and package():
             return name, f"the package has no field {name}", True
+    elif "__" not in name and not str(obj).endswith("__c"):
+        return name, "", False  # a standard field of a standard object: the library lists what it asked for, never all of them (issue 743)
     return (name, f"the org has no field {name}", True) if here else (name, "", False)
 
 

@@ -582,6 +582,14 @@ def default_description(labels, templates):
     return text if len(text) <= 255 else text[:252].rsplit(" ", 1)[0] + "..."
 
 
+def card_problems(designs):
+    """What the shared component would ask that no form may: a card's or a bank account's details (issue 743)."""
+    if str(HERE.parents[2] / "shared" / "lib") not in sys.path:
+        sys.path.insert(0, str(HERE.parents[2] / "shared" / "lib"))
+    import cardstop
+    return cardstop.problems(designs)
+
+
 def plan(catalog, snapshot, answers=None, oc=None, promote_at=PROMOTE_AT):
     answers = answers or {}
     merge = answers.get("merge") or set()
@@ -701,6 +709,7 @@ def plan(catalog, snapshot, answers=None, oc=None, promote_at=PROMOTE_AT):
                             f"component after the answers; it takes {promote_at}. Nothing is built for it")
             continue
         group["status"] = "merge"
+        problems += [f"{gid}: {line}" for line in card_problems([group["base_design"], {"sections__r": [{"title__c": group["title"], "fields__r": [a["node"] for a in group.get("added") or [] if a.get("node")]}]}])]
         if shape == "record" and not snapshot.get("import_available"):
             problems.append(f"{gid}: this org has no FlowToolKit.FormComponentImport (Flow Tool Kit 5.3 or later), which creates "
                             "a record component: upgrade Flow Tool Kit, or choose --shape metadata in Claude Code")

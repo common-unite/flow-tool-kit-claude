@@ -19,6 +19,7 @@ import json
 import re
 from xml.sax.saxutils import escape
 
+import cardstop
 import checked
 
 KINDS = ("repeater", "table")
@@ -284,6 +285,8 @@ def check_common(spec, org_tags=None):
     out = []
     kind, where = spec["kind"], spec["where"]
     section = where == "section"
+
+    out += [error("card", line) for line in cardstop.problems(spec)]  # the rows ask for no card's details (issue 743)
 
     # the component the rows are built from
     if not spec.get("component") and not spec.get("component_json"):

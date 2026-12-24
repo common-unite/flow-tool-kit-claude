@@ -98,6 +98,16 @@ def _trios(fields: list[dict]) -> list[tuple[list[dict], tuple[str, ...]]]:
     return found
 
 
+def one_date(entries: list[dict]) -> bool:
+    """Whether these three questions, asked together, are one date's Month, Day and Year: the rule ``groups`` reads a form with."""
+    return len(entries) == 3 and bool(_trios([{**entry, "section_path": ""} for entry in entries]))
+
+
+def asks_a_part(entry: dict) -> bool:
+    """Whether a question asks for one part of a date, and not for the date."""
+    return _part(entry) is not None
+
+
 def _section_title(path: str) -> str:
     named = [segment for segment in (path or "").split("/") if segment and not _ID_SEGMENT.match(segment)]
     return named[-1] if named else ""
