@@ -24,7 +24,7 @@ Read for a request that is not a form's first canvas, and after the first canvas
 | Put a Form Builder metadata form or component into the project (version it, review it, move it to another org) | org-catalog, pull-form |
 | A step a flow cannot do well (aggregate totals, parsing, matching many records, an outside call) | new-invocable, from build-flow-section or new-mapping-flow when one of their flows needs it, or on its own |
 | Only a brand kit (collect, update or keep the organization's look) | brand-kit; org-catalog only when its pictures go into an org |
-| Only emails for a form that is already built (confirmation, Save Progress, resume link, staff notice) | org-catalog, build-email-templates |
+| Only emails for a form that is already built (confirmation, Save Progress, resume link, staff notice) | Chat: build-email-templates alone (it finds the form's saved design in the account by itself; no catalog). Claude Code: org-catalog, build-email-templates |
 | Check a client's guest exposure (what the public can reach through their sites) | sf-guest-audit |
 | A site page with no form (a landing page, program page or listing) | Sites (below) |
 

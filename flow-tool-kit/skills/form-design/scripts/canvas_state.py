@@ -144,6 +144,10 @@ class Unreadable(Exception):
     """A file read from the canvas that cannot be used as it is."""
 
 
+class NotAllRead(Unreadable):
+    """The settings file lists a plan that was not read out of the canvas yet."""
+
+
 def load_json(path: pathlib.Path, what: str) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -219,6 +223,32 @@ def merge_settings(state: dict, config: dict) -> tuple[dict, list[str]]:
     return config, lines
 
 
+def held(folder: pathlib.Path) -> tuple[dict, list[tuple[dict, dict]]]:
+    """(the settings file, [(its entry, the plan)]) of a canvas's files saved in `folder`, each plan checked against its digest. Nothing is
+    written: whoever looks through several canvases looks first, and brings back the one that is wanted (`restore`)."""
+    state = load_json(folder / STATE, "The settings")
+    plans = check_state(state)
+    missing = [p["file"] for p in plans if not (folder / p["file"]).exists()]
+    if missing:
+        raise NotAllRead("Read these from the canvas by their paths, save each exactly as it came in this folder, and run this again: "
+                         + " ".join(f"project/{name}" for name in missing))
+    loaded = []
+    for entry in plans:
+        plan = load_json(folder / entry["file"], f"The plan for {entry.get('name') or entry['slug']}")
+        if digest(plan) != entry["digest"]:
+            raise Unreadable(f"The plan for {entry.get('name') or entry['slug']} ({entry['file']}) is not the one the canvas was drawn "
+                             "from: a value differs. Read it from the canvas by its path again and save it exactly as it came. "
+                             "Nothing was written.")
+        loaded.append((entry, plan))
+    return state, loaded
+
+
+def for_one(state: dict, plan: dict) -> dict:
+    """The settings of a canvas for one of its plans: no other form's org comes with it."""
+    key, entry = org_entry(state, plan)
+    return {**state, "orgs": {key: entry} if key else {}}
+
+
 def read(folder: pathlib.Path, into: pathlib.Path, config_path: pathlib.Path, use_canvas: bool = False) -> int:
     state_path = folder / STATE
     if not state_path.exists():
@@ -227,24 +257,18 @@ def read(folder: pathlib.Path, into: pathlib.Path, config_path: pathlib.Path, us
               "original form; never guess the questions.")
         return 2
     try:
-        state = load_json(state_path, "The settings")
-        plans = check_state(state)
-        missing = [p["file"] for p in plans if not (folder / p["file"]).exists()]
-        if missing:
-            print("Read these from the canvas by their paths, save each exactly as it came in this folder, and run this again: "
-                  + " ".join(f"project/{name}" for name in missing))
-            return 3
-        loaded = []
-        for entry in plans:
-            plan = load_json(folder / entry["file"], f"The plan for {entry.get('name') or entry['slug']}")
-            if digest(plan) != entry["digest"]:
-                raise Unreadable(f"The plan for {entry.get('name') or entry['slug']} ({entry['file']}) is not the one the canvas was drawn "
-                                 "from: a value differs. Read it from the canvas by its path again and save it exactly as it came. "
-                                 "Nothing was written.")
-            loaded.append((entry, plan))
+        state, loaded = held(folder)
+    except NotAllRead as exc:
+        print(exc)
+        return 3
     except Unreadable as exc:
         print(f"Stopped: {exc}")
         return 1
+    return restore(state, loaded, into, config_path, use_canvas)
+
+
+def restore(state: dict, loaded: list[tuple[dict, dict]], into: pathlib.Path, config_path: pathlib.Path, use_canvas: bool = False) -> int:
+    """Put these plans where every other step looks, and merge the canvas's settings."""
     differs = []
     for entry, plan in loaded:
         target = into / "_forms" / entry["slug"] / "plan.json"
