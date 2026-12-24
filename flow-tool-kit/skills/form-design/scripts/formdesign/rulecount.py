@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import re
 
+from . import planrules  # noqa: F401  it puts the shared lib on the path
+import checked  # noqa: E402
+
 WARNED = re.compile(r"^(\d+) show/hide rules in the plan, (\d+) in the source")
 MOST = 5
 
@@ -25,10 +28,44 @@ def _under(ir: dict, key) -> list[str]:
     return out
 
 
-def line(plan: dict, ir: dict | None, warnings: list) -> str:
-    """One statement, "" when the draw's own check had nothing to say."""
+def added(plan: dict, ir: dict, check) -> list[str]:
+    """Each rule of this design the original does not have, as "<what> shows when <the answer>" (issue 748: a notice shown on a name being filled in stood in for a rule on a
+    hidden value, and was counted among "14 rules from your original"). A rule is the original's when the original shows that very question by the answers it reads: a question
+    another rule reads already ("Has a plot") is no reason that End date follows it too. One on the same question with another answer is `line`'s, as one to check."""
+    import starter_plan
+    from . import grouprules, planrules
+    by_option, owner = starter_plan.option_owners(ir), grouprules.owners(check)
+    every = [r for r in [*(ir.get("conditions") or []), *(r for merged in planrules.source_rules(ir) or [] for r in merged)] if r.get("action") != "require"]  # those the source states only in words too
+    governs = lambda r: {str(i) for i in r.get("covers") or check.source.governed(r.get("element_id"))}  # noqa: E731
+    theirs = [(governs(r), set(map(str, grouprules._reads(r, by_option)))) for r in every]
+    unread = set().union(*(on for on, reads in theirs if not reads))  # words alone: a rule here can be that one
+    asked = {str(f.get("id")) for f in ir.get("fields") or []}
+    asks = lambda part: {str(f.get("source_id")): f for s in part.get("sections") or [part] for f in s.get("fields") or [s]}  # noqa: E731
+    out = []
+    for page in plan.get("pages") or []:
+        parts = [(page, page.get("Page_Label__c") or page.get("Title__c") or page.get("title") or "A page")]
+        for section in page.get("sections") or []:
+            parts += [(section, section.get("Header_Title__c") or section.get("Title__c") or "A section"), *((f, f.get("label")) for f in section.get("fields") or [])]
+        for part, name in parts:
+            rule, here = part.get("condition"), asks(part)
+            if not isinstance(rule, dict) or part.get("added"):
+                continue
+            reads = {str(c.get("source_id") or owner.get(checked.bare(c.get("field"))) or "") for c in rule.get("conditions") or [] if isinstance(c, dict)}
+            known = [i for i in here if i in asked]
+            new = [i for i in known if i not in unread and not here[i].get("added") and not reads <= set().union(*(r for on, r in theirs if i in on))]
+            if known and len(new) < len(known):  # the part holds what the original shows by it, and more
+                names = [str(here[i].get("label") or "") for i in new]
+            else:
+                names = [str(name)] if reads and (known or not set(here) & unread and "" not in reads and not any(reads <= r for _, r in theirs)) else []
+            out += [f"{x.rstrip(' :*')} shows when {str(rule.get('label') or 'its rule holds').rstrip('.')}" for x in names if x]
+    return list(dict.fromkeys(out))
+
+
+def line(plan: dict, ir: dict | None, warnings: list = ()) -> str:
+    """One statement, "" when every rule of the original is here as it was, none was added and the draw's own check had nothing to say. Two counts that are the same by
+    chance say nothing (issue 748: 14 in the original, 3 of them left out, and 14 tags on the canvas)."""
     counts = next((m for m in map(WARNED.match, map(str, warnings)) if m), None)
-    if not counts or not ir:
+    if not ir:
         return ""
     shown: dict = {}
     for page in plan.get("pages") or []:
@@ -44,7 +81,7 @@ def line(plan: dict, ir: dict | None, warnings: list) -> str:
     check = sourcecheck.Check(plan, ir)
     owner = grouprules.owners(check)
     rules = planrules.source_rules(ir)  # counted as the read's line counts them: one count in the whole reply (issue 743: 25, 14, 4 and 10)
-    if not rules:
+    if rules is None or not rules and check.source.unread("conditions"):  # nobody could read them: not the same as an original that has none
         return ""
     ids = {f.get("id") for f in ir.get("fields") or []}
     counted, always, other, compared = dict.fromkeys(("kept", "always", "hidden", "nowhere"), 0), [], [], {}
@@ -74,9 +111,11 @@ def line(plan: dict, ir: dict | None, warnings: list) -> str:
     # The same rules only when the design shows each question neither more nor less often: every rule compared, both ways
     other += [q for q, rules in compared.items() if q in check.form.placed and (None in rules or not all(grouprules.implies(rules, r, owner) for r in grouprules.held(check, q)))]
     differ = [x for x in dict.fromkeys(shown[q][1].rstrip(" :*") for q in dict.fromkeys(other) if q in shown) if x and x not in always]
-    always = list(dict.fromkeys(always))
+    always, more = list(dict.fromkeys(always)), added(plan, ir, check)
+    if not (counts and rules or more) and counted["kept"] == len(rules):
+        return ""
     one = lambda n, single, many: f"{n} {single if n == 1 else many}"  # noqa: E731
-    out = f"Your original has {one(len(rules), 'show and hide rule', 'show and hide rules')}, and " + (
+    out = "Your original has no show and hide rules." if not rules else f"Your original has {one(len(rules), 'show and hide rule', 'show and hide rules')}, and " + (
         "every one is on this form." if counted["kept"] == len(rules) else f"{one(counted['kept'], 'is', 'are')} on this form.")
     if counted["nowhere"]:
         out += f" {one(counted['nowhere'], 'shows', 'show')} questions that are not on it."
@@ -88,6 +127,8 @@ def line(plan: dict, ir: dict | None, warnings: list) -> str:
     if differ:
         named = ", ".join(differ[:MOST]) + (f" and {len(differ) - MOST} more" if len(differ) > MOST else "")
         out += f" I could not match the rules on {'this one' if len(differ) == 1 else 'these'} to your original's, so check when {'it shows' if len(differ) == 1 else 'they show'}: {named}."
-    elif counted["kept"] == len(rules):
+    elif rules and counted["kept"] == len(rules):
         out += " Each question still shows when your original shows it."
+    if more:
+        out += f" {one(len(more), 'rule is', 'rules are')} added here, not in your original: {'; '.join(more[:MOST])}{f'; and {len(more) - MOST} more' if len(more) > MOST else ''}."
     return out

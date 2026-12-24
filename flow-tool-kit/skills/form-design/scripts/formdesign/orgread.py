@@ -51,6 +51,22 @@ def wanted(triples: list, org: str, beside: str) -> tuple[list[str], str]:
             *(f"  {r['key']}{' tooling' if '/tooling/' in r['path'] else ''}: {r['soql']}" for r in reads)], str(where)
 
 
+def not_its_library(plans: list, given: str) -> str:
+    """Why nothing is drawn: a form for the connected org was given the component library of another one, and the org has answered now (issue 748). Read before anything is
+    written, so the plan, the answers kept beside it and the canvas stay as they are. "" when each library is that org's own, or no answer says which org it is."""
+    facts = builder("orgfacts")
+    try:
+        rows = {} if given == NONE or facts is None else savedanswers.saved(given)
+    except ValueError:
+        return ""  # take says it, and stops too
+    for path, plan in plans:
+        found = None if closing.in_org(plan) or not rows else facts.answering(path.parent, rows)
+        wrong = firstdraw.other_library(plan, path.parent, *found) if found else ""
+        if wrong:
+            return f"{path}: {wrong}"
+    return ""
+
+
 def take(plans: list, given: str, audiences) -> list[str]:
     """The answers in that file on every plan; the lines the run prints. `given` is "none" when there is no connector or no read could be made."""
     facts, design = builder("orgfacts"), builder("orgdesign")

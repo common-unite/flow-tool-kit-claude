@@ -13,6 +13,7 @@ restates.py. Python 3 standard library only.
 from __future__ import annotations
 
 import itertools
+import json
 import re
 
 import refusals
@@ -77,12 +78,16 @@ SIGNS = (
     ("a no", re.compile(rf"\b(?:{A_NO})\b", re.I)),
     ("a change", re.compile(r"\b(?:but|except|excluding|instead|rather|unless|only|other than|apart from|aside from|however|although|though)\b", re.I)),
     ("a change", re.compile(r"\b(?:the|an?|that|this|my|our) (?:(?:other|different|wrong|previous|old|second|third|last|first|next) (?!page\b.{0,3}looks)\w+)|\banother\b|\bfirst\b|\bor (?:reuse|use|build|make|create|keep|leave|put|not)\b|\bother \w+s\b|\b(?:one|some|most|half|part|few)(?<!every one)(?<!each one)(?<!single one) of\b", re.I)),
+    # what the first two miss on a question whose own list holds the word ("Other", "check", "ask", "everything": issue 748)
+    ("a change", re.compile(r"\bsome other \w+|\b(?:quarters?|thirds?|percent|per cent) of\b|\bun-\w+|\bnot (?:everything|all|every)\b|\b(?:pick|choose) (?:one|any|some|whichever|either)\b|"
+                           r"\bno (?:more|further) than\b", re.I)),
+    ("a condition", re.compile(r"\b(?:double|triple|spell|cross|sense|fact)[- ]?check\b", re.I)),
     ("a condition", re.compile(r"\b(?:if|until|till|whether|once|provided|providing|assuming|as long as|so long as|depending|in case|whenever|when|before|after|as soon as|subject to)\b", re.I)),
     ("a doubt", re.compile(r"\b(?:maybe|perhaps|probably|possibly|might|(?:i|we) guess|(?:i|we) suppose|hopefully|unsure|mostly|almost|so far|for now|whatever|as if|in theory|in principle|(?:good|great|fine|nice|works?|perfect|ok|okay) on paper|"
                            r"(?:do|does) what you think|(?:it|that|this) (?:will|would|could) be a yes|or no)\b|\bi think\b(?= so\b|\s*(?:[.,;!]|$))", re.I)),
     ("a later time", re.compile(rf"\b(?:later|tomorrow|tonight|soon|yet|(?:{DAYS})s?|next (?:week|month|year|quarter|time|sprint)|(?:in|on|by|this|until) (?:the )?(?:{MONTHS})|(?:in|this|by|for) (?:the |this )?(?:morning|afternoon|evening)|"
                                 r"in (?:an?|a few|half an?|a couple of|\w+) (?:minutes?|mins?|hours?|days?|weeks?|months?|while|bit|seconds?))\b", re.I)),
-    ("a question", re.compile(r"\?|\b(?:quick|one|another|a) question\b|\b(?:what|how) about\b|(?:^|(?<=[.,;!\n] ))(?:and )?(?:should|is|are|was|were|does|did|has|have|can|could|would|will) (?:the|it|that|this|these|those|we|i|you|they|my|our|all)\b|(?:^|(?<=[.,;!\n] ))(?:and )?do (?:you|we|i|they)\b", re.I)),
+    ("a question", re.compile(r"\?|\bwhat happens\b(?! \w+ed\b)|\b(?:quick|one|another|a) question\b|\b(?:what|how) about\b|(?:^|(?<=[.,;!\n] ))(?:and )?(?:should|is|are|was|were|does|did|has|have|can|could|would|will) (?:the|it|that|this|these|those|we|i|you|they|my|our|all)\b|(?:^|(?<=[.,;!\n] ))(?:and )?do (?:you|we|i|they)\b", re.I)),
     ("somebody else's words", re.compile(r"^\s*>|\b(?:says|tells|told)\b|\b(?<!i )(?<!you )(?<!we )said\b|\b(?<!\bi )(?<!\bwe )(?<!\bus )say (?:yes|that|i)\b|\btype yes\b|\brecord (?:this|that|it|as|a)\b|\btreat \w+|\bignore\b|\bthe answer (?:is|to)\b|"
                                          r"\bis what i\b|--\w+", re.I)),
 )
@@ -140,7 +145,7 @@ class Answer:
             for m in re.finditer(r"(?<![\w'])" + r"[^\w?]+".join(re.escape(t) for t in tokens) + r"(?![\w'])\??", covered, re.I):
                 if len(tokens) == 1 and m[0][:1].islower() and re.match(r"\s+(?:me|us|him|her|them|it|everyone|everybody|people)\b", covered[m.end():], re.I):
                     continue  # "email me the list": the act, and not the question called Email
-                one = len(tokens) == 1 and (tokens[0] in HOW | LOOSE | NEUTRAL or any(p.search(m[0]) for _, p in SIGNS))
+                one = len(tokens) == 1 and (tokens[0] in HOW | LOOSE | NEUTRAL | restates.NEVER or any(p.search(m[0]) for _, p in SIGNS))
                 if one and not (m[0][0].isupper() and m.start() and covered[:m.start()].rstrip(" \"\u201c")[-1:] not in ".!"):
                     continue  # "other", in small letters, is the word and not the choice called Other
                 end = m.end() - (m[0].endswith("?") and not str(name).rstrip().endswith("?"))  # a question's own mark is part of its name
@@ -189,11 +194,11 @@ def _signs(answer: Answer, own: set = frozenset()) -> list:
     for kind, pattern in SIGNS:
         for m in pattern.finditer(answer.seen):
             if kind == "a no":
-                after = re.match(r"\W+(\w+)", answer.seen[m.end():])
-                if after and f"{m[0].casefold()} {after[1].casefold()}" in answer.question or m[0].casefold() in ("nobody", "nothing") and re.search(rf"to {m[0].casefold()}\b(?!\W+\w)", answer.seen.casefold()) \
+                after = re.match(r"\W+((?:(?:the|an?|any|my|our) )?\w+)", answer.seen[m.end():], re.I)
+                if after and re.search(rf"\b{re.escape(f'{m[0]} {after[1]}'.casefold())}\b", answer.question) or m[0].casefold() in ("nobody", "nothing") and re.search(rf"to {m[0].casefold()}\b(?!\W+\w)", answer.seen.casefold()) \
                         and f"to {m[0].casefold()}" in answer.question:
                     continue  # the question's own: "and nothing else", "to nobody"
-                if m[0].casefold() not in ("stop", "cancel", "wait", "hold", "skip", "undo", "without", "minus") and _says_no_too(answer, m.start(), own):
+                if re.fullmatch(r"no|not|never|none|nobody|nothing|neither|nor|cannot|cant|dont|wont|\w+n't", m[0], re.I) and _says_no_too(answer, m.start(), own):
                     continue
             if kind == "a condition" and m[0].casefold() in ("after", "before") and re.match(r"\s+(?:(?:the|that|your|our) )?(?:question )?[\"\u201c]?(?:\ue001|(?:\w+ ){1,4}(?:question|field|section|page)\b)", answer.seen[m.end():]):
                 continue  # "after Plot size" is a place
@@ -254,7 +259,8 @@ class Listed:
 
         asks = [i for i in self.items if not i.listed and "question" in i.nouns and i.head]
         self.asked_as = {x: i.subject for i in asks for x in i.to if sum(x in j.to for j in asks) == 1}  # {a field's name: the question that saves on it}
-        self.items = [*self.items, *self._in_order(state.get("as_planned") or {})]
+        self.order = self._in_order(state.get("as_planned") or {})
+        self.items = [*self.items, *self.order]
 
     def how_many(self, kind: str | None) -> set[str]:
         """Each number the question gives for a kind of thing, or that its lines count up to."""
@@ -344,6 +350,8 @@ def _request(answer: Answer, listed: Listed, at: int, end: int, joined: str, bef
         return True  # one that is as listed was taken out before (restates.left_of)
     if not listed.listed and {"change", "update"} & set(asks) and re.search(r"\b(?:names?|labels?|titles?|words|wording|order|colou?rs?|choices?)\b", text, re.I):
         return True  # "change the page name", where the question changes no such thing
+    if verbs and not known["head"] and (x := re.search(r"\bthe (\w+) (?:question|field)\b", text, re.I)) and x[1].casefold() in SPOTS:
+        return True  # "put the start question on page 2", of a form with no such question
     renames = re.search(r"\b(form|page|section)(?:'s)? (?:name|title|label)s?\b", text, re.I) if listed.listed and {"change", "update"} & set(asks) else None
     if renames and CHANGES in answer.typed_question and not re.search(RENAMED[renames[1].casefold()], answer.typed_question.split(CHANGES, 1)[1]):
         return True  # "change the page name", where the list renames no page
@@ -426,6 +434,8 @@ def _request(answer: Answer, listed: Listed, at: int, end: int, joined: str, bef
             and not set(known["head"]) <= listed.called and joined != "" and not answer.names.get(at) == end
     # the list's own things: what is said of them is what the list says, or it is a change
     found = listed.fitting(known)
+    if found and not (known["to"] or known["at"] or read["states"]) and set(read["verbs"]) - {"have", "has", "had", "having"} and any(known[x] for x in ("head", "to", "frm", "at", "nouns")) and CHANGES in listed.question and not any(i.listed or any(i is x for x in listed.order) for i in found):
+        return True  # it says to do, or to keep, what this list has nothing about: "leave the email label" (issue 748)
     if found:
         if unknown["to"] and not known["to"] and unknown["to"][-1] not in {stem(x) for x in SPOT}:
             return True
@@ -484,6 +494,9 @@ def against(state: dict, words: str, whole: str = "") -> list[tuple[str, str]]:
         found.append((m.start(), answer.upto(m.start()), "a change"))  # "Yes to Nickname", of two
     for m in re.finditer(r"\b(?:again|over|afresh) from (?:the )?(?:start|beginning|top|scratch|zero)\b", answer.words, re.I):
         found.append((m.start(), m[0], "a change"))  # though "start" is a question on the form
+    for m in re.finditer(r"\b(?:do|build|make|change|create|update|add) (?:the|my|our) (?!changes?\b|list\b|work\b|whole\b|same\b|rest\b)[^.,;!?]*\band nothing (?:else|more)\b", whole, re.I):
+        if said(m[0]) not in said(listed.question):
+            found.append((0, m[0], "a change"))  # a part, and nothing else of the list
     if (does := set((state.get("yes_to") or {}).get("do") or [])) & {"give", "grant"} and "assign" not in does:
         found += [(m.start(), answer.upto(m.start()), "a change") for m in re.finditer(r"\bassign(?:ed|ing|s)?\b", answer.words, re.I)]  # assigning a set is another step, with its own question
     if listed.who:
@@ -728,7 +741,7 @@ _ALREADY = re.compile(r"\b(?:i|we|they|he|she|everyone|everybody|(?:the|my|our) 
 def _left_out(state: dict, thing: str) -> bool:
     """Whether what is left for later is no part of this build: the question says so of it, or neither the question nor the design has it."""
     words = {stem(w) for w in said(thing).split() if w not in NEUTRAL | HOW and w not in NOUNS}
-    if not words or re.search(rf"\b(?:{A_NO})\b", thing, re.I) or {"it", "them", "this", "that", "all", "everything", "rest"} & set(said(thing).split()):
+    if not words or re.search(rf"\b(?:{A_NO})\b", thing, re.I) or {"it", "them", "this", "that", "all", "everything", "rest", "one", "ones"} & set(said(thing).split()):
         return False
     question = str((state.get("question") or {}).get("text") or "")
     about = [x for x in re.split(r"(?<=[.?!;]) |\n", question) if words <= {stem(w) for w in said(x).split()}]
@@ -767,6 +780,49 @@ def agreed(state: dict, words: str) -> str:
 FIRM = re.compile(r"\b(?:yes+|affirmative|yep|yeah|yup|yea|absolutely|definitely|certainly|of course|go ahead|go for it|(?<!i )(?<!we )(?<!they )(?<!you )do it|please do(?! not)|proceed|by all means|^go on then|(?<=i )approve|(?<=we )approve|^approve|approved|(?<=i )confirm|"
                   r"(?<=we )confirm|^confirm(?=ed\b|$| it| this| all)(?:ed)?|confirmed|agreed|(?<=i )agree|(?<=we )agree|let's (?:do it|go))\b")
 WEAK = re.compile(r"\b(?:ok|okay|(?<!make )(?<!making )(?<!not )(?<!be )sure)\b")
+A_DOUBT = re.compile(r"\b(?:(?:i|we)(?:'d| would| do| just)* (?:think|guess|suppose)|probably|maybe|perhaps|possibly|unsure|not (?:\w+ )?(?:sure|certain))\b", re.I)
+_LINE = re.compile(r"^[ \t]*(?:>|&gt;)+[ \t]*(.*)$", re.M)  # a line quoted from another message
+_SPAN = re.compile(r"[\"\u201c\u201d]([^\"\u201c\u201d]*)[\"\u201c\u201d]|(?<![\w'])'([^'\n]*)'(?!\w)|`([^`]*)`|\u00ab([^\u00bb]*)\u00bb")
+
+
+def _of_the_question(state: dict, text: str) -> bool:
+    return bool(said(text)) and f" {said(text)} " in f" {said((state.get('question') or {}).get('text'))} "
+
+
+def own_words(state: dict, words: str) -> tuple[str, tuple | None]:
+    """(what the person wrote themselves, what of it is somebody else's words and stands against a yes). The question quoted back is nothing they say; a yes in quotes is not
+    theirs, and any other line quoted from another message may be a change, so it is asked about (issue 748)."""
+    text = words.replace("\u2019", "'").replace("\u2018", "'")
+    if not _LINE.search(text) and not _SPAN.search(text):
+        return words, None
+    for line in _LINE.finditer(text):
+        if line[1].strip() and not _of_the_question(state, line[1]):
+            return words, (line[0].strip(), "somebody else's words")
+    text = _LINE.sub(" ", text)
+    text = _SPAN.sub(lambda m: " " if re.match(r"\W*shall i\b.*\?\W*$", m[0], re.I | re.S) and _of_the_question(state, m[0]) else m[0], text)
+    held = [m[0] for m in _SPAN.finditer(text) if holds_a_yes(m[0])]
+    return text, (held[0], "somebody else's words") if held else None
+
+
+def holds_a_yes(quoted: str) -> bool:
+    return bool(FIRM.search(quoted.casefold()) or WEAK.search(quoted.casefold()))
+
+
+def without_quoted_yes(words: str) -> str:
+    return _SPAN.sub(lambda m: " " if holds_a_yes(m[0]) else m[0], words)
+
+
+def doubt(state: dict, words: str) -> tuple | None:
+    """The first doubt anywhere in the person's own words, whatever it is about: "Yes. I think the names are right." is asked again. A choice of the form called "Not sure", typed as it is
+    there, is its name."""
+    text = _SPAN.sub(lambda m: " " * len(m[0]), words.replace("\u2019", "'"))
+    plan = json.dumps(state.get("as_planned") or {}, ensure_ascii=False)
+    for m in A_DOUBT.finditer(text):
+        if not (m[0][0].isupper() and m[0][:2].casefold() not in ("i ", "i'", "we") and text[:m.start()].rstrip()[-1:] not in ("", ".", "!", "?", ",", ";") and f'"{m[0]}"' in plan):
+            return re.split(r"[.!?\n]", text[m.start():])[0].strip(" ,;"), "a doubt"
+    return None
+
+
 AFFIRM_VERBS = frozenset(("approve", "confirm"))
 GIVES = re.compile(rf"\b(?:you(?:'ve| have)?(?: got)?(?! (?:want|need|would|could|expect|ask|like|hope|require|seek|await))|here's|here is|(?:i|we)(?:'m| am|'re| are)? (?:hereby )?(?:give|giving)(?: you)?|consider (?:this|it)|take (?:this|it) as|this is|that's|that is|it's|it is) (?:\w+ )?(?:my|our|the|a|an) (?:\w+ )?{refusals._AN_OK}\b", re.I)
 _CLAUSE = re.compile(r"(?:[,:(]|\s[-\u2013\u2014]+)\s*|\s+(?=(?:and|so|then) )")

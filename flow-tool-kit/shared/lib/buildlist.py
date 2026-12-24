@@ -30,6 +30,7 @@ ONE_SET = "one permission set"
 GIVEN_TO = f"given to {CHAT}"
 PRODUCTION = "this is production, not a sandbox"
 SAME_NAME = "Your org already has a form named {form}, and a yes makes another one with that name."  # said before the question, read by the build (issue 734)
+NAME_TAKEN = "Your org already has a form named {form}, so this one is named {name}. A yes takes that name, and a yes that gives another name takes yours."  # settled at the draw (issue 748)
 MOST = 4  # fields of the org's own named in the first reply; the build's question names every one
 
 

@@ -44,7 +44,7 @@ def _placed(plan: dict):
         for section in page.get("sections") or []:
             for field in section.get("fields") or []:
                 for f in (field, *((field.get("repeater") or {}).get("columns") or [])):
-                    yield f, f.get("object") or of.get(section.get("component"))
+                    yield f, f.get("object") or of.get(section.get("component")) or section.get("object")
 
 
 def objects(plan: dict, field: dict, name=None) -> frozenset:
@@ -77,6 +77,18 @@ def reading(node, sid, names, objs: frozenset, on=""):
             yield node
         for v in node.values():
             yield from reading(v, sid, names, objs, on)
+
+
+def where(plan: dict, condition: dict) -> str:
+    """The question, section or page a condition stands on, as a person knows it; "the payment" for that rule."""
+    def look(node, at):
+        if node is condition:
+            return at
+        if isinstance(node, dict):
+            name = node.get("label") if "control" in node else node.get("Header_Title__c") or node.get("Page_Label__c") or node.get("Title__c") or node.get("title")
+            at = str(name).rstrip(" :*") if name and "conditions" not in node else at
+        return next((x for v in (node.values() if isinstance(node, dict) else node if isinstance(node, list) else ()) if (x := look(v, at))), "")
+    return look(plan.get("payment"), "the payment") or look(plan.get("pages"), "the form")
 
 
 def question(plan: dict, condition: dict, on="") -> dict | None:

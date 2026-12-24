@@ -11,7 +11,7 @@ import pathlib
 import re
 
 FILE = "reply.json"
-HOW = "Before you send the reply below, once: {command} - <<'REPLY' ... your whole reply ... REPLY. It prints READY, or each line that is left out."
+HOW = "Before you send the reply below, once: {command} - <<'REPLY' ... your whole reply ... REPLY. It prints READY, or each line that is left out: only a reply it calls READY is sent."
 LINK = "Your canvas: "
 COUNTED = re.compile(r"^(\d+)\. ")
 

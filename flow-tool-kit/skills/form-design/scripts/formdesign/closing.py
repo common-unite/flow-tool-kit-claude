@@ -52,6 +52,7 @@ READ = f"Then the read's own line, {IN_VIEW}"
 CREATES = "What the build creates, said in this reply as printed, a statement. The build compares its own list with this one, and asks again only for what is not here"
 ORG_READ = "Before the build I check your org for a field with these exact choices, and use it if it is there."
 ORG_LINES = "(what the ORG READ found, its lines as given.)"
+FOR_THEM = re.compile(r"\b(?:say|ask|tell)(?: so| it| them)? (?:with the draft|once)\b", re.I)  # a script's mark on a line for the person
 QUERY = "/services/data/v67.0/query"  # build-template's chatbuild.API, whose own reads these are
 SKILL = pathlib.Path(__file__).resolve().parents[2]
 ON_THE_BOARD = {held.WHERE[k] for k in ("Confirmation_Page_Message__c", "Offline_Message__c")}  # the template's words the Confirmation board draws
@@ -142,7 +143,7 @@ def together(asked: list) -> list:
 
 def kept(plan: dict, ir: dict | None) -> str:
     """How the original's questions add up on this form, with each one that is not on it by name: said before the yes, never found out after it
-    (issue 743: 48 of 59 were built, and the reply said only that the payment page was off). "" when every one is there, or there is no source form."""
+    (issue 743: 48 of 59 were built, and the reply said only that the payment page was off). "" when there is no source form."""
     from . import planrules  # here: planrules reads this module's neighbours
     asked = planrules.source_questions(ir)
     if not asked or not planrules.has_source_form(plan):
@@ -156,9 +157,11 @@ def kept(plan: dict, ir: dict | None) -> str:
         kind = ("ask" if str(f.get("id")) in asks else "card" if str(f.get("id")) in of_card and not drop.get("row_of") else "row" if drop.get("row_of")
                 else "inside" if planrules.held_by(plan, drop, inside) else "out")
         names[kind].append(re.sub(r"[\s:*]+$", "", str(f["label"])))
-    if not any(names.values()):
-        return ""
     count = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"  # noqa: E731
+    hidden = len((ir or {}).get("fields") or []) - len(asked)
+    unseen = f" {hidden} more that I read {'is a value' if hidden == 1 else 'are values'} people never see." if hidden else ""
+    if not any(names.values()):  # said too: the count is what shows that nothing was dropped (issue 748)
+        return f"Your original asks {count(len(asked), 'question')}, and {'it is' if len(asked) == 1 else 'every one is'} on this form." + unseen
     said = {"card": lambda n: f"{count(n, 'card question')} ({{}}) {'is' if n == 1 else 'are'} replaced by the payment step",
             "ask": lambda n: f"{n} of the payment section {'was' if n == 1 else 'were'} not carried ({{}})",
             "row": lambda n: f"{n} {'is' if n == 1 else 'are'} asked as another row of the same questions ({{}})",
@@ -166,8 +169,7 @@ def kept(plan: dict, ir: dict | None) -> str:
             "out": lambda n: f"{n} {'is' if n == 1 else 'are'} left out ({{}})"}
     left = [say(len(names[kind])).format(reusedcomponent.named(names[kind]) if kind in ("card", "ask", "out") else _some(names[kind])) for kind, say in said.items() if names[kind]]
     whole = len(asked) - sum(map(len, names.values()))
-    return f"Your original asks {count(len(asked), 'question')}: {whole} {'is' if whole == 1 else 'are'} on this form, and {reusedcomponent.named(left)}." + (
-        f" {hidden} more that I read {'is a value' if hidden == 1 else 'are values'} people never see." if (hidden := len((ir or {}).get("fields") or []) - len(asked)) else "")
+    return f"Your original asks {count(len(asked), 'question')}: {whole} {'is' if whole == 1 else 'are'} on this form, and {reusedcomponent.named(left)}." + unseen
 
 
 def not_carried(plan: dict, ir: dict | None) -> str:
@@ -207,6 +209,24 @@ def choices(plan: dict) -> list[str]:
             for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or [] if chatcreates.lacking(f)]
 
 
+def told(plan: dict) -> list[str]:
+    """Each line of the run that a script marks for the person ("say so with the draft", "say so once", "ask with the draft"), as the reply says it: the mark puts it
+    in the numbered list, so no list of them is kept by hand (issue 748: an org field that could not hold an answer was printed for the chat, and never said)."""
+    out, known = [], " ".join(reuses(plan))
+    new = {f.get("source_id"): bool(f.get("new_field")) for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or []}
+    for match in plan.get("library_matches") or []:
+        line = str(match.get("line") or "") if isinstance(match, dict) else ""
+        mark = FOR_THEM.search(line)
+        if not mark or match.get("kind") == "near" and not new.get(match.get("source_id")):  # the org's own answer settled that question's field since
+            continue
+        says, offer = line[:mark.start()].removeprefix("LIBRARY: ").strip(), re.match(r":\s*(.+?)\?", line[mark.end():])
+        says = says.removeprefix(f"{match.get('source_id')} ").rstrip(" ,;:.")
+        if match.get("kind") == "reused" and all(x.rstrip(".") in known for x in re.split(r"(?<=\.) ", says)[1:]):
+            continue
+        out.append(f"{says}." + (f" Say so with your yes, and I {offer[1]}." if offer else ""))
+    return out
+
+
 def facts(plan: dict, ir: dict | None, chat: bool = True) -> list[str]:
     """The statements about this form a person acts on, each with how it is said (issue 712): the payment that waits for a flow, a picture nobody
     found in the org, a limit in the source's own table that goes the wrong way."""
@@ -218,7 +238,7 @@ def facts(plan: dict, ir: dict | None, chat: bool = True) -> list[str]:
     out += [f'{CREATES}: "{creates(plan, chat)}"'] if not in_org(plan) else []
     out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan)]
     out += [f'{OPEN_RULE}: "{line}"' for line in open_rules(plan)] + [f'{SECOND}: "{line}"' for line in second_contact(plan) if not in_org(plan)]
-    out += [f'{STATED}: "{line}"' for line in tables(plan) if not in_org(plan)]
+    out += [f'{STATED}: "{line}"' for line in [*tables(plan), *told(plan)] if not in_org(plan)]
     out += [f'{STATED}: "{c["change"]}."' for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("always_shown")]
     return out + [f'{TABLE}: "{line}"' for line in steptables.lines(ir)]
 

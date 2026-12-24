@@ -102,16 +102,28 @@ def is_theirs(index: dict, named: list, config: dict | None = None, org_id: str 
     return bool({_name(x) for x in [*named, entry.get("name")]} & theirs or saved.get("my_domain_name") and saved["my_domain_name"] in domains)
 
 
-def library_line(folder: pathlib.Path, named: list, config: dict | None = None, org_id: str | None = None) -> tuple[str, str]:
-    """(the spec's library when it names none, why one that is here is not used). A working folder can hold another customer's."""
+def library_line(folder: pathlib.Path, named: list, config: dict | None = None, org_id: str | None = None, connected: bool = False) -> tuple[str, str]:
+    """(the spec's library when it names none, why one that is here is not used). A working folder can hold another customer's. `connected`: the form is built in the org
+    this chat is connected to, so the library read from it is this form's, whoever the form is for (issue 748: a waitlist for a customer was drawn without it, and it came
+    in after the yes, with a redraw and its reads). The org's own answer says whether it is that org's (other_library)."""
     found = savedlibrary.read(place(folder, LIBRARY))
     if not found:
         return "", ""
-    if is_theirs(found["index"], named, config, org_id):
+    if connected or is_theirs(found["index"], named, config, org_id):
         return LIBRARY, ""
     title = str(found["index"].get("title") or "the component library")[:120]
     return "", (f"LIBRARY: {title} is in {LIBRARY}/ and was not used: nothing here says this form is for its organization. Add \"library: {LIBRARY}\" to "
                 "the spec only when it is the connected org's own")
+
+
+def other_library(plan: dict, folder: pathlib.Path, organization: dict, address: str) -> str:
+    """The stop when the library a form for the connected org was drawn with is of another org than the one that answered, "" when it is this one's."""
+    met = (plan.get("intake") or {}).get("library")
+    index = (savedlibrary.read(place(folder, str(met.get("folder") or LIBRARY))) or {}).get("index") if isinstance(met, dict) else None
+    if not index or not any(index.get(k) for k in ("org", "customer", "environments")) or asked_org(org_line(folder))[1] or is_theirs(index, [organization.get("Name"), address], None, organization.get("Id")):
+        return ""
+    return (f"the component library in {met.get('folder') or LIBRARY}/ is {str(index.get('title') or 'another org')[:120]}, and the org that answered is {organization.get('Name')}. "
+            f"Put \"library: none\" in {folder / 'spec.txt'}, or read this org's own library (ftk-design-system org-components), and run the spec again")
 
 
 def _entry(config: dict | None, org_id) -> dict:

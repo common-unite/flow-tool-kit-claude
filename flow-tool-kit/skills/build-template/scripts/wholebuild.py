@@ -254,7 +254,8 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, reuse
         new.update({"say_now": news, "next": f"Say each line of say_now, asking nothing. {COVERED}"} if news else {})
         folder = pathlib.Path(str(old.get("plan") or "plan.json")).parent
         if read_since(rows, old) and new["namespace_check"].get("namespace") == old["namespace_check"].get("namespace"):  # the same org: usable
-            cb.just_read(new, contents="build_mode" not in new, rows=rows)  # the form's file can hold answers of the question itself (still_stands): of those only the org's is new
+            if "build_mode" not in new:  # the form's file can hold answers of the question itself (still_stands)
+                cb.just_read(new)
             orgfacts.checked(folder, old, rows)
         elif orgfacts.checked(folder, old):  # the names were read after this very yes; one taken since is refused by the org itself. Which org this step writes to is read again (cb.give)
             new["done"] = [*new.get("done", []), *(r["step"] for r in new["requests"] if r["step"] == "names" and "names" not in new.get("done", []))]
@@ -303,5 +304,5 @@ def next_steps(state: dict, file: str = "<this file>") -> str:
     steps += [f"{newer} assign{'' if people == OWN else ''.join(f' --person {p}' for p in people)} --rows {rows['assign']} {answered} --out {out['assign']}"] if people else []
     steps += [f"python3 scripts/buildtemplate.py {plan} --dry-run --chat{cb.run_with(state)} --org-rows {rows['form-requests']} {answered} --out {out['form-requests']}"]
     return ("That yes covers all of it, and no step asks again unless it prints a question. Run these in order, as printed, each file it writes through chatbuild.py "
-            "next, sent, reads and check before the one after it. Each has its own new file of rows (save the answers of the reads it prints there), since every step changes what the org answers: "
+            "next, sent (next --org for the read of the org), reads and check before the one after it. Each has its own new file of rows (save the answers of the reads it prints there), since every step changes what the org answers: "
             + "; ".join(f"{n}. {x}" for n, x in enumerate(steps, 1)))

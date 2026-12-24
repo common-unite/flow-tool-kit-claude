@@ -15,6 +15,7 @@ import re
 
 from . import commonsections, dateparts  # commonsections puts the plugin's shared/lib on the path
 
+import sourcequestions  # noqa: E402  which of them a person meets, as form-design counts them
 import siblings  # noqa: E402  the plugin's own version, said once in the first reply (issue 705)
 
 # A source's own id where words belong: a FormAssembly tfa_ id anywhere, or a whole Salesforce record Id. The same pattern
@@ -43,7 +44,9 @@ def read_summary(document: dict) -> str:
     counts of the source come from (the READ line of plan_form.py and of every capture)."""
     from . import ir  # here: ir is the larger module, and only this line needs it
 
-    fields = document.get("fields") or []
+    every = document.get("fields") or []
+    fields = sourcequestions.of(document) if not is_fillable_pdf(document) else every
+    hidden = len(every) - len(fields)  # said apart: "73 questions" was 59 and 14 values nobody is asked (issue 748)
     # A select-all list is one question drawn as several boxes; the person counts the boxes.
     boxes = sum(len(f.get("pdf_field_names") or [1]) for f in fields)
     signs = sum(1 for f in fields if f.get("source_kind") == "signature")
@@ -63,6 +66,8 @@ def read_summary(document: dict) -> str:
         text += f", {required_when} required-when rule{'' if required_when == 1 else 's'}"
     if unread:
         text += f", {unread} script{'' if unread == 1 else 's'} not read (kept as a note to decide)"
+    if hidden:
+        text += f", and {hidden} value{'' if hidden == 1 else 's'} people never see"
     return text + (f", {len(fields)} questions once each select-all list is one" if boxes != len(fields) else "")
 
 

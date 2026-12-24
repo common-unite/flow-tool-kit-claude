@@ -5,7 +5,8 @@
     ...the whole reply...
     REPLY
 
-Prints READY, or NOT READY with each line left out or changed, to be put in as printed. Both end well (exit 0): a line to add is no failed step.
+Prints READY, or NOT READY with each line left out or changed, to be put in as printed, and exit 1: that reply is not sent (issue 748, where one went out without
+the two lines this had just named). The same check on the whole reply says READY before it goes.
 Python 3 standard library only.
 """
 from __future__ import annotations
@@ -32,9 +33,10 @@ def main(argv=None) -> int:
     if not left:
         print("READY: every line is in it. Send it as it is.")
         return 0
-    print(f"NOT READY: {len(left)} line{'s are' if len(left) != 1 else ' is'} left out or changed. Put {'each' if len(left) != 1 else 'it'} in as printed, and send the reply:")
+    print(f"NOT READY: {len(left)} line{'s are' if len(left) != 1 else ' is'} left out or changed, so this reply is not sent yet. "
+          f"Put {'each' if len(left) != 1 else 'it'} in as printed, and check the whole reply again:")
     print("\n".join(f"- {x}" for x in left))
-    return 0
+    return 1
 
 
 if __name__ == "__main__":

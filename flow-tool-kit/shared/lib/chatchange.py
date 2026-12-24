@@ -23,8 +23,8 @@ import sys
 import savedanswers
 import siblings
 
-NEXT = ("ask it, as written, in its own message, and end the turn; on the yes, build-template's chatbuild.py: yes with this question's id, then next and "
-        "sent, one request at a time, then reads and check. Nothing is called done before the check passes")
+NEXT = ("ask it, as written, in its own message, and end the turn; on the yes, build-template's chatbuild.py: yes with this question's id, then next, one request at "
+        "a time: the read of the org goes back with next --org, every other answer with sent; then reads and check. Nothing is called done before the check passes")
 
 
 class Waiting(Exception):

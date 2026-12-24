@@ -111,10 +111,18 @@ def scope(plans: list) -> dict:
         if form:
             forms.add(form)
         if newfields.new_fields(plan):
-            sets.append(orgsets.taken_soql(newfields.set_pairs(plan, None)))
+            pairs = newfields.set_pairs(plan, None)
+            more = [newfields.set_pairs({"template": {"Name": x}}, None)[0] for x in numbered(form)] if form else []  # its set's name when the form takes the next number
+            every = orgsets.taken_soql([*pairs, *more])
+            sets.append(every if picklistvalues.fits(every) else orgsets.taken_soql(pairs))
         themes.add(headings.theme_query(str((plan.get("template") or {}).get("Theme__c") or headings.DEFAULT_THEME)))
     return {"fields": {o: sorted(f) for o, f in fields.items()}, "choices": {o: sorted(f) for o, f in choices.items()},
             "components": sorted(components), "forms": sorted(forms), "exact": [*dict.fromkeys(sets), *sorted(themes)]}
+
+
+def numbered(form: str) -> list[str]:
+    """The names a form can take when its own is taken in the org, in order: read beside it, so the draw settles it with no question (issue 748)."""
+    return [f"{form[:76].rstrip()} {n}" for n in range(2, 10)]
 
 
 def _parts(values: list, soql) -> list[list]:
@@ -161,7 +169,7 @@ def reads(plans: list, also: dict | None = None) -> list[dict]:
         out += [("kinds", f"SELECT Id, {N}QualifiedApiName__c, RecordType.DeveloperName FROM {N}Form_Component__c WHERE {N}QualifiedApiName__c IN ({quoted(of['components'])})", False, of["components"]),
                 ("asks", f"SELECT {form}.QualifiedApiName, {field}.QualifiedApiName, {N}required__c, {N}Delete__c, {N}config__c FROM {N}Form_Field__mdt "
                  f"WHERE {form}.QualifiedApiName IN ({quoted(of['components'])}) ORDER BY {N}position__c", False, of["components"])]
-    out += [("forms", f"SELECT Id, Name FROM {cb.TEMPLATE} WHERE Name IN ({quoted(of['forms'])})", False, of["forms"])] if of["forms"] else []
+    out += [("forms", f"SELECT Id, Name FROM {cb.TEMPLATE} WHERE Name IN ({quoted([*of['forms'], *(x for f in of['forms'] for x in numbered(f))])})", False, of["forms"])] if of["forms"] else []
     out += [("exact", soql, False, None) for soql in of["exact"]]
     return [{"kind": k, "soql": s, "tooling": t, "covers": c, "key": cb.row_key(("tooling " if t else "") + s)} for k, s, t, c in out]
 
@@ -219,6 +227,16 @@ def keep(folder, rows: dict) -> list[str]:
     if asked and not lacking:
         _save(folder, {"asked": asked, "rows": {r["key"]: rows[r["key"]] for r in asked}, "at": cb.now().isoformat(), "made": held.get("made") or {}})
     return lacking
+
+
+def answering(folder, rows: dict) -> tuple[dict, str] | None:
+    """(the org's own row, its address) in answers that are not kept yet; None when they do not say which org it is. Writes nothing."""
+    held = _load(folder)
+    try:
+        found = Facts({"asked": [r for r in held.get("asked") or [] if r["key"] in rows and r["kind"] == "exact"], "rows": rows})
+        return found.organization(), found.address()
+    except (BuildError, KeyError, IndexError, TypeError):
+        return None
 
 
 def _of_yes(state: dict | None) -> str:
@@ -289,6 +307,12 @@ def load(folder, answered: str | None = None):
     except (BuildError, OSError, ValueError):
         state = None
     return Facts(held, _standing(held, _of_yes(state)))
+
+
+def as_read(folder):
+    """The answers the canvas and its reply were made from, however long ago: what an offer in that reply rested on (issue 748). Never what a change rests on: that is `load`."""
+    held = _load(folder)
+    return Facts(held) if held.get("rows") else None
 
 
 def _of(row: dict, path: str):
@@ -362,6 +386,17 @@ class Facts:
         found += [{"name": f.split(".", 1)[1], "of": f.split(".", 1)[1], "open": True, "type": ""} for f in self.made.get("fields") or {} if f.split(".", 1)[0] == obj]
         return [r for r in found if {r["name"], r["of"]} & set(names)]
 
+    def every_field(self) -> dict:
+        """{object: {field: {"type", "values"}}} of every field the org answered with, whatever was asked."""
+        out: dict = {}
+        for r in self.rows("fields", bool) or []:
+            out.setdefault(str(_of(r, "EntityDefinition.QualifiedApiName")), {})[str(_of(r, "QualifiedApiName"))] = {"type": str(_of(r, "DataType") or "").lower()}
+        for r in self.rows("values", bool) or []:
+            field = out.get(str(_of(r, "EntityParticle.EntityDefinition.QualifiedApiName")), {}).get(str(_of(r, "EntityParticle.QualifiedApiName")))
+            if field:
+                field.setdefault("values", []).append(str(r.get("Value")))
+        return out
+
     def known(self, fields, covers: list) -> bool:
         """Whether the reads of who opens a field cover these. Nobody is given a record's Id: everyone has it."""
         return {f for f in fields if not f.endswith(".Id")} <= {f for c in covers for f in c} | set(self.made.get("fields") or {})
@@ -390,6 +425,11 @@ class Facts:
             return rows if rows is None else [{"Id": r.get("Id")} for r in rows if str(r.get("Name")).casefold() in wanted]
         if (soql, tooling) in self.exact:
             return cb.answer_rows(self.exact[(soql, tooling)])
+        if soql.startswith(orgsets.TAKEN):  # read in one with the names the form's next numbers would give it
+            names, labels = _names(soql, "Name"), _names(soql, "Label")
+            held = next((s for s, _ in self.exact if s.startswith(orgsets.TAKEN) and set(names) <= set(_names(s, "Name")) and set(labels) <= set(_names(s, "Label"))), None)
+            return None if held is None else [r for r in cb.answer_rows(self.exact[(held, False)]) if any(orgsets.same_text(r.get("Name"), n) for n in names)
+                                              or any(orgsets.same_text(r.get("Label"), x) for x in labels)]
         found = OF_ONE.match(soql) or PERMISSIONABLE.match(soql)
         if found:
             names = _names(soql, "AND QualifiedApiName")

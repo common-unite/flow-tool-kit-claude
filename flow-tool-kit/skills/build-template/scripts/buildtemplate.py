@@ -48,6 +48,7 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import apiname  # noqa: E402  the names Salesforce takes (issue 712)
+import yesgives
 import approvedlist  # noqa: E402  the yes to the first canvas (issue 721)
 import availability  # noqa: E402  the window and format checks (issue 544), one copy shared with form-design
 import brandlook  # noqa: E402
@@ -65,6 +66,7 @@ import formlabels  # noqa: E402
 import formnames  # noqa: E402
 import chatcreates  # noqa: E402  what a chat can add to a list, and which choices the plan changed (issue 705)
 import builtrecord  # noqa: E402  the plan's own record of what was built (issue 726)
+import stopfirst  # noqa: E402  why it stopped, in the first line
 import buildlist  # noqa: E402  the list a yes covers, and the org it was for
 import canvasdrift  # noqa: E402  what the plan changes from the approved canvas, named in the build question
 import header  # noqa: E402
@@ -1397,6 +1399,15 @@ def ask_first(plan: dict, org, settings: dict) -> dict:
     return {"ask": ask, "texts": texts, "answer_to": answer_to, "asked": hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()[:12]}
 
 
+def canvas_question(plan: dict) -> dict:
+    """The canvas's own "Shall I build it in <org>?", as chatbuild.why_not reads a question."""
+    read = (plan.get("intake") or {}).get("org_read") or {}
+    name = str(read.get("name") or "the org")
+    where = name + (f" ({'a sandbox or scratch org' if read.get('sandbox') else 'production'})" if read.get("name") else "")
+    return {"question": {"text": f"Shall I build it in {where}?"}, "namespace_check": {"name": name}, "org": where, "as_planned": plan,
+            "yes_to": yes_to_form("build", [(plan.get("template") or {}).get("Name")], len(plan.get("pages") or [])), "library": library_named_in(plan), **earlier_offers(plan)}
+
+
 def header_choice(plan: dict) -> dict:
     template = plan.get("template") or {}
     banner = {**(template.get("banner") or {}), **(plan.get("banner") or {})}
@@ -2653,7 +2664,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
             "plan_build": {**asbuilt.leaves(reader), "offered": offered(plan), "key": key, "prefix": run.family, "form_ids": run.form_ids, "told": formchange.told_of([*header.picture_lines(plan), *pictures, *emails, *choices, *signed_out, *tidy, *(facts.get("promised") or [])])}, "warnings": report["warnings"], "rules": report["rules"],
             "header": report.get("header"), "brand_images": report.get("brand_images"), "follow_ups": later, "not_built": run.not_built,
             "before_you_share_it": CHECK_IT, "placeholders": placeholders.after(plan), "edition": report["edition"],
-            "next": (wholebuild.ASK if make else "ask it, as written, in its own message, and end the turn. On the yes: chatbuild.py yes with this question's id, then next and sent, one request at a time, saying "
+            "next": (wholebuild.ASK if make else "ask it, as written, in its own message, and end the turn. On the yes: chatbuild.py yes with this question's id, then next (the read of the org goes back with next --org) and sent, one request at a time, saying "
                      "each request's line and no Id, to the end: each record is compared as it is sent, and next then gives the words the reply opens with. A refused or failed request: chatbuild.py refused, say its line, and stop")
                     + (SAY_NEW if any("in place of yes" in x for x in default_lines(plan)) else "")})
 
@@ -3052,8 +3063,10 @@ def main(argv=None):
     if apiname.mend_plan(plan):  # the form is saved with these names, and the email step makes its templates under them (issue 712)
         path.write_text(json.dumps(plan, indent=1, ensure_ascii=False))
     plan = newest_library(path, plan)
-    review = None
-    drift = canvasdrift.lines(path, plan)  # what the plan changes from the approved canvas: before the redraw below draws it again
+    review, not_reused = None, ""
+    drift = canvasdrift.lines(path, plan) if not args.approved else None  # what the plan changes from the approved canvas: before the redraw below draws it again
+    if args.approved:  # a name or a field the reply asked for, given in that same yes, is no change to ask about (issue 748)
+        plan, drift, not_reused = yesgives.into_build(path, plan, args.approved, canvasdrift.drawn(path, plan), lambda now, before: canvasdrift.lines(path, now, before), canvas_question(plan))
     promised = []
     if not args.chat:  # chat knows whether the emails are on once it has read the form (chat_facts)
         sends = respondenttexts.given(plan, "Send_Confirmation__c")
@@ -3198,9 +3211,9 @@ def main(argv=None):
         if report.get("whole") and report.get("yes") and args.out:  # the reuse is written, and what the form needs is still to be created
             report["next"] = wholebuild.next_steps(report, args.out)
             chatbuild.sealed(report)
-        report = approvedlist.take(report, args.approved, plan, canvasdrift.drawn(path, plan), args.out, args.org_read)
-        if report.get("yes") and args.approved and orgfacts.checked(path.parent, report, args.org_rows) and chatbuild.org_in(args.org_rows, report):  # read after that yes, for this run
-            chatbuild.org_is_read(report, mark=True)
+        report = approvedlist.take(report, args.approved, plan, canvasdrift.drawn(path, plan), args.out, args.org_read, not_reused)
+        if report.get("yes") and args.approved:
+            orgfacts.checked(path.parent, report, args.org_rows)  # read after that yes, for what its steps work out. Which org a change goes to is each step's own read (chatbuild.org_ask)
     if args.chat and report.get("requests"):
         report["plan_is"] = chatbuild.bound_to(json.loads(path.read_text(encoding="utf-8")))  # the design these requests are made from, bound to them (issue 740)
         chatbuild.sealed(report)
@@ -3213,6 +3226,6 @@ def main(argv=None):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(stopfirst.run(main))
     except BuildError as error:
         sys.exit(f"build-template: {error}")

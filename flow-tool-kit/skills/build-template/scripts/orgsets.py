@@ -50,9 +50,12 @@ def check_name(name: str) -> None:
         raise ValueError(f"{name!r} is not an API name Salesforce takes: letters, numbers and single underscores, a letter first, {LIMIT} characters at most")
 
 
+TAKEN = f"SELECT {', '.join(ROW)} FROM PermissionSet WHERE Name IN ("
+
+
 def taken_soql(pairs: list[tuple[str, str]]) -> str:
     from sforg import quoted
-    return f"SELECT {', '.join(ROW)} FROM PermissionSet WHERE Name IN ({quoted([n for n, _ in pairs])}) OR Label IN ({quoted([label for _, label in pairs])})"
+    return f"{TAKEN}{quoted([n for n, _ in pairs])}) OR Label IN ({quoted([label for _, label in pairs])})"
 
 
 def same_text(a, b) -> bool:
