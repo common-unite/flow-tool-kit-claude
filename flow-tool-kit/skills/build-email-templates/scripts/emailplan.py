@@ -109,12 +109,17 @@ def wanted(texts, known: list[dict]) -> tuple[list[dict], list[str]]:
             out.append({**q, "label": rest[0] if rest and rest[0] else q["label"], "options": options or q["options"]})
             continue
         said = plain(text)
-        found = [q for q in known if plain(q["label"]) == said] or [q for q in known if plain(ASIDE.sub("", q["label"])) == said] or [q for q in known if said and said in plain(q["label"])]
+        found = [q for q in known if q.get("of") and plain(f"{q['of']} {q['label']}") == said] or [q for q in known if plain(q["label"]) == said] or [q for q in known if plain(ASIDE.sub("", q["label"])) == said] or [q for q in known if said and said in plain(q["label"])]
         if len({q["field"] for q in found}) == 1:
             out.append(found[0])
         else:
-            lost.append(str(text))
+            who = [q for f in (FIRST, LAST) for q in known if bare(q["field"]) == f][:2] if said in THEIR_NAME else []
+            out += who
+            lost += [] if who else [str(text)]
     return out, lost
+
+
+THEIR_NAME = {"name", "full name", "their name", "applicant name", "applicant s name", "applicants name", "the applicant s name", "person s name"}
 
 
 def spellings(q: dict) -> list[str]:
@@ -135,7 +140,10 @@ def paragraphs(markup) -> list[str]:
 
 def asked_in_words(q: dict) -> str:
     """The question as an email says it before its answer: "Where do you garden?" or "Location of garden:"."""
-    label = ASIDE.sub("", q["label"]).strip().rstrip(":").strip() or dict(CONTACT_ASKS).get(bare(q["field"])) or re.sub(r"_+", " ", bare(q["field"]).removesuffix("__c"))
+    label = ASIDE.sub("", q["label"]).strip().rstrip(":").strip()
+    if label and q.get("of"):  # "Emergency contact: first name"
+        label = f"{q['of']}: {label if label.endswith('?') or label[1:2].isupper() else label[:1].lower() + label[1:]}"
+    label = label or dict(CONTACT_ASKS).get(bare(q["field"])) or re.sub(r"_+", " ", bare(q["field"]).removesuffix("__c"))
     return label if label.endswith("?") else label + ":"
 
 
@@ -212,8 +220,9 @@ def with_shown(email: dict, lines: list[tuple[str, str]], contact_in) -> dict:
 
 
 def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: dict, several: list[dict], also: list[dict], people: dict, contact_in, *, way: str = "lines",
-            staff_to=(), contact=None, given: dict | None = None, assets: dict | None = None) -> tuple[dict, list[str]]:
-    """(the plan, what is said about its words). `form` is the Form Template's row. The questions carry their stored names."""
+            staff_to=(), contact=None, given: dict | None = None, assets: dict | None = None, listed: bool = False) -> tuple[dict, list[str]]:
+    """(the plan, what is said about its words). `form` is the Form Template's row. The questions carry their stored names.
+    `listed`: they said what the staff notice shows, so it shows that and nobody's contact details besides (issue 732)."""
     design, given = design or {}, given or {}
     drawn, called, told = design.get("emails") or {}, form.get("Name"), []
     known = {bare(q["field"]): q["field"] for q in [*several, *also]} | people
@@ -254,7 +263,8 @@ def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: 
             if source and not given.get(use):
                 told.append("The confirmation's words are the form's own " + ("confirmation email text." if source == WORDS[0] else "confirmation page message."))
         elif use == "staff":
-            made = staff(called, {p: f for p, f in people.items() if bare(f) not in apart("staff")}, rest)
+            asked = {f for f, _ in lines}
+            made = staff(called, {p: f for p, f in people.items() if bare(f) not in apart("staff") and (not listed or f in asked)}, rest)
         else:
             made = {**resume(), "shared": True, "label": names[use].replace("_", " ")[:80]}
         made = {**made, **{k: v for k, v in (given.get(use) or {}).items() if k in ("subject", "heading", "body", "button")}, "name": names[use]}

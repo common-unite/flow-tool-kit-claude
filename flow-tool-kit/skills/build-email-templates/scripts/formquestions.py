@@ -30,6 +30,7 @@ STORED = ("reuse", "update", "extend")  # a component the org has: what it asks 
 PICTURES = ("SignaturePad", "FileUpload", "ImageUpload")  # "all" leaves it out, and it is still shown when it is named
 ROWS, ELSEWHERE, UNREAD, OWN, NOWHERE = "rows", "elsewhere", "unread", "own", "nowhere"  # why an answer cannot be merged
 INNER = {"formComponent": UNREAD, "flowScreen": OWN, "lwcSection": OWN}  # an inner section whose questions are not its own fields
+NO_TITLE = "a section with no title"
 OWN_SECTIONS = ("Flow", "Lightning Web Component")
 
 
@@ -104,24 +105,26 @@ def in_json(node, obj=None, mapping=None, asked=False) -> tuple[list[dict], list
     """(the questions, the components it only names, the inner sections with questions of their own) of a section's JSON, inside JSON. What was deleted is not asked."""
     fields, names, left = [], [], []
 
-    def look(node, obj, mapping, asked):
+    def look(node, obj, mapping, asked, title=""):
         if isinstance(node, str):
             node = opened(node) if node.lstrip()[:1] in ("{", "[") else None
         if isinstance(node, list):
             for x in node:
-                look(x, obj, mapping, asked)
+                look(x, obj, mapping, asked, title)
         if not isinstance(node, dict):
             return
         inside = {bare(k): v for k, v in node.items()}
         if inside.get("Delete__c"):
             return
+        if inside.get("title__c") and any(bare(k) == "fields__r" and v for k, v in node.items()):
+            title = str(inside["title__c"])
         if asked and inside.get("fieldName__c"):
             on, _, name = str(inside["fieldName__c"]).replace("*__", N).rpartition(".")
             drawn = str(inside.get("richTextType__c") or inside.get("longTextType__c") or "").lower()
             fields.append({"field": name, "object": on or obj, "map": mapping, "label": str(inside.get("customLabel__c") or ""), "required": bool(inside.get("required__c")), "new": True,
                            "options": [x.strip() for x in str(inside.get("picklistOptionOverrides__c") or "").split(";") if x.strip()],
                            "several": "multi" in str(inside.get("picklistType__c") or "").lower(), **({"no_words": True} if re.search("signature|file|image", drawn) else {}),
-                           **({"row": True} if inside.get("addressFieldType__c") == "Address" else {})})
+                           **({"part": title} if title else {}), **({"row": True} if inside.get("addressFieldType__c") == "Address" else {})})
             return
         obj = inside.get("ObjectApiName__c") or (inside.get("object") if "formJsonConfig" in inside or "formSelectionMode" in inside else None) or obj
         mapping = copied(inside.get("Submission_Field_Map__c")) or mapping
@@ -130,7 +133,7 @@ def in_json(node, obj=None, mapping=None, asked=False) -> tuple[list[dict], list
         if inside.get("sectionType__c") in INNER:
             left.append((str(inside.get("title__c") or inside.get("Label") or "a section inside a section"), INNER[inside["sectionType__c"]]))
         for k, v in node.items():
-            look(v, obj, mapping, bare(k) == "fields__r")
+            look(v, obj, mapping, bare(k) == "fields__r", title)
     look(node, obj, mapping, asked)
     return fields, list(dict.fromkeys(names)), left
 
@@ -154,9 +157,10 @@ def of_plan(design: dict | None, held: dict, every: bool = False) -> list[dict]:
             c = components.get(section.get("component")) or {}
             name, stored = plain_name(c.get("name")), c.get("decision") in STORED
             inner = walk(c["section"] if c.get("section") and (c.get("decision") == "shared-record" or not asks_itself(section)) else section)
-            fields = [planned(f) for part in inner for f in part.get("fields") or []]
+            fields = [{**planned(f), **({"part": str(part.get("title") or part.get("label"))} if part is not section and (part.get("title") or part.get("label")) else {})}
+                      for part in inner for f in part.get("fields") or []]
             known = held.get(name) or {}
-            block = {"title": str(section.get("Header_Title__c") or section.get("Title__c") or c.get("label") or c.get("name") or "a section with no title"),
+            block = {"title": str(section.get("Header_Title__c") or section.get("Title__c") or c.get("label") or c.get("name") or NO_TITLE),
                      "repeats": section.get("component_type") in REPEATS or section.get("Component_Type__c") in REPEATS, "object": c.get("object") or section.get("object"),
                      "map": {**(CONTACT_MAP if name == CONTACT_COMPONENT else {}), **(known.get("map") or {}), **copied(c.get("submission_field_map")),
                              **copied(c.get("form_template_mapping") or section.get("form_template_mapping"))},
@@ -177,7 +181,7 @@ def of_org(sections: list[dict], held: dict) -> list[dict]:
     out = []
     for row in sections or []:
         fields, names, left = in_row(row)
-        block = {"title": str(row.get(N + "Title__c") or next(iter(names), None) or "a section with no title"), "repeats": row.get(N + "Component_Type__c") in REPEATS,
+        block = {"title": str(row.get(N + "Title__c") or next(iter(names), None) or NO_TITLE), "repeats": row.get(N + "Component_Type__c") in REPEATS,
                  "object": None, "map": {}, "fields": fields, "left": left}
         block["object"] = next((x.get("object") for x in (opened(row.get(N + "FormConfigJSON__c")),) if isinstance(x, dict)), None)
         for name in names if not block["repeats"] else ():
@@ -214,11 +218,28 @@ def questions(design: dict | None = None, sections: list[dict] | None = None, he
         for f in block["fields"]:
             name = on_submission(f.get("field"), f.get("object") or block["object"], f.get("map") or block["map"])
             if name:
-                known.append({"field": name, **{k: f[k] for k in ("label", "options", "required", "new", "several", "no_words") if k in f}})
+                whose = next((t for t in (f.get("part"), block["title"]) if t and t != NO_TITLE and not re.fullmatch(r"\w*_\w*", t)), "")  # never a component's API name
+                known.append({"field": name, **{k: f[k] for k in ("label", "options", "required", "new", "several", "no_words") if k in f}, "whose": re.sub(r"<[^>]+>", " ", whose).strip().rstrip(":")})
             elif not f.get("row"):  # the row that only draws an address: its parts are questions of their own
                 left.append((f["label"] or bare(f.get("field")) or "a question with no label", NOWHERE if not f.get("field") else UNREAD if block.get("unread") else ELSEWHERE))
         left += block["left"]
-    return known, list(dict.fromkeys(left))
+    return whose_answers(known), list(dict.fromkeys(left))
+
+
+def whose_answers(known: list[dict]) -> list[dict]:
+    """Each question with its section ("of") only where its label alone does not say whose answer it is: another question of the form has the same one, or it is
+    about the second person. The person who fills the form in is who an email is about anyway (issue 732: an emergency contact's lines said "First name")."""
+    def plain(text):
+        return re.sub(r"\W+", " ", str(text)).strip().casefold()
+    named: dict = {}
+    for q in known:
+        named.setdefault(plain(q["label"]), set()).add(bare(q["field"]))
+    out = []
+    for q in known:
+        whose, label, own = q.get("whose"), plain(q["label"]), bare(q["field"])
+        unclear = label and own not in dict(CONTACT_ASKS) and (len(named[label]) > 1 or own.startswith("Contact2_"))
+        out.append({**{k: v for k, v in q.items() if k != "whose"}, **({"of": whose} if whose and unclear and plain(whose) not in label else {})})
+    return out
 
 
 # ---------------------------------------------------------------- what the org is read for
@@ -258,22 +279,28 @@ def to_read(design: dict | None = None, sections: list[dict] | None = None, ever
 
 
 def components_held(records: list[dict], metadata: list[dict] = (), designs: dict | None = None) -> dict:
-    """{a component's name: {"object", "map", "fields"}} from its Form Component rows (the record, its newest version), its Form metadata rows (the
-    map) and build-template's own read of its metadata fields (recordcomponents.metadata_designs: in the form's order, without the deleted)."""
-    out: dict = {}
-    for row in sorted(records, key=lambda r: ((r.get("RecordType") or {}).get("DeveloperName") == "Record_Component", float(r.get(N + "Version__c") or 0))):
+    """{a component's name: {"object", "map", "fields"}} from its Form Component rows (the one row the builder itself goes by, recordcomponents.design_row),
+    its Form metadata rows (the map) and build-template's own read of its metadata fields (recordcomponents.metadata_designs: in the form's order, without the
+    deleted). A list or a map that is empty there is empty: nothing older fills it."""
+    fieldmap()  # puts build-template's scripts on the path
+    import recordcomponents
+    out, by_name, settled = {}, {}, set()
+    for row in records:
+        by_name.setdefault(plain_name(row.get(N + "QualifiedApiName__c")), []).append(row)
+    for name, rows in by_name.items():
+        row = recordcomponents.design_row(rows)
+        settled |= {name} if row else set()  # else the record holds no design: its metadata does
+        row = row or recordcomponents.newest(rows)
         root = opened(row.get(N + "FormConfigJSON__c"))
-        name = plain_name(row.get(N + "QualifiedApiName__c"))
-        before = out.get(name) or {}
         inside = {bare(k): v for k, v in root.items()} if isinstance(root, dict) else {}
-        out[name] = {"object": row.get(N + "ObjectApiName__c") or before.get("object"), "map": copied(row.get(N + "Submission_Field_Map__c") or inside.get("Submission_Field_Map__c")) or before.get("map") or {},
-                     "fields": in_json(root)[0] or before.get("fields") or []}
+        out[name] = {"object": row.get(N + "ObjectApiName__c") or inside.get("ObjectApiName__c"), "map": copied(row.get(N + "Submission_Field_Map__c") or inside.get("Submission_Field_Map__c")),
+                     "fields": in_json(root)[0]}
     for row in metadata:
-        inside = {bare(k): v for k, v in (opened(row.get(N + "config__c")) or {}).items()}
-        one = out.setdefault(plain_name(row.get("QualifiedApiName")), {"object": None, "map": {}, "fields": []})
-        one["map"] = one["map"] or copied(inside.get("Submission_Field_Map__c"))
-        one["object"] = one["object"] or inside.get("ObjectApiName__c")
+        name, inside = plain_name(row.get("QualifiedApiName")), {bare(k): v for k, v in (opened(row.get(N + "config__c")) or {}).items()}
+        if name not in settled:
+            one = out.get(name) or {}
+            out[name] = {"object": one.get("object") or inside.get("ObjectApiName__c"), "map": one.get("map") or copied(inside.get("Submission_Field_Map__c")), "fields": []}
     for name, root in (designs or {}).items():
-        one = out.setdefault(plain_name(name), {"object": None, "map": {}, "fields": []})
-        one["fields"] = one["fields"] or in_json(root)[0]
+        if plain_name(name) not in settled:
+            out.setdefault(plain_name(name), {"object": None, "map": {}, "fields": []})["fields"] = in_json(root)[0]
     return out

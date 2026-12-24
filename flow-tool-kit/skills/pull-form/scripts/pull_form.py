@@ -29,12 +29,18 @@ import argparse
 import difflib
 import html
 import json
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import uuid
+
+_SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "shared", "lib")  # the plugin's one shared folder, beside its skills/
+os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
+sys.path.insert(0, _SHARED_LIB)
+import recordid  # noqa: E402
 
 NS = "FlowToolKit__"
 NS_NAME = "FlowToolKit"
@@ -82,7 +88,6 @@ VALUES_RE = re.compile(r"(<values>\s*<field>)([^<]+)(</field>\s*)(<value(?:\s[^>
                        r"(\s*</values>)", re.S)
 NO_COLUMN_RE = re.compile(r"No such column '([^']+)'|Didn't understand relationship '([^']+)'")
 NIL = '<value xsi:nil="true"/>'
-ID_SUFFIX = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
 
 
 # Form Object records Flow Tool Kit itself ships (build-form-component, references/metadata-path.md): never landed as the
@@ -421,11 +426,7 @@ def escape(text):
 
 def checksum_ok(value):
     """True when an 18-character value ends in the case checksum Salesforce puts on record Ids."""
-    suffix = ""
-    for i in range(3):
-        bits = sum(1 << j for j, c in enumerate(value[i * 5:i * 5 + 5]) if "A" <= c <= "Z")
-        suffix += ID_SUFFIX[bits]
-    return value[15:] == suffix
+    return value[15:] == recordid.ending(value)
 
 
 def looks_like_id(value):

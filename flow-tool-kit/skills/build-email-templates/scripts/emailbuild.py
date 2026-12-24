@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html as _html
+import itertools
 import json
 import os
 import re
@@ -44,12 +45,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "shared", "lib")  # the plugin's one shared folder, beside its skills/
 os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
 sys.path.insert(0, _SHARED_LIB)
+import recordid  # noqa: E402
+import orgread  # noqa: E402  whether a saved answer is a whole one
+import staffflow as sf  # noqa: E402  which flow of the org is a form's staff notice, and the one this skill makes
+from staffflow import soql_text, staff_flow_xml  # noqa: E402
 import brandvalues  # noqa: E402  what each value of a brand kit may be
 import brandlook  # noqa: E402  which of the plan's styles are the form's, shared with form-design and build-template
 import siblings  # noqa: E402  build-template's scripts, used where they are
 import brandimages  # noqa: E402  this org's names for the brand kit's pictures
 import emaillook  # noqa: E402  the one letterhead, shared with form-design's canvas
 import letterhead as lh  # noqa: E402
+import ownfile  # noqa: E402  the proof that a file is this skill's own
 import listfields as lf  # noqa: E402  several choices in one answer, as a list a person can read
 from originallook import is_original  # noqa: E402  the original-look test, shared with form-design and build-template
 
@@ -111,18 +117,17 @@ def read_json(path, what):
         raise InputError(f"{what} is not valid JSON ({path}): {e}")
 
 
-def rows(data) -> list:
-    """Rows as a connector or the sf CLI returns them: a list, {"records": [...]} or {"result": {"records": [...]}}."""
+LOG = "FlowToolKit__Form_Submission_Conversion_Log__c"
+
+
+def rows(data, what: str, of: str, keys=()) -> list:
+    """Rows as a connector or the sf CLI returns them, looked at first (orgread.py): one that is no whole answer is a stop, never no rows."""
     if data is None:
         return []
-    if isinstance(data, list):
-        return data
-    if isinstance(data, dict):
-        if isinstance(data.get("result"), dict):
-            return rows(data["result"])
-        if isinstance(data.get("records"), list):
-            return data["records"]
-    return []
+    found, why = orgread.whole(data, of=of, keys=keys)
+    if why:
+        raise InputError(f"{what}: what is there is no whole answer of the org ({why}). Run that read again, and put the whole of what it gives there")
+    return found
 
 
 def val(row: dict, key: str):
@@ -359,7 +364,9 @@ def check_email(use: str, email: dict, plan: dict, fields: set | None) -> list:
         elif not NEXT.search(text):  # a warning, never a refusal: the partner's approved wording is never blocked
             out.append(("warning", f"{where}: no next step found (what happens next and when, or what to bring); "
                                    "keep the partner's approved wording if it says so in other words"))
-        if not CONTACT.search(text) and not (plan.get("emails") or {}).get("letterhead", {}).get("email"):
+        if not CONTACT.search(text) and not (plan.get("emails") or {}).get("letterhead", {}).get("email") and email.get("contact_later") is True:
+            out.append(("warning", f"{where}: it says nobody to write to yet"))
+        elif not CONTACT.search(text) and not (plan.get("emails") or {}).get("letterhead", {}).get("email"):
             out.append(("error", f"{where}: give a contact for questions (a mailbox or phone in the body or the letterhead)"))
     if use == "staff":
         to = email.get("to") or []
@@ -481,313 +488,7 @@ def meta_xml(t: dict) -> str:
 def record_key(record_id: str) -> str:
     """What tells one record from every other of its object, the same for both spellings of its Id and in any capitals: the 18-character Id without its object's
     first three."""
-    own = str(record_id)[:15]
-    own += "".join("ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"[sum(1 << i for i, c in enumerate(own[at:at + 5]) if "A" <= c <= "Z")] for at in (0, 5, 10))
-    return own[3:]
-
-
-def flow_name(form: str, form_id: str | None = None, there=(), alone: bool = True) -> str:
-    """The staff flow's name. A deploy by a name the org has replaces that flow, so it goes by the form's record: never by its name, which another form can have
-    or take, nor by its place among those (issue 732). The one this form has already keeps its name, or both would send: `there` holds what is known of
-    earlier ones, {"name", "form_id"}; one that goes by the form's name (no record in it) is this form's where it is the only one of that name (`alone`)."""
-    words = re.sub(r"[^A-Za-z0-9]+", "_", form).strip("_") or "Form"
-    by_name = ("Form_Submission_After_Save_Notify_Staff_" + words)[:80].rstrip("_")
-    if not form_id:
-        return by_name
-    whose = {}
-    for f in there:  # the org's own word first: a name that is another record's there is never taken for this one
-        # two forms whose names differ in signs alone, or after the 80th character, have one name by name: what the flow says of its form decides
-        whose.setdefault(f["name"], f.get("form_id") or (None if (f.get("form") or form) == form else "another form"))
-    for name, record in whose.items():
-        if record and record[:15] == form_id[:15] or not record and alone and name == by_name:
-            return name
-    return "Form_Submission_After_Save_Notify_Staff_" + record_key(form_id)
-
-
-def flows_there(org: dict, before: dict) -> list[dict]:
-    """The staff flows known from before: the org's, by what their description says, then those the last build in this folder wrote."""
-    out = []
-    for r in org.get("staff_flows") or []:
-        said = re.search(r"found by its record \((\w{15,18})\)", str(r.get("Description") or ""))
-        form = re.search(r"when a (.+) submission is received", str(r.get("Description") or ""), re.S)
-        out.append({"name": r["ApiName"], "form_id": said[1] if said else None, "form": form[1] if form else None, "in_org": r.get("IsActive") is not False})
-    return [*out, *({"name": f["name"], "form_id": f.get("form_id"), "form": f.get("form")} for f in before.get("flows") or [] if isinstance(f, dict) and f.get("name"))]
-
-
-def soql_text(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("'", "\\'")
-
-
-def staff_flow_xml(form: str, template: str, to: list, form_id: str | None = None, mark: str = "") -> str:
-    """A record-triggered flow on Form Submission: after a submission is received (Status becomes Submitted with a Submission
-    Date, not a child row) for this Form Template, it renders the template with the package's Render Email Template action and
-    sends it to the staff addresses. It runs after the respondent's save is committed, so a failed email never fails a submit.
-    With the Form Template's Id the form is found by its record alone, so renaming it stops nothing (issue 714) and another form that takes
-    its old name sends nothing here (issue 716). In another org the form has another Id, so the flow is made again for that org. Fifteen
-    characters are compared, the part both spellings of an Id share. Without the Id, the name is all there is (name_only says so)."""
-    label = f"Form Submission (After Save --> Notify Staff, {form[:33 - len(mark)] if mark else form}{mark})"[:80]
-    addresses = ", ".join(to)
-    this_form = (f"LEFT({{!$Record.FlowToolKit__Form_Template__c}}, 15) = '{form_id[:15]}'" if form_id else
-                 f"{{!$Record.FlowToolKit__Form_Template__r.Name}} = '{soql_text(form)}'")
-    entry = ("AND(\n    ISPICKVAL({!$Record.FlowToolKit__Status__c}, 'Submitted'),\n"
-             "    NOT(ISBLANK({!$Record.FlowToolKit__Submission_Date__c})),\n"
-             "    ISBLANK({!$Record.FlowToolKit__Parent_Form_Submission__c}),\n"
-             f"    {this_form}\n)")
-    desc = (f"Emails staff ({addresses}) when a {form} submission is received, using the {template} email template rendered "
-            "against the submission. Runs after the save is committed, so the respondent's submit never waits on or fails with the "
-            "email. A failed render or send is logged on the submission's Conversion Log. To change who is told, edit the "
-            "addresses in Send Staff Notification."
-            + (f" The form is found by its record ({form_id}), so it can be renamed. For another org, make this flow again: the form's record differs there."
-               if form_id else ""))
-    e = xml_escape
-    return f"""<?xml version="1.0" encoding="UTF-8"?>
-<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
-    <actionCalls>
-        <description>Merges the submission's fields into the {e(template)} template. It needs no recipient, so the template merges only Form Submission fields.</description>
-        <name>Render_Email_Template</name>
-        <label>Render Email Template</label>
-        <locationX>0</locationX>
-        <locationY>0</locationY>
-        <actionName>FlowToolKit__Flow_RenderEmailTemplate_Invocable</actionName>
-        <actionType>apex</actionType>
-        <connector>
-            <targetReference>Switch_Render</targetReference>
-        </connector>
-        <faultConnector>
-            <targetReference>Fault_Render_Email_Template</targetReference>
-        </faultConnector>
-        <flowTransactionModel>CurrentTransaction</flowTransactionModel>
-        <inputParameters>
-            <name>emailTemplate</name>
-            <value>
-                <stringValue>{e(template)}</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>relatedRecordId</name>
-            <value>
-                <elementReference>$Record.Id</elementReference>
-            </value>
-        </inputParameters>
-        <nameSegment>FlowToolKit__Flow_RenderEmailTemplate_Invocable</nameSegment>
-        <offset>0</offset>
-        <storeOutputAutomatically>true</storeOutputAutomatically>
-    </actionCalls>
-    <actionCalls>
-        <description>Sends the rendered subject and body to the staff addresses from the org's Default Workflow User.</description>
-        <name>Send_Staff_Notification</name>
-        <label>Send Staff Notification</label>
-        <locationX>0</locationX>
-        <locationY>0</locationY>
-        <actionName>emailSimple</actionName>
-        <actionType>emailSimple</actionType>
-        <faultConnector>
-            <targetReference>Fault_Send_Staff_Notification</targetReference>
-        </faultConnector>
-        <flowTransactionModel>CurrentTransaction</flowTransactionModel>
-        <inputParameters>
-            <name>emailAddresses</name>
-            <value>
-                <stringValue>{e(addresses)}</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>senderType</name>
-            <value>
-                <stringValue>DefaultWorkflowUser</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>emailSubject</name>
-            <value>
-                <elementReference>Render_Email_Template.renderedSubject</elementReference>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>emailBody</name>
-            <value>
-                <elementReference>Render_Email_Template.renderedHtmlBody</elementReference>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>sendRichBody</name>
-            <value>
-                <booleanValue>true</booleanValue>
-            </value>
-        </inputParameters>
-        <nameSegment>emailSimple</nameSegment>
-        <offset>0</offset>
-    </actionCalls>
-    <actionCalls>
-        <description>Logs why the template could not be rendered on the submission's Conversion Log. Log Only: the submission is not changed.</description>
-        <name>Fault_Render_Email_Template</name>
-        <label>Log Error</label>
-        <locationX>0</locationX>
-        <locationY>0</locationY>
-        <actionName>FlowToolKit__FormSubmission_LogEvent_Invocable</actionName>
-        <actionType>apex</actionType>
-        <flowTransactionModel>CurrentTransaction</flowTransactionModel>
-        <inputParameters>
-            <name>record</name>
-            <value>
-                <elementReference>$Record</elementReference>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>logOnly</name>
-            <value>
-                <booleanValue>true</booleanValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>status</name>
-            <value>
-                <stringValue>Error</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>conversionStatus</name>
-            <value>
-                <stringValue>Error</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>flowLabel</name>
-            <value>
-                <stringValue>{e(label)}</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>message</name>
-            <value>
-                <stringValue>Staff notification not sent: the email template could not be rendered. {{!Render_Email_Template.errorMessage}}</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>faultMessage</name>
-            <value>
-                <elementReference>$Flow.FaultMessage</elementReference>
-            </value>
-        </inputParameters>
-        <nameSegment>FlowToolKit__FormSubmission_LogEvent_Invocable</nameSegment>
-        <offset>0</offset>
-    </actionCalls>
-    <actionCalls>
-        <description>Logs why the email could not be sent on the submission's Conversion Log. Log Only: the submission is not changed.</description>
-        <name>Fault_Send_Staff_Notification</name>
-        <label>Log Error</label>
-        <locationX>0</locationX>
-        <locationY>0</locationY>
-        <actionName>FlowToolKit__FormSubmission_LogEvent_Invocable</actionName>
-        <actionType>apex</actionType>
-        <flowTransactionModel>CurrentTransaction</flowTransactionModel>
-        <inputParameters>
-            <name>record</name>
-            <value>
-                <elementReference>$Record</elementReference>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>logOnly</name>
-            <value>
-                <booleanValue>true</booleanValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>status</name>
-            <value>
-                <stringValue>Error</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>conversionStatus</name>
-            <value>
-                <stringValue>Error</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>flowLabel</name>
-            <value>
-                <stringValue>{e(label)}</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>message</name>
-            <value>
-                <stringValue>Staff notification not sent</stringValue>
-            </value>
-        </inputParameters>
-        <inputParameters>
-            <name>faultMessage</name>
-            <value>
-                <elementReference>$Flow.FaultMessage</elementReference>
-            </value>
-        </inputParameters>
-        <nameSegment>FlowToolKit__FormSubmission_LogEvent_Invocable</nameSegment>
-        <offset>0</offset>
-    </actionCalls>
-    <apiVersion>62.0</apiVersion>
-    <decisions>
-        <description>The render action reports a failure on Has Error instead of stopping the flow, so it is checked here.</description>
-        <name>Switch_Render</name>
-        <label>Switch</label>
-        <locationX>0</locationX>
-        <locationY>0</locationY>
-        <defaultConnector>
-            <targetReference>Send_Staff_Notification</targetReference>
-        </defaultConnector>
-        <defaultConnectorLabel>Rendered</defaultConnectorLabel>
-        <rules>
-            <name>Render_Failed</name>
-            <conditionLogic>and</conditionLogic>
-            <conditions>
-                <leftValueReference>Render_Email_Template.hasError</leftValueReference>
-                <operator>EqualTo</operator>
-                <rightValue>
-                    <booleanValue>true</booleanValue>
-                </rightValue>
-            </conditions>
-            <connector>
-                <targetReference>Fault_Render_Email_Template</targetReference>
-            </connector>
-            <label>Render failed</label>
-        </rules>
-    </decisions>
-    <description>{e(desc)}</description>
-    <environments>Default</environments>
-    <interviewLabel>{e(label)} {{!$Flow.CurrentDateTime}}</interviewLabel>
-    <label>{e(label)}</label>
-    <processMetadataValues>
-        <name>BuilderType</name>
-        <value>
-            <stringValue>LightningFlowBuilder</stringValue>
-        </value>
-    </processMetadataValues>
-    <processMetadataValues>
-        <name>CanvasMode</name>
-        <value>
-            <stringValue>AUTO_LAYOUT_CANVAS</stringValue>
-        </value>
-    </processMetadataValues>
-    <processType>AutoLaunchedFlow</processType>
-    <start>
-        <locationX>0</locationX>
-        <locationY>0</locationY>
-        <doesRequireRecordChangedToMeetCriteria>true</doesRequireRecordChangedToMeetCriteria>
-        <filterFormula>{e(entry)}</filterFormula>
-        <object>FlowToolKit__Form_Submission__c</object>
-        <recordTriggerType>CreateAndUpdate</recordTriggerType>
-        <scheduledPaths>
-            <connector>
-                <targetReference>Render_Email_Template</targetReference>
-            </connector>
-            <pathType>AsyncAfterCommit</pathType>
-        </scheduledPaths>
-        <triggerType>RecordAfterSave</triggerType>
-    </start>
-    <status>Active</status>
-</Flow>
-"""
+    return recordid.to_18(record_id)[3:]
 
 
 def choices_as_a_list(use: str, email: dict, sample: dict, several: dict, new_fields: bool, way: str = lf.LIST) -> tuple[dict, dict, list, list]:
@@ -912,10 +613,9 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                 if to:
                     mark = f" ({email['mark']})" if email.get("mark") else ""  # another form has its name: its record tells the two apart in the list of flows
                     own = next((str(i) for i in (tpl.get("Id"), (plan.get("build") or {}).get("template_id")) if AN_ID.match(str(i))), None)
-                    known = org.get("flows_known") or []
-                    older = next((x["name"] for x in known if mark and x.get("in_org") and not x["form_id"] and (x["form"] or form) == form), None)
-                    flows.append({"name": flow_name(form, own, known, not mark), "mark": mark, **({"older": older} if older else {}), "form": form, "template": name, "to": to,
-                                  "form_id": own})
+                    there, owed = org.get("flows_read") or ([], ["the org's flows were not read"])
+                    flows.append({**sf.decide(form, own, there, sf.object_id(org.get("submission_object")), org.get("flows_before") or [], org.get("not_staff_notices") or []),
+                                  "mark": mark, "form": form, "template": name, "to": to, "form_id": own, "checked": not owed, **({"owed": owed} if owed else {})})
         problems += [(level, f"{slug}: {msg}" if not msg.startswith(slug) else msg) for level, msg in local]
         made = plan.get("build") or {}
         forms.append({"slug": slug, "form_template": form, "id": tpl.get("Id") or made.get("template_id"), "settings": settings,
@@ -980,12 +680,24 @@ def held(path: str) -> str | None:
         return ""
 
 
+def free_name(path: str, fits) -> str:
+    """This path, or the first of its numbered names, that `fits`."""
+    root, ending = os.path.splitext(path)
+    return next(at for at in (f"{root}{'' if n == 1 else f'-{n}'}{ending}" for n in itertools.count(1)) if fits(at))
+
+
+def summary_at(out: str) -> str:
+    """Where this folder's build.json is: that name, unless a file is there that does not prove it is a build's (ownfile). That one is kept, whatever it holds, and the
+    build's own goes beside it, build-2.json: one without the proof may be an earlier version's of this skill, or somebody's, and nothing in it can say which."""
+    return free_name(os.path.join(out, "build.json"), ownfile.free)
+
+
 class Earlier:
     """What the last build in this folder wrote, by its content: the only files a build writes over. A file by the same name that holds
-    anything else is the person's, or another build's, or was changed since."""
+    anything else is the person's, or another build's, or was changed since. Only a summary with its proof (ownfile) says what was written."""
 
     def __init__(self, out: str, forms: list):
-        self.at, self.files, self.known, self.readable = os.path.join(out, "build.json"), {}, set(), False
+        self.at, self.files, self.known, self.readable = summary_at(out), {}, set(), False
         text = held(self.at)
         try:
             old = json.loads(text) if text else {}
@@ -994,12 +706,6 @@ class Earlier:
             if self.readable and old:
                 self.files = dict(old.get("files") or {})
                 self.known = set(self.files.values())
-                if "files" not in old:  # a build before 2.2.81 kept no record: what it wrote is made again from what it says it built
-                    for r in (t["record"] for t in old["templates"]):
-                        self.known |= {digest(r["HtmlValue"]), digest(meta_xml({"description": r["Description"], "label": r["Name"], "subject": r["Subject"]}))}
-                    self.known |= {digest(staff_flow_xml(f["form"], f["template"], f["to"])) for f in old["flows"]}
-                    page = held(os.path.join(out, "preview.html")) or ""
-                    self.known |= {digest(page)} if page.startswith(PREVIEW_HEAD) else set()
         except (ValueError, KeyError, TypeError, AttributeError):
             self.readable = False
 
@@ -1035,12 +741,7 @@ def sets_read(org: dict) -> list | None:
     """The org's permission sets our names could meet, or None when they were not read. Anything that is not whole rows is a stop."""
     if org.get("permission_sets") is None:
         return None
-    held = org["permission_sets"]
-    for key in ("result", "records"):  # as rows() takes them, but an answer that holds no rows is never "none"
-        held = held[key] if isinstance(held, dict) and key in held else held
-    if not isinstance(held, list) or not all(isinstance(r, dict) and r.get("Name") and r.get("Label") for r in held):
-        raise InputError(f"the org context's permission_sets are not the rows of: {lf.SETS_SOQL}")
-    return held
+    return rows(org["permission_sets"], f"the org context's permission_sets are not the rows of: {lf.SETS_SOQL}", "PermissionSet", ("Name", "Label"))
 
 
 def access_sets(result: dict, src: str, earlier: Earlier) -> tuple[list[dict], list[tuple[str, str]]]:
@@ -1069,17 +770,18 @@ def access_sets(result: dict, src: str, earlier: Earlier) -> tuple[list[dict], l
 def cmd_build(a, write: bool) -> int:
     plans = [(p, read_json(p, "plan")) for p in a.plans]
     org = read_json(a.org, "org context") or {}
-    for key in ("assets", "submission_fields", "picklist_values"):
-        if key in org and not isinstance(org[key], list):
-            org[key] = rows(org[key])
+    for key, of in (("assets", "ContentAsset"), ("submission_fields", "FieldDefinition"), ("picklist_values", "PicklistValueInfo")):
+        if org.get(key) is not None and not (isinstance(org[key], list) and org[key] and all(isinstance(x, str) for x in org[key])):  # plain names do too, written by a person
+            org[key] = rows(org[key], f"the org context's {key}", of)
     catalog = read_json(a.catalog, "catalog") or {}
     brand = read_kit(a.brand)
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.plans[0])), "emails")
     try:
-        last = json.loads(held(os.path.join(out, "build.json")) or "{}")
+        last = json.loads(held(summary_at(out)) or "{}")
     except ValueError:
         last = {}
-    org["flows_known"] = flows_there(org, last if isinstance(last, dict) else {})
+    org["flows_read"] = sf.inventory(org.get("staff_flows"), org.get("submission_object"))
+    org["flows_before"] = (last.get("flows") if isinstance(last, dict) else None) or []
     result = build(plans, org, catalog, brand, kit_names(brand, a.plans[0], org.get("org_id"), a.config), not a.no_list_field)
     errors = report(result["problems"])
     if errors:
@@ -1095,7 +797,11 @@ def cmd_build(a, write: bool) -> int:
         files += [(base + ".email", t["html"]), (base + ".email-meta.xml", meta_xml(t))]
     files += [(os.path.join(src, "flows", f["name"] + ".flow-meta.xml"), staff_flow_xml(f["form"], f["template"], f["to"], f["form_id"], f["mark"])) for f in result["flows"]]
     sets, more = access_sets(result, src, earlier)
-    files += [*more, (os.path.join(out, "preview.html"), preview_page(result))]
+    page = preview_page(result)
+    preview = free_name(os.path.join(out, "preview.html"), lambda at: earlier.ours(at, page))
+    files += [*more, (preview, page)]
+    kept_beside = [f"{os.path.join(out, name)} is kept as it is: nothing in it proves that a build wrote it as it stands, so a build's own goes beside it, {at}"
+                   for name, at in (("build.json", earlier.at), ("preview.html", preview)) if os.path.basename(at) != name]
     summary = {
         "build_version": 1,
         "org": {k: result["org"].get(k) for k in ("org_id", "instance_url") if result["org"].get(k)},
@@ -1106,17 +812,19 @@ def cmd_build(a, write: bool) -> int:
         "permission_sets": sets,
         "flows": [{**f, "file": os.path.join(src, "flows", f["name"] + ".flow-meta.xml")} for f in result["flows"]],
         "warnings": [m for lvl, m in result["problems"] if lvl == "warning"],
+        "preview": preview,
+        **({"kept": kept_beside} if kept_beside else {}),
         "files": {**earlier.files, **{path: digest(text) for path, text in files}},
     }
-    files.append((earlier.at, json.dumps(summary, indent=1) + "\n"))
+    files.append((earlier.at, json.dumps(ownfile.marked(summary), indent=1) + "\n"))
     kept = [path for path, text in files if not earlier.ours(path, text)]
     if kept:
         raise InputError(f"{', '.join(kept)}: in your project already, and not what the last build of this email wrote there, so nothing was written over and nothing was "
-                         "written. It is someone else's, another build's, or was changed since. Move or rename it, or give the email another name in the plan, and build again; "
-                         "forms that share a template are built together, in one command")
+                         "written. It is someone else's, another build's, was changed since, or is an earlier version's of this skill, which left no proof of what it wrote. Move or rename it, or give the email another name in the plan, and build again; "
+                         "forms that share a template are built together, in one command" + "".join(f". {line}" for line in kept_beside))
     written = [path for path, text in files if write_if_changed(path, text)]
     print(f"built {len(result['templates'])} template(s), {len(result['flows'])} flow(s); {len(written)} file(s) written")
-    for w in written:
+    for w in [*written, *kept_beside]:
         print("  " + w)
     return 0
 
@@ -1280,14 +988,14 @@ def found_config(build: str, given=None):
 
 def sender_problem(sender: dict) -> str | None:
     """Why the org's Default Workflow User cannot send yet, with the step that fixes it, or None."""
-    user = next(iter(rows((sender or {}).get("users"))), None)
+    user = next(iter(rows((sender or {}).get("users"), "the sender file's users", "User")), None)
     if not user or not val(user, "Email"):
         return ("the Default Workflow User is not known. Ask which user Setup, Process Automation Settings, Default Workflow User names "
                 "(choose one and save when it is blank), then read that user")
     who = f"{val(user, 'Name') or val(user, 'Username')} ({val(user, 'Email')})"
     if val(user, "IsActive") is False:
         return f"the Default Workflow User, {who}, is not active. Choose an active user in Setup, Process Automation Settings"
-    read = rows((sender or {}).get("verified"))
+    read = rows((sender or {}).get("verified"), "the sender file's verified", "TwoFactorMethodsInfo")
     if any(val(r, "HasUserVerifiedEmailAddress") is True for r in read) or sender.get("verified_seen_by_person") is True:
         return None
     return (f"the Default Workflow User's address, {who}, is not verified, so the org refuses every send. In Setup, Users, open that user and "
@@ -1359,10 +1067,27 @@ def value_text(value) -> str:
     return "on" if value is True else "off" if value is False else str(value)
 
 
-def name_only(form: str) -> str:
-    """Said when the form's record was not known at the build, so its staff alert rests on the name alone."""
-    return (f"The staff alert finds the form by its name, {form}: renaming the form stops it. Built again once the form is in the org (its Id in the plan), it finds the form "
-            "by its record.")
+TWO_FLOWS = ("Your org has another staff notice flow that is on and sends for the form {form}: {flow}. Turn it off in Setup, Flows, before the new one is deployed, once each form it "
+             "sends for has a flow of its own, or people get two notices.")
+
+
+def another_on(flow: dict) -> list[str]:
+    """What is said wherever a staff flow's file is handed over or deployed: another one that is on sends for this form too, and what to do. No way out of here goes without it."""
+    return [TWO_FLOWS.format(flow=" and ".join(flow["older"]), form=flow["form"])] if flow.get("older") else []
+
+
+NO_RECORD = ("the staff flow for {form} goes by the form's record, and the plan does not say which that is: a flow by the name alone would send for every form of that name. Build the "
+             "form first, put its Id in the plan (template.Id: SELECT Id, Name, CreatedDate FROM FlowToolKit__Form_Template__c WHERE Name = '{name}'), and build the emails again")
+
+
+def not_yet(flow: dict) -> str | None:
+    """Why this staff flow is not offered yet, or None. One place for the deploy question, the ZIP and the chat's question."""
+    if not flow.get("form_id"):
+        return NO_RECORD.format(form=flow["form"], name=soql_text(flow["form"]))
+    if not flow.get("checked"):
+        return ("whether the org has a staff flow for this form already is not known, and a second one would send every notice twice. Still to read there, then put what came back in "
+                "org.json (the flows as staff_flows, the object as submission_object) and build again: " + "; ".join(flow.get("owed") or [sf.FLOWS_SOQL]))
+    return sf.cannot_tell(flow["form"], flow["unsure"]) if flow.get("unsure") else None
 
 
 def by_record(form: str) -> str:
@@ -1403,10 +1128,17 @@ def step_parts(summary: dict, step: str, alias: str, form: str | None, submissio
             why = (f"whether {alias} has a permission set named {' or '.join(unread)} already was not read, and one it has would be changed and given to that user with all it "
                    f"opens. Run this query there, put its rows in org.json as permission_sets, and build again: {lf.SETS_SOQL}")
             return {"question": None, "yes": None, "blocked": [why], "follow_up": f"Deploy {what}. First: {why}"}
+        held_back = list(dict.fromkeys(filter(None, map(not_yet, summary.get("flows") or []))))
+        if held_back:
+            why = "; ".join(held_back)
+            return {"question": None, "yes": None, "blocked": held_back, "follow_up": f"Deploy {what}. First: {why}"}
+        declined += "".join(f" {sf.there_is(f)}" for f in summary.get("flows") or [])
+        warned = "".join(f" {line}" for f in summary.get("flows") or [] for line in another_on(f))
+        declined += warned
         declined += "".join(f" {line}" for line in dict.fromkeys(filter(None, map(lf.already, fields))))
-        declined += "".join(f" {by_record(f['form']) if f.get('form_id') else name_only(f['form'])}" for f in summary.get("flows") or [])
+        declined += "".join(f" {by_record(f['form'])}" for f in summary.get("flows") or [])
         return {"question": f"Deploy {what} to {alias} (org {org_id})? Nothing else in the org changes, and no email is sent.{declined}",
-                "yes": "Deploy now", "follow_up": f"Deploy {what}: `{command}`", "command": command, "files": files}
+                "yes": "Deploy now", "follow_up": f"Deploy {what}: `{command}`{warned}", "command": command, "files": files}
     if step == "settings":
         forms = [f for f in summary.get("form_templates") or [] if f.get("settings") and (not form or f.get("form_template") == form)]
         rows = [f"{f['form_template']}: " + ", ".join(f"{k} = {value_text(v)}" for k, v in f["settings"].items()) for f in forms]
@@ -1552,8 +1284,8 @@ def cmd_verify(a) -> int:
     if not template:
         print(f"ERROR: {a.template} is not in {a.build}")
         return 2
-    emails = rows(read_json(a.emails, "email rows"))
-    logs = rows(read_json(a.logs, "log rows")) if a.logs else []
+    emails = rows(read_json(a.emails, "email rows"), "--emails", "EmailMessage")
+    logs = rows(read_json(a.logs, "log rows"), "--logs", LOG) if a.logs else []
     fails = []
     for row in logs:
         msg = str(val(row, "Log_Message__c") or "")

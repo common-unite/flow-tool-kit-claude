@@ -25,13 +25,17 @@ import os
 import re
 import sys
 
+_SHARED_LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "shared", "lib")  # the plugin's one shared folder, beside its skills/
+os.path.isdir(_SHARED_LIB) or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % os.path.dirname(_SHARED_LIB))
+sys.path.insert(0, _SHARED_LIB)
+import recordid  # noqa: E402
+
 CONFIG_VERSION = 1
 EDITIONS = ("paid", "free")
 EDITION_SOURCES = ("asked", "assumed")
 AUDIENCES = ("guest", "portal", "internal")
 BRAND_CHOICES = ("use", "update", "new", "none")
 DESIGN_SYSTEMS = {"forms": "FlowToolKit Forms", "site_blocks": "FlowToolKit Site Blocks"}
-_ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
 
 
 class ConfigError(ValueError):
@@ -45,11 +49,7 @@ def to_18(record_id: str) -> str:
         return record_id
     if len(record_id) != 15 or not record_id.isalnum():
         raise ConfigError(f"Not a Salesforce Id: {record_id!r}")
-    suffix = ""
-    for start in (0, 5, 10):
-        bits = sum(1 << i for i, ch in enumerate(record_id[start:start + 5]) if ch.isupper())
-        suffix += _ID_CHARS[bits]
-    return record_id + suffix
+    return recordid.to_18(record_id)
 
 
 def today() -> str:

@@ -130,14 +130,23 @@ def inactive(org, names) -> list[str]:
                    if (row.get("RecordType") or {}).get("DeveloperName") == RECORD and row.get(N + "Active__c") is False})
 
 
+def design_row(rows: list[dict]) -> dict | None:
+    """The one of a component's rows that says what it asks now: its newest version that holds a design, the record's own before any other. An older one is never
+    looked at for what the newest left out: that was removed."""
+    return newest([r for r in rows if r.get(N + "FormConfigJSON__c")])
+
+
+def newest(rows: list[dict]) -> dict | None:
+    return max(rows, default=None, key=lambda r: ((r.get("RecordType") or {}).get("DeveloperName") == RECORD, float(r.get(N + "Version__c") or 0)))
+
+
 def component_design(org, name: str) -> dict | None:
-    """The stored design of an existing component (its newest version), as the JSON root Form Builder keeps, or None."""
-    rows = [r for r in component_rows(org, [name]) if r.get(N + "FormConfigJSON__c")]
-    if not rows:
+    """The stored design of an existing component (design_row), as the JSON root Form Builder keeps, or None."""
+    row = design_row(component_rows(org, [name]))
+    if not row:
         return None
-    rows.sort(key=lambda r: ((r.get("RecordType") or {}).get("DeveloperName") == RECORD, float(r.get(N + "Version__c") or 0)), reverse=True)
     try:
-        return json.loads(rows[0][N + "FormConfigJSON__c"])
+        return json.loads(row[N + "FormConfigJSON__c"])
     except ValueError:
         return None
 
