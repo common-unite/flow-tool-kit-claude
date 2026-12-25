@@ -52,10 +52,10 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
+from formdesign import asboard, askedfor, boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import builtrecord  # noqa: E402  the rows a decision says are the section's
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
-from formdesign import built, closing, conditions, correcting, fieldfit, firstdraw, grouprules, hiddenrules, keptasked, original, orgread, placing, replycheck, rowcheck, rulecount, sourcecheck, sourcetext, usefield  # noqa: E402  the plan against the source the person gave
+from formdesign import built, closing, conditions, correcting, editfix, emptybox, fieldfit, firstdraw, grouprules, hiddenrules, keptasked, original, orgread, pagesplit, placing, replycheck, rowcheck, rulecount, sourcecheck, sourcetext, usefield  # noqa: E402  the plan against the source the person gave
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -154,7 +154,65 @@ def whole_sections(plan: dict) -> int:
     return count
 
 
+def apply_edits(plan: dict, given: list, base: pathlib.Path) -> tuple[dict, list, list]:
+    """(the plan with the edits on it and what they asked for kept, a line for each edit, a line for each question kept beside another's)."""
+    asked = askedfor.seen(plan, (base / "design" / "project" / "canvas.json").exists())
+    asked = asked and edits.apply(plan, given)[0] != plan  # a list that changes nothing leaves the plan the very same one: its canvas is told by it (changefind.py)
+    plan = askedfor.stamped(plan) if asked else plan
+    edited, lines = edits.apply(plan, given)
+    if asked:
+        askedfor.record(plan, given, edited, planrules.load_ir(plan, base))
+    return edited, lines, placing.together(plan, edited)
+
+
+def settle(trial: dict, base: pathlib.Path, settings: dict, *, keep_fields: bool = False, check: bool = False, edited: bool = False) -> tuple[list, list]:
+    """Every rule of the design on a plan, in their one order: (what they changed, the rules' names made shorter)."""
+    intros = consistency.intros_back(trial)
+    before = [] if keep_fields else emptybox.restore(trial)  # every rule reads the whole form, whatever was left off it on the last draw (issue 754)
+    # The house defaults first, the same on every draw (consistency.py), then the field ladder and the form-type rules
+    changes = (brandlook.keep_before(trial) + consistency.apply(trial, planrules.load_ir(trial, base), fields=not keep_fields)
+               + ([] if keep_fields else ladder.place(trial) + consistency.follow_principles(trial))  # again: on the fields the ladder placed
+               + ([] if keep_fields else pagesplit.apply(trial))  # a page longer than the design system's own (issue 754)
+               + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
+               # issue 542: a brief's suggested sections, as plan suggestions drawn on the For you to decide board
+               + ([] if check else suggestions.propose_sections(trial, planrules.load_ir(trial, base))))
+    # Last, so nothing above can put it back: the original look adds no content (original.py, the one enforcement point)
+    changes += original.enforce(trial, planrules.load_ir(trial, base), lambda: planrules.normalize(trial, base))
+    changes += builtrecord.rows(trial)
+    changes += grouprules.apply(trial, planrules.load_ir(trial, base))  # and carries the rules the original puts on a group (issue 726)
+    changes += [] if keep_fields else placing.repair(trial)  # a respondent's question on the record it is about, never refused for it (issue 741)
+    changes += [] if keep_fields else emptybox.apply(trial, before) + placing.boxes(trial) + consistency.box_lines(trial) + emptybox.match_words(trial) + consistency.said_twice(trial, intros)  # (issue 754)
+    changes += sourcetext.apply(trial, planrules.load_ir(trial, base))  # each text the form no longer shows is named (issue 656), a box left off just above included
+    changes += fieldnames.apply(trial, base)  # a package field an edit named without its prefix (issue 729)
+    changes += hiddenrules.apply(trial, planrules.load_ir(trial, base))  # and each rule that reads another answer than the original's (issue 712)
+    changes += usefield.notes(trial, edited)  # a note an edit wrote in other words (issue 741)
+    changes += built.look_for_pictures(trial, settings)
+    shorter = conditions.fit_labels(trial)  # a rule's name an edit wrote too long (issue 741)
+    changes += shorter
+    changes += rowcheck.apply(trial)  # last: what the build checks of repeating rows, on the section as it is drawn (issue 726)
+    if askedfor.rows(trial):  # and what the person asked for on the drawn design, over every rule above (issue 754)
+        changes += askedfor.restore(trial) + askedfor.build_new(trial)
+    return changes, shorter
+
+
+def faults(trial: dict, base: pathlib.Path, settings: dict, types, kit) -> tuple[list, list, list, list]:
+    """What the checks refuse on a settled plan, and what they warn of: (errors, warnings, what stops any draw at all, its warnings)."""
+    errors, warnings = checks.check(trial, base, settings, types)
+    for more in (colors.problems(trial), kittypes.problems(trial, base, types) if types else ([], []), parity.problems(trial, base)):
+        errors += more[0]
+        warnings += more[1]
+    # A brand kit without its yes is never drawn, on any draw: the canvas would show a look nobody chose
+    brand, more = brandlook.problems(trial, kit)
+    brand = brand + fieldnames.problems(trial, base) + firstdraw.problems(trial)  # nor a first draw without what was asked for or loaded (issue 717)
+    return errors, warnings, brand, more
+
+
 def main(argv=None) -> int:
+    with publish.Accepted() as accepted:  # a draw that stops on the way leaves the last accepted one as it was (issue 754)
+        return run(argv, accepted)
+
+
+def run(argv, accepted: publish.Accepted) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("plans", nargs="+", help="plan.json files; one canvas holds them all")
     ap.add_argument("--mode", choices=("code", "chat"), default="code",
@@ -239,7 +297,9 @@ def main(argv=None) -> int:
             if args.edits == "-" or pathlib.Path(args.edits).resolve() != old:
                 old.unlink(missing_ok=True)  # an earlier run's: the only one there is this run's
             before_edits = copy.deepcopy(plans[0][1])
-            edited, lines = edits.apply(plans[0][1], given)
+            edited, lines, together = apply_edits(before_edits, given, paths[0].parent)
+            for line in together:
+                print(f"KEPT TOGETHER: {line}")
         except edits.EditError as exc:
             print(f"Stopped: {exc}. Nothing was changed.")
             return 1
@@ -280,25 +340,8 @@ def main(argv=None) -> int:
     for path, plan in plans:
         base = path.parent
         trial = copy.deepcopy(plan)
-        # The house defaults first, the same on every draw (consistency.py), then the field ladder and the form-type rules
-        changes = (brandlook.keep_before(trial) + consistency.apply(trial, planrules.load_ir(trial, base), fields=not args.keep_fields)
-                   + ([] if args.keep_fields else ladder.place(trial) + consistency.follow_principles(trial))  # again: on the fields the ladder placed
-                   + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
-                   # issue 542: a brief's suggested sections, as plan suggestions drawn on the For you to decide board
-                   + ([] if args.check else suggestions.propose_sections(trial, planrules.load_ir(trial, base))))
-        # Last, so nothing above can put it back: the original look adds no content (original.py, the one enforcement point)
-        changes += original.enforce(trial, planrules.load_ir(trial, base), lambda: planrules.normalize(trial, base))
-        changes += builtrecord.rows(trial)
-        changes += grouprules.apply(trial, planrules.load_ir(trial, base))  # and carries the rules the original puts on a group (issue 726)
-        changes += sourcetext.apply(trial, planrules.load_ir(trial, base))  # each text the form no longer shows is named (issue 656)
-        changes += [] if args.keep_fields else placing.repair(trial)  # a respondent's question on the record it is about, never refused for it (issue 741)
-        changes += fieldnames.apply(trial, base)  # a package field an edit named without its prefix (issue 729)
-        changes += hiddenrules.apply(trial, planrules.load_ir(trial, base))  # and each rule that reads another answer than the original's (issue 712)
-        changes += usefield.notes(trial, bool(args.edits))  # a note an edit wrote in other words (issue 741)
-        changes += built.look_for_pictures(trial, org_settings(config, trial))
-        shorter = conditions.fit_labels(trial)  # a rule's name an edit wrote too long (issue 741)
-        changes += shorter
-        changes += rowcheck.apply(trial)  # last: what the build checks of repeating rows, on the section as it is drawn (issue 726)
+        changes, shorter = settle(trial, base, org_settings(config, trial), keep_fields=args.keep_fields, check=args.check, edited=bool(args.edits))
+        changes = changes if trial != plan else []
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
             failed = True
@@ -312,17 +355,11 @@ def main(argv=None) -> int:
         for line in changes if args.mode == "code" or args.check or args.verbose else []:
             print(f"  {line}")
         settings = org_settings(config, trial)
-        errors, warnings = checks.check(trial, base, settings, types)
+        errors, warnings, brand, more = faults(trial, base, settings, types, brandlook.saved_kit(config, trial))
         org_id = (trial.get("intake") or {}).get("org_id")
         if org_id and not settings and config.get("orgs"):
             warnings.append(f"intake.org_id {org_id} is not in {CONFIG_NAME}, so nothing saved for another org is used for it (edition, "
                             "audiences, name prefix): run ftk-start for this org, or correct intake.org_id")
-        for more in (colors.problems(trial), kittypes.problems(trial, base, types) if types else ([], []), parity.problems(trial, base)):
-            errors += more[0]
-            warnings += more[1]
-        # A brand kit without its yes is never drawn, on any draw: the canvas would show a look nobody chose
-        brand, more = brandlook.problems(trial, brandlook.saved_kit(config, trial))
-        brand = brand + fieldnames.problems(trial, base) + firstdraw.problems(trial)  # nor a first draw without what was asked for or loaded (issue 717)
         warnings += more
         warned[path] = warnings
         for w in warnings:
@@ -336,6 +373,19 @@ def main(argv=None) -> int:
             print(f"    {line}")
         if kept is not None:
             print(f"CORRECTED: {keptasked.write(paths[0].parent, kept)} holds the edits without those: use it with --edits, any other error above fixed in it.")
+        elif args.edits:
+            def refused(some: list) -> list:
+                then = apply_edits(before_edits, some, paths[0].parent)[0]
+                settings = org_settings(config, then)
+                settle(then, paths[0].parent, settings, keep_fields=args.keep_fields, edited=True)
+                errors, _, brand, _ = faults(then, paths[0].parent, settings, types, brandlook.saved_kit(config, then))
+                return errors + brand
+            works, without = editfix.working(before_edits, given, refused)
+            for line in editfix.left_out(given, works, without, refused):
+                print(f"    LEFT OUT: {line}")
+            if works:
+                print(f"CORRECTED: {keptasked.write(paths[0].parent, works)} holds the {len(works)} edit(s) that work, checked together: use it with --edits. "
+                      "What was left out is not on the form: the reply says so and why, unless the list you send corrects it.")
         print("Stopped: nothing was written or drawn: plan.json is as it was before this command. "
               + ("Run it again with the whole --edits list, each error above fixed in it." if args.edits else "Fix the errors above and run it again: a fix of the plan goes in as an --edits list."))
         return 1
@@ -349,6 +399,7 @@ def main(argv=None) -> int:
         print("All plans pass.")
         return 0
 
+    accepted.hold(out, [path.parent / "field-audit.csv" for path, _ in plans])
     out.mkdir(parents=True, exist_ok=True)
     ds = (config.get("design_systems") or {}).get("forms") or {}
     slugs = []
@@ -413,7 +464,19 @@ def main(argv=None) -> int:
     if drawn:
         print("Stopped: a board names a picture that would not load, so nothing is published:\n  " + "\n  ".join(drawn))
         return 1
+    own = {g["slug"]: g["boards"] for g in groups if g.get("slug")}  # each form on its own boards: two may ask the same question
+    asked_for = [row for slug, plan, _ in triples for row in asboard.expected(plan, own[slug], whole=talk)]
+    unshown = asboard.missing(out / "project", asked_for)
+    if unshown:  # a change is never said done while the board draws the form as it was (issue 754)
+        print("Stopped: the redrawn board does not show what was asked, so nothing is published and plan.json is as it was:")
+        print("".join(f"  NOT ON THE BOARD: {line}\n" for line in unshown)
+              + "Say so to the person, with what the form can do instead: never that it is done.")
+        return 1
+    asboard.keep(out, asked_for)
+    for line in asboard.unseen(out / "project", asked_for):
+        print(f"NOT DRAWN ON THE CANVAS: {line}")
     write()
+    accepted.done()
     if kit:
         _, standalone, _ = draw(publish.image_refs(files))
         for b in standalone:
@@ -478,7 +541,7 @@ def main(argv=None) -> int:
         closing_out += [f'    {closing.REUSED}: "{line}"' for line in closing.reuses(plan)]
         closing_out += [f'    {closing.CHOICES}: "{line}"' for line in closing.choices(plan)]
         closing_out += [f'    {closing.STATED}: "{line}"' for line in fieldnames.unchecked(plan, base)]
-        closing_out += [f"    {line}" for line in closing.facts(plan, planrules.load_ir(plan, base), args.mode == "chat")]
+        closing_out += [f"    {line}" for line in closing.facts(plan, planrules.load_ir(plan, base), args.mode == "chat", urls)]
         closing_out += [f'    {closing.ORG}: "{line}"' for line in orgread.lines(plan, base)]
         for line in usefield.offers(plan, base / "plan.json") if not closing.in_org(plan) else []:
             print(line)

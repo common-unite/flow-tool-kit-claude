@@ -193,6 +193,10 @@ def reuses(plan: dict) -> list[str]:
     for c in plan.get("components") or []:
         match = c.get("library_match") or {}
         if not match.get("name") or match.get("answer") == "new" or c.get("decision") != "reuse" and not reusedcomponent.worth(match):
+            near = c.get("library_closest") or {}
+            if not match.get("name") and c.get("decision") not in ("reuse", "update") and near.get("why_not") and float(near.get("score") or 0) >= reusedcomponent.STRONG and c.get("key") in sections:
+                title = sections[c["key"]].get("Header_Title__c") or sections[c["key"]].get("Title__c") or "one section"
+                out.append(f"For {title}, {reusedcomponent.called(near)} is close, and is not offered: {str(near['why_not']).removesuffix('.')}. The section is built new.")
             continue
         close = f" ({reusedcomponent.percent(match)})" if match.get("score") else ""
         then = ("which it reuses" if c.get("decision") == "reuse" else "which the build reuses unless you say to build it new"
@@ -227,18 +231,20 @@ def told(plan: dict) -> list[str]:
     return out
 
 
-def facts(plan: dict, ir: dict | None, chat: bool = True) -> list[str]:
+def facts(plan: dict, ir: dict | None, chat: bool = True, images: dict | None = None) -> list[str]:
     """The statements about this form a person acts on, each with how it is said (issue 712): the payment that waits for a flow, a picture nobody
     found in the org, a limit in the source's own table that goes the wrong way."""
+    from . import askedfor, consistency, emptybox, pagesplit  # here: planrules reads this module's neighbours
     waits = paymentstep.waits_for(plan)
     out = [f'{KEPT}: "{line}"' for line in [kept(plan, ir)] if line and not in_org(plan)]
     out += [f'{PAYMENT}: "{paymentstep.waiting(waits)}."'] if waits and not in_org(plan) else []
     out += [f'{PAYMENT}: "{line}."' for line in [not_carried(plan, ir)] if line and not in_org(plan)]
     out += [f'{FLOWS}: "{line}."'.replace('.."', '."') for line in partwords.design(plan)] if not in_org(plan) else []
     out += [f'{CREATES}: "{creates(plan, chat)}"'] if not in_org(plan) else []
-    out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan)]
+    out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan, images)]
     out += [f'{OPEN_RULE}: "{line}"' for line in open_rules(plan)] + [f'{SECOND}: "{line}"' for line in second_contact(plan) if not in_org(plan)]
-    out += [f'{STATED}: "{line}"' for line in [*tables(plan), *told(plan)] if not in_org(plan)]
+    drawn = [*emptybox.said(plan), pagesplit.line(plan), *consistency.outside_lines(plan), *askedfor.new_lines(plan)]
+    out += [f'{STATED}: "{line}"' for line in [*drawn, *tables(plan), *told(plan)] if line and not in_org(plan)]
     out += [f'{STATED}: "{c["change"]}."' for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("always_shown")]
     return out + [f'{TABLE}: "{line}"' for line in steptables.lines(ir)]
 

@@ -112,8 +112,8 @@ def pixel_size(path: pathlib.Path) -> tuple:
 def banner_said(plan: dict) -> str:
     """The look line's banner sentence when the canvas draws Flow Tool Kit's own photo, as the form shows it with no banner
     picture of its own (build-template header.py, pictures: "none"). The reply said "the standard blue look" over a forest
-    photo (issue 469): the line says what is drawn."""
-    state = "shown" if built.missing() else built.pictures(plan)["banner"]
+    photo (issue 469): the line says what is drawn. With a kit on, the picture's own note says it (built.picture_notes)."""
+    state = built.pictures(plan)["banner"] if not built.missing() and built.banner_drawn(plan) == "package" else ""
     if state == "none":
         return " Its banner shows Flow Tool Kit's own photo (sunlight through a forest), as the form does with no banner picture of its own."
     if state == "not built":
@@ -125,10 +125,9 @@ def local_images(plans: list, kit: pathlib.Path | None, copied=()) -> dict:
     """Every image the canvas draws, as local files: the plan's logo and banner (images.*, relative to the plan), each form's
     source screenshot (source.screenshot) keyed source-<slug>, and the package banner photo when no plan has a banner."""
     files = {}
-    state = lambda plan: "shown" if built.missing() else built.pictures(plan)["banner"]
     for slug, plan, base in plans:
         for key, rel in (plan.get("images") or {}).items():
-            if key == "banner" and state(plan) != "shown":
+            if key == "banner" and built.banner_drawn(plan) != "own":
                 continue  # the form does not show it, so nothing draws it
             path = (base / rel) if rel else None
             if path and path.exists() and path.suffix.lower() in IMAGE_EXT:
@@ -137,9 +136,9 @@ def local_images(plans: list, kit: pathlib.Path | None, copied=()) -> dict:
         if shot and (base / shot).exists():
             files[f"source-{slug}"] = base / shot
     own = "banner" in files or "banner" in copied  # a brand kit's banner, copied from the kit, is the form's own
-    states = [state(plan) for _, plan, _ in plans]
-    off = bool(states) and all(s == "off" for s in states)  # no form shows a banner picture (the original look, #419): none is sent
-    if (not own and not off or any(s in ("none", "not built") for s in states)) and kit and (kit / PACKAGE_BANNER["path"]).exists():
+    plain = [plan for _, plan, _ in plans if not built.kit_on(plan)]  # with a brand kit on, the package's photo stands in for nothing (issue 754)
+    off = lambda plan: not built.missing() and built.pictures(plan)["banner"] == "off"  # no form shows a banner picture (the original look, #419): none is sent
+    if (not own and any(not off(p) for p in plain) or any(built.banner_drawn(p) == "package" for p in plain) or not plans) and kit and (kit / PACKAGE_BANNER["path"]).exists():
         files["package-banner" if own else "banner"] = kit / PACKAGE_BANNER["path"]
     return files
 
@@ -156,8 +155,8 @@ def kit_copies(plans: list) -> dict:
     for _, plan, _ in plans:
         states = {} if built.missing() else built.pictures(plan)
         for key, entry in (plan.get("images_from_kit") or {}).items():
-            if states.get(key, "shown") != "shown" and not (key == "logo" and states[key] == "not built"):
-                continue  # the form does not show it, so nothing draws it; the logo is drawn before it is in the org (issue 652)
+            if states.get(key, "shown") not in ("shown", "not built"):
+                continue  # the form does not show it, so nothing draws it; the kit's are drawn before they are in the org (issues 652 and 754)
             if isinstance(entry, dict) and entry.get("from") and entry.get("id"):
                 out.setdefault(key, entry)
     return out
@@ -416,6 +415,39 @@ def drawn_version(mode: str, ds: dict, kits: pathlib.Path | None) -> str | None:
     changed in an earlier release is still this release's kit); Claude Code with a link copies the copy's, so its recorded
     version is all there is."""
     return (None if server_side(mode, ds) else plugin_version(kits) or shipped_version(kits)) or ds.get("kit_version")
+
+
+class Accepted:
+    """The files of the last accepted draw, put back as they were when a redraw stops before it is accepted (issue 754): the canvas, what is sent with it and
+    what was asked never run ahead of plan.json. `hold` before the first file is written, `done` once the checks of the written files pass."""
+
+    def __init__(self):
+        self.folder, self.files, self.were = None, [], {}
+
+    def hold(self, folder: pathlib.Path, files: list) -> None:
+        self.folder, self.files = folder, files
+        self.were = {p: p.read_bytes() for p in self._now()}
+
+    def _now(self) -> list:
+        inside = [p for p in self.folder.rglob("*") if p.is_file() and not p.is_symlink()] if self.folder.is_dir() else []
+        return [*inside, *(p for p in self.files if p.is_file())]
+
+    def done(self) -> None:
+        self.folder = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_) -> None:
+        if self.folder is None:
+            return
+        for path in self._now():
+            if path not in self.were:
+                path.unlink()
+        for path, held in self.were.items():
+            if not path.is_file() or path.read_bytes() != held:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(held)
 
 
 def write_canvas(design: pathlib.Path, all_boards: list, groups: list, style: dict, fonts_href: str | None,

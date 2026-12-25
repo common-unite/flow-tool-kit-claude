@@ -488,19 +488,25 @@ def org_logo(plan: dict) -> bool:
                 or own_header and (banner.get("logo") or banner.get("logoAsset")))
 
 
+def _has_logo(plan: dict) -> bool:
+    """The design has a logo of its own: a file, or its brand kit's, copied from the kit (issue 754: "No logo is loaded" stood beside one)."""
+    return any((plan.get(key) or {}).get("logo") for key in ("images", "images_from_kit"))
+
+
 def logo_line(plan: dict) -> str:
     """The org's logo, as the draft and the build's question say it; "" on a form with its own."""
     if not org_logo(plan):
         return ""
-    if (plan.get("images") or {}).get("logo"):
+    if _has_logo(plan):
         return " Until its logo is loaded into your org, your org's default logo shows in its banner when your org has one."
     return " No logo is loaded for it, so your org's default logo shows in its banner when your org has one."
 
 
 def logo_place(plan: dict, where: str) -> str:
     """The canvas's line below a banner."""
-    until = "Until this form's logo is loaded into your org, your" if (plan.get("images") or {}).get("logo") else "Your"
-    return f"{until} org's default logo shows {where} of the banner above, when your org has one"
+    if _has_logo(plan):  # the banner above is drawn with this form's own (issue 754)
+        return f"The built form shows your org's default logo {where} of its banner, when your org has one, until this form's logo is loaded into your org"
+    return f"Your org's default logo shows {where} of the banner above, when your org has one"
 
 
 # ---------------------------------------------------------------- the question before a build

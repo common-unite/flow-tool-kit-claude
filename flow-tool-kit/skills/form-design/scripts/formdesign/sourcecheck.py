@@ -50,7 +50,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from . import grouprules, original, planrules, requiredness, suggestions
+from . import askedfor, grouprules, original, planrules, requiredness, suggestions
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -288,7 +288,7 @@ class Plan:
         self.page = {}      # id(section): its page
         for p, page in enumerate(planrules.pages(plan)):
             for n, section in enumerate(page.get("sections") or []):
-                self.sections.append((p, section, title_of(section)))
+                self.sections.append((p, section, "" if section.get("continues") else title_of(section)))  # a box that goes on with the one above it (placing.boxes)
                 self.at[id(section)] = f"pages[{p}].sections[{n}]"
                 self.page[id(section)] = page
                 for field in section.get("fields") or []:
@@ -333,20 +333,48 @@ class Check:
 
     # -- reporting
     def add(self, severity: str, code: str, text: str, about: str = "", fix: str = "", edits: list | None = None,
-            addition: str = "") -> None:
-        """One finding. A difference the plan records (changes_from_source `difference`), or an addition the person asked
+            addition: str = "", asked: bool = False) -> None:
+        """One finding. `asked`: this page's or section's own difference is what the person changed on the drawn design (askedfor.py). A difference the plan records (changes_from_source `difference`), or an addition the person asked
         for by name (`additions`), is a NOTE that says so: it is never corrected back."""
         finding = Finding(severity, code, text, str(about or ""), fix, tuple(edits or ()))
         said = self.form.stated.get(finding.key) or self.form.stated.get(code)
         if severity == ERROR and said:
             finding = Finding(NOTE, code, f"{text} Recorded in the plan: {clip(said.get('change') or said.get('why'), 120)}", finding.about)
+        elif severity == ERROR and (asked or askedfor.explains(self.form.plan, code, finding.about)):
+            finding = Finding(NOTE, code, f"{text} Changed on the person's word.", finding.about)
         elif severity == ERROR and addition and addition in self.asked:
             finding = Finding(NOTE, code, f"{text} Added on the person's word ({original.ADDITIONS[addition]}).", finding.about)
         self.findings.append(finding)
 
-    def structure(self, code: str, text: str, about: str = "", fix: str = "", edits: list | None = None, addition: str = "") -> None:
+    def structure(self, code: str, text: str, about: str = "", fix: str = "", edits: list | None = None, addition: str = "", asked: bool = False) -> None:
         """A difference in pages or sections: the original look keeps them, the optimised look regroups on purpose."""
-        self.add(ERROR if self.original else NOTE, code, text, about, fix, edits if self.original else None, addition)
+        self.add(ERROR if self.original else NOTE, code, text, about, fix, edits if self.original else None, addition, asked)
+
+    def by_whom(self, items: list, theirs):
+        """(the ones that are nobody's word, False) and (the ones the person changed, True), each only when it holds any: one change never excuses another."""
+        for asked in (False, True):
+            some = [x for x in items if bool(theirs(x)) is asked]
+            if some:
+                yield some, asked
+
+    def titled_by_person(self, section: dict) -> dict | None:
+        return askedfor.row(self.form.plan, "section", askedfor.section_id(section), "Header_Title__c")
+
+    def person_made(self, section: dict) -> bool:
+        """The person named this section or made it: that it is not one of the original's is their word."""
+        order = askedfor.row(self.form.plan, "section", askedfor.section_id(section), "order") or {}
+        return bool(self.titled_by_person(section) or order.get("made"))
+
+    def person_took(self, entry: dict) -> bool:
+        """The original's section is gone because the person renamed or hid the title it had, or moved every one of its questions elsewhere."""
+        words, plan = same(entry["words"]), self.form.plan
+        for _, section, _ in self.form.sections:
+            hid = askedfor.row(plan, "section", askedfor.section_id(section), "Show_Header__c")
+            if hid and hid["value"] is False and same(numbered(str(section.get("Header_Title__c") or ""))[1]) == words:
+                return True
+        if any(r["what"] == "section" and r["key"] == "Header_Title__c" and same(numbered(str(r.get("was") or ""))[1]) == words for r in askedfor.rows(plan)):
+            return True
+        return {i for i in entry["ids"] if i in self.form.placed} <= askedfor.moved(plan, "field")
 
     def recognise(self, code: str, count: int = 1) -> None:
         """One more use of something original.COMPONENTS or original.WEB names: counted and said once, never a finding."""
@@ -572,41 +600,43 @@ class Check:
                 home = id(source.section_of.get(sid))
                 if sid in rank and sid not in split and sid not in seen.setdefault(home, []):
                     seen[home].append(sid)
-        for ids in seen.values():
-            last = -1
-            for sid in ids:
-                if rank[sid] < last:
-                    before = next(i for i in ids if rank[i] == last)
-                    self.structure("questions.order", f"{source.label(sid)!r} comes after {source.label(before)!r} on the form; the original "
-                                   "asks it before.", sid, "put the questions in the original's order")
-                    return
-                last = rank[sid]
+        late = [(before, sid) for ids in seen.values() for n, sid in enumerate(ids) for before in ids[:n] if rank[before] > rank[sid]]
+        for pairs, asked in self.by_whom(late, lambda pair: askedfor.turned(form.plan, "field", pair[1], pair[0])):
+            sid = pairs[0][1]
+            before = max((b for b, i in pairs if i == sid), key=rank.get)
+            self.structure("questions.order", f"{source.label(sid)!r} comes after {source.label(before)!r} on the form; the original "
+                           "asks it before.", sid, "put the questions in the original's order", asked=asked)
 
     # -- pages and sections
     def pages(self) -> None:
         source, plan = self.source, self.form.plan
         pages = planrules.pages(plan)
+        named_by_person = lambda page: askedfor.row(plan, "page", askedfor.page_id(page), "Page_Label__c") is not None  # noqa: E731
         for p, page in enumerate(pages):
             if planrules.looks_like_id(page.get("Page_Label__c")):
-                self.add(ERROR, "page.title.id", f"Page {p + 1} is named with the source's id, {text_of(page.get('Page_Label__c'))!r}, not words.", str(p + 1))
+                self.add(ERROR, "page.title.id", f"Page {p + 1} is named with the source's id, {text_of(page.get('Page_Label__c'))!r}, not words.", str(p + 1), asked=named_by_person(page))
         if source.pages and len(pages) != source.pages:
             words = f"The original has {source.pages} page(s); the form has {len(pages)}."
             if text_of(plan.get("keep_pages")):
                 self.add(NOTE, "pages.count", f"{words} Recorded in the plan: {clip(plan.get('keep_pages'), 120)}")
             else:
-                self.structure("pages.count", words, fix="keep the original's pages, or record the person's reason in keep_pages")
+                self.structure("pages.count", words, fix="keep the original's pages, or record the person's reason in keep_pages",
+                               asked=plan.get("asked_pages") == {"was": source.pages, "now": len(pages)})
         named = [text_of(page.get("Page_Label__c")) for page in pages if text_of(page.get("Page_Label__c"))
                  and not planrules.looks_like_id(page.get("Page_Label__c"))]
         own = [n for n in named if same(n) not in {same(t) for t in source.page_titles}]
+        theirs = {text_of(page.get("Page_Label__c")) for page in pages if named_by_person(page)}
         if own and source.page_titles:
-            self.structure("page.title", f"Page name(s) {listed(own)} are not the original's, which names its pages {listed(source.page_titles)}.")
+            for some, asked in self.by_whom(own, theirs.__contains__):
+                self.structure("page.title", f"Page name(s) {listed(some)} are not the original's, which names its pages {listed(source.page_titles)}.", asked=asked)
         elif own and all(planrules.GENERIC_PAGE.match(n) for n in own):
             self.recognise("pages", len(own))  # a page the source does not name is called by its number
         elif own and len(pages) > 1:  # a one-page form shows its page's name nowhere
-            self.structure("page.titles.own", f"The original names no pages; the page name(s) {listed(own)} are the form's own.",
-                           fix="name each page by its number (Page 1), or record the person's words in changes_from_source",
-                           edits=[{"at": f"pages[{p}].Page_Label__c", "set": f"Page {p + 1}"} for p, page in enumerate(pages)
-                                  if text_of(page.get("Page_Label__c")) in own])
+            for some, asked in self.by_whom(own, theirs.__contains__):
+                self.structure("page.titles.own", f"The original names no pages; the page name(s) {listed(some)} are the form's own.",
+                               fix="name each page by its number (Page 1), or record the person's words in changes_from_source",
+                               edits=[{"at": f"pages[{p}].Page_Label__c", "set": f"Page {p + 1}"} for p, page in enumerate(pages)
+                                      if text_of(page.get("Page_Label__c")) in some], asked=asked)
 
     def sections(self) -> None:
         """Every section the form shows is a section of the source, with the source's title, number and place, and every
@@ -621,7 +651,8 @@ class Check:
             if self.guardian_only(section.get("fields") or []):
                 continue  # a parent or guardian co-signs in a section of their own: the signature pattern (original.COMPONENTS)
             if planrules.looks_like_id(title):
-                self.add(ERROR, "section.title.id", f"A section on page {p + 1} is titled with the source's id, {title!r}, not words.", title)
+                self.add(ERROR, "section.title.id", f"A section on page {p + 1} is titled with the source's id, {title!r}, not words.", title,
+                         asked=self.titled_by_person(section) is not None)
             number, words = numbered(title)
             entry = by_words.get(same(words)) if title else None
             if entry is not None:
@@ -631,7 +662,8 @@ class Check:
             shown = text_of(section.get("Header_Subtitle__c")) if title else ""
             if shown and same(shown) != same(section.get("subtitle_source")):  # the original look adds none (Q58, issue 486)
                 self.structure("section.subtitle", f"Under {title!r} the form prints {clip(shown)!r}, words the original does not have.", title,
-                               "take the subtitle out", [{"at": f"{form.at[id(section)]}.Header_Subtitle__c", "remove": True}])
+                               "take the subtitle out", [{"at": f"{form.at[id(section)]}.Header_Subtitle__c", "remove": True}],
+                               asked=askedfor.row(form.plan, "section", askedfor.section_id(section), "Header_Subtitle__c") is not None)
         if own and source.frames_unread:
             self.add(NOTE, "section.titles.own", "The read of the original holds its fill boxes and no headings, so the section title(s) "
                      f"{listed([t for _, t in own])} are not compared: they are the titles the page shows, as the spec wrote them.")
@@ -639,55 +671,67 @@ class Check:
             # A page the original prints no headings on is grouped by what it asks (grouped_by_run): a trained pattern, in
             # either look (issue 452). Any other title of the form's own is a difference
             grouped = [t for s, t in own if s.get("grouped_by_run")]
-            invented = [t for s, t in own if not s.get("grouped_by_run")]
+            invented = [(s, t) for s, t in own if not s.get("grouped_by_run")]
             if grouped:
                 self.add(NOTE, "section.titles.grouped", f"The original prints no section titles; the form groups its questions by what they "
                          f"ask, under {listed(grouped)}, as every Flow Tool Kit form does.")
-            if invented:
-                self.structure("section.titles.own", f"The original prints no section titles; the section title(s) {listed(invented)} "
-                               "are the form's own.", fix="show the questions with no section title, as the original does")
+            for some, asked in self.by_whom(invented, lambda x: self.person_made(x[0])):
+                self.structure("section.titles.own", f"The original prints no section titles; the section title(s) {listed([t for _, t in some])} "
+                               "are the form's own.", fix="show the questions with no section title, as the original does", asked=asked)
         seen = {id(entry) for entry, _, _, _ in matched}
         left = [entry for entry in source.sections if id(entry) not in seen and any(i in form.placed for i in entry["ids"])]
-        self.containment({entry["title"] for entry in left})
+        # A section only named otherwise still holds the original's questions: one that left it is said, never covered by the new name (issue 754)
+        named = {}
+        for section, title in unmatched:
+            entry = next((e for e in left if [e["title"]] == self.homes(section.get("fields") or [])), None)
+            if entry is not None:
+                named.setdefault(entry["title"], title)
+        self.containment({entry["title"] for entry in left} - set(named), named)
         if not source.sections:
             return
+        whose = []  # of each section that is not the original's, and each of the original's that is gone: whether the person did that
         for section, title in unmatched:
             home = self.homes(section.get("fields") or [])
             renamed = next((e for e in left if [e["title"]] == home), None)
             if renamed is not None:
                 left.remove(renamed)
                 self.structure("section.title", f"The section title {title!r} is not the original's, which prints {renamed['title']!r}.", title,
-                               "write the original's title", [{"at": f"{form.at[id(section)]}.Header_Title__c", "set": renamed["title"]}])
-            elif home:
+                               "write the original's title", [{"at": f"{form.at[id(section)]}.Header_Title__c", "set": renamed["title"]}],
+                               asked=self.titled_by_person(section) is not None)
+                continue
+            whose.append(self.person_made(section))
+            if home:
                 self.structure("section.invented", f"The section {title!r} is not a section of the original, which asks its questions under {listed(home)}.",
-                               title)
+                               title, asked=whose[-1])
             else:
-                self.structure("section.invented", f"The section {title!r} is not a section of the original and holds none of its questions.", title)
+                self.structure("section.invented", f"The section {title!r} is not a section of the original and holds none of its questions.", title, asked=whose[-1])
         for entry in left:
+            whose.append(self.person_took(entry))
             now = list(dict.fromkeys(title_of(form.placed[i][0]) or "an untitled section" for i in entry["ids"] if i in form.placed))
             self.structure("section.missing", f"The original's section {entry['title']!r} is not a section of the form; its questions are under {listed(now)}.",
-                           entry["title"])
+                           entry["title"], asked=whose[-1])
         titled = sum(1 for _, section, title in form.sections if title and not self.guardian_only(section.get("fields") or []))
         if titled != len(source.sections):
-            self.structure("sections.count", f"The original has {len(source.sections)} section(s); the form has {titled}.")
-        order = [source.sections.index(entry) for entry, _, _, _ in matched]
-        if order != sorted(order):
+            self.structure("sections.count", f"The original has {len(source.sections)} section(s); the form has {titled}.", asked=bool(whose) and all(whose))
+        order = [(source.sections.index(entry), askedfor.section_id(section)) for entry, _, _, section in matched]
+        late = [(a[1], b[1]) for n, b in enumerate(order) for a in order[:n] if a[0] > b[0]]
+        for _, asked in self.by_whom(late, lambda pair: askedfor.turned(form.plan, "section", pair[1], pair[0])):
             self.structure("sections.order", "The sections are not in the original's order, which is "
-                           f"{listed([e['title'] for e in source.sections], 12)}.")
+                           f"{listed([e['title'] for e in source.sections], 12)}.", asked=asked)
         shifted = [(entry, number, section) for entry, number, title, section in matched if number != entry["number"]]
-        if shifted:
+        for shifted, asked in self.by_whom(shifted, lambda x: self.titled_by_person(x[2])):
             said = [f"{entry['words']!r} is {entry['number'] if entry['number'] is not None else 'not numbered'} there and "
                     f"{number if number is not None else 'not numbered'} here" for entry, number, _ in shifted]
             self.structure("sections.numbering", "Section numbers differ from the original: " + "; ".join(said[:SHOWN])
                            + (f"; and {len(said) - SHOWN} more" if len(said) > SHOWN else "") + ".",
                            fix="write each section's title as the original prints it, with its number or with none",
                            edits=[{"at": f"{form.at[id(section)]}.Header_Title__c", "set": entry["title"]} for entry, _, section in shifted],
-                           addition="section_numbers" if all(entry["number"] is None for entry, _, _ in shifted) else "")
+                           addition="section_numbers" if all(entry["number"] is None for entry, _, _ in shifted) else "", asked=asked)
 
-    def containment(self, gone: set) -> None:
+    def containment(self, gone: set, named: dict | None = None) -> None:
         """Each question sits in the section the source asks it in: one finding for each run of questions that left theirs
         (a question after an address left outside its section's box, a signer moved to a section of their own). A source
-        section the form does not have at all (`gone`) is said by its own line, once."""
+        section the form does not have at all (`gone`) is said by its own line, once. `named`: the form's own title of a section that is there under another."""
         source, form = self.source, self.form
         # An address shown by a rule is its own section right under the one the source asks it in: the package shows and
         # hides a section, never a part of one (original.COMPONENTS, address). It is still that section's question
@@ -707,7 +751,8 @@ class Check:
                 continue
             section = form.placed[sid][0]
             there, here = source.section_of.get(sid), numbered(under.get(id(section)) or title_of(section))[1]
-            if same(there["words"] if there else "") != same(here):
+            theirs = numbered((named or {}).get(there["title"], there["title"]))[1] if there else ""
+            if same(theirs) != same(here):
                 moved.setdefault((there["title"] if there else "", title_of(section)), []).append(sid)
         for (there, here), ids in moved.items():
             if all(form.placed[i][1].get("ux_only") for i in ids):
@@ -719,8 +764,9 @@ class Check:
                 continue  # a guardian's parts in the guardian's own section: the signature pattern (original.COMPONENTS)
             was = f"under {there!r}" if there else "outside any titled section"
             now = f"under {here!r}" if here else "in a part with no title"
-            self.structure("question.section", f"The original asks {listed([source.label(i) for i in ids], 3)} {was}; the form asks "
-                           f"{'it' if len(ids) == 1 else 'them'} {now}.", ids[0], "put the question(s) back in the original's section")
+            for some, asked in self.by_whom(ids, askedfor.moved(form.plan, "field").__contains__):
+                self.structure("question.section", f"The original asks {listed([source.label(i) for i in some], 3)} {was}; the form asks "
+                               f"{'it' if len(some) == 1 else 'them'} {now}.", some[0], "put the question(s) back in the original's section", asked=asked)
 
     def homes(self, fields: list) -> list[str]:
         """The source sections a plan section's questions come from, by title, in the source's order."""

@@ -2,7 +2,7 @@
 """The plan and the org's settings, kept inside the review canvas, so a later chat starts from the canvas link alone.
 
     python3 canvas_state.py write _forms/<slug>/plan.json [more plan.json ...] [--out DIR] [--config flow-tool-kit.json]
-    python3 canvas_state.py read <folder> [--into DIR] [--config flow-tool-kit.json] [--use-canvas]
+    python3 canvas_state.py read <folder> [--into DIR] [--config flow-tool-kit.json] [--use-canvas] [--code]
 
 A chat's working folder is emptied between chats. Instead of handing the person plan.json and flow-tool-kit.json to keep
 and attach again, the canvas carries them: project/plan.json (one plan-<slug>.json for each form when a canvas holds
@@ -15,7 +15,8 @@ read   <folder> holds the files as read from the canvas by their paths (ftk-sett
        Each plan is checked against its digest and written to <into>/_forms/<slug>/plan.json; the settings go into
        <into>/flow-tool-kit.json. A plan.json already there that differs is kept, and the run says so: --use-canvas, on
        the person's word, takes the canvas's. A settings file already there (attached, or from a claude.ai Project) is
-       compared org by org: the newer answers win (answered_on), and the run says which it used.
+       compared org by org: the newer answers win (answered_on), and the run says which it used. --code (Claude Code,
+       "get this canvas") also prints what the canvas holds, for the reply, and which org it is for (canvas_holds.py).
 
 The canvas may be shared with a client, so the settings copy holds only the org's Id, name, edition, audiences, brand kit
 link and platforms (plus when they were answered), and this account's design system links: never the org's alias, its
@@ -52,6 +53,14 @@ ABOUT = "Flow Tool Kit: the plan and this org's settings, for a later chat to re
 
 def today() -> str:
     return datetime.date.today().isoformat()
+
+
+def drawn_at(state: dict) -> str:
+    """When the canvas was last drawn, by this computer's clock, to tell canvases of one name apart: its date alone for a canvas that kept no time."""
+    try:
+        return datetime.datetime.fromisoformat(str(state.get("written_at"))).astimezone().strftime("%Y-%m-%d at %H:%M")
+    except ValueError:
+        return str(state.get("written_on") or "on an earlier day")
 
 
 def digest(plan: dict) -> str:
@@ -110,6 +119,7 @@ def snapshot(forms: list[tuple[str, dict]], config: dict, holds: dict | None = N
         if isinstance(ds, dict) and ds.get("url"):
             systems[key] = {k: ds[k] for k in ("title", "url", "kit_version", "installed_on") if ds.get(k)}
     state = {"about": ABOUT, "v": STATE_VERSION, "written_on": today(),
+             "written_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
              "plans": [{"slug": slug, "name": (plan.get("template") or {}).get("Name") or slug, "file": name, "digest": digest(plan)}
                        for (slug, plan), name in zip(forms, names)],
              "orgs": orgs, "design_systems": systems, **({"holds": holds} if holds else {})}
@@ -142,6 +152,12 @@ def write(project: pathlib.Path, forms: list[tuple[str, dict]], config: dict, ho
     run wrote and this one does not (a canvas that held another set of forms)."""
     project.mkdir(parents=True, exist_ok=True)
     state, plans = snapshot(forms, config, holds)
+    try:  # nothing else changed: the time stays, so a draw with no change still sends nothing
+        before = json.loads((project / STATE).read_text(encoding="utf-8"))
+        if before.get("written_at") and {**before, "written_at": 0} == {**json.loads(json.dumps(state)), "written_at": 0}:
+            state["written_at"] = before["written_at"]
+    except (OSError, ValueError, AttributeError):
+        pass
     entries = {}
     for name, plan in plans.items():
         (project / name).write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
@@ -271,7 +287,7 @@ def for_one(state: dict, plan: dict) -> dict:
     return {**state, "orgs": {key: entry} if key else {}}
 
 
-def read(folder: pathlib.Path, into: pathlib.Path, config_path: pathlib.Path, use_canvas: bool = False) -> int:
+def read(folder: pathlib.Path, into: pathlib.Path, config_path: pathlib.Path, use_canvas: bool = False, code: bool = False) -> int:
     state_path = folder / STATE
     if not state_path.exists():
         print("This canvas was drawn before Flow Tool Kit kept the plan in it, so it holds no plan to read (no project/"
@@ -286,10 +302,11 @@ def read(folder: pathlib.Path, into: pathlib.Path, config_path: pathlib.Path, us
     except Unreadable as exc:
         print(f"Stopped: {exc}")
         return 1
-    return restore(state, loaded, into, config_path, use_canvas)
+    return restore(state, loaded, into, config_path, use_canvas, code)
 
 
-def restore(state: dict, loaded: list[tuple[dict, dict]], into: pathlib.Path, config_path: pathlib.Path, use_canvas: bool = False) -> int:
+def restore(state: dict, loaded: list[tuple[dict, dict]], into: pathlib.Path, config_path: pathlib.Path, use_canvas: bool = False,
+            code: bool = False) -> int:
     """Put these plans where every other step looks, and merge the canvas's settings."""
     differs = []
     for entry, plan in loaded:
@@ -326,21 +343,65 @@ def restore(state: dict, loaded: list[tuple[dict, dict]], into: pathlib.Path, co
         return 1
     config, lines = merge_settings(state, config if isinstance(config, dict) else {})
     config_path.write_text(json.dumps(config, indent=1, ensure_ascii=False) + "\n")
-    print(f"{config_path}: this org's settings and the design system links, from the canvas")
+    if state.get("orgs") or state.get("design_systems"):
+        print(f"{config_path}: this org's settings and the design system links, from the canvas")
+    else:
+        print(f"{config_path}: nothing from the canvas, which holds no settings and no design system links")
     for line in lines:
         print(f"  {line}")
-    org = next(iter(state.get("orgs", {}).values()), {}) if state.get("orgs") else {}
+    orgs = state.get("orgs") or {}
+    org = next(iter(orgs.values())) if orgs else {}
+    if code:  # the plan names its org even when the canvas holds no settings for it
+        called = {org_named(state, plan)[1] for _, plan in loaded}
+        org = {"name": called.pop()} if len(called) == 1 else {}
     names = [entry.get("name") or entry["slug"] for entry, _ in loaded]
     what = f"Your {names[0]} form" if len(names) == 1 else "Your forms " + ", ".join(names)
     where = f", for {org.get('name')}" if isinstance(org, dict) and org.get("name") else ""
-    print(f'The line for the reply, as it is: "{what}, last drawn {state.get("written_on") or "on an earlier day"}{where}." '
-          "Name no file. Then do what the person asked: draw_plan.py on the plan, which publishes to the same canvas.")
+    drawn = drawn_at(state) if code else state.get("written_on") or "on an earlier day"
+    print(f'The line for the reply, as it is: "{what}, last drawn {drawn}{where}." '
+          "Name no file. " + ("Then what it holds, below." if code else "Then do what the person asked: draw_plan.py on the plan, which publishes to the same canvas."))
     print("Under it, in this conversation's first reply only, as it is:")
     print(siblings.version_line())
+    if code:
+        if not state.get("written_at"):
+            print("(This canvas kept no time of day: add the time the list of artifacts gives it to that line.)")
+        say_for_code(state, loaded)
+        return 0
     if any((plan.get("build") or {}).get("template_id") for _, plan in loaded):
         print("This form is in the org already. A change to it, one setting included, goes through build-template's changeform.py: "
               "its --edits, its short list, one yes, and only the requests it prints. Never write to the form directly.")
     return 0
+
+
+def say_for_code(state: dict, loaded: list[tuple[dict, dict]]) -> None:
+    """Claude Code builds from here: what each form holds, in words for the reply, and the org each form is for, by its Id, since the
+    canvas never carries an alias."""
+    import canvas_holds
+    print("What the canvas holds, for the reply:")
+    for entry, plan in loaded:
+        if len(loaded) > 1:
+            print(f"  {entry.get('name') or entry['slug']}:")
+        for line in canvas_holds.lines(plan):
+            print(f"  {line}")
+        print(f"  {designed_for(state, plan)}")
+
+
+def designed_for(state: dict, plan: dict) -> str:
+    key, name = org_named(state, plan)
+    if key:
+        return f"The org it was designed for: {name or 'no name on the canvas'}, Id {key}."
+    return "The canvas names no org for it: ask which one to build in, in one line."
+
+
+def org_named(state: dict, plan: dict) -> tuple[str | None, str | None]:
+    """(Id, name) of the org a plan is for: the canvas's settings, else what the plan itself says of it."""
+    key, org = org_entry(state, plan)
+    intake = plan.get("intake") or {}
+    if not key and not intake.get("org_unresolved"):
+        key = intake.get("org_id") or None
+    read = intake.get("org_read") or {}
+    named = read.get("name") if key and str(read.get("org_id") or "")[:15] == str(key)[:15] else None
+    return key, (org.get("name") or named or (intake.get("build_in") or {}).get("name")) if key else None
 
 
 # ---------------------------------------------------------------- command line
@@ -357,6 +418,7 @@ def main(argv=None) -> int:
     r.add_argument("--into", default=".", help="the project folder (default: here)")
     r.add_argument("--config", help="the settings file to write or merge into (default: <into>/flow-tool-kit.json)")
     r.add_argument("--use-canvas", action="store_true", help="replace a plan here that differs, on the person's word")
+    r.add_argument("--code", action="store_true", help="Claude Code: also print what the canvas holds and its org's Id")
     n = sub.add_parser("now", help="what the canvas holds now, from its settings file read just now, for the next draw")
     n.add_argument("plan")
     n.add_argument("file", help="project/ftk-settings.json as the canvas holds it")
@@ -374,7 +436,7 @@ def main(argv=None) -> int:
     if args.cmd == "read":
         into = pathlib.Path(args.into).resolve()
         return read(pathlib.Path(args.folder).resolve(), into, pathlib.Path(args.config) if args.config else into / "flow-tool-kit.json",
-                    args.use_canvas)
+                    args.use_canvas, args.code)
     import draw_plan  # the config finder; imported here because draw_plan imports this module
     paths = [pathlib.Path(p).resolve() for p in args.plans]
     plans = [json.loads(p.read_text()) for p in paths]

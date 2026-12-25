@@ -1,13 +1,13 @@
 ---
 name: ftk-start
-description: Flow Tool Kit (FTK) forms in Salesforce. Load it first, silently (no line before it or "I'll load"), whenever someone wants a form built, converted, designed or changed, even when they never say Flow Tool Kit or Form Template, or names Flow Tool Kit forms. Use for "let's add this form to Salesforce", "can we convert this form?", a PDF, Word file or photo of a form, a FormAssembly, Jotform or other form link, a new form template, flow form or form component, an application, registration or sign-up form, a Repeater or Table, a mockup before building, "can you see my Salesforce org from here?", or "connect the Flow Tool Kit docs". Experience Cloud site pages go to sites-start.
+description: Flow Tool Kit (FTK) forms in Salesforce. Load it first, silently (no line before it or "I'll load"), whenever someone wants a form built, converted, designed or changed, even when they never say Flow Tool Kit or Form Template, or names Flow Tool Kit forms. Use for "let's add this form to Salesforce", "can we convert this form?", a PDF, Word file or photo of a form, FormAssembly, Jotform or other form link, a new form template, flow form or form component, an application, registration or sign-up form, a Repeater or Table, a mockup before building, "can you see my Salesforce org from here?", "get this canvas", or "connect the Flow Tool Kit docs". Experience Cloud site pages go to sites-start.
 ---
 
 # FTK Start
 
-The entry point for building on Flow Tool Kit. A person asks in their own words: this page sorts the request, names the one page or skill that carries it, and holds what is true of every reply. The specialist skills own the detailed work.
+A person asks in their own words: this page sorts the request, names the one page or skill that carries it, and holds what is true of every reply.
 
-**In chat, a form's first canvas** (a PDF, a form link or a described form) runs on two pages and one draw: read [references/first-canvas.md](references/first-canvas.md) next, then the spec guide, `../form-design/references/spec.md`. They load the person's brand, their component library with its design principles, and the source in one step, then draw once. Every other page is for after "All sections drawn", or for the case that names it.
+**In chat, a form's first canvas** (a PDF, a form link or a described form) runs on two pages and one draw: read [references/first-canvas.md](references/first-canvas.md) next, then the spec guide, `../form-design/references/spec.md`. They load the brand, the component library and the source in one step, then draw once. Every other page is for after "All sections drawn", or for the case that names it.
 
 ## What holds in every reply
 
@@ -43,6 +43,7 @@ Decide which it is first; with no source form, `python3 ../../shared/lib/pattern
 
 | The request | The first reply |
 |---|---|
+| **A canvas to build**, in Claude Code ("get this canvas", a link or a name) | [references/get-canvas.md](references/get-canvas.md), now: no question first. Changes in the org wait for a yes |
 | **Advice**: the answer needs no read of their org ("should this be a repeater or a table?", "can you see my org from here?", "what would need Claude Code?") | Answer first: the recommendation, the reason, and the assumption you made in one line. No org-catalog, no setup answers, no question before the answer. For Repeater or Table, load `flow-tool-kit:repeating-data` with the Skill tool (in chat, read its SKILL.md) and use its rule. End with one line offering the next step. Nothing is built and no file is written until they take it |
 | **A source form whose look is not said**: a PDF, a Word document, a screenshot, a photo of a paper form, a FormAssembly form, any web form or an existing Form Template to clean up came with the request, vague or clear, and the request does not say whether to keep its look | **One** plain question, the look, and the turn ends there: "Do you want the form to look like your original (the PDF), or optimised for Flow Tool Kit?", naming the real source, as the read prints it: a form link is read whole before it, in the first reply, never after it. A. Look like your original (recommended) B. Optimised for Flow Tool Kit. Exactly these two options, no Other. It takes the place of the open request's question, so there is one round, never two. No org-catalog and no drawing before the answer. Asked once in a conversation; not asked when the request, or an earlier answer, says which (`../../shared/standards/asking.md`, With a source form) |
 | **Open**: there is no source form, and what the form is for, or how people use it, is not said ("can we build a new form template?", "a new flow form") | **One** plain question about the use case, multiple choice, the best guess first and marked "(recommended)", and the turn ends there. Never a second question beside it. No org-catalog before it, and nothing asked about edition, audience, org, source or the brand kit (under the draft, step 4). Which question: [references/open-approach.md](references/open-approach.md) |
@@ -58,7 +59,7 @@ Decide which it is first; with no source form, `python3 ../../shared/lib/pattern
 
 ### 3b. Org type and the conversion extension, before conversion is planned
 
-The org type (NPSP, Nonprofit Cloud, Sales Cloud) and the Flow Tool Kit extension decide the conversion, never a first canvas: [references/after-first-canvas.md](references/after-first-canvas.md), Org type and the conversion extension.
+The org type (NPSP, Nonprofit Cloud, Sales Cloud) and the Flow Tool Kit extension decide the conversion, never a first canvas: [references/after-first-canvas.md](references/after-first-canvas.md).
 
 ### 4. Setup answers, once per org
 
@@ -81,7 +82,7 @@ A short plan, one line per step, after the reply's printed first line; then each
 
 In chat, [references/first-canvas.md](references/first-canvas.md). In Claude Code: form-migrate, then form-design. Whatever a complete Form Template needs that the source, the brief, the org and the project config did not give is taken as form-design's recommendation, without asking, and written to the plan's `intake` as a default taken. Two things are not gaps and are never assumed: the look of a source form (step 2; `intake.source_fidelity`) and the confirmation of a fillable PDF's read. Nothing else is asked before the draft, the brand kit included (step 4), except what stops the source or the org from being read.
 
-Then the draft, every gap listed as an assumption, and **ask only what blocks the build**, after the draft: [references/after-first-canvas.md](references/after-first-canvas.md), Draft first, then only what blocks the build.
+Then the draft, every gap listed as an assumption, and **ask only what blocks the build**, after the draft: [references/after-first-canvas.md](references/after-first-canvas.md).
 
 ## Where the rest is
 

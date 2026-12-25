@@ -130,7 +130,12 @@ def missing(data: dict, org_id: str, site: bool = False) -> list[str]:
     return needs
 
 
+ANSWERS = ("edition", "edition_source", "audiences", "brand_kit", "brand_found", "platforms")  # what the person said of the org
+
+
 def set_org(data: dict, org_id: str, **values) -> dict:
+    """answered_on is the day of the person's answers, and the newer day wins when a canvas's answers meet these (canvas_state.merge_settings):
+    an alias, a connector or a catalog recorded for the org leaves it as it was (issue 109)."""
     org_id = to_18(org_id)
     org = data["orgs"].setdefault(org_id, {})
     for key in ("name", "alias", "connector", "edition", "edition_source", "catalog"):
@@ -150,7 +155,8 @@ def set_org(data: dict, org_id: str, **values) -> dict:
     for pair in values.get("platforms") or []:
         name, _, flag = pair.partition("=")
         org.setdefault("platforms", {})[name.strip()] = flag.strip().lower() in ("1", "true", "yes")
-    org["answered_on"] = today()
+    if any(values.get(key) is not None for key in ANSWERS):
+        org["answered_on"] = today()
     return org
 
 

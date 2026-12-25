@@ -102,8 +102,10 @@ def to_dc(node, vals: Vals, indent: int = 0) -> str:
 
 def to_react(node, brand: str):
     """The tree as JSON for the fallback page: {"t", "p", "c"} with BRAND resolved, raw markup as {"raw"}."""
-    if isinstance(node, str) or "raw" in node:
+    if isinstance(node, str):
         return node
+    if "raw" in node:
+        return {"raw": node["raw"]}
     props = _brandless(node["p"], brand)
     if not node["t"].startswith("FTK.") and "style" in props:  # a plain element's style names the brand as an artboard does
         props["style"] = props["style"].replace("{{brand}}", brand)

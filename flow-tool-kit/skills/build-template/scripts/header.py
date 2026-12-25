@@ -322,7 +322,7 @@ def brand_images(plan: dict, org=None, rows: list | None = None, org_namespace: 
                         '{"assets": [<rows>], "namespace": <prefix or null>} and run again with --asset-rows <file>.')
     for role, state in pictures(plan).items():
         if state == "not built" and not chat:
-            drawn = plan["images"][role]
+            drawn = (plan.get("images") or {}).get(role) or "from your brand kit"  # a chat's canvas copies the kit's picture (images_from_kit)
             warnings.append(f"The design has a {role} ({drawn}) that the plan's assets do not name, so the form does not show it" +
                             (" and shows Flow Tool Kit's photo" if role == "banner" else "") +
                             f". Load the picture into this org with brand-kit (asked first; its name there goes in assets.{role}), or put an https:// link in assets.{role}.")

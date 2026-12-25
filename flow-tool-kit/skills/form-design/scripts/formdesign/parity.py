@@ -112,6 +112,8 @@ def _picture_problems(plan: dict, where: str, tree) -> list[str]:
         if any("Logo" in n["c"] for n in marks):
             out.append(f"{where}: the place of a logo is marked, and " + ("its picture is there to draw" if wanted else "there is none"))
         wanted = {"shown": PICTURES["banner"], "none": PICTURES["package-banner"], "not built": PICTURES["package-banner"]}.get(shown["banner"])
+        if built.kit_on(plan):  # a kit's own picture, drawn before it is in the org, or none
+            wanted = PICTURES["banner"] if built.banner_drawn(plan) else None
         if picture != wanted:
             out.append(f"{where}: the banner draws {picture or 'no picture'} and the form shows {wanted or 'none that can be drawn'}")
     if tops:
