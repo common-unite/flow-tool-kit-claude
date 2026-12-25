@@ -20,7 +20,9 @@ import difflib
 import html as _html
 import re
 
+import emailbody
 import emaildiff
+import emailexpect
 import letterhead as lh
 import emaillinks
 from emailgate import HIDDEN, OUTLOOK, PLAIN, SUBJECT, TEXT, TITLE, flat, removed, tight
@@ -61,8 +63,16 @@ class NotShown(ValueError):
         self.place = place
 
 
+INLINE = re.compile(r"</?(?:a|abbr|b|big|em|font|i|ins|mark|s|small|span|strong|sub|sup|u)\b[^>]*>", re.I)  # no gap in the words: "Call 555-0142." with its number a link
+
+
 def plain(markup) -> str:
-    return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", str(markup or "")))).strip()
+    return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", INLINE.sub("", str(markup or ""))))).strip()
+
+
+def point(name: str) -> str:
+    """What the label of an answer is told by, however it is written: "Helper: first name" and "Helper First Name:"."""
+    return re.sub(r"[^a-z0-9]", "", str(name).lower())
 
 
 def answers(markup, lists=()) -> set:
@@ -80,6 +90,7 @@ class Block:
 
     def __init__(self, markup: str, tag: str, whole: tuple[int, int], inner: tuple[int, int]):
         self.tag, self.whole, self.inner = tag.lower(), whole, inner
+        self.unit = None  # the list item it is all of: that goes, comes and moves with it, and no empty bullet is left behind (issue 773)
         self.all, self.held, self.opens, self.shuts = markup[whole[0]:whole[1]], markup[inner[0]:inner[1]], markup[whole[0]:inner[0]], markup[inner[1]:whole[1]]
 
 
@@ -103,18 +114,40 @@ def blocks_of(markup: str) -> list[Block]:
             if isinstance(x, re.Match) or Words(markup[x[0]:x[1]], unseen=True).text.strip() or A_HREF.search(markup[x[0]:x[1]])]
 
 
+def units(markup: str, blocks: list[Block]) -> None:
+    """Which list item each paragraph is all of: <li><p>Hat</p></li>."""
+    up, items = [], []
+    for m in re.finditer(r"<!--.*?-->|<(/?)li\b[^>]*>", markup, re.S | re.I):
+        if m[1] is None:
+            continue
+        if not m[1]:
+            up.append(m)
+        elif up:
+            of = up.pop()
+            items.append((of.start(), of.end(), m.start(), m.end()))
+    for b in blocks:
+        if b.tag in ("p", "div") and (of := max((x for x in items if x[1] <= b.whole[0] and b.whole[1] <= x[2]), default=None)):
+            beside = markup[of[1]:b.whole[0]] + markup[b.whole[1]:of[2]]
+            if not Words(beside, unseen=True).text.strip() and not re.search(r"<(?:img|ul|ol|table)\b", beside, re.I):
+                b.unit = (of[0], of[3])
+
+
 class Email:
     """The HTML of one email and what is changed in it: (start, end, what stands there now, the block it is of)."""
 
     def __init__(self, markup: str):
         self.markup, self.edits, self.title, self.said, self.named = str(markup or ""), [], None, [], set()
         self.ops, self.leads, self.anchors, self.as_said, self.new_links, self.kept_lines, self.open = {}, {}, [], set(), set(), set(), []
+        self.hrefs = []  # (from, to, what stands there now, its place, its words, what is done): a button only Outlook shows, which is no link of its words (emailways.py)
+        self.for_body = []  # what is done to the plain-text version too, where the edits do not say it (emailbody.py)
+        self.moved, self.no_links = {}, set()  # {a paragraph that goes to another place: what it says}; the words they want no link on
         notes = [m.span() for m in re.finditer(r"<!--.*?-->", self.markup, re.S)]
         hidden = unseen_spans(self.markup)
         note = {}
         for b in blocks_of(self.markup):
             note[b] = next((self.markup[a:z] for a, z in notes if a <= b.whole[0] < z), "")
             b.unseen = any(a <= b.inner[0] and b.inner[1] <= z for a, z in hidden) or not Words(b.held).text.strip() and bool(Words(b.held, unseen=True).text.strip())
+        units(self.markup, list(note))
         self.blocks = [b for b, x in note.items() if not x or re.match(r"<!--\s*\[if", x)]
         self.notes = {b: note[b] for b in self.blocks}
         self.seen = [b for b in self.blocks if not note[b]]
@@ -166,7 +199,7 @@ class Email:
         self.edits = [e for e in self.edits if e[3] is not block]
         empty = not Words(inner, unseen=block.unseen).text.strip() and not re.search(r"<img\b", inner, re.I)
         whole = empty and block.tag not in ("td", "")
-        self.edits.append((*(block.whole if whole else block.inner), "" if empty else inner, block))
+        self.edits.append((*((block.unit or block.whole) if whole else block.inner), "" if empty else inner, block))
         if by:
             self.ops.setdefault(block, []).append([by, old, new])
 
@@ -181,19 +214,20 @@ class Email:
             self.beside(twin, inner, before, by)
 
     def beside(self, block, inner: str, before: bool, by: str) -> None:
-        model = block if block.tag in ("p", "li") else next(iter(self.lines), None)
-        opened = model.opens if model else "<p>"
-        inside = block.tag == "td"
-        at = (block.inner if inside else block.whole)[0 if before else 1]
-        self.edits.append((at, at, f"{opened}{inner}</{model.tag if model else 'p'}>", None))
-        self.anchors.append((self.edits[-1], self.place(block), by, inner))
+        model = block if block.tag in ("p", "li") else next((b for b in self.lines if b.tag == "p" and not b.unit), None)
+        opened, shut = (model.opens, f"</{model.tag}>") if model else ("<p>", "</p>")
+        if block.unit and by == "below":  # one more item, and no second paragraph in this one
+            opened, shut = self.markup[block.unit[0]:block.inner[0]], self.markup[block.inner[1]:block.unit[1]]
+        at = (block.inner if block.tag == "td" else block.unit if block.unit and by == "below" else block.whole)[0 if before else 1]
+        self.edits.append((at, at, f"{opened}{inner}{shut}", None))
+        self.anchors.append((self.edits[-1], self.place(block), by, inner, (block, before)))
 
     def bare_lists(self) -> list[tuple[int, int]]:
         """Each list all of whose lines were taken out: it goes with them."""
         out = []
         for m in re.finditer(r"<(ul|ol)\b[^>]*>((?:(?!</?(?:ul|ol)\b).)*)</\1\s*>", self.markup, re.S | re.I):
             inside = [e for e in self.edits if m.start(2) <= e[0] and e[1] <= m.end(2)]
-            if inside and any(e[3] is not None and e[3].tag == "li" for e in inside) and not any(e[2] for e in inside):
+            if inside and any(e[3] is not None and (e[3].tag == "li" or e[3].unit) for e in inside) and not any(e[2] for e in inside):
                 left, at = "", m.start(2)
                 for a, z, *_ in sorted(inside, key=lambda e: e[:2]):
                     left, at = left + self.markup[at:a], z
@@ -205,7 +239,7 @@ class Email:
         lists = self.bare_lists()
         edits = [e for e in self.edits if not any(a <= e[0] and e[1] <= z for a, z in lists)] + [(a, z, "") for a, z in lists]
         out, at = [], 0
-        for a, z, x, *_ in sorted([*edits, *([self.title] if self.title else [])], key=lambda e: e[:2]):  # two at one place stay in the order they were put
+        for a, z, x, *_ in sorted([*edits, *self.hrefs, *([self.title] if self.title else [])], key=lambda e: e[:2]):  # two at one place stay in the order they were put
             out += [self.markup[at:a], x]
             at = z
         return "".join([*out, self.markup[at:]])
@@ -217,15 +251,19 @@ class Email:
         for edit in self.edits:
             _, _, x, block = edit
             if block is None:
-                place, by, inner = next((p, by, inner) for e, p, by, inner in self.anchors if e is edit)
+                place, by, inner = next((p, by, inner) for e, p, by, inner, _ in self.anchors if e is edit)
                 now.append(f"<!--[if mso]>{x}<![endif]-->" if place == OUTLOOK else x)
                 lines.append({"place": place, "was": None, "now": flat(inner), "ops": [[by, "", flat(inner)]]})
                 continue
             note = re.match(r"<!--\s*\[if[^\]]*\]>", self.notes[block])
             cover = (lambda text: f"{note[0]}{text}<![endif]-->") if note else (lambda text: text) if block.tag else (lambda text: f"\n<br>{text}")
-            was.append(cover(block.all))
+            was.append(cover(self.markup[slice(*block.unit)] if block.unit and not x else block.all))
             now += [cover(block.opens + x + block.shuts)] if x or block.tag == "td" else []
             lines.append({"place": self.place(block), "was": flat(shown_of(block, block.held)), "now": flat(shown_of(block, x)) or None, "ops": self.ops.get(block, []), "links_only": flat(block.held) == flat(x)})
+        for a, z, x, place, words, op in self.hrefs:
+            was.append(f"<!--[if mso]>{self.markup[a:z]}<![endif]-->")
+            now.append(f"<!--[if mso]>{x}<![endif]-->")
+            lines.append({"place": place, "was": words, "now": words, "ops": [op] if op else [], "links_only": True, "button": True})
         was += [re.match(r"<[^>]*>", self.markup[a:z])[0] + "</ul>" for a, z in self.bare_lists()]
         return {"was": was, "now": now, "said": self.said, "lines": lines}
 
@@ -250,16 +288,100 @@ def words_of(there: dict) -> list[str]:
     return [f"Subject: {there.get('Subject') or ''}", *(plain(b.held) for b in mail.seen if plain(b.held))]
 
 
+CARRIED = ("keep", "let", "use", "leads")  # what every step needs
+WHOLE = ("subject", "heading", "paragraphs", "add", "show", "only", "contact", "points", "notes")  # what is done in one step, and first: each says a whole thing
+
+
+def steps_of(asks: dict) -> list[dict]:
+    """What was asked for, one thing after another in the order it was asked: each is done to the email as the ones before it left it (issue 773: what was added a minute ago "is not in the email").
+    A line that goes, and that another one is put beside, goes after that."""
+    import emailways  # here: it is made of this file's own parts
+    kinds = ("change", *emailways.ALL)
+    if asks.get("steps") is not None:
+        said = [(k, v) for k, v in asks["steps"]]
+    else:
+        said = [(k, x) for k in asks if k in kinds for x in asks.get(k) or []]
+    anchors = lambda k, v: [alike(v[0])] if k in ("after", "below") else [alike(v[1])] if k == "move" and v[1].strip() else []
+    order = list(said)
+    for one in said:
+        if one[0] == "change" and not one[1][1].strip():
+            gone, at = alike(one[1][0]).casefold(), order.index(one)
+            beside = [n for n, (k, v) in enumerate(order) if n > at and any(gone in x.casefold() or x.casefold() in gone for x in anchors(k, v))]
+            if beside:
+                order.insert(beside[-1] + 1, one)
+                del order[at]
+    leads = [v for k, v in order if k == "change" and an_address(v[0]) and an_address(v[1])]  # where a link leads once its words are another number, as they said it
+    asks = {**asks, "leads": leads} if leads else asks
+    whole = {k: v for k, v in asks.items() if k not in (*kinds, "steps")}
+    return [*([whole] if any(whole.get(k) for k in WHOLE) or not order else []), *({**{k: asks[k] for k in CARRIED if k in asks}, k: [v]} for k, v in order)]
+
+
 def edited(there: dict, draft: dict, asks: dict, reaches=lambda text: False, lists=()) -> tuple[str, str, dict]:
-    """`reaches(text)`: whether a line says who to write to. `lists`: {the field that lists an answer's choices: the answer}."""
+    """`reaches(text)`: whether a line says who to write to. `lists`: {the field that lists an answer's choices: the answer}. Of more than one step, each has its own pieces, and the email after it,
+    for the last gate: {"steps": [{"after", "claim"}], "said", "Body"}."""
+    steps = steps_of(asks)
+    try:
+        return in_steps(steps, there, draft, reaches, lists)
+    except NotShown:
+        if len(steps) < 2 or not any(k in WHOLE for k in steps[0]):
+            raise
+        return in_steps([*steps[1:], steps[0]], there, draft, reaches, lists)  # a copy in words of its own, and they gave the new words for that place too
+
+
+def in_steps(steps: list[dict], there: dict, draft: dict, reaches, lists) -> tuple[str, str, dict]:
+    now, done, added, renames = {k: there.get(k) for k in ("Subject", "HtmlValue", "Body")}, [], [], []
+    for step in steps:
+        k = next((k for k in step if k not in CARRIED), "")
+        try:
+            subject, markup, pieces = once(now, draft, {**step, "beside": list(added)}, reaches, lists)
+        except NotThere:
+            if (other := in_new_words(step, k, renames)) is None:
+                raise
+            step = other
+            subject, markup, pieces = once(now, draft, {**step, "beside": list(added)}, reaches, lists)
+        now = {"Subject": subject, "HtmlValue": markup, "Body": pieces.get("Body", now["Body"])}
+        done.append({"after": now, "claim": pieces})
+        added += [step[k][0][1]] if k in ("after", "below") else []
+        renames += [step[k][0]] if k == "change" and step[k][0][1].strip() else []
+    if len(done) == 1:
+        return subject, markup, pieces
+    out = {"steps": done, "said": list(dict.fromkeys(x for s in done for x in s["claim"]["said"])), "lines": [x for s in done for x in s["claim"]["lines"]]}
+    return subject, markup, {**out, **({"Body": now["Body"]} if now["Body"] != there.get("Body") else {})}
+
+
+def in_new_words(step: dict, k: str, renames: list) -> dict | None:
+    """The same ask on words as the email had them before a change that was asked for first; None where that makes no other ask of it."""
+    if k in WHOLE or k in ("picture", "no_picture", ""):
+        return None
+    of = step[k][0]
+    two = [of] if isinstance(of, str) else list(of)
+    for old, new in renames:
+        for n in (0, 1) if k == "move" else (0,):
+            if in_words(two[n], new, new) is None and (put := in_words(two[n], old, new)) is not None:
+                two[n] = put
+    return {**step, k: [two[0] if isinstance(of, str) else two]} if two != ([of] if isinstance(of, str) else list(of)) else None
+
+
+def once(there: dict, draft: dict, asks: dict, reaches=lambda text: False, lists=()) -> tuple[str, str, dict]:
+    """One step."""
     def said(markup) -> set:
         return answers(markup, lists)
     subject, mail, new = str(there.get("Subject") or ""), Email(there.get("HtmlValue")), Email(draft.get("HtmlValue"))
-    was_subject, mail.subject_ops, mail.plain, mail.plain_ops = subject, [], str(there.get("Body") or ""), []
+    was_subject, mail.subject_ops = subject, []
+    mail.plain, mail.added = str(there.get("Body") or ""), asks.get("beside") or []
     keep, let = asks.get("keep") or {}, {alike_key(x) for x in asks.get("let") or []}
     if asks.get("subject"):
         subject = stored(asks["subject"])
         mail.subject_ops.append(["subject", was_subject, subject])
+    mail.said += asks.get("notes") or []
+    for was, now, label in asks.get("points") or []:  # a copy of another form's email: a line whose answer this form asks under another field (emailfirst.fitted_to)
+        now = now.strip("{}")
+        for b in mail.blocks:
+            if any(bare(m) == bare(was) for m in STORED.findall(mail.now(b))) and point(STORED.split(flat(mail.now(b)))[0]) == point(label):
+                old = mail.now(b)
+                held = next(m for m in STORED.findall(old) if bare(m) == bare(was))
+                mail.put(b, STORED.sub(lambda m: stored("{{%s}}" % now) if m[1] == held else m[0], old), "points", held, now)
+                mail.named.add(bare(was))
     if asks.get("heading"):
         if not (head := mail.heading()):
             raise NotThere("the email in the org has no heading to change. Ask them whether to draw the whole email again (--redraw)", words_of(there))
@@ -296,22 +418,66 @@ def edited(there: dict, draft: dict, asks: dict, reaches=lambda text: False, lis
                 beside(mail, new, b, said, reaches)
     if (who := str(asks.get("contact") or "").strip()) and flat(_html.escape(who)) not in flat(mail.text()):
         subject = to_write(mail, there, subject, who, reaches)
+    import emailways  # here: it is made of this file's own parts
+    mail.no_links = {words for words, to in asks.get("link") or [] if to.strip().casefold() == emailways.OFF}
+    emailways.apply(mail, there, asks)
+    emailways.linked_words(mail)
     if was_subject != subject and (title := re.search(r"<title\b[^>]*>(.*?)</title>", mail.markup, re.S | re.I)) and _html.unescape(title[1]).strip() == was_subject.strip():
         mail.title = (*title.span(1), _html.escape(subject))
     if not mail.open:
         follow(mail)
-        links_follow(mail, keep, str(asks.get("use") or ""))
+        links_follow(mail, keep, str(asks.get("use") or ""), asks.get("leads") or [])
     left_out(mail, there, subject, asks, lists)
-    how_many_places(mail)
+    body, says = in_the_body(mail, there, subject, asks)
+    how_many_places(mail, body != mail.plain)
+    mail.said += [for_eyes(x) for x in says]
     pieces = mail.pieces()
     pieces["lines"] += claimed(mail, there, was_subject, subject)
     pieces.update({"may_go": sorted(mail.named | set(asks.get("let") or []) | set(keep)), "leads": [list(x) for x in mail.leads.items()], "as_said": sorted(mail.as_said),
-                   "asked": {"keep": sorted(keep), **{k: asks.get(k) for k in ("subject", "heading", "change", "paragraphs", "let", "only", "contact")}, "drawn": [x for b in new.lines for x in (flat(b.held),)] + [flat(written(x)) for x in keep.values() if x] + sorted(mail.kept_lines)}})
+                   "asked": {"keep": sorted(keep), **{k: asks.get(k) for k in ("subject", "heading", "change", "paragraphs", "let", "only", "contact", "points", *emailways.ALL, "show", "add", "texts", "beside", "keep_lines")}, "drawn": [x for b in new.lines for x in (flat(b.held),)] + [flat(written(x)) for x in keep.values() if x] + sorted(mail.kept_lines)}})
     for line in pieces["lines"]:
         line["new_links"] = any(flat(shown_of(b, b.held)) == line["was"] for b in mail.new_links) or any(re.match(r"\s*<", str(x)) for x in [*(asks.get("paragraphs") or []), asks.get("heading") or "", *(n for _, n in asks.get("change") or [])])
-    if mail.plain != str(there.get("Body") or ""):
-        pieces["Body"] = mail.plain
+    of = {id(e): [by, "", flat(inner)] for e, _, by, inner, _ in mail.anchors}
+    pieces["edits"] = [{"a": a, "z": z, "now": x, "ops": [of[id(e)]] if b is None else mail.ops.get(b, [])} for e in mail.edits for a, z, x, b in [e]] + [{"a": a, "z": z, "now": x, "ops": [op] if op else []} for a, z, x, _, _, op in mail.hrefs]  # for the half of the gate that reads each byte (emailexact.py)
+    pieces["edits"] += [{"a": mail.title[0], "z": mail.title[1], "now": mail.title[2], "ops": mail.subject_ops}] if mail.title else []
+    pieces.update({"lists": mail.bare_lists(), "subject_ops": mail.subject_ops, "body_says": says})
+    if body != mail.plain:
+        pieces["Body"] = body
     return subject, mail.text(), pieces
+
+
+def in_the_body(mail: Email, there: dict, subject: str, asks: dict) -> tuple[str, list[str]]:
+    """The plain-text version after it, and what the question says where it stays as it was. One that the last gate would not have as exact stays too: no ask is ever stopped by it."""
+    body, says = emailbody.follow(mail.plain, for_the_body(mail, asks))
+    asked = {k: v for k, v in asks.items() if k not in CARRIED}
+    if not says and emailexpect.the_plain({**there, "Body": mail.plain}, {"Subject": subject, "HtmlValue": mail.text(), "Body": body}, asked, []):
+        return mail.plain, [f"{emailbody.STAYS} stays as it is, with its old words."]
+    return body, says
+
+
+def for_the_body(mail: Email, asks: dict) -> list[tuple]:
+    """What was done to the email, as the plain-text version has it done (emailbody.py)."""
+    if asks.get("change") or asks.get("link"):
+        return list(dict.fromkeys(mail.for_body))
+    out, last = [], {}
+    if asks.get("after"):
+        return [("then", old, asks["after"][0][1]) for b in mail.shown for by, old, _ in mail.ops.get(b, []) if by == "after"]
+    if asks.get("below"):
+        return [("in", " ".join(asks["below"][0][1].split()), flat(shown_of(b, b.held)), False) for _, place, _, _, (b, _) in mail.anchors if place == TEXT]
+    moves = [x for x in mail.for_body if x[0] == "move"]
+    if moves:
+        return moves
+    for b in mail.shown:
+        if any(e[3] is b for e in mail.edits) and (was := flat(shown_of(b, b.held))) != (now := flat(shown_of(b, mail.now(b)))):
+            out.append(("line", was, now) if now else ("out", was))
+    gone = {x[1] for x in out if x[0] == "out"}
+    for _, place, by, inner, (block, before) in mail.anchors:
+        if place == TEXT and by != "picture" and (new := flat(inner)):
+            beside = flat(shown_of(block, mail.now(block))) or flat(shown_of(block, block.held))
+            comes = ("in", new, last.get((block, before)) if not before and (block, before) in last else beside, before)
+            last[block, before] = new
+            out.insert(next((n for n, x in enumerate(out) if x == ("out", beside)), len(out)) if beside in gone else len(out), comes)
+    return out
 
 
 def to_write(mail: Email, there: dict, subject: str, who: str, reaches) -> str:
@@ -337,34 +503,24 @@ def to_write(mail: Email, there: dict, subject: str, who: str, reaches) -> str:
 
 
 def claimed(mail: Email, there: dict, was: str, subject: str) -> list[dict]:
-    """The subject, the page's title and the plain-text copy, as the last gate reads them."""
+    """The subject and the page's title, as the last gate reads them."""
     out = [{"place": SUBJECT, "was": was, "now": subject, "ops": mail.subject_ops}] if was != subject or mail.subject_ops else []
     if mail.title:
         out.append({"place": TITLE, "was": was, "now": subject, "ops": mail.subject_ops})
-    before, after = (list(filter(str.strip, x.splitlines())) for x in (str(there.get("Body") or ""), mail.plain))
-    if before != after:
-        for how, i, j, k, m in difflib.SequenceMatcher(None, before, after, False).get_opcodes():
-            if how == "equal":
-                continue
-            for n in range(max(j - i, m - k)):
-                a, b = before[i + n] if i + n < j else None, after[k + n] if k + n < m else None
-                ops = [op for op in mail.plain_ops if a and flat(op[1]) in flat(a)] if a is not None else [op for op in mail.plain_ops if b and flat(op[2]) == flat(b)]
-                out.append({"place": PLAIN, "was": a, "now": b, "ops": ops})
     return out
 
 
-def how_many_places(mail: Email) -> None:
+def how_many_places(mail: Email, in_body: bool) -> None:
     """Words that changed in more places than one: each place is named."""
     where: dict = {}
     for by, old, new in mail.subject_ops:
         where.setdefault((old, new), []).append(SUBJECT) if by == "change" else None
     for block, ops in mail.ops.items():
         for by, old, new in ops:
-            if by != "drawn" and old:
+            if by not in ("drawn", "move") and old:
                 where.setdefault((old, new), []).append(mail.place(block))
-    for by, old, new in mail.plain_ops:
-        where.setdefault((old, new), []).append(PLAIN) if old else None
     for (old, new), places in where.items():
+        places += [PLAIN] * (in_body and TEXT in places)
         if len(places) > 1:
             each = list(dict.fromkeys(places))
             mail.said.append(f"\"{for_eyes(old)}\" is in {' and in '.join(each)}: it changes in both." if len(each) == len(places) == 2 else
@@ -378,7 +534,7 @@ def for_eyes(text: str) -> str:
 def follow(mail: Email) -> None:
     """Every copy of words that change changes with them: the hidden preview text, what only Outlook shows, and the plain-text copy (issue 762: Outlook's readers were told two weeks, everybody else
     three). One that has words that change in a sentence of its own is a stop, with where it is."""
-    changed = [(b, Words(b.held), mail.words(b)) for b in mail.shown if any(e[3] is b for e in mail.edits)]
+    changed = [(b, Words(b.held), Words(mail.moved[b]) if b in mail.moved else mail.words(b)) for b in mail.shown if any(e[3] is b for e in mail.edits)]
     standing = [flat(mail.now(b)) for b in mail.shown if not any(e[3] is b for e in mail.edits)]
 
     def stands(sentence: str) -> bool:
@@ -405,22 +561,6 @@ def follow(mail: Email) -> None:
                     mail.put(copy, here.reworded(a, z, words), "copy", here.said(a, z), words)
             if stale(Words(mail.now(copy), unseen=copy.unseen).said(0, 10 ** 6) if mail.now(copy) else "", text, new, stands):
                 raise NotShown(f"{mail.place(copy)} has a copy of words that change, in words of its own: \"{for_eyes(held.said(0, len(held.text)))}\"", mail.place(copy))
-    if not mail.plain.strip():
-        return
-    for block, was, now in changed:
-        text, new = was.said(0, len(was.text)), now.said(0, len(now.text)) if now.text.strip() else ""
-        for old, words in [*((o, n) for _, o, n in mail.ops.get(block, []) if len(o.split()) > 1), (text, new), *phrases(text, new)]:
-            here = Words(mail.plain, html=False)
-            if old and old != words and (hits := [x for x in here.find(old) if not stands(sentence_at(here, *x))]):
-                a, z = hits[0]
-                mail.plain = here.reworded(a, z, words)
-                mail.plain_ops.append(["copy", old, words])
-        for line in mail.plain.splitlines():
-            if text != new and stale(line, text, new, stands):
-                raise NotShown(f"{PLAIN} has a copy of words that change, in words of its own: \"{for_eyes(line.strip())}\"", PLAIN)
-    for _, _, by, inner in mail.anchors:
-        mail.plain = mail.plain.rstrip() + "\n\n" + flat(inner)
-        mail.plain_ops.append([by, "", flat(inner)])
 
 
 def phrases(was: str, now: str) -> list[tuple[str, str]]:
@@ -457,7 +597,7 @@ def stale(copy: str, was: str, now: str, stands) -> bool:
     return False
 
 
-def links_follow(mail: Email, keep: dict, use: str) -> None:
+def links_follow(mail: Email, keep: dict, use: str, given: list) -> None:
     """A link whose words are its own address leads to the new one when they change (issue 762: a new number still called the old one). Where that cannot be told it is asked."""
     stay, open_ones = {alike_key(k) for k in keep}, []
     for _, _, now, block in [e for e in mail.edits if e[3] is not None]:
@@ -474,6 +614,7 @@ def links_follow(mail: Email, keep: dict, use: str) -> None:
                 if before == "no" and was[0] == href:
                     continue  # it was so before
                 leads = emaillinks.led(href, was[1], words) if was and was[0] == href else None
+                leads = leads or next((new for old, new in given if emaillinks.same(old, href) and re.match(r"https?://|mailto:|tel:|sms:", new, re.I)), None)
                 if leads:
                     spots.append((span, href, leads, words))
                 elif alike_key(href) in stay:
@@ -508,7 +649,7 @@ def left_out(mail: Email, there: dict, subject: str, asks: dict, lists) -> None:
         words = {emaildiff.as_written(where): emaildiff.as_written(caption) for _, caption, where in emaildiff.Page(was).goes}
         return out + [("link" if what.startswith("link") else "picture", where, words[where]) for what, where in goes[0] - goes[1] if mail.leads.get(where) is None]
     texts = {what: " ".join([subject, mail.text()]).count("{{{%s.%s}}}" % (lh.SUBMISSION, what)) for what in STORED.findall(" ".join([str(there.get("Subject") or ""), mail.markup]))}
-    spots = [(b, b.held, mail.now(b)) for b in dict.fromkeys(e[3] for e in mail.edits if e[3] is not None) if b not in mail.copies]
+    spots = [(b, b.held, mail.moved.get(b, mail.now(b))) for b in dict.fromkeys(e[3] for e in mail.edits if e[3] is not None) if b not in mail.copies]
     for b, was, now in [*spots, (None, str(there.get("Subject") or ""), subject)]:
         for what, key, words in leaving(was, now):
             if alike_key(key) in stay:
@@ -582,13 +723,15 @@ def change(mail: Email, there: dict, subject: str, old: str, words: str) -> str:
             mail.said.append(f"The subject has \"{of_subject.said(*other[0])}\", in other letters: it stays as it is.")
     if len(top) > 1 or len({plain(mail.now(b)) for b in held if b in mail.shown}) > 1 or any(len(x) > 1 for b, x in held.items() if b in mail.shown):
         raise NotThere(f"\"{old}\" is in the email more than once: give more of the words around it", words_of(there), old)
-    if not top and not held and len(hits := Words(mail.plain, html=False).find(old)) == 1:  # the plain-text copy has words of its own
-        mail.plain = Words(mail.plain, html=False).reworded(*hits[0], words)
-        mail.plain_ops.append(["change", old, words])
+    if not top and not held and len([1 for x, _ in emailbody.rows_of(mail.plain) for _ in emailbody.spots(x, old)]) == 1:  # the plain-text version has words of its own
+        mail.for_body.append(("words", old, words))
         return subject
     if not top and not held:
         if words.strip() and (place := next((s for s in sentences(mail, subject) if Words(s, html=False).find(words)), None)):
             mail.said.append(f"The email does not say \"{old}\", and it says \"{words}\" already: \"{place}\".")
+            return subject
+        if an_address(old) and an_address(words) and any(emaillinks.same(words, x) for x in addresses_in(mail.markup)):
+            mail.said.append(f"No link leads to {old}, and one leads to {words} already.")
             return subject
         near_it = max(sentences(mail, subject), key=lambda s: difflib.SequenceMatcher(None, alike(old).casefold(), alike(s).casefold(), False).find_longest_match().size, default="")
         led = " It is where a link leads, and no word of it: give the words of the link." if an_address(old) and any(emaillinks.same(old, x) for x in addresses_in(mail.markup)) else ""
@@ -603,8 +746,11 @@ def change(mail: Email, there: dict, subject: str, old: str, words: str) -> str:
                 mail.named |= set(addresses_in(mail.now(b))) - set(addresses_in(now))
             same = now == mail.now(b)
             mail.put(b, now, "change", here.said(a, z), put)
+            mail.for_body += [("words", here.said(a, z), put)] if b in mail.shown and not same else []
             if same or Words(words, html=False).find(old, True) or b in mail.shown:
                 break
+    if top and not held and mail.plain.strip() and any(emailbody.spots(x, old) for x, _ in emailbody.rows_of(mail.plain)):
+        mail.for_body.append(("words", of_subject.said(*top[0]), words))
     if top:
         mail.subject_ops.append(["change", of_subject.said(*top[0]), words])
         return of_subject.reworded(*top[0], words).strip()
@@ -623,7 +769,7 @@ def readdressed(mail: Email, subject: str, old: str, new: str) -> str | None:
             put = re.sub(r"^(https?://)(?!www\.)", r"\1www.", put, flags=re.I)
         return put + ("/" if path.endswith("/") and not put.endswith("/") and new.count("/") <= 2 else "") + (mark + rest if "?" not in put and "#" not in put else "")
     for b in mail.blocks:
-        now, spots = mail.now(b), []
+        now, spots, labels = mail.now(b), [], []
         for href, words, span in Words(now, unseen=True).anchors():
             if emaillinks.same(old, href):
                 spots.append((span, href, moved(href), words))
@@ -640,12 +786,25 @@ def readdressed(mail: Email, subject: str, old: str, new: str) -> str | None:
             mail.leads[href] = leads
             mail.named.add(href)
             count += 1
+            labels += [["address", flat(_html.escape(words)), flat(_html.escape(label))]] if label and label != words and inner and not b.unseen else []
             line = f"The link on \"{for_eyes(label or words)}\" leads to {leads} now, and it led to {href}." if words else f"A link leads to {leads} now, and it led to {href}."
             mail.said += [line] if line not in mail.said else []
         was, here = flat(shown_of(b, mail.now(b))), flat(shown_of(b, now))
-        mail.put(b, now, *(("address", was, here) if was != here else ()))
+        mail.put(b, now)
+        if was != here:
+            mail.ops.setdefault(b, []).extend(labels[::-1] or [["address", was, here]])
+    import emailways
+    for button in emailways.outlook_buttons(mail):
+        if emaillinks.same(old, button.href):
+            leads = moved(button.href)
+            mail.hrefs.append(button.leads(leads, None))
+            mail.leads[button.href] = leads
+            mail.named.add(button.href)
+            count += 1
+            mail.said.append(f"The button \"{for_eyes(button.words)}\" that only Outlook shows leads to {leads} now, and it led to {button.href}.")
     if not count:
         return None
+    mail.for_body.append(("address", old, new, True))
     for b in mail.blocks:
         while hits := [x for x in mail.words(b).find(old) if mail.words(b).said(*x) != new]:
             here = mail.words(b)
@@ -811,6 +970,11 @@ def counted(markup) -> dict:
 
 def outside(before: str, after: str, pieces: dict) -> list[str]:
     """What the two do not have alike once the pieces that were changed are taken away on both sides: read from the two emails themselves, never from what was meant."""
+    if "steps" in pieces:
+        out = []
+        for step in pieces["steps"]:
+            out, before = out + outside(before, step["after"]["HtmlValue"], step["claim"]), step["after"]["HtmlValue"]
+        return out + ["what the last of them leaves"] * (before != after)
     a, b, was, now = map(counted, (before, after, "".join(pieces["was"]), "".join(pieces["now"])))
     out = []
     for what in a:

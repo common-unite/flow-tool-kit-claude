@@ -27,6 +27,7 @@ TOKEN = re.compile(rf"{IF_OUTLOOK}|<!--.*?-->|{UNSEEN}|{A_TAG}|{A_MERGE}|&(?:#\d
 PLAIN = re.compile(rf"{A_MERGE}|.", re.S)
 ADDRESS = re.compile(r"(?:https?://|www\.)[^\s<>\"]*[^\s<>\".,;:!?)]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}\b(?:/[^\s<>\"]*[^\s<>\".,;:!?)])?")
 INLINE_CLOSED, INLINE_OPEN = r"(?:</(?:a|b|strong|i|em|u|s|span|font)\s*>)+", r"(?:<(?:a|b|strong|i|em|u|s|span|font)\b[^>]*>)+$"
+EMPTY = re.compile(r"<(b|strong|i|em|u|s|span|font|small|big|mark)\b[^>]*></\1\s*>", re.I)
 A_HREF = re.compile(r"""(\bhref\s*=\s*)(?:"([^"]*)"|'([^']*)')""", re.I)
 HIDES = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden|mso-hide\s*:\s*all|max-height\s*:\s*0(?:px)?\s*(?:!important\s*)?(?:;|$)|opacity\s*:\s*0(?:\.0+)?\s*(?:;|$)", re.I)  # of a style: nobody sees it
 A_STYLE = re.compile(r"""\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
@@ -64,7 +65,7 @@ def bare(name: str) -> str:
 
 def written(text: str) -> str:
     text = str(text).strip()
-    out = stored(text if text.startswith("<") else _html.escape(text))
+    out = stored(text if text.startswith("<") else re.sub(r"[ \t\r]*\n[ \t]*", "<br />", _html.escape(text)))  # a line that ends is one there too
     return re.sub(r"\s*/>", " />", out).replace("&#160;", "&nbsp;")
 
 
@@ -247,4 +248,7 @@ class Words:
         for p, q, words in sorted(edits, key=lambda e: (e[0], e[1])):
             parts += [self.markup[at:p], words]
             at = max(at, q)
-        return "".join([*parts, self.markup[at:]])
+        out = "".join([*parts, self.markup[at:]])
+        while self.html and (left := next((m for m in EMPTY.finditer(out) if m[0] not in self.markup), None)):  # a tag that held only words that went is not left behind, empty
+            out = out[:left.start()] + out[left.end():]
+        return out

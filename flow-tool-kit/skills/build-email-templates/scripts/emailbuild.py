@@ -57,6 +57,7 @@ import brandimages  # noqa: E402  this org's names for the brand kit's pictures
 import emaillook  # noqa: E402  the one letterhead, shared with form-design's canvas
 import letterhead as lh  # noqa: E402
 import emailedit  # noqa: E402  a change to an email the org has, in the email as it is
+import emailgate  # noqa: E402  the last gate
 import ownfile  # noqa: E402  the proof that a file is this skill's own
 import listfields as lf  # noqa: E402  several choices in one answer, as a list a person can read
 from originallook import is_original  # noqa: E402  the original-look test, shared with form-design and build-template
@@ -251,8 +252,11 @@ def asset_url(name: str, org: dict, problems: list, where: str) -> str | None:
 
 # ---------------------------------------------------------------- checks
 
+INLINE = re.compile(r"</?(?:a|abbr|b|big|em|font|i|ins|mark|s|small|span|strong|sub|sup|u)\b[^>]*>", re.I)  # no gap in the words: "Call 555-0142." with its number a link
+
+
 def plain(markup: str) -> str:
-    return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", markup or ""))).strip()
+    return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", INLINE.sub("", markup or "")))).strip()
 
 
 def paragraphs(body: list) -> int:
@@ -299,7 +303,7 @@ def put_in(email: dict) -> dict:
     """What is put in an email the org has, as an email to be checked."""
     asks = email["asks"]
     return {**{k: email[k] for k in ("name", "label", "to", "to_later", "choices_note") if k in email}, "subject": asks.get("subject") or "As it is", "heading": asks.get("heading") or "As it is",
-            "body": [*(asks.get("paragraphs") or []), *(asks.get("add") or []), *(new for _, new in asks.get("change") or []), *("{{%s}}" % x for x in asks.get("show") or [])]}
+            "body": [*(asks.get("paragraphs") or []), *(asks.get("add") or []), *(x[1] for k, x in [*(asks.get("steps") or []), *((k, x) for k in ("change", "after", "below") for x in asks.get(k) or [])] if k in ("change", "after", "below")), *("{{%s}}" % x for x in asks.get("show") or [])]}
 
 
 def check_email(use: str, email: dict, plan: dict, fields: set | None, whole: bool = True) -> list:
@@ -611,6 +615,11 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
             local += [("warning", f"emails.{use}: the choices of {f['source_label']} are in the order the org listed them, which may not be the form's: put the question's options "
                                   "in the plan (pages) in the form's order, and build again") for f in unsaid]
             markup = lh.html(email, images, head, style)
+            asked_too = email["asks"] if there else email.get("ways") or {}  # with the pictures of this org's brand kit, as it serves them
+            for p in [p for k, p in asked_too.get("steps") or [] if k == "picture"]:
+                p.update({"src": images.get(p["role"]) or "", "alt": head.get(f"{p['role']}_alt") or (head.get("org") if p["role"] == "logo" else "") or ""})
+                if not p["src"]:
+                    local.append(("error", f"emails.{use}: the brand kit's {p['role']} is not in this org as a public picture, so no email can show it. brand-kit loads it, asked first; then the same command again"))
             entry = {"name": name, "label": email.get("label") or default_label(form, use, name), "use": use,
                      "label_given": bool(email.get("label")), "shared": bool(email.get("shared")),
                      "subject": "", "html": "", "preview": lh.merge_sample(lh.inner_body(markup), sample),
@@ -620,6 +629,11 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
             try:
                 entry["subject"] = lh.merge_lightning(email.get("subject", ""))
                 entry["html"] = lh.merge_lightning(markup)
+                if asked_too and not there:
+                    drawn = {"Subject": entry["subject"], "HtmlValue": entry["html"], "Body": None}
+                    entry["subject"], entry["html"], pieces = emailedit.edited(drawn, {}, {**asked_too, "use": use})
+                    emailgate.last(drawn, {"Subject": entry["subject"], "HtmlValue": entry["html"], "Body": None}, {**pieces, "asks": asked_too})
+                    entry["preview"] = lh.merge_sample(lh.inner_body(emailedit.STORED.sub(lambda m: "{{" + m[1] + "}}", entry["html"])), sample)
                 if there:
                     asks = {**email["asks"]}
                     for f in lists:
@@ -627,6 +641,7 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                             asks[k] = lf.renamed({"body": asks.get(k) or []}, f["source"], f["name"], way)["body"]
                     twins = {n: m["api"] for m in ours.values() for n in (m.get("name"), (m.get("lines") or {}).get("name")) if n}
                     entry["subject"], entry["html"], entry["pieces"] = emailedit.edited(there, {"Subject": entry["subject"], "HtmlValue": entry["html"]}, asks, lambda text: bool(CONTACT.search(text)), twins)
+                    entry["pieces"]["asks"] = asks  # for the last gate: not from what the change says of itself
                     drawn = emailedit.STORED.sub(lambda m: "{{" + m[1] + "}}", entry["html"])
                     entry.update({"preview": lh.merge_sample(lh.inner_body(drawn) if "<body" in drawn else drawn, sample), "images": [], "pictures": {},
                                   "preview_subject": lh.merge_sample(_html.escape(emailedit.STORED.sub(lambda m: "{{" + m[1] + "}}", entry["subject"])), sample),
