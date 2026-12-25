@@ -2,6 +2,14 @@
 
 Moved from this skill's SKILL.md, read on demand: Pick a source, Where files go, Running it, Reading the org, Where each question is built: the mapping preference.
 
+**Contents**
+
+- Pick a source
+- Where files go
+- Running it
+- Reading the org
+- Where each question is built: the mapping preference
+
 ## Pick a source
 
 | Source | How it is read | Reference |

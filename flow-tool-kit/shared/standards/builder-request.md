@@ -20,4 +20,4 @@ One package action, Flow Tool Kit: Builder Request, reads and builds forms in on
 
 - **Pages are joined before anything uses them.** Send `offset` as the last page's `nextOffset` until it is null; formCatalog sends the first page's `asOf` on every later page; an objectSchema entry with `continued: true` joins the object of the same name (`builderrequest.pages`).
 - **A refusal is a stop.** Say `builderrequest.stop_text`'s one line, and never send the same work through another call, tool or route without a new yes. The only resend is a `NOT_RUN` request, as it was, in a new call.
-- **A change waits for the yes the skill already asks** ([asking.md](asking.md), Changes in the org), and every rule in What every change in chat keeps to ([org-connector.md](org-connector.md)) still holds: the read back included.
+- **A change waits for the yes the skill already asks** ([org-changes.md](org-changes.md), Changes in the org), and every rule in What every change in chat keeps to ([org-connector.md](org-connector.md)) still holds: the read back included.

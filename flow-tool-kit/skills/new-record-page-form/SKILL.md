@@ -11,7 +11,7 @@ This skill is the pattern guide for that: when to reach for it, which of the two
 
 **Called by** Flow Tool Kit (Sites)' design-to-blocks and build-site-pages, when a site section needs a simple form or a record display; build-form-component, when a component it built should show on a page; ftk-start, for "put this form on the page". Also directly. **Reads** the project's `flow-tool-kit.json` and the Form Component (or its JSON). **Hands off** guest access to flow-access-fix and sf-guest-audit, building the form itself to build-form-component, site pages to Flow Tool Kit (Sites)' build-site-pages, and custom section components to build-custom-lwc (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:sf-guest-audit`, `flow-tool-kit:build-form-component`, `flow-tool-kit-sites:build-site-pages`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
 
 ## When to use it
 
@@ -23,7 +23,7 @@ Not this: a multi-page process with stages, a submission record or a confirmatio
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 

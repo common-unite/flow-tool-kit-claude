@@ -35,12 +35,12 @@ section: Address | common address
 ## The calls that decide a line
 
 - The look: original keeps the source's pages, sections, order and words; optimised takes the house structure ([decisions.md](decisions.md)).
-- Rows: a person typed in full is a `repeater`; a record in short cells, or a printed table with the original look, a `table` ([form-type-rules.md](../../../shared/standards/form-type-rules.md)).
+- Rows: a person typed in full is a `repeater`; a record in short cells, or a printed table with the original look, a `table` ([form-house-rules.md](../../../shared/standards/form-house-rules.md)).
 - An address: list its lines in the source's own section; the script builds the block.
 - A source signature is never dropped; a parent or guardian signs on their own fields, in their own section, shown under 18; one who fills in the form for a child is the respondent.
 - A follow-up sits under the question it qualifies with its own `show when`; a rule only in words is written out or `always`.
 - Separate boxes of one question ("Available Monday") are listed one by one; they become one multi-select.
-- Where answers save: the mappings' field unless the person says otherwise; `new` only when no field means the same ([plan-format.md](../../../shared/standards/plan-format.md)).
+- Where answers save: the mappings' field unless the person says otherwise; `new` only when no field means the same ([Fields](../../../shared/standards/plan-pages-fields.md)).
 - With a library, the run matches before drawing: a library component holding a section's questions is a suggestion, asked by name at build, and a new field the library already has is that field. Each match prints one `LIBRARY:` line: tell the person; `| new`, on their no, drops it. `reuse` names one by hand, never silently ([plan-components-emails.md](../../../shared/standards/plan-components-emails.md)).
 - The draw follows each clear design principle of the org ([before-drawing.md](before-drawing.md), The org's design principles) and prints one `PRINCIPLES:` line. The spec's own settings stay.
 - What nothing settles is the default, drawn and listed under the draft as an assumption.
@@ -57,4 +57,4 @@ SPEC
 
 Publish what it prints. A later change to the drawn plan is an `--edits` list ([chat.md](chat.md)), never a new spec over a plan the person has changed.
 
-A refused spec: run the file named after `CORRECTED:`; with none, settle its lines in yours. A refused draw names a rule: open the full page it names ([drawing.md](drawing.md), The design checks; [plan-format.md](../../../shared/standards/plan-format.md); [form-type-rules.md](../../../shared/standards/form-type-rules.md)), one page per command.
+A refused spec: run the file named after `CORRECTED:`; with none, settle its lines in yours. A refused draw names a rule: open the full page it names ([drawing.md](drawing.md), The design checks; [fields](../../../shared/standards/plan-pages-fields.md) or plan-format.md; [form types](../../../shared/standards/form-type-rules.md)), one page per command.

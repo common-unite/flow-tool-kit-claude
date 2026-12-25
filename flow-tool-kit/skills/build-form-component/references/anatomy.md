@@ -6,6 +6,16 @@
 >
 > Several rules below (`QualifiedApiName` required, `fields__r` present even when empty, the `is*Section` flags) are right for the JSON and wrong for metadata. In a metadata record's `config__c`, `sections__r` and `fields__r` are **fatal**: `config__c` is a flat copy of one record, so an empty children array tells the package the form has no children and overrides the child records it would otherwise read. The form resolves to nothing and the template that uses it fails. For metadata, build the component JSON from choices and let `scripts/component.py cmt` write the records; [metadata-path.md](metadata-path.md) has the details.
 
+**Contents**
+
+- Where the JSON lives and how it renders
+- The namespace placeholder `*__`
+- Root
+- Sections (`*__sections__r[]`)
+- Fields (`*__fields__r[]`)
+- Rules (`*__conditionalLogic__r[]`)
+- What the builder writes
+
 ## Where the JSON lives and how it renders
 
 - **Form Component records** keep their design in child records (sections, fields, rules, conditions). The record's `FormConfigJSON__c` is a copy the save writes; the form renders from the child records, never from that copy. So a record component is always created through the package's import, which writes the children ([record-path.md](record-path.md)).

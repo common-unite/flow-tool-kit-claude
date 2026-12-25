@@ -10,7 +10,7 @@ A generic field fits: ask step 1 first. They chose new fields: run the dry run w
    - the form's generic fields (recommended whenever one fits; only the questions nothing fits are listed as new, and chat creates those);
    - chat creates them all (recommended only when nothing fits);
    - by hand, or Claude Code.
-   - **A Claude Code session** (local or claude.ai/code, by the asking.md rule) that builds through the connector adds `--surface code --org <alias>` to this and every `newfields.py` step here.
+   - **A Claude Code session** (local or claude.ai/code, by the which-surface.md rule) that builds through the connector adds `--surface code --org <alias>` to this and every `newfields.py` step here.
 2. **Chat creates them.** `newfields.py plan.json --chat fields --rows <file> --out fields.json` prints the question. The one yes covers every field in it. Then:
    - **`next --org` gives every field's create at once: send them all in one message, as parallel tool calls**, record each answer with `sent`, in any order, then `next` again. When the printed `skillId` is refused, `next` says to run discover and describe once, for all of them.
    - One whose answer may have worked is looked for by name first; not there, it goes once more under the same yes: no new question.

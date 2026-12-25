@@ -6,10 +6,10 @@ on who wrote the plan (a script or chat by hand) or how many times it was drawn.
   (attestation, its words as the statement), never the toggle.
 - **The address:** Street, City, State and ZIP asked as text questions are the Address component, in its own section: one
   row on Id and all five parts on a packaged address set, the mailing or home address on the Mailing set and a second
-  address on the other one, never the same fields (form-type-rules, the one exception to the original look).
+  address on the other one, never the same fields (form-house-rules, the one exception to the original look).
 - **A parent or guardian signs in a section of their own**, never beside the respondent's questions.
 - **Every signature block** (the respondent's and the guardian's) is Printed Name [8, 8, 12], Date [4, 4, 12], then the
-  signature pad [12, 12, 12] on its own row, in that order (form-type-rules, Signature).
+  signature pad [12, 12, 12] on its own row, in that order (form-always-rules, Signatures).
 - **The guardian's age rule:** when the source says an age ("If Under 18", "18 or older") and asks the respondent's age as
   a two-choice question, the guardian's section shows when the answer says under 18. The rule records the source's words
   in `source_stated`, and the rule count takes it as the source's (planrules.stated_rules).
@@ -492,7 +492,7 @@ COUNT = re.compile(r"\b(number of|total number|how many|count of|head ?count)\b"
 
 
 def numbers(plan: dict, ir: dict | None) -> list[str]:
-    """A question whose source takes only a number is asked with the number input, a count with its stepper and money as currency (form-type-rules.md; the
+    """A question whose source takes only a number is asked with the number input, a count with its stepper and money as currency (form-house-rules.md; the
     NumberInput page: "a stepper for small counts (tickets, people)"). Two counts of a FormAssembly form were text boxes (issue 754). Its field follows: a
     generic text field is given up for the packaged number one (ladder.place)."""
     checks = {str(f.get("id")): {str(v).lower() for v in f.get("validation") or [] if isinstance(v, str)} for f in (ir or {}).get("fields") or []}

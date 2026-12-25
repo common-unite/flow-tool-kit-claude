@@ -7,7 +7,7 @@ description: The front door for Flow Tool Kit (Sites): Experience Cloud site pag
 
 The entry point for site pages. It settles what only the person can answer, states a short plan, and runs the site skills in order. Flow Tool Kit (Sites) works with the **Flow Tool Kit** plugin from the same marketplace: the project setup, the org connection, the brand kit, the forms and guest access are its skills, loaded by name here.
 
-**Which surface, before the first reply.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is). **Claude Code** is the terminal, an IDE, or claude.ai/code, when the session's own instructions say so.
+**Which surface, before the first reply.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/which-surface.md](../../shared/standards/which-surface.md), Which surface this is). **Claude Code** is the terminal, an IDE, or claude.ai/code, when the session's own instructions say so.
 
 Every hand-off loads the next skill with the Skill tool (in chat, read its SKILL.md): never read a skill's SKILL.md as a plain file in Claude Code, and never skip one.
 

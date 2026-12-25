@@ -2,6 +2,23 @@
 
 The detail behind SKILL.md's steps: what to do with an error or a large result in chat, how the catalog's folder is named, what to tell the person, and the detail read, the field read and the org's look in full. SKILL.md names the part to read at each step.
 
+**Contents**
+
+- Chat: errors, pages and sizes
+- The catalog's folder
+- Telling the person
+- The detail read
+- The field read
+- The org's look
+- The change probe
+- Chat: the round
+- What find matches
+- Meaning check, then name check
+- The conversion block
+- No org
+- What collect does
+- The find commands
+
 ## Chat: errors, pages and sizes
 
 SKILL.md, step 2, chat with a connector. For each query `next-queries` lists
@@ -32,7 +49,7 @@ Say plainly when the catalog is `partial` (an essential read was refused) and wh
 
 ## The detail read
 
-SKILL.md, The detail read, for what is chosen
+SKILL.md, What is read later: for what is chosen
 
 The JSON of a component (its fields, sections, rules and map), where it is used, and a template's pages and sections with their JSON are read **only for what is chosen**: the components picked for reuse or as style examples, and the templates used as examples. One round, chunked so each result stays under about 100,000 characters:
 
@@ -45,7 +62,7 @@ Then `build` again. A component listed without its JSON says `detail: "not read"
 
 ## The field read
 
-SKILL.md, The field read, at the step that maps fields
+SKILL.md, What is read later: at the step that maps fields
 
 The first read reads no field. Field definitions (Form Submission and the form's target objects, `intake.objects`: the objects it creates or updates, never any other), the installed package versions, the conversion flows and defaults, and person accounts are read **at the step that maps or creates fields**, and only for the objects that form maps to: build-template before it proposes or creates a field, new-mapping-flow before its work list (its run stops and names the objects while they are unread). One round, in the same raw.json:
 
@@ -58,7 +75,7 @@ python3 scripts/catalog.py collect --target-org <org-alias> --fields _forms/<slu
 
 ## The org's look
 
-SKILL.md, The org's look
+SKILL.md, What is read later
 
 The first read keeps the org's Form Style defaults (`brand_kit.style_defaults`, only in the org the package is made in: a protected setting) and the Form Themes its templates wear (`look`), so a new form can look like the ones already built. `catalog.py look <catalog.json> --plan <plan.json> --edits` prints them as plan edits: the brand color and fonts as `style.inherited` (drawn, never saved, so the form keeps following the org's defaults), and the theme most active templates wear (`template.Theme__c` with its row in `style.theme`, a real choice of the template's); with no brand kit chosen, form-design asks about them in its one brand question and puts them on the next draw only on a yes. A theme with a picture behind headings is named, not drawn.
 
@@ -93,7 +110,7 @@ SKILL.md, step 4
 
 ## Meaning check, then name check
 
-SKILL.md, Meaning check, then name check, before any new field
+SKILL.md, What is read later: before any new field
 
 **First, does a field that means the same already exist?** Before any skill plans or creates a field, and after the field read for its object, run `catalog.py meaning-check` with the question's words, its type and the object (or `--plan` for every field a plan proposes). It looks at the object's standard fields, the packaged fields and the org's own, and answers with the field to use and why, or the candidates to rule out. "Is this field name free?" gets this answer first: name the existing field and recommend it. Contact1 and Contact2 fields are two people, never duplicates of each other. The answers and how a plan records them: [references/name-check.md](name-check.md); the rule, and what is added to the org when nothing fits: [../../shared/standards/extending-the-org.md](../../../shared/standards/extending-the-org.md).
 

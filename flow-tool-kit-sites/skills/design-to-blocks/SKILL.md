@@ -19,13 +19,13 @@ The worked example is `examples/riverside-sample/` (an invented community fund):
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 What works in each runtime: [references/canvas.md](references/canvas.md), Where it runs.
 
 Python 3 standard library for every script; Node and Playwright for the measure and render checks. Run every script by its path in this skill's `scripts/` folder, with `python3 -I`.
 
-**Never a login in the conversation.** No question, choice or file asks for, offers or takes a password, token, session id, key or auth URL ([asking.md](../../shared/standards/asking.md), Never a credential in the conversation).
+**Never a login in the conversation.** No question, choice or file asks for, offers or takes a password, token, session id, key or auth URL ([org-changes.md](../../shared/standards/org-changes.md), Never a credential in the conversation).
 
 ## Before drawing
 

@@ -25,7 +25,7 @@ A change to a form that is built starts with its saved design, not here: `change
 
 ## Any org, after a yes that names it
 
-**No skill blocks on the org's type.** A sandbox, a scratch org, a Developer Edition and production are read, built in and changed the same way. Every change waits for a yes to a question that names the org (the yes never has to repeat it), as its own question ([asking.md](asking.md), Changes in the org):
+**No skill blocks on the org's type.** A sandbox, a scratch org, a Developer Edition and production are read, built in and changed the same way. Every change waits for a yes to a question that names the org (the yes never has to repeat it), as its own question ([org-changes.md](org-changes.md), Changes in the org):
 
 - **The question names the org** the way the person knows it, with the connector when the two differ, and says "production" when it is: "Build this form in Riverside Foundation (production), through the Riverside Production connector?"
 - **A yes is for that org only.** Another connector, or the same one now pointing at another org, is asked again.
@@ -49,7 +49,7 @@ Only when that list holds none, none is on. Say it first, in your own words, bef
 
 - **Go on with the request in the same reply.** An org named in the request does not need a connector: record the name for the build and design with the targets marked `verify`.
 - **Never look for, suggest or turn on a connector for them.** claude.ai's own suggestion card then takes the place of the answer. The card titled **Salesforce** or **Salesforce - Beta** is a claude.ai directory listing, open only to organizations Salesforce approved. It is not the person's connector: never say it "is set up on your account" or "is turned off for this chat", and never tell them to turn it on.
-- **Never offer a sign-in instead.** No auth URL, password, token, session id or key is asked for, offered or accepted in the conversation, and the code sandbox never signs in to an org ([asking.md](asking.md), Never a credential in the conversation). "How will you reach my org?" has two answers: this connector, or Claude Code.
+- **Never offer a sign-in instead.** No auth URL, password, token, session id or key is asked for, offered or accepted in the conversation, and the code sandbox never signs in to an org ([org-changes.md](org-changes.md), Never a credential in the conversation). "How will you reach my org?" has two answers: this connector, or Claude Code.
 - **What counts as the person's connector:** one whose tools are in this chat's list, loaded or not, or one named in `flow-tool-kit.json`. A recorded connector that is not on is named by that name ("Riverside UAT is not on in this chat").
 - Someone asking "can you see my org from here?" gets this answer, then what chat can build once it is on (below): never only a card, and never a made-up org detail.
 
@@ -65,7 +65,7 @@ The one rule for claude.ai chat, used by every skill that plans, offers, builds 
 | Not checked yet (no org read, targets marked `verify`) | "Whether it needs new fields is not checked yet. Once I can read your org I can build it from here." |
 | No connector on | "The design is done. Once your Salesforce connector is on in this chat, I can build it from here; Claude Code with `plan.json` and `flow-tool-kit.json` can too." |
 
-**A Claude Code session that builds through a connector** follows the same routes, in its own words: never "in Claude Code" or "from Claude Code", because the person is in it ([asking.md](asking.md), Which surface this is). A route marked `not yet` is "Not through the connector yet: <what>.", then Setup, and the Salesforce CLI only when it is signed in to this org. `newfields.py` words both with `--surface code`.
+**A Claude Code session that builds through a connector** follows the same routes, in its own words: never "in Claude Code" or "from Claude Code", because the person is in it ([which-surface.md](which-surface.md), Which surface this is). A route marked `not yet` is "Not through the connector yet: <what>.", then Setup, and the Salesforce CLI only when it is signed in to this org. `newfields.py` words both with `--surface code`.
 
 ### Chat's routes
 

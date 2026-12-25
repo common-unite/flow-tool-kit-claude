@@ -6,7 +6,7 @@ A record component is a Form Component record (record type Record Component): bu
 
 A record component's sections, fields, rules and conditions live on protected child objects that only the package writes. So it is always created through the package's import, never with a plain record insert (a bare `Form_Component__c` row draws nothing):
 
-The claude.ai app is chat, whatever it has, and so is a session that is not sure ([../../shared/standards/asking.md](../../../shared/standards/asking.md), Which surface this is).
+The claude.ai app is chat, whatever it has, and so is a session that is not sure ([../../shared/standards/which-surface.md](../../../shared/standards/which-surface.md), Which surface this is).
 
 | Where | How |
 |---|---|

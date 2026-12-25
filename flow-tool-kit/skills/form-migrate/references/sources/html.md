@@ -4,6 +4,15 @@ For a form that is just HTML: a hand-built page, a WordPress or Gravity Forms
 page, a design produced as an HTML artifact, a legacy Visualforce page saved to
 disk, or any platform whose "export" is really just View Source.
 
+**Contents**
+
+- By address or from the page Chrome shows: capture_html.py
+- From Python
+- What you gain and lose versus a platform export
+- The endpoint is the real spec
+- How fields are recovered
+- Sanity checks
+
 ## By address or from the page Chrome shows: capture_html.py
 
 **In chat, a link is read in Claude in Chrome.** No script is given the link: the page Chrome shows goes into a file, passed in place of the address ([../chat-extraction.md](../chat-extraction.md), Reading a link in Claude in Chrome). Never ask anyone for a saved page.

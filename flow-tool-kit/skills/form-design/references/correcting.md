@@ -15,7 +15,7 @@ With the original look the run invents no content, drops none, rewords none and 
 |---|---|---|
 | Street, city, state and ZIP lines | The Address component with its row and parts, and Country only when the source asks it, inside the source's own section, with the source's own label on the street line and no heading of its own | Address: "Always draw an address with this component" |
 | A line to agree to | The consent card, with the statement's exact words | Checkbox: "Consent and authorization belong in `attestation`" |
-| A signature line | The signature section: Printed Name, Date and the signature pad, in that order, the pad required; a parent or guardian who co-signs signs in a section of their own, shown by the source's age rule | SignaturePad: "if a design needs a printed name or signing date, add them as their own TextInput and DateInput fields beside the pad"; form-type rules, the built-in signature |
+| A signature line | The signature section: Printed Name, Date and the signature pad, in that order, the pad required; a parent or guardian who co-signs signs in a section of their own, shown by the source's age rule | SignaturePad: "if a design needs a printed name or signing date, add them as their own TextInput and DateInput fields beside the pad"; form-always-rules.md, Signatures |
 | Sections | The design system's frame, header style and icon; the title is the source's words, with a number only when the source prints one; no subtitle the source lacks; no section the source lacks | Section, House default for form conversions |
 | Pages | The banner and page headings the form-type rules pick; a page the source does not name is called "Page 1", and such a name is never drawn as a heading | README, Form-type rules; PageHeader |
 

@@ -7,10 +7,10 @@ description: Designs a Flow Tool Kit (FTK) form before it is built: plan.json an
 
 Turns what a source form asks (form-migrate's `ir.json`, or a brief's) and what the person needs into two things that always agree:
 
-1. **`plan.json`**, the design as data: pages, sections, components, each field with its control, widths, copy and Salesforce target, the template's settings and the emails. build-template builds from it as it is. Its keys: [plan-format.md](../../shared/standards/plan-format.md). `field-audit.csv` beside it is for the admin.
+1. **`plan.json`**, the design as data: pages, sections, components, each field with its control, widths, copy and Salesforce target, the template's settings and the emails. build-template builds from it as it is. Its keys: [plan-format.md](../../shared/standards/plan-format.md), and page by page [plan-pages-fields.md](../../shared/standards/plan-pages-fields.md). `field-audit.csv` beside it is for the admin.
 2. **One review canvas**, a Design artifact drawn from the plan with the real FlowToolKit Forms components: a board for each page and state, the confirmation, the emails and a field audit.
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
 
@@ -55,7 +55,7 @@ Publish only the local files the run wrote. Skip the Design type's step that cop
    python3 scripts/draw_plan.py _forms/<slug>/plan.json [more plans] [--mode chat] [--edits FILE|-]
    ```
 
-   What the canvas shows and what the run writes: [references/drawing.md](references/drawing.md). An edit of `plan.json` was refused: [../../shared/standards/asking.md](../../shared/standards/asking.md), A refused write to a local file.
+   What the canvas shows and what the run writes: [references/drawing.md](references/drawing.md). An edit of `plan.json` was refused: [../../shared/standards/refused-commands.md](../../shared/standards/refused-commands.md), A refused write to a local file.
 4. **Check and publish:** the render check, then the calls the run wrote: [references/claude-code.md](references/claude-code.md).
 
 The canvas folder stays in the project beside the plan (`_forms/<slug>/design/`).

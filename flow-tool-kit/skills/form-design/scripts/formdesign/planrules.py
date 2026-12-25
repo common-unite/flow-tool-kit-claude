@@ -575,7 +575,7 @@ def own_words_back(plan: dict) -> list[str]:
 
 
 def signature_assumption(plan: dict) -> str:
-    """form-type-rules, Always rules: the signature is required, the guardian's included, as an assumption listed with the
+    """form-always-rules, Signatures: the signature is required, the guardian's included, as an assumption listed with the
     draft (issue 465: neither the reply nor the note board said it). "" when the form has no required signature pad.
     Read from the plan: a pad that is optional is named, and so are the printed name and date nobody has to fill in (issue 776)."""
     signed = [(section, f) for _, _, _, section, _ in _sections(plan) for f in section.get("fields") or [] if f.get("control") == "SignaturePad"]
@@ -1190,7 +1190,7 @@ SIGNATURE_WORDS = re.compile(r"\b(signature|signed|sign here|e-?signature)\b", r
 SIGNATURE_FIELDS = {"pad": "Electronic_Signature__c", "print": "Electronic_Signature_Print__c", "date": "Electronic_Signature_Date__c"}
 
 
-# A parent or guardian beside the respondent signs on fields of their own (form-type-rules, Always rules).
+# A parent or guardian beside the respondent signs on fields of their own (form-always-rules, A parent, guardian or co-signer).
 GUARDIAN_FIELDS = {"pad": "Guardian_Signature__c", "print": "Guardian_Signature_Print__c", "date": "Guardian_Signature_Date__c"}
 # The guardian's own fields, new ones named for the role (form-migrate's signers.GUARDIAN_FIELDS): never moved by the field
 # ladder to a packaged field or slot, which would put the guardian's answer where the respondent's or another question's goes.

@@ -15,7 +15,7 @@ The scripts and shared helpers this skill runs, and where its tests live.
 
 SKILL.md, Where it runs.
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/which-surface.md](../../../shared/standards/which-surface.md), Which surface this is).
 
 | Where | What this skill can do |
 |---|---|

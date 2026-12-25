@@ -4,6 +4,13 @@ From the package's Form Component, Form Component Section and Form Component Fie
 
 **The 255-character trap.** Every Text(255) setting below deploys and imports fine past 255 characters and then breaks the first save in Form Builder. The ones that bite: field `helpText__c`, `customLabel__c`, `placeholder__c`, `customValidationMessage__c`, `formatAlertMessage__c`, `fileNameFormat__c`, `validationFormat__c`, `Alternative_Field__c`, and the component's `Description__c`. Longer or rich wording goes in `customLabelLong__c`, `helpTextLong__c` and `placeholderLong__c` (read first, with the short field as the fallback). A section's `helpText__c` is long text already.
 
+**Contents**
+
+- 1. Form Component (the root)
+- 2. Section
+- 3. Field
+- Naming quirks
+
 ## 1. Form Component (the root)
 
 | Setting | Type | Values and purpose |

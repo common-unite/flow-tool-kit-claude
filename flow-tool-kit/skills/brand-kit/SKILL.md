@@ -7,7 +7,7 @@ description: Collects an organization's brand for Flow Tool Kit (FTK) forms and 
 
 Reads one organization's look and voice from its website, lets a person choose, and keeps the result as the **"<Organization> brand" design system** in the Claude organization of whoever is logged in. That design system is the brand kit: its `project/brand-kit.json` is the file every form, email and site page reads. It is optional: without a kit, forms use their own style. The file's format and how a kit is found: [brand-kit.md](../../shared/standards/brand-kit.md).
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([asking.md](../../shared/standards/asking.md), Which surface this is). Claude Code reads a kit only when it is signed in to the same Claude organization the kit was made in. Cowork: not tried.
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is). Claude Code reads a kit only when it is signed in to the same Claude organization the kit was made in. Cowork: not tried.
 
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
 

@@ -2,6 +2,15 @@
 
 Moved from this skill's SKILL.md, read on demand: Decide the boundary, Where the answers land: the edition decides, Pick the shape: metadata, record or JSON, Build the JSON, Sections that need a flow or custom code.
 
+**Contents**
+
+- Decide the boundary
+- Where the answers land: the edition decides
+- Pick the shape: metadata, record or JSON
+- A common section: one command
+- Build the JSON: choices, then the Python Form Builder
+- Sections that need a flow or custom code
+
 ## Decide the boundary
 
 For a whole form, a migration or any change to boundaries, follow [references/component-composition.md](component-composition.md) and check the plan with `scripts/composition.py`. In short:
@@ -118,7 +127,7 @@ Pick the control by the option set's size and label length, not by habit:
 | A filtered lookup | `referenceFieldOverrideType__c: recordpicker` with `recordPickerConfig__c` |
 | Friendlier wording or a short explanation per option | `picklistOptionSettings__c` (label, description, score, icon per stored value) and `picklistDescriptionDisplay__c` |
 
-When one page mixes single-selects, make them all `surveybuttons`. The house rules (in [../../shared/standards/form-type-rules.md](../../../shared/standards/form-type-rules.md)) and [references/presentation-decisions.md](presentation-decisions.md) set widths, option columns and Boolean shapes.
+When one page mixes single-selects, make them all `surveybuttons`. The house rules (in [../../shared/standards/form-house-rules.md](../../../shared/standards/form-house-rules.md)) and [references/presentation-decisions.md](presentation-decisions.md) set widths, option columns and Boolean shapes.
 
 ### Labels and descriptions people can read
 

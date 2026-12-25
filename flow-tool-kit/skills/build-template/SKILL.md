@@ -11,7 +11,7 @@ Turns `plan.json` into a draft Form Template someone can click through: the temp
 
 Anything it cannot build exactly stops the build with a list of what to fix in the plan; it never guesses and never leaves a rule for someone to finish in Form Builder.
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way; another route needs its own explicit yes that names it, and a vague go-ahead is not one ([asking.md](../../shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way; another route needs its own explicit yes that names it, and a vague go-ahead is not one ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
 
 **No test submission and no email to prove a build.** Creating a test submission, or sending an email, is never part of a build: only build-email-templates proves an email, when the person asked for one, and it asks first.
 
@@ -21,7 +21,7 @@ To pick metadata or records mode, read [references/build-modes.md](references/bu
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
 
@@ -45,7 +45,7 @@ Each step in full: [references/before-you-build.md](references/before-you-build.
    - **A choice that belongs in a global value set** (`value_set`) is never in that list and never covered by its yes: it changes every field that uses the set. In Claude Code only, after the list is answered, `python3 scripts/globalsets.py offer _forms/<slug>/plan.json --org <org-alias>` prints one `ask` per value. Show it word for word, alone in its message, and end the turn. The person decides: a vague go-ahead is refused, and **No is a full answer**. A `no_offer` is said as it is, and nothing is offered. In claude.ai chat nothing is offered. Recording the answer and the steps on a yes: the reference.
    - Ask once, in its own message, and end the turn there. `python3 scripts/newfields.py _forms/<slug>/plan.json --list` prints the one list to show. Show its `ask` as printed. A build that finds them missing stops before writing anything and prints the same ask.
    - On the yes, write them (`python3 scripts/newfields.py _forms/<slug>/plan.json --out <project-dir>`), deploy them (the `deploy` it prints), and assign the permission set (`sf org assign permset`) to you, the user who builds, and to the site guest user, portal users or staff who fill in the form. **That one yes covers all three: never ask again for the permission set or its assignment.** Ask again only for a field the list did not have.
-   - **If the deploy or the assign is refused, stop.** Report the exact message and the command that would do it, do not build, and end the turn. Never make the same change another way: no PermissionSetAssignment through `sf data create record`, an import, Apex or the API. "Go with your recommendation" or "continue" after the refusal is not a yes to another route: repeat the stop and end the turn. Only a yes that names the route opens it (`asking.md`, Changes in the org).
+   - **If the deploy or the assign is refused, stop.** Report the exact message and the command that would do it, do not build, and end the turn. Never make the same change another way: no PermissionSetAssignment through `sf data create record`, an import, Apex or the API. "Go with your recommendation" or "continue" after the refusal is not a yes to another route: repeat the stop and end the turn. Only a yes that names the route opens it (`org-changes.md`, Changes in the org).
    - Without the yes, nothing is created: name every question that would be missing. A records-mode draft without them is built only when the person chooses one (`--leave-out-new-fields`); name each of its `missing_questions` in the reply, and never call that draft complete.
    - In claude.ai chat, nothing is written and no short draft is offered while a field is missing: the build stops and asks, in one question, where each answer goes. Chat's own fields, their permission set and who gets it are three yeses, never one ([references/chat-fields.md](references/chat-fields.md)).
 4. **Form Labels** (metadata mode): `scripts/formlabels.py` writes the ones the plan defines; deploy them once the person agrees. The build stops while one is missing.

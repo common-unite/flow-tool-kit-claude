@@ -65,7 +65,7 @@ CONTROLS = {
     "file": ("FileUpload", "standard"),
     "signature": ("SignaturePad", "standard"),
 }
-# Widths at large, medium and small, by control: the house widths (form-type-rules.md, Widths)
+# Widths at large, medium and small, by control: the house widths (form-house-rules.md, Controls and widths)
 WIDTHS = {"TextArea": [12, 12, 12], "Picklist": [12, 12, 12], "MultiPicklist": [12, 12, 12], "Checkbox": [12, 12, 12],
           "FileUpload": [12, 12, 12], "SignaturePad": [12, 12, 12], "FormattedInput": [6, 6, 12], "DateInput": [4, 6, 12],
           "NumberInput": [4, 6, 12], "TextInput": [6, 6, 12]}
@@ -330,7 +330,7 @@ def option_owners(ir: dict) -> dict:
 
 def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
     """The source's rule on a whole page (a Google Form's "go to section" branching, read by form-migrate as the section's
-    condition over every path that reaches it), as a page rule in the plan's rule shape (plan-format.md, Rules): Flow Tool
+    condition over every path that reaches it), as a page rule in the plan's rule shape (plan-pages-fields.md, Rules): Flow Tool
     Kit has no "go to page", so the page is shown only when an answer that leads to it is chosen. One condition per
     choice, joined by OR (or AND, or a single NOT, as the read's tree says); two controlling questions are one condition
     per question and choice. Mixed logic is a CUSTOM rule (issue 726). A choice of a question not on the form gives None: the source
@@ -666,7 +666,7 @@ def repeater(section: dict, node: dict) -> None:
 
 def likert_section(section: dict, node: dict) -> None:
     """A Likert matrix form-migrate marked (ir.mark_likert): a likert section, its rows the statements, each a radio choice
-    on the shared columns (plan-format.md, inner_type; spec_plan's "| likert"). Every statement stays one question."""
+    on the shared columns (plan-pages-fields.md, inner_type; spec_plan's "| likert"). Every statement stays one question."""
     section["inner_type"] = "likertSection"
     section["likert_columns"] = list(node["likert"].get("columns") or [])
 

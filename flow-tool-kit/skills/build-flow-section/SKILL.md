@@ -15,11 +15,11 @@ Pick the lowest rung that does the job, and say why the rung below is not enough
 
 **Called by** form-design and form-migrate (they mark the section `decision: flow-section` with the flow's name), handed over by build-template after the template is built, and directly ("build a flow section that picks the household's primary contact"). **Hands over** to flow-access-fix for every guest or portal audience, and to build-custom-lwc when a screen needs a component no flow screen has (load each with the Skill tool, `flow-tool-kit:flow-access-fix`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([asking.md](../../shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
 

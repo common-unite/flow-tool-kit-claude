@@ -33,7 +33,7 @@ This skill turns the emails form-design drew (or a short brief) into Lightning E
 
 The package's exact rules for each (who receives it, what it renders against, what happens when it cannot send) are in [references/package-behaviour.md](references/package-behaviour.md). Read it before promising anything about delivery.
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org). In chat one question names all of it, and one yes covers that. In Claude Code this skill makes up to five, and **each is its own question in its own turn**, worded by `emailbuild.py ask <build.json> --step <step> --org-alias <org-alias>`:
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org). In chat one question names all of it, and one yes covers that. In Claude Code this skill makes up to five, and **each is its own question in its own turn**, worded by `emailbuild.py ask <build.json> --step <step> --org-alias <org-alias>`:
 
 | Step | The one change asked about | Never with it |
 |---|---|---|
@@ -47,7 +47,7 @@ Every one offers **A. do it now, or B. list it as a follow-up**. A yes covers on
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has, and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has, and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 **Which org.** Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 

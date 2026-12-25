@@ -1341,7 +1341,7 @@ def decide_lines(ctx: Ctx) -> list[str]:
     lines += [availability.line(ctx.plan)]  # issue 544: the window and format checks, one line, never a question
     lines += [f"Question: {q.get('ask')}" for q in ctx.plan.get("questions") or [] if isinstance(q, dict) and q.get("ask")]
     lines += [f"Still needed: {g.get('feature')}: {g.get('needed')}" for g in ctx.plan.get("gaps") or [] if isinstance(g, dict)]
-    # The required signature is an assumption the person may undo (form-type-rules, Always rules; issue 465)
+    # The required signature is an assumption the person may undo (form-always-rules, Signatures; issue 465)
     lines += [f"Assumed: {assumed}" for assumed in (planrules.signature_assumption(ctx.plan), planrules.address_assumption(ctx.plan)) if assumed]
     lines += [str(n) for n in ctx.plan.get("notes") or []]
     lines += [ctx.org_style] if getattr(ctx, "org_style", None) else []

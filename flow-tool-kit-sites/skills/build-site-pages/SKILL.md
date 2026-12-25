@@ -18,11 +18,11 @@ Four facts decide most of what goes wrong with an LWR site. Hold them through ev
 3. **FlowToolKit LWR Support goes in the Theme Footer of every LWR site that shows a form, then publish.** Without it a form fails to load ("could not be loaded", LWR3008), since Flow Tool Kit loads its forms, modals and repeaters by name (`references/lwr-and-aura.md`, Why LWR needs the support components).
 4. **Your own components that a form loads by name need their own support component beside it:** a small component that imports each custom section component (`flow-tool-kit:build-custom-lwc`) goes in the Theme Footer next to LWR Support.
 
-**Changes in the org wait for a yes.** Each is asked in its own message, and the turn ends there. **A page's deploy and publish are one question, one yes** (Step 4); what changes who can see data (public or guest access, photos) is always its own. A refused or failed change is a stop, never retried another way ([asking.md](../../shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Each is asked in its own message, and the turn ends there. **A page's deploy and publish are one question, one yes** (Step 4); what changes who can see data (public or guest access, photos) is always its own. A refused or failed change is a stop, never retried another way ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 Claude Code, local or on the web, with the Salesforce CLI and Node, does everything. In claude.ai chat, say in one line that **deploying and publishing need Claude Code**, and hand over the files (`references/files.md`, Where it runs).
 

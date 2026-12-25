@@ -339,7 +339,7 @@
   "dropped": [],
   "gaps": [],
   "decisions": [
-    {"what": "Form-type rules row 5: three short pages, base indicator, stages off, docked buttons", "why": "Three pages, not an application or grant, counted at about 6 minutes"},
+    {"what": "Form-type rules row 5: three short pages, indicator hidden, stages off, docked buttons", "why": "Three pages, not an application or grant, counted at about 6 minutes"},
     {"what": "The information page is kept, labelled About the Program, button Get Started, visible to respondents only", "why": "The brief asks for it; it carries real program information"},
     {"what": "The person's questions on Contact and the organization's on Account, each mapped to its packaged Form Submission field; demographics, consent and signature on Form Submission", "why": "The mapping preference (both editions allow Contact and Account), so the packaged conversion flows fill both records with no conversion rule changed; every field named exists in every org, so the plan builds unchanged with no org connected"},
     {"what": "The mailing address in its own Mailing Address section, beside Contact Information", "why": "An address section holds only its address; the person's other questions sit in their own section"},

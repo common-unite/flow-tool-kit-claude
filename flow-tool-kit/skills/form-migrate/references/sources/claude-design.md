@@ -13,6 +13,16 @@ No label-association guessing, no choice-group reconstruction, no prompt-option
 ambiguity: the three things that make raw HTML fragile. Option sets arrive
 intact and in order.
 
+**Contents**
+
+- Getting the files
+- The two file kinds
+- Classification is prop-driven, never name-driven
+- Conditions: one sc-if is not conditional logic
+- There is no connector, by definition
+- What the design tells the rebuild
+- Sanity checks
+
 ## Getting the files
 
 Download the form file and every component file it imports from the canvas, or read them through whatever

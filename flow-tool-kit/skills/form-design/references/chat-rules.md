@@ -28,6 +28,6 @@ A drawn `plan.json` holds decisions, so a later chat never overwrites a `plan.js
 | The question | Page |
 |---|---|
 | What to decide: shape, where an answer saves, reuse, people and households, copy, a survey | [decisions.md](decisions.md) |
-| A plan key not on this page | [plan-format.md](../../../shared/standards/plan-format.md) (components and emails: [plan-components-emails.md](../../../shared/standards/plan-components-emails.md)) |
-| A house rule for frames, widths and controls | [form-type-rules.md](../../../shared/standards/form-type-rules.md) |
+| A plan key not on this page | [plan-format.md](../../../shared/standards/plan-format.md) (pages, sections, fields: [plan-pages-fields.md](../../../shared/standards/plan-pages-fields.md); components, emails: [plan-components-emails.md](../../../shared/standards/plan-components-emails.md)) |
+| A house rule for frames, widths and controls | [form-house-rules.md](../../../shared/standards/form-house-rules.md) |
 | A variant or option not listed here | `README.md` in the plugin's `design-system/` folder |

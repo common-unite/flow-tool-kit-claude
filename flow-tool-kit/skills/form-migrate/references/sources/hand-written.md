@@ -8,7 +8,7 @@ The route has three steps, and it is the same in chat and in Claude Code:
 
 1. **Read the form faithfully.** Claude is the parser. List every section, question (in the source's own words, typos included), answer type, choice, required mark, help text and written rule. Mark whatever the source does not show as `unknown`, per question, never guessed.
 2. **Show it for correction, then write `capture.json`** in the manual adapter's format ([google-forms.md](google-forms.md), "The capture format"), and build `ir.json` from it. Every aspect is `hand_authored`.
-3. **Hand over to ftk-start's step 8** (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md). It reads the capture; the draft then takes a recommendation for whatever is missing and lists it as an assumption, with the unknowns beside them.
+3. **Hand over to ftk-start's after-first-canvas.md, Draft first** (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md). It reads the capture; the draft then takes a recommendation for whatever is missing and lists it as an assumption, with the unknowns beside them.
 
 ```python
 import sys; sys.path.insert(0, "<skill>/scripts")
