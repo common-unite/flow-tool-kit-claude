@@ -112,6 +112,8 @@ def not_whole(cb, state: dict, given: dict) -> dict:
     """{step: why} for each read among these answers that chatbuild would take and that is no whole one. They are dropped, so the very read is given out again."""
     out = {}
     for step, answer in given.items():
+        if step == "org" and '"uiapi"' in json.dumps(answer):
+            continue  # the org and the user in one answer, which is no list of rows: build-template's whichorg.py reads it (issue 773)
         soql = expected(cb, state, step) if step != "skills" else None
         if soql is None:
             continue

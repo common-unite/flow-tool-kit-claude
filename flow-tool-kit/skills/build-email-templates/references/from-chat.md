@@ -15,7 +15,7 @@ Steps 1 and 2 of [SKILL.md](../SKILL.md): read the canvas, and save each exactly
 python3 scripts/chatemail.py start --form "<the form's name>" --emails confirmation,staff --show "confirmation:<an answer they want in it>" --show staff:all --staff-to <address> --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
 # a staff notice with answers they listed, and a line
 python3 scripts/chatemail.py start --form "<the form's name>" --emails staff --show "staff:<an answer they want in it>" --add "staff:<the line, word for word>" --staff-to <address> --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
-# a few words changed (a new subject, heading or paragraph: --subject, --heading, --body)
+# one change to an email the form has (part 5)
 python3 scripts/chatemail.py start --form "<the form's name>" --emails confirmation --change "confirmation:<the words now>=><the new words>" --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
 # emails already written in a plan (emails-format.md): no --show
 python3 scripts/chatemail.py start _forms/<slug>/plan.json --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
@@ -26,7 +26,7 @@ Leave out what they did not say. One `--show` for each answer, **in their own wo
 - **Type no color, font, name or plan**, and no words they did not give.
 - **Never stop to ask who gets the staff notice**: without `--staff-to` the question proposes the form's own address.
 - **`--emails` takes `resume` and `saved` too:** one email for the organization. A resume email shows no answers. `--use-resume` names it on the form, only when they said so. **An email the form names already is live once it is made:** a resume email always, a confirmation when its sending is on.
-- **They ask for a change to an email the form has:** the one the form names now, whatever the design calls it. Only what they ask for changes in it. Later in this chat: `all --out email.json` with what is new alone. `--redraw`: all of it drawn again, only when they ask.
+- **They ask for a change to an email the form has:** the one the form names now, whatever the design calls it. Only what they ask for changes in it. `--redraw`: all of it drawn again, only when they ask.
 - **Several forms of one name:** the newest, and the question says so. They mean another: `--form-id`. Never ask for a rename.
 
 ## 3. The draft and its question: one command, with every answer
@@ -37,15 +37,11 @@ Send every read it printed in one message, each once, and save each answer whole
 python3 scripts/chatemail.py all --out email.json --rows answers.json
 ```
 
-It keeps the first command's answers: **type only what is new.** It prints `ask` (compare nothing yourself: what changes in an email the org has is in it); or `reads` once more (the definitions of the org's own flows, a field's formula: they need the first answers), until it prints no `reads`; make no read it did not print, and never a list of every field. `to_fix`: put it right in the command it prints. `look_at` (no canvas): take from that answer what it says. `ask_them`: ask it and end the turn. They changed the org: `--fresh`.
+It keeps the first command's answers: **type only what is new.** It prints `ask` (compare nothing yourself); or `reads` once more (the definitions of the org's own flows, a field's formula: they need the first answers), until it prints no `reads`; make no read it did not print, and never a list of every field. `to_fix`: put it right in the command it prints. `look_at` (no canvas): take from that answer what it says. `ask_them`: ask it and end the turn. They changed the org: `--fresh`.
 
-**The reply:** `say_first`, as printed, opens it. Then `preview.html` with each subject, as it is: no picture of it, and `words` is what each says. Then `say_with_the_preview`. Last `ask`, word for word, last in the same reply, and the only question. It is one question that names every change. It names the org, every template with its form and subject, the new field, the permission set **and who gets it**, each blank, and whether real people then get the new email. Then the turn ends.
+**The reply:** `say_first`, as printed, opens it. Then `preview.html` with each subject, as it is: no picture of it, and `words` is what each says. Then `say_with_the_preview`. Last `ask`, word for word, last in the same reply, and the only question. It names the org, every template with its form and subject, the new field, the permission set **and who gets it**, each blank, and whether real people then get the new email. Then the turn ends.
 
-They want other words: one run, with what is new alone, then the new draft and its question. To take something away, the first command again, whole.
-
-```bash
-python3 scripts/chatemail.py all --out email.json --body "staff:<words>" --contact "<who to write to, as they said it>" --fill "[<blank>]=<words>" --staff-to <address>
-```
+Something else: what is new alone (part 5), then the new draft and its question. To take an ask back: the first command again, whole.
 
 ## 4. On their answer
 
@@ -57,22 +53,28 @@ python3 scripts/chatemail.py go email.json --answers answers.json               
 Each run prints `send`: all of it in one message, as parallel tool calls, as printed. Headless 360: a read is `dispatch_readonly` with `url` = `path`, `method` GET, `queryParams` = `params`; a change is `dispatch` with `url` = `path`, `method`, `body` and `skillId`, a field's `params` as `queryParams`; both with `userType` `builder` (another connector: the table at the top of build-template's `references/chat-build.md`). **Every request is whole: look nothing up.** Only when it prints `find` or `first`: that `discover` and its `describe`, once, and the sor_id as `"skills": {"record": "<sor_id>"}` beside the answers. Save every whole answer in one JSON file, each under its step. Their words are never cut or restated. **Every answer goes to `go`, whole**: a number for a blank, or "leave it out", is the go-ahead the question says it is, and `go` puts it in. **An answer it does not take** prints `tell_them`, or the changed draft and its question: no failure, so say only that.
 
 - **Done** is `passed`: every value read back by Id and equal. The reply is `say_with_it`, every line in its order, nothing before the first, a **Left out:** line marked as it is, then each `hand_over`: the staff notification's flow, which chat cannot make. Attach the ZIP, and give its commands and `say` lines as printed.
-- **A stop** prints `tell_them`: say it word for word and end the turn.
-- **A real difference** in a template prints one more question, with the request that puts it right in a file of its own: ask it, and on its yes `go` with that file. `still_differs`: say each line, never that everything reads back.
+- **A stop** prints `tell_them`: say it word for word, end the turn.
+- **A real difference** in a template prints one more question, with the request that puts it right in a file of its own: ask it, and on its yes `go` with that file. `still_differs`: say each line.
 
-## In parts
+## 5. What they can ask of an email
 
-For one template or the form's fields alone, each its own question, through build-template's `chatbuild.py` (`yes`, `next`, `next --org <answer>` for step `org`, `sent --step <step> --rows <answer>` for others, `reads`; `python3 ../../shared/lib/siblings.py build-template --subdir scripts`: its folder):
+`python3 scripts/chatemail.py all --out email.json` and the option, a draft too. Words as the email has them. **None of these needs `--redraw`.**
 
-```bash
-python3 scripts/chatemail.py context _forms/<slug>/plan.json --out org.json # the org context, then emailbuild.py build
-python3 scripts/chatemail.py template _forms/<slug>/emails/build.json --template <DeveloperName> --connector "<name>" --out email.json
-python3 scripts/chatemail.py settings _forms/<slug>/emails/build.json --form "<Form Template>" --connector "<name>" --out settings.json
-python3 scripts/chatemail.py staff _forms/<slug>/emails/build.json --out staff-flow.zip
-python3 scripts/chatemail.py check email.json --rows <file> --out fix.json # settings.json too, not chatbuild.py's
-```
+| They ask | Option |
+|---|---|
+| Other words; nothing after `=>`: that sentence, paragraph or item goes, one just added too | `--change "<the words now>=><the new words>"` |
+| A new subject, heading, whole text | `--subject`, `--heading`, `--body` |
+| Greet by name | `--person "<First name>"`; a copy: `--heading "Hello, {{<field>}}"` |
+| Words made a link; where one leads | `--link "<the words>=><web address, email or number>"`; off: `=>off` |
+| Bold, or not | `--bold "<the words>"`, `--plain "<the words>"` |
+| One more sentence; each stays | `--after "<a sentence there>=><the new one>"` |
+| One more paragraph or list item | `--below "<words of the one above>=><the new one>"` |
+| Another order | `--move "<words of it>=><words of the one above>"`; nothing after `=>`: first |
+| An answer; who to write to; a blank filled | `--show "<the question>"`; `--contact "<who>"`; `--fill "[<blank>]=<words>"` |
+| The brand kit's logo or banner; a picture out | `--picture logo`; `--no-picture "<what it shows>"` |
+| Anything else (sender, colors, a file, another picture, the day) | `--also "<what they ask>"`: what to tell them |
 
-`settings` runs after every template it names is in the org. Nothing to ask: say `nothing_to_do`.
+An address or a number in new words is a link by itself. One template, or the form's fields, alone: [from-chat-parts.md](from-chat-parts.md).
 
 ## What it keeps to
 

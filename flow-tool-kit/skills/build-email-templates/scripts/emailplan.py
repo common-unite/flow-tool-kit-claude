@@ -397,16 +397,71 @@ THANKS = re.compile(r"\s*(?:many )?thank(?:s| you)\b", re.I)
 ONLY_THANKS = re.compile(r"\s*(?:many )?thank(?:s| you)(?: (?:so|very) much)?\s*([.!]?)\s*", re.I)
 
 
+A_FORM_IS_ABOUT = (r"child|childs|children|childrens|grandchild|grandchildren|kid|kids|son|daughter|student|students|learner|camper|campers|participant|participants|player|players|athlete|athletes|patient|pupil|scout|youth|"
+                   r"minor|baby|infant|toddler|nominee|client|resident|dependent|dependant|attendee|attendees|honoree|recipient|beneficiary")
+ABOUT_ANOTHER = re.compile(rf"\b(?:{A_FORM_IS_ABOUT})s?\b", re.I)  # in a form's title, or in what another name is of: this form may be filled in for them
+# The whole labels an email may greet by, and no other: a list of the words that say it is somebody else has an end, and what forms ask has none (issue 773: "First name of the person you are referring")
+BARE = {"first name", "first", "name", "full name"}
+YOURS = {"your first name", "your name"}
+WHO_FILLS = {"parent", "guardian", "parent/guardian", "parent or guardian", "applicant", "contact"}
+OF_WHO_FILLS = {f"{who} {what}" for who in WHO_FILLS for what in ("first name", "name", "full name")}
+NEUTRAL = {"", "about you", "you", "your information", "your info", "your details", "your contact information", "your contact details", "contact information", "contact info", "contact details", "personal information", "basic information"}
+FIRST_NAME, ANY_NAME = re.compile(r"\b(?:first|given) names?\b", re.I), re.compile(r"\bnames?\b", re.I)
+
+
+def shape(text) -> str:
+    """A label or a title as it is compared: whole, in small letters, with no mark at its end, and "Parent's" as "Parent"."""
+    return re.sub(r"\s*/\s*", "/", re.sub(r"['\u2019]s\b", "", " ".join(re.sub(r"[\s:*?.]+$", "", str(text or "")).casefold().split())))
+
+
+def first_name(q: dict) -> bool:
+    return bool(shape(q.get("label")) in BARE | YOURS | OF_WHO_FILLS or FIRST_NAME.search(str(q.get("label") or "")) or re.search(r"First_?Name$", bare(q["field"]).removesuffix("__c")))
+
+
+def greeted_by(title: str, asked: list[dict], unseen=(), who: list[dict] = ()) -> tuple[dict | None, str]:
+    """(the question an email greets by, what the one question of the chat says where it greets nobody by name). Only one whose whole label is a name of whoever fills the form in ("Parent first name", or
+    "First name" under "Parent or guardian"), or the one plain name a form asks for ("First name", "Your name"), under no title that may be of somebody else. Any other label, one more word in it, or two
+    of them: no name, and the line offers it. `unseen`: the labels of what no email can show, a Repeater's names for one. `who`: whose it is, as they said it (--person)."""
+    if said := next((q for q in who if first_name(q)), None):
+        return {**said, "fills": True}, ""
+    names = [q for q in asked if first_name(q)]
+    if not names:
+        return None, ""
+    label, under = (lambda q: shape(q.get("label"))), (lambda q: shape(q.get("section") or q.get("of")))
+    theirs = [q for q in names if label(q) in OF_WHO_FILLS and under(q) in NEUTRAL | WHO_FILLS or label(q) in BARE and under(q) in WHO_FILLS]
+    if len(theirs) == 1:
+        return theirs[0], ""
+    plain_ones = [q for q in names if label(q) in BARE | YOURS] if not theirs else []
+    if len(plain_ones) == len(names) == 1 and not any(shape(x) in BARE | YOURS | OF_WHO_FILLS or FIRST_NAME.search(str(x)) for x in unseen):
+        own = plain_ones[0]
+        others = [title, *map(str, unseen), *(f"{q.get('label')} {q.get('section') or ''}" for q in asked if q is not own and ANY_NAME.search(str(q.get("label") or "")))]
+        if under(own) in NEUTRAL and (label(own) in YOURS or not any(ABOUT_ANOTHER.search(re.sub(r"['\u2019]s?\b", "", x)) for x in others)):
+            return own, ""
+    said = list(dict.fromkeys(label_of(q) for q in names))
+    those = " and ".join(f"\"{x}\"" for x in said[:3])
+    return None, (f"It greets nobody by name: the form's {those} may be another person's than the one who fills it in. " if len(said) == 1 else
+                  f"It greets nobody by name: the form asks for {those}, and which one is of whoever fills it in is not certain. ") + f"To add it, say: \"Greet them by {said[0]}\"."
+
+
+GREETS = re.compile(r"\s*(?:hello|hi|hey|dear|greetings|welcome,|good (?:morning|afternoon|evening|day))\b", re.I)
+
+
+def greets_already(lines: list[str], theirs: str = "") -> bool:
+    """Whether an email greets whoever reads it: its first lines open so, or have a first name in them: `theirs`, where it is known which one is theirs."""
+    named = (lambda m: bare(m) == bare(theirs)) if theirs else lambda m: bool(re.search(r"First_?Name$", bare(m).removesuffix("__c")))
+    return any(GREETS.match(re.sub(r"<[^>]+>", " ", x)) or any(map(named, merges(x))) for x in lines[:4])
+
+
 def greeting(form: str, email: dict, people: dict, given: dict) -> dict:
     """A confirmation that greets the person by name where the form asks for one, and does not open twice with the same thanks (issue 762: "Thank you", then "Thank you for signing up",
     and no name). A heading they gave stays word for word, and nothing is put in words that are all theirs."""
     first = "{{" + people[FIRST] + "}}" if people.get(FIRST) else ""
     heading, body = str(email.get("heading") or ""), [email["body"]] if isinstance(email.get("body"), str) else [str(x) for x in email.get("body") or []]
     says = [re.sub(r"<[^>]+>", " ", x) for x in body]
-    named = first and bare(people[FIRST]) in {bare(m) for x in [heading, *says[:1]] for m in merges(x)}
+    named = first and greets_already([heading, *says[:2]], people[FIRST])
     if "heading" not in given and heading:
         if says and THANKS.match(heading) and THANKS.match(says[0]):
-            return {**email, "heading": f"Hello, {first}" if first else f"We received your {form}"}
+            return {**email, "heading": f"Hello, {first}" if first and not greets_already(says[:2], people[FIRST]) else f"We received your {form}"}
         if first and not named and (bare_thanks := ONLY_THANKS.fullmatch(heading)):
             return {**email, "heading": f"{heading.strip().rstrip('.!')}, {first}{bare_thanks[1]}"}
     if first and not named and body and not ({"heading"} <= set(given) and {"body", "paragraphs"} & set(given)):
@@ -466,9 +521,12 @@ def names_for(form: str, uses, in_design: dict, named: dict, there, org: str, us
 
 
 def numbered(name: str, k: int) -> str:
-    """The same name with a number before what it is for: Garden_Application_2_Confirmation."""
+    """The same name with a number after what it is for: Garden_Application_4_Confirmation_2. Before it, the email of "Garden Application 4" was called as that of a form
+    "Garden Application 5" would be (issue 773)."""
+    if had := re.fullmatch(rf"(.*(?:{'|'.join(dict.fromkeys(ENDINGS.values()))}))_\d+", name):
+        name = had[1]
     ending = next((e for e in dict.fromkeys(ENDINGS.values()) if name.endswith(e)), "")
-    return apiname.make(name[:len(name) - len(ending)], ending=f"_{k}{ending}")
+    return apiname.make(name[:len(name) - len(ending)], ending=f"{ending}_{k}")
 
 
 def labelled(label: str, k: int) -> str:
@@ -486,13 +544,14 @@ def with_shown(email: dict, lines: list[tuple[str, str]], contact_in) -> dict:
 
 
 def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: dict, several: list[dict], also: list[dict], people: dict, contact_in, *, way: str = "lines",
-            staff_to=(), contact=None, given: dict | None = None, assets: dict | None = None, listed: bool = False, who: list[dict] = (), every: bool = False) -> tuple[dict, list[str]]:
+            staff_to=(), contact=None, given: dict | None = None, assets: dict | None = None, listed: bool = False, who: list[dict] = (), every: bool = False, greets: str = "", no_name: str = "") -> tuple[dict, list[str]]:
     """(the plan, what is said about its words). `form` is the Form Template's row. The questions carry their stored names.
     `who`: the questions the contact answers are of, for whose they are. `listed`: they said what the staff notice shows, so it shows that and nobody's contact details besides (issue 732).
-    `every`: they asked for every answer in it."""
+    `every`: they asked for every answer in it. `greets`: the field an email greets by; `no_name`: what is said where none is certain (greeted_by)."""
     design, given = design or {}, given or {}
     drawn, called, told = design.get("emails") or {}, form.get("Name"), []
     known = {bare(q["field"]): q["field"] for q in [*several, *also]} | people
+    greets = {FIRST: greets} if greets else {}
     asks = list({q["field"]: q for q in [*also, *several]}.values())
 
     def apart(use: str) -> set[str]:
@@ -529,7 +588,7 @@ def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: 
         if made:  # drawn on the canvas, or written by hand, and approved: its words stay, and what was asked for now is added
             pass
         elif use == "confirmation":
-            made = confirmation(called, kept, people, rest, contact_in, contact)
+            made = confirmation(called, kept, greets, rest, contact_in, contact)
             if source and not {"body", "paragraphs"} & set(given.get(use) or {}):
                 told.append("The confirmation's words are the form's own " + ("confirmation email text." if source == WORDS[0] else "confirmation page message."))
         elif use == "staff":
@@ -543,7 +602,9 @@ def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: 
             made = {**resume(), "shared": True, "label": names[use].replace("_", " ")[:80]}
         made = {**with_words(made, {k: v for k, v in (given.get(use) or {}).items() if k != "add" and k != "opening"}, contact_in), "name": names[use]}
         if use == "confirmation":
-            made = greeting(called, made, people, given.get(use) or {})
+            made = greeting(called, made, greets, given.get(use) or {})
+            if no_name and not greets_already([str(made.get("heading") or ""), *map(str, made.get("body") or [])][:3], people.get(FIRST) or ""):
+                made["no_name"] = no_name
         if use not in SHARED:
             made = with_shown(made, lines, contact_in)
         made = with_words(made, {k: v for k, v in (given.get(use) or {}).items() if k in ("add", "opening")}, contact_in)
