@@ -29,6 +29,7 @@ Python 3 standard library only.
 from __future__ import annotations
 
 import copy
+import difflib
 import functools
 import json
 import os
@@ -1056,6 +1057,12 @@ def switch_question(pattern_id: str, variant: str | None) -> dict | None:
     return {**asked, "object": "Form_Submission__c", "field": api_name(asked["field"]), "widths": [12, 12, 12]} if asked else None
 
 
+def like(label: str, parts) -> bool:
+    """Whether a name that is no part may be one of them misspelled or shortened: "Emial", "Phone number"."""
+    words = lambda x: set(re.findall(r"\w{3,}", str(x).casefold()))  # noqa: E731
+    return any(words(label) & words(x) or difflib.SequenceMatcher(None, str(label).casefold(), str(x).casefold()).ratio() > 0.6 for x in parts)
+
+
 def expand(short: dict, original: bool = False, packaged: dict | None = None) -> dict:
     """The full section a short one stands for. A section that lists its own fields, or names no common section, comes back as
     it is. Every show rule of the pattern comes with it; the question a section's own rule reads is the caller's to ask just
@@ -1084,7 +1091,7 @@ def expand(short: dict, original: bool = False, packaged: dict | None = None) ->
     for key, labels in (said.get("lacks") or {}).items():
         for label in labels:
             part(label).pop(key, None)
-    gone = said.get("without") or []
+    gone = [x for x in said.get("without") or [] if x in questions or like(x, questions)]  # what the section never asks is left out already; a part misspelled still stops (issue 779)
     for label in [*gone, *(said.get("order") or [])]:
         part(label)
     kept = [label for label in said.get("order") or questions if label not in gone]

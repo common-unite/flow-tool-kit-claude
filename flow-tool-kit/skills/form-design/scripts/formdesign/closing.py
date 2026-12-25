@@ -24,6 +24,8 @@ import buildlist  # noqa: E402  what the build creates, the builder's own list
 import chatcreates  # noqa: E402  what a chat can add to a list
 import partwords  # noqa: E402  a flow is a file somebody deploys, and what the form does without it
 import paymentstep  # noqa: E402  a payment that waits for the flow with its amount
+import plainyes  # noqa: E402  the one word that writes, said with the question
+import whatiswritten  # noqa: E402  the id of the question that is asked
 import placeholders as held  # noqa: E402  the words still in brackets
 import reusedcomponent  # noqa: E402  a component as the person knows it, and how well it matches
 
@@ -169,12 +171,13 @@ def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", 
         out.append(f"{indent}{ONE}. {how}\n{indent}" + ask.replace("\n", "\n" + indent))
     elif org and not built and build is not False:  # nothing else to decide and the org is known: its yes is the build's (issue 717)
         left = "The differences that are left, each in plain words, first. " if any(how.startswith("The differences that are left") for how, *_ in kept) else ""
-        out.append(f"{indent}{ONE}. {left}Its yes is the build's:\n{indent}Shall I build {'it' if forms == 1 else 'them'} in {org}?")
+        out.append(f"{indent}{ONE}. {left}{BUILDS}:\n{indent}Shall I build {'it' if forms == 1 else 'them'} in {org}? {plainyes.REPLY}")
     else:
         out.append(f"{indent}This reply asks nothing: it ends on the canvas link and the next step as one statement.")
     return out
 
 
+BUILDS = "Its yes is the build's"
 LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, KEPT, PAYMENT, FLOWS, PICTURES, TABLE, PAST, CREATES, VERSION, READ, ORG, HANDED, RULES, OPEN_RULE, SECOND)
 REPLY = "THE REPLY, said as printed. Your assumptions and any difference left go after its look line, one short line each:"
 SAID = "What to know before you answer ({n}):"
@@ -219,6 +222,14 @@ def reply(lines_out: list, opening: str, look: str, link: str, before: set | Non
     middle = [x for x in middle if x != BUILD]
     listed = ([SAID.format(n=len(middle)), *(f"{n}. {x}" for n, x in enumerate(middle, 1))] if len(middle) > 1 else middle) + last  # counted, so one left out shows (issue 734)
     return [REPLY, opening, *head, look, *library, *listed, *ask, link, "END OF THE REPLY"]
+
+
+def of_the_yes(lines_out: list, plans: list) -> list[str]:
+    """For the chat, never for the reply: which question a yes to "Shall I build it?" answers, by its id, which is made of the design as it was drawn. The build takes no yes to the canvas without it (issue 784).
+    plans: [(a form's folder, its plan)]. None where the reply does not ask that."""
+    if not any(ONE in str(x) and BUILDS in str(x) for x in lines_out):
+        return []
+    return [f"For the build after their yes to this reply, never said: --approved \"<their whole message>\" --question {whatiswritten.of_canvas(plan)}" + (f" ({slug})" if len(plans) > 1 else "") for slug, plan in plans]
 
 
 def together(asked: list) -> list:

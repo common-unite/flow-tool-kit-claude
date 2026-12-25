@@ -355,20 +355,21 @@ SHORT = {"dr", "mr", "mrs", "ms", "st", "vs", "etc", "e.g", "i.e", "a.m", "p.m",
 A_STOP = re.compile(r"[.?!\u2026]+[\"')\]\u2019\u201d]*(?=\s|$)")
 
 
-def sentence_end(text: str, a: int, z: int) -> int | None:
+def sentence_end(text: str, a: int, z: int, put_in=()) -> int | None:
     """Where the sentence with these words ends, None where that is not certain: a stop at the end of the line, or one before a capital, after a word that is no short form (issue 773: a sentence was
-    put in the middle of "Ask for Dr. Rivera")."""
+    put in the middle of "Ask for Dr. Rivera"). `put_in`: the sentences this chat put in: one of them after the stop says that it was one (issue 784)."""
+    more = [" ".join(emailedit.alike(x).split()) for x in put_in if x.strip()]
     given = re.search(r"[.?!\u2026]+[\"')\]\u2019\u201d]*$", text[a:z])
     for m in A_STOP.finditer(text, a + given.start() if given else z):
         if "\n" in text[z:m.start()]:
             return None  # another line, and no stop at the end of this one
         rest = text[m.end():].strip()
-        if not rest:
+        if not rest or any(" ".join(rest.split()).startswith(x) for x in more):
             return m.end()
-        if re.match(r"[a-z]", rest) and not (given and m.end() == z):
-            continue  # it goes on
         last = re.search(r"(\S*)$", text[:m.start()])[1].strip("(\"'[\u2018\u201c").casefold()
         short = m[0][0] == "." and (last in SHORT or re.fullmatch(r"[a-z]", last) or last == "no" and re.match(r"\d", rest)) or m[0].startswith(("..", "\u2026"))
+        if re.match(r"[a-z]", rest) and (short or not (given and m.end() == z)):
+            continue  # it goes on, after a short form that was the end of the words they gave too (issue 784: "Check-in opens at 8:30 a.m." of "... a.m. at the gate.")
         if short and not (given and m.end() == z and last not in ("dr", "mr", "mrs", "ms", "st", "no") and len(last) > 1):  # they gave it whole: "Doors open at 9 a.m."
             return None
         return m.end() if not re.match(r"[a-z]", rest) else None
@@ -376,16 +377,12 @@ def sentence_end(text: str, a: int, z: int) -> int | None:
 
 
 def after(mail, there: dict, words: str, more: str) -> None:
-    """One more sentence right after the one these words are in, or end in."""
+    """One more sentence right after the one these words are in, or end in: right after that sentence itself, ahead of any put there before."""
     b, a, z = one_place(mail, there, words)
     here, more = mail.words(b), more.strip()
-    if (end := sentence_end(here.text, a, z)) is None:
+    if (end := sentence_end(here.text, a, z, mail.put_in)) is None:
         raise emailedit.NotThere(f"where the sentence with \"{words}\" ends is not certain in \"{emailedit.for_eyes(here.said(0, len(here.text)))}\": give the whole sentence the new one goes after, with its stop. "
                                  "Where that is no way to say it, a line of its own goes below it (--below)", emailedit.words_of(there), words)
-    more_there = True
-    while more_there:  # what was added there before stands, and this goes after it, in the order they were asked for
-        more_there = next((m for x in mail.added if (m := re.compile(r"\s+" + r"\s+".join(map(re.escape, emailedit.alike(x).split())) + r"(?=\s|$)").match(here.text, end))), None)
-        end = more_there.end() if more_there else end
     held = here.said(a, end)
     mail.put(b, here.reworded(a, end, f"{held} {more}"), "after", held, f"{held} {more}")  # each copy of it follows (emailedit.follow)
 
@@ -394,10 +391,6 @@ def below(mail, there: dict, words: str, more: str) -> None:
     b, _, _ = one_place(mail, there, words)
     if b.tag not in ("p", "li") and not re.fullmatch(r"h[1-6]", b.tag):
         raise emailedit.NotThere(f"\"{words}\" stands in a cell of its own ({'the header or the footer' if b not in mail.body() else 'no paragraph'}), so nothing goes below it. Give words of a paragraph", emailedit.words_of(there), words)
-    before = {flat(written(x)) for x in mail.added}
-    order = [x for x in mail.shown if x.tag in ("p", "li")]
-    while (nxt := next((x for x in order if x.whole[0] >= b.whole[1]), None)) is not None and flat(mail.now(nxt)) in before:  # what was added there before, first
-        b = nxt
     mail.after(b, written(more), by="below")
 
 

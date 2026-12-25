@@ -204,7 +204,7 @@ def library_lines(plan: dict) -> list[str]:
 def offer_lines(asks: list, also: bool = False) -> list[str]:
     """The matches a yes has to name to take."""
     head = "this section" if len(asks) == 1 else f"{len(asks)} sections"
-    return [f"Your component library {'also ' if also else ''}fits {head}. Each is built new unless your yes names it:",
+    return [f"Your component library {'also ' if also else ''}fits {head}. A yes builds {'it' if len(asks) == 1 else 'each'} new. To use one, name it in place of yes:",
             *(f"- {c['library_match'].get('question') or 'Reuse ' + reusedcomponent.called(c['library_match'], asked=True) + '?'}" for c in asks)] if asks else []
 
 

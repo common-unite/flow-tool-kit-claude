@@ -1,16 +1,11 @@
-"""The yes that names components to reuse settles them itself (issue 705). The question used to be written for the sections built new, and a yes
-naming a component printed one more dry run that wrote other requests and moved the yes to them: a second command standing between a clear yes
-and the build, and one that hands a yes from one file to another. Now everything that dry run reads is read before the question, and
-`chatbuild.py yes` writes the requests the yes chose into the file the question is in. The checks are the same ones: the plan as it was
-asked about, the org, and anything the question did not name, which is asked. Python 3 standard library only.
+"""The reads an answer that names a component needs, made before the question (issue 705), so the question that answer brings is asked with no read of its own. A yes never names one: what they
+name in place of a yes goes in with --reuse, and the question it prints lists it (issue 779). Python 3 standard library only.
 """
 from __future__ import annotations
 
 import contextlib
 import copy
 import io
-import json
-import pathlib
 
 from sforg import BuildError
 
@@ -36,30 +31,3 @@ def reads_before(plan: dict, asks: list[dict], build, take) -> list[dict]:
             continue
         out.update({r["key"]: r for r in report.get("reads") or []})
     return list(out.values())
-
-
-def settle(state: dict, file: str, seal) -> bool:
-    """Whether the requests in `state` are now the ones its yes chose, written from the reads the question was made of. False: something they need was
-    not read, and the caller prints the command that reads it."""
-    import buildtemplate
-    path, rows = pathlib.Path(file), state.get("rows_file")
-    if not path.is_file() or not (state.get("from_library") or rows and pathlib.Path(rows).exists()) or not pathlib.Path(str(state.get("plan") or "")).is_file():
-        return False
-    plan = pathlib.Path(state["plan"])
-    before, out = plan.read_text(encoding="utf-8"), path.with_name(path.stem + "-as-chosen.json")
-    path.write_text(json.dumps(seal(state), indent=1, ensure_ascii=False), encoding="utf-8")  # the yes stands in the file from here
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            buildtemplate.main([state["plan"], "--dry-run", "--chat", *[str(x) for x in state.get("run_with") or []], *(["--org-rows", str(rows)] if rows else []), "--reuse", ",".join(state["reuse"]),
-                                "--answered", str(path), "--out", str(out)])
-        new = json.loads(out.read_text(encoding="utf-8"))
-    except (BuildError, SystemExit, OSError, ValueError):
-        new = {}
-    finally:
-        out.unlink(missing_ok=True)
-    if not new.get("requests"):
-        plan.write_text(before, encoding="utf-8")
-        return False
-    state.clear()
-    state.update(new)
-    return True

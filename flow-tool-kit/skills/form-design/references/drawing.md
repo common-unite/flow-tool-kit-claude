@@ -34,7 +34,7 @@ A certification statement or a signature goes on only when the source has it or 
 | `approved` | Part of the form, drawn like any section | Its section, added in the same run as the status |
 | `declined` | Nothing | Never |
 
-- **Only the person approves or declines,** in a comment or their reply; silence is no answer. Write their answer as the status and in `decisions`. One nobody answered stops the build, never the draft.
+- **Only the person approves or declines,** in a comment or their reply; silence is no answer. Write their answer as the status, with `--their-words "<what they wrote>"` beside the `--edits` (refused without), and in `decisions`. One nobody answered stops nothing: the build leaves it out and its question names it.
 - **On a yes,** add its section with the same `--edits`: the signature last (Printed Name, Date and the signature pad), with the statement as one attestation in it, in their words. With the original look, also list each added question in `changes_from_source` with its `source_id` and `approved` true.
 
 ## The design checks

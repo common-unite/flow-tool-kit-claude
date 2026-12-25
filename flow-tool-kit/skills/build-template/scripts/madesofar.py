@@ -91,14 +91,16 @@ def whole(state: dict, out):
         more += f"Not made: {'; '.join(rest[:MOST])}{f'; and {len(rest) - MOST} more' if len(rest) > MOST else ''}. "
     if not more:
         return out
-    at = max(text.rfind(". ") + 2, text.rfind("\n") + 1, 0) if text.rstrip().endswith("?") and re.search(r"\. |\n", text) else None
+    import samechange
+    asks = text.rstrip().removesuffix(samechange.plainyes.REPLY).rstrip()  # the word that writes is said last of all
+    at = max(asks.rfind(". ") + 2, asks.rfind("\n") + 1, 0) if asks.endswith("?") and re.search(r"\. |\n", asks) else None
     new = f"{text.rstrip()} {more.rstrip()}" if at is None else text[:at] + more + text[at:]
     for holder, key in ((state, "stuck"), (state, "look_again"), (out, "next")):
         if isinstance(holder.get(key), str):
             holder[key] = holder[key].replace(text, new)
     if out.get("question") and out["question"] == (state.get("question") or {}).get("id"):  # its id is its words
         import chatbuild as cb
-        state["question"] = cb.question(new, state["question"]["turn"])
+        state["question"] = cb.question(new, state["question"]["turn"], like=state["question"])
         out = {**out, "question": state["question"]["id"]}
     return {**out, "tell_them": new}
 

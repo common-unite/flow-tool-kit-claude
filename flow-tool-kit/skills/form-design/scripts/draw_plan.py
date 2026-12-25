@@ -55,7 +55,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import acrossboxes, asboard, askedfor, boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
+from formdesign import acrossboxes, asboard, askedfor, boards, checks, colors, consistency, edits, keptbuilt, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import builtrecord  # noqa: E402  the rows a decision says are the section's
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
 from formdesign import built, closing, conditions, correcting, editfix, emptybox, fieldfit, firstdraw, grouprules, hiddenrules, keptasked, original, orgread, pagesplit, pastlimit, placing, replycheck, rowcheck, rulecount, sourcecheck, sourcetext, tocreate, usefield  # noqa: E402  the plan against the source the person gave
@@ -306,6 +306,7 @@ def run(argv, accepted: publish.Accepted) -> int:
     ap.add_argument("--verbose", action="store_true", help="chat mode: list every value written into the plan, not only their count")
     ap.add_argument("--keep-fields", action="store_true", help="build-template's redraw: no question moves to another field (the field ladder is a "
                                                                 "design step, and the fields may exist already)")
+    ap.add_argument("--as-built", action="store_true", help="a change of a form that is in the org: what the edits do not name stays as it was, whatever the rules make of it")
     ap.add_argument("--not-published", action="store_true", help="the calls of this draw are given to nobody: what the canvas holds stays recorded as it is")
     ap.add_argument("--published", metavar="all|N", help="the publish calls the last draw printed went through: all, or the first N. "
                                                          "Recorded first, so this draw sends only what changed since")
@@ -396,6 +397,8 @@ def run(argv, accepted: publish.Accepted) -> int:
             before_edits = copy.deepcopy(plans[0][1])
             parts = askedfor.only_parts(before_edits, given)
             edited, lines, together = apply_edits(before_edits, given, paths[0].parent)
+            if wrong := suggestions.answered(before_edits, edited, args.their_words):
+                raise edits.EditError(wrong)
             if asks := acrossboxes.question(before_edits, edited):  # a question for the person, no error to work around (issue 769)
                 print(acrossboxes.stop(asks))
                 return 0
@@ -456,6 +459,11 @@ def run(argv, accepted: publish.Accepted) -> int:
             if row["what"] == "field" and row["key"] in ("variant", "control") and row["id"] in (controls() | pastlimit.redone(before_edits, plan)) - apart:
                 row["words"] = args.their_words.strip()
         changes, shorter = settle(trial, base, org_settings(config, trial), keep_fields=args.keep_fields, check=args.check, edited=bool(args.edits), **change(plan))
+        if args.as_built and (plan.get("build") or {}).get("template_id"):  # nothing of a live form is reset that the change does not name (issue 779)
+            was = before_edits if args.edits else plan
+            alone = copy.deepcopy(was)
+            settle(alone, base, org_settings(config, alone), keep_fields=args.keep_fields, **change(was))
+            trial = keptbuilt.keep(was, plan, trial, alone)
         changes = changes if trial != plan else []
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
@@ -731,6 +739,7 @@ def run(argv, accepted: publish.Accepted) -> int:
     if args.mode != "chat":
         sys.stdout.write("".join(line + "\n" for line in picture_calls))
     if args.mode == "chat":
+        its_yes = closing.of_the_yes(closing_out, [(slug, plan) for slug, plan, _ in real])
         if finished:
             looks = " ".join(f"{brandlook.said(plan)}{publish.banner_said(plan)}" for _, plan, _ in real)
             link = f"Your canvas: {canvas_url or '<the canvas URL, written out>'}"
@@ -743,12 +752,14 @@ def run(argv, accepted: publish.Accepted) -> int:
             applied = args.use_field or args.edits and (not same or edits.apply(before_edits, given)[0] != before_edits)
             nothing = before is not None and not applied and not replycheck.news(closing_out, before) and not replycheck.owed(out)
             replycheck.keep(out, closing_out, whole, unsettled, nothing)
-            closing_out.insert(0, replycheck.HOW.format(command=f"python3 scripts/reply_check.py {out}"))
+            closing_out[:0] = [*its_yes, replycheck.HOW.format(command=f"python3 scripts/reply_check.py {out}")]
             if unsettled:
                 closing_out.insert(0, "Correct what the Round line above names first: the draw that settles it prints the reply again, and that one is said.")
         elif first and batches["batches"] and not step:  # a whole first draw: its questions sit above the calls, for a later redraw
-            sys.stdout.write("".join(line + "\n" for line in closing_out))
+            sys.stdout.write("".join(line + "\n" for line in [*closing_out, *its_yes]))
             closing_out = []
+        else:
+            closing_out += its_yes
         for line in publish.call_lines(batches, canvas_url):
             print(line)
         sys.stdout.write("".join(line + "\n" for line in picture_calls))

@@ -125,6 +125,7 @@ EDITS
 
 (build-template's scripts folder: `python3 ../../shared/lib/siblings.py build-template`.)
 
+- **Edit lines name what the person asked for and nothing else:** what differs on the live form it lists by itself. A new question is `{"section": "<title>", "add": {"label": "<its words>", "type": "date", "after": "<a label>"}}`: the command finds its field, its control and its row.
 - **With no edit line,** or one that fits nothing, it prints the form with each part's address.
 - **It prints every read at once, with the second command**, which takes the answers and prints the question. Each read runs once, however long its answer. Files of the library it asks for are read from that artifact, by their paths.
 - **A form this chat has already** needs no canvas lines.

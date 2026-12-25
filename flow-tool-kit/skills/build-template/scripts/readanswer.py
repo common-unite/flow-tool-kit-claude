@@ -11,6 +11,9 @@ from __future__ import annotations
 import collections
 import re
 import restates
+import plainyes
+import samechange
+import whatiswritten
 import yescheck
 import yesgives
 
@@ -45,8 +48,8 @@ AGAIN = re.compile(r"\AYou answered: \"[^\n]*\"\. I did not take that as a yes, 
 
 
 def as_asked(text) -> str:
-    """A question's own words, without the line that says what was refused."""
-    return AGAIN.sub("", str(text or ""))
+    """A question's own words, without the lines that say what was refused and that the draft is another one, and the one that says which word writes."""
+    return AGAIN.sub("", whatiswritten.without_line(text)).removesuffix(" " + plainyes.REPLY)
 
 
 def unseen(c: str) -> bool:
@@ -353,11 +356,16 @@ def reused_by_default(state: dict) -> list[dict]:
 
 
 def why_not(state: dict, words: str) -> str | None:
-    """Why these words are not a yes to this file's question, or None when they are one. The one reading of a yes: every script that takes one comes here.
-    A yes is refused for what speaks against it (yescheck.against), and never for a word nobody listed (issue 723). Only the person's own words count, never what they
-    quote, and a doubt anywhere in them is no yes (issue 748)."""
+    """Why these words are not a yes to this file's question, or None when they are one. The one gate: every script that writes on a yes comes here, and a yes is a plain one (samechange, issue 779)."""
     if not words.strip():
         return "There are no words in that answer"
+    return None if plainyes.is_plain(words) else samechange.not_plain(words)
+
+
+def reads(state: dict, words: str) -> str | None:
+    """Why these words read as no yes, a yes that says its question again being one. Nothing is written to an org on this: it is what puts a name or a field they gave in the plan (yesgives.into_build), and the question asked next names both.
+    A yes is refused for what speaks against it (yescheck.against), and never for a word nobody listed (issue 723). Only the person's own words count, never what they
+    quote, and a doubt anywhere in them is no yes (issue 748)."""
     own, quoted = yescheck.own_words(state, words)
     why = _why_not(state, own) if own.strip() else f"There is no yes in \"{one_line(words)}\""
     if quoted and not why:  # a yes in quotes beside theirs changes nothing: theirs has to be one without it

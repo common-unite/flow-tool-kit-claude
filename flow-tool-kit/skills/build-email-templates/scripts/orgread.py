@@ -77,8 +77,15 @@ def whole(answer, soql: str = "", keys=(), of: str = "") -> tuple[list[dict] | N
     return rows, ""
 
 
+WHO = "who_reads"  # the name the user's own is asked under in the first read of the org
+
+
 def read(cb, answer, soql: str = "") -> list[dict]:
     """The rows of an answer a chat saved: chatbuild's own rules, with its own words for each, and then these. Every reader of this skill goes through here."""
+    if '"uiapi"' in json.dumps(answer):  # the org and who reads it, in one answer
+        import whichorg  # build-template's, found with chatbuild
+        if row := whichorg.row(answer, WHO):
+            return [row]
     rows = cb.answer_rows(answer)
     _, why = whole(answer, soql)
     if why:

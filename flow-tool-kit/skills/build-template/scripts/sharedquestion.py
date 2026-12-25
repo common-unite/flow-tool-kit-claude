@@ -75,10 +75,55 @@ def found(plan: dict, edits: list) -> list[dict]:
             continue
         key = re.split(r"[.\[]", rest)[0]
         value = edit.get("set")
-        if action == "set" and key == rest and (field.get(key) == value or key == "required" and bool(field.get(key)) == bool(value)):
-            continue
-        out.append({"label": str(field.get("label") or field.get("field") or "a question").rstrip(" :*"), "becomes": _said(action, key, field, value), "component": of[1], "at": of[0]})
+        same = action == "set" and key == rest and (field.get(key) == value or key == "required" and bool(field.get(key)) == bool(value))
+        if same and key not in ("required", "label"):
+            continue  # what the component says of it is not read, and the design has it so
+        out.append({**({"same": {"field": field, "key": key, "value": value, "edit": edit}} if same else {}), "label": str(field.get("label") or field.get("field") or "a question").rstrip(" :*"), "becomes": _said(action, key, field, value), "edit": edit, **({} if action == "append" and not key else {"field": field}), "component": of[1], "at": of[0]})
     return out
+
+
+def _exact(name) -> str:
+    return str(name or "").replace("*__", "").removeprefix(N).casefold()
+
+
+def _asks(held: dict, component: dict, field: dict):
+    """The component's own question on this very field, "City" and never "Street"; False when it asks nothing there any more; None when that is not sure. A plan may say the Form Submission field one is copied to."""
+    want = {_exact(field.get("field"))}
+    for ours, its in [*(held.get("map") or {}).items(), *((b, a) for a, b in ((component.get("form_template_mapping") or {}).get("fields") or {}).items())]:
+        want |= {_exact(its)} if _exact(ours) in want else set()
+    asks = [x for x in held.get("asks") or [] if x["field"]]
+    if one := next((x for x in asks if _exact(x["field"]) in want), None):
+        return one
+    parts = {_exact(x["field"]) for x in asks if _key(x["field"]) == _key(field.get("field"))}
+    whole = lambda names: all(re.search(r"address(?:__c)?$", x) for x in names)  # noqa: E731  an address asked as one question, which may hold this part of it
+    return None if not field.get("field") or parts and (whole(parts) or whole(want)) else False
+
+
+def so_already(rows: list, now: dict, plan: dict | None = None, library=None) -> tuple[list, list, list]:
+    """(the rows that change something, the ones the component has as they were asked for, the ones on a question it does not ask any more). This form's design may say "required" of a question the component asks as optional: the component is what the
+    form shows, so a design that has it already is no answer (issue 779: that one was never told it was a shared question, and 19 reads went by before the two ways were)."""
+    left, so, gone = [], [], []
+    for r in rows:
+        held, one = now.get(str(r["component"].get("name"))), r.get("same")
+        held = held if plan is None or today(plan, r["component"], library, now) else None  # it speaks of other fields altogether, so it says nothing of this one
+        field = r.get("field") or (one or {}).get("field")
+        ask = _asks(held, r["component"], field) if held and field else None
+        if ask is False:
+            gone.append(r)
+        elif one and ask and (bool(ask["required"]) == bool(one["value"]) if one["key"] == "required" else ask["label"] is not None and _words(ask["label"]) == _words(one["value"])):
+            so.append(r)
+        else:
+            left.append(r)
+    return left, so, gone
+
+
+def not_asked(rows: list) -> str:
+    return " ".join(dict.fromkeys(f"{_bare(r['component'].get('name')).replace('_', ' ')} does not ask \"{r['label']}\" any more, though this form's design still shows it there, so there is nothing to change about it." for r in rows))
+
+
+def is_so(rows: list) -> str:
+    one = lambda r: f"\"{r['label']}\" " + (f"is {'required' if r['same']['value'] else 'optional'}" if r["same"]["key"] == "required" else "has those words")  # noqa: E731
+    return f"{'; '.join(map(one, rows))} already on every form that shows it, so {'that needs' if len(rows) == 1 else 'those need'} no change."
 
 
 # ---------------------------------------------------------------- what the component asks today
@@ -115,6 +160,11 @@ def today(plan: dict, component: dict, library, now: dict) -> dict | None:
     if not set(known) & set(theirs):
         return None  # it speaks of other fields, so nothing here can be set beside this form
     out: dict = {"adds": [], "cannot": no_field, "gone": [f for k, f in known.items() if k not in theirs], "differs": [], "rules": []}
+    parts = lambda rows: {_exact(x["field"]): x for x in rows if x.get("field") and " address" in _key(x["field"]) and not re.search(r"address(?:__c)?$", _exact(x["field"]))}  # noqa: E731
+    ours, its = parts(mine), parts(held["asks"])
+    if ours and its:  # an address is asked part by part on both sides, and a part can come or go by itself
+        out["gone"] += [f for name, f in ours.items() if name not in its and _key(f["field"]) in theirs]
+        out["cannot"] += [{"label": x["label"] or x["field"], "required": x["required"]} for name, x in its.items() if name not in ours and _key(x["field"]) in known]
     for key, ask in theirs.items():
         name, obj = ask["field"], ask["object"] or str(row.get("object") or component.get("object") or "")
         objects = (library.fields.get("objects") or {}) if library else {}
@@ -206,13 +256,19 @@ def asked(plan: dict, rows: list, library, now: dict) -> list[str]:
             f"only this form. A later change to {one} then does not reach it.", "Which one do you want?"]
 
 
+def asks_digest(now: dict, name: str) -> str:
+    """What the org said the component asks, in a few letters: a copy is made of that, or not at all (issue 779)."""
+    import asbuilt
+    return asbuilt.digest(now.get(name))
+
+
 def copy(plan: dict, rows: list, library, now: dict) -> tuple[list[dict], list[dict]]:
     """The edits that put each component's questions, as it asks them now, on this form's own section, each still saved where it was, with its map to the Form Submission: those that go before what was
     asked for, and those that go after it, which take a question out and would move the others' places."""
     out, last = [], []
     for n, component in {r["at"]: r["component"] for r in rows}.items():
         obj = str(component.get("object") or "Form_Submission__c")
-        own = {"key": component["key"], "decision": "form-only", "object": obj, "shape": "json", "shape_asked": {"question": "", "recommended": "json", "answer": "json"},
+        own = {"key": component["key"], "decision": "form-only", "copied_from": {"name": str(component.get("name")), "asks": asks_digest(now, str(component.get("name")))}, "object": obj, "shape": "json", "shape_asked": {"question": "", "recommended": "json", "answer": "json"},
                "reason": f"A copy of {component.get('name')} for this form alone, as they chose"}
         if not obj.endswith("Form_Submission__c"):
             listed = next((c for c in (library.index.get("components") or [] if library else []) if _bare(c.get("name")) == _bare(component.get("name"))), {})

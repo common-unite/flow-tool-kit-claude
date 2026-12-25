@@ -7,6 +7,7 @@ They are told apart before the page is read, since reading it makes them the sam
 from __future__ import annotations
 
 import collections
+import difflib
 import html
 import re
 from html.parser import HTMLParser
@@ -115,8 +116,13 @@ def lines(markup: str) -> list[str]:
     return [as_written(x) for x in Page(markup).lines]
 
 
-def said(before: dict, after: dict, named) -> list[str]:
-    """Everything that is not the same in two records of one email, each thing once. `named`: a line as a person reads it, its merges by their labels."""
+NOTHING_ELSE = "  Nothing else in the email differs: the whole email before and after was compared, tag by tag."
+
+
+def said(before: dict, after: dict, named, proved: bool = False) -> list[str]:
+    """Everything that is not the same in two records of one email, each thing once. `named`: a line as a person reads it, its merges by their labels. `proved`: the change is one the last gate
+    holds to what was asked for, tag by tag (emailgate.every, before any request is written), so its look is not left to the preview: what it does is said beside this, with NOTHING_ELSE
+    after it (issue 784: "its look" on a link taken off sent the chat to write a comparison of its own after every change)."""
     if other := sorted(k for k in after if k not in FIELDS and after[k] != before.get(k)):
         raise ValueError(f"an update changes the subject, the words and whether it is active, never {', '.join(other)}")
     out, one = [], named
@@ -130,11 +136,11 @@ def said(before: dict, after: dict, named) -> list[str]:
         page += of_merges(*(collections.Counter(MERGED.findall(merges_known(x.get("Subject")) + " " + merges_known(A_NOTE.sub("", str(x.get("HtmlValue") or ""))))) for x in (before, after)), one)
         if old.title != new.title and before.get("Subject") == after.get("Subject"):  # the subject is its title
             page.append(f"The page's title: \"{named(old.title)}\" becomes \"{named(new.title)}\".")
-        if set(old.look) != set(new.look) or old.look != new.look and (not page or len(old.lines) == len(new.lines)):
+        if not proved and (set(old.look) != set(new.look) or old.look != new.look and (not page or len(old.lines) == len(new.lines))):
             page.append("Its look: the colors, fonts or spacing are the ones in the preview.")
         if old.notes != new.notes:
             page.append("A note in the page's code changes, which nobody sees in the email.")
-        out += page or ["No word of it changes: only how the page is written."]
+        out += page or [] if proved else page or ["No word of it changes: only how the page is written."]
     if (before.get("Body") or "") != (after.get("Body") or ""):  # what a mail program that shows no HTML has
         out += [f"In its plain-text copy: {x}" for x in of_lines(*(list(filter(None, map(squeezed, str(x.get("Body") or "").splitlines()))) for x in (before, after)), named)]
     if before.get("IsActive") is False and after.get("IsActive") is not False:
@@ -165,10 +171,23 @@ def of_lines(old: list[str], new: list[str], named) -> list[str]:
             come.remove(line)
             was, now = apart(same, line, named)
             out.append(f"\"{label(same, line, named) if was == named(same) else was}\" becomes \"{label(line, same, named) if now == named(line) else now}\".")
+    for line in list(come):  # a line with some of its words changed is one thing, not one added and one taken out
+        near = max(gone, key=lambda x: alike(x, line), default="")
+        if near and alike(near, line) >= 0.5 and max(alike(near, x) for x in come) == alike(near, line):
+            gone.remove(near)
+            come.remove(line)
+            was, now = apart(near, line, named)
+            out.append(f"\"{was}\" becomes \"{now}\".")
     out += [f"Added: \"{named(x)}\"" for x in come] + [f"Taken out: \"{named(x)}\"" for x in gone]
     if stay[0] != stay[1]:
         out.append("The same lines, in another order." if not out else "The lines that stay are in another order.")
     return out
+
+
+def alike(a: str, b: str) -> float:
+    """How much two lines have in common, as a share of the shorter one's words, in their order: a sentence put in or taken out leaves all the others."""
+    a, b = a.split(), b.split()
+    return sum(m.size for m in difflib.SequenceMatcher(None, a, b, False).get_matching_blocks()) / max(1, min(len(a), len(b)))
 
 
 def of_links(old: list, new: list, named) -> list[str]:

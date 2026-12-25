@@ -16,10 +16,10 @@ import emailplan as ep  # noqa: E402
 from emailbase import ADDRESS, AN_EMAIL, A_CONTACT, A_NUMBER, A_PHONE, AskThem, CALL, COMMAND, NUMBER, ON_FORM, ToFix, WORDS, again, command_file, in_quotes, words
 
 
-REMEMBERED = ("plans", "catalog", "brand", "config", "instance_url", "connector", "emails", "form", "design", "canvas", "choices", "choices_as", "show", "person", "staff_to", "use_resume", "contact",
+REMEMBERED = ("plans", "catalog", "brand", "config", "instance_url", "connector", "emails", "form", "design", "canvas", "choices", "choices_as", "show", "between", "person", "staff_to", "use_resume", "contact",
               "fill", "skills", "words", "no_list_field", "source_dir", "build_dir", "form_id", "not_a_notice", "subject", "heading", "body", "add", "keep_answer", "let_go", "change_words", "redraw", "also", "order", *emailways.ALL)
 ADDED_TO, IN_PLACE = ("choices", "show", "person", "fill", "not_a_notice", "add", "keep_answer", "let_go", "change_words", *emailways.ALL), ("subject", "heading", "body")
-ASKED_FOR = ("choices", "choices_as", "show", "subject", "heading", "body", "add", "words", "contact", "fill", "keep_answer", "let_go", "change_words", "redraw", "use_resume", "also", "order", *emailways.ALL)  # what is in the org once it is done
+ASKED_FOR = ("choices", "choices_as", "show", "between", "subject", "heading", "body", "add", "words", "contact", "fill", "keep_answer", "let_go", "change_words", "redraw", "use_resume", "also", "order", *emailways.ALL)  # what is in the org once it is done
 
 
 def recall(args) -> None:
@@ -81,10 +81,12 @@ def in_place_of(had: dict, args) -> dict:
     its own words (--change "<them>=>"); a state of some words (a link, bold, a place) is the last one that was said, and so are new words for the same ones (issue 773: "make it a link", then "no, to
     this page", was a stop; and a second list item took the place of the first)."""
     every = in_order(had)
+    before = list(every)  # each is asked for in the order it came, and what is put in stands right by the words it names, so the newest is the nearest to them, with a yes in between or not (issue 784)
     for k, text in in_order({k: getattr(args, k, None) or [] for k in CHANGES} | {"order": getattr(args, "order", None)}):
         mine = target(k, text)
-        if [k, text] in every and k in ("after", "below") or "=>" not in text and k == "change_words":
-            every += [[k, text]] if [k, text] not in every else []
+        if k in ("after", "below") or "=>" not in text and k == "change_words":
+            if [k, text] not in every:
+                every.insert(as_typed(every, before, k, mine), [k, text])
             continue
         if k == "change_words" and (put := in_a_new_line(every, text, mine)) is not None:
             every = put
@@ -108,6 +110,20 @@ def in_place_of(had: dict, args) -> dict:
     for k in CHANGES:
         setattr(args, k, list(dict.fromkeys(text for of, text in every if of == k)) or None)
     return {k: v for k, v in had.items() if k not in (*CHANGES, "order") and (v or not isinstance(v, list))}
+
+
+def as_typed(every: list[list[str]], before: list[list[str]], k: str, mine: tuple) -> int:
+    """Where in the order something new is put in: at its end, but before the others of this same command, so that two of them at one place come out in the order they were typed. One that names words of
+    another one goes after that one, and nothing goes before a change or a move, which its words may rest on."""
+    at = len(every)
+    for n in range(len(every) - 1, -1, -1):
+        of, text = every[n]
+        if every[n] in before or of in ("change_words", "move") or k not in ("after", "below"):
+            break
+        if of in ("after", "below") and mine[1] and mine[1] in re.sub(r"\s+", " ", emailedit.alike(ep.for_email(text)[1].partition("=>")[2])).casefold():
+            break
+        at = n if of == k else at
+    return at
 
 
 def in_a_new_line(every: list[list[str]], text: str, mine: tuple) -> list[list[str]] | None:
@@ -150,8 +166,20 @@ def remember(args) -> None:
     since = kept.get("asked_at") or 0
     since = now if kept.get("done") else max(since, now - SAME_ASK) if not (args.rows or getattr(args, "row", None)) else since
     args.asked_at, args.made = since, kept.get("made") or []
+    args.put_in = kept.get("put_in") or []
+    if kept.get("done"):
+        args.put_in = list(dict.fromkeys([*args.put_in, *(ep.for_email(x)[1].partition("=>")[2].strip() for x in (kept.get(COMMAND) or {}).get("after") or [])]))
+    args.left = {k: v for k, v in kept.items() if k != "left"} if kept.get("done") else kept.get("left")  # as the last yes left it: what a no to this ask goes back to (declined)
     args.good = {} if kept.get("done") else kept.get("good") or {}  # the changes that came to a question: what a refused one is put back to
-    ownfile.put(at, {"done": False, "good": args.good, "asked_at": since, "made": args.made, "drafted": getattr(args, "drafted", None) or [], COMMAND: {k: v for k in REMEMBERED if (v := getattr(args, "choices_said" if k == "choices_as" else k))}})
+    ownfile.put(at, {"done": False, "good": args.good, "asked_at": since, "made": args.made, "put_in": args.put_in, "drafted": getattr(args, "drafted", None) or [], "left": args.left, COMMAND: {k: v for k in REMEMBERED if (v := getattr(args, "choices_said" if k == "choices_as" else k))}})
+
+
+def declined(at) -> None:
+    """After a no: what is asked for next is asked for on its own. The command is as the last yes left it; where nothing was written yet, which emails and which form, and nothing of the draft."""
+    if at.exists() and ownfile.ours(at):
+        kept = json.loads(at.read_text(encoding="utf-8"))
+        if not kept.get("done"):
+            ownfile.put(at, kept.get("left") or {"done": False, "made": kept.get("made") or [], COMMAND: {k: v for k, v in kept[COMMAND].items() if k not in ASKED_FOR}})
 
 
 def drafted_now(args, uses: list[str]) -> None:
@@ -297,7 +325,7 @@ def asks_of(args, use: str, words: dict, questions: list[dict]) -> dict:
             "paragraphs": words.get("paragraphs") or words.get("opening") or ([words["body"]] if isinstance(words.get("body"), str) else words.get("body") or []), "opening": use == "staff",
             "add": words.get("add") or [], "show": [q["field"] for q in questions if not q.get("in") or use in q["in"]], "only": use == "staff" and staff_list(args),
             "texts": [*([args.contact] if args.contact else []), *fills(args).values()], "again": bool(args.choices_said), "contact": args.contact if use != "staff" else None,
-            "use": use, "keep": {k: "" if is_address(k) else f"{in_words_of(args, k)} {{{{{k}}}}}" for k in told_of(args.keep_answer, use)}, "let": told_of(args.let_go, use)}
+            "put_in": getattr(args, "put_in", None) or [], "use": use, "keep": {k: "" if is_address(k) else f"{in_words_of(args, k)} {{{{{k}}}}}" for k in told_of(args.keep_answer, use)}, "let": told_of(args.let_go, use)}
 
 
 def told_of(option, use: str) -> list[str]:

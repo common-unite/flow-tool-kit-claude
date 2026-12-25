@@ -1441,6 +1441,10 @@ def chat_main(args, plan: dict, only) -> int:
                 import wholebuild
                 whole = saved_rows(args.answered)
                 cb.intact(whole)
+                if cb.another_design(whole, plan):  # nothing of a yes is written for a design it was not about, the field and its access included (issue 784)
+                    import madesofar
+                    raise ValueError(f"the design changed after that yes, so nothing more is written. {madesofar.said(whole)} Run buildtemplate.py's dry run again and ask its question")
+                wholebuild.past(whole, args.chat, args.out)
                 state = wholebuild.carried(wholebuild.given_at_once(state, whole) if args.chat == "access" else state, whole, rows=args.rows)
                 pathlib.Path(args.answered).write_text(json.dumps(whole, indent=1, ensure_ascii=False))
             pathlib.Path(args.out).write_text(json.dumps(state, indent=1, ensure_ascii=False))

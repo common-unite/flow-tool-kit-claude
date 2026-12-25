@@ -7,7 +7,8 @@ is ever a card on a page board (issue 481).
 
 plan `suggestions` holds each kind the question covers as {"kind": signature, certify or county, "status": proposed,
 approved or declined} (plan-format.md). A status that is neither approved nor declined is still proposed: nothing is
-approved by leaving it out. An unanswered one stops the build (build-template's suggestion_gate), never the draft:
+approved by leaving it out. An unanswered one stops neither the draft nor the build: the build leaves it out and its
+question names it (build-template's suggestionsleft), and it stays proposed:
 
 - proposed: the question on the For you to decide board, never in `pages`, so it is not built, not counted, not on the
   review screen and not in the field audit. One whose section a plan put in `pages` before the answer is drawn there inside
@@ -67,6 +68,27 @@ def proposed(plan: dict) -> list[str]:
     return [k for k in ("county", "certify", "signature") if waiting.get(k) == "proposed"]
 
 
+def _answers(plan: dict) -> dict:
+    return {(s.get("kind"), str(s.get("title") or s.get("section") or "") if s.get("kind") == SECTION else ""): str(s.get("status") or "").strip().lower()
+            for s in plan.get("suggestions") or [] if isinstance(s, dict)}
+
+
+def answered(before: dict, plan: dict, words: str | None) -> str:
+    """An answer to a suggestion is the person's (issue 793: a chat wrote "declined" by itself, twice). Each one these edits record keeps their words, in place; without words, what is wrong."""
+    was, now = _answers(before), _answers(plan)
+    new = [k for k, status in now.items() if status not in ("", "proposed") and status != was.get(k)]
+    if other := [now[k] for k in new if now[k] not in ("approved", "declined")]:
+        return f"a suggestion is proposed, approved or declined, never {other[0]!r}"
+    if new and not str(words or "").strip():
+        names = ", ".join(title or KINDS.get(kind, str(kind)) for kind, title in new)
+        return (f"these edits record an answer to what the design suggested ({names}), and nothing says the person gave one. When they did, run this again with --their-words \"<what they wrote>\". "
+                "When they did not, leave it proposed: the build leaves it out by itself, and its question names it")
+    for s in plan.get("suggestions") or [] if new else []:
+        if isinstance(s, dict) and (s.get("kind"), str(s.get("title") or s.get("section") or "") if s.get("kind") == SECTION else "") in new:
+            s["words"] = words.strip()
+    return ""
+
+
 def _bare(f: dict) -> str:
     return str(f.get("field") or "").removeprefix("FlowToolKit__")
 
@@ -110,7 +132,7 @@ def unanswered(plan: dict) -> set[int]:
 
 
 def propose_beside(plan: dict, base: pathlib.Path) -> list[str]:
-    """The suggestions of an ir.json beside the plan that the plan's own source.ir did not give it: the build stops on those
+    """The suggestions of an ir.json beside the plan that the plan's own source.ir did not give it: the build names those
     too (build-template reads that file), so the draft shows them. Changes the plan in place, one line per suggestion."""
     try:
         ir = json.loads((base / "ir.json").read_text())
@@ -270,7 +292,7 @@ def warnings(plan: dict) -> list[str]:
     out = [f"suggestions: {s!r} is not one the design draws ({', '.join([*KINDS, SECTION])}): tell the person about it in your reply"
            for s in plan.get("suggestions") or [] if not (isinstance(s, dict) and (s.get("kind") in KINDS or s.get("kind") == SECTION))]
     return out + [f"suggestions: {kind} is not answered and {_there(plan, kind)[0]!r} already asks it. It is drawn there as a suggestion and "
-                  "nothing is built until it is answered; keep it out of the pages until then" for kind in proposed(plan) if _there(plan, kind)]
+                  "the build leaves it out until it is approved; keep it out of the pages until then" for kind in proposed(plan) if _there(plan, kind)]
 
 
 def _attested(plan: dict) -> bool:

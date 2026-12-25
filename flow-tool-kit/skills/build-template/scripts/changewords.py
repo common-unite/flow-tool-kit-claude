@@ -25,6 +25,8 @@ SETS = {"question": {"label": "label", "required": "required", "options": "optio
         "page": {"name": "Page_Label__c", "button": "Button_Label__c", "description": "Description__c"},
         "form": {"button": "Submit_Button_Label__c", "thank_you": "Confirmation_Page_Message__c", "subtitle": "Form_Template_Subtitle__c"}}
 SHAPE = """edit {"question": "<its label>", "label": "<new words>"}     (or "required": true or false, "options": [...], "help": "...")
+edit {"section": "<its title>", "add": {"label": "Date of birth", "type": "date", "after": "Email", "required": false}}     (a new question: its field, control and place in the submission are worked out here;
+     "type": text, textarea, email, tel, date, number, currency, checkbox, or select or radio with "options": [...])
 edit {"section": "<its title>", "title": "..."}     edit {"page": "<its name>", "name": "..."}     edit {"form": true, "button": "..."}"""
 
 
@@ -111,6 +113,7 @@ def _same(a, b) -> bool:
 
 def _parts(plan: dict):
     """(kind, its name, where it stands, its address)"""
+    ids = [f.get("source_id") for page in plan.get("pages") or [] for s in page.get("sections") or [] for f in s.get("fields") or []]  # questions can share one, such as those the design added
     for p, page in enumerate(plan.get("pages") or []):
         yield "page", page.get("Page_Label__c"), "", f"pages[{p}]", page
         for s, section in enumerate(page.get("sections") or []):
@@ -118,7 +121,16 @@ def _parts(plan: dict):
             yield "section", title, str(page.get("Page_Label__c")), f"pages[{p}].sections[{s}]", section
             for f, field in enumerate(section.get("fields") or []):
                 yield ("question", field.get("label"), f"{page.get('Page_Label__c')}, {title}",
-                       f"field[{field['source_id']}]" if field.get("source_id") else f"pages[{p}].sections[{s}].fields[{f}]", field)
+                       f"field[{field['source_id']}]" if field.get("source_id") and ids.count(field["source_id"]) == 1 else f"pages[{p}].sections[{s}].fields[{f}]", field)
+
+
+def _closest(there: list, kind: str, name: str) -> str:
+    """What the form does have, the ones with those words in them first: "Relationship" is "Relationship to You" to whoever reads the form."""
+    said = set(changefind.words(name))
+    near = [x for x in there if said and said & set(changefind.words(x[1]))]
+    if len(near) == 1:
+        return f". The closest is \"{near[0][1]}\" in {near[0][2]}: when that is the one they mean, the same command with that name" if near[0][2] else f". The closest is \"{near[0][1]}\""
+    return f". Its {kind}s: " + ", ".join(f'"{x[1]}"' for x in (near or there)[:30] if x[1]) if there else ""
 
 
 def addressed(plan: dict, edits: list) -> list:
@@ -130,18 +142,24 @@ def addressed(plan: dict, edits: list) -> list:
             continue
         kind = next((k for k in SETS if isinstance(edit, dict) and k in edit), None)
         sets = {k: v for k, v in edit.items() if k not in (kind, "in")} if kind else {}
-        if not sets or set(sets) - set(SETS[kind]):
+        if not sets or set(sets) - {*SETS[kind], *(("add",) if kind == "section" else ())}:
             wrong.append(f"Edit {n} is no edit of these shapes, or of an address below:\n{SHAPE}")
             continue
         if kind == "form":
             out += [{"at": f"template.{SETS[kind][k]}", "set": v} for k, v in sets.items()]
             continue
-        found = [x for x in _parts(plan) if x[0] == kind and _same(x[1], edit[kind]) and (not edit.get("in") or set(changefind.words(edit["in"])) <= set(changefind.words(x[2])))]
+        there = [x for x in _parts(plan) if x[0] == kind and (not edit.get("in") or set(changefind.words(edit["in"])) <= set(changefind.words(x[2])))]
+        found = [x for x in there if _same(x[1], edit[kind])]
         if len(found) != 1:
             wrong.append(f"{len(found) or 'No'} {kind}{'' if len(found) == 1 else 's'} called \"{edit[kind]}\"" + (
-                ": " + "; ".join(f"one in {x[2]}, {x[3]}" for x in found) + ". Ask which they mean, unless their words say it; then add \"in\": \"<its section>\" to the edit" if found else ""))
+                ": " + "; ".join(f"one in {x[2]}, {x[3]}" for x in found) + ". Ask which they mean, unless their words say it; then add \"in\": \"<its section>\" to the edit" if found else _closest(there, kind, edit[kind])))
             continue
         _, _, _, at, there = found[0]
+        if "add" in sets:
+            if not isinstance(sets["add"], dict):
+                wrong.append(f"Edit {n}: \"add\" holds the question: {{\"label\": ..., \"type\": ...}}")
+                continue
+            out.append({"section": at, "add": sets.pop("add")})
         for k, v in sets.items():
             key = "Title__c" if (kind, k) == ("section", "title") and not there.get("Header_Title__c") else SETS[kind][k]
             out.append({"at": f"{at}.{key}", "set": v})
@@ -151,11 +169,8 @@ def addressed(plan: dict, edits: list) -> list:
 
 
 # ---------------------------------------------------------------- what is so already
-SAID = {"required": "becomes", "help": "help text", "options": "choice", "label": "label"}  # how the list of what changes names each setting of a question
-
-
 def already(plan: dict, edits: list) -> list:
-    """[{"line", "of", "as"}] for each edit that asks for what the form has: a chat had to say that by itself (issue 761). edits: addressed."""
+    """[{"line", "ask"}] for each edit whose words the design has: said only when the live form has them too (still). edits: addressed (onlyasked.as_edits)."""
     parts, out = {x[3]: x for x in _parts(plan)}, []
     for edit in edits:
         at, _, key = str(edit.get("at") or "").rpartition(".") if isinstance(edit, dict) and "set" in edit else ("", "", "")
@@ -163,13 +178,26 @@ def already(plan: dict, edits: list) -> list:
         called = {v: k for k, v in SETS.get(kind, {}).items()}.get(key)
         if not called or there.get(key) != edit["set"] and not (key == "required" and bool(there.get(key)) == bool(edit["set"])):
             continue
+        noun = "title" if called == "title" else {"help": "help text", "options": "list of choices", "button": "button label", "thank_you": "thank-you message"}.get(called, called)
         what = {"question": f'The question "{name}"', "section": f'The section "{name}"', "page": f'The page "{name}"', "form": "The form"}[kind]
-        has = f"is {'required' if edit['set'] else 'optional'} already" if key == "required" else f"has that {'title' if called == 'title' else {'help': 'help text', 'options': 'list of choices', 'button': 'button label', 'thank_you': 'thank-you message'}.get(called, called)} already"
-        out.append({"line": f"{what} {has}, so that part needs no change.", "of": name, "as": SAID.get(called, "")})
+        has = f"is {'required' if edit['set'] else 'optional'} already" if key == "required" else f"has that {noun} already" if edit["set"] else f"has no {noun} already"
+        out.append({"line": f"{what} {has}, so that part needs no change.", "ask": edit.get("ask")})
     return out
 
 
-def still(rows: list, ask: str) -> list[str]:
-    """Those lines, but none about what the question lists as a change after all: somebody changed it in the org since."""
-    changes = [x for x in ask.split("\n") if x.startswith("- ") and " of " in x or x.startswith("- The form itself")]
-    return [" ".join(r["line"] for r in rows if not any((not r["of"] or f'"{r["of"]}"' in x or r["of"] in x) and r["as"] in x for x in changes))] if rows else []
+def not_so(plan: dict, edits: list) -> list[str]:
+    """What was asked for and the design does not say, after the draw: a rule of the design has the last word, and the person hears it rather than miss it (issue 779)."""
+    parts, out = {x[3]: x for x in _parts(plan)}, []
+    for edit in edits:
+        at, _, key = str(edit.get("at") or "").rpartition(".") if "set" in edit else ("", "", "")
+        kind, name, _, _, there = parts.get(at) or (("form", "", "", at, plan.get("template") or {}) if at == "template" else (None,) * 5)
+        called = {v: k for k, v in SETS.get(kind, {}).items()}.get(key)
+        if called and there.get(key) != edit["set"] and not (key == "required" and bool(there.get(key)) == bool(edit["set"])):
+            out.append(f"Not done as you asked: the {called.replace('_', ' ')} of {'the form' if kind == 'form' else f'the {kind} ' + chr(34) + str(name) + chr(34)} stays as it is.")
+    return out
+
+
+def still(rows: list, so: list) -> list[str]:
+    """Those lines, each only where the live row says the same (onlyasked.SO)."""
+    lines = [r["line"] for r in rows if r.get("ask") in so]
+    return [" ".join(lines)] if lines else []
