@@ -2,6 +2,13 @@
 
 A Google Form has no export and no Salesforce connector, but its public page carries the whole form as data in a script variable, `FB_PUBLIC_LOAD_DATA_`: every section, question, choice, required flag and "go to section based on answer" branch. A browser or a text fetch shows only the first section; the data holds them all. `sources.google_forms` reads it.
 
+**Contents**
+
+- Reading a link
+- The capture format (manual adapter)
+- Improvements are decisions, never silent changes
+- What you do not get
+
 ## Reading a link
 
 **In chat, a link is read in Claude in Chrome.** No script is given the link: the page Chrome shows goes into a file, passed with `--html` ([../chat-extraction.md](../chat-extraction.md), Reading a link in Claude in Chrome). Never ask anyone for a saved page.

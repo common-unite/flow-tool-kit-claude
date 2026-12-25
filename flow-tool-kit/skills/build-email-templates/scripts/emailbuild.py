@@ -1104,7 +1104,7 @@ def cmd_test_submission(a) -> int:
 
 
 # Every change this skill makes in the org, in order. Each is asked on its own, in its own message, and a no to one is a
-# stop: the rest become follow-ups (../../shared/standards/asking.md, Changes in the org).
+# stop: the rest become follow-ups (../../shared/standards/org-changes.md, Changes in the org).
 ORG_STEPS = ("deploy", "settings", "pdf-user", "test", "cleanup")
 
 

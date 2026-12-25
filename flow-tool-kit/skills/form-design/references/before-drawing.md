@@ -39,7 +39,7 @@ Read `README.md` in the plugin's `design-system/` folder (`python3 ../../shared/
 
 ## 5. The rules
 
-Read the form-type table and house rules in [form-type-rules.md](../../../shared/standards/form-type-rules.md), and where answers save in [mapping-preference.md](../../../shared/standards/mapping-preference.md).
+Read the form's own row in [form-type-rules.md](../../../shared/standards/form-type-rules.md), the house rules in [form-house-rules.md](../../../shared/standards/form-house-rules.md), the always rules in [form-always-rules.md](../../../shared/standards/form-always-rules.md), and where answers save in [mapping-preference.md](../../../shared/standards/mapping-preference.md).
 
 ## 6. The brand
 

@@ -1,6 +1,6 @@
 # Skills by need
 
-Which Flow Tool Kit skill covers which need, when the next step is not in the routing table. Load each one the way ftk-start's SKILL.md says under The rest of this plugin.
+Which Flow Tool Kit skill covers which need, when the next step is not in the routing table. Load each one the way routing.md says under The rest of this plugin.
 
 | Need | Skill |
 |---|---|

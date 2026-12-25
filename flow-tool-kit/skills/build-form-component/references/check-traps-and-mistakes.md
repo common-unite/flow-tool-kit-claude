@@ -56,7 +56,7 @@ When a check cannot be run (no org connected, no browser), say which one and why
 | Every question on Form Submission in a paid org | A component on the record's own object with Form Template Mapping |
 | Creating `Form_Component__c` with a plain record insert | The package's import, which writes the sections and fields |
 | Custom metadata, or a new record component, attempted in chat | The questions go on their section, so the form is complete; offer the reusable component afterwards, through Import |
-| Choosing metadata, record or JSON for the person, or building every component one way | Recommend a shape with the reason and ask; build the shape the person chose |
+| Choosing metadata, record or JSON for the person, or building every component one way | Recommend a shape with the reason; ask only when several related forms are coming. |
 | JSON for a block the plan already places in several sections, Repeaters or forms | Every place must then be edited by hand; recommend one record component, built now and referenced by each, unless the person needs the questions fixed in each place |
 | A shared record or metadata component for a section only one form asks | JSON on the section is the default; a shared shape only when reuse is known at design time |
 | Saying a Form Template is reused | A template is one whole form; reuse is of components |

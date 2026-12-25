@@ -26,11 +26,11 @@ This skill decides between them with the person, settles the questions both buil
 
 End with one line offering the next step ("Want me to add it to your application?"). Sections 1 to 4 start when they take it. Skill names never reach the person, here or later: say "I build the section, then a flow fills it", never which skill does it.
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 ## 1. Listen for the outcome
 
-Ask what the person wants to happen, not which component they want: who fills it in, what they list, how many they usually have, what each one needs, and what happens to the rows afterwards. Pull these out, and confirm them rather than asking again when the plan or the conversation already says them. **Inside a form's draft** (ftk-start, form-design or form-migrate called it) ask nothing: take the recommended option for each need below and for Repeater or Table, and list them with the draft's assumptions ([../../shared/standards/asking.md](../../shared/standards/asking.md), Draft first). For a Repeater or Table on its own, ask what is left multiple choice, at most 4 a round, the recommended option first, then Other and Additional information:
+Ask what the person wants to happen, not which component they want: who fills it in, what they list, how many they usually have, what each one needs, and what happens to the rows afterwards. Pull these out, and confirm them rather than asking again when the plan or the conversation already says them. **Inside a form's draft** (ftk-start, form-design or form-migrate called it) ask nothing: take the recommended option for each need below and for Repeater or Table, and list them with the draft's assumptions ([asking.md](../../shared/standards/asking.md), Draft first). For a Repeater or Table on its own, ask what is left multiple choice, at most 4 a round, the recommended option first, then Other and Additional information:
 
 | Need | Ask, in their words |
 |---|---|
@@ -51,7 +51,7 @@ The rule, from the shared standard ("Repeater or Table: the printed table first,
 
 - **Original look: a Table**, whatever the rows are, people included. If the original has a table, the original look designs a Table. Do not ask Repeater or Table: say it is a Table and why, with the Repeater named as what the optimised look gives.
 - **Optimised look:** what a row is, below.
-- **Look not answered:** decide nothing here. Ask the look (form-design does; ftk-start's first reply usually has), and do not draw until it is answered: it is the person's answer, never a default taken ([../../shared/standards/asking.md](../../shared/standards/asking.md)). A plan that already exists still builds as it is.
+- **Look not answered:** decide nothing here. Ask the look (form-design does; ftk-start's first reply usually has), and do not draw until it is answered: it is the person's answer, never a default taken ([asking.md](../../shared/standards/asking.md)). A plan that already exists still builds as it is.
 
 **With no source, no printed table, or the optimised look, what one row is decides:**
 

@@ -1,10 +1,10 @@
 # Runtime
 
-Where the skills run, how each place signs in to Salesforce, what the skills fetch from the internet, and the optional tools. Every skill follows this page; a skill's own page says only what it needs beyond it. Which of these places a session is in: the claude.ai app is chat, whatever it has, and so is a session that is not sure ([asking.md](asking.md), Which surface this is).
+Where the skills run, how each place signs in to Salesforce, what the skills fetch from the internet, and the optional tools. Every skill follows this page; a skill's own page says only what it needs beyond it. Which of these places a session is in: the claude.ai app is chat, whatever it has, and so is a session that is not sure ([which-surface.md](which-surface.md), Which surface this is).
 
 ## Signing in to Salesforce
 
-**A sign-in never comes through the conversation.** Each route below is set up by the person, outside it. No skill asks for, offers or accepts an auth URL, password, token, session id, consumer key or secret, as a question, a choice or an attachment ([asking.md](asking.md), Never a credential in the conversation).
+**A sign-in never comes through the conversation.** Each route below is set up by the person, outside it. No skill asks for, offers or accepts an auth URL, password, token, session id, consumer key or secret, as a question, a choice or an attachment ([org-changes.md](org-changes.md), Never a credential in the conversation).
 
 | Where | How | Never |
 |---|---|---|
@@ -16,7 +16,7 @@ Without any sign-in, a skill still designs and writes files, marks every Salesfo
 
 ## What the skills fetch
 
-On Claude Code on the web, choose **Limited** network access, keep **Allow package managers** on (npm and PyPI, for the Salesforce CLI, Playwright and Pillow), and allow these domains. On your computer nothing needs setting up. In claude.ai chat a public FormAssembly form is fetched by the chat's own code first, when it can reach `tfaforms.com`; no other form is fetched from its link: the link is opened in Claude in Chrome, checked first, nobody is asked for a saved page, and the only fallback is a pasted copy of the questions and choices ([asking.md](asking.md), A form link in chat). For the chat's own code, an Owner adds the organization's website, and `tfaforms.com` for a FormAssembly form, to the domains Claude is allowed to reach ([asking.md](asking.md), Websites Claude may reach).
+On Claude Code on the web, choose **Limited** network access, keep **Allow package managers** on (npm and PyPI, for the Salesforce CLI, Playwright and Pillow), and allow these domains. On your computer nothing needs setting up. In claude.ai chat a public FormAssembly form is fetched by the chat's own code first, when it can reach `tfaforms.com`; no other form is fetched from its link: the link is opened in Claude in Chrome, checked first, nobody is asked for a saved page, and the only fallback is a pasted copy of the questions and choices ([which-surface.md](which-surface.md), A form link in chat). For the chat's own code, an Owner adds the organization's website, and `tfaforms.com` for a FormAssembly form, to the domains Claude is allowed to reach ([which-surface.md](which-surface.md), Websites Claude may reach).
 
 | Domains | Fetched by | For |
 |---|---|---|

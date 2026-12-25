@@ -24,13 +24,13 @@ Read on demand, beside this file:
 - [references/form-template-discovery.md](references/form-template-discovery.md): draft a field map from a built Form Template when no mapping document exists.
 - `scripts/wiring_check.py`: checks a new flow's Conversion Map Flow values and the template and section settings that select them (Step 6).
 - [../../shared/standards/extending-the-org.md](../../shared/standards/extending-the-org.md): the meaning check before any new field, what an org can be extended with (an override of a packaged flow is this skill's), and the Anonymous offer. **"The package does that" or "the package lacks that" is never the end of a reply**: say how the org reaches the goal, and offer it.
-- Plugin standards: `../../shared/standards/mapping-preference.md`, `../../shared/standards/documentation.md` (section 2, Flows: names, elements and descriptions; section 6, Naming), `../../shared/standards/plan-format.md`, `../../shared/standards/catalog-format.md`, `../../shared/standards/project-config.md`. Where this skill and a standard disagree, the standard wins.
+- Plugin standards: `../../shared/standards/mapping-preference.md`, `../../shared/standards/documentation.md` (section 2, Flows: names, elements and descriptions; section 6, Naming), `../../shared/standards/plan-format.md`, `../../shared/standards/plan-pages-fields.md`, `../../shared/standards/catalog-format.md`, `../../shared/standards/project-config.md`. Where this skill and a standard disagree, the standard wins.
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
 
 ## Completeness first: a rule is not a mapping
 

@@ -93,7 +93,7 @@ CONTROL_WORDS = {
 }
 CHOICE_CONTROLS = ("Picklist", "MultiPicklist")
 # The rarer words (references/spec-more.md): a lookup or Record Picker question, and a section drawn as a placeholder that
-# build-flow-section or build-custom-lwc builds after the template (plan-format.md, Component_Type__c)
+# build-flow-section or build-custom-lwc builds after the template (plan-pages-fields.md, Component_Type__c)
 LOOKUPS = {"lookup": "standard", "picker": "recordpicker"}
 PLACEHOLDERS = {"flow": ("Flow", "FlowApiName__c", "flow-section", "build-flow-section"),
                 "lwc": ("Lightning Web Component", "lwcComponentName__c", "custom-lwc", "build-custom-lwc")}
@@ -1655,7 +1655,7 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
                           f"per reference ({built.get('Min__c')} to {built.get('Max__c')} rows): write the line with no \"| {settings['repeat']}\"", [word(section["line"], typed)]))
             settings.pop("repeat")
         if settings.get("likert"):
-            # A Likert matrix: the rows are the section's questions, the scale is the first row's options (plan-format.md, inner_type)
+            # A Likert matrix: the rows are the section's questions, the scale is the first row's options (plan-pages-fields.md, inner_type)
             built["inner_type"] = "likertSection"
             if settings["likert"] == "Number":
                 built["Likert_Mode__c"] = "Number"

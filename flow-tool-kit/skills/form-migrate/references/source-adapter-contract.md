@@ -8,6 +8,15 @@ route ([sources/hand-written.md](sources/hand-written.md)). Write an adapter
 only for a platform that will be read again and again, where a parser beats
 transcription.
 
+**Contents**
+
+- The one rule
+- Where a new source goes
+- Coverage: the part everyone gets wrong
+- What an adapter must fill
+- The verification standard
+- Registering it
+
 ## The one rule
 
 **An adapter's only job is to produce an IR document. Nothing downstream may

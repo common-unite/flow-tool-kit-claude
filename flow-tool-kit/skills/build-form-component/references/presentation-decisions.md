@@ -1,8 +1,19 @@
 # Presentation decisions before authoring a complete form
 
-The house rules (in [../../shared/standards/form-type-rules.md](../../../shared/standards/form-type-rules.md)) set the defaults: widths by expected answer, frames, headers, controls. This page covers the decisions behind them.
+The house rules (in [../../shared/standards/form-house-rules.md](../../../shared/standards/form-house-rules.md)) set the defaults: widths by expected answer, frames, headers, controls. This page covers the decisions behind them.
 
 The last section, [Patterns from forms built in Form Builder](#patterns-from-forms-built-in-form-builder), is a study of 229 built forms: read it for the widths, section types, rules and names that work before you choose them.
+
+**Contents**
+
+- Reuse, page structure and field layout
+- Native controls and label fit
+- Stacked Boolean questions
+- Numeric types and review modes
+- Template content versus reusable component content
+- Patterns from forms built in Form Builder
+
+## Reuse, page structure and field layout
 
 Component reuse, page structure, and field layout are separate decisions. Record all three before generating the preview or metadata.
 

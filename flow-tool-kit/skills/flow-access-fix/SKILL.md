@@ -10,7 +10,7 @@ One message, "You do not have the level of access necessary to perform the opera
 1. **The flow does not require permission to run.** Without that setting a flow runs only for users with Run Flows, which guests and portal users never have, and a permission set grant to it does nothing.
 2. **No permission set the running user holds grants the flow.** Once the flow is restricted, everyone who runs it needs a grant, a System Administrator included.
 
-**Changes in the org wait for a yes.** Every grant, assignment, deploy, sharing rule and activation is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every grant, assignment, deploy, sharing rule and activation is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
 
 This skill fixes both for each audience in the project (guest, portal, internal), then the access around the flow: the records it reads, and for guest forms, the save and resume flows.
 
@@ -18,7 +18,7 @@ This skill fixes both for each audience in the project (guest, portal, internal)
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
 
@@ -87,7 +87,7 @@ python3 scripts/flowaccess.py reproduce --url "https://<site domain>/<site path>
 
 It submits nothing (`references/diagnosis.md`, The reproduction). Only on a site of the person's own org. "Not reproduced" is an answer: say it, and go on to the new-session walk.
 
-**A debug log comes last, as its own question.** A trace flag on the guest user is a change in the org: ask for it alone, after the reproduction and the walk found nothing, and end the turn there ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org). On a no it is a follow-up.
+**A debug log comes last, as its own question.** A trace flag on the guest user is a change in the org: ask for it alone, after the reproduction and the walk found nothing, and end the turn there ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org). On a no it is a follow-up.
 
 A guest session keeps the access it started with: a grant or an activation never reaches a page that is already open. Test in a new private window (or sign the guest out first: `references/diagnosis.md`, The new session), as the real audience: a guest, a portal member, a staff user. An admin's test proves nothing about anyone else. In Claude Code, do the guest walk with a headless browser; otherwise give the person the steps.
 

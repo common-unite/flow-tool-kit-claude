@@ -2,6 +2,15 @@
 
 How `catalog.py match` decides that a section of a new design looks like something the org already has, and what it hands form-design. The code is `scripts/ocmatch.py`; its tests are in `tests/`.
 
+**Contents**
+
+- Running a match: reuse, extend or new
+- The measure
+- What a component is compared on
+- What it hands form-design
+- Asking
+- Recommending a shape
+
 ## Running a match: reuse, extend or new
 
 form-design runs this for every section of its plan, before drawing components into the design.

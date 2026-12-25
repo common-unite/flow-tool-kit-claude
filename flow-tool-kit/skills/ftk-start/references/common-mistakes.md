@@ -1,10 +1,10 @@
 # Common mistakes
 
-Each row restates a rule in ftk-start's SKILL.md. Read it when a run went wrong or the person corrects a step.
+Each row restates a rule of ftk-start's pages. Read it when a run went wrong or the person corrects a step.
 
 | Mistake | Instead |
 |---|---|
-| Running org-catalog, or reading the org, before a form's first canvas | The draft comes first and needs no org. The library check and the catalog come after the first canvas (step 3), and the org is read only on a yes |
+| Running org-catalog, or reading the org, before a form's first canvas | The draft comes first and needs no org. The library check and the catalog come after the first canvas (after-first-canvas.md), and the org is read only on a yes |
 | Running the catalog before an open request's one question, or for an advice question | One question and end the turn, or the answer itself; the catalog comes after a form's first canvas, once per conversation |
 | A round of setup questions (edition, audience, brand kit) | The defaults, named in one plan line; asked only when a step needs the answer |
 | Asking questions before giving advice | Recommend first, with the assumption in one line, then offer the next step |

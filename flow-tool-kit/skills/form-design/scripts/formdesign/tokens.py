@@ -16,7 +16,7 @@ FORM_STYLE_TOKENS = {
 }
 SCALE_LABELS = {"Border thickness", "Input size", "Text size", "Field spacing"}
 
-# What the canvas draws when nobody asked for a style (house rules, ../../shared/standards/form-type-rules.md). A form saves only
+# What the canvas draws when nobody asked for a style (house rules, ../../shared/standards/form-house-rules.md). A form saves only
 # what was asked (issues 323 and 540), so these are the package's own defaults (issues 652 and 664): each scale's defaultValue
 # is 1 in the package's form-style-tokens.json (a border and a section frame are 1px times Border thickness), and the label
 # color is the packaged Form Default theme's labelColor__c, the look of every form with no theme. Borders and the text line

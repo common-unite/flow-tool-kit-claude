@@ -6,6 +6,19 @@ configuration is not the obstacle - it is the specification.** It already
 contains the object graph, execution order, matching predicates, skip
 conditions, and field mappings.
 
+**Contents**
+
+- The three inputs
+- Public form only (no account, no exports)
+- API access
+- Capturing a whole account
+- Running it
+- Sanity checks that must pass
+- What the parser reports on its own
+- Helper fields that exist only for the old connector
+- Prefill belongs in a prefill screen flow, not in staging
+- Parsing lessons, learned the hard way
+
 ## The three inputs
 
 Collect all three per form. None is optional; each carries something the others

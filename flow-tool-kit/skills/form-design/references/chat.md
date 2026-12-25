@@ -30,7 +30,7 @@ EDITS
 - **They want a field their org already has:** `--use-field "<question id>=<Field__c>"` in place of the edits puts the question on it. The draw prints the command for each field it could not match itself.
 - **"Put these two on one row", in two boxes:** a row cannot cross two boxes. Say which box each is in and ask one plain A or B question, as the draw prints it (A: each stays beside that person's answers, your pick). Two people's questions stay apart.
 - **The source is read once:** nothing opens the form's link again. What the read lacks is said as not captured, and the person adds it.
-- An edit of `plan.json` was refused: [../../shared/standards/asking.md](../../../shared/standards/asking.md), A refused write to a local file.
+- An edit of `plan.json` was refused: [../../shared/standards/refused-commands.md](../../../shared/standards/refused-commands.md), A refused write to a local file.
 - **When the steps may run out,** end with what is done and the one next step: "The plan is written. Say continue and I'll draw the canvas."
 
 ## A page for one case

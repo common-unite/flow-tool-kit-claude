@@ -9,11 +9,11 @@ A Flow Tool Kit form built as metadata is not one record but a tree: the Form re
 
 **Called by** build-form-component, when a metadata component changed in Form Builder should live in the project, and directly by the person. **Reads** org-catalog's `catalog.json` to find the form by its label, and `flow-tool-kit.json` for the org's alias. **Hands off** the landed files to build-form-component's `component.py check` (load `flow-tool-kit:build-form-component` with the Skill tool; in chat, read its SKILL.md).
 
-**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/asking.md](../../shared/standards/asking.md), Changes in the org).
+**Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/asking.md](../../shared/standards/asking.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 | Runtime | What works |
 |---|---|

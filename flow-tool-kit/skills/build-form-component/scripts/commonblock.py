@@ -145,7 +145,7 @@ def choices(pattern: str, variant: str | None, args, left: list) -> dict:
     built = []
     for f in fields:
         made = choice(f)
-        own = f.get("condition") or f.get("required_when")  # never both (plan-format.md); fieldmap sets the second one's Display
+        own = f.get("condition") or f.get("required_when")  # never both (plan-pages-fields.md); fieldmap sets the second one's Display
         if own:
             known = next((x for x in rules if x["was"] == own), None)
             if known is None:

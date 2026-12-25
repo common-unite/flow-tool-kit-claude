@@ -1,10 +1,10 @@
 # Routing: which skills a request runs, in order
 
-Read for a request that is not a form's first canvas, and after the first canvas for the steps that follow (ftk-start, Routing). Never before a first canvas: the fast path is [first-canvas.md](first-canvas.md).
+Read for a request that is not a form's first canvas, and after the first canvas for the steps that follow (ftk-start, step 3). Never before a first canvas: the fast path is [first-canvas.md](first-canvas.md).
 
 | The request | Steps, in order |
 |---|---|
-| Convert a FormAssembly form (link, export, or a whole account) | A whole account in chat: formassembly-capture's chat line is the reply, with no catalog and no access question. Otherwise form-migrate (one form) or formassembly-capture (whole account), form-design, brand-kit if chosen (after the first canvas), the library check (step 3), build-template, build-form-component where a section needs a component, new-mapping-flow, build-email-templates, flow-access-fix for guest or portal |
+| Convert a FormAssembly form (link, export, or a whole account) | A whole account in chat: formassembly-capture's chat line is the reply, with no catalog and no access question. Otherwise form-migrate (one form) or formassembly-capture (whole account), form-design, brand-kit if chosen (after the first canvas), the library check (after-first-canvas.md), build-template, build-form-component where a section needs a component, new-mapping-flow, build-email-templates, flow-access-fix for guest or portal |
 | Convert a Google Form, Microsoft Form, PDF or web page | form-migrate, then as above from form-design |
 | A described form, no source ("a three-page form with...", "design a grant application on Outbound Funds") | **brief mode** ([references/brief-mode.md](brief-mode.md)) which writes `ir.json` through form-migrate's manual adapter, then as above from form-design |
 | Clean up, redesign or merge existing Form Templates | form-migrate (Form Template source), form-design, the library check, build-template, field-audit |

@@ -498,7 +498,7 @@ class NotYet(Exception):
         self.what, self.chat_how = what, chat_how
 
 
-# Which surface this is comes from the session (asking.md, Which surface this is), passed as --surface, as ds_install.py takes it.
+# Which surface this is comes from the session (which-surface.md, Which surface this is), passed as --surface, as ds_install.py takes it.
 # Chat keeps its own words. A Claude Code session that builds through a connector is already in Claude Code (issue 443): it never
 # sends the person there; it offers its own Salesforce CLI when that is signed in to this org, and leaves the route out when not.
 CLI_CREATES = "I create {them} with the Salesforce CLI, after you say yes to the exact list"
@@ -1502,7 +1502,7 @@ def main(argv=None):
     parser.add_argument("--chat", choices=["fields", "access", "assign", "value"], help="chat: write one step's requests and its own yes (chatbuild.py gives them out)")
     parser.add_argument("--connector", help="with --home and --chat: the connector's name, as the chat shows it")
     parser.add_argument("--surface", default="chat", choices=["chat", "code"],
-                        help="with --home and --chat: code in a Claude Code session that builds through a connector (asking.md, Which surface this is); "
+                        help="with --home and --chat: code in a Claude Code session that builds through a connector (which-surface.md, Which surface this is); "
                              "its words never send the person to Claude Code, and offer the Salesforce CLI only when it is signed in to this org")
     parser.add_argument("--org", help="with --surface code: the Salesforce CLI's alias for this org (default: the CLI's default org)")
     parser.add_argument("--from", dest="made", help="with --chat access, the fields' finished file; without it (another chat's), the plan's fields are read in the org")
