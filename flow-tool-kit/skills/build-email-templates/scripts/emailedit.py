@@ -288,7 +288,7 @@ def words_of(there: dict) -> list[str]:
     return [f"Subject: {there.get('Subject') or ''}", *(plain(b.held) for b in mail.seen if plain(b.held))]
 
 
-CARRIED = ("keep", "let", "use", "leads")  # what every step needs
+CARRIED = ("keep", "let", "use", "leads", "put_in")  # what every step needs
 WHOLE = ("subject", "heading", "paragraphs", "add", "show", "only", "contact", "points", "notes")  # what is done in one step, and first: each says a whole thing
 
 
@@ -329,19 +329,19 @@ def edited(there: dict, draft: dict, asks: dict, reaches=lambda text: False, lis
 
 
 def in_steps(steps: list[dict], there: dict, draft: dict, reaches, lists) -> tuple[str, str, dict]:
-    now, done, added, renames = {k: there.get(k) for k in ("Subject", "HtmlValue", "Body")}, [], [], []
+    now, done, added, renames = {k: there.get(k) for k in ("Subject", "HtmlValue", "Body")}, [], list(steps[0].get("put_in") or []) if steps else [], []
     for step in steps:
         k = next((k for k in step if k not in CARRIED), "")
         try:
-            subject, markup, pieces = once(now, draft, {**step, "beside": list(added)}, reaches, lists)
+            subject, markup, pieces = once(now, draft, {**step, "put_in": list(added)}, reaches, lists)
         except NotThere:
             if (other := in_new_words(step, k, renames)) is None:
                 raise
             step = other
-            subject, markup, pieces = once(now, draft, {**step, "beside": list(added)}, reaches, lists)
+            subject, markup, pieces = once(now, draft, {**step, "put_in": list(added)}, reaches, lists)
         now = {"Subject": subject, "HtmlValue": markup, "Body": pieces.get("Body", now["Body"])}
         done.append({"after": now, "claim": pieces})
-        added += [step[k][0][1]] if k in ("after", "below") else []
+        added += [step[k][0][1]] if k == "after" else []
         renames += [step[k][0]] if k == "change" and step[k][0][1].strip() else []
     if len(done) == 1:
         return subject, markup, pieces
@@ -368,7 +368,7 @@ def once(there: dict, draft: dict, asks: dict, reaches=lambda text: False, lists
         return answers(markup, lists)
     subject, mail, new = str(there.get("Subject") or ""), Email(there.get("HtmlValue")), Email(draft.get("HtmlValue"))
     was_subject, mail.subject_ops = subject, []
-    mail.plain, mail.added = str(there.get("Body") or ""), asks.get("beside") or []
+    mail.plain, mail.put_in = str(there.get("Body") or ""), asks.get("put_in") or []
     keep, let = asks.get("keep") or {}, {alike_key(x) for x in asks.get("let") or []}
     if asks.get("subject"):
         subject = stored(asks["subject"])

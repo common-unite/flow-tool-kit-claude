@@ -255,7 +255,7 @@ def _new_question(question: dict) -> str:
     """A question the form did not ask before, with what a person has to know of it: whether it has to be answered, and its choices."""
     by = {cb.bare_key(k): v for k, v in question.items()}
     offered = _choices(by.get(CHOICES))
-    return f"{_question(question)} ({'required' if by.get('required') in (True, 'true', 1) else 'optional'}{', with the choices ' + ', '.join(offered) if offered else ''})"
+    return f"{_question(question)} ({'required' if by.get('required') in (True, 'true', 1) else 'optional'}{', with the choices ' + ', '.join(offered) if offered else ''}{', with a rule for when it shows' if by.get('conditionalLogic') else ''})"
 
 
 def _choices_change(was, now) -> str:
@@ -364,6 +364,8 @@ def form_changes(was_form, now_form, came: set = frozenset()) -> list[str]:
     out += [] if others[0] == others[1] else ["a rule on its form"]
     kinds = [{(str(at), str(v)): cb.named_plainly(str(next((k for k in reversed(at) if isinstance(k, str)), ""))) for at, v in rest if at and str(v) not in made}
              for rest in (was_rest, now_rest)]
+    its_own = {_saves_to(b) for a, b, _ in pairs if not a}  # a new question's way to the Form Submission is part of the question, and no setting of its own (issue 779)
+    kinds[1] = {(at, v): name for (at, v), name in kinds[1].items() if not ("Submission_Field_Map" in at and v.removeprefix("*__").removeprefix(N) in its_own)}
     settings = sorted({name for a, b in (kinds, kinds[::-1]) for k, name in a.items() if k not in b} - UNSEEN)
     out += [f"the settings of its form ({', '.join(settings)})"] if settings and was_named == now_named else []
     if out or cb.same_field(cb.SECTION, FORM, now_form, was_form):
@@ -441,14 +443,14 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
                 its = [x["body"].get(TITLE) or x["body"].get(N + "Header_Title__c") or "untitled" for x in requests if x.get("object") == cb.SECTION and x["step"].startswith(r["step"] + "/")]
                 out.append(f"- {place}: a new page" + (f", with {', '.join(its)}" if its else ""))
             elif not page_too:
-                new = [_question(q) for q in _parts(r["body"].get(FORM))[0]] if r["step"] not in library else []
+                new = [_question(q) for q in _parts(r["body"].get(FORM))[0]] if library.get(r["step"]) != "reuse" else []  # while a component is offered for it too: a yes makes these
                 out.append(f"- {place}: a new section" + (f", asking {'; '.join(new)}" if new else ""))
             continue
         row, changes, own = cb.row_of(held, ids[r["step"]]), [], list(r.get("also") or [])
         if any(k not in row for k in r["body"]):
             raise BuildError(f"The read of what is on {place} now came back without {', '.join(k.removeprefix(N) for k in r['body'] if k not in row)}, so this update cannot say what it "
                              "changes. Nothing was written. Run that read again and save every row it gives.")
-        refilled = r["object"] == cb.SECTION and _title(row) and not _alike(row, r["body"])
+        refilled = r["object"] == cb.SECTION and _title(row) and not _alike(row, {**row, **r["body"]})  # what is not sent stays as it is
         if refilled:  # all of it is another section's, so its title, icon and words are not said one by one
             changes.append(f"a new section, written where \"{row.get(TITLE) or row.get(N + 'Header_Title__c')}\" was")
         values: dict = {}
@@ -462,7 +464,7 @@ def lines(requests: list, ids: dict, rows: list, said: set = frozenset(), librar
             if key == cb.PLACE and r["object"] == cb.SECTION:
                 order.append(r["step"].split("/")[0])
             elif key == FORM:
-                new = form_changes(was, value, (came or {}).get(r["step"], set())) if not _none(value) else ["it has no questions of its own any more"]
+                new = form_changes(was, value, (came or {}).get(r["step"], set())) if not _none(value) else [f"it no longer asks {'; '.join(gone)}, and has no questions of its own any more" if (gone := [_question(q) for q in _parts(was)[0]]) else "it has no questions of its own any more"]
                 own += [x for x in new if not (refilled and x.startswith("the settings of its form"))]
             elif key == LINK:  # an Id, so never its value; a section that shows another component says so by its form
                 own += ["its link to a component of your org"] if cb.same_field(cb.SECTION, FORM, r["body"].get(FORM), row.get(FORM)) else []

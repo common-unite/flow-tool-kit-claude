@@ -1042,7 +1042,7 @@ def _same_question(entry: dict, settings: dict, info: dict, name: str) -> str | 
         return None
     from formmigrate.fieldplan import _short_label  # the one rule that cut the org's label
 
-    return "the same question, its label cut short" if any(_plain(_short_label(w.strip(" :*"))) == label for w in asked) else None
+    return "the same question, its label cut short" if any(_plain(_short_label(w.strip(" :*"))) == label or fieldmeaning.cut_off(w, info.get("label")) is not None for w in asked) else None
 
 
 def _about(entry: dict, settings: dict, info: dict) -> bool:
@@ -1146,13 +1146,18 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict, asked: dict | No
             name = next((n for n in known if n.lower() == str(entry.get("field") or "").lower()), None)
             why, offer = "the same API name", None
             held = name
+            cut = {n for n, i in known.items() if nearfield.cut_unsure(plan, entry, settings, i, words_of.get((obj, n)))}
+            if name in cut and not refused and (obj, name.lower()) not in used and _fits(entry, known[name]):  # a new one, and the one offer line (issue 779)
+                _own_name(plan, entry, held, known, used, obj, sid)
+                near.append((entry, obj, known, sid, held))
+                continue
             other = bool(name) and not _one_turn(entry, settings, known[name])
             if name and (other or (obj, name.lower()) in used or not _fits(entry, known[name]) or samechoice.unsure(plan, entry, known[name].get("values") or [])):
                 name = None
             if name is None and sid and not refused:
                 hits = {n: said for n, info in known.items() if (said := _same_question(entry, settings, info, n) or _asked_before(entry, settings, words_of.get((obj, n)))) and _fits(entry, info) and not samechoice.unsure(plan, entry, info.get("values") or [])}
                 name, why = next(iter(hits.items())) if len(hits) == 1 else (None, "")
-                if name and not _same_question(entry, settings, known[name], name) and not _about(entry, settings, known[name]):
+                if name and (name in cut or not _same_question(entry, settings, known[name], name) and not _about(entry, settings, known[name])):
                     name, offer = None, name
             if name is None or (obj, name.lower()) in used:
                 if held and (obj, held.lower()) in used:
@@ -1177,7 +1182,7 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict, asked: dict | No
                     f"{name} ({why}), no new field" + (f"; {samechoice.said(words)}" if words else ""))
             out.append({"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": why, "line": line, **({"planned": planned} if planned else {})})
     for entry, obj, known, sid, offer in near:  # once every question has its field: one that holds another answer is never offered
-        said = nearfield.asked_there(entry, offer, sid) if offer and (obj, offer.lower()) not in used else nearfield.said(entry, {n: i for n, i in known.items() if (obj, n.lower()) not in used}, sid, _fits)
+        said = nearfield.asked_there(entry, offer, sid, _same_question(entry, placed[sid][2] if sid else {}, known[offer], offer) is not None) if offer and (obj, offer.lower()) not in used else nearfield.said(entry, {n: i for n, i in known.items() if (obj, n.lower()) not in used}, sid, _fits)
         used |= {(obj, m["field"].lower()) for m in said}
         out += said
     return out

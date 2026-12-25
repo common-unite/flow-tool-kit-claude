@@ -8,6 +8,7 @@ the plan as it is now and never from the chat's memory:
     all of it named   the same yes goes with the build's own question, read by chatbuild.say_yes as any answer is, and nothing is asked
     anything else     the build's question is asked, and starts with exactly what the list did not name
     no plain yes      the build's question is asked, as without --approved
+    another id        the same: a yes answers the one question whose id it names (--question), and that id is made of the design as it was drawn (issue 784)
 
 A thing is named only by the list's own words. Who gets the permission set, that the org is production, a change to a form that is there and a
 component nobody was told of are each a thing of their own. Python 3 standard library only.
@@ -165,34 +166,40 @@ NOW_ASK = ": ask the question in this report, in its own message"
 def goes_with(args, parser) -> None:
     if args.org_read is not None and args.approved is None:
         parser.error("--org-read goes with --approved: the lines about the org in the reply they said yes to")
+    if args.question is not None and args.approved is None:
+        parser.error("--question goes with --approved: the id the draw printed for the reply they said yes to")
     if args.approved is not None and (not (args.chat and args.out) or args.answered or args.resume):
         parser.error("--approved goes with --dry-run --chat --out, for a form's first build: never with --answered or --resume")
 
 
-def take(state: dict, words: str | None, plan: dict, drawn: dict | None, file: str | None, org_lines: str | None = None, not_reused: str = "") -> dict:
-    """The build's file with the yes the canvas's reply had, or with its own question. No words: as it is."""
+def take(state: dict, words: str | None, plan: dict, drawn: dict | None, file: str | None, org_lines: str | None = None, not_reused: str = "", this_one: bool = False) -> dict:
+    """The build's file with the yes the canvas's reply had, or with its own question. No words: as it is.
+    this_one: whether that yes names the question the canvas asks as it is drawn now, by its id."""
     if words is None:
         return state
+    if not this_one:
+        return cb.sealed({**state, "approved_not_taken": ("That yes names no question, or one about an earlier drawing" if drawn else "The canvas that yes was about cannot be read here") + NOW_ASK})
     wanted, got = yesgives.asked(drawn), {"name": "", "fields": []}
     if wanted["name"] or wanted["fields"]:  # what the reply asked for or offered, and this plan now has
         state["asked_for"] = {**wanted, "now": yesgives._name(plan), "on": yesgives.on_fields(plan, wanted)}
         got = yesgives.given(words, wanted)[0] if yesgives.less(state, words) != words else got
         drawn = yesgives.take(json.loads(json.dumps(drawn)), got)
     if not_reused:  # a rule on it compares with a choice that field does not have (issue 748)
-        state["question"] = cb.question(f"{not_reused}\n{cb.as_asked(state['ask'])}")
+        state["question"] = cb.question(f"{not_reused}\n{cb.as_asked(state['ask'])}", like=state["question"])
         state["ask"] = state["question"]["text"]
         return cb.sealed(state)
     cb.sealed(state)
     why = cb.why_not(state, words)
     if why or cb.NO.match(words.strip().replace("\u2019", "'")):
-        return cb.sealed({**state, "approved_not_taken": _kind(why or "That was a no") + NOW_ASK})  # sealed as it is written: the next yes is to this very file (issue 748)
+        return cb.sealed({**state, "approved_not_taken": _kind(why or "That was a no") + NOW_ASK,
+                          **({"say_now": yesgives.said(got)} if got["name"] or got["fields"] else {})})  # sealed as it is written: the next yes is to this very file (issue 748)
     if any(x["how"] != "yes" for x in cb.heard()):  # they refused or stopped a question since: the older yes starts nothing any more
         return cb.sealed({**state, "approved_not_taken": "A question in this chat was refused after that yes" + NOW_ASK})
     told = _told(state, plan, drawn, org_lines)
     told_already = cb.another_form_line((plan.get("template") or {}).get("Name")) if "same name" in told else ""
     left = not_named(state, plan, drawn, told)
     if left:
-        state["question"] = cb.question(f"Your yes to the canvas covered everything its list named. It did not name this, so I ask once more: {'; '.join(left)}.\n{cb.as_asked(state['ask'])}")
+        state["question"] = cb.question(f"Your yes to the canvas covered everything its list named. It did not name this, so I ask once more: {'; '.join(left)}.\n{cb.as_asked(state['ask'])}", like=state["question"])
         state["ask"] = state["question"]["text"]
         return cb.sealed(state)
     said = cb.say_yes(state, words, state["question"]["id"], file)

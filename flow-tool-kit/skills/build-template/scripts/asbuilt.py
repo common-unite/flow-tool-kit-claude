@@ -78,14 +78,15 @@ def signed(said: dict, written: dict) -> dict:
 
 
 def keep(state: dict, plan: dict) -> None:
-    """After a check that passed: each page and section with when it last changed, so the next change reads only what is not as it is now."""
+    """After a check that passed: each page and section with when it last changed, so the next change reads only what is not as it is now. One whose time nobody read (a form built from the library), or that
+    holds something this design does not say (onlyasked.py), has none: it is read whole by the next change, and all else that change needs is known (issue 779)."""
     before, now = (plan.get("build") or {}).get("as_built") or {}, {}
     listed = {k: v for kind in ("page", "section") for k, v in ((state.get("listed") or {}).get(kind) or {}).items()}
     for step, said in (state.get("signed") or {}).items():
         record = str(state["ids"].get(step) or "")[:15]
-        stamp = listed.get(record) or ((state.get("compared") or {}).get(step) or {}).get("stamp") or (before.get(record) or [None])[0]
-        if record and stamp:
-            now[record] = [stamp, *said, "section" if "/section:" in step else "page"]
+        stamp = listed.get(record) or ((state.get("compared") or {}).get(step) or {}).get("stamp") or (state.get("as_read") or {}).get(record) or (before.get(record) or [None])[0]
+        if record:
+            now[record] = ["" if record in (state.get("differs") or ()) else stamp or "", *said, "section" if "/section:" in step else "page"]
     if now:
         plan.setdefault("build", {})["as_built"] = now
 
@@ -184,8 +185,10 @@ def stamps_soql(template_id: str) -> str:
 def existing(plan: dict, said: dict, template_id: str, known: dict, reader) -> dict:
     """The form's pages and sections as the org has them. One that is as the last build left it, and as the design has it, is a stub: its Id and its step."""
     import formchange
+    import unmoved
     build, stubs, named = plan.get("build") or {}, {"pages": [], "sections": []}, {}
     was = build.get("as_built") if isinstance(build.get("as_built"), dict) else {}
+    was = was if any(x[0] for x in was.values()) else {}  # with no time at all there is nothing to compare: each is read whole, once
     whole = lambda obj, only: f"SELECT {', '.join(fields_for(obj, plan, known[obj]))} FROM {obj} WHERE Id IN ({cb.quoted(sorted(only))})"  # noqa: E731
     first, ahead = {}, {}  # what the design says another thing of: read whole with the first reads, not after them (issue 740)
     if was:
@@ -196,10 +199,11 @@ def existing(plan: dict, said: dict, template_id: str, known: dict, reader) -> d
         for record, kept in was.items():
             full, w = next(((k, x) for k, x in wrote.items() if k[:15] == record and isinstance(x, dict)), (record, None))
             kind = kept[3] if len(kept) > 3 else ("page" if w.get("of") else "section") if w else None  # a build before issue 740 kept none: a page by its key
-            if kind and len(design.get(kept[1]) or []) != 1:
+            if kind and (not kept[0] or len(design.get(kept[1]) or []) != 1):
                 first.setdefault(f"{kind}s", []).append(full)
         ahead = {what: reader.query(whole(OBJECTS[what], only)) for what, only in sorted(first.items())}
         rows, there, named_on = reader.query(stamps_soql(template_id)), {}, {}
+        pages = reader.query(unmoved.pages_soql(template_id))  # one with nothing on it is on no section's row (issue 779)
         if reader.needs:
             return {"pages": [], "sections": []}
         for r in rows:
@@ -207,6 +211,7 @@ def existing(plan: dict, said: dict, template_id: str, known: dict, reader) -> d
             there[str(r["Id"])[:15]] = (r["Id"], cb.stamp_of(r), page)
             named_on[r["Id"]] = r.get(formchange.COMPONENT)
             there[page[:15]] = (page, cb.stamp_of(r.get(OVER)), None)
+        there.update({str(r["Id"])[:15]: (r["Id"], cb.stamp_of(r), None) for r in pages})
         if set(there) == set(was):  # nothing was added or taken away since
             for key, (record, stamp, page) in there.items():
                 steps = design.get(was[key][1]) or []

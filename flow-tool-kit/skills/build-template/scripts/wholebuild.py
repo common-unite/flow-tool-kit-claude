@@ -197,30 +197,10 @@ def only_counts(state: dict, line: str) -> bool:
     return (state.get("yes_to") or {}).get("do") == ["update"] and bool(re.match(r"Update this form in .*\d+ .*:$|- Page \d+(?:, |$)(?!of )", line))
 
 
-def fewer(new: dict, old: dict) -> list[str]:
-    """What a whole build written again (its yes named components to reuse) would create that the question did not name."""
-    now, then = new["whole"]["covers"], old["whole"]["covers"]
-    out = [f"the field {f.split('.', 1)[1]}" for f, of in now["fields"].items() if then["fields"].get(f) != of]
-    out += [f"the permission set {now['set']['label']} as it is now"] if now["set"] != then["set"] else []
-    whom = ", ".join(f"{name} ({username})" for name, username, _ in now["users"].values()) or now["people"] or NOBODY
-    return out + ([f"giving that permission set to {whom}"] if (now["people"], now["users"]) != (then["people"], then.get("users")) else [])
-
-
-def unasked(new: dict, old: dict, done_lines=()) -> list[str]:
-    """The lines of the form's own question, written again with the reuse its yes named, that the person was not shown. What the build only
-    points at is that reuse itself, so that sentence is no news."""
-    def lines(state: dict) -> list[str]:
-        text = "\n".join((state.get("whole") or {}).get("asked") or cb.as_asked(state["ask"]).split("\n"))
-        text = text.replace(cb.reused_line(state["reused"]), "") if state.get("reused") else text
-        return without_learned([*(new.get("learned") or []), *(old.get("learned") or [])], text)
-    known = {*lines(old), *done_lines}
-    return [x.removeprefix("- ") for x in lines(new) if x not in known and not only_counts(new, x)]
-
-
-def usable(old: dict, new: dict, reuse: bool = False) -> str | None:
+def usable(old: dict, new: dict) -> str | None:
     """Why the yes in that file starts nothing here, or None. What is no yes to a whole build at all is an error, never a question."""
     asked = old.get("question") or {}
-    if not (old.get("whole") or reuse) or not old.get("yes") or not asked.get("answered"):
+    if not old.get("whole") or not old.get("yes") or not asked.get("answered"):
         raise BuildError("--answered takes the file whose question named the whole build and had its yes (chatbuild.py yes); this one has none. Ask its question first.")
     if (old.get("namespace_check") or {}).get("org_id") != (new.get("namespace_check") or {}).get("org_id"):
         raise BuildError("The yes was given for another org, so it starts nothing here.")
@@ -239,22 +219,41 @@ def read_since(rows: str | None, old: dict) -> bool:
     return new
 
 
-def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, reuse: bool = False, rows: str | None = None) -> dict:
+def past(old: dict, step: str, out: str | None) -> None:
+    """Nothing is written past a step that stopped, or that was not read back as it was sent, whatever yes came before (refused-commands.md): each step under this yes is looked at in its own file. Then
+    this step is one of them."""
+    steps = old.get("steps") or {}
+    for name, file in steps.items():
+        try:
+            at = cb.load(pathlib.Path(file))
+        except (BuildError, OSError, ValueError):
+            at = {}
+        stopped = not at or any(at.get(k) for k in ("refused", "stuck", "unclear", "look_again")) or at.get("checked") is False
+        if stopped or name != step and not at.get("checked"):
+            raise BuildError(f"{'the ' + name + ' step stopped' if stopped else 'the ' + name + ' step was not read back and checked'} ({pathlib.Path(file).name}), so nothing more is written under that yes. "
+                             + (f"Say what is there and what is missing (chatbuild.py next {shlex.quote(str(file))} says it), then run buildtemplate.py's dry run again and ask its question"
+                                if stopped else f"Finish it first: chatbuild.py next, sent (next --org for the read of the org), reads and check with {shlex.quote(str(file))}, then this command again"))
+    if out:
+        old["steps"] = {**steps, step: str(pathlib.Path(out).resolve())}
+        cb.sealed(old)
+
+
+def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, rows: str | None = None) -> dict:
     """The step's file with the whole build's yes, when that question named all it does. Else its own question, which says first what was not named.
-    `then`, for the form: the plan that question was about, with the reuse its yes named. `reuse`: this is that same question written again
-    with the reuse, whether or not a field is still missing, so its age, its plan and its words are checked all the same (issue 689).
+    `then`, for the form: the plan that question was about.
     rows: the step's own file of answers. When they came after that yes, just now, they are the read that follows a yes, and the first change does
     not wait for the same ones a second time (issue 721: a new permission set was read three times)."""
-    old_yes = usable(old, new, reuse)
+    old_yes = usable(old, new)
     if new.get("change") == "fields":  # the first thing this yes writes: the form's own records are looked at before it too
         new["requests"] = [*unmoved.ahead(old), *new["requests"]]
-    left = [] if old_yes else [*(fewer(new, old) if new.get("whole") else []), *unasked(new, old, done_lines)] if reuse else unnamed(new, old["whole"]["covers"], old["whole"]["asked"], done_lines, old.get("learned") or ())
+    left = [] if old_yes else unnamed(new, old["whole"]["covers"], old["whole"]["asked"], done_lines, old.get("learned") or ())
     if not old_yes and "build_mode" in new:  # the form itself: its question names pages and sections, so each question on them is held to the plan
         left += redrawn(new.get("as_planned") or {}, then or {}, (new.get("namespace_check") or {}).get("namespace"))
     if not old_yes and not left:
+        cb.asked_last().over(new)  # the step's own question is never asked
         unmoved.as_asked(new, old)
-        new.update(root=old.get("root"), part_of_a_whole=True, then=madesofar.then(old, new.get("change")))
-        new.update(question=old["question"] if reuse else {**new["question"], "answered": True}, yes=old["yes"], yes_id=cb.uuid.uuid4().hex, session=old["session"], active=cb.now().isoformat(),
+        new.update(root=old.get("root"), part_of_a_whole=True, **({"beside": old["beside"]} if old.get("beside") else {}), then=madesofar.then(old, new.get("change")))
+        new.update(question={**new["question"], "answered": True}, yes=old["yes"], yes_id=cb.uuid.uuid4().hex, session=old["session"], active=cb.now().isoformat(),
                    next=COVERED)
         news = learned_since(new, "\n".join([*((old.get("whole") or {}).get("asked") or []), cb.as_asked((old.get("question") or {}).get("text"))])) if "build_mode" in new else []
         if renamed(new, old["whole"]["covers"]["set"]) if old.get("whole") else False:
@@ -275,7 +274,7 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, reuse
         cb.sealed(old)
         return cb.sealed(new)
     why = f"I ask again, because {old_yes}." if old_yes else f"Your yes did not name this, so I ask about it on its own: {'; '.join(left)}."
-    new["question"] = cb.question(f"{why}\n{cb.as_asked(new['ask'])}")
+    new["question"] = cb.question(f"{why}\n{cb.as_asked(new['ask'])}", like=new["question"])
     new["ask"] = new["question"]["text"]
     return cb.sealed(new)
 

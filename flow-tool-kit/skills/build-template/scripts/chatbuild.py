@@ -94,11 +94,14 @@ import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 from sforg import BuildError, quoted  # noqa: E402
-from readanswer import (with_earlier, NO, announced, as_asked, build_new, later_steps, library_named, odd, offered, one_line, org_names, plain, repeats, reused_by_default, unseen,
+from readanswer import (with_earlier, NO, announced, as_asked, build_new, later_steps, library_named, odd, offered, one_line, org_names, plain, reads, repeats, reused_by_default, unseen,
                         why_not, without_org, yes_pattern)  # noqa: E402,F401  whether an answer is a yes: the other scripts call these on this one
 import headings  # noqa: E402  which org answers for its Form Style (issue 740)
 import builtrecord  # noqa: E402  the plan's own record of what was built (issue 726)
+import plainyes  # noqa: E402  the one rule for a yes
+import samechange  # noqa: E402  what a question's yes writes, and what it offers beside it
 import savedanswers  # noqa: E402  the one reader of the answers a chat saved (issue 740)
+import whatiswritten  # noqa: E402  what a yes writes: the id of every question
 import madesofar  # noqa: E402  what one yes has made, in all its files (issue 761)
 import unmoved  # noqa: E402  what a change writes is as it was when it was asked about (issue 761)
 import restates  # noqa: E402  a yes that says the plan again (issue 705)
@@ -989,7 +992,7 @@ def canvas_after(state: dict, writes: list) -> str:
     if all(r.get("object") == TEMPLATE and set(r["body"]) <= NOT_DRAWN for r in writes):  # a header of its own comes with the form's Name, which is drawn
         return (f"no board shows this setting, so only the canvas's own copy of the plan follows: run build-template's scripts/changeform.py {plan} --after <this file> and publish what it "
                 "prints. It prints the reply too")
-    return (f"the canvas follows now, once: run build-template's scripts/changeform.py {plan} --after <this file> and publish the calls it prints, "
+    return (f"the canvas follows now, once, by one command that stands alone: run build-template's scripts/changeform.py {plan} --after <this file> and publish the calls it prints, "
             "in place of canvas_state.py write (plan.json is in them). It prints the reply too")
 
 
@@ -1080,6 +1083,8 @@ def digest(state: dict) -> str:
 def sealed(state: dict) -> dict:
     """The file sealed as it is now. A script calls it on what it writes; the functions below call it on what they record."""
     state.pop("org_ok", None)
+    with_its_id(state)
+    asked_last().drawn(state)
     of = digest(state)
     state["seal"] = {"of": of, "mac": hmac.new(session().encode(), of.encode(), "sha256").hexdigest()}
     return state
@@ -1110,7 +1115,8 @@ def kept(fn):
         intact(state)
         _INSIDE.add(id(state))
         try:
-            return madesofar.whole(state, fn(state, *args, **more))  # a stop says all that is made, whichever step wrote it
+            out = madesofar.whole(state, fn(state, *args, **more))  # a stop says all that is made, whichever step wrote it
+            return whatiswritten.put_right(out, *(with_its_id(state) or ("", "")))
         finally:
             _INSIDE.discard(id(state))
             madesofar.keep(state)
@@ -1274,16 +1280,21 @@ def find(state: dict, step: str) -> dict:
     return found
 
 
-def question(text: str, turn: int = 1) -> dict:
+AGAIN = "I did not take that as a yes, so I am asking again:"
+
+
+def question(text: str, turn: int = 1, does: list | None = None, like: dict | None = None) -> dict:
     """A question and its id. The id is its words and its turn, so an answer to another question, or to this one asked before, is not its answer.
-    One that had a refused answer in this chat says those words, and has another id in every file that asks it, one written again too."""
-    text = as_asked(text)
+    One that had a refused answer in this chat says those words, and has another id in every file that asks it, one written again too.
+    does, offers: what the gate goes by (samechange), never the text. like: the question this one asks again, with a line more or less."""
+    text, like = plainyes.with_reply(as_asked(text)), like or {}
+    more = {k: v for k, v in (("does", does or like.get("does")), ("offers", samechange.offered(text) or like.get("offers"))) if v}
     before = [x for x in heard() if x["of"] == text_mark(text)]
     closed = sum(x["how"] != "yes" for x in before)
     if closed and before[-1]["how"] != "yes":
-        text = f"You answered: \"{before[-1]['said']}\". I did not take that as a yes, so I am asking again:\n{text}"
+        text = f"You answered: \"{before[-1]['said']}\". {AGAIN}\n{text}"
     key = f"{turn}\n{closed}\n{text}" if closed else f"{turn}\n{text}"
-    return {"id": "q" + hashlib.sha1(key.encode()).hexdigest()[:6], "text": text, "turn": turn, "session": here()}
+    return {"id": "q" + hashlib.sha1(key.encode()).hexdigest()[:6], "text": text, "turn": turn, "session": here(), **more}
 
 
 def text_mark(text) -> str:
@@ -1294,6 +1305,25 @@ def heard_at() -> pathlib.Path:
     return org_folder() / f"answers-{here()}.json"
 
 
+def asked_last() -> "whatiswritten.Asked":
+    return whatiswritten.Asked(org_folder() / f"asked-{here()}.json")
+
+
+def with_its_id(state: dict) -> tuple[str, str] | None:
+    """The open question with its id, which is a digest of all that a yes to it writes (whatiswritten). One in the words of a question that was closed, for other writes, is not that one asked again."""
+    if not whatiswritten.is_open(state):
+        return None
+    asked, of = state["question"], whatiswritten.digest(state)
+    before = [x for x in heard() if x["of"] == text_mark(asked["text"]) and x.get("writes") in (None, of)]
+    if asked["text"].startswith("You answered: ") and AGAIN in asked["text"] and not before:
+        was, asked["text"] = asked["text"], plainyes.with_reply(as_asked(asked["text"]))
+        state.update({"ask": asked["text"]} if state.get("ask") == was else {})
+    was, bare = asked["text"], whatiswritten.without_line(asked["text"])
+    asked["text"] = whatiswritten.with_line(bare, str(state.get("change")).startswith("email")) if asked_last().changed(state, as_asked(bare)) else bare
+    state.update({"ask": asked["text"]} if state.get("ask") and as_asked(state["ask"]) == as_asked(was) else {})  # the chat says ask, and it is this question
+    return whatiswritten.stamp(state, sum(x["how"] != "yes" for x in before))
+
+
 def heard() -> list[dict]:
     """The answers this chat was handed, kept beside the session and never in a requests file, so a file written again, or a copy of one,
     does not open a question that was closed."""
@@ -1302,13 +1332,13 @@ def heard() -> list[dict]:
         found = json.loads(kept_at.read_text(encoding="utf-8")) if kept_at.exists() else []
         if not isinstance(found, list) or any(datetime.datetime.fromisoformat(x["at"]).tzinfo is None for x in found):
             raise ValueError("not a list of answers")
-        return [{"at": datetime.datetime.fromisoformat(x["at"]), **{k: str(x[k]) for k in ("of", "id", "how", "said")}} for x in found]
+        return [{"at": datetime.datetime.fromisoformat(x["at"]), **{k: str(x[k]) for k in ("of", "id", "how", "said")}, **({"writes": str(x["writes"])} if x.get("writes") else {})} for x in found]
     except (OSError, ValueError, TypeError, KeyError):  # what was refused cannot be told: as if it was this very moment
         return [{"at": now(), "of": "", "id": "", "how": "unreadable", "said": ""}]
 
 
 def hear(asked_now: dict, how: str, words: str) -> None:
-    row = {"at": now().isoformat(), "of": text_mark(asked_now["text"]), "id": asked_now["id"], "how": how, "said": one_line(words)}
+    row = {"at": now().isoformat(), "of": text_mark(asked_now["text"]), "id": asked_now["id"], "how": how, "said": one_line(words), **({"writes": asked_now["of"]} if asked_now.get("of") else {})}
     before = [{**x, "at": x["at"].isoformat()} for x in heard() if x["how"] != "unreadable"]
     try:
         org_folder().mkdir(exist_ok=True)
@@ -1320,9 +1350,17 @@ def hear(asked_now: dict, how: str, words: str) -> None:
 @kept
 def ask_now(state: dict, text: str) -> str:
     """The question that has to be answered from here. An earlier yes, or an earlier question, no longer counts."""
-    state["question"] = question(text, int((state.get("question") or {}).get("turn") or 0) + 1)
+    was = state.get("question") or {}
+    state.update({"listed_does": was["does"]} if was.get("does") else {})  # what the first question listed, for the one line after a stop
+    state["question"] = question(text, int(was.get("turn") or 0) + 1, like=was if as_asked(text) == as_asked(was.get("text")) else None)
     state.pop("yes", None)
+    with_its_id(state)
     return state["question"]["id"]
+
+
+def asks(state: dict, text: str) -> dict:
+    """A stop's own question, as it is said and as it is kept."""
+    return {"question": ask_now(state, text), "tell_them": state["question"]["text"]}
 
 
 def not_listed(plan: dict, state: dict) -> list[str]:
@@ -1349,13 +1387,6 @@ def of_plan(plan: dict) -> str:
 def bound_to(plan: dict) -> str:
     """The same, the canvas's link and the times a draw notes aside: what the finished requests are held to (issue 740)."""
     return of_plan({k: v for k, v in plan.items() if k not in ("canvas_url", "ledger")})
-
-
-def not_by_default(state: dict, named: list[str]) -> list[str]:
-    """The names a yes gives that its question does not reuse already."""
-    plain_ones = {n for m in reused_by_default(state) for n in (m["name"], f"{m['name']} for {m.get('section')}")}
-    asked_too = {m["name"] for m in state.get("library") or [] if not m.get("by_default")}
-    return [n for n in named if n not in plain_ones or n in asked_too]
 
 
 def settled(state: dict) -> bool:
@@ -1387,18 +1418,10 @@ def run_with(state: dict) -> str:
     return "".join(f" {shlex.quote(str(x))}" for x in state.get("run_with") or [])
 
 
-def reuse_next(state: dict, file: str = "<this file>") -> str:
-    rows = f"rows-reuse-{str(state.get('yes_id') or 'new')[:6]}.json"
-    return (f"The yes names {', '.join(state['reuse'])} to reuse: run python3 scripts/buildtemplate.py {shlex.quote(str(state.get('plan') or 'plan.json'))} --dry-run --chat"
-            f"{run_with(state)} --org-rows {rows} --reuse {shlex.quote(','.join(state['reuse']))} --answered {shlex.quote(file) if file != '<this file>' else file} "
-            f"--out {another_file('reuse-requests.json', file)}, as printed (save the answers of the reads it prints in {rows}), then chatbuild.py next on the new file. "
-            "The yes goes with it: nothing is asked again, unless the plan or the org changed since")
-
-
 def ask_short(state: dict, why: str = "") -> str:
     """What is asked after an answer that was not taken: one thing, never the whole list again (issue 723). A yes to it is a yes to the list as it was."""
     without = ", without that? If you want it changed, tell me how." if why.startswith("I read ") else "?"
-    return f"Shall I go ahead with exactly what I listed{in_org(state)}{without}"
+    return plainyes.with_reply(f"Shall I go ahead with exactly what I listed{in_org(state)}{without}")
 
 
 _REFUSED_IN_THIS_RUN: list = []
@@ -1408,8 +1431,32 @@ class Steps(BuildError):
     """Nothing is wrong and nothing is sent from this file: what it says is which commands come next. The command line prints it and ends well (exit 0)."""
 
 
+class NotThis(BuildError):
+    """An answer to another question than the one that is open: nothing is taken, and the open one is asked."""
+
+
 class NotTaken(BuildError):
-    """An answer that was refused. Its question is closed, and the file holds the one to ask next."""
+    """An answer that was refused. Its question is closed, and the file holds the one to ask next. whole: that one is said in full, since it is not what they were last asked about."""
+
+    def __init__(self, said: str, whole: str | None = None):
+        super().__init__(said)
+        self.whole = whole
+
+
+def not_yet_a_change(state: dict) -> bool:
+    """Whether a no to this question leaves all of the org as it was: a change to a form or an email, of which nothing is written."""
+    done = state.get("done") or []
+    return ((state.get("yes_to") or {}).get("do") == ["update"] or str(state.get("change")).startswith("email")) and not any(r["kind"] != "read" and r["step"] in done for r in state["requests"])
+
+
+def another_design(state: dict, plan: dict) -> bool:
+    """Whether the design in the plan's file is another one than the question was about: what a script notes in it since is no other design, and neither is a new field's name under the org's namespace."""
+    import wholebuild
+    then = state.get("as_planned")
+    if not then or not plan or of_plan(plan) in (state.get("planned_from"), of_plan(then)):
+        return False
+    apart = lambda p: {k: v for k, v in p.items() if k not in whatiswritten.NOT_DESIGN}  # noqa: E731
+    return bool(wholebuild.redrawn(apart(plan), apart(then), (state.get("namespace_check") or {}).get("namespace")))
 
 
 def next_after(state: dict, file: str) -> str:
@@ -1424,6 +1471,8 @@ def next_after(state: dict, file: str) -> str:
 def say_yes(state: dict, words: str, question_id: str | None = None, file: str = "<this file>") -> dict:
     asked = state["question"]
 
+    last = asked_last()
+
     def close(how: str):
         state["not_taken"] = True  # until a yes is taken (issue 740)
         _REFUSED_IN_THIS_RUN.append(asked["id"])
@@ -1431,29 +1480,45 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
         hear(asked, how, words)
 
     def refuse(why: str, how: str = "soon"):
+        same = last.same(state, words)
         close(how)
         ask_now(state, asked["text"])
+        if why.endswith(samechange.NOT_PLAIN) and not same:  # the chat drew it again since: their words may be in it, or older than it
+            last.put(state, words)
+            raise NotTaken(f"{why}, and what a yes writes is not what they were last asked about, so nothing is sent and nothing is said to be left out.\nAsk this one now, word for word, in its own message, and "
+                           f"end the turn. Their next message, whole, is the answer (--question {state['question']['id']}):\n{state['question']['text']}", state["question"]["text"])
+        if why.endswith(samechange.NOT_PLAIN):
+            last.beside(state, words)
+            raise NotTaken(f"{why}. {samechange.next_step(state, words)}")
         raise NotTaken(f"{why}, so nothing is sent.\nSay that line to them, then ask only the question below, and end the turn: never the list again, they have it. "
                        f"Nothing of this answer, cut, joined or put in other words, is a yes: their next message, whole, is the answer (--question {state['question']['id']}). "
                        f"If they do want a change, make it in the design and ask the new list.\n{ask_short(state, why)}")
 
     if question_id != asked["id"]:
-        raise BuildError(f"That answer is not to the question just asked ({asked['id']}), so nothing is sent.\nSay that line to them first, then ask this again, word for word, in its own message, and end the turn:\n{asked['text']}")
+        if not asked.get("answered"):
+            last.put(state, str(words or ""))
+        raise NotThis(f"That answer is not to the question just asked ({asked['id']}), so nothing is sent.\nSay that line to them first, then ask this again, word for word, in its own message, and end the turn:\n{asked['text']}")
+    if asked.get("of") != whatiswritten.digest(state):  # no script asks one without it: a new kind that does writes nothing
+        raise BuildError("What a yes to that question writes is not known from its id, so nothing is sent. Write the file again and ask its question.")
     if asked.get("session") != here():
-        raise BuildError("That question was asked in another chat, so its answer starts nothing here: chatbuild.py resume reads what exists, then asks again.")
+        raise BuildError("That question was asked in another chat, so its answer starts nothing here" + (f". {samechange.anew(state)}" if str(state.get("change")).startswith("email") else ": chatbuild.py resume reads what exists, then asks again."))
     if asked.get("answered"):
-        raise BuildError("That question has had its answer already. Nothing more is sent on it. If they ask for it later, chatbuild.py resume reads what is there and asks anew.")
+        raise BuildError(f"That question has had its answer already. Nothing more is sent on it. {samechange.later(state)}")
     plan = json.loads(pathlib.Path(state["plan"]).read_text(encoding="utf-8")) if state.get("plan") and pathlib.Path(state["plan"]).is_file() else {}
     missed = not_listed(plan, state) if plan else []
     if missed:  # the plan was matched again after this question (issue 668), so its yes answers less than there is to answer
         raise BuildError(f"The component library was refreshed after that question, and what it fits is not the same now: {' '.join(missed)} So nothing is sent. Run "
                          "buildtemplate.py's dry run again and ask its question.")
     words, before = str(words or ""), heard()
-    if settled(state) and plan and of_plan(plan) not in (state.get("planned_from"), of_plan(state.get("as_planned") or {})):
+    if another_design(state, plan):
         raise BuildError("The design changed after that question, so nothing is sent. Run buildtemplate.py's dry run again and ask its question.")
-    if NO.match(words.strip().replace("\u2019", "'")) and not build_new(state, words):  # "No, build References new" is an answer
+    if NO.match(words.strip().replace("\u2019", "'")) and not samechange.is_offered(state, words) and not build_new(state, words):  # "No, build References new" is an answer
         close("no")
-        raise NotTaken("You said no, so nothing is sent.\nSay that line to them and end the turn. Do not ask it again.")
+        last.over(state, done=False)
+        state["declined"] = True  # whatever else it says, the next ask does not carry this one
+        if state.get("plan") and pathlib.Path(state["plan"]).is_file():
+            __import__("onlyasked").dropped(state["plan"], state, at_the_no=True)
+        raise NotTaken((plainyes.DROPPED if not_yet_a_change(state) else "You said no, so nothing is sent.") + "\nSay that line to them and end the turn. Do not ask it again.")
     if any(x["id"] == asked["id"] and x["how"] != "yes" for x in before):  # a copy of the file, from before its question was closed
         refuse("That question was closed by the answer it had")
     why = why_not(state, words)
@@ -1470,6 +1535,8 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
     if any(x["how"] == "unreadable" for x in before):  # whether this question was closed cannot be told
         refuse("What was answered before in this chat cannot be read")
     hear(asked, "yes", words)
+    state["beside"] = [*(state.get("beside") or []), *last.beside(state)]  # what the one line was about, for this very question: a yes to it writes nothing of them
+    last.over(state)
     take_defaults(state)
     asked["answered"] = True
     state.setdefault("root", uuid.uuid4().hex)  # every file of this build or change has it (wholebuild.carried)
@@ -1487,22 +1554,8 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
     if any(r["kind"] != "read" and r["step"] not in state["done"] for r in state["requests"]):
         again = {r["step"] for r in state["requests"] if set(AGAINST) & set(r) and r.get("until") not in state["done"]}
         state["done"] = [s for s in state["done"] if s not in again]  # what a question rests on is read after its own yes, every time
-    offers = with_earlier(state, words)
-    named = not_by_default(state, library_named(offers, restates.left_of(offers, words, library_named))[0])
-    if not named and state.get("whole") and not state.get("from_library"):
+    if state.get("whole") and not state.get("from_library"):
         return {"yes": words, "next": next_after(state, file)}
-    if named:  # the build question listed them: the yes answers it, and the requests are written again with them (issue 545)
-        state["reuse"] = named
-        import reuseyes
-        if not reuseyes.settle(state, file, sealed):
-            return {"yes": words, "reuse": named, "next": reuse_next(state, file)}
-        if not state.get("yes"):  # something came up that the question did not name: that is asked, and nothing else
-            return {"reuse": named, "ask": state["ask"], "next": "ask it, as written, in its own message, and end the turn: it starts with what the first question did not name"}
-        return {"yes": words, "reuse": named, "next": next_after(state, file)}
-    if announced(state) and re.search(later_steps(state), plain(words)):  # issue 627: the yes is this question's, the later steps ask their own
-        return {"yes": words, "next": "chatbuild.py next gives the first request",
-                "later": "This yes is for this change alone. The later steps it names (" + ", ".join(announced(state)) + ") each ask their own "
-                         "question when they come, and only a yes to that question starts one"}
     return {"yes": words, "next": "chatbuild.py next gives the first request"}
 
 
@@ -1534,8 +1587,6 @@ def give(state: dict, file: str = "<this file>") -> dict:
         raise Steps(state["look_again"])
     if state.get("stuck"):
         raise BuildError(state["stuck"])
-    if state.get("reuse"):
-        raise Steps(reuse_next(state, file))
     if state.get("whole") and state.get("yes") and not state.get("from_library"):
         import wholebuild
         raise Steps(wholebuild.next_steps(state, file))
@@ -1874,7 +1925,7 @@ def org_read(state: dict, rows) -> dict:
     import whichorg
     someone = whichorg.another_user(state, found[0].get("User")) if whichorg.asks(state) else None
     if someone:
-        return {"tell_them": someone, "question": ask_now(state, someone)}
+        return asks(state, someone)
     if not org_is_read(state):  # given a second time it lets nothing out for longer
         org_is_read(state, mark=True)
     return {"say": "It is the org I asked about.", "next": "chatbuild.py next"}
@@ -1939,7 +1990,7 @@ def resumed(state: dict, step: str, rows) -> dict:
         state["listing"] = text
         return {"tell_them": text, "next": "chatbuild.py next gives the next read"}
     text = state["ask"] if not here and state.get("ask") else f"{text} Shall I go on{in_org(state)}?"
-    return {"tell_them": text, "question": ask_now(state, text)}
+    return {**asks(state, text)}
 
 
 def gone_answer(rows) -> bool:
@@ -1977,7 +2028,7 @@ def refused(state: dict, step: str, error, answer=None, looked_at: bool = False)
     ownheader.once_more(state, step)
     state["refused"] = {"step": step, "error": error}
     out = progress(state)
-    return {**out, "question": ask_now(state, out["tell_them"])}  # a new question, so no earlier answer goes on from here
+    return {**out, **asks(state, out["tell_them"])}  # a new question, so no earlier answer goes on from here
 
 
 # ---------------------------------------------------------------- an answer that may have worked
@@ -2102,7 +2153,7 @@ def looked(state: dict, step: str, rows) -> dict:
     else:
         text = f"It did not go through: {title(request)} is not there. Shall I send it once more{in_org(state)}?"
     text = (state.pop("listing") + " " if state.get("listing") else "") + text
-    return {"tell_them": text, "question": ask_now(state, text)}
+    return {**asks(state, text)}
 
 
 SERVER_ERROR = re.compile(r"(?<!\d)5\d\d(?!\d)|internal.error|INTERNAL_ERROR", re.I)  # what a server error says (issue 633)
@@ -2262,7 +2313,7 @@ def batch_stop(state: dict, group: list[dict]) -> dict:
             + f"I deleted nothing and tried no other way. Shall I send {'it' if one else 'them'} once more{in_org(state)}?")
     state["refused"] = {"step": failed[0][0]["step"], "error": "; ".join(f"{title(r)}: {e}" for r, e in failed)}
     return {"failed": [{"field": r.get("label") or title(r), "step": r["step"], "error": str(e)} for r, e in failed], "exists": made,
-            "tell_them": text, "question": ask_now(state, text)}
+            **asks(state, text)}
 
 
 def batch_sent(state: dict, step: str, new_id: str | None, answer, refusal: bool = False, doubt: bool = False) -> dict:
@@ -2586,7 +2637,7 @@ def together_stop(state: dict, name: str) -> dict:
             + (f"Saved: {'; '.join(made)}. " if made else "Nothing of these was saved. ") + "".join(f"{madesofar.said(state)} " for _ in [0] if set(madesofar.made(state)) - set(made)) + not_made(state, t["failed"])
             + f"I deleted nothing and tried no other way. Shall I send {'it' if one else 'them'} once more{in_org(state)}?")
     state["refused"] = {"step": failed[0][0]["step"], "error": "; ".join(f"{title(r)}: {e}" for r, e in failed)}
-    return {"failed": [{"record": title(r), "step": r["step"], "error": str(e)} for r, e in failed], "exists": made, "tell_them": text, "question": ask_now(state, text)}
+    return {"failed": [{"record": title(r), "step": r["step"], "error": str(e)} for r, e in failed], "exists": made, **asks(state, text)}
 
 
 def stored_names(state: dict, request: dict, found: list[dict]) -> tuple[list[str], list[tuple[str, str]]]:
@@ -2880,7 +2931,9 @@ def check(state: dict, rows: dict) -> dict:
                        for p, v in kept_as_sent(request["metadata_sent"], found[0].get("Metadata") or {}).items()]
         if step == "set":
             state["set_row"] = found[0]
-    passed = not (unsent or differ or unread)
+    state["checked"] = passed = not (unsent or differ or unread)  # a step under the same yes goes on only after a check that passed (wholebuild.past)
+    if state.get("seal"):
+        sealed(state)
     fields = [{"field": r.get("label") or title(r), "name": state["ids"].get(f"{r['step']}/name"),
                "problems": (["not created" + (f": {failed[r['step']]}" if r["step"] in failed else "")] if r["step"] in unsent else
                             ["not read back"] if r["step"] in unread else []) + [f"{d['where'].removeprefix(title(r) + ', ')}: sent {shown(d['sent'])}, stored {shown(d['in_the_org'])}"
@@ -3013,7 +3066,7 @@ def level_stop(state: dict, request: dict, what: str, lines: list[str]) -> dict:
     text = (f"I compared the {what} with the design{org} before writing anything more, and {len(lines)} thing{'s are' if len(lines) != 1 else ' is'} not as designed:\n"
             + "\n".join(f"- {x}" for x in lines) + f"\nI deleted nothing and wrote nothing more. Shall I go on{org}?")
     state["refused"] = {"step": request["step"], "error": "; ".join(lines)}
-    return {"differences": lines, "tell_them": text, "question": ask_now(state, text)}
+    return {"differences": lines, **asks(state, text)}
 
 
 def stamp_of(row) -> str:
@@ -3328,6 +3381,9 @@ def _closing(state: dict) -> dict:
     found, org = found_out(state), state.get("org") or state["namespace_check"].get("name")
     if found["passed"]:
         madesofar.finished(state)
+        if not state.get("ask_written"):  # once: a later look at this file says nothing of an ask made since
+            state["ask_written"] = True
+            __import__("onlyasked").written(state.get("plan"))
     writes = [r for r in state["requests"] if r["kind"] != "read" and not r.get("fix")]
     pages, sections = (sum(r.get("object") == kind for r in writes) for kind in (PAGE, SECTION))
     whole = f"the form, {pages} page{'s' if pages != 1 else ''} and {sections} section{'s' if sections != 1 else ''}"
@@ -3337,7 +3393,7 @@ def _closing(state: dict) -> dict:
         later = [{**row, "form": now, "what": f"Not yet: {now}. Once it is built as designed: {row.get('what') or ''}"} for row in later]
     if state.get("updated") and found["passed"]:  # what changed, in a line each, and nothing of what did not (issue 723)
         only_settings = all(r.get("object") in (TEMPLATE, ownheader.OBJECT) for r in writes)
-        first = [f"{'Looked at' if state['updated'] == [ownheader.NOTHING] else 'Changed'} in {org}{__import__('whichorg').after(state)}, and read back as it was {as_designed(later).split(',')[0]}:\n" + "\n".join(state["updated"]), ownheader.line(state), pictures_not_set(later), state.get("placeholders"),
+        first = [f"{'Looked at' if state['updated'] == [ownheader.NOTHING] else 'Changed'} in {org}{__import__('whichorg').after(state)}, and read back as it was {as_designed(later).split(',')[0]}:\n" + "\n".join(state["updated"]), ownheader.line(state), plainyes.not_acted_on(state.get("beside")), pictures_not_set(later), state.get("placeholders"),
                  None if only_settings else state.get("before_you_share_it")]
         return {"compared": found, "say_first": "\n\n".join(x for x in first if x), "follow_ups": later, "open_it": open_line(state.get("form"), org),
                 **({"reused": reused_line(state["reused"])} if state.get("reused") else {}), "canvas": canvas_after(state, writes),
@@ -3346,7 +3402,7 @@ def _closing(state: dict) -> dict:
     if found["passed"]:
         first = [f"Built in {org}{__import__('whichorg').after(state)}: {whole}. Your org took every record as it was sent, and answered each with its Id." + as_designed(later).partition("field by field.")[2]
                  if state.get("from_library") else f"Built in {org}{__import__('whichorg').after(state)}, and compared with the design: {whole} read back as they were " + as_designed(later),
-                 ownheader.line(state), state.get("placeholders"), pictures_not_set(later), state.get("before_you_share_it")]  # what was built comes first (issue 770)
+                 ownheader.line(state), plainyes.not_acted_on(state.get("beside")), state.get("placeholders"), pictures_not_set(later), state.get("before_you_share_it")]  # what was built comes first (issue 770)
         then = "open the reply with say_first, word for word, then open_it, the follow_ups, and the next step"
     elif found["not_sent"] or found["not_read_back"]:
         first = [" ".join(["Not finished." if state.get("from_library") else f"Not compared with the design: I can't say that anything in {org} matches it.",
@@ -3693,7 +3749,7 @@ def main(argv=None) -> int:
         return 0
     except NotTaken as error:  # its question is closed, in the file too
         path.write_text(json.dumps(sealed(state), indent=1, ensure_ascii=False), encoding="utf-8")
-        print(f"chatbuild: {error}")  # an answer to a question, and no failed step (issue 740): nothing is sent without a yes, whatever this ends with
+        print("chatbuild: " + samechange.with_file(str(error), state, shlex.quote(str(path))))  # an answer to a question, and no failed step (issue 740): nothing is sent without a yes, whatever this ends with
         return 0
     except BuildError as error:
         sys.exit(f"chatbuild: {error}".replace("<this file>", shlex.quote(str(path))))

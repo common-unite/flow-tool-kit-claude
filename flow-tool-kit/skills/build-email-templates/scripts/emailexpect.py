@@ -334,15 +334,13 @@ def weigh(was, now, words: str, bold: bool) -> None:
 
 def after(was, now, ask, more) -> int:
     n, a, z = the_one(was, simple(ask[0]))
-    new, before = as_words(ask[1]), [as_words(x) for x in more["beside"]]
+    new = as_words(ask[1])
     if len(was) != len(now):
         raise NotSo("a line comes or goes with a sentence")
     text, at = was[n].text, z
     for at in range(z, len(text) + 1):
         said = text[z:at]
-        for x in before:
-            said = said.replace(" " + x, "", 1) if said.endswith(x) else said
-        if STOP.search(text[:at]) and not ANOTHER.search(said) and fits(put(was[n], at, at, " " + new), now[n]) and (at == len(text) or text[at] == " ") and not any(text[at:].startswith(" " + x) for x in before):
+        if STOP.search(text[:at]) and not ANOTHER.search(said) and fits(put(was[n], at, at, " " + new), now[n]) and (at == len(text) or text[at] == " "):
             break
     else:
         raise NotSo("the new sentence is not right after the one it was asked for")
@@ -353,10 +351,7 @@ def after(was, now, ask, more) -> int:
 
 def below(was, now, ask, more) -> None:
     n, _, _ = the_one(was, simple(ask[0]))
-    new, before = as_words(ask[1]), [as_words(x) for x in more["beside"]]
-    at = n + 1
-    while at < len(was) and was[at].text in before:
-        at += 1
+    new, at = as_words(ask[1]), n + 1
     if len(now) != len(was) + 1 or differ(was, [*now[:at], *now[at + 1:]]) or now[at].text != new:
         raise NotSo("the new line is not right below the one it was asked for, or not alone")
 
@@ -593,8 +588,6 @@ def in_plain(held: Plain, kind: str, ask, was: list[Row], now: list[Row], more: 
         return held.after(was[n].text[a:after(was, now, ask, more)], ask[1])
     if kind == "below":
         n, _, _ = the_one(was, simple(ask[0]))
-        while n + 1 < len(was) and was[n + 1].text in [as_words(x) for x in more["beside"]]:
-            n += 1
         return held.below(was[n].text, ask[1])
     if kind == "move":
         if [r.text for r in was] == [r.text for r in now]:
@@ -667,7 +660,7 @@ def parts(before: dict, after_it: dict, asked: dict) -> tuple:
         raise NotSo("more than one thing was asked for in one step")
     pages = [page(str(x.get("HtmlValue") or "")) for x in (before, after_it)]
     body = re.split(r"[\r\n]+", str(before.get("Body") or ""))
-    more = {"subject": [str(x.get("Subject") or "") for x in (before, after_it)], "pages": pages, "beside": asked.get("beside") or [], "html": [str(x.get("HtmlValue") or "") for x in (before, after_it)],
+    more = {"subject": [str(x.get("Subject") or "") for x in (before, after_it)], "pages": pages, "html": [str(x.get("HtmlValue") or "") for x in (before, after_it)],
             "in_plain": lambda words: any(places(simple(r), words) for r in body)}
     return (*(asks[0] if asks else ("whole", None)), pages[0].rows, pages[1].rows, more)
 

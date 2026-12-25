@@ -31,8 +31,8 @@ def fitted_to(asks: dict, there: dict, use: str, people: dict, questions: list[d
         if len(merged) != 1 or not said or len(said.split()) > 12:
             continue
         field, name = emailedit.bare(merged[0]), emailedit.point(said)
-        mine = [q for f, qs in known.items() for q in qs if f == field or field.startswith(f.removesuffix("__c") + "_") and field.endswith(LISTED)]  # an answer's own field, or the one that lists its choices
-        if any(name in in_the_forms_words(q) for q in mine):
+        mine = [q for f, qs in known.items() for q in qs if f.removesuffix("__c") == field or field.startswith(f.removesuffix("__c") + "_") and field.endswith(LISTED)]  # an answer's own field, or the one that lists its choices
+        if any(name in in_the_forms_words(q) for q in mine) or mine and ep.greets_already([STORED.sub(lambda m: "{{" + ep.bare(m[1]) + "}}", text)]):  # "Dear <their first name>," is a greeting, and no answer under a label
             continue
         same = {f: qs[0] for f, qs in known.items() if any(name in in_the_forms_words(q) for q in qs)}
         if len(same) == 1:

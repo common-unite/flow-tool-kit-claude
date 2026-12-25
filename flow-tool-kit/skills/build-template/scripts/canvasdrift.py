@@ -54,6 +54,30 @@ def drawn(plan_path: pathlib.Path, plan: dict) -> dict | None:
     return kept if isinstance(kept, dict) and _digest(kept) == entry.get("digest") else None
 
 
+def unnamed(plan: dict, drawn: dict) -> list[str]:
+    """Each setting that is not the one the canvas was drawn with, where `lines` has no words for it: a yes that names a drawing is a yes to that drawing alone (issue 784). What was read from the org or
+    the library since is none: what the build reuses is held against the canvas on its own (approvedlist.not_named)."""
+    import whatiswritten  # the shared folder is on the path: buildtemplate puts it there
+    out: list[str] = []
+
+    def held(value: dict) -> dict:
+        parts = [{k: v for k, v in c.items() if not k.startswith("library_")} for c in value.get("components") or []]
+        return {**{k: v for k, v in value.items() if k not in (*whatiswritten.NOT_DESIGN, "intake")}, "components": parts}
+
+    def walk(was, now, place: str, name: str) -> None:
+        if isinstance(was, dict) and isinstance(now, dict):
+            called = next((f"{t}: " for t in (_text(now.get(k)) for k in ("Header_Title__c", "Title__c", "Page_Label__c", "label", "name")) if t), place)
+            for key in dict.fromkeys([*was, *now]):
+                walk(was.get(key), now.get(key), called, re.sub(r"__c$", "", str(key)).replace("_", " ").strip().lower())
+        elif isinstance(was, list) and isinstance(now, list) and len(was) == len(now):
+            for one, other in zip(was, now):
+                walk(one, other, place, name)
+        elif was != now:
+            out.append(f"{place}the setting {name} is not as the canvas was drawn")
+    walk(held(drawn), held(plan), "", "")
+    return list(dict.fromkeys(out))
+
+
 def _text(value) -> str:
     """Words as a person reads them: rich text without its tags."""
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", str(value or ""))).split())
@@ -241,8 +265,10 @@ def after_build(plan_path: pathlib.Path) -> list[str] | None:
     return out + [x for x in changes(was, plan) if x not in counts]
 
 
-def lines(plan_path: pathlib.Path, plan: dict, before: dict | None = None) -> list[str]:
+def lines(plan_path: pathlib.Path, plan: dict, before: dict | None = None, whole: bool = False) -> list[str]:
     """The lines the build question says, above its last line: none when the plan is the one drawn, or nothing was drawn. `before`: that drawing with what the yes gave (yesgives)."""
     before = before or drawn(plan_path, plan)
     found = changes(as_reused(before, plan), plan) if before is not None else []
+    if whole and not found and before is not None:  # for a yes that names this drawing: every setting of it
+        found = unnamed(plan, as_reused(before, plan))
     return [HEAD, *(f"- {line}" for line in found)] if found else []

@@ -32,6 +32,10 @@ Nothing else is added unless the person asks for it. The spec's head takes it as
 
 A single question added on the person's word is recorded in `changes_from_source` with `"approved": true`; any other difference they want, with `"difference": "<the line's code>"`. A label the person rewords carries `label_change`, a required mark `required_change`.
 
+## A question moved, or two on one row
+
+One `--edits` list, no script: a question goes elsewhere by its own `{"at": "<path>", "remove": true}` and one `{"at": "pages[0].sections[1].fields", "set": [...]}` with that section's questions in their new order, each whole as the plan has it (`--list` prints each path). Two share a row when they stand next to each other in one section and their `widths` (`[desktop, tablet, phone]` of 12) add up to 12, such as `[6, 6, 12]` each. One section saves on one object: a question that joins a section of another object takes that object's `object`, `field` and `placement`, and the reply says so.
+
 ## The check, and the loop
 
 Every draw that ends a form compares the plan with the source as it was read: each question's presence, words, kind of answer, order, required mark, choices and section; each page and section's title, number, order and count; the show rules; save and resume, repeating blocks and uploads. No part of the form is exempt.

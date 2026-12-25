@@ -48,10 +48,8 @@ N = "FlowToolKit__"
 CHUNK = 25          # fields whose Metadata is read in one query
 TABLES = 20         # objects whose fields are listed in one query
 FRESH = 15 * 60     # a retrieved file older than this is not fresh
-SURE = "Are you sure you want to add this value?"
-# A yes is chat's yes (chatbuild.why_not), held by the same table of messages: these are the words that answer "Are you sure ...?"
-# whole, with no yes in them, and the plain no's to it besides chat's own.
-ALONE = ("I'm sure", "I am sure", "add it", "add this value", "add the value")
+SURE = "Are you sure you want to add this value? Reply \"yes\" to go ahead."
+# A yes is chat's yes (chatbuild.why_not); these are the plain no's to it besides chat's own.
 NO = re.compile(r"^(?:leave it out|skip it|never)\b", re.I)
 
 
@@ -199,7 +197,7 @@ def yes_state(asked: dict | None = None, name: str = "", value: str = "") -> dic
     asked = asked or {}
     text = asked.get("ask") or (f"The value to add: {value}. {SURE}" if value else SURE)
     return {"question": {"text": text}, "namespace_check": {"name": None},
-            "yes_to": {"only_yes": True, "do": ["add"], "what": ["value", "choice", "option"], "names": [x for x in (value,) if x], "alone": list(ALONE),
+            "yes_to": {"only_yes": True, "do": ["add"], "what": ["value", "choice", "option"], "names": [x for x in (value,) if x],
                        "where": [f"to {x}" for x in ("it", "the set", "this set", "the value set", "the global value set", *[x for x in (name,) if x])]}}
 
 

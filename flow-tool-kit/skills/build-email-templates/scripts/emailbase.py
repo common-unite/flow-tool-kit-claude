@@ -46,6 +46,14 @@ class AskThem(Exception):
         self.then = then
 
 
+class TellThem(Exception):
+    """What was asked for cannot be done as the org is now, and what they can do about it, whole: said to them, and the turn ends."""
+
+    def __init__(self, said: str, then: str):
+        super().__init__(said)
+        self.then = then
+
+
 CHANGE_IT = ('--change "<the words as they are in the email>=><the new words>"',)
 COMMAND = "chatemail_command"
 

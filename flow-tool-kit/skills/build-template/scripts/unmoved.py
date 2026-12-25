@@ -26,7 +26,7 @@ import chatbuild as cb
 import madesofar
 
 N = "FlowToolKit__"
-STEP, KEY = "unmoved", "unmoved"
+STEP, KEY, EVERY = "unmoved", "unmoved", "every_one"
 AT_ONCE = datetime.timedelta(seconds=60)  # `sent` and `next` are one run of the printed command
 NOW_ONLY = "Send it now, as the very next call. After a pause, or once anything else came in between, do not send it: chatbuild.py next <this file> looks again first."
 WHAT = "Checking that nobody changed what this change writes since I asked"
@@ -52,36 +52,39 @@ def stamps(rows: list) -> dict:
     out: dict = {}
     for row in rows:
         page = _get(row, PAGE_OF + "r")
-        for record, stamp in ((row.get("Id"), row.get("SystemModstamp")), (row.get(PAGE_OF + "c"), _get(page, "SystemModstamp")), (_get(page, TOP_OF + "c"), _get(page, TOP_OF + "r", "SystemModstamp"))):
+        for record, stamp in ((row.get(TOP_OF + "c"), _get(row, TOP_OF + "r", "SystemModstamp")), (row.get("Id"), row.get("SystemModstamp")), (row.get(PAGE_OF + "c"), _get(page, "SystemModstamp")), (_get(page, TOP_OF + "c"), _get(page, TOP_OF + "r", "SystemModstamp"))):
             if record and stamp:
                 out.setdefault(_short(record), str(stamp))
     return out
 
 
-def _reads(written: dict, sections: list, template: str) -> list[tuple[str, list]]:
-    """[(a read, the records it answers for)]. One for all of them, whatever their kind: the sections, with the page and the form each is on. A page nothing is on is not in that, so it has its own."""
+def pages_soql(template: str) -> str:
+    """Every page of the form, one with nothing on it too, with the form's own time."""
+    return f"SELECT Id, SystemModstamp, {TOP_OF}c, {TOP_OF}r.SystemModstamp FROM {cb.PAGE} WHERE {TOP_OF}c = '{template}'"
+
+
+def _reads(written: dict, there: dict, template: str) -> list[tuple[str, list, list | None]]:
+    """[(a read, the records it answers for, every record it has to bring)]. The form's sections and its pages, all of them: one that somebody added since, or took off, is seen as one that was changed is."""
     of = {obj: [i for i, o in written.items() if o == obj] for obj in cb.PACKAGE}
-    on = {_short(r.get(PAGE_OF + "c")) for r in sections}
-    alone = [i for i in of[cb.PAGE] if _short(i) not in on]
-    if sum(map(bool, of.values())) < 2 or not on:
-        return [(_by_id(obj, records), records) for obj, records in of.items() if records]
-    over = f"{PAGE_OF}r.{TOP_OF}"
-    every = f"SELECT Id, SystemModstamp, {PAGE_OF}c, {PAGE_OF}r.SystemModstamp, {over}c, {over}r.SystemModstamp FROM {cb.SECTION} WHERE {over}c = '{template}'"
-    return [(every, [i for i in written if i not in alone]), *([(_by_id(cb.PAGE, alone), alone)] if alone else [])]
+    if not template or not there:
+        return [(_by_id(obj, records), records, None) for obj, records in of.items() if records]
+    over = f"{PAGE_OF}r.{TOP_OF}c"
+    return [(pages_soql(template), [*of[cb.PAGE], *of[cb.TEMPLATE]], [_short(r["Id"]) for r in there.get("pages") or []]),  # first: a page that is gone took its sections with it
+            (f"SELECT Id, SystemModstamp, {PAGE_OF}c FROM {cb.SECTION} WHERE {over} = '{template}'", of[cb.SECTION], [_short(r["Id"]) for r in there.get("sections") or []])]
 
 
-def watch(requests: list, ids: dict, rows: list, sections: list, reader) -> list[dict]:
-    """The read, before every request. rows: the records as they were read before the question; one that came without its stamp is asked for it now, before the question too (reader.needs)."""
+def watch(requests: list, ids: dict, rows: list, there: dict, reader) -> list[dict]:
+    """there: the form's pages and sections, as the question had them. The read, before every request. rows: the records as they were read before the question; one that came without its stamp is asked for it now, before the question too (reader.needs)."""
     writes = [r for r in requests if r["kind"] == "update" and not r.get("fix") and r["step"] in ids]
     held, by_record = stamps(rows), {ids[r["step"]]: r for r in writes}
     for obj in cb.PACKAGE:
         if lacking := [i for i, r in by_record.items() if r["object"] == obj and _short(i) not in held]:
             held.update(stamps(reader.query(_by_id(obj, lacking))))
-    if reader.needs or not writes:
+    if reader.needs or not writes and not (ids.get("template") and any(r["kind"] != "read" for r in requests)):
         return []
     return [{**cb.read(STEP if n == 1 else f"{STEP}:{n}", soql, STEP, "What this change writes is as it was when I asked."), "what": WHAT,
-             KEY: {_short(i): {"stamp": held.get(_short(i), ""), "of": by_record[i]["step"], "what": cb.title(by_record[i])} for i in records}}
-            for n, (soql, records) in enumerate(_reads({i: r["object"] for i, r in by_record.items()}, sections, ids.get("template", "")), 1)]
+             KEY: {_short(i): {"stamp": held.get(_short(i), ""), "of": by_record[i]["step"], "what": cb.title(by_record[i])} for i in records}, **({EVERY: every} if every is not None else {})}
+            for n, (soql, records, every) in enumerate(_reads({i: r["object"] for i, r in by_record.items()}, there, ids.get("template", "")), 1)]
 
 
 def watched(state: dict) -> set:
@@ -98,7 +101,7 @@ def _stands(state: dict, request: dict) -> bool:
     """Whether what a read of this kind (chatbuild.AGAINST) found still counts, now that the next change goes out."""
     at = (state.get("against_at") or {}).get(request["step"])
     if KEY in request:
-        if all(x["of"] in state["done"] for x in request[KEY].values()):
+        if all(r["step"] in state["done"] for r in state["requests"] if r["kind"] != "read") if EVERY in request else all(x["of"] in state["done"] for x in request[KEY].values()):
             return True  # all it watches is written
         return bool(at) and cb.now() - datetime.datetime.fromisoformat(at) <= AT_ONCE
     after = request.get("until") or next((r["step"] for r in state["requests"][state["requests"].index(request) + 1:] if r["kind"] != "read"), None)
@@ -147,8 +150,16 @@ def as_asked(new: dict, old: dict) -> None:
 
 def moved(state: dict, request: dict, found: list) -> list[str]:
     now = stamps(found)
-    return [f"{x['what']} {'was changed' if record in now else 'is not there any more'}" for record, x in request[KEY].items()
-            if x["of"] not in state["done"] and (not x["stamp"] or now.get(record) != x["stamp"])]
+    state["moved"] = [r for r, x in request[KEY].items() if x["of"] not in state["done"] and (not x["stamp"] or now.get(r) != x["stamp"])]
+    out = [f"{request[KEY][r]['what']} {'was changed' if r in now else 'is not there any more'}" for r in state["moved"]]
+    if EVERY in request:
+        kind = "page" if f" FROM {cb.PAGE} " in str(request.get("soql")) else "section"
+        there = {_short(r.get("Id")) for r in found}
+        added = there - set(request[EVERY]) - {_short(i) for i in state["ids"].values()}
+        gone = set(request[EVERY]) - there - set(state["moved"])
+        out += [f"{len(x)} {kind}{'s' if len(x) != 1 else ''} {'were' if len(x) != 1 else 'was'} {what}" for x, what in ((added, "added to it"), (gone, "taken off it")) if x]
+        state["moved"] = [*state["moved"], *sorted(added | gone)]
+    return out
 
 
 def stop(state: dict, what: list) -> dict:

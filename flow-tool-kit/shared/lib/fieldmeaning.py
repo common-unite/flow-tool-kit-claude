@@ -224,9 +224,37 @@ def turns(text: str | None) -> tuple:
 WHO_ANSWERS = re.compile(r"\s*\((?:only |required |needed )?(?:if|when)\b[^()]*\b(?:under|over|below|above|younger|older|minor|adult)\b[^()]*\)", re.I)
 
 
+LABEL_LIMIT = 40  # Salesforce's limit on a field's own label
+
+
+def cut_off(question: str | None, label: str | None) -> str | None:
+    """What a field's label leaves out of this question, when the label is the question cut at Salesforce's 40 characters, at a word or inside one; None when it is no such cut (issue 779)."""
+    plain = lambda x: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(x or "")).replace("\u2019", "'")).strip().casefold()  # noqa: E731
+    asked, held = plain(question).strip(" :*"), plain(label).rstrip(" ,;:-")
+    rest = asked[len(held):]
+    if len(asked) <= LABEL_LIMIT or len(held.split()) < 2 or not asked.startswith(held) or not rest:
+        return None
+    word = re.match(r"\W*\w+", rest)
+    return rest.strip() if word and len(held) + len(word[0]) > LABEL_LIMIT else None  # its next word did not fit
+
+
+def cut_unsure(asked: list, label: str | None, others: list = (), heard: list = ()) -> bool:
+    """Whether a label cut short may be another question's. asked: this question's words; others: the words of the form's other questions; heard: the words other forms ask the field in, where
+    known, which settle it. A number past the cut can be one of a row ("... for guest 2"), and so can a second question that begins the same."""
+    rest = [r for w in asked if w and (r := cut_off(w, label)) is not None]
+    if not rest:
+        return False
+    if heard:
+        said = {" ".join(words(w)) for w in heard}
+        return not said & {" ".join(words(w)) for w in asked if w}
+    return any(t.isdigit() for r in rest for t in turns(r)) or any(cut_off(w, label) is not None or words(w) == words(label) for w in others if w)  # a label can be whole, and be the other question's
+
+
 def one_turn(question: str | None, label: str | None) -> bool:
     """Whether a field's label is about the same turn as a question. Who has to answer ("Guardian signature (if under 18)") is no turn beside a label that does not say it: the org's own
     "Guardian Signature" was called another question, and a second one proposed (issue 770). Two labels that both say it have to say the same."""
+    if cut_off(question, label) is not None:
+        return True  # "last year" was past the cut, so the org's own field was called another question's (issue 779); cut_unsure says when to ask
     if WHO_ANSWERS.search(str(question or "")) and not WHO_ANSWERS.search(str(label or "")):
         question = WHO_ANSWERS.sub("", str(question))
     return turns(question) == turns(label)

@@ -34,11 +34,22 @@ def said(entry: dict, known: dict, sid: str | None, fits) -> list:
              "why": "a near name that cannot hold the answer" if other else "a near name with every choice", "line": line}]
 
 
+CUT = "its label is this question cut at 40 characters, and may be another question that begins the same"
+
+
+def cut_unsure(plan: dict, entry: dict, settings: dict, info: dict, heard: list | None) -> bool:
+    others = [f.get("label") for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or [] if f is not entry]
+    return fieldmeaning.cut_unsure([entry.get("label"), settings.get("asked")], info.get("label"), others, heard or [])
+
+
 ASKED = "another form asks the same question there"
 
 
-def asked_there(entry: dict, name: str, sid: str | None) -> list:
-    """The offer of a field that another form asks this very question in, under a label that is not about it (issue 770)."""
+def asked_there(entry: dict, name: str, sid: str | None, cut: bool = False) -> list:
+    """The offer of a field that another form asks this very question in, under a label that is not about it (issue 770), or whose label is this question cut short (issue 779)."""
+    if cut:
+        return [{"kind": "near", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": CUT,
+                 "line": f"LIBRARY: {sid or 'the added line'} {entry.get('label')!r} gets a new field, {entry['field']}. The org also has {name}: {CUT}. Ask with the draft: save on {name} instead of a new field?"}]
     return [{"kind": "near", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": ASKED,
              "line": f"LIBRARY: {sid or 'the added line'} {entry.get('label')!r} gets a new field, {entry['field']}. The org also has {name}, where another form asks the same question. "
                      f"Ask with the draft: save on {name} instead of a new field?"}]

@@ -73,6 +73,27 @@ def _record(row: dict) -> list[dict] | None:
             for s in design[N + "sections__r"] if not s.get(N + "Delete__c") for f in s.get(N + "fields__r") or [] if not f.get(N + "Delete__c") and f.get(N + "fieldName__c") != "Id"]
 
 
+class Moved(cb.BuildError):
+    """The component asks something else than what the copy was offered from."""
+
+
+def once_more(plan: dict, reader, requests: list, by_step: dict) -> list[dict]:
+    """A copy of a component for one form (sharedquestion.copy) is a copy of what the org says it asks: read for this ask, held to what the person was told, and read once more right before it is written. Only while its section is still to be written: one that is on the form is the form's own, whatever is done to the component since."""
+    import sharedquestion
+    first = next((r["step"] for r in requests if r["kind"] != "read"), None)
+    still = [by_step[r["step"]][0].get("key") for r in requests if r["kind"] in ("create", "update") and not r.get("fix") and r["step"] in by_step and {N + "FormConfigJSON__c", N + "FormQualifiedApiName__c"} & set(r["body"])]
+    of = {c["copied_from"]["name"]: c["copied_from"].get("asks") for c in plan.get("components") or [] if isinstance(c.get("copied_from"), dict) and c.get("decision") == "form-only" and c.get("key") in still}
+    out: list = []
+    for name, asks in sorted(of.items()) if first else []:
+        found = {q: reader.query(q) for q in _soql([name])}
+        if reader.needs:
+            continue
+        if sharedquestion.asks_digest(taken([name], lambda key: found[next(q for q in found if cb.row_key(q) == key)]), name) != asks:
+            raise Moved(bare(name).replace("_", " "))
+        out += [{**cb.read_again(f"component:{len(out) + n}", cb.get(q), rows, f"Looking once more at what {bare(name).replace('_', ' ')} asks."), "until": first} for n, (q, rows) in enumerate(found.items(), 1)]
+    return out
+
+
 def taken(names: list, answer) -> dict:
     """{name: {"asks": its questions, "map": the Form Submission's field each of its own is copied to}}. A name that is not in it could not be read. answer: a read's key -> what came back, None for nothing."""
     try:

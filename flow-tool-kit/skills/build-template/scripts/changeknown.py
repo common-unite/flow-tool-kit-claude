@@ -25,6 +25,7 @@ import changecanvas
 import chatbuild as cb
 import guestread
 import header
+import onlyasked
 import orgfacts
 import picklists
 import recordcomponents
@@ -137,6 +138,8 @@ class Known:
         """The design with what the org or its library has to be asked about, and nothing else: the questions the form did not ask, or asks with other choices, and what a new rule reads."""
         of = {c.get("key"): c for c in self.plan.get("components") or [] if isinstance(c, dict)}
         was = {_digest(c) for c in self.before.get("components") or []}
+        offered = lambda c: (c.get("key"), (c.get("library_match") or {}).get("name"))  # noqa: E731  a component that was offered for a section before is no news, however a draw words it (issue 779)
+        was_offered = {offered(c) for c in self.before.get("components") or []}
         new = lambda section: any(not self.there(o, f) for o, f in orgfacts._objects({"pages": [{"sections": [section]}], "components": [{k: v for k, v in x.items() if k != "library_match"} for x in of.values()]}))  # noqa: E731
 
         def rules(holder: dict) -> dict:
@@ -155,7 +158,7 @@ class Known:
             if sections or rules(page):
                 pages.append({**rules(page), "sections": sections})
         used = {s.get("component") for p in pages for s in p["sections"]}
-        return {"pages": pages, "components": [c for c in self.plan.get("components") or [] if c.get("key") in used and _digest(c) not in was or c.get("library_match") and _digest(c) not in was],
+        return {"pages": pages, "components": [c for c in self.plan.get("components") or [] if c.get("key") in used and _digest(c) not in was or c.get("library_match") and offered(c) not in was_offered],
                 "url_parameters": [x for x in self.plan.get("url_parameters") or [] if x not in (self.before.get("url_parameters") or []) and not self.there(cb.SUBMISSION, {"field": x.get("field")})],
                 "library_matches": [x for x in self.plan.get("library_matches") or [] if x not in (self.before.get("library_matches") or [])]}
 
@@ -195,7 +198,7 @@ class Known:
 
 def of(plan: dict, folder) -> Known | None:
     build = plan.get("build") or {}
-    before = changecanvas._json(pathlib.Path(folder) / changecanvas.BEFORE)
+    before = onlyasked.design_before(plan, folder) or changecanvas._json(pathlib.Path(folder) / changecanvas.BEFORE)
     was = before.get("build") or {}
     if not build.get("template_id") or build.get("chat_unfinished") or not asbuilt.kept_org(plan) or not isinstance(build.get("as_built"), dict) or not build["as_built"]:
         return None

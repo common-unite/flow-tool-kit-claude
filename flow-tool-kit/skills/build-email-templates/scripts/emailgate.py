@@ -343,7 +343,7 @@ def placed(now: list[Line], n: int, c: dict, asked: dict, at) -> list[str]:
         if by not in ("below", "move"):
             continue
         under = [a.casefold() for a, b in pairs(asked, "below") if b == new] if by == "below" else [b.casefold() for a, b in pairs(asked, "move") if a.casefold() in new.casefold()]
-        come = {b.casefold() for _, b in pairs(asked, "below")} | {tight(stored(x)).casefold() for x in asked.get("beside") or []}
+        come = {b.casefold() for _, b in pairs(asked, "below")}
         above = next((x for x in reversed(now[:n]) if x.place == now[n].place and x.text.casefold() not in come - set(under)), None)
         if under and not any(not u or above is not None and u in above.text.casefold() for u in under):
             return [f"a line of {at(now, n)} is not where it was to go"]
@@ -386,10 +386,9 @@ def last(before: dict | None, after: dict, claim: dict | None) -> None:
         return one(before, after, claim)
     if before is None or not claim["steps"]:
         raise Unsure(["the whole email: what was asked for was not worked out"])
-    now, added = before, []
+    now = before
     for step in claim["steps"]:
-        one(now, step["after"], {**step["claim"], "asked": {**(step["claim"].get("asked") or {}), "beside": list(added)}})
-        added += [v[1] for k in ("after", "below") for v in (step["claim"].get("asked") or {}).get(k) or []]
+        one(now, step["after"], step["claim"])
         now = step["after"]
     if any(str(now.get(k) or "") != str(after.get(k) or "") for k in ("Subject", "HtmlValue", "Body")):
         raise Unsure(["it is not what the changes that were asked for make of it"])

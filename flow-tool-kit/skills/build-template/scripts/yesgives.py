@@ -225,13 +225,13 @@ def not_moved(left: list) -> str:
 def into_build(path, plan: dict, words: str, drawn: dict | None, lines, asks: dict) -> tuple[dict, list[str], str]:
     """(the plan with what this yes gives and the reply had asked for, what else the plan changes from the canvas, why an offered field was not taken): the build takes the name and the field itself, so
     nobody draws the form again for them and nobody asks twice. `lines(plan)`: canvasdrift's, against the canvas or against another drawing of it. asks: the question these words answer, as
-    readanswer.why_not reads one: nothing is taken, and the plan's file stays as it is, unless the whole answer is a yes to it."""
+    readanswer.reads reads one: nothing is taken, and the plan's file stays as it is, unless the whole answer is a yes to it."""
     import orgdesign
     import orgfacts
     wanted = asked(drawn)
     import readanswer
     found = given(words, wanted)[0]
-    if not (found["name"] or found["fields"]) or readanswer.why_not({**asks, "asked_for": {**wanted, "now": found["name"], "on": [r[3:] for r in found["fields"]]}}, words):
+    if not (found["name"] or found["fields"]) or readanswer.reads({**asks, "asked_for": {**wanted, "now": found["name"], "on": [r[3:] for r in found["fields"]]}}, words):
         return plan, lines(plan, None), ""
     facts = orgfacts.as_read(path.parent)  # a yes can come an hour after the reply
     choices = lambda obj, name: orgdesign._choices(facts, obj, name) if facts else []  # noqa: E731  [] when nobody could read them
