@@ -181,6 +181,24 @@ def reads(plans: list, also: dict | None = None) -> list[dict]:
     return [{"kind": k, "soql": s, "tooling": t, "covers": c, "key": cb.row_key(("tooling " if t else "") + s)} for k, s, t, c in out]
 
 
+def less(covers, kind: str, without: set, only: dict | None = None):
+    """What an answer covers when these objects were not in it; None when nothing is left. only: {object: the names of it that were}, of one the library holds in part."""
+    if not without or covers is None:
+        return covers
+    if isinstance(covers, dict):
+        left = [o for o in covers["objects"] if o not in without]
+        return {**covers, "objects": left, **({"only": only} if only else {})} if left or only else None
+    if kind in ("opens", "sets", "guests"):
+        return [c for c in covers if str(c).split(".", 1)[0] not in without] or None
+    return covers
+
+
+def covered(covers: list, obj: str, wanted: set) -> bool:
+    """Whether these fields of this object were asked about, and answered."""
+    here = [c for c in covers if obj in c["objects"]]
+    return bool(here) and wanted <= {n for c in covers for n in c["names"]} or any(obj in (c.get("only") or {}) and wanted <= set(c["only"][obj]) for c in covers)
+
+
 MAY_BE_REFUSED = {"opens", "sets", "guests", "assigned"}
 
 
@@ -210,7 +228,7 @@ def batch(plans: list, folder) -> list[dict]:
 
 def of_a_change(plan: dict, reader) -> Facts:
     """What an administrator can change on a built form's fields between two builds: that each is there, its choices, who may see and fill it in, and what an active
-    site's guest can. Read for every change, in one batch with the form's own records, never taken from the last build or from what was read with the design
+    site's guest can. Read for a rebuild whose plan does not say what the last build made (changeknown.py answers the others, issue 761), in one batch with the form's own records, never taken from the last build or from what was read with the design
     (issue 740). The same read looks for the fields the package lacked at the last build (asbuilt.upgraded). While an answer is not here yet its rows are empty and reader.needs says so."""
     asked = [r for r in reads([plan], (plan.get("build") or {}).get("lacks")) if r["kind"] in ("fields", "values", *MAY_BE_REFUSED) or r["soql"] in (cb.ORGANIZATION, VIEW_SETUP, guestread.SITES)]
     reader.facts, rows = None, {}
@@ -232,7 +250,8 @@ def keep(folder, rows: dict) -> list[str]:
     asked = held.get("asked") or []
     lacking = [r["kind"] for r in asked if r["key"] not in rows]
     if asked and not lacking:
-        _save(folder, {"asked": asked, "rows": {r["key"]: rows[r["key"]] for r in asked}, "at": cb.now().isoformat(), "made": held.get("made") or {}})
+        _save(folder, {"asked": asked, "rows": {r["key"]: rows[r["key"]] for r in asked}, "at": cb.now().isoformat(), "made": held.get("made") or {},
+                       **{k: held[k] for k in ("lacks", "shut") if held.get(k)}})
     return lacking
 
 
@@ -347,6 +366,7 @@ class Facts:
         self.standing = standing or {}
         self.held, self.of, self.at = held, {}, held.get("at")
         self.made = held.get("made") or {}
+        self.lacks, self.shut = set(held.get("lacks") or []), set(held.get("shut") or [])  # objects whose fields, and who opens them, the library these came from does not hold (issue 770)
         self.exact = {}
         for r in held["asked"]:
             if r["kind"] == "exact":
@@ -382,11 +402,15 @@ class Facts:
     def forms(self) -> list[str]:
         return [str(r.get("Name")) for r in self.rows("forms", bool) or []]
 
+    def holds(self, kind: str) -> bool:
+        """Whether there is an answer of this kind at all."""
+        return bool(self.of.get(kind))
+
     def particles(self, obj: str, names) -> list[dict] | None:
         """[{name, of, open, type}] of these fields that are on the object, those this build made included."""
         wanted = {developer(permission_field(n)) for n in names}
         wanted -= {developer(n) for n in self.own(obj)}
-        rows = self.rows("fields", lambda cs: any(obj in c["objects"] for c in cs) and wanted <= {n for c in cs for n in c["names"]})
+        rows = self.rows("fields", lambda cs: covered(cs, obj, wanted))
         if rows is None:
             return None
         found = [{"name": str(_of(r, "QualifiedApiName")), "of": str(_of(r, "FieldDefinition.QualifiedApiName") or permission_field(str(_of(r, "QualifiedApiName")))),
@@ -500,7 +524,7 @@ class Facts:
             mine = {f.split(".", 1)[1]: v for f, v in (self.made.get("fields") or {}).items() if f.split(".", 1)[0] == found[1]}
             own = {n: i["values"] for n, i in self.own(found[1]).items() if n in names and i["whole"]}
             rest = names - set(mine) - set(own)
-            rows = self.rows("values", lambda cs: any(found[1] in c["objects"] for c in cs) and rest <= {n for c in cs for n in c["names"]}) if rest else []
+            rows = self.rows("values", lambda cs: covered(cs, found[1], rest)) if rest else []
             if rows is None:
                 return None
             mine.update({n: vs for n, vs in own.items() if n not in mine and not any(_of(r, "EntityParticle.QualifiedApiName") == n for r in rows)})

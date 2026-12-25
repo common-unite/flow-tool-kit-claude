@@ -90,12 +90,17 @@ import reuseyes  # noqa: E402  a yes that names a component settles it by itself
 import reusedcomponent  # noqa: E402  a reused component as the form really shows it (issue 674)
 import respondenttexts  # noqa: E402
 import reviewpage  # noqa: E402
+import unmoved  # noqa: E402  what a change writes is as it was when it was asked about
 import wholebuild  # noqa: E402  one question for the whole chat build
+import changelibrary  # noqa: E402  the form as the org's library lists it, for the end of a change (issue 761)
+import changeknown  # noqa: E402  what a change knows without the org (issue 761)
+from whoopens import VIEW_SETUP, access_follow_up, access_lines, open_to  # noqa: E402,F401  who can fill the form in
 import writtenform  # noqa: E402  rules, switches and page headers as written, one copy shared with form-design
 import copyrules  # noqa: E402  the words a page and a section need, one copy shared with form-design
 import guestread  # noqa: E402  which questions a site's guest user cannot read, and what opens them
 import sforg  # noqa: E402
 import shortform  # noqa: E402  a section's form as Form Builder itself saves it: what chat has to write (issue 671)
+import whichorg
 from sforg import BuildError, OneRead, Org, OrgTimeout, quoted, step  # noqa: E402
 
 N = "FlowToolKit__"
@@ -1484,6 +1489,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     if reader is not None:
         reader.library = settings.get("library")
         reader.facts = None if reader.library else orgfacts.load(out_dir, settings.get("answered_file"))
+        reader.known = None if reader.library or resume is not None else changeknown.of(plan, out_dir)
         names, mode = Names(reader), chat_mode(plan, mode)
     run = Build(plan, names, edition, mode)
     run.chat = reader is not None
@@ -1524,9 +1530,10 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         facts = chat_facts(plan, components, run, reader, settings)
         if reader.needs:
             return {"build_mode": mode, "reads": reader.needs, "next": READ_ON}
-        facts["look"] = brand_lines(plan, facts["template"][0] if facts.get("template") else None, settings) + (facts.get("look") or [])
+        untouched = changeknown.same_form(reader)  # its own record is not written, so nothing of its look or its thank-you message changes
+        facts["look"] = [] if untouched else brand_lines(plan, facts["template"][0] if facts.get("template") else None, settings) + (facts.get("look") or [])
         on_now = bool(facts["template"] and facts["template"][0].get(N + "Send_Confirmation__c")) if facts.get("template") else False
-        facts["promised"] = respondenttexts.settle_promise(plan, on_now, source_words(plan, out_dir))
+        facts["promised"] = [] if untouched else respondenttexts.settle_promise(plan, on_now, source_words(plan, out_dir))
         settings = {**(settings or {}), "canvas_changes": [*((settings or {}).get("canvas_changes") or []), *formchange.news(plan, facts["promised"])]}
     if mode == "records" and not run.chat:
         mark_records_mode(components, run, report)
@@ -2040,7 +2047,7 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
     row = kept or row  # a form that was built: its reads go out in one batch with the org's own, whose answer then counts (issue 740)
     namespace = run.names.namespace = check["namespace"]
     if (plan.get("build") or {}).get("template_id") and not run.resuming:
-        reader.facts = orgfacts.of_a_change(plan, reader)
+        reader.facts = changeknown.facts(plan, reader)
     if asbuilt.use_kept(plan, check, reader):
         asbuilt.upgraded(plan, reader)  # the package's own fields only: what an administrator can change since is read for every change (issue 740)
     wanted: dict = {}
@@ -2084,7 +2091,7 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
     if template_id:
         facts["template"], facts["existing"] = [], {"pages": [], "sections": []}
         if all(facts["known"].values()):  # each record once, with every field this update may send (issue 723)
-            facts["template"] = reader.query(f"SELECT {', '.join(asbuilt.fields_for(chatbuild.TEMPLATE, plan, facts['known'][chatbuild.TEMPLATE]))} FROM {chatbuild.TEMPLATE} WHERE Id = '{template_id}'")
+            facts["template"] = [] if changeknown.same_form(reader) else reader.query(f"SELECT {', '.join(asbuilt.fields_for(chatbuild.TEMPLATE, plan, facts['known'][chatbuild.TEMPLATE]))} FROM {chatbuild.TEMPLATE} WHERE Id = '{template_id}'")
             facts["existing"] = asbuilt.existing(plan, facts["says"], template_id, facts["known"], reader)
     else:
         facts["same_name"] = same_name
@@ -2100,7 +2107,9 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
         header.asset_read(reader, header.ASSET_QUERY.format(names=quoted(bare)), plan, chat=True)
         header.asset_read(reader, "SELECT NamespacePrefix FROM Organization", plan, chat=True)
     drawn_with = headings.theme(plan)["name"]
-    if template_id and not facts["template"] and not (plan.get("template") or {}).get("Theme__c"):
+    if changeknown.same_look(reader):
+        pass
+    elif template_id and not facts["template"] and not (plan.get("template") or {}).get("Theme__c"):
         reader.query(headings.theme_query(drawn_with))  # most likely the form's own still: in this batch. The template's answer then says which theme is checked
     else:
         check_theme(plan, str(facts["template"][0].get(N + "Theme__c") or "") if template_id and facts["template"] else None, reader)
@@ -2112,7 +2121,7 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
         facts["look"] = look_lines(plan, facts["template"][0] if template_id else None, facts["organization"]["Id"], reader)
     choice = header_choice(plan)
     if choice["mode"] == "created":
-        run.banner_there = bool(reader.query(chat_header_soql(choice["shape"])))
+        run.banner_there = changeknown.banner(reader, facts, header.component_name(choice["shape"])) if changeknown.same_look(reader) else bool(reader.query(chat_header_soql(choice["shape"])))
     facts["open_to"] = open_to(plan, namespace, reader)
     facts["guest_read"] = guestread.check(plan, namespace, reader, (settings or {}).get("audiences"))
     chat_parts(plan, run, reader)
@@ -2128,7 +2137,7 @@ def chat_facts(plan: dict, components: dict, run, reader, settings: dict | None 
     reader.own = have
     if not facts["known"][chatbuild.TEMPLATE]:
         raise BuildError("Form Template is not visible in this org: is Flow Tool Kit installed, and can this user see it?")
-    if template_id and not facts["template"]:
+    if template_id and not changeknown.there(reader, facts):
         raise BuildError("The Form Template this plan built is not in this org any more. Take build.template_id out of the plan to build a new one.")
     if template_id and run.resuming and facts["template"][0].get("Name") != run.form:
         raise BuildError(f"The form that file points at is {facts['template'][0].get('Name')}, not {run.form}, so nothing in it is believed and nothing was written.")
@@ -2343,9 +2352,6 @@ def part_lines(plan: dict, run) -> list[str]:
     return lines
 
 
-VIEW_SETUP = "SELECT PermissionsViewSetup FROM UserPermissionAccess"
-
-
 def texts_on(template_id: str, org, template_known: set) -> list[dict]:
     """The words on a form and on its pages, as the org has them now (a build by Claude Code makes every section again)."""
     out = []
@@ -2418,78 +2424,6 @@ def may_become(template_fields: dict, pages: list, wrote) -> list[str]:
         if lines else []
 
 
-def open_to(plan: dict, namespace: str | None, reader) -> dict | None:
-    """{"sets": [(label, API name, how many of this form's own fields it opens to fill in)], "all": whether this connection's account can see
-    every set}, or None when it could not be read: who can fill the form in is said in the reply, and is never a reason not to build it.
-    Salesforce lets only an account with View Setup and Configuration read FieldPermissions, and an account can always read what it has itself
-    (UserPermissionAccess): without it, no set is never taken for none there is. Counted by set: two sets can have one label."""
-    found, fields_by = {}, newfields.own_by_object(plan, namespace)
-    if not fields_by:
-        return {"sets": [], "all": False}
-    asked = [VIEW_SETUP]
-    try:
-        mine = reader.query(VIEW_SETUP)
-    except BuildError:
-        mine = []
-    for obj, fields in sorted(fields_by.items()):
-        try:
-            asked.append("SELECT ParentId, Parent.Label, Parent.Name, COUNT(Id) n FROM FieldPermissions WHERE "
-                         f"SobjectType = '{obj}' AND Parent.IsOwnedByProfile = false AND PermissionsEdit = true AND Field IN ({quoted(fields)}) "
-                         "GROUP BY ParentId, Parent.Label, Parent.Name")
-            rows = reader.query(asked[-1])
-        except BuildError:
-            return None
-        for r in rows:
-            if not all(r.get(k) for k in ("ParentId", "Label", "Name")) or not str(r.get("n")).isdigit():
-                return None
-            label, name, n = found.get(r["ParentId"], (r["Label"], r["Name"], 0))
-            found[r["ParentId"]] = (label, name, n + int(r["n"]))
-    for need in getattr(reader, "needs", []):  # Claude Code's own read has none
-        if need.get("soql") in asked:
-            need["if_refused"] = "Save the answer as it came and go on: the reply then says who can fill these fields in was not checked. A refusal of this read stops nothing."
-    return {"sets": list(found.values()), "all": len(mine) == 1 and mine[0].get("PermissionsViewSetup") is True}
-
-
-def access_lines(plan: dict, namespace: str | None, opened: dict | None) -> list[str]:
-    """The build question's own words on access (issue 693: six reused fields needed a permission set, and only the closing reply said so): the
-    fields the org already had, the sets that open them, and that this build opens none of them. With new fields the question has this beside their set
-    (newfields.left_out)."""
-    own = newfields.asked_fields(plan, namespace)
-    if not own or newfields.new_fields(plan):
-        return []
-    one = len(own) == 1
-    return [f"This form asks {'a field' if one else f'{len(own)} fields'} your org already had: "
-            + "; ".join(f"{label} ({name.split('.', 1)[1]}, on {name.split('.', 1)[0]})" for name, label in sorted(own.items()))
-            + f". Whoever fills in the form needs a permission set with Read and Edit on {'it' if one else 'them'}. {who_opens(opened)}"
-            f"This build opens {'it' if one else 'none of them'}{' for nobody' if one else ''}: a field your org already had is never opened from here, so that is done in Setup."]
-
-
-def who_opens(opened: dict | None) -> str:
-    if opened is None:
-        said = "Who can fill them in was not checked: the org did not answer that read. "
-    elif not opened["sets"]:
-        said = ("No permission set in the org lets anyone fill them in. " if opened["all"] else
-                "None that this connection can see lets anyone fill them in: the account it signs in with has no View Setup and Configuration, or that could not be read, so "
-                "there may be one. ")
-    else:
-        labels = [label for label, _, _ in opened["sets"]]
-        each = [f"{label}{f', API name {name}' if labels.count(label) > 1 else ''} ({n} of them)" for label, name, n in sorted(opened["sets"], key=lambda x: (-x[2], x[0], x[1]))]
-        said = (f"Permission sets that open them to fill in: {', '.join(each)}. " if opened["all"] else
-                f"Permission sets this connection can see that open them to fill in: {', '.join(each)}. There may be others. ")
-    return said
-
-
-def access_follow_up(plan: dict, namespace: str | None, opened: dict | None) -> dict | None:
-    """What the reply says about who can fill in this form's own fields: from the org, or that it was not checked. None without any."""
-    own = newfields.asked_fields(plan, namespace)
-    if not own:
-        return None
-    many, said = f"{len(own)} field{'s' if len(own) != 1 else ''} of your org's own {'are' if len(own) != 1 else 'is'} on this form. ", who_opens(opened)
-    return {"follow_up": "access to this form's own fields", "names": sorted(set(own.values())), "skill": "build-template (scripts/newfields.py --chat assign)",
-            "what": f"{many}{said}Who has none of those does not see these questions; which profiles open them was not checked. Before anyone else opens the form, see who needs "
-                    "it: newfields.py --chat assign asks about giving the form's own set, and a set that opens more is given in Setup."}
-
-
 def chat_header_soql(shape: str) -> str:
     return f"SELECT Id, {N}QualifiedApiName__c FROM {N}Form_Component__c WHERE {N}QualifiedApiName__c = {quoted([header.component_name(shape)])}"
 
@@ -2548,6 +2482,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     reader = run.names.org
     if template_id:
         facts["existing"] = asbuilt.filled(facts["existing"], plan, written, known, reader)
+        changeknown.as_it_is(reader, facts, template_id, template_fields)
         if reader.needs:
             return {"build_mode": "records", "reads": reader.needs, "next": READ_ON}
     requests, ids, stay = chatbuild.build_requests(template_fields, by_page, known, {"template": template_id} if template_id else {}, facts["existing"],
@@ -2600,11 +2535,14 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
         new_fields = asbuilt.newly_asked(requests, ids, now, facts["check"]["namespace"], left_behind.values())
         whole_texts = asbuilt.texts_of(requests)
         kept, same = asbuilt.only_changes(requests, ids, now)
+        same = changeknown.looked_at(reader, same)
         if not kept and not facts.get("make") and not run.resuming:
             return asbuilt.nothing(run.form, same, [*chatbuild.stays_line(stay), *chatbuild.becomes_words(texts)])
         requests, same = (kept, same) if kept else (requests, [])  # one that stopped part way is finished by its own steps, whatever is there already
         again = asbuilt.texts_again(requests, ids, now) if texts["emptied"] or texts["unsaid_emptied"] or texts["unnamed"] else []
-        requests = [*(again if texts["emptied"] or texts["unsaid_emptied"] or texts["unnamed"] else []), *requests]
+        requests = [*unmoved.watch(requests, ids, now, facts["existing"]["sections"], reader), *again, *requests]
+        if reader.needs:
+            return {**reads_first, "reads": reader.needs}
     org = chatbuild.org_words(facts["organization"], settings.get("connector"))
     reused = reused_words(plan, components)
     later = [chat_follow_up(f) for f in follow_ups(plan, components, run, template_fields, handoffs(plan, components, run), proposed, dry_run=True)
@@ -2646,6 +2584,8 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
                               run.resuming and bool(template_id), texts, dropped)
     make = facts.get("make")
     who_can = access_lines(asks_new, facts["check"]["namespace"], facts.get("open_to")) if new_fields or not updates else []
+    who_can += changeknown.from_library(run.names.org) if who_can and updates else []
+    ask = ask if run.names.org.library else with_look(ask, [whichorg.before(None)])
     differ = (own or {}).get("not_as_designed") or []  # before the yes, not only after the build (issue 694)
     ask = with_look(ask, formchange.before_the_yes(changes, differ) if template_id else formchange.not_as_drawn(differ))
     choices = picklist_lines(run.picklist_gaps, run.picklists_unread, plan, run.names.namespace)  # read for every change; said again only when it is not what the last question said
@@ -2666,11 +2606,12 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     kept_for = {}
     if run.names.org.library:
         requests, ids, kept_for = fromlibrary.requests(plan, facts, requests, run.names.org.library)
+        ask = with_look(ask, [whichorg.before(kept_for["from_library"]["me"])])
     asked = chatbuild.question(ask)  # it says what was refused, when an answer to it was
-    return chatbuild.sealed({"build_mode": "records", "yes_to": yes_to, "ask": asked["text"], "question": asked, **whole, **kept_for, **planned,
+    return chatbuild.sealed({"build_mode": "records", whichorg.FLAG: True, **({changelibrary.LISTED: changelibrary.shown(run.form, by_page, stay)} if template_id else {}), "yes_to": yes_to, "ask": asked["text"], "question": asked, **whole, **kept_for, **planned,
             "org": org, "namespace_check": facts["check"], "guest_facts": guestread.facts(facts.get("guest_read")), "requests": requests, "ids": ids, "done": [], "stay": stay, "as_is": same, "texts": whole_texts, "form": run.form, "signed": signed, "updated": changes[1:-1] if updates and len(changes) > 2 else [], "reused": reused, "learned": learned,
             "library": library_named_in(plan), **earlier_offers(plan), "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
-            "plan_build": {**asbuilt.leaves(reader), "offered": offered(plan), "key": key, "prefix": run.family, "form_ids": run.form_ids, "told": formchange.told_of([*header.picture_lines(plan), *pictures, *emails, *choices, *signed_out, *tidy, *(facts.get("promised") or [])])}, "warnings": report["warnings"], "rules": report["rules"],
+            "plan_build": {**asbuilt.leaves(reader), **changeknown.leaves(reader, plan), "offered": offered(plan), "key": key, "prefix": run.family, "form_ids": run.form_ids, "told": changeknown.told(reader, formchange.told_of([*header.picture_lines(plan), *pictures, *emails, *choices, *signed_out, *tidy, *(facts.get("promised") or [])]))}, "warnings": report["warnings"], "rules": report["rules"],
             "header": report.get("header"), "brand_images": report.get("brand_images"), "follow_ups": later, "not_built": run.not_built,
             "before_you_share_it": CHECK_IT, "placeholders": placeholders.after(plan), "edition": report["edition"],
             "next": (fromlibrary.ASK if kept_for else wholebuild.ASK if make else "ask it, as written, in its own message, and end the turn. On the yes: chatbuild.py yes with this question's id, then next (the read of the org goes back with next --org) and sent, one request at a time, saying "

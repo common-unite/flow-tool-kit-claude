@@ -25,7 +25,7 @@ SENDS = {
     cb.TEMPLATE: """Name Send_Confirmation__c Theme__c Style_Overrides__c IsActive__c Submit_Button_Label__c Next_Button_Label__c Previous_Button_Label__c Save_Button_Label__c Allow_Save_Progress__c
         Enable_Autosave__c Show_Review_Page__c Progress_Type__c Conversion_Type__c Prefill_Flow_Api_Name__c URL_Parameter_Mapping__c Payment_Required__c Payment_Conditions__c
         FormQualifiedApiName_Header__c Form_Banner_Image__c Form_Tile_Image__c Logo_Override__c Submission_Map__c Email_Template_Name_Confirmation__c
-        Email_Template_Name_Resume_Form__c Email_Template_Name_Saved__c Email_Template_Name_Start_Form__c Display_Section_Navigation__c""".split(),
+        Email_Template_Name_Resume_Form__c Email_Template_Name_Saved__c Email_Template_Name_Start_Form__c Display_Section_Navigation__c SystemModstamp""".split(),
     cb.PAGE: "ExternalId__c Page_Label__c Position__c Show_Header__c Conditional_Logic__c Header_Icon_Name__c SystemModstamp".split(),
     cb.SECTION: """Position__c Title__c FormConfigJSON__c Form_Template_Page__c Component_Type__c FormQualifiedApiName__c Form_Component__c Header_Title__c Header_Subtitle__c Header_Icon_Name__c
         Header_Style__c Section_Frame__c Show_Header__c Conditional_Logic__c Section_Tag__c Component_Section_Text__c FlowApiName__c lwcComponentName__c Top_Margin__c Bottom_Margin__c
@@ -152,10 +152,13 @@ def upgraded(plan: dict, reader) -> None:
     fields looks for them (orgfacts.of_a_change), so nothing is read for it otherwise. One the list did not give the last builder is listed again with
     the first reads of every change: another person builds now, or somebody gave this one access since (issue 740)."""
     build = plan.get("build") or {}
+    touched = reader.known.touched() if reader.known else None  # a change that is planned from the canvas looks only for what it sets itself (issue 761)
     for obj in [k for k, names in (build.get("hidden") or {}).items() if names and k in reader.package]:
-        if found := reader.listed(obj):
+        if touched is not None and obj not in touched:
+            reader.came[obj] = set(build["hidden"][obj])
+        elif found := reader.listed(obj):
             reader.package[obj] = Fields(found)
-    for obj, lacking in (build.get("lacks") or {}).items():
+    for obj, lacking in (build.get("lacks") if touched is None else touched).items():
         reader.came[obj] = {r["name"] for r in (reader.facts.particles(obj, lacking) if reader.facts and lacking else None) or []}
         if reader.came[obj] - set((build.get("hidden") or {}).get(obj) or ()):
             reader.package[obj] = Fields(reader.listed(obj))
@@ -208,7 +211,7 @@ def existing(plan: dict, said: dict, template_id: str, known: dict, reader) -> d
             for key, (record, stamp, page) in there.items():
                 steps = design.get(was[key][1]) or []
                 if stamp == was[key][0] and len(steps) == 1:
-                    stubs["sections" if page else "pages"].append({"Id": record, "stub": steps[0], "holds": was[key][2], **({N + "Form_Template_Page__c": page} if page else {}),
+                    stubs["sections" if page else "pages"].append({"Id": record, "SystemModstamp": stamp, "stub": steps[0], "holds": was[key][2], **({N + "Form_Template_Page__c": page} if page else {}),
                                                                        **({formchange.COMPONENT: named_on[record]} if named_on.get(record) == formchange.DEFAULT_COMPONENT else {})})
                 elif key not in {str(r.get("Id"))[:15] for r in ahead.get("sections" if page else "pages") or ()}:  # somebody changed it since
                     named.setdefault("sections" if page else "pages", []).append(record)

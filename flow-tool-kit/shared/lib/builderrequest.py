@@ -633,7 +633,7 @@ def built_rows(design, record):
 
 
 # Saving what was just built to the person's own library is part of the build, never a question (issue 679)
-LIBRARY_NEXT = ("now, in this same reply and with no question: ftk-design-system's scripts/org_components.py add-built <built> --library <the org's component "
+LIBRARY_NEXT = ("now, in this same reply and with no question: ftk-design-system's scripts/org_components.py add-built <built> --org <the org's Id> --library <the org's component "
                 "library> --out <folder>, publish the files it lists to that library, and say it in one line. The org has no component library: nothing to add, "
                 "and nothing to say")
 

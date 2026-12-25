@@ -10,7 +10,7 @@ import json
 import pathlib
 import re
 
-FILE = "reply.json"
+FILE, SENT = "reply.json", "reply-sent.json"
 HOW = "Before you send the reply below, once: {command} - <<'REPLY' ... your whole reply ... REPLY. It prints READY, or each line that is left out: only a reply it calls READY is sent, with the plugin's version as its second line; a shorter one of your own leaves out what the person has to know."
 LINK = "Your canvas: "
 COUNTED = re.compile(r"^(\d+)\. ")
@@ -28,6 +28,16 @@ def lines(reply: list) -> list[str]:
 def keep(out: pathlib.Path, reply: list) -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / FILE).write_text(json.dumps({"lines": lines(reply)}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def sent(out: pathlib.Path) -> None:
+    """The reply was called READY, so the person has it: what a first reply asks once is not asked by the next. Beside the canvas's files, which a redraw can clear."""
+    ((out.parent if out.name == "design" else out) / SENT).write_text("{}\n", encoding="utf-8")
+
+
+def was_sent(folder: pathlib.Path) -> bool:
+    """Whether a reply about this form was sent in this chat; its canvas can be one it shares with other forms."""
+    return any((at / SENT).is_file() for at in (folder, folder.parent))
 
 
 def _plain(text) -> str:

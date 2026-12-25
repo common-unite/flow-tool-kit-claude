@@ -85,6 +85,21 @@ def part(row, path: str):
     return part(row.get(head), rest) if rest else None
 
 
+def in_part(entry) -> bool:
+    """An object of fields.json that no sync read: it holds what the builds added to it and nothing else. What it lists is there; of anything else on that object nothing is known, never that it is not
+    there (issue 770: one new Contact field, and every other field of Contact was drawn as new)."""
+    return isinstance(entry, dict) and bool(entry.get("partial"))
+
+
+def marked(fields: dict, objects) -> dict:
+    """fields.json with that mark on every object the library's own list (`objects`, what its last sync read) lacks. A release before the mark put one added field there with none, and those libraries
+    are in people's accounts: until a resync, each other field of that object was "not there". objects: None when the library keeps no such list; then nothing is known against what it says."""
+    held = (fields or {}).get("objects")
+    if objects is None or not isinstance(held, dict):
+        return fields or {}
+    return {**fields, "objects": {o: {**e, "partial": True} if isinstance(e, dict) and o not in objects else e for o, e in held.items()}}
+
+
 def clean(row):
     return {k: clean(v) for k, v in row.items() if k != "attributes"} if isinstance(row, dict) else row
 
@@ -115,7 +130,7 @@ def with_pages(forms: list, pages: list, sections: list) -> list[dict]:
     for s in sorted(sections, key=place):
         title = part(s, N + "Header_Title__c") or part(s, N + "Title__c")
         on_page.setdefault(str(part(s, N + "Form_Template_Page__c"))[:15], []).append(
-            {"title": title, "kind": part(s, N + "Component_Type__c"), "component": part(s, N + "FormQualifiedApiName__c")})
+            {"title": title, "kind": part(s, N + "Component_Type__c"), "component": part(s, N + "FormQualifiedApiName__c"), **({"questions": s["questions"]} if s.get("questions") else {})})
     for p in sorted(pages, key=place):
         on_form.setdefault(str(part(p, N + "Form_Template__c"))[:15], []).append({"label": part(p, N + "Page_Label__c"), "sections": on_page.get(str(p.get("Id"))[:15], [])})
     return [{**clean(f), "pages": on_form.get(str(f.get("Id"))[:15], [])} for f in forms]
@@ -133,6 +148,13 @@ def joined(parts: list) -> dict:
     first = parts[0] if parts else {}
     return {**{k: first.get(k) for k in ("v", "at", "namespace", "objects")}, "refused": {k: v for p in parts for k, v in (p.get("refused") or {}).items()},
             "tables": {k: v for p in parts for k, v in (p.get("tables") or {}).items()}}
+
+
+def package_fields(key: str, rows_of) -> list:
+    """One of the package's own objects, from the read of all its fields: FieldDefinition lists the same names and one more, which every object has (checked in an org on 2026-12-24)."""
+    kind, _, obj = key.partition(":")
+    rows = rows_of("fields:" + obj) if kind == "org_fields" else []
+    return [{"QualifiedApiName": part(r, "QualifiedApiName")} for r in rows] + [{"QualifiedApiName": "UserRecordAccessId"}] if rows else []
 
 
 def collect(rows_of, error_of, objects, namespace, components, asked, stamp: str) -> dict:
@@ -309,9 +331,10 @@ class Library:
     """One component library's files, asked in the build's own words."""
 
     whole, of = True, None
+    lacks: set | None = None  # while a design is asked (`part`): the objects an answer is without. None: the question is not answered (NotHeld)
 
     def __init__(self, index: dict, fields: dict, answers: dict):
-        self.index, self.fields, self.held = index, fields or {}, answers
+        self.index, self.fields, self.held = index, marked(fields or {}, answers.get("objects")), answers
         self.tables = answers.get("tables") or {}
 
     # ------------------------------------------------ which org, and how old
@@ -337,10 +360,22 @@ class Library:
         known = self.fields.get("objects") or {}
         packaged = self.tables.get("package") or {}
         for obj in objects or []:
-            if obj not in known and obj not in packaged:
-                raise NotHeld(f"the fields of {obj}")
+            if obj not in packaged and (obj not in known or in_part(known[obj]) and not self._listed(where, known[obj].get("fields") or {})):
+                self._without(obj, f"the fields of {obj}")
         out = [(obj, name, f) for obj in (objects if objects is not None else sorted(known)) if obj in known for name, f in (known[obj].get("fields") or {}).items()]
-        return out + [(obj, name, {}) for obj in objects or [] if obj not in known for name in packaged[obj]]
+        return out + [(obj, name, {}) for obj in objects or [] if obj not in known for name in packaged.get(obj) or []]
+
+    @staticmethod
+    def _listed(where, fields: dict) -> bool:
+        """Whether every field that is asked for by its name is one of these."""
+        asked = next((x for x in (_wanted(where, c) for c in ("QualifiedApiName", "EntityParticle.QualifiedApiName")) if x is not None), None)
+        return asked is not None and {str(x).casefold() for x in asked} <= {n.casefold() for n in fields}
+
+    def known_of(self, obj: str) -> list[str]:
+        """The names an object held in part does answer for, with and without their endings. [] for any other: it answers for all or for none."""
+        entry = (self.fields.get("objects") or {}).get(obj)
+        names = [*(entry.get("fields") or {})] if in_part(entry) else []
+        return sorted({*names, *(re.sub(r"__c$", "", n).split("__", 1)[-1] if n.endswith("__c") else n for n in names)})
 
     def _particles(self, where) -> list[dict]:
         out = []
@@ -376,7 +411,7 @@ class Library:
         fields = _wanted(where, "Field") or []
         for obj in {*(objects or []), *(str(f).split(".", 1)[0] for f in fields)}:
             if obj not in (self.held.get("objects") or []):
-                raise NotHeld(f"who opens the fields of {obj}")
+                self._without(obj, f"who opens the fields of {obj}")
         sets = {str(s.get("Id"))[:15]: s for s in self.tables.get("PermissionSet") or []}
         out = []
         for guest, parent, held in [(g, p, h) for g, t in ((False, "opens"), (True, "guest opens")) for p, h in (self.tables.get(t) or {}).items()]:
@@ -385,6 +420,11 @@ class Library:
                 out += [{"Field": f"{obj}.{name}", "SobjectType": obj, "ParentId": parent, "Parent": row, "PermissionsRead": True, "PermissionsEdit": kind == "edit"}
                         for kind in ("edit", "read") for name in kinds.get(kind) or []]
         return out
+
+    def _without(self, obj: str, what: str) -> None:
+        if self.lacks is None:
+            raise NotHeld(what)
+        self.lacks.add(obj)
 
     def _rows(self, query: _Query) -> list[dict]:
         made = {"EntityParticle": self._particles, "FieldDefinition": self._definitions, "PicklistValueInfo": self._choices, "FieldPermissions": self._opens,
@@ -404,6 +444,15 @@ class Library:
         return self.tables[query.table]
 
     # ------------------------------------------------ the answer
+    def part(self, soql: str, tooling: bool = False) -> tuple[list[dict], set[str]]:
+        """(the rows, the objects it does not hold): what is here for the others is their whole answer (issue 770: a library with no Contact answered nothing at all). A build asks `answer`,
+        which gives a whole answer or none."""
+        self.lacks = set()
+        try:
+            return self.answer(soql, tooling), self.lacks
+        finally:
+            self.lacks = None
+
     def answer(self, soql: str, tooling: bool = False) -> list[dict]:
         """The rows the org would give; a read the sync was refused is refused here in the org's own words."""
         query = _Query(soql)
@@ -540,6 +589,7 @@ def age(last: str | None, at: datetime.datetime | None = None) -> str:
 
 
 RESYNC = "A resync reads your org again, whenever you want one."
+OFFER = "Shall I resync it now? Say \u201cresync\u201d and I read your org again first; a plain yes answers the question at the end."
 
 
 def synced(last: str | None, at: datetime.datetime | None = None) -> str:

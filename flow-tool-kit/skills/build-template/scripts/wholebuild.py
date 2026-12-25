@@ -25,10 +25,12 @@ import sys
 import time
 
 import chatbuild as cb
+import madesofar
 import newfields
 import savedanswers
 import orgfacts
 import orgsets
+import unmoved
 from sforg import BuildError
 
 ONE_YES = ("One yes covers everything named here and nothing else. Whatever comes up that is not named here, I ask about first.")
@@ -244,10 +246,14 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, reuse
     rows: the step's own file of answers. When they came after that yes, just now, they are the read that follows a yes, and the first change does
     not wait for the same ones a second time (issue 721: a new permission set was read three times)."""
     old_yes = usable(old, new, reuse)
+    if new.get("change") == "fields":  # the first thing this yes writes: the form's own records are looked at before it too
+        new["requests"] = [*unmoved.ahead(old), *new["requests"]]
     left = [] if old_yes else [*(fewer(new, old) if new.get("whole") else []), *unasked(new, old, done_lines)] if reuse else unnamed(new, old["whole"]["covers"], old["whole"]["asked"], done_lines, old.get("learned") or ())
     if not old_yes and "build_mode" in new:  # the form itself: its question names pages and sections, so each question on them is held to the plan
         left += redrawn(new.get("as_planned") or {}, then or {}, (new.get("namespace_check") or {}).get("namespace"))
     if not old_yes and not left:
+        unmoved.as_asked(new, old)
+        new.update(root=old.get("root"), part_of_a_whole=True, then=madesofar.then(old, new.get("change")))
         new.update(question=old["question"] if reuse else {**new["question"], "answered": True}, yes=old["yes"], yes_id=cb.uuid.uuid4().hex, session=old["session"], active=cb.now().isoformat(),
                    next=COVERED)
         news = learned_since(new, "\n".join([*((old.get("whole") or {}).get("asked") or []), cb.as_asked((old.get("question") or {}).get("text"))])) if "build_mode" in new else []

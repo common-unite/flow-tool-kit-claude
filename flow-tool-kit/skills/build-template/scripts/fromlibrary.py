@@ -29,6 +29,7 @@ import sys
 import tempfile
 
 import chatbuild as cb
+import askedbefore
 import libraryupdates
 import newfields
 import orgfacts
@@ -36,6 +37,7 @@ import orgrows
 import savedlibrary
 import sentstate
 import siblings
+import workplace
 from sforg import BuildError
 
 N = "FlowToolKit__"
@@ -138,9 +140,8 @@ def for_build(plan: dict, path, audiences=None):
         raise first_the_library(plan, path)
     if not library.whole:
         raise lacks(library, "all that a build asks")
-    last, here = library.index.get("org") or {}, str(library.organization()["Id"] or "")
-    if here[:15] != str(last.get("id") or "")[:15]:  # one library serves production and every sandbox, and who opens what is another list in each
-        raise lacks(library, f"the org this form is for as it is now, because it was last synced with {last.get('name') or 'another one'}")
+    if not savedlibrary.of_org(library.index, library.organization()["Id"]):
+        raise lacks(library, f"the org this form is for as it is now, because it was last synced with {(library.index.get('org') or {}).get('name') or 'another one'}")
     if changed(plan, library, audiences):
         raise NotReady("NOT READY: your org's library has changed since this form was drawn, and it is drawn another way from it now. Draw it again, send the reply it prints, and end the turn:\n"
                        + sync(plan, path)[-1].removeprefix("5. ").replace(" --published all, and", " (--published all when the last draw's calls went through), and"))
@@ -148,7 +149,7 @@ def for_build(plan: dict, path, audiences=None):
 
 
 def lacks(library, what: str) -> NotReady:
-    return NotReady(f"NOT READY: {age(library)} It does not hold {what}, which this build needs. Say so in a line, and offer the resync. On their yes:\n" + "\n".join(sync(library.plan, library.path)))
+    return NotReady(f"NOT READY: {age(library)} It does not hold {what}, which this build needs. Say so in a line, and offer the resync. On their yes (a yes to a reply that says the build starts with it is one):\n" + "\n".join(sync(library.plan, library.path)))
 
 
 def _whole_lists(library, rows: list) -> list:
@@ -162,17 +163,23 @@ def _whole_lists(library, rows: list) -> list:
 
 
 def fill(plans: list, folder, library) -> list[str]:
-    """The design's questions of the org, answered from the library and kept beside the plan as any answers were. What it does not hold is returned, and answers as a read that failed."""
-    asked, rows, missing = orgfacts.reads(plans), {}, []
-    for r in asked:
+    """The design's questions of the org, answered from the library and kept beside the plan as any answers were. What it holds is used, object by object; what it does not is no answer at all, never
+    one that failed: the objects are kept with the answers (`lacks`), and the rest is returned (issue 770)."""
+    asked, rows, missing, lacks, shut = [], {}, [], set(), set()
+    for r in orgfacts.reads(plans):
         try:
-            rows[r["key"]] = library.answer(r["soql"], r["tooling"])
+            rows[r["key"]], without = library.part(r["soql"], r["tooling"])
+            (shut if r["kind"] in ("opens", "sets", "guests") else lacks if r["kind"] != "exact" else set()).update(without)
+            r["covers"] = orgfacts.less(r["covers"], r["kind"], without, {obj: names for obj in without if r["kind"] in ("fields", "values") and (names := library.known_of(obj))})
+            if r["covers"] is None and without:
+                continue
             if r["kind"] == "holding" and rows[r["key"]]:  # a field that has the question's choices: its whole list says whether it has others too
                 rows[r["key"]], r["kind"] = _whole_lists(library, rows[r["key"]]), "alike"
         except orgrows.NotHeld as what:
             missing.append(str(what))
-            rows[r["key"]] = [{"errorCode": "NOT_IN_THE_LIBRARY", "message": str(what)}]
-    orgfacts._save(folder, {"asked": asked})
+            continue
+        asked.append(r)
+    orgfacts._save(folder, {"asked": asked, "lacks": sorted(lacks), "shut": sorted(shut)})
     orgfacts.keep(folder, rows)
     return missing
 
@@ -224,7 +231,7 @@ def requests(plan: dict, facts: dict, form: list, library) -> tuple[list, dict, 
     lookup = f"{N}Form_Template_Page__r.{N}Form_Template__"
     made = cb.read("form/made", f"SELECT Id, {N}Form_Template_Page__c, {lookup}r.{N}Prefill_Template__c FROM {cb.SECTION} WHERE {lookup}c = '{cb.whole_id('template')}'",
                    "form/made", "Found the page and the sections Flow Tool Kit makes by itself on a new form.")
-    made = {**made, "package_made": [r["step"] for r in others], "waits_for": ["template", *(r["step"] for r in others)]}
+    made = {**made, "what": "Looking for the page and the sections Flow Tool Kit makes by itself on a new form", "package_made": [r["step"] for r in others], "waits_for": ["template", *(r["step"] for r in others)]}
     out += [writes[0], *others, made, *({k: v for k, v in r.items() if k != "together"} for r in first), *sections]
     index = library.index
     return out, ids, {**more, "from_library": {"synced": index.get("last_refresh"), "title": index.get("title"), "folder": str(library.folder), "orgs": sorted(savedlibrary.known(index)), "me": owner(library)}}
@@ -290,7 +297,9 @@ def built(state: dict) -> dict:
     keep = lambda r, *names: {"Id": r["Id"], **{N + k if k != "Name" else k: r.get(N + k if k != "Name" else k) for k in names}}  # noqa: E731
     pages = [{**keep(p, "Page_Label__c", "Position__c"), N + "Form_Template__c": ids.get("template")} for p in rows[cb.PAGE]]
     on = {r["step"]: ids[r["step"].split("/")[0]] for r in state["requests"] if r.get("object") == cb.SECTION and r["step"].split("/")[0] in ids}
-    sections = [{**body, N + "Form_Template_Page__c": on.get(step)} for step, body in zip([r["step"] for r in state["requests"] if r.get("object") == cb.SECTION and r["kind"] != "read" and r["step"] in state["done"]], rows[cb.SECTION])]
+    asks = askedbefore.by_place(_plan(state))
+    asked = lambda step: asks.get(tuple(int(x) for x in re.findall(r"\d+", step)[:2]))  # noqa: E731  "page:2/section:1"
+    sections = [{**body, N + "Form_Template_Page__c": on.get(step), "questions": asked(step)} for step, body in zip([r["step"] for r in state["requests"] if r.get("object") == cb.SECTION and r["kind"] != "read" and r["step"] in state["done"]], rows[cb.SECTION])]
     out["forms"] = orgrows.with_pages([keep(t, "Name", "IsActive__c", "Theme__c") for t in rows[cb.TEMPLATE]], pages, sections)
     return {k: v for k, v in out.items() if v}
 
@@ -306,23 +315,24 @@ def _mine(state: dict) -> str:
     return str(pathlib.Path(str(state.get("plan") or "plan.json")).resolve().parent)
 
 
-def update(state: dict) -> None:
+def update(state: dict, made: dict | None = None) -> None:
     """What was made since the last time goes into the library's files here, and the calls that publish them are written down. One that failed is not tried again for the same steps once the person's
-    chat has said that it cannot be made."""
-    of, made, out, done = state["from_library"], built(state), folder(state), sorted(state["done"])
+    chat has said that it cannot be made. made: what a change to a form made (changelibrary.py)."""
+    of, made, out, done = state["from_library"], made or built(state), folder(state), sorted(state["done"])
     if not made or of.get("holds") == done or of.get("published") and of.get("failed_at") == done:
         return
     out.mkdir(parents=True, exist_ok=True)
     libraryupdates.begin(out, of["folder"])
     what = out / "built.json"
     what.write_text(json.dumps(made, indent=1, ensure_ascii=False), encoding="utf-8")
-    run = subprocess.run([sys.executable, _script("ftk-design-system", "org_components.py"), "add-built", str(what), "--library", of["folder"], "--out", str(out)], capture_output=True, text=True)
+    run = subprocess.run([sys.executable, _script("ftk-design-system", "org_components.py"), "add-built", str(what), "--org", str(state["namespace_check"]["org_id"]), "--library", of["folder"], "--out", str(out)], capture_output=True, text=True)
     if run.returncode:
         of.update(failed=(run.stderr or run.stdout).strip()[-300:], failed_at=done, published=False)
         return
     for gone in ("failed", "failed_at", "not_there"):
         of.pop(gone, None)
     files = [*(f for f in libraryupdates.owed(out) if f != orgrows.INDEX), orgrows.INDEX]  # the index last: it says the rest is there
+    files = [f for f in files if (out / f).is_file()]  # a call lists what is there to send (issue 770)
     calls = [{f: f for f in files[n:n + FILES_A_CALL]} for n in range(0, len(files), FILES_A_CALL)]
     of.update(holds=done, published=False, calls=calls, sends={f: sentstate.digest(out, f, f) for f in files})
     libraryupdates.wait(out, _mine(state))
@@ -332,8 +342,9 @@ def calls(state: dict) -> list[str]:
     of = state["from_library"]
     if of.get("failed"):
         return [f"The library's files could not be written here ({of['failed']}), so nothing is there to publish: --published no."]
-    lines = [f"Publish to the person's own artifact \"{of['title']}\", root {folder(state)}. Each call is one publish tool call, with the files listed, as they are:"]
-    lines += [f"  call {n}: " + json.dumps([{"as": f, "path": str(folder(state) / f)} for f in files]) for n, files in enumerate(of["calls"], 1)]
+    root = workplace.attachable(folder(state), [f for files in of["calls"] for f in files])
+    lines = [f"Publish to the person's own artifact \"{of['title']}\", root {root}. Each call is one publish tool call, with the files listed, as they are:"]
+    lines += [f"  call {n}: " + json.dumps([{"as": f, "path": f"{root}/{f}"} for f in files]) for n, files in enumerate(of["calls"], 1)]
     return [*lines, sentstate.LIVE.replace("the canvas's", "the artifact's")]
 
 
@@ -382,7 +393,7 @@ def stopped(state: dict, out: dict) -> dict:
     if failed and STALE.search(str(failed)) and not state["from_library"].get("said_stale"):
         what = cb.title(cb.find(state, state["refused"]["step"]))
         line = (f"{orgrows.synced(state['from_library'].get('synced'))} Your org has changed since: {what} was not taken "
-                f"({str(failed).removeprefix(what + ': ').rstrip('. ')}). " + (f"Made before that, and still there: {'; '.join(made)}. " if made else "Nothing was made. ") + "Shall I sync the library with your org again, and show you what changes?")
+                f"({str(failed).removeprefix(what + ': ').rstrip('. ')}). " + (f"Made before that: {'; '.join(made)}. " if made else "Nothing was made. ") + "Shall I sync the library with your org again, and show you what changes?")
         plan = _plan(state)
         out = {"tell_them": line, "next": "say that line and nothing else of it, and end the turn. On their yes to the resync:\n" + "\n".join(sync(plan, state.get("plan") or "plan.json"))}
         if not state["ids"].get("template"):  # the form is drawn and asked about again from the library as it is then; one that is there already goes on from this file

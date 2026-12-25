@@ -7,7 +7,7 @@
     python3 changeform.py _forms/<slug>/plan.json --after build-requests.json          the change is in the org: the canvas, and the reply
 
 Between the question and the last one, chatbuild.py takes the yes and gives each request. The change goes in the plan, form-design checks and draws it, and nothing is
-published before it is in the org. What a person has to be told is printed whole, between two marks, and kept: form-design's reply_check.py names each line of it that
+published before it is in the org. The org is read once for what neither the canvas nor its component library holds (changeknown.py), and the library gets the change too (changelibrary.py). What a person has to be told is printed whole, between two marks, and kept: form-design's reply_check.py names each line of it that
 a reply leaves out. form-design never builds: it is this skill that runs its drawing. Python 3 standard library only.
 """
 from __future__ import annotations
@@ -27,12 +27,18 @@ import chatbuild  # noqa: E402  puts the shared folder on the path
 import changeanswers  # noqa: E402
 import changecanvas  # noqa: E402
 import changefind  # noqa: E402
+import changeknown  # noqa: E402
+import changelibrary  # noqa: E402  the org's component library, which gets the change too (issue 761)
 import changeorg  # noqa: E402  a form no canvas has
 import changewords  # noqa: E402
+import componentnow  # noqa: E402  what a component asks, from the org itself
+import madesofar  # noqa: E402  what a stopped change has made already
 import reviewpage  # noqa: E402
 import canvasimages  # noqa: E402
 import sentstate  # noqa: E402  what the canvas holds
+import sharedquestion  # noqa: E402  a question that is in a component other forms share
 import siblings  # noqa: E402
+import workplace  # noqa: E402  files the publish tool can take (issue 761)
 
 CALLS = ("Publish to ", "  call ", "    files: ", "Nothing changed ", "PICTURES", "Nothing is published yet")  # what a draw prints of its publish
 NOW = changecanvas.NOW  # in design/: what the canvas says it holds, read with the org's own reads when this chat has not read it since its last publish
@@ -86,7 +92,7 @@ def reply(plan: pathlib.Path, parts: list) -> None:
 
 
 # ---------------------------------------------------------------- the form, by its name
-def find(name: str, canvas: str | None, edits: str | None = None, published: str | None = None, use_canvas: bool = False, of: pathlib.Path | None = None) -> int:
+def find(name: str, canvas: str | None, edits: str | None = None, published: str | None = None, use_canvas: bool = False, of: pathlib.Path | None = None, library: str | None = None) -> int:
     """The form of that name, and the change to it: from the canvas's files in the command's input to every read of the org. of: the plan the command was given, which a canvas in
     its input has to be of."""
     wanted, came = changewords.given(edits, pathlib.Path("_canvas"), changefind.reader(form_design())) if edits else ([], [])
@@ -101,7 +107,7 @@ def find(name: str, canvas: str | None, edits: str | None = None, published: str
     if opens:
         changeanswers.keep(plan, {**changeanswers.state(plan), "opening": opens})
     if wanted:
-        return start(plan, json.dumps(wanted), published)
+        return start(plan, json.dumps(wanted), published, library=library)
     print(as_it_is(plan))
     return 0
 
@@ -112,9 +118,11 @@ def as_it_is(plan: pathlib.Path) -> str:
 
 
 # ---------------------------------------------------------------- the change, its reads and its question
-def start(plan: pathlib.Path, text: str | None, published: str | None = None, more: tuple = ()) -> int:
-    """text: the edits, as they were typed."""
+def start(plan: pathlib.Path, text: str | None, published: str | None = None, more: tuple = (), library: str | None = None) -> int:
+    """text: the edits, as they were typed. published, library: which calls of the last change went through, the canvas's and the library's, each said on its own."""
     before, edits = held(plan), text
+    if library == "all":
+        changelibrary.sent(plan)
     changecanvas.begin(plan, before, changefind.reader(form_design()))
     if text:
         try:
@@ -122,12 +130,43 @@ def start(plan: pathlib.Path, text: str | None, published: str | None = None, mo
         except changeanswers.ToFix as error:
             print(f"{error}\n\n{as_it_is(plan)}")
             return 0
+        if sharedquestion.found(before, json.loads(text)):
+            return which_way(plan, text)
     said = draw(plan, [*(["--published", published] if published else []), "--not-published", *(["--edits", "-"] if edits else [])], text)
     print("\n".join(x for x in said if x.lstrip().startswith(("warning:", "Recorded as on the canvas")) or x.endswith("edit(s) applied")))
     changeanswers.fresh(plan, list(more))
-    files = look_at_the_canvas(plan, before)
+    if text and (same := changewords.already(before, json.loads(text))):
+        changeanswers.keep(plan, {**changeanswers.state(plan), "already": same})
+    known = changeknown.of(held(plan), plan.parent)
+    files = changelibrary.files(held(plan), plan, bool(known and known.in_the_library))
+    if files:
+        changeanswers.keep(plan, {**changeanswers.state(plan), "files": files})
+    files = {**look_at_the_canvas(plan, before), **files}
     print("The change is in the plan and drawn, not published: the canvas follows once it is in the org.", flush=True)
     return dry_run(plan, files)
+
+
+def which_way(plan: pathlib.Path, edits: str, asked: bool = False) -> int:
+    """The change is to a question of a component other forms share: what they pick between, with those forms from the library, and what the component asks from the org itself, both read first
+    (asked: they were)."""
+    now, change = held(plan), json.loads(edits)
+    rows = sharedquestion.found(now, change)
+    names = list(dict.fromkeys(str(r["component"].get("name")) for r in rows))
+    if not asked:
+        changeanswers.fresh(plan, [])
+        files, reads = changelibrary.files(now, plan, False), componentnow.reads(names)
+        changeanswers.keep(plan, {**changeanswers.state(plan), "shared": edits})
+        changeanswers.asked(plan, reads, files)
+        print("Nothing is drawn yet. That question is in a component other forms share: the org says what it asks now, and the library which forms use it. An answer that is an error is given as it came, too.\n"
+              + to_answer(plan, [*(r["key"] for r in reads), *files]))
+        return 0
+    opening = changeanswers.state(plan).get("opening") or []
+    changeanswers.keep(plan, {k: v for k, v in changeanswers.state(plan).items() if k not in ("shared", "opening")})
+    library = changelibrary.load(now, plan)
+    asks = componentnow.taken(names, lambda key: (changeanswers.accepted(plan, key) or b"").decode("utf-8-sig"))
+    print(sharedquestion.ways(now, rows, change, library, asks, me(plan, "--edits", "-")))
+    reply(plan, [*opening, *sharedquestion.asked(now, rows, library, asks)])
+    return 0
 
 
 def look_at_the_canvas(plan: pathlib.Path, before: dict | None = None) -> dict:
@@ -174,7 +213,7 @@ def dry_run(plan: pathlib.Path, files: dict | None = None) -> int:
         return 0
     if not report.get("ask"):
         if report.get("nothing_to_change"):
-            reply(plan, [*(now.get("opening") or []), report["nothing_to_change"]])
+            reply(plan, [*(now.get("opening") or []), *changewords.still(now.get("already") or [], ""), report["nothing_to_change"]])
         else:
             print((done.stdout + done.stderr).strip())
         return done.returncode
@@ -184,7 +223,7 @@ def dry_run(plan: pathlib.Path, files: dict | None = None) -> int:
           f"then python3 {shlex.join([str(HERE / 'chatbuild.py'), 'next', str(out)])}, and each request as it says (references/chat-build.md, step 4).")
     changeanswers.keep(plan, {k: v for k, v in now.items() if k != "opening"})
     changeanswers.settled(plan)
-    reply(plan, [*(now.get("opening") or []), FOLLOWS if held(plan).get("canvas_url") else None, report["ask"]])
+    reply(plan, [*(now.get("opening") or []), madesofar.line(plan), *changewords.still(now.get("already") or [], report["ask"]), FOLLOWS if held(plan).get("canvas_url") else None, report["ask"]])
     return 0
 
 
@@ -192,10 +231,15 @@ def to_answer(plan: pathlib.Path, names: list, *more) -> str:
     """The reads of these names, whole, and the one command that takes what they bring back."""
     was = changeanswers.state(plan)
     reads, files = changeanswers.reads_of(plan, names), {k: v for k, v in (was.get("files") or {}).items() if k in names}
-    beside = f"read these of the design canvas{' too, in the same message' if reads else ', in one message'}:\n{to_read(held(plan)['canvas_url'], files)}\n" if files else ""
-    return ((json.dumps({"reads": reads}, indent=1, ensure_ascii=False) + "\nRun every read above in one message, as parallel tool calls, each once.\n" if reads else "") + beside[:1].upper() + beside[1:]
+    canvas = changelibrary.apart(files)
+    library = {k: v for k, v in files.items() if k not in canvas}
+    together = " too, in the same message" if reads else ", in one message"
+    beside = f"read these of the design canvas{together}:\n{to_read(held(plan)['canvas_url'], canvas)}\n" if canvas else ""
+    beside += f"{'and' if beside else 'read'} these of the org's component library{together}:\n{changelibrary.to_read(held(plan), library)}\n" if library else ""
+    return ((json.dumps({"reads": reads}, indent=1, ensure_ascii=False) + "\nRun every read above in one message, as parallel tool calls, each once. Where a call can have its answer saved in a file, have it so in this first call. None of them is run again, "
+            "for a file or for its length: an answer that came back in the chat is given below as it came, however long.\n" if reads else "") + beside[:1].upper() + beside[1:]
             + "Then this one command, a line for each answer: its key, then the file the app saved it in, or the answer itself when it came back in the chat. Copy nothing into a folder, and give no "
-            "answer of an earlier change: each is what came back now" + (" (a file of the canvas that cannot be read: its name, then none)" if files else "") + ".\n"
+            "answer of an earlier change: each is what came back now" + (" (a file that cannot be read, or is not there: its name, then none)" if files else "") + ".\n"
             f"{me(plan, '--answers', '-', *more)} <<'ROWS'\n" + "\n".join(f"{n} <the file, or the answer as it came>" for n in names) + "\nROWS")
 
 
@@ -215,7 +259,10 @@ def taken(plan: pathlib.Path, source: str, *more) -> bool:
 
 
 def answers(plan: pathlib.Path, source: str) -> int:
-    return dry_run(plan) if taken(plan, source) else 0
+    if not taken(plan, source):
+        return 0
+    shared = changeanswers.state(plan).get("shared")
+    return which_way(plan, shared, True) if shared else dry_run(plan)
 
 
 # ---------------------------------------------------------------- the change is in the org
@@ -256,10 +303,10 @@ def read_first(plan: pathlib.Path, files: dict, after: str, why: str) -> int:
     return 0
 
 
-def left_alone(plan: pathlib.Path, words: dict, why: str) -> int:
+def left_alone(plan: pathlib.Path, words: dict, state: dict, why: str) -> int:
     """The change is in the org, and the canvas cannot follow without losing something of it."""
     print(f"Nothing is published: {why}")
-    return done(plan, words, None, "The change is on the form. Its design canvas was left as it is, because another form on it could not be kept as it was, so the canvas does not show this change yet.")
+    return done(plan, words, None, "The change is on the form. Its design canvas was left as it is, because another form on it could not be kept as it was, so the canvas does not show this change yet.", state)
 
 
 def finish(plan: pathlib.Path, file: str, link: str | None = None, pictures: str | None = None, published: str | None = None) -> int:
@@ -278,10 +325,10 @@ def finish(plan: pathlib.Path, file: str, link: str | None = None, pictures: str
               f"{me(plan, '--after', file)} --link <the canvas's link>     (this form has no canvas: --link none)")
         return 0
     if not held(plan).get("canvas_url"):
-        return done(plan, words, None)
+        return done(plan, words, None, state=state)
     now, more = plan.parent / "design" / NOW, []
     was, cs, url = changeanswers.state(plan), changefind.reader(form_design()), held(plan)["canvas_url"]
-    files, without = was.get("files") or {}, was.get("without") or []
+    files, without = changelibrary.apart(was.get("files") or {}), was.get("without") or []
     unread = {name: at for name, at in files.items() if name not in without and changeanswers.accepted(plan, name) is None and (name != "canvas" or name in (was.get("saved") or {}))}
     if not unread and changecanvas.moved_on(plan, url) and "canvas" not in without:
         unread = {"canvas": now / changecanvas.SETTINGS}
@@ -299,7 +346,7 @@ def finish(plan: pathlib.Path, file: str, link: str | None = None, pictures: str
     together, missing = changecanvas.forms(plan, held(plan), cs)
     if missing:
         if wrong := [name for name in missing if name in files]:  # it was read, and it is not what the canvas lists
-            return left_alone(plan, words, f"{len(wrong)} of the canvas's other forms could not be read as the canvas lists it")
+            return left_alone(plan, words, state, f"{len(wrong)} of the canvas's other forms could not be read as the canvas lists it")
         return read_first(plan, missing, file, "The canvas holds other forms that were changed or added since, and each one stays on it.")
     if pictures:
         try:
@@ -313,9 +360,9 @@ def finish(plan: pathlib.Path, file: str, link: str | None = None, pictures: str
     except SystemExit:
         if not together:
             raise
-        return left_alone(plan, words, "the forms of this canvas could not be drawn together, as said above")
+        return left_alone(plan, words, state, "the forms of this canvas could not be drawn together, as said above")
     if together and (gone := changecanvas.put_back(plan, together, cs)):
-        return left_alone(plan, words, f"the canvas would lose {', '.join(gone)}")
+        return left_alone(plan, words, state, f"the canvas would lose {', '.join(gone)}")
     calls = [f"PICTURES: then this one command, with each address the replies gave (a copy by its Id; one that was refused left out, {{}} with none): {me(plan, '--after', file, '--published', 'all', '--pictures')} {x[x.rindex(chr(39) + '{'):]}"
              if x.startswith("PICTURES: then record") else x for x in calls if not pictures or not x.startswith("PICTURES")]  # refused once: not asked again
     state["plan_is"] = chatbuild.bound_to(held(plan))  # a draw keeps notes of its own in the plan
@@ -327,13 +374,15 @@ def finish(plan: pathlib.Path, file: str, link: str | None = None, pictures: str
         return 0
     if any(x.startswith("  call ") for x in calls):
         changecanvas.sent(plan, url, cs)
-        print("These calls are part of the change they said yes to: make them now, with no question and no text to the person.\nWhen every one of them went through, the next change in this chat takes "
+        print("These calls are part of the change they said yes to: make them now, with no question and no text to the person.\nWhen every one of the canvas's went through, the next change in this chat takes "
               "--published all beside --edits (--published N when only the first N did). Leave it out when you are not sure: those boards are then sent again.")
-    return done(plan, words, held(plan)["canvas_url"])
+    return done(plan, words, held(plan)["canvas_url"], state=state)
 
 
-def done(plan: pathlib.Path, words: dict, canvas: str | None, canvas_said: str | None = None) -> int:
+def done(plan: pathlib.Path, words: dict, canvas: str | None, canvas_said: str | None = None, state: dict | None = None) -> int:
     """What is said now that the change is there, whole."""
+    calls, behind = changelibrary.update(held(plan), plan, state) if state else ([], None)
+    print("".join(f"{x}\n" for x in calls), end="")
     rows = words.get("follow_ups") or []
     attach = list(dict.fromkeys(str(f) for row in rows for f in row.get("attach") or []))
     if attach:
@@ -342,7 +391,7 @@ def done(plan: pathlib.Path, words: dict, canvas: str | None, canvas_said: str |
         if row.get("on_a_yes"):
             print(f"If they say yes to {row['follow_up']}: {row['on_a_yes'].replace('<the plan>', shlex.quote(str(plan)))}")
     changeanswers.over(plan)
-    reply(plan, [words.get("say_first"), words.get("open_it"), words.get("reused"), *map(told, rows), f"Your canvas: {canvas}" if canvas else canvas_said])
+    reply(plan, [words.get("say_first"), words.get("open_it"), words.get("reused"), *map(told, rows), behind, f"Your canvas: {canvas}" if canvas else canvas_said])
     return 0
 
 
@@ -354,13 +403,16 @@ def main(argv=None) -> int:
     parser.add_argument("--use-canvas", action="store_true", help="with --canvas: they said the canvas's design is the one to keep, over the plan this chat has")
     parser.add_argument("--record", metavar="ID", help="with --canvas none: the form's own record, when several have its name")
     parser.add_argument("--edits", metavar="FILE", help="the change, as JSON edits; - reads them from the command's input")
+    parser.add_argument("--again", action="store_true", help="the form changed in the org after the question, and they said yes to another look: the same change, on the form as it is now")
     parser.add_argument("--clear-default", action="store_true", help="they said yes to the offer to clear Flow Tool Kit's default component: a change of its own, or beside --edits")
     parser.add_argument("--answers", metavar="FILE", help="what the reads brought back, a line for each: its key, then its file or the answer; - reads them from the command's input")
     parser.add_argument("--after", metavar="FILE", help="the change is in the org and compared: its requests file")
     parser.add_argument("--link", help="with --edits or --after: the form's design canvas, as they named it; it is the one the change goes on, whatever the plan says")
     parser.add_argument("--pictures", metavar="JSON", help="with --after: the addresses the PICTURES calls returned, by name")
     parser.add_argument("--published", metavar="all|N", help="with --edits, and with --pictures: the publish calls the last change printed went through: all, or the first N")
+    parser.add_argument("--library-published", choices=("all",), help="with --edits: every one of THE LIBRARY's calls of the last change went through")
     args = parser.parse_args(argv)
+    args.plan, args.canvas, args.edits, args.answers, args.after = workplace.move(args.plan, args.canvas, args.edits, args.answers, args.after)
     if (args.form or args.canvas) and not args.plan:
         try:
             if (args.canvas or "").lower() == "none":
@@ -368,11 +420,11 @@ def main(argv=None) -> int:
                     parser.error("--record takes the record's own Id")
                 print("\n".join(changeorg.find(args.form or "", args.record, typed(args.answers) if args.answers else None, me("--form", args.form or "", "--canvas", "none"))))
                 return 0
-            return find(args.form or "", args.canvas, typed(args.edits) if args.edits else None, args.published, args.use_canvas)
+            return find(args.form or "", args.canvas, typed(args.edits) if args.edits else None, args.published, args.use_canvas, library=args.library_published)
         except changeanswers.ToFix as error:
             print(error)
             return 0
-    if not args.plan or not (args.edits or args.clear_default or args.answers or args.after):
+    if not args.plan or not (args.edits or args.again or args.clear_default or args.answers or args.after):
         parser.error("the form's name first: --form \"<its name>\". It prints every command after it")
     if args.link and args.link != "none" and not re.fullmatch(r"https://claude\.ai/(?:[\w-]+/)+[\w-]{12,}(?:[?#]\S*)?", args.link):
         parser.error("--link takes the canvas's own link: https://claude.ai/artifact/...")
@@ -392,13 +444,13 @@ def main(argv=None) -> int:
     text = typed(args.edits) if args.edits else None
     if text and text.lstrip()[:1] != "[" and re.search(r"^\s*canvas[ \t:=]", text, re.M):  # a canvas given with a plan's own command has its say too
         try:
-            return find(changefind.called(held(plan)), None, text, args.published, of=plan)
+            return find(changefind.called(held(plan)), None, text, args.published, of=plan, library=args.library_published)
         except changeanswers.ToFix as error:
             print(error)
             return 0
     if args.link and args.link != "none":
         move(plan, args.link)
-    return start(plan, text, args.published, ("--clear-default",) if args.clear_default else ())
+    return start(plan, text, args.published, ("--clear-default",) if args.clear_default else (), args.library_published)
 
 
 if __name__ == "__main__":

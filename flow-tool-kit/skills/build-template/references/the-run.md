@@ -31,7 +31,7 @@ A real build ends with the **rendered check**: it opens the built form headless,
 - **Failed** (the command exits 1): the records are written and the form is wrong. Fix what it names and rebuild; the check runs again. Never call that draft built.
 - **Not verified** (no browser, no public page, chat, or part of the form out of reach): say so first, then the report's `before_you_share_it` steps ("Check it in Preview Form before you share it: ...").
 
-**Then the component library.** The the org's component library, when it has one, holds what was just created: after a successful create of a component (record or metadata) or a field, run ftk-design-system's `python3 scripts/org_components.py add-built built.json --library <the library's current files> --out <folder>` and publish the changed files it lists to the same artifact (its `references/org-components.md`, What a build creates). No read of the org, and never a refresh: that runs only when the person asks.
+**Then the component library.** The the org's component library, when it has one, holds what was just created: after a successful create of a component (record or metadata) or a field, run ftk-design-system's `python3 scripts/org_components.py add-built built.json --org <the org's Id> --library <the library's current files> --out <folder>` and publish the changed files it lists to the same artifact (its `references/org-components.md`, What a build creates). No read of the org, and never a refresh: that runs only when the person asks.
 
 A template is not done until the rendered check and all three of these pass.
 

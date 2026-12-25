@@ -62,7 +62,7 @@ STALE_RESUME = re.compile(r"pv9|[?&]recordId=", re.I)
 # A confirmation says thanks, why it matters, what happens next and when, and who to ask: two or three paragraphs
 CONTACT = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}|\[[^\]]{3,}\]|\bcontact\b|\bcall\b|\bemail\b|write to|"
                      r"reach (?:us|out)|\bcorreo\b|\bll[aá]me|\bescrib|comun[ií]quese|\bcontacte", re.I)
-NEXT = re.compile(r"\bnext\b|\bwill\b|\bwithin\b|we'll|\bexpect\b|\bsoon\b|\bsigue\b|\bpr[oó]xim|first (?:visit|day|time)|\bbring\b|"
+NEXT = re.compile(r"\bnext\b|\bwill\b|\bwithin\b|we'll|\bexpect\b|\bsoon\b|\bsigue\b|\bpr[oó]xim|first (?:visit|day|time)|\bbefore (?:your|their|the|our) first\b|\bbring\b|"
                   r"when you (?:come|arrive|visit|get here)|at your (?:visit|appointment|first)|\bcall us\b|\bvisit us\b|\bcome in\b|"
                   r"\bpick up\b|be in touch|look out for|\btraiga\b|primera visita", re.I)
 

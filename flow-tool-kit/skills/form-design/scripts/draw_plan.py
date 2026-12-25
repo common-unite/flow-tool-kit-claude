@@ -599,7 +599,7 @@ def run(argv, accepted: publish.Accepted) -> int:
         targets = {says for says, _ in found}
         closing_out += [f'    {closing.STATED}: "{line}"' for line in dict.fromkeys(line for _, line in found) if line]
         closing_out += closing.lines(closing.together(named), built=all(closing.in_org(plan) for _, plan, _ in real),
-                                     org="".join(targets) if len(targets) == 1 else "", forms=len(real))
+                                     org="".join(targets) if len(targets) == 1 else "", forms=len(real), build=orgread.can_build([p for _, p, _ in real], args.mode))
     if result["stale"]:
         print("removed stale artboards: " + ", ".join(result["stale"]))
     for line in pics["notes"]:

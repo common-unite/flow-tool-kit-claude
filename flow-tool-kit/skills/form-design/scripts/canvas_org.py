@@ -28,6 +28,7 @@ _SHARED_LIB = SKILL.parents[1] / "shared" / "lib"  # the plugin's one shared fol
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import fieldmeaning  # noqa: E402
+import savedlibrary  # noqa: E402
 import siblings  # noqa: E402
 
 NO_LIBRARY = "I found no component library for this org, so I read its components and fields from the org."
@@ -94,14 +95,15 @@ def objects(plan: dict) -> list[str]:
 
 def library_of(root: pathlib.Path, org: dict) -> tuple[dict, dict] | None:
     """(index, fields) of the saved library when it is this org's, or the same customer's."""
-    index = load(root / "_library" / "project" / "org-components.json")
-    if not index:
+    here = savedlibrary.read(root / "_library")  # with the files of a refresh noted beside it, and by the one reader every design has
+    if not here:
         return None
+    index = here["index"]
     places = [*(index.get("environments") or []), {"org_id": (index.get("org") or {}).get("id")}]
     customer = (index.get("customer") or {}).get("my_domain_name")
     if not any(same(e.get("org_id"), org.get("id")) for e in places) and not (customer and customer == org.get("customer")):
         return None
-    return index, load(root / "_library" / "project" / "fields.json").get("objects") or {}
+    return index, here["fields"].get("objects") or {}
 
 
 def behind(catalog: dict, index: dict, fields: dict) -> list[str]:
@@ -162,8 +164,11 @@ def prepare(root: pathlib.Path, slug: str, asked: str | None) -> int:
         print(f'For the reply: "{NO_LIBRARY}"')
         return 0
     age = tool("ftk-design-system", "org_components.py", "age", "--library", str(root / "_library"), root=root).stdout.strip()
-    lacks = behind(catalog, *library)
+    other = savedlibrary.elsewhere(library[0], org_id)
+    lacks = [] if other else behind(catalog, *library)  # what another of the customer's orgs has says nothing of what this one lacks
     print(f'For the reply, about the component library: "{age}"')
+    if other:
+        print(f'"{other}. The build goes by the fields your org has now."')
     if lacks:
         more = f", and {len(lacks) - FEW} more" if len(lacks) > FEW else ""
         parts = " A component it lacks can be suggested for a form only after a refresh." if any(x.startswith(PART) for x in lacks) else ""

@@ -11,6 +11,7 @@ import functools
 import pathlib
 
 import fieldmeaning
+import orgrows
 import savedlibrary
 
 from . import conditions, controller, fieldfit
@@ -45,6 +46,8 @@ def settled(name: str, fields: dict | None, obj: str | None = None) -> tuple[str
             return name, f"the package has no field {name}", True
     elif "__" not in name and not str(obj).endswith("__c"):
         return name, "", False  # a standard field of a standard object: the library lists what it asked for, never all of them (issue 743)
+    if any(orgrows.in_part(d) for o, d in ((fields or {}).get("objects") or {}).items() if fieldmeaning.object_key(o) == fieldmeaning.object_key(obj)):
+        return name, "", False  # the library holds what was built there, and never read the rest
     return (name, f"the org has no field {name}", True) if here else (name, "", False)
 
 

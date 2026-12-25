@@ -148,3 +148,28 @@ def addressed(plan: dict, edits: list) -> list:
     if wrong:
         raise ToFix("\n".join(wrong))
     return out
+
+
+# ---------------------------------------------------------------- what is so already
+SAID = {"required": "becomes", "help": "help text", "options": "choice", "label": "label"}  # how the list of what changes names each setting of a question
+
+
+def already(plan: dict, edits: list) -> list:
+    """[{"line", "of", "as"}] for each edit that asks for what the form has: a chat had to say that by itself (issue 761). edits: addressed."""
+    parts, out = {x[3]: x for x in _parts(plan)}, []
+    for edit in edits:
+        at, _, key = str(edit.get("at") or "").rpartition(".") if isinstance(edit, dict) and "set" in edit else ("", "", "")
+        kind, name, _, _, there = parts.get(at) or (("form", "", "", at, plan.get("template") or {}) if at == "template" else (None,) * 5)
+        called = {v: k for k, v in SETS.get(kind, {}).items()}.get(key)
+        if not called or there.get(key) != edit["set"] and not (key == "required" and bool(there.get(key)) == bool(edit["set"])):
+            continue
+        what = {"question": f'The question "{name}"', "section": f'The section "{name}"', "page": f'The page "{name}"', "form": "The form"}[kind]
+        has = f"is {'required' if edit['set'] else 'optional'} already" if key == "required" else f"has that {'title' if called == 'title' else {'help': 'help text', 'options': 'list of choices', 'button': 'button label', 'thank_you': 'thank-you message'}.get(called, called)} already"
+        out.append({"line": f"{what} {has}, so that part needs no change.", "of": name, "as": SAID.get(called, "")})
+    return out
+
+
+def still(rows: list, ask: str) -> list[str]:
+    """Those lines, but none about what the question lists as a change after all: somebody changed it in the org since."""
+    changes = [x for x in ask.split("\n") if x.startswith("- ") and " of " in x or x.startswith("- The form itself")]
+    return [" ".join(r["line"] for r in rows if not any((not r["of"] or f'"{r["of"]}"' in x or r["of"] in x) and r["as"] in x for x in changes))] if rows else []

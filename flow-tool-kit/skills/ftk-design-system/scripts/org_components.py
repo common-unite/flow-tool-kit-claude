@@ -23,7 +23,7 @@ PicklistValueInfo query, split in halves only when the connector refuses or cuts
 with it the build is a refresh, reads only the record components changed since, and writes only the files that changed.
 
 After a build creates components or fields in the org (no org read):
-    python3 org_components.py add-built built.json --library <folder> --out <folder>
+    python3 org_components.py add-built built.json --org <the org's Id> --library <folder> --out <folder>
 
 Using the library:
     python3 org_components.py age --library <folder>                       # "Your org's library was last synced 4 weeks ago."
@@ -59,11 +59,13 @@ sys.path.insert(0, str(_SHARED_LIB))
 import builderrequest  # noqa: E402
 import picklistvalues  # noqa: E402  the PicklistValueInfo query and its URL budget, one copy shared with build-template
 import orgdraw  # noqa: E402
+import askedbefore  # noqa: E402  what each form a build made asks
 import orgrows  # noqa: E402  what a build asks of the org, kept here so that no form chat reads it (issue 753)
 import org_principles  # noqa: E402
 import orgprinciples  # noqa: E402
 import savedanswers  # noqa: E402  a round's answers as a chat saves them
 import savedlibrary  # noqa: E402  the library as the working folder holds it now, and the plans matched against an older one
+import workplace  # noqa: E402  files the publish tool can take
 import siblings  # noqa: E402
 
 sys.path.insert(0, siblings.find(str(HERE.parent), "org-catalog", subdir="scripts", markers=["ocbuild.py"], env="ORG_CATALOG_SCRIPTS"))
@@ -101,8 +103,9 @@ PAGED = [
 # The metadata reads take org-catalog's columns, never its first page's SOQL: that already ends in ORDER BY ... LIMIT, and a
 # second ORDER BY is refused, which once left every library with the first page only (#396). Custom metadata pages by
 # OFFSET ("offset"), never a cursor: an Id compare returns nothing there and a name compare loses rows (#396)
-PAGED += [{**_FTK[key], "soql": f"SELECT {_FTK[key]['select']} FROM {_FTK[key]['from']}", "order": _FTK[key]["order"], "size": size}
-          for key, size in (("forms_mdt", 200), ("sections_mdt", 200), ("fields_mdt", 100))]
+# A section's and a field's settings come in its own row: read beside it they were every row a second time (issue 770)
+PAGED += [{**_FTK[key], "soql": f"SELECT {', '.join([_FTK[key]['select'], *(NS + c for c in own)])} FROM {_FTK[key]['from']}", "order": _FTK[key]["order"], "size": size}
+          for key, size, own in (("forms_mdt", 200, ()), ("sections_mdt", 100, ("config__c",)), ("fields_mdt", 50, ("config__c", "required__c")))]
 OFFSET_MAX, PARTITION_FORMS = ocqueries.OFFSET_MAX, ocqueries.PARTITION_FORMS
 PAGING_ERROR = re.compile(r"ORDER BY|LIMIT|OFFSET|unexpected token|not supported|MALFORMED_QUERY", re.I)
 # Flow Tool Kit 5.10 or later (builderrequest.available, the version the packages read gives): the component rows and the
@@ -382,7 +385,7 @@ def next_queries(raw: dict, index: dict | None = None) -> list:
     # On the 5.10 path the components come from formCatalog; until the version is known, today's first page goes out as well
     pending = [p for q in PAGED for p in pages(raw, q) if not (gate and q is PAGED[0])] + catalog
     # The design principles' reads (metadata settings, the active templates' own sections) run beside the rest
-    todo += pending + [p for q in org_principles.READS for p in pages(raw, q)] + answer_queries(raw)
+    todo += pending + [p for q in org_principles.READS if not org_principles.held(raw, q["key"]) for p in org_principles.at_once(raw, {**q, "soql": with_drops(raw, q)}, pages)] + answer_queries(raw)
     listed = catalog_done(raw) if gate else done(raw, PAGED[0])
     if not listed or not done(raw, PAGED[1]) or "record_types" not in queries:
         return todo
@@ -400,7 +403,7 @@ def next_queries(raw: dict, index: dict | None = None) -> list:
         return todo + object_queries(raw, objects)
     components, _ = parsed(raw, index, {})
     objects |= objects_in(components)
-    return todo + object_queries(raw, objects) + opens_queries(raw, objects)
+    return todo + object_queries(raw, objects) + opens_queries(raw, objects) + package_queries(raw, objects)
 
 
 # ---- reading: what a form's build asks of the org (issue 753) --------------------------------------------------------
@@ -409,7 +412,9 @@ def answer_queries(raw: dict) -> list:
     """The reads that depend on nothing: names a build must not take twice, the sites' guests, the themes, the account the connector runs as."""
     queries, out = raw.get("queries") or {}, []
     for key, (_, soql, tooling, size) in orgrows.READS.items():
-        q = {"key": key, "soql": soql, "why": "what a form's build asks of the org, so that no form chat reads it", "optional": not key.startswith("org_fields:"), **({"tooling": True} if tooling else {})}
+        if key.startswith("org_fields:"):
+            continue  # package_queries
+        q = {"key": key, "soql": soql, "why": "what a form's build asks of the org, so that no form chat reads it", "optional": True, **({"tooling": True} if tooling else {})}
         out += pages(raw, {**q, "order": "Id", "size": size}) if size else [] if key in queries else [{**q, "soql": with_drops(raw, q)}]
     who = orgrows.me_soql(records(raw, "org_me"))
     style = orgrows.style_soql((records(raw, "org") or [{}])[0])
@@ -418,6 +423,13 @@ def answer_queries(raw: dict) -> list:
     if who and orgrows.ME not in queries:
         out.append({"key": orgrows.ME, "soql": who, "why": "the account this connector runs as: a form's new permission set is given to it, by name", "optional": True})
     return out
+
+
+def package_queries(raw: dict, objects) -> list:
+    """The names of Flow Tool Kit's own fields, of an object whose fields the library does not read whole (that read names them all: orgrows.package_fields)."""
+    queries = raw.get("queries") or {}
+    return [{"key": key, "soql": soql, "why": "which fields this version of Flow Tool Kit has", "optional": False} for key, (table, soql, *_) in orgrows.READS.items()
+            if table == "package" and key not in queries and (key.split(":", 1)[1] not in objects or "error" in (queries.get("fields:" + key.split(":", 1)[1]) or {}))]
 
 
 def opens_queries(raw: dict, objects) -> list:
@@ -433,8 +445,8 @@ def answers_doc(raw: dict, objects, stamp: str) -> dict:
     error = lambda key: next((str(e["error"]) for k, e in queries.items() if k.split("@")[0] == key and "error" in e and not (k.endswith("@1") and key in queries)), None)  # noqa: E731
     types, metas = kinds(raw)
     components = [(r.get("Id"), val(r, f"{NS}QualifiedApiName__c"), not is_tracking(r, types, metas)) for r in chosen_rows(merged(raw, "components")).values()]
-    asked = orgrows.asks(merged(raw, "fields_mdt"), org_principles.rows(raw, org_principles.FIELD_CONFIG))
-    return orgrows.collect(lambda key: merged(raw, key), error, objects, val((records(raw, "org") or [{}])[0], "NamespacePrefix"), components, asked, stamp)
+    asked = orgrows.asks(merged(raw, "fields_mdt"), org_principles.settings(raw, org_principles.FIELD_CONFIG))
+    return orgrows.collect(lambda key: merged(raw, key) or orgrows.package_fields(key, lambda k: merged(raw, k)), error, objects, val((records(raw, "org") or [{}])[0], "NamespacePrefix"), components, asked, stamp)
 
 
 # ---- reading: Builder Request's formCatalog (Flow Tool Kit 5.10 or later) ---------------------------------------------
@@ -595,12 +607,21 @@ def from_catalog(raw: dict, index: dict | None) -> dict:
     return out
 
 
+def counted(raw: dict) -> dict | None:
+    """What COUNT says, from the first round's own list when that has every row; None when it has not (issue 770: it was asked again)."""
+    first = (raw.get("queries") or {}).get("components@1") or {}
+    rows = first.get("records") or []
+    if "records" not in first or "error" in first or len(rows) >= PAGED[0]["size"]:
+        return None
+    return {"n": len(rows), "latest": max((val(r, "LastModifiedDate") or "" for r in rows), default="")}
+
+
 def catalog_reads(raw: dict, index: dict | None) -> tuple[dict, list]:
     """(raw.json as the build reads it, the Builder Request reads still to send). Off the 5.10 path: (raw, [])."""
     if not builder_path(raw):
         return raw, []
     todo = [q for q in [catalog_query(raw, index)] if q]
-    if "components_count" not in (raw.get("queries") or {}):
+    if "components_count" not in (raw.get("queries") or {}) and counted(raw) is None:
         todo.append(COUNT)
     return (from_catalog(raw, index) if catalog_done(raw) else raw), todo
 
@@ -673,8 +694,8 @@ def as_catalog_raw(raw: dict) -> dict:
                        "sections_mdt": {"records": merged(raw, "sections_mdt")}, "fields_mdt": {"records": merged(raw, "fields_mdt")},
                        # A metadata component's own words on its sections and questions are in its settings, which the slim
                        # rows above leave out: without them every generic question reads "Text Question 7" (issue 652)
-                       "mdt_sections:settings": {"records": org_principles.rows(raw, org_principles.SECTION_CONFIG)},
-                       "mdt_fields:settings": {"records": org_principles.rows(raw, org_principles.FIELD_CONFIG)}}}
+                       "mdt_sections:settings": {"records": org_principles.settings(raw, org_principles.SECTION_CONFIG)},
+                       "mdt_fields:settings": {"records": org_principles.settings(raw, org_principles.FIELD_CONFIG)}}}
     for obj in sorted({k.split(":", 1)[1].split("@")[0] for k in raw.get("queries") or {} if k.startswith("fields:")}):
         out["queries"][f"fields:{obj}"] = {"records": [{"QualifiedApiName": val(r, "QualifiedApiName"), "Label": val(r, "Label"),
                                                             "DataType": val(r, "DataType"), "DurableId": val(r, "FieldDefinitionId") or val(r, "DurableId")}
@@ -905,9 +926,9 @@ def environments_after(old_index: dict, env: dict | None, stamp: str) -> list:
 
 
 def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: pathlib.Path, refresh: bool,
-             env: dict | None, kit_version: str | None, problems: list, forms_files: str = "copy", read: str | None = None) -> dict:
+             env: dict | None, kit_version: str | None, problems: list, forms_files: str = "copy", read: str | None = None, more: bool = False) -> dict:
     """Write every changed file into out/ and out/publish.json. refresh: a read of the connected environment `env`
-    (its last_refresh, `read`: when its answers were asked for; nothing is removed); otherwise components and fields a build just created, added to the library as it is."""
+    (its last_refresh, `read`: when its answers were asked for; nothing is removed); otherwise components and fields a build just created, added to the library as it is. more: files beside these change too (a form, a permission set), so the index goes with them (issue 770: a build that made no component listed an index nobody had written)."""
     kit = orgdraw.renderer()
     stamp = now()
     old_index = lib["index"] or {}
@@ -987,7 +1008,7 @@ def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: p
     if changed_objects or not lib["fields"]:
         dump(out / FIELDS, fields_doc)
         write.append(FIELDS)
-    if write or remove or refresh:
+    if write or remove or refresh or more:
         dump(out / INDEX, index)
         write.append(INDEX)
         dump(out / DS, design_system(index, lib["ds"], kit_version))
@@ -1148,6 +1169,7 @@ def cmd_build(args) -> int:
         print(f"Stopped: {len(pending)} queries still to run (next-queries). Nothing was written.")
         return 1
     gate = builder_path(raw)
+    listed = counted(raw)
     raw, _ = catalog_reads(raw, lib["index"])
     org_row = (records(raw, "org") or [{}])[0]
     org = {"id": org_row.get("Id") or (lib["index"] or {}).get("org", {}).get("id"), "name": val(org_row, "Name") or ""}
@@ -1174,21 +1196,25 @@ def cmd_build(args) -> int:
     objects = sorted(objects_in(components) | set((lib["index"] or {}).get("objects") or []) | also_read(raw))
     fdoc = field_doc(raw, lib["fields"], objects)
     rows = merged(raw, "components")
-    count = (records(raw, "components_count") or [None])[0] if gate else None  # formCatalog lists no older metadata versions
+    count = (records(raw, "components_count") or [listed])[0] if gate else None  # formCatalog lists no older metadata versions
     lib["probe"] = {"components": {"n": len(rows), "last": max((val(r, "LastModifiedDate") or "" for r in rows), default="")}
                     if count is None else {"n": val(count, "n") if val(count, "n") is not None else val(count, "expr0"),
                                            "last": val(count, "latest") or val(count, "expr1") or ""},
                     "fields": {o: digest(sorted(n.lower() for n in fdoc[o]["fields"])) for o in fdoc}}
     result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), True, env, args.kit_version, problems, args.forms_files, read_at(raw, args.raw))
     principles = design_principles(raw, lib, fdoc, org, pathlib.Path(args.out)) or []
-    result["write"] = sorted(set(result["write"]) | set(principles) | put_answers(pathlib.Path(args.out), answers_doc(raw, objects, result["last_refresh"])))
+    answers = answers_doc(raw, objects, result["last_refresh"])
+    if args.library and orgrows.N + "Form_Template__c" in answers["tables"]:  # what each form a build made asks is in no read of the org
+        earlier = askedbefore.load((savedlibrary.read(args.library) or {}).get("folders"))
+        answers["tables"][orgrows.N + "Form_Template__c"] = askedbefore.carried(answers["tables"][orgrows.N + "Form_Template__c"], earlier)
+    result["write"] = sorted(set(result["write"]) | set(principles) | put_answers(pathlib.Path(args.out), answers))
     if args.library:
         result["write"] = sorted({*result["write"], *savedlibrary.undone(args.library, args.out, result["write"])})
         savedlibrary.whole(args.out, result["write"], [args.library])
     dump(pathlib.Path(args.out) / "publish.json", result)
     print(json.dumps({k: result[k] for k in ("library", "last_refresh", "components", "problems")}, indent=1))
     moved = f" and remove {len(result['remove'])} moved card file(s)" if result["remove"] else ""
-    print(f"Publish {len(result['write'])} file(s){moved}: {pathlib.Path(args.out) / 'publish.json'}")
+    print(f"Publish {len(result['write'])} file(s){moved}: {pathlib.Path(workplace.attachable(args.out)) / 'publish.json'}")
     for line in matched_again(args.library, pathlib.Path(args.out)) if args.library else []:
         print(line)
     dump(pathlib.Path(args.raw), {**load(args.raw, {}), "built": now()})
@@ -1212,6 +1238,9 @@ def cmd_add_built(args) -> int:
     if lib["index"] is None:
         print("No component library for this org yet: nothing to add. Offer the first pull instead (references/org-components.md).")
         return 2
+    if not savedlibrary.of_org(lib["index"], args.org):
+        print(f"{savedlibrary.of_another(lib['index'])} ({args.org}), so nothing was put into it: a resync with this org brings in what was built.")
+        return 3
     built = load(args.built, {})
     raw = {"queries": {"components": {"records": built.get("components") or []}}}
     for key in ("forms_mdt", "sections_mdt", "fields_mdt"):
@@ -1232,14 +1261,19 @@ def cmd_add_built(args) -> int:
         values += [{"EntityParticle": {"QualifiedApiName": ns(f.get("QualifiedApiName") or f.get("name"))}, "Value": v if isinstance(v, str) else v.get("value"),
                     "Label": v if isinstance(v, str) else v.get("label")} for f in fields for v in f.get("values") or []]
         raw["queries"][f"values:{obj}:1"] = {"records": values}
+    before = lib["fields"].get("objects") or {}
     components, problems = parsed(raw, None, lib["fields"])
     new_objects = sorted(objects_in(components) | {canonical_object(o) for o in built.get("fields") or {}})
     fdoc = field_doc(raw, lib["fields"], [o for o in new_objects if o in {canonical_object(x) for x in built.get("fields") or {}}])
+    for obj, entry in fdoc.items():
+        if obj not in before or orgrows.in_part(before[obj]):  # no sync read it: what is not listed is not known, until one does
+            entry["partial"] = True
     org = (lib["index"] or {}).get("org") or {}
-    result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), False, None, args.kit_version, problems, args.forms_files)
     held = orgrows.load((savedlibrary.read(args.library) or {}).get("folders") or [])
-    if held and any(built.get(k) for k in ("forms", "sets", "opens", "components", "forms_mdt")):
-        result["write"] = sorted({*result["write"], *put_answers(pathlib.Path(args.out), orgrows.made(held.held, built), held.held), INDEX, DS})
+    more = bool(held and any(built.get(k) for k in ("forms", "sets", "opens", "components", "forms_mdt")))
+    result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), False, None, args.kit_version, problems, args.forms_files, more=more)
+    if more:
+        result["write"] = sorted({*result["write"], *put_answers(pathlib.Path(args.out), orgrows.made(held.held, built), held.held)})
         dump(pathlib.Path(args.out) / "publish.json", result)
     print(f"Added {len(components)} component(s) and the fields of {len(fdoc)} object(s). Publish {len(result['write'])} file(s): "
           f"{pathlib.Path(args.out) / 'publish.json'}")
@@ -1324,6 +1358,8 @@ def main(argv=None) -> int:
         p.add_argument("built" if name == "add-built" else "raw")
         p.add_argument("--out", required=True)
         p.add_argument("--library", required=name == "add-built")
+        if name == "add-built":
+            p.add_argument("--org", required=True, metavar="ID", help="the org it was made in: a library last synced with another one does not take it")
         p.add_argument("--kit-version")
         p.add_argument("--forms-files", choices=("copy", "none"), default="copy",
                        help="copy: FlowToolKit Forms' bundle, tokens and libraries go into the library, so its previews run (default)")

@@ -747,9 +747,10 @@ def chat_file(change: str, org: str, check: dict, requests: list, ask_text: str,
     """The yes and its requests. `name`: one thing it makes that has a name of its own; None when it makes none. `keeps`: the kind of
     thing it is, when its name takes no prefix."""
     import chatbuild as cb
-    text = "\n".join(filter(None, [ask_text, cb.namespace_line(check, name, keeps), shall]))
+    import whichorg
+    text = "\n".join(filter(None, [ask_text, cb.namespace_line(check, name, keeps), whichorg.before(None), shall]))
     asked = cb.question(text)  # it says what was refused, when an answer to it was
-    return cb.sealed({"change": change, "org": org, "namespace_check": check, "ask": asked["text"], "question": asked, "requests": requests,
+    return cb.sealed({"change": change, whichorg.FLAG: True, "org": org, "namespace_check": check, "ask": asked["text"], "question": asked, "requests": requests,
                       "ids": {}, "done": [], **more})
 
 
