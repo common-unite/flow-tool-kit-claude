@@ -218,6 +218,22 @@ def _direct(plan: dict, edit: dict) -> tuple | None:
     return next(((what, ident, key) for what, ident, part in parts(plan) if part is holder and key in KEYS[what]), None)
 
 
+def named(plan: dict, given: list) -> set:
+    """(what, id, key) of each value these edits name by its own path, whether or not they change it: naming it is the person's answer for it."""
+    out, now = set(), plan
+    for edit in given:
+        out.add(_direct(now, edit))
+        now = editing.apply(now, [edit])[0]
+    return out - {None}
+
+
+def answers(plan: dict, given: list) -> bool:
+    """Whether these edits name what the reply left open: who has to fill in a billing address, or a control it offered. The same value again is an answer too (issue 776)."""
+    open_ = {(ident, k) for what, ident, f in parts(plan) if what == "field" for k in (("required",) if f.get("waits_required") else ()) + (("control", "variant") if f.get("asked_control") else ())}
+    open_ |= {(str(r.get("id")), k) for r in plan.get("at_first") or [] for k in ("control", "variant")}
+    return bool(open_) and any(what == "field" and (ident, key) in open_ for what, ident, key in named(plan, given))
+
+
 def seen(plan: dict, drawn: bool) -> bool:
     """The design was drawn: before that an edit fixes the run's own draft, and is nobody's word."""
     ledger = plan.get("ledger") or {}

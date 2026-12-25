@@ -396,7 +396,7 @@ def wants_skill(answer) -> bool:
 
 # The words that find the connector's skill for each kind of change (run 3): words only, its Id is always the connector's own answer
 DISCOVER = {"field": "generate and validate a Salesforce custom field", "access": "permission sets", "record": "create an sObject record via headless",
-            "flow": "Flow Builder save and flow activation"}
+            "flow": "Flow Builder save and flow activation", "action": "run a custom invocable Apex action"}
 
 
 def skill_kind(request: dict) -> str:
@@ -405,6 +405,8 @@ def skill_kind(request: dict) -> str:
         return "field"
     if request.get("object") in ("Flow", "FlowDefinition"):
         return "flow"
+    if "/actions/custom/" in str(request.get("path")):
+        return "action"
     return "access" if kind == "PermissionSet" or request.get("object") in ("FieldPermissions", "PermissionSetAssignment", "SetupEntityAccess") else "record"
 
 
@@ -984,7 +986,7 @@ def canvas_after(state: dict, writes: list) -> str:
     """The canvas after a change that is in the org, in one publish (issue 723). A draw is under a second and types nothing, and its publish is a step of its own: plan.json
     goes back to the canvas after every build, so the boards that changed go with it, and nobody waits for them before the question."""
     plan = state.get("plan") or "<the plan's file>"
-    if all(r.get("object") == TEMPLATE and set(r["body"]) <= NOT_DRAWN for r in writes):
+    if all(r.get("object") == TEMPLATE and set(r["body"]) <= NOT_DRAWN for r in writes):  # a header of its own comes with the form's Name, which is drawn
         return (f"no board shows this setting, so only the canvas's own copy of the plan follows: run build-template's scripts/changeform.py {plan} --after <this file> and publish what it "
                 "prints. It prints the reply too")
     return (f"the canvas follows now, once: run build-template's scripts/changeform.py {plan} --after <this file> and publish the calls it prints, "
@@ -1722,6 +1724,8 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
         wanted = skill_first(state, step, rows) if not new_id else None
         if wanted:
             return wanted
+        if ownheader.is_it(request):
+            return ownheader.sent(state, request, rows) or look_first(state, step)
         if is_refusal(rows):
             if there_before(state, step, words(rows)):
                 return look_first(state, step)
@@ -1967,7 +1971,10 @@ def refused(state: dict, step: str, error, answer=None, looked_at: bool = False)
     error = error or (words(answer) if answer is not None else "")
     if find(state, step)["kind"] != "read" and not is_refusal(error if answer is None else answer):
         return unclear(state, step, str(error), looked_at=True)
+    if ownheader.is_it(find(state, step)):  # never what stops a build
+        return ownheader.sent(state, find(state, step), error if answer is None else answer) or look_first(state, step)
     state.pop("out", None)  # it was not made: after a new yes it is handed out again
+    ownheader.once_more(state, step)
     state["refused"] = {"step": step, "error": error}
     out = progress(state)
     return {**out, "question": ask_now(state, out["tell_them"])}  # a new question, so no earlier answer goes on from here
@@ -2090,6 +2097,8 @@ def looked(state: dict, step: str, rows) -> dict:
     elif doubt.get("same_yes") and state.get("yes") and request["step"] not in (state.get("not_there") or []):  # once: a second time is a stop
         state["not_there"] = [*(state.get("not_there") or []), request["step"]]
         return {"say": f"Not there, so it goes once more under the same yes: {title(request)}.", "next": "chatbuild.py next"}
+    elif ownheader.is_it(request) and doubt.get("same_yes") and state.get("yes"):
+        return ownheader.without(state, request, "your org did not make it, and did not say why")
     else:
         text = f"It did not go through: {title(request)} is not there. Shall I send it once more{in_org(state)}?"
     text = (state.pop("listing") + " " if state.get("listing") else "") + text
@@ -3263,7 +3272,7 @@ def found_out(state: dict) -> dict:
     reads = [(r, [r["compares"]] if "compares" in r else r["compares_all"]) for r in state["requests"] if "compares" in r or "compares_all" in r]
     looked_at = {s for r, of in reads if r["step"] in state["done"] for s in of}
     waiting = {s for r, of in reads if r["step"] not in state["done"] for s in of}
-    unread = [title(r) for r in writes if r["step"] in state["done"] and (r["step"] in waiting or r["step"] not in looked_at)]
+    unread = [title(r) for r in writes if r["step"] in state["done"] and not ownheader.is_it(r) and (r["step"] in waiting or r["step"] not in looked_at)]
     differ = [d for x in (state.get("compared") or {}).values() for d in x["differences"]]
     for kind in ("page", "section"):
         if not any(r["step"] == f"every:{kind}" for r in state["requests"]):
@@ -3327,8 +3336,8 @@ def _closing(state: dict) -> dict:
         now = "the form is not finished" if state.get("from_library") else "the form is not compared with the design yet" if found["not_sent"] or found["not_read_back"] else "the form is not as designed"
         later = [{**row, "form": now, "what": f"Not yet: {now}. Once it is built as designed: {row.get('what') or ''}"} for row in later]
     if state.get("updated") and found["passed"]:  # what changed, in a line each, and nothing of what did not (issue 723)
-        only_settings = all(r.get("object") == TEMPLATE for r in writes)
-        first = [f"Changed in {org}{__import__('whichorg').after(state)}, and read back as it was {as_designed(later).split(',')[0]}:\n" + "\n".join(state["updated"]), pictures_not_set(later), state.get("placeholders"),
+        only_settings = all(r.get("object") in (TEMPLATE, ownheader.OBJECT) for r in writes)
+        first = [f"{'Looked at' if state['updated'] == [ownheader.NOTHING] else 'Changed'} in {org}{__import__('whichorg').after(state)}, and read back as it was {as_designed(later).split(',')[0]}:\n" + "\n".join(state["updated"]), ownheader.line(state), pictures_not_set(later), state.get("placeholders"),
                  None if only_settings else state.get("before_you_share_it")]
         return {"compared": found, "say_first": "\n\n".join(x for x in first if x), "follow_ups": later, "open_it": open_line(state.get("form"), org),
                 **({"reused": reused_line(state["reused"])} if state.get("reused") else {}), "canvas": canvas_after(state, writes),
@@ -3337,7 +3346,7 @@ def _closing(state: dict) -> dict:
     if found["passed"]:
         first = [f"Built in {org}{__import__('whichorg').after(state)}: {whole}. Your org took every record as it was sent, and answered each with its Id." + as_designed(later).partition("field by field.")[2]
                  if state.get("from_library") else f"Built in {org}{__import__('whichorg').after(state)}, and compared with the design: {whole} read back as they were " + as_designed(later),
-                 state.get("placeholders"), pictures_not_set(later), state.get("before_you_share_it")]  # what was built comes first (issue 770)
+                 ownheader.line(state), state.get("placeholders"), pictures_not_set(later), state.get("before_you_share_it")]  # what was built comes first (issue 770)
         then = "open the reply with say_first, word for word, then open_it, the follow_ups, and the next step"
     elif found["not_sent"] or found["not_read_back"]:
         first = [" ".join(["Not finished." if state.get("from_library") else f"Not compared with the design: I can't say that anything in {org} matches it.",
@@ -3472,7 +3481,7 @@ def with_ids(plan: dict, state: dict) -> None:
                 build.setdefault("wrote", {})[state["ids"][step]] = of
         asbuilt.keep(state, plan)
     build.pop("chat_unfinished", None)
-    if state["requests"][0]["kind"] == "create" and any(r["kind"] != "read" and r["step"] not in state["done"] for r in state["requests"]):
+    if next((r["kind"] for r in state["requests"] if not ownheader.is_it(r)), "") == "create" and any(r["kind"] != "read" and r["step"] not in state["done"] for r in state["requests"]):
         build["chat_unfinished"] = True
     else:
         builtrecord.built(plan)
@@ -3692,6 +3701,8 @@ def main(argv=None) -> int:
     print(laid_out(out))
     return 1 if args.action == "check" and not out["passed"] else 0
 
+
+import ownheader  # noqa: E402  it takes this module's own words, so it comes after them (issue 776)
 
 if __name__ == "__main__":
     sys.exit(main())

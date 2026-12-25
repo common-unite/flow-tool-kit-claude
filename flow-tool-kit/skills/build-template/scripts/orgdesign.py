@@ -574,14 +574,15 @@ def said(plan: dict, asked_for: str = "") -> list[str]:
     if read.get("other"):
         return [f"{f'You named {asked_for}' if asked_for else 'This design is set up for another org'}; your org's library was synced with {read['name']} ({'a sandbox or scratch org' if read['sandbox'] else 'production'}). I could not match the two, so nothing "
                 f"here was checked against it, and nothing is built until the library is synced with the org you mean, or you tell me that {read['name']} is that org."]
+    on_it = {f.get("source_id") for f, _ in _fields(plan)}  # never of a question that left the form (issue 776)
     out = [buildlist.SAME_NAME.format(form=form)] if read.get("same_name") else []
-    out += [buildlist.NAME_TAKEN.format(form=read["name_taken"], name=form)] if read.get("name_taken") and form.casefold() != str(read["name_taken"]).casefold() else []
+    out += [x for x in [buildlist.name_line(plan)] if x]
     if read.get("there"):
         one = len(read["there"]) == 1
         out.append(f"{'This question uses a field' if one else 'These questions use fields'} your org already has, so {'it is' if one else 'they are'} not made again: "
                    + "; ".join(f"{label} ({name})" for label, name in read["there"]) + ".")
     out += [f"Your org already has a field for \"{label}\": {name}, which {offer['why']}. The answers save there and no new field is made. Say to make a new field for it and I change the design first."
-            for label, name, _, offer in read.get("took") or []]
+            for label, name, _, offer in read.get("took") or [] if not offer.get("source_id") or offer["source_id"] in on_it]
     out += [_lacking(*row) for row in read.get("not_held") or []]
     if read.get("forms_unread"):
         out.append("The library does not list your org's forms yet, so I could not check whether one is already named " + (form or "as this one") + ".")

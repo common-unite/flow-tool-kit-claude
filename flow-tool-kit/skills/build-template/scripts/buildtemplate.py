@@ -78,6 +78,7 @@ from libraryreuse import (NOT_CHECKED_LINE, NOT_CHECKED_SOME, SAY_NEW, default_l
 import fromlibrary  # noqa: E402  the org's component library, which a new form is built from (issue 753)
 import orgfacts  # noqa: E402  what was read before the canvas was drawn (issue 734)
 import newfields  # noqa: E402
+import ownheader  # noqa: E402  a chat build's header for one form (issue 776)
 import placeholders  # noqa: E402  the words still in brackets, named before the yes and after the build (issue 740)
 import partwords  # noqa: E402  what the form does while a flow or a component is not there (issue 712)
 import cardstop  # noqa: E402  no form asks for a card's details, whatever the plan says (issue 743)
@@ -567,6 +568,7 @@ class Build:
         self.labels_pending: dict = {}   # records mode: Form Labels (and translations) the org lacks, {label: [languages]}
         self.prefill_state: str | None = None  # the prefill flow in the org: active, inactive, missing or unknown
         self.picklist_gaps: list[dict] = []  # planned options the field lacks for the form's record type
+        self.own_header = None  # chat: the header this form gets for itself (ownheader.planned)
         self.banner_there = False  # chat: whether the org has its own header component of the banner's shape
         self.picklists_read = False  # chat: every planned choice was read from the org's lists (issue 631), so nothing is "to check"
         self.picklist_values: dict = {}  # chat: {(object, field): the field's own values}, as that read gave them
@@ -1416,16 +1418,7 @@ def canvas_question(plan: dict) -> dict:
             "yes_to": yes_to_form("build", [(plan.get("template") or {}).get("Name")], len(plan.get("pages") or [])), "library": library_named_in(plan), **earlier_offers(plan)}
 
 
-def header_choice(plan: dict) -> dict:
-    template = plan.get("template") or {}
-    banner = {**(template.get("banner") or {}), **(plan.get("banner") or {})}
-    if plan.get("header") == "metadata" or template.get("FormQualifiedApiName_Header__c"):
-        return {"mode": "named", "name": template.get("FormQualifiedApiName_Header__c"), "banner": banner}
-    stages = template.get("Stages_Mode__c")
-    if stages is None and plan.get("form_type"):
-        stages = plan["form_type"] == "long"
-    shape = header.shape_of(banner, len(plan.get("pages") or []), stages)
-    return {"mode": "packaged" if shape == "overlay" else "created", "shape": shape, "banner": banner}
+header_choice = header.choice
 
 
 def map_left_out(run) -> list[str]:
@@ -1632,9 +1625,15 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         except BuildError as error:
             report["warnings"].append(f"{error} (a dry run cannot read the org; the extend copy is made on a real build)")
         if run.chat:
-            head = {**head, **chat_header(head, run.banner_there, report)}
+            shared = chat_header(head, run.banner_there)
+            stands_in = {**head, **shared}
+            own = run.own_header = ownheader.planned(plan, head, N + header.PACKAGED if stands_in["mode"] == "packaged" else stands_in.get("name"), run.resuming)
+            head = {**head, "mode": "created"} if own and not own.get("why") else {**head, "mode": "packaged"} if own and own.get("guests") else stands_in
+            report["warnings"] += [NO_LAYOUT.format(shape=head["shape"])] if shared.get("mode") == head["mode"] == "packaged" else []
+        elif head.get("title"):
+            head["mode"] = "created"
         if head["mode"] == "created":
-            name, body = header.component_json(head["shape"])
+            name, body = header.component_json(head["shape"], title=head.get("title", ""))
             specs.append({"name": name, "json": body, "kind": "header"})
             template_fields[N + "FormQualifiedApiName_Header__c"] = recordcomponents.versioned_name(name, "record")
         elif head["mode"] == "packaged":
@@ -1833,8 +1832,10 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
     banner_logo = None
     if not has_logo_fields and assets.get("logo") and head["mode"] != "named" and recordcomponents.import_available(org):
         banner_logo = {"asset": assets["logo"], "alt": assets.get("logo_alt")}
-    if banner_logo and head["mode"] == "packaged":
+    if (banner_logo or head.get("title") and recordcomponents.import_available(org)) and head["mode"] == "packaged":
         head["mode"] = "created"
+    if head.get("title") and not recordcomponents.import_available(org):
+        report["warnings"] += header.name_shows(run.form, head)
     if head["mode"] == "packaged":
         found = org.query(f"SELECT QualifiedApiName FROM {N}Form__mdt WHERE DeveloperName = '{header.PACKAGED}'")
         if found:
@@ -1842,7 +1843,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
         else:
             head["mode"] = "created"  # an older Flow Tool Kit with no packaged Banner header: create the Overlay one too
     if head["mode"] == "created":
-        name, body = header.component_json(head["shape"], has_logo_fields, brand_color_field, banner_logo)
+        name, body = header.component_json(head["shape"], has_logo_fields, brand_color_field, banner_logo, head.get("title", ""))
         existing = recordcomponents.component_kinds(org, [name]).get(name)
         if existing and existing[0] == "record" and not refresh_headers:
             run.kinds[name] = existing
@@ -2428,14 +2429,16 @@ def chat_header_soql(shape: str) -> str:
     return f"SELECT Id, {N}QualifiedApiName__c FROM {N}Form_Component__c WHERE {N}QualifiedApiName__c = {quoted([header.component_name(shape)])}"
 
 
-def chat_header(head: dict, banner_there: bool, report: dict) -> dict:
+NO_LAYOUT = ("The {shape} banner is a component this org does not have, and this build makes none, so the form takes Flow Tool Kit's "
+             "own Banner with this form's words, image and colors. The other layout can be added later.")
+
+
+def chat_header(head: dict, banner_there: bool) -> dict:
     """Chat creates no header component: the org's own one of that shape when it has it, else Flow Tool Kit's packaged Banner."""
     if head["mode"] != "created":
         return {}
     if banner_there:
         return {"mode": "named", "name": recordcomponents.versioned_name(header.component_name(head["shape"]), "record")}
-    report["warnings"].append(f"The {head['shape']} banner is a component this org does not have, and chat creates none, so the form takes Flow Tool Kit's "
-                              "own Banner with this form's words, image and colors. The other layout can be added later.")
     return {"mode": "packaged"}
 
 
@@ -2513,6 +2516,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
         if reader.needs:
             return {**reads_first, "reads": reader.needs}
         rows = [*there, *rows]
+        ownheader.is_there(run.own_header, chatbuild.row_of(chatbuild.held_rows([*rows, *told_now]), template_id), template_fields, run.resuming)
         missing = chatbuild.not_read(to_read, rows)
         if missing:  # an empty read: what is on them is not known, so the question cannot say what becomes of their words
             places = [place for _, record_id, place, _ in chatbuild.updates_of(requests, ids) if record_id in missing]
@@ -2537,12 +2541,13 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
         kept, same = asbuilt.only_changes(requests, ids, now)
         same = changeknown.looked_at(reader, same)
         if not kept and not facts.get("make") and not run.resuming:
-            return asbuilt.nothing(run.form, same, [*chatbuild.stays_line(stay), *chatbuild.becomes_words(texts)])
+            return asbuilt.nothing(run.form, same, [*chatbuild.stays_line(stay), *chatbuild.becomes_words(texts), *ownheader.before([], run.own_header)])
         requests, same = (kept, same) if kept else (requests, [])  # one that stopped part way is finished by its own steps, whatever is there already
         again = asbuilt.texts_again(requests, ids, now) if texts["emptied"] or texts["unsaid_emptied"] or texts["unnamed"] else []
         requests = [*unmoved.watch(requests, ids, now, facts["existing"]["sections"], reader), *again, *requests]
         if reader.needs:
             return {**reads_first, "reads": reader.needs}
+    requests = ownheader.add(requests, run.own_header, known[chatbuild.TEMPLATE])
     org = chatbuild.org_words(facts["organization"], settings.get("connector"))
     reused = reused_words(plan, components)
     later = [chat_follow_up(f) for f in follow_ups(plan, components, run, template_fields, handoffs(plan, components, run), proposed, dry_run=True)
@@ -2554,6 +2559,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     guests = guestread.follow_up(facts.get("guest_read"))  # chat opens no form, so this read is its one warning before the link is shared
     signed_out = [guests["what"]] if guests else []
     later += [guests] if guests and (not updates or formchange.news(plan, signed_out)) else []  # read for every change, said again when it is not what the last question said
+    later += ownheader.later(run.own_header)
     tidy = asbuilt.default_left(default_left)
     later += [{"follow_up": asbuilt.DEFAULT_LEFT, "names": default_left, "what": tidy[0], "on_a_yes": "changeform.py <the plan> --clear-default, in chat: its own reads and question, then its own yes"}] if formchange.news(plan, tidy) else []
     own = formchange.reused_follow_up(plan, components, facts.get("reused_fields"))
@@ -2595,6 +2601,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     learned = [*who_can, *anyone, *parts, *picture_notes, *([] if template_id else [*look, *formchange.not_as_drawn(differ)]), *([chatbuild.another_form_line(run.form)] if facts["same_name"] else []), *([chatbuild.reused_line(reused)] if reused else [])]  # a changed plan is asked about by itself (wholebuild.redrawn)
     ask = with_look(ask, parts + ([] if make or updates else made_field_lines(plan)) + who_can + anyone + look + picture_notes
                     + list(settings.get("canvas_changes") or []) + placeholders.before(plan) + library_lines(plan))  # never a silent change after the canvas's yes
+    ask = with_look(ask, ownheader.before(requests, run.own_header))
     ask = under_first(ask, conversion_lines(plan) if not updates or "onversion" in "".join(changes) else [])
     whole = {"whole": {"covers": make["covers"], "asked": ask.split("\n")}} if make else {}
     planned = {k: settings[k] for k in ("as_planned", "planned_from", "run_with") if settings.get(k)}
@@ -2611,8 +2618,8 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     return chatbuild.sealed({"build_mode": "records", whichorg.FLAG: True, **({changelibrary.LISTED: changelibrary.shown(run.form, by_page, stay)} if template_id else {}), "yes_to": yes_to, "ask": asked["text"], "question": asked, **whole, **kept_for, **planned,
             "org": org, "namespace_check": facts["check"], "guest_facts": guestread.facts(facts.get("guest_read")), "requests": requests, "ids": ids, "done": [], "stay": stay, "as_is": same, "texts": whole_texts, "form": run.form, "signed": signed, "updated": changes[1:-1] if updates and len(changes) > 2 else [], "reused": reused, "learned": learned,
             "library": library_named_in(plan), **earlier_offers(plan), "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
-            "plan_build": {**asbuilt.leaves(reader), **changeknown.leaves(reader, plan), "offered": offered(plan), "key": key, "prefix": run.family, "form_ids": run.form_ids, "told": changeknown.told(reader, formchange.told_of([*header.picture_lines(plan), *pictures, *emails, *choices, *signed_out, *tidy, *(facts.get("promised") or [])]))}, "warnings": report["warnings"], "rules": report["rules"],
-            "header": report.get("header"), "brand_images": report.get("brand_images"), "follow_ups": later, "not_built": run.not_built,
+            "plan_build": {**ownheader.leaves(run.own_header), **asbuilt.leaves(reader), **changeknown.leaves(reader, plan), "offered": offered(plan), "key": key, "prefix": run.family, "form_ids": run.form_ids, "told": changeknown.told(reader, formchange.told_of([*header.picture_lines(plan), *pictures, *emails, *choices, *signed_out, *tidy, *(facts.get("promised") or [])]))}, "warnings": report["warnings"], "rules": report["rules"],
+            "header": report.get("header"), **({ownheader.KEY: run.own_header} if run.own_header else {}), "brand_images": report.get("brand_images"), "follow_ups": later, "not_built": run.not_built,
             "before_you_share_it": CHECK_IT, "placeholders": placeholders.after(plan), "edition": report["edition"],
             "next": (fromlibrary.ASK if kept_for else wholebuild.ASK if make else "ask it, as written, in its own message, and end the turn. On the yes: chatbuild.py yes with this question's id, then next (the read of the org goes back with next --org) and sent, one request at a time, saying "
                      "each request's line and no Id, to the end: each record is compared as it is sent, and next then gives the words the reply opens with. A refused or failed request: chatbuild.py refused, say its line, and stop")

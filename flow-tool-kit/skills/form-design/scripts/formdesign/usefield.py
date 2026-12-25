@@ -186,8 +186,9 @@ def use(plan: dict, base: pathlib.Path, said: str) -> list[str]:
 def offers(plan: dict, path: pathlib.Path) -> list[str]:
     """The command for each field the org has that a question did not take, for when the person says to use it, and for each one it did take, for when they want a new one."""
     draw = f"python3 {pathlib.Path(__file__).resolve().parents[1] / 'draw_plan.py'} {path} --use-field"
+    here = {f.get("source_id") for _, _, f in conditions.iter_fields(plan)}  # a question that left the form with its box is no question of this design now (issue 776)
     out = [f"IF THEY SAY TO MAKE A NEW FIELD for {label!r}: {draw} \"{offer['source_id']}=new\" --published all, with the draw's other options. Never edit the plan or the spec for it"
-           for label, _, _, offer in ((plan.get("intake") or {}).get("org_read") or {}).get("took") or [] if offer.get("source_id")]
+           for label, _, _, offer in ((plan.get("intake") or {}).get("org_read") or {}).get("took") or [] if offer.get("source_id") and offer["source_id"] in here]
     for label, was, now, offer in ((*r, {})[:4] for r in ((plan.get("intake") or {}).get("org_read") or {}).get("renamed") or []):
         field = next((f for _, _, f in conditions.iter_fields(plan) if offer.get("source_id") and f.get("source_id") == offer["source_id"] and str(f.get("field") or "").replace("*__", "") == now), None)
         if field:  # a field that holds another kind of answer is no offer

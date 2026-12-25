@@ -52,6 +52,7 @@ _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared fold
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  which rows are one address, one copy for every skill
+import stopfirst  # noqa: E402  why it stopped, in the first line
 import fieldmeaning  # noqa: E402  an object's name as it is compared
 import askedbefore  # noqa: E402  what the forms built here ask, and where each answer saves
 import brandlook  # noqa: E402  whose look a form has
@@ -2209,4 +2210,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(stopfirst.run(main))

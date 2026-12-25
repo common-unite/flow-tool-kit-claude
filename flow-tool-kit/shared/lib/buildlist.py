@@ -30,8 +30,74 @@ ONE_SET = "one permission set"
 GIVEN_TO = f"given to {CHAT}"
 PRODUCTION = "this is production, not a sandbox"
 SAME_NAME = "Your org already has a form named {form}, and a yes makes another one with that name."  # said before the question, read by the build (issue 734)
-NAME_TAKEN = "Your org already has a form named {form}, so this one is named {name}. A yes takes that name, and a yes that gives another name takes yours."  # settled at the draw (issue 748)
+# settled at the draw (issue 748); the name of the record and the title a visitor reads are two things (issue 776)
+NAME_TAKEN = "The name {form} is taken in your org, so the form will be saved as {name}; {shows}. A yes takes that name, and a yes that gives another name takes yours."
+# What the built banner shows then, which is all that line may promise (issue 776)
+SHOWS_OWN = "visitors still see {title}, in a header that shows it. If your org can't make that header, the banner shows {name} instead, and the build's reply says so"
+# A guest sees a header of the org's own only through a sharing rule no chat can make, and without it the whole form is blank: so a form guests may open keeps the packaged one
+GUEST_RULE = "a guest sharing rule on Form Component: Read, where Record Type is Record Component"
+SHOWS_PUBLIC = ("visitors read {name} in its banner, because a form that people can open without signing in keeps Flow Tool Kit's own banner. A header that shows {title} is a later step, "
+                f"in Claude Code or by an admin, and it needs {GUEST_RULE}. If only people who are signed in fill it in, say so, and the build makes that header")
+SHOWS_NAMED = "its banner is the header your org has, {header}, which shows {name} wherever it takes the form's name"
+SHOWS_SAME = "visitors read that name too, as this design's title has it"
 MOST = 4  # fields of the org's own named in the first reply; the build's question names every one
+
+
+def taken(plan: dict) -> str:
+    """The name another form of the org has, when this one is saved under its next free number; "" when the form keeps its own name."""
+    name = str((plan.get("template") or {}).get("Name") or "").strip()
+    was = str(((plan.get("intake") or {}).get("org_read") or {}).get("name_taken") or "").strip()
+    return was if was and re.fullmatch(re.escape(was[:76].rstrip()) + r" \d+", name) else ""
+
+
+def visible_title(plan: dict) -> str:
+    """The title a visitor reads: the one the person or the source gave. The record's name, which only the org's own people see, may carry a number after it (issue 776:
+    three canvases showed "... 5" in the banner and on every page)."""
+    template = plan.get("template") or {}
+    name, own = str(template.get("Name") or "").strip(), str((template.get("banner") or {}).get("title") or "").strip()
+    return (own or taken(plan)) if taken(plan) else name
+
+
+def own_title(plan: dict) -> str:
+    """The visible title the built header has to hold itself, "" when the record's name is the title: the shared headers merge {{Name}}."""
+    title = visible_title(plan) if taken(plan) else ""
+    return title if title != str((plan.get("template") or {}).get("Name") or "").strip() else ""
+
+
+def named_header(plan: dict) -> str:
+    """The header the design names, which a build uses as it is; "" when the build chooses one."""
+    name = str((plan.get("template") or {}).get("FormQualifiedApiName_Header__c") or "").strip()
+    return name or ("a header of its own" if plan.get("header") == "metadata" else "")
+
+
+_SIGNED_IN = re.compile(r"\b(?:signed|logged) in\b")
+_INSIDE = {"staff", "employee", "employees", "admin", "admins", "administrator", "administrators", "internal", "portal", "intranet", "authenticated", "colleague", "colleagues"}
+_BESIDE = {"the", "our", "your", "their", "all", "only", "just", "of", "in", "on", "to", "for", "who", "are", "a", "an", "org", "organization", "office", "team", "user", "users", "member", "members",
+           "people", "person", "salesforce", "account", "accounts", "with", "use", "site", "s"}
+_OUTSIDE = re.compile(r"\b(?:guests?|public|anonym\w*|visitors?)\b|\b(?:not|never|no|without)\b")
+
+
+def signed_in_only(plan: dict) -> bool:
+    """Whether the design says that everybody who fills this in is signed in. Every group it names has to be one of them: what is not known, or not said, is a form guests may open."""
+    text = re.sub(r"[-_']", " ", str((plan.get("intake") or {}).get("audience") or "").lower())
+    text = re.sub(r"\b(?:not|never|no)(?: for| open to)?(?: the)? (?:public|guests?|visitors?|anonymous users?)\b", " ", text)
+    groups = [words for part in re.split(r"[^a-z0-9 ]|\b(?:and|or|plus)\b", text) if (words := part.split())]
+    inside = lambda words: not _OUTSIDE.search(" ".join(words)) and (  # noqa: E731
+        bool(_SIGNED_IN.search(" ".join(words))) or bool(_INSIDE & {*words}) and {*words} <= _INSIDE | _BESIDE)
+    return bool(groups) and all(map(inside, groups))
+
+
+def own_header(plan: dict) -> str:
+    """The title of the header a chat's build makes for this form; "" when it makes none."""
+    return own_title(plan) if not named_header(plan) and signed_in_only(plan) else ""
+
+
+def name_line(plan: dict) -> str:
+    """NAME_TAKEN for this form, for the reply and the notes' board; "" when its name is free."""
+    if not taken(plan):
+        return ""
+    held = {"form": taken(plan), "name": str(plan["template"]["Name"]).strip(), "title": visible_title(plan), "header": named_header(plan)}
+    return NAME_TAKEN.format(**held, shows=(SHOWS_NAMED if named_header(plan) else SHOWS_OWN if own_header(plan) else SHOWS_PUBLIC if own_title(plan) else SHOWS_SAME).format(**held))
 
 
 def builder(skill_dir, module: str = "newfields"):

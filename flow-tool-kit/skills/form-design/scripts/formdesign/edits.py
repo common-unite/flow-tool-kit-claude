@@ -8,6 +8,7 @@ An edit names one place in the plan by its path, written as the errors write it,
     {"at": "dropped", "append": {"source_id": "tfa_9", "reason": "A spam timer"}}        add to a list (made when missing)
 
 A list item is its index, counted from 0, or a key it holds: `pages[0].sections[1].fields[source_id=tfa_12].required`.
+A value that is a sentence stands in quotes, as JSON writes it: `questions[ask="Which weeks [of July]?"]`.
 A path that starts at a field's own id, `field[tfa_12].required`, finds that field (or repeater column) wherever it is.
 Edits apply in order. All of them apply or none does: one that cannot be applied stops the run before anything is written.
 """
@@ -21,8 +22,10 @@ import sys
 
 from . import conditions
 
-STEP = re.compile(r"\.?([^.\[\]]+)|\[([^\]]*)\]")
+STEP = re.compile(r"""\.?([^.\[\]]+)|\[((?:[\w-]+=)"(?:[^"\\]|\\.)*"|[^\]]*)\]""")
 ACTIONS = ("set", "append", "remove")
+NAMED = "its name"
+NAMES = ("key", "component", "source_id", "id", "name", "Title__c", "Header_Title__c", "Page_Label__c", "label")  # what an item of a list is called, the first that fits
 
 
 class EditError(ValueError):
@@ -30,9 +33,9 @@ class EditError(ValueError):
 
 
 def load(source: str) -> list:
-    """The edits from a file, or from the command's own input when the name is `-`."""
+    """The edits from a file, from the command's own input when the name is `-`, or the JSON itself, as a printed command gives it."""
     try:
-        edits = json.loads(sys.stdin.read() if source == "-" else pathlib.Path(source).read_text())
+        edits = json.loads(source if source.lstrip()[:1] in ("[", "{") else sys.stdin.read() if source == "-" else pathlib.Path(source).read_text())
     except (OSError, ValueError) as exc:
         raise EditError(f"the edits could not be read as JSON: {exc}")
     if isinstance(edits, dict):
@@ -55,9 +58,12 @@ def steps(path: str) -> list:
         elif re.fullmatch(r"\d+", inside):
             out.append(int(inside))
         elif "=" in inside:
-            out.append(tuple(inside.split("=", 1)))
+            key, value = inside.split("=", 1)
+            out.append((key, json.loads(value) if re.fullmatch(r'"(?:[^"\\]|\\.)*"', value) else value))
         elif out == ["field"]:
             out.append(("source_id", inside))
+        elif re.fullmatch(r"[\w #.-]+", inside) and out:
+            out.append((NAMED, inside))  # components[p1s1]: an item by the name it goes by (issue 776)
         else:
             raise EditError(f"{path!r}: [{inside}] is neither a number nor key=value")
     if not out or end != len(path):
@@ -72,6 +78,13 @@ def _index(items: list, step, path: str) -> int:
         return step
     if not isinstance(step, tuple):
         raise EditError(f"{path!r}: {step!r} is inside a list, so name the item first ([0] or [key=value])")
+    if step[0] == NAMED:
+        hits = ([i for i, item in enumerate(items) if isinstance(item, dict) and str(item.get(k)) == step[1]] for k in NAMES)
+        found = next((h for h in hits if h), [])
+        if len(found) != 1:
+            here = [next((f"[{k}={item[k]}]" for k in NAMES if item.get(k)), f"[{n}]") for n, item in enumerate(items) if isinstance(item, dict)]
+            raise EditError(f"{path!r}: {step[1]!r} names {len(found)} items of the list, not one. It holds {', '.join(here[:12]) or 'nothing'}")
+        return found[0]
     found = [i for i, item in enumerate(items) if isinstance(item, dict) and str(item.get(step[0])) == step[1]]
     if len(found) != 1:
         raise EditError(f"{path!r}: {'='.join(step)} names {len(found)} items of the list, not one")

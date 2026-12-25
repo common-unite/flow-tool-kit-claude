@@ -24,6 +24,7 @@ from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
 from .planrules import headings  # the shared lib: how the package draws a heading
 from . import tocreate  # what the org does not have yet, in words (issue 753)
+import buildlist  # noqa: E402  the record's name and the title a visitor reads
 import availability  # noqa: E402  the shared lib (on the path through built): the window and format checks
 import repeating  # noqa: E402  how many rows a section really gives
 import reusedcomponent  # noqa: E402  a reused component by its label, and what it adds (issue 674)
@@ -69,7 +70,7 @@ class Ctx:
         self.review = bool(self.built.get("Enable_Review_Screen__c"))
         self.indicator = built.indicator(self.built, len(self.pages))
         self.rail = self.indicator == "vertical"
-        self.title = self.template.get("Name") or "Untitled form"
+        self.title = buildlist.visible_title(plan) or "Untitled form"  # never the number the org puts after the record's name (issue 776)
 
     def image(self, *keys):
         return next((self.images[k] for k in keys if self.images.get(k)), None)
@@ -1089,7 +1090,7 @@ def confirmations_board(ctxs: list) -> dict:
             return None
         return [raw('<p style="margin: 16px 0 0; font-size: 14px; color: #353535">When the form is closed</p>'),
                 el("div", {"class": "form-card", "style": "padding: 8px"},
-                   el("FTK.TemplateState", {"state": "inactive", "templateName": c.template.get("Name") or c.title, "message": message}))]
+                   el("FTK.TemplateState", {"state": "inactive", "templateName": c.title, "message": message}))]
 
     def email_later(c):
         if not email_body_is_message(c):
@@ -1191,7 +1192,7 @@ def audit_rows(ctx: Ctx) -> list:
                 # The board draws Field and Status, never Placement (audit_boards, shown): a UX-only question (the second address's
                 # switch, Q54) said "not saved" only in Placement, so the board showed it mapped and supported (issue 481)
                 ux = bool(f.get("ux_only"))
-                base =[ctx.title, f.get("source_id") or "", f.get("label") or "", f"{f.get('control')} · {f.get('variant') or 'standard'}",
+                base =[ctx.template.get("Name") or ctx.title, f.get("source_id") or "", f.get("label") or "", f"{f.get('control')} · {f.get('variant') or 'standard'}",
                         f.get("object") or "Form_Submission__c",
                         ADDRESS_ROW_FIELD if block_row else UX_ONLY_FIELD if ux else f.get("field") or "", comp_text,
                         ADDRESS_ROW_PLACEMENT if block_row else consistency.UX_ONLY if ux else f.get("placement") or "",
@@ -1336,6 +1337,7 @@ def decide_lines(ctx: Ctx) -> list[str]:
     # Q59: the plain question for what no page asks, in both looks, and a marked one already in the pages
     lines += suggestions.notes(ctx.plan)
     lines += [suggestions.starter_line(ctx.plan, ir)]  # issue 546: a note, never an ask ("" when none is named)
+    lines += [buildlist.name_line(ctx.plan)]  # the name it is saved as, where another form has its own (issue 776)
     lines += [availability.line(ctx.plan)]  # issue 544: the window and format checks, one line, never a question
     lines += [f"Question: {q.get('ask')}" for q in ctx.plan.get("questions") or [] if isinstance(q, dict) and q.get("ask")]
     lines += [f"Still needed: {g.get('feature')}: {g.get('needed')}" for g in ctx.plan.get("gaps") or [] if isinstance(g, dict)]

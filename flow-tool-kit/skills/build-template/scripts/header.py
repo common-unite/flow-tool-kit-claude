@@ -11,7 +11,8 @@ Form Template. Its Banner section merges everything from the template, so one he
 The form-type rules want Compact on a one-page form and Split only when named. The package ships no Compact or Split
 header, so the build creates each one once per org as a record component on Form Template, with exactly the packaged
 Banner settings and only the layout changed, and reuses it after that. Nothing in a header is specific to one form:
-every form-specific value lives on the Form Template.
+every form-specific value lives on the Form Template. One exception (issue 776): a form saved under another name, since
+its own was taken, gets a header that holds its title, so no visitor reads the number after the name.
 
 Colors: the banner fills with the brand color, which the template's Style Overrides (or the org's Form Style defaults)
 set. An org that keeps a color per template in its own Form Template text field `Brand_Color__c` gets that field merged
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import pathlib
 import re
@@ -38,6 +40,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
+import buildlist  # noqa: E402  the title a visitor reads beside the name a form is saved as
 import brandimages  # noqa: E402  the words to upload and assign pictures chat never uploads, one copy with brand-kit's save
 import formchoices  # noqa: E402  the header component is made by the Python Form Builder from its choices
 from sforg import BuildError, quoted  # noqa: E402
@@ -350,9 +353,10 @@ def guest_status(site_url: str, value: str, opener=urllib.request.urlopen) -> in
 NAME_LIMIT = 40  # a component name must still fit a custom metadata DeveloperName when it is converted later
 
 
-def component_name(shape: str, logo_asset: str | None = None) -> str:
+def component_name(shape: str, logo_asset: str | None = None, title: str = "") -> str:
     """The org's header for a shape: HDR_Banner_Compact, HDR_Banner_Split. The same name for every template. With a logo on
-    the banner itself (an org before the Logo fields), the logo's Asset File name is added: HDR_Banner_Compact_Riverside_Logo."""
+    the banner itself (an org before the Logo fields), the logo's Asset File name is added: HDR_Banner_Compact_Riverside_Logo. With a
+    `title` of its own (component_json), that title is, with a mark that keeps two of the same start apart: HDR_Banner_Compact_Garden_Camp_1a2b3c."""
     if shape not in SHAPES:
         raise ValueError(f"banner layout {shape!r} is not one of {', '.join(SHAPES)}")
     name = f"{FAMILY}_{shape.capitalize()}"
@@ -360,13 +364,23 @@ def component_name(shape: str, logo_asset: str | None = None) -> str:
         tag = ("Link_" + hashlib.sha1(logo_asset.encode()).hexdigest()[:8] if is_link(logo_asset)
                else re.sub(r"[^A-Za-z0-9]+", "_", logo_asset).strip("_"))
         name = f"{name}_{tag}"[:NAME_LIMIT].rstrip("_")
+    if title:
+        mark = hashlib.sha1(f"{logo_asset or ''}|{title}".encode()).hexdigest()[:6]
+        words = re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_")
+        name = f"{f'{FAMILY}_{shape.capitalize()}_{words}'[:NAME_LIMIT - 7].rstrip('_')}_{mark}"
     return name
 
 
-def settings(shape: str, has_logo_fields: bool, brand_color_field: bool, logo: dict | None = None) -> dict:
+def as_typed(title: str) -> str:
+    """A title in the banner's rich text, each character as the person typed it. Flow Tool Kit fills in every {{...}} it finds there before the text is shown, so its braces are
+    written as the text shows them and not as it finds them."""
+    return html.escape(title, quote=False).replace("{", "&#123;").replace("}", "&#125;")
+
+
+def settings(shape: str, has_logo_fields: bool, brand_color_field: bool, logo: dict | None = None, title: str = "") -> dict:
     """The Banner__c settings: the packaged header's, with the layout changed. Without the Logo fields, `logo`
     ({"asset", "alt"}) goes in the Banner's own logo image setting instead."""
-    out = {"layout": shape, "height": "small", "tags": "{{" + N + "Header_Tags__c}}", "title": "<p>{{Name}}</p>",
+    out = {"layout": shape, "height": "small", "tags": "{{" + N + "Header_Tags__c}}", "title": f"<p>{as_typed(title)}</p>" if title else "<p>{{Name}}</p>",
            "subtitle": "<p>{{" + N + "Form_Template_Subtitle__c}}</p>", "image": "{{" + N + "Form_Banner_Image__c}}"}
     if has_logo_fields:
         out.update(logo="{{" + N + "Logo__c}}", logoAlt="{{" + N + "Logo_Alt_Text__c}}")
@@ -379,34 +393,54 @@ def settings(shape: str, has_logo_fields: bool, brand_color_field: bool, logo: d
     return out
 
 
-def component_json(shape: str, has_logo_fields: bool = True, brand_color_field: bool = False, logo: dict | None = None) -> tuple[str, dict]:
+def choice(plan: dict) -> dict:
+    """Which header a plan takes, and the title of its own when the template's Name is not what a visitor reads (buildlist.own_title)."""
+    template = plan.get("template") or {}
+    banner = {**(template.get("banner") or {}), **(plan.get("banner") or {})}
+    if plan.get("header") == "metadata" or template.get("FormQualifiedApiName_Header__c"):
+        return {"mode": "named", "name": template.get("FormQualifiedApiName_Header__c"), "banner": banner}
+    stages = template.get("Stages_Mode__c")
+    if stages is None and plan.get("form_type"):
+        stages = plan["form_type"] == "long"
+    shape = shape_of(banner, len(plan.get("pages") or []), stages)
+    title = buildlist.own_title({**plan, "template": {**template, "banner": banner}})
+    return {"mode": "packaged" if shape == "overlay" else "created", "shape": shape, "banner": banner, **({"title": title} if title else {})}
+
+
+def name_shows(form: str, head: dict) -> list[str]:
+    """Said where Claude Code's build cannot give the form a header of its own: a Flow Tool Kit before 5.3 has no way to, and every shared one shows the template's Name (issue 776).
+    Chat's build has its own words for it (ownheader.py)."""
+    return [f"The banner shows the form's saved name, {form}: this org's Flow Tool Kit cannot create a header that says {head['title']}. Upgrade it and rebuild."] if head.get("title") else []
+
+
+def component_json(shape: str, has_logo_fields: bool = True, brand_color_field: bool = False, logo: dict | None = None, title: str = "") -> tuple[str, dict]:
     """A header record component: one Banner section on Form Template, filed under Headers. `logo` only on an org without
-    the Logo fields: the logo then sits on this header, named after it."""
+    the Logo fields: the logo then sits on this header, named after it. `title`: the words a visitor reads where the template's Name is
+    not them (its name was taken in the org, so a number stands after it, issue 776): this form's own header then."""
     banner_logo = None if has_logo_fields or not (logo or {}).get("asset") else logo
-    name = component_name(shape, banner_logo["asset"] if banner_logo else None)
+    name = component_name(shape, banner_logo["asset"] if banner_logo else None, title)
     root = formchoices.build_component({
-        "name": name, "label": f"Header ({shape.capitalize()} Banner)", "object": N + "Form_Template__c", "category": "Template(s)",
-        "description": (f"Banner header in the {shape.capitalize()} layout, shared by every Form Template that uses it. It shows the "
-                        "template's name, subtitle, Header Tags, banner image and logo ("
+        "name": name, "label": f"Header ({shape.capitalize()} Banner)" if not title else f"Header: {title}"[:80], "object": N + "Form_Template__c", "category": "Template(s)",
+        "description": (f"Banner header in the {shape.capitalize()} layout, " + ("for one form, whose title it holds: the template's own name has a number "
+                        "after it. It also shows the template's subtitle," if title else "shared by every Form Template that uses it. It shows the "
+                        "template's name, subtitle,") + " Header Tags, banner image and logo ("
                         + (f"{banner_logo['asset']}, set on this header" if banner_logo else "the template's Logo Override, else the org default logo")
                         + "), filled with the brand color. Change a form's words on its Form Template, not here."),
         "folder": FOLDER, "tags": "Header, Banner, Shared component",
         "sections": [{"type": "banner", "title": f"{shape.capitalize()} banner",
                       "settings": {"showHeader__c": False,
-                                   "Banner__c": json.dumps(settings(shape, has_logo_fields, brand_color_field, banner_logo))}}]})
+                                   "Banner__c": json.dumps(settings(shape, has_logo_fields, brand_color_field, banner_logo, title))}}]})
     return name, root
 
 
 def _text(markup: str) -> str:
-    import html
-    import re
     return html.unescape(re.sub(r"<[^>]+>", "", markup)).strip()
 
 
 def template_fields(banner: dict, template: dict, assets: dict | None) -> dict:
     """What the header shows that lives on the Form Template (unprefixed keys): subtitle, tags and the banner image.
 
-    The title is the template Name. Explicit template keys win. The banner image is the plan's banner asset, or the
+    The title is the template Name, or the header's own (component_json). Explicit template keys win. The banner image is the plan's banner asset, or the
     package's photo when the plan has none (the design draws that photo too); `banner.image: false` leaves it empty, so
     the banner fills with the brand color. `assets` comes from brand_images, so a name already carries its own prefix."""
     fields = {}
