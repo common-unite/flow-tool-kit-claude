@@ -59,7 +59,7 @@ textarea{min-height:44px;resize:vertical;margin-top:10px;font-size:13px}
 <script>
 const C=JSON.parse(document.getElementById('config').textContent);
 const IMG=C.images||[],COL=C.colors||[],FONTS=C.fonts||{body:[],heading:[]},D=C.defaults||{};
-const KEY='ftk-brand-picks-'+(C.slug||'brand')+'-'+IMG.length;
+const KEY='ftk-brand-picks-'+(C.slug||'brand')+'-'+(C.of||IMG.length);
 const PICKS=[
  {id:'logo',kind:'image',logo:true,q:'Logo',why:'Shown on the banner of every form, on a white card. Pick the cleanest full-color version.'},
  {id:'logoAlternate',kind:'image',logo:true,q:'Alternate logo',why:'For dark or brand-colored backgrounds, such as a site footer. Often a white or one-color version. Optional.'},
@@ -101,7 +101,7 @@ async function flush(){if(!saver)return;if(writing){again=true;return}writing=tr
  catch(e){fileMode('Not saved here: copy your picks instead')}
  finally{writing=false;if(again){again=false;flush()}}}
 // Picks saved on an earlier visit, in any browser, come back, unless something was already changed on this one.
-function restore(saved){if(!saved||typeof saved!=='object'||touched)return;
+function restore(saved){if(!saved||typeof saved!=='object'||touched||(C.of&&saved.of!==C.of))return; // another scan's picks name other pictures
  PICKS.forEach(p=>{if(p.id in saved)state.answers[p.id]=saved[p.id];else if(has(D[p.id]))state.answers[p.id]=null;else delete state.answers[p.id]});
  if(typeof saved.brandName==='string')state.brandName=saved.brandName;
  state.notes=Object.assign({},saved.notes||{});state.extra=typeof saved.extra==='string'?saved.extra:'';render()}
@@ -221,7 +221,7 @@ function picks(){const a=state.answers,out={brandName:state.brandName||C.brandNa
  // A pick set to None is saved as null (no photos as an empty list), so the guess it replaced does not come back; one never touched is left out.
  PICKS.forEach(p=>{const v=a[p.id];if(has(v)){out[p.id]=v;names[p.id]=Array.isArray(v)?v.map(x=>nameOf(p,x)):nameOf(p,v)}
   else if(v===null||has(D[p.id])){out[p.id]=p.multi?[]:null;names[p.id]='None'}});
- out.names=names;
+ out.names=names;out.from='picker';if(C.of)out.of=C.of;
  const notes=Object.fromEntries(Object.entries(state.notes||{}).filter(([k,v])=>v&&v.trim()));if(Object.keys(notes).length)out.notes=notes;
  if(state.extra&&state.extra.trim())out.extra=state.extra.trim();return out}
 function showOut(text){const o=document.getElementById('out');o.value=text;o.style.display='block';return o}

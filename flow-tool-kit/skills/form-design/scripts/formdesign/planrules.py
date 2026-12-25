@@ -446,6 +446,8 @@ def facts(plan: dict, ir: dict | None) -> str:
     if conversion:
         parts.append(f"what submitting does, the build question's own words: \"{conversion}\" Never say submitting creates or updates "
                      "a record before that step")
+    from . import closing  # here: it reads this module
+    parts += [line.rstrip(".") for line in closing.repeats(plan)]
     # A section the canvas shows only by a rule is said as drawn: the canvas showed the guardian's section only for
     # "No, I am 16 or 17" while the reply said it showed for everyone (issue 461)
     ruled = [f"{s.get('Header_Title__c') or s.get('Title__c') or 'an untitled section'} shows only when "
@@ -1894,7 +1896,7 @@ def placement_problems(plan: dict) -> tuple[list[str], list[str]]:
         if about:
             asked = sum(len(h) for _, _, h in found)
             return errors, [f"{asked} question(s) about {' and '.join(sorted({o for _, o, _ in found}))} stay on Form Submission "
-                            f"because the person chose it (keep submission_placement): {str(about[-1]['why']).strip()}"]
+                            f"by a decision in the plan (keep submission_placement): {str(about[-1]['why']).strip()}"]
     for where, obj, hits in found:
         errors.append(f"{where}: {', '.join(hits)} {'is' if len(hits) == 1 else 'are'} about the {obj} but sit on Form Submission. "
                       f"Build this section on {obj} (a form on the {obj} object) with its Form Template Mapping: each {obj} field "

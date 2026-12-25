@@ -41,6 +41,7 @@ SHOWS_PUBLIC = ("visitors read {name} in its banner, because a form that people 
 SHOWS_NAMED = "its banner is the header your org has, {header}, which shows {name} wherever it takes the form's name"
 SHOWS_SAME = "visitors read that name too, as this design's title has it"
 MOST = 4  # fields of the org's own named in the first reply; the build's question names every one
+LISTED = "the For you to decide board lists"  # how a line of the reply says where its list is (issue 785)
 
 
 def taken(plan: dict) -> str:

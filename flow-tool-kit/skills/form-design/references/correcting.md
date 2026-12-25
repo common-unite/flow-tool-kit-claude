@@ -53,4 +53,6 @@ Every draw that ends a form compares the plan with the source as it was read: ea
 - **The run report** is the run's own line: the finished canvas's time after the first, the rounds and the count corrected. Say no other figure.
 - **One ask.** The run prints the reply's one ask and, for anything else it could have asked, a statement to say instead. Ask nothing more, and say the next step as a statement.
 
-The canvas shows the same: the board "For you to decide" beside the pages holds only what the person has to act on (a difference left, a suggestion to approve or decline, a question), in large type, and never a plan key or a setting's name.
+The canvas shows the same: the board "For you to decide" beside the pages holds only what the person has to act on (a difference left, a suggestion to approve or decline, a question), in large type, and never a plan key or a setting's name; under it are the lists the reply only counts.
+
+A line they confirm or correct leaves the board for good with the next draw: `--answered <key>`, alone or beside `--edits`, with the key the draw prints (`draw_plan.py <plan> --list` has every line's). A question about words in brackets leaves when its answer is written over them, and in no other way.

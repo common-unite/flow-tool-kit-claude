@@ -367,7 +367,7 @@ def question_opts(q: dict, errors: list) -> dict:
         elif low.startswith("label "):
             out["label"] = word[6:].strip()
         elif low == "asked" or low.startswith("asked "):
-            out["asked_for"] = True  # the person asked for this control (pastlimit.py)
+            out["asked_for"] = word[5:].strip().strip("\"“”").strip() or True  # the person asked for this control, in these words of the request (pastlimit.py)
         elif low.startswith("statement "):
             out["statement"] = word[10:].strip().strip("\"“”").strip()  # what a consent says, in the words the person gave
         elif low.startswith("options "):
@@ -960,7 +960,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         if branding == "asked" and brand_asked.strip(" ,:\"'"):
             brand["asked_for"] = brand_asked.strip(" ,:\"'")
         plan["intake"]["brand"] = brand  # what was really looked at: the draw prints the kit's question, or the offer to make one
-    done = finish(plan, spec, placed, dropped, repeat_of, owner, by_id, head, library, shell, put_back, said)
+    done = finish(plan, spec, placed, dropped, repeat_of, owner, by_id, head, library, shell, put_back, said, ir)
     if done[0]:
         starter_plan.commonshape.mark(done[0])  # read again: the spec's own controls and rows are on the sections now (issue 719)
         build_in = firstdraw.build_in((library or {}).get("index"), config, org_id)
@@ -1522,7 +1522,7 @@ def match_library(plan: dict, placed: dict, library: dict, ocmatch=None) -> bool
 
 
 def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict, owner: dict, by_id: dict, head: dict,
-           library, shell: bool, put_back: set = frozenset(), said: list | None = None) -> tuple[dict | None, list]:
+           library, shell: bool, put_back: set = frozenset(), said: list | None = None, ir: dict | None = None) -> tuple[dict | None, list]:
     """The spec's choices the source cannot make, on the derived plan: controls, fields, show rules, Table, reuse, the
     objects, the buttons and the contact. A rule the source gives only in words is refused unless the spec says it."""
     errors: list = []
@@ -1553,7 +1553,7 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
                 entry.pop("options", None)
             if (control, variant) == ("Checkbox", "attestation") and not entry.get("attestation_text"):
                 entry["attestation_text"] = starter_plan.linked(str(entry["label"]), (by_id.get(i) or {}).get("links"))
-            line = pastlimit.mark(plan, entry, bool(settings.get("asked_for")))
+            line = pastlimit.mark(plan, entry, settings.get("asked_for"), ir)
             if line:
                 (said if said is not None else []).append(f"line {q['line']}: {line}")
         if settings.get("statement"):

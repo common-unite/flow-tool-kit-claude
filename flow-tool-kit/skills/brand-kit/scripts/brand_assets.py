@@ -34,6 +34,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # found under python3 -I too
 import brandkit  # noqa: E402
 import brandvalues  # noqa: E402
+import kitroute  # noqa: E402
 import picturecheck  # noqa: E402
 from webfetch import POLITE, NetworkUnavailable, egress_steps  # noqa: E402
 
@@ -158,6 +159,10 @@ def store(folder, kit, role, data, source, focal=None):
             "assetName": brandkit.image_name(kit, role), **({"notes": notes} if notes else {})}
 
 
+def brandkit_receipt(folder):
+    return kitroute.read_json(pathlib.Path(folder) / brandkit.RECEIPT)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("folder", help="the brand folder, _brand/<slug>")
@@ -181,28 +186,58 @@ def main(argv=None):
         return 1
     unknown = [r for r in given if r not in (kit.get("images") or {})]
     if unknown:
-        print(f"{', '.join(unknown)}: not a picture of this kit ({', '.join(kit.get('images') or {}) or 'it has none'}).", file=sys.stderr)
+        receipt = brandkit_receipt(folder)
+        route = receipt.get("route") or [str(folder / "candidates.json"), str(folder / "picks.json")]
+        photos = lambda role: "--set=photos=" + json.dumps([*(kitroute.read_json(route[1]).get("photos") or []), given[role]])
+        print(f"{', '.join(unknown)}: not in the kit the person confirmed ({', '.join(kit.get('images') or {}) or 'it has no picture'}). Pick the file, then show the draft again:\n  "
+              + kitroute.script("brandkit.py", "picks", route[0], "--out", route[1], *(f"--set={role}={given[role]}" if role in brandkit.IMAGE_ROLES else photos(role) for role in unknown))
+              + "\n  " + kitroute.script("brandkit.py", "confirm", *route), file=sys.stderr)
         return 1
+    kept = [r for r, entry in (kit.get("images") or {}).items() if r not in roles and (entry or {}).get("md5")]
+    for role in kept:  # an update leaves it in the design system as it is; an older file here is not that picture
+        if (manifest.get(role) or {}).get("md5") not in (None, kit["images"][role]["md5"]):
+            manifest.pop(role)
+    if kept:
+        print(f"kept as they are in the design system, nothing to download: {', '.join(kept)}")
     failed, unreachable = [], {}
+    sums = brandkit_receipt(folder).get("sums") or {}  # the saved pictures' checksums, as the draft had them
+    local = lambda role: role in picked and role not in given and "://" not in str(picked[role])
+    read = {}
+    for role in filter(local, roles):  # before anything is written: one saved picture may take another's place
+        try:
+            read[role] = pathlib.Path(picked[role]).read_bytes()
+        except OSError as error:
+            read[role] = error
     for role in roles:
-        source = given.get(role) or picked.get(role)
+        source, pick = given.get(role) or picked.get(role), [picked.get(role), sums.get(role)]
+        there, crop = manifest.get(role) or {}, list(focal) if role == "banner" and focal else None
+        if role not in given and there.get("for") == pick and there.get("focal") == crop and (folder / "assets" / there["file"]).is_file():
+            print(f"{role}: assets/{there['file']}, here already")
+            continue
+        manifest.pop(role, None)  # an earlier file is not this pick's
         try:
             if role in given:
                 data = pathlib.Path(given[role]).read_bytes()
+            elif local(role):  # a picture of the saved kit, which kitroute.py gave by its file
+                data = read[role]
+                if isinstance(data, OSError):
+                    raise data
+                if sums.get(role) and hashlib.md5(data).hexdigest() != sums[role]:
+                    raise ValueError("it is not the picture the saved kit has")
             else:
                 data, _ = POLITE.body(picked[role])
         except Exception as error:
             failed.append(role)
-            print(f"{role}: {source} could not be read ({error}). Save the image and pass --file {role}=<path>.")
+            why = error.strerror if isinstance(error, OSError) and error.strerror else error
+            print(f"{role}: {source} could not be read ({why}). Save the image and pass --file {role}=<path>:\n  " + kitroute.script("brand_assets.py", a.folder, "--file") + f" {role}=<path>")
             if isinstance(error, NetworkUnavailable) or getattr(error, "code", None) == 403:  # unreachable, or refused (a chat's egress, or bot protection)
                 unreachable.setdefault(urllib.parse.urlsplit(str(source)).hostname or str(source), str(source))
             continue
         try:
-            manifest[role] = entry = store(folder, kit, role, data, source, focal)
+            manifest[role] = entry = {**store(folder, kit, role, data, source, focal), "for": pick, **({"focal": crop} if crop else {})}
         except ValueError as error:
             failed.append(role)
-            manifest.pop(role, None)  # an earlier file is not this pick's
-            print(f"{error}. With a file: --file {role}=<path>.")
+            print(f"{error}. With a file:\n  " + kitroute.script("brand_assets.py", a.folder, "--file") + f" {role}=<path>")
             continue
         notes = entry.get("notes")
         print(f"{role}: assets/{entry['file']} ({entry['width']}x{entry['height']}){' (' + '; '.join(notes) + ')' if notes else ''}")

@@ -43,10 +43,13 @@ kit the plugin ships. Exit codes: 0 drawn, 1 check errors, 3 drawn without the k
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import csv
+import io
 import json
 import pathlib
+import shlex
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -159,19 +162,26 @@ def apply_edits(plan: dict, given: list, base: pathlib.Path) -> tuple[dict, list
     """(the plan with the edits on it and what they asked for kept, a line for each edit, a line for each question kept beside another's)."""
     asked = askedfor.seen(plan, (base / "design" / "project" / "canvas.json").exists())
     # A list that changes nothing leaves the plan the very same one, its canvas is told by it (changefind.py); but the same value for what the reply left open is its answer
-    asked = asked and (edits.apply(plan, given)[0] != plan or askedfor.answers(plan, given))
-    plan = askedfor.stamped(plan) if asked else plan
+    # and so is a value the canvas shows otherwise, for a section drawn as a component of the org (askedfor.unlike)
+    now = askedfor.stamped(plan) if asked else plan
+    if asked and askedfor.unshown(now, given) or asked and (edits.apply(plan, given)[0] != plan or askedfor.answers(plan, given)):
+        plan = now
+        askedfor.leave(plan, given)
+    else:
+        asked = False
     edited, lines = edits.apply(plan, given)
     if asked:
         askedfor.record(plan, given, edited, planrules.load_ir(plan, base))
+        ladder.keep_fields(plan, edited)
     planrules.renamed(plan, edited, given)
     return edited, lines, placing.together(plan, edited)
 
 
 def settle(trial: dict, base: pathlib.Path, settings: dict, *, keep_fields: bool = False, check: bool = False, edited: bool = False, early: set | None = None, was: dict | None = None,
-           answered: set = frozenset()) -> tuple[list, list]:
+           answered: set = frozenset(), parts: set | None = None, held: set = frozenset()) -> tuple[list, list]:
     """Every rule of the design on a plan, in their one order: (what they changed, the rules' names made shorter). `early`: no first reply was READY yet, and
-    these are the questions whose control an edit set (pastlimit.early). `was`: the design before the edit; `answered`: the questions whose control the person's edit named."""
+    these are the questions whose control an edit set (pastlimit.early). `was`: the design before the edit; `answered`: the questions whose control the person's edit named.
+    `held`: those it gave a control past its limit on words that name another thing (pastlimit.unnamed). `parts`: what the edits set, when they set values of single parts alone (askedfor.only_parts): nothing else changes with them."""
     intros, ir = consistency.intros_back(trial), planrules.load_ir(trial, base)
     first = not keep_fields and not askedfor.seen(trial, (base / "design" / "project" / "canvas.json").exists())  # nobody has seen it yet
     before = [] if keep_fields else emptybox.restore(trial)  # every rule reads the whole form, whatever was left off it on the last draw (issue 754)
@@ -180,7 +190,7 @@ def settle(trial: dict, base: pathlib.Path, settings: dict, *, keep_fields: bool
     # The house defaults first, the same on every draw (consistency.py), then the field ladder and the form-type rules
     changes = (headers + (consistency.named_consents(trial) if first and not planrules.is_built(trial) else []) + brandlook.keep_before(trial) + consistency.apply(trial, planrules.load_ir(trial, base), fields=not keep_fields)
                + ([] if keep_fields else ladder.place(trial) + consistency.follow_principles(trial))  # again: on the fields the ladder placed
-               + pastlimit.at_first(trial, first, early)  # and on the first canvas no control past the design system's limit (issue 769)
+               + pastlimit.at_first(trial, first, {*(early or ()), *held})  # and on the first canvas no control past the design system's limit (issue 769)
                + ([] if keep_fields else pagesplit.apply(trial))  # a page longer than the design system's own (issue 754)
                + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
                # issue 542: a brief's suggested sections, as plan suggestions drawn on the For you to decide board
@@ -213,7 +223,11 @@ def settle(trial: dict, base: pathlib.Path, settings: dict, *, keep_fields: bool
     changes += rowcheck.apply(trial)  # last: what the build checks of repeating rows, on the section as it is drawn (issue 726)
     if askedfor.rows(trial):  # and what the person asked for on the drawn design, over every rule above (issue 754)
         changes += askedfor.restore(trial) + askedfor.build_new(trial) + placing.asked_headers(trial)
-    changes += pastlimit.at_first(trial, False, early) if early and not first else []  # nor put there by an edit before a first reply was READY (issue 776)
+    if parts and was is not None and not first and not keep_fields and not planrules.is_built(trial):
+        without = copy.deepcopy(was)
+        settle(without, base, settings, check=check)
+        changes += askedfor.hold_rest(trial, without, parts)
+    changes += pastlimit.at_first(trial, False, {*(early or ()), *held}) if (early or held) and not first else []  # nor put there by an edit before a first reply was READY (issue 776)
     changes += planrules.own_words_back(trial) + closing.answered(trial, was) if first or edited else []
     changes += pastlimit.settle(trial)  # what was asked for past the design system's limits, for the reply and the notes' board (issue 769)
     changes += pastlimit.said_first(trial, ir, first or edited and early is not None, answered)
@@ -258,7 +272,13 @@ def ruled(part: dict) -> str:
 
 def main(argv=None) -> int:
     with publish.Accepted() as accepted:  # a draw that stops on the way leaves the last accepted one as it was (issue 754)
-        return run(argv, accepted)
+        kept = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(kept):
+                return run(argv, accepted)
+        finally:
+            text = kept.getvalue()  # above everything else, where a reply is printed: the end is what a cut-off output loses (issue 785)
+            sys.stdout.write(f"{accepted.first}\n{text}" if getattr(accepted, "first", "") and "\nEND OF THE REPLY" in text else text)
 
 
 def run(argv, accepted: publish.Accepted) -> int:
@@ -277,6 +297,10 @@ def run(argv, accepted: publish.Accepted) -> int:
     ap.add_argument("--list", action="store_true", help="change nothing; print each page, section and question with the path an edit takes")
     ap.add_argument("--title", help="the canvas title (default: the first form's name)")
     ap.add_argument("--edits", metavar="FILE", help="JSON fixes for the plan, applied before the checks, all or none; - reads them from the command's input")
+    ap.add_argument("--their-words", metavar="TEXT", help="these edits are what the person asked for in a later message, in their words: a control past its limit is drawn, whatever "
+                                                            "reply went before, and the reply carries every line still owed")
+    ap.add_argument("--answered", metavar="KEY", action="append", default=[], help="the person confirmed or corrected a line of the For you to decide board: it leaves the board for good. "
+                                                                                       "The draw prints the keys, and --list prints every line with its own")
     ap.add_argument("--use-field", metavar="QUESTION=FIELD", action="append", default=[],
                     help="the person said to use a field the org already has: puts that question on it, its choices and rules with it, and draws")
     ap.add_argument("--verbose", action="store_true", help="chat mode: list every value written into the plan, not only their count")
@@ -298,19 +322,28 @@ def run(argv, accepted: publish.Accepted) -> int:
         ap.error("--shell and --next draw one plan in chat: --mode chat, one plan, no --check")
 
     paths = [pathlib.Path(p).resolve() for p in args.plans]
+    if args.mode == "chat":
+        accepted.first = replycheck.AT_THE_END.format(command=f"python3 {pathlib.Path(__file__).resolve().parent / 'reply_check.py'} {pathlib.Path(args.out).resolve() if args.out else paths[0].parent / 'design'}")
     plans = [(p, json.loads(p.read_text())) for p in paths]
     if args.list:
         print("\n".join(line for _, plan in plans for line in listed(plan)))
+        for path, plan in plans:
+            blank = boards.blanks(plan)
+            for key, line in board_lines(plan, path.parent, pathlib.Path(args.out).resolve() if args.out else paths[0].parent / "design"):
+                print(f"  board, it leaves when {blank[line]} on the form is answered: {line}" if line in blank else f"  board, --answered {key}: {line}")
         return 0
     # A plan is changed in memory and written once, when the form is drawn: a command that is refused leaves the file as it was (issue 741). A form not
     # drawn yet, run with no change of its own, keeps the rules' values on its plan, which is where its errors are then fixed.
     unwritten: list = []
     # Until a first reply was READY an edit is the run's own, whatever it says: no publish and no draw shows that a person has read an offer (issue 776)
     # (a plan of no spec has no ledger, and no reply is printed for it: nothing could ever be READY)
-    was_shown = lambda: args.mode != "chat" or replycheck.first_sent(out) or not any("ledger" in plan for _, plan in plans)  # noqa: E731
+    # What the person asked for in a message of their own after a canvas was published is theirs too, whether or not a reply was READY (issue 785)
+    was_shown = lambda: args.mode != "chat" or theirs or replycheck.first_sent(out) or not any("ledger" in plan for _, plan in plans)  # noqa: E731
     controls = lambda: {ident for what, ident, key in askedfor.named(before_edits, given) if what == "field" and key in ("control", "variant")} if args.edits else set()  # noqa: E731
     early = lambda plan: None if was_shown() else pastlimit.early(before_edits, plan, controls()) if args.edits else set()  # noqa: E731
-    change = lambda plan: {"early": early(plan), "was": before_edits if args.edits else None, "answered": controls() | pastlimit.redone(before_edits, plan) if args.edits and was_shown() else set()}  # noqa: E731
+    # Words that name another question or control, or none, are no words on this one: it is held, whoever wrote them
+    other_words = lambda plan: pastlimit.unnamed(before_edits, plan, controls() | pastlimit.redone(before_edits, plan), args.their_words, replycheck.stood(out)) if args.edits and theirs else set()  # noqa: E731
+    change = lambda plan: {"early": early(plan), "held": other_words(plan), "was": before_edits if args.edits else None, "parts": parts if args.edits else None, "answered": (controls() | pastlimit.redone(before_edits, plan)) - other_words(plan) if args.edits and was_shown() else set()}  # noqa: E731
     drawn_before = {p: bool(plan.get("ledger", {}).get("first_draw")) for p, plan in plans}
 
     def write() -> None:
@@ -346,15 +379,22 @@ def run(argv, accepted: publish.Accepted) -> int:
         except ValueError as exc:
             print(f"Stopped: {exc}. Nothing was changed.")
             return 1
+    on_canvas = bool(args.published or sentstate.sent(out, canvas_url))
+    theirs = on_canvas and bool(str(args.their_words or "").strip())
     if args.edits:
         if args.check or len(plans) != 1:
             ap.error("--edits changes one plan.json: give one plan, without --check")
         try:
             given = edits.load(args.edits)
+            owed = replycheck.owed(out) if args.mode == "chat" and on_canvas and not theirs and "ledger" in plans[0][1] and not closing.in_org(plans[0][1]) else []
+            if owed:
+                print(owed_stop(owed, again_with(ap, args, paths[0], shlex.quote(str(keptasked.write(paths[0].parent, given))))))
+                return 0  # an answer, and no failed check
             old = paths[0].parent / keptasked.FILE
             if args.edits == "-" or pathlib.Path(args.edits).resolve() != old:
                 old.unlink(missing_ok=True)  # an earlier run's: the only one there is this run's
             before_edits = copy.deepcopy(plans[0][1])
+            parts = askedfor.only_parts(before_edits, given)
             edited, lines, together = apply_edits(before_edits, given, paths[0].parent)
             if asks := acrossboxes.question(before_edits, edited):  # a question for the person, no error to work around (issue 769)
                 print(acrossboxes.stop(asks))
@@ -367,6 +407,17 @@ def run(argv, accepted: publish.Accepted) -> int:
         plans = [(paths[0], edited)]
         unwritten.append(paths[0])
         print(f"{paths[0]}: {len(lines)} edit(s) applied")
+    if args.answered:
+        if args.check or len(plans) != 1:
+            ap.error("--answered changes one plan.json: give one plan, without --check")
+        now = [(plan, dict(board_lines(plan, paths[0].parent, out))) for plan in ([before_edits] if args.edits else []) + [plans[0][1]]]
+        wrong = [f"the board has no line {key}" for key in args.answered if not any(key in rows for _, rows in now)]
+        plan, rows = now[-1]
+        wrong += [f"{key} asks about {blank[rows[key]]}, which is still on the form: write the answer there with --edits, and the line leaves by itself" for blank in [boards.blanks(plan)]
+                  for key in args.answered if rows.get(key) in blank]
+        if wrong:  # a key kept for nothing would hide a line that comes later, and brackets on the form with no question on the board are found by nobody
+            print(f"Stopped: {'; '.join(wrong)}. Nothing was changed. --list prints each line of the board with its key.")
+            return 1
     if args.use_field:
         if args.check or len(plans) != 1:
             ap.error("--use-field changes one plan.json: give one plan, without --check")
@@ -397,7 +448,13 @@ def run(argv, accepted: publish.Accepted) -> int:
     warned: dict = {}  # by plan: what the reply says of them (rulecount)
     for path, plan in plans:
         base = path.parent
-        trial = copy.deepcopy(plan)
+        trial, apart = copy.deepcopy(plan), other_words(plan)
+        trial.pop("which", None)
+        if args.edits and theirs and (open_ := pastlimit.which(before_edits, args.their_words, replycheck.stood(out))):
+            trial["which"] = [r for r in before_edits["at_first"] if r["id"] in open_]
+        for row in askedfor.rows(trial) if args.edits and theirs else []:  # the builder's note quotes them (pastlimit.note)
+            if row["what"] == "field" and row["key"] in ("variant", "control") and row["id"] in (controls() | pastlimit.redone(before_edits, plan)) - apart:
+                row["words"] = args.their_words.strip()
         changes, shorter = settle(trial, base, org_settings(config, trial), keep_fields=args.keep_fields, check=args.check, edited=bool(args.edits), **change(plan))
         changes = changes if trial != plan else []
         if args.check and changes:
@@ -410,8 +467,15 @@ def run(argv, accepted: publish.Accepted) -> int:
             print(f"{path}: updated {len(changes)} value(s)")
         for line in [] if args.check else shorter:
             print(f"REPAIRED: {line}")
-        for line in dict.fromkeys(x for x in changes if x.startswith(pastlimit.NOT_YET)):
-            print(line)
+        if args.answered:  # once the rules have run: what is kept is the line as it is drawn now, an address just made optional included
+            off = {key: line for key, line in board_lines(plan, base, out) if key in args.answered}
+            plan["answered"] = list(dict.fromkeys([*(plan.get("answered") or []), *map(boards.words_key, off.values())]))
+            unwritten.append(path)
+            print("\n".join([*(f"answered, so it is off the board: {line}" for line in off.values()), *(f"{key}: the board has no such line once this change is made" for key in args.answered if key not in off)]))
+        held = list(dict.fromkeys(x for x in changes if x.startswith(pastlimit.NOT_YET)))
+        if held:  # with the one command that goes on, so nobody looks for it in the source (issue 785)
+            command = again_with(ap, args, path, shlex.quote(json.dumps(pastlimit.their_edits(plan, (early(plan) or set()) | apart))), drawn=True)
+            print("\n".join([*held, f"  {pastlimit.GO_ON}: {command}", f"  {CALLS_SINCE}"]))
         for line in changes if args.mode == "code" or args.check or args.verbose else []:
             print(f"  {line}")
         settings = org_settings(config, trial)
@@ -494,7 +558,7 @@ def run(argv, accepted: publish.Accepted) -> int:
             shot = files.get(f"source-{slug}")
             # Every picture as a plain <img src>, in both modes: a component would draw it as an inline style url() (issue 492)
             ctx = boards.Ctx(reusedcomponent.as_reused(plan), images, slug, planrules.load_ir(plan, base), image_tags=True,
-                             org_style=boards.org_style_line(plan, base) if after_first else None)
+                             org_style=boards.org_style_line(plan, base) if after_first else None, details=[*closing.details(plan), *orgread.listed(plan, base)] if args.mode == "chat" else ())
             ctxs.append(ctx)
             form_boards = boards.form_boards(ctx, images.get(f"source-{slug}"), publish.pixel_size(shot) if shot else (0, 0))
             if not talk:  # a step of a canvas that is still being drawn: the notes come once, with its last sections
@@ -602,7 +666,7 @@ def run(argv, accepted: publish.Accepted) -> int:
                          "\"Your brand kit can be made from your website as its own step, once for your organization, and this canvas "
                          "restyled with it.\""))
         closing_out += [f'    {closing.REUSED}: "{line}"' for line in closing.reuses(plan)]
-        closing_out += [f'    {closing.CHOICES}: "{line}"' for line in closing.choices(plan)]
+        closing_out += [f'    {closing.CHOICES}: "{line}"' for line in closing.some_choices(plan)]
         closing_out += [f'    {closing.STATED}: "{line}"' for line in fieldnames.unchecked(plan, base)]
         closing_out += [f"    {line}" for line in closing.facts(plan, planrules.load_ir(plan, base), args.mode == "chat", urls)]
         closing_out += [f'    {closing.ORG}: "{line}"' for line in orgread.lines(plan, base)]
@@ -670,11 +734,15 @@ def run(argv, accepted: publish.Accepted) -> int:
         if finished:
             looks = " ".join(f"{brandlook.said(plan)}{publish.banner_said(plan)}" for _, plan, _ in real)
             link = f"Your canvas: {canvas_url or '<the canvas URL, written out>'}"
-            before = replycheck.stood(out) if args.edits or args.use_field else None  # None: no first reply was READY, so it is said whole
+            before = replycheck.stood(out) if args.edits or args.use_field or args.answered else None  # None: no first reply was READY, so it is said whole
             again = [x for _, plan, _ in real for x in pastlimit.again(plan, pastlimit.early(before_edits, plan, controls()))] if args.edits else []
-            say = lambda *more: closing.reply(closing_out, opening(triples, before is not None).strip('"'), looks, link, *more)  # noqa: E731
+            # "Updated" is said of a board these calls bring to the canvas, and of nothing else (issue 785)
+            same = before is not None and not any(str(name).endswith(".dc.html") for batch in batches["batches"] for name in batch)
+            say = lambda *more: closing.reply(closing_out, opening(triples, before is not None, same).strip('"'), looks, link, *more, same)  # noqa: E731
             whole, closing_out = say(None, again), say(before, again)
-            replycheck.keep(out, closing_out, whole)
+            applied = args.use_field or args.edits and (not same or edits.apply(before_edits, given)[0] != before_edits)
+            nothing = before is not None and not applied and not replycheck.news(closing_out, before) and not replycheck.owed(out)
+            replycheck.keep(out, closing_out, whole, unsettled, nothing)
             closing_out.insert(0, replycheck.HOW.format(command=f"python3 scripts/reply_check.py {out}"))
             if unsettled:
                 closing_out.insert(0, "Correct what the Round line above names first: the draw that settles it prints the reply again, and that one is said.")
@@ -707,6 +775,37 @@ def run(argv, accepted: publish.Accepted) -> int:
     return 0
 
 
+CALLS_SINCE = "When calls printed below went through before that, add --published all to it, or --published with how many did."
+
+
+def board_lines(plan: dict, base: pathlib.Path, out: pathlib.Path) -> list[tuple[str, str]]:
+    """(its key, the line) of each line of the For you to decide board, as the draw writes it."""
+    style = boards.org_style_line(plan, base) if sentstate.sent(out, plan.get("canvas_url")) else None
+    return boards.decided(boards.Ctx(reusedcomponent.as_reused(plan), slug=base.name, ir=planrules.load_ir(plan, base), org_style=style))
+
+
+def again_with(ap: argparse.ArgumentParser, args, path: pathlib.Path, given: str, drawn: bool = False) -> str:
+    """This command again with the person's words on it and these edits (`given`, quoted): every other option this run had, so it draws the same canvas. `drawn`: this run went through, so
+    what it wrote down already (a picture, an answered line, a field to use) is not done twice. The publishes this run confirmed are recorded, so none is said again: --published all
+    after --published 1 recorded a call nobody made, and its boards were never sent (issue 785)."""
+    done = {"help", "plans", "edits", "their_words", "published", *(("record_blobs", "answered", "use_field") if drawn else ())}
+    words = ["python3", shlex.quote(str(pathlib.Path(__file__).resolve())), shlex.quote(str(path))]
+    for option in ap._actions:
+        value = getattr(args, option.dest, None)
+        if option.dest in done or value in (None, False, []) or value == option.default and option.dest != "mode":
+            continue
+        for one in [None] if value is True else value if isinstance(value, list) else [value]:
+            words += [option.option_strings[0]] + ([] if one is None else [shlex.quote(str(pathlib.Path(one).resolve() if option.dest in ("out", "config", "kit") else one))])
+    return " ".join([*words, f'--edits {given} --their-words "<what they wrote>"'])
+
+
+def owed_stop(reply: list, command: str) -> str:
+    """An edit over a design whose last printed reply was not READY (issue 785): what to run when the person asked for it, what to send when they have not."""
+    return "\n".join(["Stopped, and nothing was changed: the last reply printed about this design was never READY, so the person has not read all of it.",
+                      f"THEY WROTE SINCE, and ask for this change: run {command}", "It draws the change, and its reply carries every line still owed.",
+                      "THEY HAVE NOT WRITTEN SINCE: the change waits for them. Check and send this reply now, with one line of yours that offers it:", *reply])
+
+
 def record_command(paths: list, mode: str, sent: bool = True) -> str:
     """The draw that records the pictures' urls and shows them: only the boards with a picture change."""
     return f"python3 scripts/draw_plan.py {' '.join(str(p) for p in paths)} --mode {mode}{' --published all' if sent else ''} --record-blobs"
@@ -720,9 +819,11 @@ def canvasimages_check(out: pathlib.Path, written: list) -> list[str]:
     return publish.canvasimages.check(files, json.loads(blobs.read_text()) if blobs.exists() else {})
 
 
-def opening(triples: list, changed: bool = False) -> str:
+def opening(triples: list, changed: bool = False, same: bool = False) -> str:
     """The reply's own first sentence. Without one, claude.ai shows a line written between two steps as the heading."""
     names = [buildlist.visible_title(plan) or slug for slug, plan, _ in triples]
+    if same:
+        return f'"The boards of the {names[0]} design are as they were."' if len(names) == 1 else '"The boards of the designs are as they were."'
     if changed:
         return f'"The {names[0]} design is updated on its canvas."' if len(names) == 1 else '"The designs are updated on their canvas."'
     return f'"The {names[0]} design is ready to review on its canvas."' if len(names) == 1 else '"The designs are ready to review on their canvas."'

@@ -11,7 +11,8 @@ import pathlib
 import re
 
 FILE, SENT = "reply.json", "reply-sent.json"
-HOW = "Before you send the reply below: {command} - <<'REPLY' ... your whole reply ... REPLY. It prints READY, or your reply whole with each line it left out put in: give it that one the same way, and send it once it is READY. A change after a reply that never was READY prints the first one whole again."
+HOW = "This is the reply, and there is no other. Before you send it: {command} - <<'REPLY' ... your whole reply ... REPLY prints READY, or your reply whole with each line it left out put in: give it that one the same way, and send it once it is READY. The next --edits stops until it was."
+AT_THE_END = "The reply to send is the last thing printed here. When this output is cut off before it, {command} prints it whole."
 LINK = "Your canvas: "
 COUNTED = re.compile(r"^(\d+)\. ")
 
@@ -25,10 +26,11 @@ def lines(reply: list) -> list[str]:
     return [COUNTED.sub("", x) for x in reply[1:end] if x.strip() and not x.startswith(("(", *heads))]
 
 
-def keep(out: pathlib.Path, reply: list, whole: list | None = None) -> None:
-    """The printed reply's own lines, and every line that stands with it (`whole`, a change's reply says the new ones alone)."""
+def keep(out: pathlib.Path, reply: list, whole: list | None = None, unsettled: bool = False, nothing: bool = False) -> None:
+    """The printed reply as it is, its own lines, and every line that stands with it (`whole`, a change's reply says the new ones alone). `unsettled`: a Round line asks for one
+    more draw before any reply is sent. `nothing`: a change's reply over no change and with no new line, which nobody is owed."""
     out.mkdir(parents=True, exist_ok=True)
-    (out / FILE).write_text(json.dumps({"lines": lines(reply), "stands": lines(whole or reply)}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out / FILE).write_text(json.dumps({"lines": lines(reply), "stands": lines(whole or reply), "printed": reply, **({"unsettled": True} if unsettled else {}), **({"nothing": True} if nothing else {})}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def _mark(out: pathlib.Path) -> pathlib.Path:
@@ -48,7 +50,30 @@ def ready(out: pathlib.Path) -> None:
     """A reply was READY. The one thing that says a reply was sent (issue 776): no draw, no publish and no reply that was NOT READY does. What stood with it is what a
     change's reply need not say again; a build's reply holds no first one."""
     kept, held = _read(out / FILE), _read(_mark(out))
-    _mark(out).write_text(json.dumps({**held, "ready": True, **({"stood": kept["stands"]} if "stands" in kept else {})}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    _mark(out).write_text(json.dumps({**held, "ready": True, **({"stood": kept["stands"], "sent": kept["lines"]} if "stands" in kept else {})}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def owed(out: pathlib.Path) -> list[str]:
+    """The last reply that was printed about this design, whole, while it was not READY; [] when it was, or a Round line still asks for a draw before it (issue 785: a draft was
+    refused, a short one went out as it was, and nothing the chat ran after it said so)."""
+    kept = _read(out / FILE)
+    from . import closing
+    held, said = _read(_mark(out)), kept.get("lines") or []
+    # A draw that only brought a picture prints the whole reply again, over the same lines: its opening is the one line that differs from the change's reply they have read
+    again = said if str((kept.get("printed") or [""])[0]).startswith((closing.CHANGE, closing.SAME)) else said[1:]
+    was_read = held.get("sent") == said or bool(again) and set(again) <= set(held.get("stood") or [])
+    return [] if not kept.get("printed") or kept.get("unsettled") or kept.get("nothing") or was_read else kept["printed"]
+
+
+def news(reply: list, before: set) -> list[str]:
+    """The lines of a change's reply that say something: not its opening, the version, the link, nor a line they had."""
+    return [x for x in lines(reply)[1:] if x not in before and not x.startswith((LINK, "Flow Tool Kit"))]
+
+
+def printed(out: pathlib.Path) -> list[str]:
+    """The reply to send, whole, as the draw printed it."""
+    kept = _read(out / FILE)
+    return kept.get("printed") or ["THE REPLY, said as printed:", *(kept.get("lines") or []), "END OF THE REPLY"]
 
 
 def was_sent(folder: pathlib.Path) -> bool:
@@ -71,7 +96,7 @@ def from_elsewhere(out: pathlib.Path, canvas_url: str | None) -> None:
 
 def new_design(out: pathlib.Path) -> None:
     """A design nobody has seen is drawn here: no reply about it was READY."""
-    held = {k: v for k, v in _read(_mark(out)).items() if k not in ("stood", "elsewhere")}
+    held = {k: v for k, v in _read(_mark(out)).items() if k not in ("stood", "elsewhere", "sent")}
     if _mark(out).is_file():
         _mark(out).write_text(json.dumps(held, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 

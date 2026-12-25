@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
 """The confirmed brand kit, brand-kit.json: build it from the person's picks, check it, and hand its values to other skills.
 
+    python3 brandkit.py start --org "<Organization>" --site <main website> [--program <page>] [--previous <the kit read from its design system>]
     python3 brandkit.py contrast <hex> [<hex> ...]
-    python3 brandkit.py picks <candidates.json> --numbers "2 8 11" --out <picks.json> [--name "<brand name>"]
-    python3 brandkit.py confirm <candidates.json> <picks.json> --out <brand-kit.json> [--previous <the kit read from its design system>] [--confirmed]
+    python3 brandkit.py picks <candidates.json> --numbers "2 8 11" --out <picks.json> [--name "<brand name>"] [--set <key>=<value> ...]
+    python3 brandkit.py confirm <candidates.json> <picks.json> [--picker=<link> | --as-found] [--previous <the kit read from its design system>]
+                                [--whose=organization | --whose=form --design=<name>] [--where=this-form|org-wide|claude] [--draft=<id>] [--confirmed]
     python3 brandkit.py validate <brand-kit.json>
     python3 brandkit.py tokens <brand-kit.json>
     python3 brandkit.py global-styles <brand-kit.json> --org-wide [--export <exported.json>] --out <global-styles-import.json>
     python3 brandkit.py plan-style <brand-kit.json> [--plan-dir _forms/<slug>] [--config flow-tool-kit.json] [--org <org Id>]
                                    [--from-kit <the kit's link> --index <its project/design-system.json>]
 
+start          the first command: the line a chat's first reply says, the brand's folder (its name comes from the organization's name,
+               or from the kit that exists), and the commands that come next with that folder in them. Makes the folder.
 contrast       each color's contrast with white, and the darkened shade that reaches 4.5:1 when it falls short.
 picks          picks.json from candidates.json's numbered `chatPicks`, numbers kept internal (the person picks in the picker,
                never by number): --numbers "" is every recommendation, the picker's pre-selected picks. A pick given no
                number keeps the recommendation. `names` holds each pick by its name, to say back.
-confirm        writes brand-kit.json in the plugin's shared format (../../shared/standards/brand-kit.md): brand color and
-               heading color darkened to 4.5:1 on white when needed (the original kept as the accent), fonts with their
-               CSS stacks, each picked picture by what it is for, the voice. --previous raises the version. --confirmed, only
-               after the person said yes to the summary, dates the kit and writes confirmed.json beside it; without it the
-               kit is a draft, and a draft, a placeholder name or a brand-kit.json the confirm step did not write (or that
-               changed since) is not published, and nothing of it goes to an org.
+confirm        three runs of one command (kitroute.py). The first shows the draft and the first question, the second (--whose) the second
+               question, and the last (--confirmed, on the person's yes) writes brand-kit.json in the plugin's shared format
+               (../../shared/standards/brand-kit.md) and confirmed.json beside it. Until then nothing is saved. Each run prints the
+               next command with the draft's id; an id that is not the current draft's is refused and the draft is shown again.
+               Brand color and heading color are darkened to 4.5:1 on white when needed. An update (kitupdate.py) keeps every
+               value nobody asked to change. A brand-kit.json the confirm step did not write is never published.
 validate       the format check every reader relies on. Exit 1 with the problems listed.
 tokens         the Form Style values the kit sets, by Global Styles token name (--ftk-color-primary and so on).
 global-styles  (only with --org-wide: the person, asked for this save, said org-wide) the paste-in file for Form Builder's Global Styles, Import, when the org refuses the API write: the org's
@@ -152,17 +156,18 @@ def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=
     """brand-kit.json from the candidates and the person's picks, plus a list of warnings to tell them. `confirmed` only when
     the person said yes to the summary. What belongs to one org (its names for the pictures, whether the brand goes org-wide) is
     never in the kit. `slug` is the brand folder's name: an update of another name does not carry the old one along. A value the
-    scan read that a kit cannot hold is left out and said; one the person picked is refused by validate."""
+    scan read that a kit cannot hold is left out and said; one the person picked is refused by validate. An update of a saved kit
+    is kitupdate.py's: it keeps every value nobody asked to change."""
+    if previous:
+        import kitupdate
+        return kitupdate.update(candidates, picks, previous, today, confirmed, slug)
     warnings = []
     defaults = candidates.get("defaults") or {}
     pick = lambda key: picks[key] if key in picks else defaults.get(key)
-    brand_name = picks.get("brandName") or candidates.get("brandName") or (previous or {}).get("brandName")
+    brand_name = picks.get("brandName") or candidates.get("brandName")
     if not brand_name:
         raise ValueError("no brand name: put brandName in the picks")
-    slug = slugify(slug or candidates.get("slug") or (previous or {}).get("slug") or brand_name)
-    if (previous or {}).get("slug") and previous["slug"] != slug:
-        warnings.append(f"This kit is {slug} now, and was {previous['slug']}: an org's names for its pictures are kept under the old one, so load "
-                        "them again where they are used (a picture an org has is found, not loaded twice).")
+    slug = slugify(slug or candidates.get("slug") or brand_name)
 
     def usable(key, value, ok):
         if key in picks or ok(value):
@@ -212,12 +217,9 @@ def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=
     lacks = not link_covers(href, {f: google[f] for f in chosen if f in google})
     if not pick("fontsHref") and google and (lacks or href == google_fonts_href(google)):
         href = google_fonts_href(google, chosen)  # one link, with only the fonts picked; the site's own link stays as it is
-    loaded = google_families(href or "")
-    missing = [f for f in dict.fromkeys(chosen) if loaded and f not in loaded and f.lower() not in SYSTEM_FONTS]
-    if missing:
-        warnings.append(f"The font link does not load {' or '.join(missing)}: the site gets it another way. Ask where it comes from, or pick a Google font.")
     if href and fonts and usable("fontsHref", href, brandvalues.HREF.fullmatch):
         fonts["href"] = href
+    warnings += font_notes(chosen, fonts.get("href"))
 
     style = {}
     for key in ("cornerRadius", "buttonRadius", "headingWeight", "buttonStyle"):
@@ -236,11 +238,9 @@ def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=
             images[role] = {}
             files[role] = image["url"]
     photos = [p for p in (resolve_image(candidates, ref) for ref in (pick("photos") or [])) if p]
-    for n, image in enumerate(photos):
-        label = re.sub(r"\.[a-z]+$", "", "".join(c for c in (image.get("label") or "") if brandvalues.text_problem(c, empty=True) is None))[:40].strip() or str(n + 1)
-        role = "photos/" + slugify(label)
-        while role in images:
-            role = f"{role}-{n + 1}"
+    for image in new_photos(photos, files):
+        label = photo_label(image) or str(len(images) + 1)
+        role = photo_role(label, images)
         images[role] = {"label": label}
         files[role] = image["url"]
     if "logo" in images:
@@ -248,12 +248,12 @@ def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=
     if "banner" in images and picks.get("bannerAltText"):
         images["banner"]["alt"] = picks["bannerAltText"]
     if any(image and image.get("people") for image in [resolve_image(candidates, pick(r)) for r in IMAGE_ROLES] + photos):
-        warnings.append("A picked photo shows identifiable people: confirm the organization has their permission before it goes public.")
+        warnings.append(PEOPLE)
 
     voice = {}
     given = pick("voice") or {}
     for key in ("adjectives", "do", "avoid", "sampleHeadings", "sampleButtons"):
-        values = [v.strip() for v in (given.get(key) or []) if str(v).strip()] if all(isinstance(v, str) for v in given.get(key) or []) else given[key]
+        values = voice_list(given.get(key))
         if values:
             voice[key] = values
     if "sampleButtons" not in voice and candidates.get("buttons"):
@@ -263,8 +263,8 @@ def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=
 
     kit = {
         "brandName": brand_name,
-        "version": int((previous or {}).get("version") or 0) + 1,
-        "source": candidates.get("source") or picks.get("source") or "",
+        "version": 1,
+        "source": picks.get("source") or candidates.get("source") or "",
         "slug": slug,
         "colors": colors,
         "fonts": fonts,
@@ -282,17 +282,84 @@ def confirm(candidates, picks, previous=None, today=None, confirmed=False, slug=
         kit["placeholder"] = True
         warnings.append(f"{brand_name} is a placeholder, not the organization's name. Ask for the real name; until then the kit "
                         "cannot be saved.")
-    if candidates.get("programPage"):
-        kit["programPage"] = candidates["programPage"]
+    if picks.get("programPage") or candidates.get("programPage"):
+        kit["programPage"] = picks.get("programPage") or candidates["programPage"]
     if picks.get("bannerFocal"):
         kit["bannerFocal"] = picks["bannerFocal"]
     return kit, files, warnings
 
 
+PEOPLE = "A picked photo shows identifiable people: confirm the organization has their permission before it goes public."
+
+
+def photo_label(image):
+    return re.sub(r"\.[a-z]+$", "", "".join(c for c in (image.get("label") or "") if brandvalues.text_problem(c, empty=True) is None))[:40].strip()
+
+
+# The last word of every slot a kit's own pictures and a design system's purposes have (brand_system.py): never a photo's name, so
+# a photo labelled "Tile" cannot take the tile's place
+RESERVED = ("logo", "logo-alternate", "favicon", "header", "banner", "tile", "form", "program", "thank-you", "email-header")
+
+
+def photo_role(label, *taken):
+    """photos/<name> for a label: never a reserved name, nor one that is in `taken`."""
+    name = slugify(label)
+    role = base = "photos/" + (f"{name}-photo" if name in RESERVED else name)
+    number = 1
+    while any(role in names for names in taken):
+        number += 1
+        role = f"{base}-{number}"
+    return role
+
+
+def new_photos(photos, files):
+    """The photos once each: a site can list one picture twice."""
+    seen = {address for role, address in files.items() if role.startswith("photos/")}
+    return [p for p in photos if p["url"] not in seen and not seen.add(p["url"])]
+
+
+def candidates_mark(candidates):
+    """The mark of one scan's candidates. Picks name pictures by their number in it, so they are good for that scan alone."""
+    content = {k: v for k, v in candidates.items() if k not in ("chatPicks", "previousFile", "slug")}
+    return hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+
+
+def voice_list(values):
+    """One of the voice's lists with its blanks gone; what is not a list of texts stays as it is, for validate to refuse."""
+    values = values or []
+    return [v.strip() for v in values if v.strip()] if isinstance(values, list) and all(isinstance(v, str) for v in values) else values
+
+
+def font_notes(families, href):
+    """What is true of each font the link does not load. A link that is not Google's is not read, so nothing is said of what it loads."""
+    loaded = google_families(href or "")
+    if href and not loaded:
+        return ["The kit's font link is not a Google Fonts link, so which fonts it loads was not checked."]
+    return [f"No font link in the kit loads {f}: it shows where the page already loads it, and elsewhere as {font_stack(f).split(', ', 1)[1].split(',')[0]}. "
+            "Ask for the font's own link, or offer a Google font." for f in dict.fromkeys(families) if f not in loaded and f.lower() not in SYSTEM_FONTS]
+
+
 # ---- validate ---------------------------------------------------------------------------------------------------------
 
-def validate(kit):
-    """Every problem, as plain sentences: what each value may be (brandvalues.py, shared), and what a kit must have."""
+def too_light(kit):
+    """The colors of a kit that text does not read on: {key: contrast with white}."""
+    colors = kit.get("colors") if isinstance(kit.get("colors"), dict) else {}
+    return {key: contrast(colors[key]) for key in ("primary", "heading")
+            if isinstance(colors.get(key), str) and brandvalues.COLOR.fullmatch(colors[key]) and contrast(colors[key]) < MIN_CONTRAST}
+
+
+def kit_problems(folder, kit):
+    """`validate` for a kit confirmed in this folder: a too light color the saved kit had, and the update left alone, is not refused."""
+    try:
+        receipt = json.loads((pathlib.Path(folder) / RECEIPT).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        receipt = {}
+    return validate(kit, receipt.get("tooLight") or () if isinstance(receipt, dict) else ())
+
+
+def validate(kit, kept=()):
+    """Every problem, as plain sentences: what each value may be (brandvalues.py, shared), and what a kit must have. `kept`: the colors
+    an update keeps as the saved kit had them, too light or not."""
     problems = brandvalues.problems(kit)
     if not isinstance(kit, dict):
         return problems
@@ -303,10 +370,9 @@ def validate(kit):
         need(key not in kit, f"{key}: an older kit (it holds one org's own names or choice). Bring it in: kit_artifact.py older")
     colors, images = ({} if not isinstance(kit.get(k, {}), dict) else kit.get(k, {}) for k in ("colors", "images"))
     need("primary" in colors, "colors.primary: the brand color is required")
-    for key in ("primary", "heading"):
-        value = colors.get(key)
-        if isinstance(value, str) and brandvalues.COLOR.fullmatch(value) and contrast(value) < MIN_CONTRAST:
-            problems.append(f"colors.{key}: {value} has {contrast(value):.2f}:1 on white; it needs 4.5:1 (brandkit.py contrast)")
+    for key, value in too_light(kit).items():
+        if key not in kept:
+            problems.append(f"colors.{key}: {colors[key]} has {value:.2f}:1 on white; it needs 4.5:1 (brandkit.py contrast)")
     if isinstance(images.get("logo"), dict):
         need("alt" in images["logo"], "images.logo.alt: the logo needs alt text (usually the organization's name)")
     return problems
@@ -337,10 +403,10 @@ def confirmation_mark(kit):
     return hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def write_receipt(folder, kit, came_from):
+def write_receipt(folder, kit, came_from, **more):
     """Record the person's yes to these values: `came_from` is `picks` (their picks and their yes to the summary), `older file`
-    or `artifact` (a kit published before, read back)."""
-    receipt = {"mark": confirmation_mark(kit), "confirmedOn": kit.get("confirmedOn"), "from": came_from}
+    or `artifact` (a kit published before, read back). `more`: what kitroute.py adds (whose it is, where it goes, how the pictures were taken)."""
+    receipt = {"mark": confirmation_mark(kit), "confirmedOn": kit.get("confirmedOn"), "from": came_from, **more}
     (pathlib.Path(folder) / RECEIPT).write_text(json.dumps(receipt, indent=1) + "\n", encoding="utf-8")
 
 
@@ -455,7 +521,8 @@ def picks_from_numbers(candidates, text, brand_name=None):
     """picks.json from the numbers the person answered with. Two numbers for one pick: the later one (photos keep them all).
     Raises ValueError on a number that is not in the list."""
     listed = {entry["n"]: entry for entry in candidates.get("chatPicks") or []}
-    picks = {"brandName": brand_name or candidates.get("brandName") or ""}
+    picks = {"brandName": brand_name or candidates.get("brandName") or "", "from": "numbers" if re.search(r"\d", text or "") else "recommendations",
+             "of": candidates_mark(candidates)}
     photos, names = [], {}
     for number in (int(n) for n in re.findall(r"\d+", text or "")):
         entry = listed.get(number)
@@ -479,10 +546,63 @@ def picks_from_numbers(candidates, text, brand_name=None):
     return picks
 
 
+PICK_TEXTS = ("brandName", "primary", "heading", "accent", "background", "bodyFont", "headingFont", "fontsHref", "cornerRadius", "buttonRadius", "headingWeight", "buttonStyle",
+              "logoAltText", "bannerAltText", "assetPrefix", "source", "programPage", "design")
+PICK_DATA = ("logo", "logoAlternate", "favicon", "banner", "tile", "photos", "voice", "bannerFocal", "placeholder", "notes")
+
+
+def picks_file(a):
+    """What `picks` writes: the answer in words (--numbers), or the file that is there, with each pick the person asked for (--set)."""
+    import kitroute
+    candidates = load(a.candidates)
+    again = lambda *more: "  " + kitroute.script("brandkit.py", "picks", a.candidates, "--out", a.out, *more)
+    if a.numbers is None and not (a.set or a.name):
+        raise Stop("Say what to write. For every recommendation run:\n" + again("--numbers=") + "\nFor a change of the picks that are there:\n" + again() + " --set=<key>=<value>")
+    if a.numbers is None and not pathlib.Path(a.out).is_file():
+        raise Stop(f"{a.out} is not there yet. Read the document the picker saved into it, or, on \"go with your recommendations\", run:\n" + again("--numbers="))
+    picks = picks_from_numbers(candidates, a.numbers, a.name) if a.numbers is not None else load(a.out)
+    if picks.get("of") not in (None, candidates_mark(candidates)):
+        raise Stop(f"{a.out} was made from another scan's pictures, and its numbers mean others here. Show the picker again, or, on \"go with your recommendations\", run:\n" + again("--numbers="))
+    if a.name:
+        picks["brandName"] = a.name
+        picks.pop("placeholder", None)
+    here = lambda value: str(pathlib.Path(value).resolve()) if isinstance(value, str) and "://" not in value and not value.isdigit() and pathlib.Path(value).is_file() else value
+    for item in a.set:
+        key, _, value = item.partition("=")
+        if key not in PICK_TEXTS + PICK_DATA:
+            raise ValueError(f"--set {key}: not a pick. They are {', '.join(PICK_TEXTS + PICK_DATA)}")
+        try:
+            read = json.loads(value)
+        except ValueError:
+            read = value
+        picks[key] = read if key in PICK_DATA or read is None else value
+        if key in IMAGE_ROLES or key == "photos":  # a file the person gave: found from any folder
+            picks[key] = [here(x) for x in read] if isinstance(read, list) else here(read)
+        if key == "brandName":
+            picks.pop("placeholder", None)
+        picks["set"] = [k for k in picks.get("set") or [] if k != key] + [key]  # said in the draft: not the picker's
+        if key == "voice" and isinstance(read, dict):  # the lists it names; the others stay
+            picks[key] = {**(picks_voice(candidates, a) or {}), **read}
+    return picks
+
+
+def picks_voice(candidates, a):
+    """The voice before --set: the one in the picks file, else the recommended one."""
+    there = load(a.out) if a.numbers is None else picks_from_numbers(candidates, a.numbers)
+    return there.get("voice") or (candidates.get("defaults") or {}).get("voice")
+
+
+class Stop(ValueError):
+    """A refusal said whole, with the command that goes on."""
+
+
 def main(argv=None):
     """A refusal ends with exit code 1, whatever refused it."""
     try:
         return command(argv)
+    except Stop as stop:
+        print(stop, file=sys.stderr)
+        return 1
     except (ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError) as error:
         print(f"refused: {str(error)[:400]}", file=sys.stderr)
         return 1
@@ -491,20 +611,31 @@ def main(argv=None):
 def command(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("contrast")
+    p = sub.add_parser("start", help="the first command: the version line, the brand's folder and the next commands")
+    p.add_argument("--org", help="the organization's name, as the person gives it (default: the previous kit's)")
+    p.add_argument("--site", help="its main website (default: the previous kit's)")
+    p.add_argument("--program", help="the page of the program the form serves")
+    p.add_argument("--previous", help="the kit read from its design system, when one exists")
+    p = sub.add_parser("contrast", help="a color's contrast with white, and the shade that reaches 4.5:1")
     p.add_argument("colors", nargs="+")
-    p = sub.add_parser("picks")
+    p = sub.add_parser("picks", help="picks.json for an answer in words, such as \"go with your recommendations\"")
     p.add_argument("candidates")
-    p.add_argument("--numbers", required=True, help='the person\'s answer, "2 8 11"; "" keeps every recommendation')
+    p.add_argument("--numbers", help='the person\'s answer, "2 8 11"; "" keeps every recommendation; left out, the file as it is, for --set')
+    p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="one pick the person asked for, such as primary=#2f6b3a; null picks nothing (repeatable)")
     p.add_argument("--name", help="the brand name, when the person gave or corrected it")
-    p.add_argument("--out", required=True)
-    p = sub.add_parser("confirm")
+    p.add_argument("--out", required=True, help="the picks.json to write, in the brand's folder")
+    p = sub.add_parser("confirm", help="brand-kit.json from the picks: a draft, then confirmed on the person's yes")
     p.add_argument("candidates")
     p.add_argument("picks")
-    p.add_argument("--out", required=True)
-    p.add_argument("--previous", help="the kit read from its design system, when this is an update")
-    p.add_argument("--today")
-    p.add_argument("--confirmed", action="store_true", help="only after the person said yes to the summary: dates the kit")
+    p.add_argument("--picker", metavar="LINK", help="the published picker's link, which the person was given (once; `opened` with no artifact tool)")
+    p.add_argument("--as-found", action="store_true", help="only when the person said to use the pictures as found, without the picker")
+    p.add_argument("--whose", choices=("organization", "form"), help="the person's answer to whose the kit is")
+    p.add_argument("--design", help="with --whose form: the form's or program's name")
+    p.add_argument("--where", choices=("this-form", "org-wide", "claude"), help="their answer to where it goes; claude is no org: the kit only")
+    p.add_argument("--draft", metavar="ID", help="the id the draft printed with this command")
+    p.add_argument("--confirmed", action="store_true", help="only on the person's yes to that draft: writes the kit and dates it")
+    p.add_argument("--previous", help="the kit read from its design system, when this is an update (default: the one the picker was made with)")
+    p.add_argument("--today", help=argparse.SUPPRESS)
     p = sub.add_parser("validate")
     p.add_argument("kit")
     p = sub.add_parser("tokens")
@@ -512,7 +643,7 @@ def command(argv=None):
     p = sub.add_parser("global-styles")
     p.add_argument("kit")
     p.add_argument("--export", help="the JSON from Global Styles, Export (leave out when nothing is saved)")
-    p.add_argument("--out", required=True)
+    p.add_argument("--out", required=True, help="the file for Global Styles, Import")
     p.add_argument("--org-wide", action="store_true", help="only when the person, asked for this save, said org-wide: it changes every form with no style of its own")
     p = sub.add_parser("plan-style")
     p.add_argument("kit")
@@ -521,8 +652,13 @@ def command(argv=None):
     p.add_argument("--org", help="the org's Id in it (default: the only org there)")
     p.add_argument("--from-kit", help="the brand kit's link: with --index, its pictures are copied to the canvas (images_from_kit)")
     p.add_argument("--index", help="the kit's project/design-system.json, which holds each picture's asset id")
+    import kitroute  # it imports this module, so only when a command runs
+    argv = kitroute.names_joined(sys.argv[1:] if argv is None else list(argv))
     a = parser.parse_args(argv)
 
+    if a.command == "start":
+        print("\n".join(kitroute.start(a.org, a.site, a.program, a.previous)))
+        return 0
     if a.command == "contrast":
         for value in a.colors:
             hex_color = normalize_hex(value)
@@ -531,48 +667,21 @@ def command(argv=None):
             print(f"{hex_color}: {ratio:.2f}:1 on white" + ("" if fixed == hex_color else f"; {fixed} reaches {contrast(fixed):.2f}:1"))
         return 0
     if a.command == "picks":
-        try:
-            picks = picks_from_numbers(load(a.candidates), a.numbers, a.name)
-        except ValueError as error:
-            print(error, file=sys.stderr)
-            return 1
+        picks = picks_file(a)
         pathlib.Path(a.out).write_text(json.dumps(picks, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-        print(f"{a.out}: {', '.join(k for k in picks if k not in ('brandName', 'names')) or 'every recommendation'}")
+        print(f"{a.out}: {', '.join(k for k in picks if k not in ('brandName', 'names', 'from', 'of', 'set')) or 'every recommendation'}")
         for pick, name in (picks.get("names") or {}).items():
             print(f"  {pick}: {'; '.join(name) if isinstance(name, list) else name}")
         return 0
     if a.command == "confirm":
-        previous = load(a.previous) if a.previous else None
-        problems = brandvalues.problems(previous) if previous else []
-        if problems:
-            print("the previous kit cannot be used:\n" + "\n".join(problems), file=sys.stderr)
-            return 1
-        kit, files, warnings = confirm(load(a.candidates), load(a.picks), previous, a.today, a.confirmed,
-                                       pathlib.Path(a.out).resolve().parent.name)
-        problems = validate(kit)
-        if problems:
-            print("\n".join(problems), file=sys.stderr)
-            return 1
-        out = pathlib.Path(a.out)
-        out.write_text(json.dumps(kit, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-        (out.parent / "picked-files.json").write_text(json.dumps(files, indent=1) + "\n", encoding="utf-8")
-        if a.confirmed:
-            write_receipt(out.parent, kit, "picks")
-        else:
-            (out.parent / RECEIPT).unlink(missing_ok=True)  # a draft: an earlier yes is not a yes to these values
-        for w in warnings:
-            print("note:", w)
-        print(f"{out}: {kit['brandName']} version {kit['version']}, {'confirmed' if a.confirmed else 'a draft until the person confirms it'}, "
-              f"{len(kit['images'])} pictures; picked image addresses in "
-              f"{out.parent / 'picked-files.json'}")
-        return 0
+        return kitroute.confirm(a)
     kit = load(a.kit)
     if a.command == "validate":
-        problems = validate(kit)
+        problems = kit_problems(pathlib.Path(a.kit).parent, kit)
         print("\n".join(problems) if problems else f"{a.kit}: valid")
         return 1 if problems else 0
     if a.command in ("tokens", "global-styles", "plan-style"):
-        problems = validate(kit)
+        problems = kit_problems(pathlib.Path(a.kit).parent, kit)
         if problems:
             print("\n".join(problems), file=sys.stderr)
             return 1
@@ -621,4 +730,5 @@ def command(argv=None):
 
 
 if __name__ == "__main__":
+    sys.modules["brandkit"] = sys.modules["__main__"]  # one copy: kitroute.py imports it by its name
     sys.exit(main())

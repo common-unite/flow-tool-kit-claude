@@ -341,9 +341,9 @@ class Check:
         if severity == ERROR and said:
             finding = Finding(NOTE, code, f"{text} Recorded in the plan: {clip(said.get('change') or said.get('why'), 120)}", finding.about)
         elif severity == ERROR and (asked or askedfor.explains(self.form.plan, code, finding.about)):
-            finding = Finding(NOTE, code, f"{text} Changed on the person's word.", finding.about)
+            finding = Finding(NOTE, code, f"{text} Changed by an edit of this design.", finding.about)
         elif severity == ERROR and addition and addition in self.asked:
-            finding = Finding(NOTE, code, f"{text} Added on the person's word ({original.ADDITIONS[addition]}).", finding.about)
+            finding = Finding(NOTE, code, f"{text} Added by name ({original.ADDITIONS[addition]}).", finding.about)
         self.findings.append(finding)
 
     def structure(self, code: str, text: str, about: str = "", fix: str = "", edits: list | None = None, addition: str = "", asked: bool = False) -> None:
@@ -425,7 +425,7 @@ class Check:
             if name in SIGNATURE_FIELDS and self.signs(section):
                 continue  # a printed name or date of the signature section, a trained pattern (original.COMPONENTS, signature)
             if sid in form.approved or id(field) in asking.get("approved", ()):
-                self.add(NOTE, "question.added", f"Added on the person's word: {label!r}.", sid or name)
+                self.add(NOTE, "question.added", f"Added to this design by name: {label!r}.", sid or name)
             elif id(field) in asking.get("proposed", ()):
                 continue  # a suggestion nobody answered is drawn as one, outside the form, and asked with the draft
             else:

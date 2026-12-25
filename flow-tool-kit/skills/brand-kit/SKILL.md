@@ -13,7 +13,7 @@ Reads one organization's look and voice from its website, lets a person choose, 
 
 ## Rules for every run
 
-- **Nothing is published before the person's yes.** Show the picks and the summary first; `confirm --confirmed` runs only on their yes. A `brand-kit.json` written by hand is never a kit.
+- **Nothing is published before the person's yes.** `confirm --confirmed` runs only on their yes to the draft it printed. A `brand-kit.json` written by hand is never a kit.
 - **An org gets only what the person said yes to**: the pictures and, org-wide, the style values. No kit file is ever written, updated or deleted in a Salesforce org, and a kit is never looked for there.
 - **Org-wide is asked every time**, because it changes other forms. Only words that say org-wide mean org-wide; an earlier answer, silence or "go with your recommendations" means this form only. Never recommend it.
 - **Pictures in an org are public**: a guest can open them. Ask for the organization's permission before a photo of an identifiable person goes in.
@@ -27,28 +27,33 @@ Reads one organization's look and voice from its website, lets a person choose, 
 
 ## Before step 1
 
-Work in `_brand/<slug>/`, one folder per brand (`<slug>`: its name in lowercase with hyphens), and run each script by its path in this skill's `scripts/` folder. Under version control keep `brand-kit.json`, `picks.json` and `site-copy.md`; the rest is generated.
+**Start with this command, before the first reply.** It prints the version line that reply says, the brand's folder, and the next commands with the folder in them:
+
+```bash
+python3 scripts/brandkit.py start --org=@organization.txt --site https://www.example.org/ [--program <the program's page>] [--previous current/project/brand-kit.json]
+```
+
+- **Write the organization's name in `organization.txt` first,** with a file tool, and give any other name you would type the same way (`--design=@<file>`): a quote in it breaks a command. A printed command is already quoted: copy it as it is.
+- **The folder is the printed one** (`_brand/<slug>/`), never one you name. Each script then prints the next step: do that step before anything else.
+- **Open a step's page when you reach the step, one page per command.** Several printed at once are cut short, and a step is lost.
+- Run each script by its path in this skill's `scripts/` folder. Under version control keep `brand-kit.json` and `site-copy.md`; the rest is made for one scan, `picks.json` too: its numbers mean other pictures in the next one.
 
 1. **The choice.** `flow-tool-kit.json` may hold it (`orgs.<org Id>.brand_kit.choice`). `use`: find the kit, read it as [brand-kit.md](../../shared/standards/brand-kit.md) says, and stop there. `new` or `update`: go on. A custom design for one form starts at step 2, with the organization's kit as `--previous`.
-2. **A kit that exists.** Look by its link, then by its title, before making one. An update starts from its `project/brand-kit.json` (`--previous` in steps 2 and 3).
+2. **A kit that exists.** Look by its link, then by its title, before making one. For an update, read its files into `current/project/` and run `start` again with `--previous`: what the kit has stays unless the person changes it.
 3. **Two addresses:** the main website and the page of the program the form serves. Confirm what you found in one question: "I'll read www.example.org and its Volunteer page at /volunteer/. A. Yes (recommended) B. Use other pages".
 
 ## 1. Read the website
 
-```bash
-python3 scripts/site_crawl.py https://www.example.org/ --program https://www.example.org/volunteer/ --out _brand/<slug>/site-crawl.json
-python3 scripts/site_styles.py --crawl _brand/<slug>/site-crawl.json --out _brand/<slug>/site-styles.json
-python3 scripts/make_site_copy.py _brand/<slug>/site-crawl.json _brand/<slug>/site-copy.md
-```
+`start` printed three commands, `site_crawl.py`, `site_styles.py` and `make_site_copy.py`.
 
-- **In Claude Code** run these: they read the home page and up to 4 key pages, with every image, color and font. A scan of the rendered page is optional and asked first: [references/site-scan.md](references/site-scan.md).
-- **In chat** check that Claude in Chrome is on before reading anything, then follow [references/site-scan-chat.md](references/site-scan-chat.md), which also has the way on when the site cannot be reached (exit code 3).
+- **In Claude Code** run them: they read the home page and up to 4 key pages, with every image, color and font. A scan of the rendered page is optional and asked first: [references/site-scan.md](references/site-scan.md).
+- **In chat** Claude in Chrome reads the site, by [references/site-scan-chat.md](references/site-scan-chat.md): check that it is on before reading anything. When the person chose to go without it, in their request or when asked, run the three commands instead. That page has both ways, and the way on when the site cannot be reached (exit code 3).
 
 ## 2. The review
 
 ```bash
 python3 -c "import PIL" 2>/dev/null || python3 -m pip install pillow
-python3 scripts/make_picker.py _brand/<slug> --chat --tone "warm, plain, neighborly" [--tone "<another>"] [--captured captured.json] [--rendered render-home.json] [--previous <the kit read from its design system>]
+python3 scripts/make_picker.py _brand/<slug> --chat --tone "warm, plain, neighborly" [--tone "<another>"] [--captured captured.json] [--rendered render-home.json] [--previous current/project/brand-kit.json]
 ```
 
 Write the **voice** first, from `site-copy.md`: a few adjectives (the `--tone`), three or four "do" and "avoid" lines, and sample headings and buttons in the site's own words.
@@ -58,25 +63,25 @@ Write the **voice** first, from `site-copy.md`: a few adjectives (the `--tone`),
 ## 3. Confirm the kit
 
 ```bash
-python3 scripts/brandkit.py confirm _brand/<slug>/candidates.json _brand/<slug>/picks.json --out _brand/<slug>/brand-kit.json [--previous <the kit read from its design system>]
+python3 scripts/brandkit.py confirm _brand/<slug>/candidates.json _brand/<slug>/picks.json --picker=<the picker's link>
 ```
 
-Pass on the notes it prints, show a short summary (name, colors with their roles, fonts, images, tone), and ask whose the kit is and, with an org connected, where it goes. The words of both questions and what each answer runs: [references/confirming.md](references/confirming.md). On the yes, run `confirm` again with `--confirmed`.
+It refuses until the person had the picker and their picks are in `picks.json`. It saves nothing: it prints the draft, one question and the command for each answer. Show the draft (for an update, only the changes it lists), ask that question, end the turn, and go on with the command for their answer: [references/confirming.md](references/confirming.md).
 
 ## 4. Download the images
 
 ```bash
-python3 scripts/brand_assets.py _brand/<slug> [--file logo=<path>]
+python3 scripts/brand_assets.py _brand/<slug> [--file logo=<path>] [--focal 0.5,0.4]
 ```
 
-It takes only the picked files, converts them to what the Flow Tool Kit image picker lists, and names each one it could not read: ask the person for that file and pass it with `--file role=path`. A kit read from its design system brings its own pictures.
+It takes only the picked files, converts them to what the Flow Tool Kit image picker lists, and names each one it could not read: ask the person for that file and pass it with `--file role=path`. A picture the kit does not have is a pick, made before step 3 ([references/review-and-picks.md](references/review-and-picks.md)): `--file` refuses it. `--focal` is the point of the banner a crop keeps, from the top left, 0 to 1. A kit read from its design system brings its own pictures.
 
 ## 5. Publish the brand design system
 
 ```bash
-python3 scripts/brand_system.py find --artifacts list.json --org "<Organization>"
-python3 scripts/brand_system.py build _brand/<slug> --out _brand/<slug>/brand --org-id <Id> [--system current/]
-python3 scripts/brand_system.py finish _brand/<slug>/brand --blobs blobs.json [--system current/]
+python3 scripts/brand_system.py find --artifacts list.json --org "<name>"        # as start printed it
+python3 scripts/brand_system.py build _brand/<slug> --out _brand/<slug>/brand [--org-id <Id>]        # as confirm printed it
+python3 scripts/brand_system.py finish _brand/<slug>/brand --blobs blobs.json        # as build printed it
 ```
 
 Publish as soon as the kit is confirmed, with no further question: it waits for no form and no org. Find the system or make it, build, send the files in the order `build` prints, read the title back, then save the link and give it to the person: [references/brand-design-system.md](references/brand-design-system.md), read before the first publish.

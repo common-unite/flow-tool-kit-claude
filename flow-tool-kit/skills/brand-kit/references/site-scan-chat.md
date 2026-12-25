@@ -2,6 +2,8 @@
 
 ## Claude in Chrome first
 
+**The person already said to read it without Chrome:** go to Without Chrome, below, with no question.
+
 **Before a site scan in chat, check that Claude in Chrome is on in this chat** (its browser tools are listed). Chrome sees each page as a visitor does, and gives pictures the chat's own code cannot download.
 
 **Not on: stop and say so**, before reading anything, in one short reply that ends the turn, naming the organization's own site:
@@ -20,7 +22,12 @@ Offer the way without Chrome (below) as the second choice in the same reply: the
 
 ## Without Chrome
 
-Run `site_crawl.py` first. When the sandbox cannot reach the site it stops with exit code 3 and prints the steps to allow that one site: give them to the person in the same reply. Meanwhile go on with the **web fetch** tool and the person's own files:
+**When the person chose this way,** run the three commands `start` printed, `site_crawl.py` first: chat runs them too, and they read the home page and up to 4 key pages. Say in one line which pages were read, then go on to the picker.
+
+- `--name` is the organization's name, for telling its logo from its partners'. `--program` is the page of the program the form serves. `--all` reads every page the site links to, only when the person asks for the whole site.
+- `site_styles.py --crawl <site-crawl.json>` reads the colors and fonts from the stylesheets the crawl found.
+
+When the sandbox cannot reach the site it stops with exit code 3 and prints the steps to allow that one site: give them to the person in the same reply. Meanwhile go on with the **web fetch** tool and the person's own files:
 
 1. Fetch the home page, the program page, then the pages their navigation links to. Note each page's title, headings, button labels and readable text, and every image address with its alt text.
 2. When a stylesheet's address is visible, fetch it, save the text to a file, and run `python3 scripts/site_styles.py --css <file> --out _brand/<slug>/site-styles.json`. Pass any Google Fonts link with `--google-fonts`.

@@ -289,7 +289,7 @@ def _looked(plan: dict) -> str:
     if not kits:
         return " I found no brand kit in this Claude account; one made in another Claude organization is not seen from here."
     if refused(plan):
-        return f" {_named(kits)}, found in this Claude account, {'is' if len(kits) == 1 else 'are'} not on it, as you said."
+        return f" {_named(kits)}, found in this Claude account, {'is' if len(kits) == 1 else 'are'} not on it."
     if answer(plan):
         return f" You chose {shown(answer(plan))}, and it is not on the form."
     return (" A brand kit was found in this Claude account, and it is on the form only if you say so." if len(kits) == 1 else

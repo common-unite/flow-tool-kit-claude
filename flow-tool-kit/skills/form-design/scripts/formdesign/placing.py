@@ -158,7 +158,7 @@ def asked_headers(plan: dict) -> list[str]:
                 section.pop("rich_text")
         if title and title["value"] and not off and (section.get("Show_Header__c") is False or not section.get("Header_Title__c")):
             section.update(Header_Title__c=title["value"], Show_Header__c=True)
-            lines.append(f"{title['value']}: its header shows, as the person asked for this title")
+            lines.append(f"{title['value']}: its header shows, with the title an edit gave it")
         titled = section.get("Header_Title__c") and section.get("Show_Header__c") is not False
         if line and line["value"] and not off and not titled:
             section["subtitle_as_text"] = f"<p>{html.escape(str(line['value']), quote=False)}</p>"
@@ -167,7 +167,7 @@ def asked_headers(plan: dict) -> list[str]:
             if row and not off:
                 row.pop("hidden", None)
         if before != (section.get("rich_text"), bool(title and title.get("hidden")), bool(line and line.get("hidden"))):
-            lines.append(f"{askedfor.title_of(section)}: the title or subtitle the person asked for shows")
+            lines.append(f"{askedfor.title_of(section)}: the title or subtitle an edit gave it shows")
     return lines
 
 
@@ -251,7 +251,7 @@ def together(before: dict, plan: dict) -> list[str]:
                     comp.setdefault("form_template_mapping", {"apply_to": "all records"}).setdefault("fields", {})[f["field"]] = packaged
                 if direct and mixed and packaged and packaged != f.get("field"):
                     here.pop(f["field"], None)
-                    f.update(object="Form_Submission__c", field=packaged, placement="submission: the packaged field it was mapped to, beside what the person asked for")
+                    f.update(object="Form_Submission__c", field=packaged, placement="submission: the packaged field it was mapped to, beside a question an edit put there")
                     moved.append(str(f.get("label") or packaged).strip(" :*"))
             if mixed and all(_name(f.get("object") or "Form_Submission__c") == "Form_Submission__c" for f in fields if f.get("field")):
                 comp["object"] = "Form_Submission__c"

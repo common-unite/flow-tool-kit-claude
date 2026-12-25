@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Chat's read in one command, right after the person answers the look question: the source's read and its mappings.
 
-    python3 first_pass.py _forms/<slug> [--pdf <form.pdf>] [--look original|optimised] [--read-confirmed "<their words>"] [--edition paid|free] [--org-id 00D...]
+    python3 first_pass.py _forms/<slug> [--pdf <form.pdf>] [--look original|optimised] [--read-confirmed "<their words>"] [--edition paid|free] [--org-id 00D...] [--request - <<'REQUEST' ... REQUEST]
     python3 first_pass.py _forms/brief-<slug> --capture - <<'CAPTURE' ... CAPTURE     (a brief: its capture.json on stdin)
 
 1. With --pdf and no ir.json yet, form-migrate's pdf reader writes ir.json, as chat ran it by hand.
@@ -10,6 +10,8 @@
    while its look is to ask or it is unsure of one thing it names; --look, or --read-confirmed with their answer, goes on (issue 726). A brief's ir.json is used as it is.
    With --capture (a file, or - for stdin), a brief's or a hand-written capture.json is saved in the folder and
    form-migrate's manual adapter writes ir.json from it, in this same command (issue 538).
+   With --request (- for stdin), what the person wrote with the file or the link is saved with the read, word for word, as a brief's description is: a spec
+   line that quotes it (`asked "..."`) can then draw a control past its limit on the first canvas (issue 785).
 3. Then the source itself is printed, as source_brief.py prints it, so the chat runs no command of its own for it; a
    printout too long for one command's output names the source_brief.py command instead.
 
@@ -23,7 +25,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import pathlib
+import select
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -163,6 +167,25 @@ def read_capture(folder: pathlib.Path, capture: str) -> int:
     return 0
 
 
+def typed(seconds: float = 5) -> str:
+    """What was given to this command; "" when nothing comes: a command run without its <<'REQUEST' lines goes on, it never waits for a person to type."""
+    with contextlib.suppress(io.UnsupportedOperation):  # an input held in memory has no wait
+        if os.name != "nt" and not select.select([sys.stdin], [], [], seconds)[0]:
+            return ""
+    return sys.stdin.read()
+
+
+def keep_request(source: pathlib.Path, words: str) -> bool:
+    """What the person wrote about this form, in the read as "request". Not a brief's "description": that one is the whole form, and sections and offers are made from it.
+    False where one is saved already: it is the first message, so it stays."""
+    document = json.loads(source.read_text())
+    if (document.get("source") or {}).get("request"):
+        return False
+    document.setdefault("source", {})["request"] = words.strip()
+    source.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    return True
+
+
 def printout(folder: pathlib.Path, printed: int) -> str:
     """The source as source_brief.py prints it, or its command when the printout would cut this command's output."""
     sys.path.insert(0, str(HERE))
@@ -182,6 +205,10 @@ def main(argv=None) -> int:
     folder = path.parent if path.name == "plan.json" else path
     pdf, argv = take(argv, "--pdf")
     capture, argv = take(argv, "--capture")
+    request, argv = take(argv, "--request")
+    if request == "-" == capture:
+        print("STOP: --capture and --request both read this command's input: a description is saved with its capture, so leave --request out.")
+        return 2
     confirmed, argv = take(argv, "--read-confirmed")
     look, argv = take(argv, "--look")  # known: a fillable PDF's read waits for nothing. It goes in the spec's look line too
     shared = [x for name in SHARED if name in argv for x in (name, take(argv, name)[0] or "")]
@@ -199,6 +226,13 @@ def main(argv=None) -> int:
     if not source.exists():
         print(f"STOP: {source} is not written yet: give the upload with --pdf, or read the source with form-migrate first.")
         return 2
+    if request:
+        words = typed() if request == "-" else request
+        if words.strip():
+            if not keep_request(source, words):
+                print("A first message is already saved with this read, and it was kept.")
+        else:
+            print("No first message was given with --request, so none is saved.")
     brief = (json.loads(source.read_text()).get("source") or {}).get("platform") == "brief"
     said = io.StringIO()
     if not brief and (confirmed or not (folder / "mappings.json").exists()):

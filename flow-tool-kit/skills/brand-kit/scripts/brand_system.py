@@ -49,6 +49,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
+import kitroute  # noqa: E402
 import canvasimages  # noqa: E402  every picture 1 MB or smaller (issue 492)
 import brandkit  # noqa: E402
 import picturecheck  # noqa: E402
@@ -210,22 +211,91 @@ def flat(tokens: dict | None) -> dict:
     return out
 
 
-def merge(new: dict | None, base: dict | None, cur: dict | None) -> tuple[dict, list]:
-    """Three ways: what the last refresh wrote (base), what the system holds (cur) and this read (new). An entry the person
-    changed, added or deleted stays as they left it; every other entry takes this read's value."""
-    n, b, c = flat(new), flat(base), flat(cur)
+def merge(new: dict | None, base: dict | None, cur: dict | None, was: dict | None = None) -> tuple[dict, list]:
+    """The tokens to publish. `was`: the saved kit's tokens, its page's edits in it, which the draft was compared with, so an entry of
+    `new` that differs from it is a change the draft listed, and is what is published. Any other entry stays as the system holds it
+    (`cur`); one nobody edited since the last refresh wrote it (`base`) takes this version's wording."""
+    n, b, c, w = flat(new), flat(base), flat(cur), flat(was)
     kept, out = [], {}
     for key in list(c) + [k for k in n if k not in c]:
-        if key in c and (key not in b or c[key] != b[key]):
-            out[key] = c[key]
-            if key in n and n[key] != c[key]:
-                kept.append(key)
-        elif key in b and key not in c:
-            if key in n:
+        if key.startswith("file:"):  # a font file the person gave stays
+            out[key] = n.get(key, c.get(key))
+        elif key in n and n[key] != w.get(key):
+            there = key in c and isinstance(n[key], dict) and isinstance(w.get(key), dict)
+            out[key] = {**c[key], **{f: v for f, v in n[key].items() if v != w[key].get(f)}} if there else n[key]
+        elif key in n and key not in c:
+            if key in b:
                 kept.append(key + " (deleted on the page)")
+            else:
+                out[key] = n[key]
         elif key in n:
-            out[key] = n[key]
-    return unflat(out, cur or new or {}), kept
+            out[key] = n[key] if c[key] == b.get(key) else c[key]
+            if out[key] != n[key]:
+                kept.append(key)
+        elif key not in w and c[key] != b.get(key):
+            out[key] = c[key]  # one the person added
+    result = unflat(out, cur or new or {})
+    for key in ("name", "version"):
+        if cur and key in (new or {}) and cur.get(key) == (base or {}).get(key):
+            result[key] = new[key]
+    return result, kept
+
+
+# ---- the page as it is now ----------------------------------------------------------------------------------------------
+
+def page_kit(system: dict) -> tuple[dict, dict]:
+    """(the kit as its page shows it now, {"colors.primary": the saved kit's value, ...} for each value changed there since). A value of
+    the page a kit cannot hold is left out."""
+    brand = system["brand"] or {}
+    kit = json.loads(json.dumps(system["kit"] or brand.get("kit") or {}))
+    kit.pop("digest", None)
+    edits = {}
+    page, said = flat(system["tokens"]), flat(tokens_from_kit(kit, ""))
+    value = lambda entry, field: entry.get(field) if isinstance(entry, dict) else entry
+    places = [(f"color:{name}", "value", "colors", key) for name, key, _ in COLORS]
+    places += [("font:sans", None, "fonts", "body"), ("font:heading", None, "fonts", "heading"), ("radius:radius-medium", "value", "style", "cornerRadius"),
+               ("radius:button-radius", "value", "style", "buttonRadius"), ("style:Section headers/header-title", "fontWeight", "style", "headingWeight")]
+    for entry, field, group, key in places:
+        now_, was = value(page.get(entry), field), value(said.get(entry), field)
+        if now_ is None or str(now_).lower() == str(was).lower():
+            continue
+        changed = {key + "Stack": now_, key: str(now_).split(",")[0].strip().strip("'\"")} if group == "fonts" else {key: str(now_)}
+        trial = {**kit, group: {**(kit.get(group) or {}), **changed}}
+        if brandvalues.problems(trial):
+            continue
+        edits.update({f"{group}.{k}": (kit.get(group) or {}).get(k) for k, v in changed.items() if (kit.get(group) or {}).get(k) != v})
+        kit = trial
+    for role, entry in (kit.get("images") or {}).items():
+        state = page_pictures(system).get(slot_of(role))
+        if state in ("gone", "replaced"):
+            edits[f"images.{role}"] = state
+            for key in ("file", "md5") if state == "gone" else ("md5",):
+                entry.pop(key, None)
+    return kit, edits
+
+
+def slot_of(role: str) -> str:
+    return KIT_SLOTS.get(role) or "photo/" + role.split("/", 1)[-1]
+
+
+def role_of(slot: str, kit: dict) -> str | None:
+    """The kit's own picture a slot is for: one the draft lists. None for a purpose of the design system (a thank-you image)."""
+    return next((r for r in (*KIT_SLOTS, *(kit.get("images") or {})) if slot_of(r) == slot), None)
+
+
+def page_pictures(system: dict) -> dict:
+    """{slot: "gone", "replaced" or "same"} for each picture the last refresh wrote."""
+    records = {f"assets/{g}/{f.get('name')}": f for g, body in ((system["index"] or {}).get("assetGroups") or {}).items() for f in (body.get("files") or {}).values()}
+    out = {}
+    for path, a in ((system["brand"] or {}).get("assets") or {}).items() if system["index"] is not None else ():
+        out[a["slot"]] = "gone" if path not in records else "replaced" if records[path].get("blob") != a.get("blob") else "same"
+    return out
+
+
+def page_mark(folder) -> str:
+    """The mark of the system's files as they were read: a draft is good for this reading of the page."""
+    base = read_system(folder)["base"]
+    return sha({name: hashlib.sha256((base / name).read_bytes()).hexdigest() for name in (DS, TOKENS, README, BRAND, KIT) if (base / name).is_file()})
 
 
 def unflat(entries: dict, shape: dict) -> dict:
@@ -310,8 +380,8 @@ def kit_sources(kit_dir: pathlib.Path | None, kit: dict) -> dict:
     """{slot: file} for the kit's own pictures, each in its default slot."""
     if not kit_dir:
         return {}
-    roles = set(load(kit_dir / "assets" / "manifest.json", {}) or {}) | set(kit.get("images") or {})
-    out = {slot: kit_file(kit_dir, kit, role, which) for slot, (role, which) in KIT_DEFAULTS.items()}
+    roles = set(kit.get("images") or {})  # never a picture an earlier kit left in the folder
+    out = {slot: kit_file(kit_dir, kit, role, which) for slot, (role, which) in KIT_DEFAULTS.items() if role in roles}
     out.update({"photo/" + r.split("/", 1)[1]: kit_file(kit_dir, kit, r) for r in roles if r.startswith("photos/")})
     return {slot: path for slot, path in out.items() if path}
 
@@ -360,6 +430,47 @@ def readme_text(title: str, org: str, assets: dict, tokens: dict, labels: dict) 
     return "\n".join(lines)
 
 
+def right_system(kit_dir, out, kit, system, org_id, images, fonts):
+    """Raises Stop, with the command that goes on, when the kit was not confirmed for the system it is built onto: a design for one form
+    never goes over the organization's, nor one organization's over another's, and an update goes only where its pictures are."""
+    receipt = load(kit_dir / brandkit.RECEIPT, {}) or {}
+    command = lambda name, *more: "\n  " + kitroute.script(name, *more)
+    build_with = lambda *more: command("brand_system.py", "build", kit_dir, "--out", out, *([f"--org-id={org_id}"] if org_id else []), *(f"--image={x}" for x in images), *(f"--font={x}" for x in fonts), *more)
+    redo = command("brandkit.py", "confirm", *receipt["route"]) if receipt.get("route") else command("brandkit.py", "start", f"--previous={system['base'] / KIT if system['index'] is not None else kit_dir / 'brand-kit.json'}")
+    mine = receipt.get("system")
+    if system["index"] is None and mine and receipt.get("from") == "picks":
+        raise Stop("Not published. This is an update of the design system the kit was read from: it goes there, never into a second one. Run:" + build_with(f"--system={kitroute.near(mine)}"))
+    if system["index"] is not None and not (mine and pathlib.Path(mine).resolve() == system["base"].resolve()):
+        raise Stop(f"Not published. This kit ({brandkit.title(kit)}) was not confirmed as an update of the design system given ({system['index'].get('title')}), and would replace what it holds. "
+                   + (f"Its own is another one. Run:{build_with(f'--system={kitroute.near(mine)}')}" if mine else
+                      f"As a design system of its own, run:{build_with()}\nTo change the one given, start from its kit:" + command("brandkit.py", "start", f"--previous={kitroute.near(system['base'] / KIT)}")))
+    if system["index"] is not None and receipt.get("page") != page_mark(mine):
+        raise Stop("Not published. The design system's files are not the ones the draft was made from: its page changed, or it was read again. Make the draft again:" + redo)
+    slots = [x.partition("=")[0] for x in images if role_of(x.partition("=")[0], kit)]
+    if slots:
+        role = role_of(slots[0], kit)
+        raise Stop(f"Not published. {slots[0]} is a picture of the kit, and the draft did not have this one. Pick it, and make the draft again:"
+                   + command("brandkit.py", "picks", receipt["route"][0], "--out", receipt["route"][1], f"--set={role}=" + next(x.partition("=")[2] for x in images if x.startswith(slots[0] + "="))) + redo
+                   if receipt.get("route") and role in brandkit.IMAGE_ROLES else f"Not published. {slots[0]} is a picture of the kit. Give its file:" + command("brand_assets.py", kit_dir, "--file") + f" {role}=<path>")
+    missing = missing_pictures(kit_dir, kit, receipt)
+    if missing and receipt.get("from") == "picks":
+        single = [r for r in missing if r in brandkit.IMAGE_ROLES]
+        raise Stop(f"Not published. These pictures of the kit are not here: {', '.join(missing)}. Save each from its page, or ask the person for it, and run:"
+                   + command("brand_assets.py", kit_dir) + "".join(f" --file={role}=<path>" for role in missing) + "\nThen run:" + build_with(*([f"--system={kitroute.near(mine)}"] if mine else []))
+                   + ("\nOr leave out, when the person says so, and show the draft again:" + command("brandkit.py", "picks", receipt["route"][0], "--out", receipt["route"][1], *(f"--set={r}=null" for r in single)) + redo
+                      if single and receipt.get("route") else ""))
+
+
+def missing_pictures(kit_dir, kit, receipt) -> list:
+    """The picked pictures with no file here made from that pick: one that was not downloaded is never published as an older one."""
+    picked = load(kit_dir / "picked-files.json")
+    manifest = load(kit_dir / "assets" / "manifest.json", {}) or {}
+    if picked is None:
+        return [] if receipt.get("system") else [role for role in kit.get("images") or {} if not kit_file(kit_dir, kit, role)]
+    made = lambda role, source: (manifest.get(role) or {}).get("for") == [source, (receipt.get("sums") or {}).get(role)] and kit_file(kit_dir, kit, role)
+    return [role for role, source in picked.items() if role in (kit.get("images") or {}) and not made(role, source)]
+
+
 def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, images: list, fonts: list) -> dict:
     system = read_system(system_dir)
     check_org(system, org_id)
@@ -376,55 +487,69 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
         kit = load(kit_dir / "brand-kit.json")
         if not kit:
             raise Stop(f"{kit_dir / 'brand-kit.json'}: no brand kit here.")
-        problems = brandkit.validate(kit) or brandkit.save_problems(kit) or brandkit.receipt_problems(kit_dir, kit)
+        problems = brandkit.kit_problems(kit_dir, kit) or brandkit.save_problems(kit) or brandkit.receipt_problems(kit_dir, kit)
         if problems:
             raise Stop("Not published.\n" + "\n".join(problems))
+        right_system(kit_dir, out, kit, system, org_id, images, fonts)
+        if system["index"] is not None and (load(kit_dir / brandkit.RECEIPT, {}) or {}).get("from") != "picks":
+            kit = page_kit({**system, "kit": kit})[0]  # read back, with nothing asked: the page's own edits stay
     elif prev:
-        kit = system["kit"] or prev.get("kit") or {}
+        kit = page_kit(system)[0]
     else:
         raise Stop("Nothing to build from: give the brand folder (_brand/<slug>), or --system with the brand system as it is now.")
     org = org or (kit.get("brandName") if kit_dir else "") or (prev.get("org") or {}).get("name") or kit.get("brandName") or ""
     title = title_for(org, kit) if kit_dir else index.get("title") or title_for(org, kit)  # a refresh follows a renamed kit
     ns = index.get("namespace") or prev.get("namespace") or namespace(org)[:-1] + ("D" if kit.get("design") else "B")
     given = given_sources(images, kit_dir, kit)  # asked for now: it goes in even over an edit made on the page
-    sources = {**kit_sources(kit_dir, kit), **given}
+    onto, page = system["index"] is not None, page_pictures(system)
+    picked = [role for role in (load(kit_dir / "picked-files.json", {}) or {} if kit_dir else {}) if role in (kit.get("images") or {})]
+    asked = {slot_of(role) for role in picked}  # what the draft listed is published, whatever the page has
+    sources = kit_sources(kit_dir, kit)
+    if onto:  # an update leaves every other picture where it is
+        sources = {slot: path for slot, path in sources.items() if slot in asked or (slot == "header" and "banner" in picked)}
+    sources.update(given)
     labels = {"photo/" + r.split("/", 1)[1]: (v or {}).get("label") for r, v in (kit.get("images") or {}).items() if r.startswith("photos/")}
-    records = {f"assets/{g}/{f.get('name')}": f for g, body in (index.get("assetGroups") or {}).items() for f in (body.get("files") or {}).values()}
     by_slot = {a["slot"]: (path, a) for path, a in (prev.get("assets") or {}).items()}
     assets = dict(prev.get("assets") or {})
     upload, kept, problems, drop = [], [], [], []
+    another = lambda slot: ("run:\n  " + kitroute.script("brand_assets.py", kit_dir, "--file") + f" {role_of(slot, kit)}=<path>\nand build again" if kit_dir and role_of(slot, kit)
+                            else f"build again with --image {slot}=<path>")
+    for slot, (path, a) in by_slot.items():
+        a = assets[path] = {k: v for k, v in a.items() if k not in ("gone", "replaced")}
+        if onto and slot not in asked and slot not in given and page[slot] != "same":
+            a[page[slot]] = True
+            kept.append(f"{slot}: " + ("deleted on the page, left out" if page[slot] == "gone" else "replaced on the page, kept"))
+    if onto and kit_dir:  # a picture the draft took out
+        out_of_it = [role for role in page_kit(system)[0].get("images") or {} if role not in (kit.get("images") or {})]
+        for slot in [slot_of(role) for role in out_of_it] + (["header"] if "banner" in out_of_it and page.get("header") == "same" else []):
+            if slot in by_slot and slot not in given:
+                drop.append(by_slot[slot][0])
+                assets.pop(by_slot[slot][0], None)
     for slot, path in sorted(sources.items()):
         data = path.read_bytes()
         ext = picturecheck.content_kind(data)
         if ext not in TYPES:
             problems.append(f"{slot}: {path.name} is not a PNG, JPG or SVG, which the Flow Tool Kit image picker lists; send one of those "
-                            f"(brand_assets.py --file <role>=<path>, or --image {slot}=<path>).")
+                            f"({another(slot)}).")
             continue
         why = picturecheck.problem(data, path.suffix or None)
         if why:  # what a reader would refuse is never published
-            problems.append(f"{slot}: {why}; pass another file: brand_assets.py --file <role>=<path>, or --image {slot}=<path>.")
+            problems.append(f"{slot}: {why}; with another file, {another(slot)}.")
             continue
         if len(data) > canvasimages.MAX_BYTES:  # resized or compressed before it is uploaded; a PNG stays a PNG, a JPEG a JPEG
             with tempfile.TemporaryDirectory() as tmp:
                 try:
                     data = pathlib.Path(canvasimages.fit(path, tmp, slot.replace("/", "-"))["file"]).read_bytes()
                 except canvasimages.Refused as refused:
-                    problems.append(f"{refused}; pass another file: brand_assets.py --file <role>=<path>, or --image {slot}=<path>.")
+                    problems.append(f"{refused}; with another file, {another(slot)}.")
                     continue
         group, name = slot_place(slot, ext)
         rel = f"assets/{group}/{name}"
         old_path, old = by_slot.get(slot, (None, None))
-        if old and system["index"] is not None and slot not in given:
-            record = records.get(old_path)
-            if record is None:
-                kept.append(f"{slot}: deleted on the page, left out")
-                assets[old_path] = {**old, "gone": True}
+        if old and onto and slot not in given:
+            if slot not in asked and page[slot] != "same":
                 continue
-            if record.get("blob") != old.get("blob"):
-                kept.append(f"{slot}: replaced on the page, kept")
-                assets[old_path] = {**old, "replaced": True}
-                continue
-            if old.get("md5") == hashlib.md5(data).hexdigest() and old_path == rel:
+            if page[slot] == "same" and old.get("md5") == hashlib.md5(data).hexdigest() and old_path == rel:
                 continue
         if old and old_path != rel:
             drop.append(old_path)
@@ -452,7 +577,7 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
     if kit_dir:
         new_tokens = tokens_from_kit(kit, title)
         new_tokens["type"]["fonts"] = font_files
-        tokens, token_kept = merge(new_tokens, generated, system["tokens"])
+        tokens, token_kept = merge(new_tokens, generated, system["tokens"], tokens_from_kit(page_kit(system)[0], title) if onto else None)
         kept += [f"token {k}: kept as edited" for k in token_kept]
         generated = new_tokens
         if tokens != system["tokens"]:
@@ -470,7 +595,7 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
         (out / README).write_text(readme + tail.lstrip("\n"), encoding="utf-8")
         write.append(README)
         readme_sha = sha(readme.split(END, 1)[0].encode())
-    kit_text = kit_json(kit, assets, tokens)
+    kit_text = kit_json(kit, assets)
     if kit_text != system["kit"]:
         dump(out / KIT, kit_text)
         write.append(KIT)
@@ -479,28 +604,25 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
              "kit": {k: kit.get(k) for k in ("brandName", "slug", "version", "source", "colors", "fonts", "style", "voice", "images") if kit.get(k)},
              "assets": assets, "generated": {"tokens": generated, "readme": readme_sha},
              "createdAt": prev.get("createdAt") or stamp, "lastRefresh": stamp if kit_dir else prev.get("lastRefresh"),
-             "pending": {"drop": drop, "upload": [u.removeprefix("project/") for u in upload], "at": stamp}}
+             "pending": {"onto": str(system["base"].resolve()) if system["index"] is not None else None, "drop": drop, "problems": problems, "upload": [u.removeprefix("project/") for u in upload], "at": stamp}}
     dump(out / BRAND, state)
     result = {"system": title, "namespace": ns, "upload": upload, "write": sorted(write), "last": [BRAND, DS], "kept": kept,
-              "problems": problems, "new": system["index"] is None}
+              "missing": missing_pictures(kit_dir, kit, load(kit_dir / brandkit.RECEIPT, {}) or {}) if kit_dir else [], "problems": problems, "new": system["index"] is None,
+              "finish": kitroute.script("brand_system.py", "finish", out, "--blobs", "blobs.json", *([f"--system={kitroute.near(system['base'])}"] if system["index"] is not None else []))}
     dump(out / "publish.json", result)
     return result
 
 
-def kit_json(kit: dict, assets: dict, tokens: dict | None) -> dict:
-    """brand-kit.json as the system holds it (project/brand-kit.json), the file every skill reads: the kit's values with the
-    person's token edits where they are values a kit may hold, and each picture by its path under project/ and its checksum.
-    A picture deleted on the page has no file; one replaced there, no checksum (the reader takes the page's)."""
-    base = {k: v for k, v in kit.items() if k != "digest"}
-    edited = plan_kit({"brand": {"kit": base}, "tokens": tokens})
-    out = edited if not brandvalues.problems(edited) else json.loads(json.dumps(base))
-    if "slug" not in base:
-        out.pop("slug", None)
+def kit_json(kit: dict, assets: dict) -> dict:
+    """brand-kit.json as the system holds it (project/brand-kit.json), the file every skill reads: the confirmed kit, value for value,
+    and each picture by its path under project/ and its checksum. A picture deleted on the page has no file; one replaced there, no
+    checksum (the reader takes the page's)."""
+    out = json.loads(json.dumps({k: v for k, v in kit.items() if k != "digest"}))
     by_slot = {a["slot"]: (path, a) for path, a in assets.items()}
     for role, entry in (out.get("images") or {}).items():
         entry.pop("file", None)
         entry.pop("md5", None)
-        path, a = by_slot.get(KIT_SLOTS.get(role) or "photo/" + role.split("/", 1)[-1], (None, None))
+        path, a = by_slot.get(slot_of(role), (None, None))
         if a and not a.get("gone"):
             entry["file"] = path
             if not a.get("replaced"):
@@ -531,6 +653,12 @@ def finish(out: pathlib.Path, blobs: dict, system_dir) -> dict:
     system = read_system(system_dir)
     old = system["index"] or {}
     pending = state.pop("pending", {}) or {}
+    given = str(system["base"].resolve()) if system["index"] is not None else None
+    if "onto" in pending and pending["onto"] != given:
+        raise Stop("Nothing is written: this was built " + ("onto another design system than the one given" if pending["onto"] else "as a design system of its own, and --system is another one's")
+                   + ". Run:\n  " + kitroute.script("brand_system.py", "finish", out, "--blobs", "blobs.json", *([f"--system={kitroute.near(pending['onto'])}"] if pending["onto"] else [])))
+    if pending.get("problems"):
+        raise Stop("Nothing is written: build could not put every picture in.\n" + "\n".join(pending["problems"]))
     missing = []
     for path, a in state["assets"].items():
         if path in (pending.get("upload") or []):
@@ -590,24 +718,8 @@ def link_canvas(path: pathlib.Path, system: dict, url: str | None) -> int:
 
 
 def plan_kit(system: dict) -> dict:
-    """The kit as the system holds it now: the person's token edits win over the values the refresh read."""
-    brand = system["brand"] or {}
-    kit = json.loads(json.dumps(brand.get("kit") or {}))
-    entries = flat(system["tokens"])
-    colors, fonts, style = (kit.setdefault(k, {}) for k in ("colors", "fonts", "style"))
-    for name, key, _ in COLORS:
-        if f"color:{name}" in entries:
-            colors[key] = entries[f"color:{name}"].get("value")
-    for fam, role in (("sans", "body"), ("heading", "heading")):
-        if f"font:{fam}" in entries:
-            fonts[role + "Stack"] = entries[f"font:{fam}"]
-            fonts[role] = entries[f"font:{fam}"].split(",")[0].strip().strip("'\"")
-    for name, key in (("radius-medium", "cornerRadius"), ("button-radius", "buttonRadius")):
-        if f"radius:{name}" in entries:
-            style[key] = entries[f"radius:{name}"].get("value")
-    title = entries.get("style:Section headers/header-title")
-    if title and title.get("fontWeight") is not None:
-        style["headingWeight"] = str(title["fontWeight"])
+    """The kit as its page shows it now, for a form."""
+    kit = page_kit({**system, "kit": (system["brand"] or {}).get("kit"), "index": None})[0]
     kit["slug"] = kit.get("slug") or brandkit.slugify(kit.get("brandName"))
     return kit
 
@@ -641,29 +753,29 @@ def main(argv=None) -> int:
     s = sub.add_parser("title")
     s.add_argument("org")
     s = sub.add_parser("find")
-    s.add_argument("--artifacts", required=True)
-    s.add_argument("--org", required=True)
+    s.add_argument("--artifacts", required=True, help="the account's artifact list, saved as JSON, every page of it")
+    s.add_argument("--org", required=True, help="the organization's name")
     s = sub.add_parser("build")
     s.add_argument("brand", nargs="?")
-    s.add_argument("--out", required=True)
-    s.add_argument("--org", default="")
-    s.add_argument("--org-id")
-    s.add_argument("--system")
-    s.add_argument("--image", action="append", default=[])
-    s.add_argument("--font", action="append", default=[])
+    s.add_argument("--out", required=True, help="the folder the files to publish are written to")
+    s.add_argument("--org", default="", help="the organization's name, when no brand folder is given")
+    s.add_argument("--org-id", help="the Salesforce org's Id, when one is known")
+    s.add_argument("--system", help="the system as it is now: the folder its project/ files were read to (an update)")
+    s.add_argument("--image", action="append", default=[], help="<slot>=<kit role or file>: a picture for a slot (repeatable)")
+    s.add_argument("--font", action="append", default=[], help="<Family>=<file>: a font file the person gave (repeatable)")
     s = sub.add_parser("finish")
     s.add_argument("out")
-    s.add_argument("--blobs", required=True)
-    s.add_argument("--system")
+    s.add_argument("--blobs", required=True, help="a JSON file of each uploaded path and the /_blob/<id> it returned; {} when nothing was uploaded")
+    s.add_argument("--system", help="the system as it is now: the folder its project/ files were read to (an update)")
     s = sub.add_parser("link-canvas")
     s.add_argument("canvas")
-    s.add_argument("--system", required=True)
-    s.add_argument("--url")
+    s.add_argument("--system", required=True, help="the system as it is now: the folder its project/ files were read to")
+    s.add_argument("--url", help="the brand system's link")
     s = sub.add_parser("plan-style")
-    s.add_argument("--system", required=True)
-    s.add_argument("--plan-dir")
-    s.add_argument("--config", default="flow-tool-kit.json")
-    s.add_argument("--org")
+    s.add_argument("--system", required=True, help="the system as it is now: the folder its project/ files were read to")
+    s.add_argument("--plan-dir", help="the form's folder: picture paths are written from it")
+    s.add_argument("--config", default="flow-tool-kit.json", help="the project config, for this org's picture names")
+    s.add_argument("--org", help="the org's Id in it")
     s.add_argument("--url", help="the brand system's link: its pictures go into the plan as images_from_kit, copied to the canvas")
     a = p.parse_args(argv)
     try:

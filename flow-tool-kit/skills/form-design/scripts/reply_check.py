@@ -9,8 +9,8 @@ Prints READY, or NOT READY with the draft whole, each line it left out or change
 out (issue 776: 37 lines were named to be copied by hand, and the short draft went out as it was). That whole one is checked the same way: it is READY, and only a reply that
 was READY counts as sent (replycheck.ready). One it cannot make whole, for want of the canvas's address, is not handed back as finished. Both are answers, so both exit 0: the person saw "Failed" on a check that worked
 (issue 753). Exit 2: it could not check, and says why.
-The words alone, with no `-`, are checked the same way; with none at all it lists the lines a reply has to carry and exits 0 (issue 769: asked that, it failed, and the reply was
-sent unchecked with no version in it).
+The words alone, with no `-`, are checked the same way; with none at all it prints the reply that is to be sent, whole, and exits 0 (issue 785: the draw's own output was cut off
+before it).
 A reply that says a form is built is not sent either while what the build made is not in the org's component library yet: the publish calls are named again (issue 753).
 Python 3 standard library only.
 """
@@ -58,13 +58,13 @@ def main(argv=None) -> int:
         return 0
     unshown = asboard.left(out)
     if unshown:
-        print("NOT READY: the board does not show what the person asked for, so no reply says it is done. Draw it again, or say what the form does instead:")
+        print("NOT READY: the board does not show a change that was made to this design, so no reply says it is done. Draw it again, or say what the form does instead:")
         print("\n".join(f"- {x}" for x in unshown))
         return 0  # as below: an answer, and no failed check
     said = given() if len(args) == 1 else sys.stdin.read() if args[1] == "-" else pathlib.Path(args[1]).read_text(encoding="utf-8")
     if len(args) == 1 and not said.strip():
-        print("The lines the reply has to carry, as printed. Write it with them, then check the whole reply before it is sent:\n" + replycheck.HOW.format(command=f"python3 scripts/reply_check.py {args[0]}"))
-        print("\n".join(f"- {x}" for x in replycheck.missing(out, "")))
+        print(replycheck.HOW.format(command=f"python3 scripts/reply_check.py {args[0]}"))
+        print("\n".join(replycheck.printed(out)))
         return 0
     said, wrong = replycheck.agrees(out, said)
     left = replycheck.missing(out, said)

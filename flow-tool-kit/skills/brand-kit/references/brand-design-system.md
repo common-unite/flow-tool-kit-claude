@@ -31,20 +31,21 @@ A slot is `logo`, `logo-alternate`, `favicon`, `header`, `banner/<purpose>` or `
 
 It can when it has a tool that creates artifacts of the Design System type. Without one, say so in one line and hand over `_brand/<slug>/` as files: the kit works in this project, and is published the first time a session can. Nothing goes to the org in its place.
 
-**No name is ever typed into a command.** A quote or a leading dash in it breaks the command. `build` takes the name from the kit; elsewhere write the name in a file with a file tool, or copy the command a script printed, which is already quoted.
-
 ## 2. Find it, or make it
 
-1. **Find.** List the account's Design System artifacts (every page of the list), save the list as JSON and run `find --artifacts list.json --org "<Org>"`:
+1. **Find.** List the account's Design System artifacts (every page of the list), save the list as `list.json` and run the `find` command `start` printed:
    - `use`: read its `project/design-system.json`, `tokens.json`, `README.md`, `brand.json` and `brand-kit.json` into `current/project/`.
    - `ask`: list them by title and last change, and ask which.
-   - `create`: go on. An older `<Org> brand kit` page may come with it as `source`: it is only read, never updated. Save its `brand-kit.json` unchanged and run `kit_artifact.py read <file> --images <folder>`; a page a person saved and attached is read the same way.
-2. **Build.** `build _brand/<slug> --out brand/ --org-id <Id>`, with `--system current/` for one that exists. `--image <slot>=<kit role or file>` puts a picture in a slot (`banner/thank-you=uploads/thanks.jpg`). It writes the files and `brand/publish.json`.
+   - `create`: go on. An older `<Org> brand kit` page may come with it as `source`: it is only read, never updated. Save its `brand-kit.json` unchanged and run `kit_artifact.py read <file> --images <folder>`; for an update, give `make_picker.py` the kit it wrote as `--previous`. A page a person saved and attached is read the same way.
+2. **Build,** with the command `confirm` printed, and `--org-id <Id>` when the org is known. It writes the files and `publish.json` into the `--out` folder.
+   - `--system` is only in an update's: a design for one form is a system of its own, and one built over another is refused.
+   - `--image <slot>=<kit role or file>` puts a picture in a slot (`banner/thank-you=uploads/thanks.jpg`). The kit's own pictures (the logo, the banner, the tile, a photo) are picks, never an `--image`. One that is not here stops `build`, with the command that takes its file.
+   - `--font "<Family>=<file>"` puts in a font file the person gave.
 3. **Fix every value first.** A wrong color, font or contrast seen now is fixed in the picks, confirmed and built again before the system is created. After that a fix is an update to it: say "I corrected the button color in your kit", never "before I save".
 4. **Publish, in the order `publish.json` has.**
    - New: create it from the Design System type, titled as `build` printed (`system`), with no files.
    - Send each `upload` as an asset of the system (`asset: true`, all in one call) and put each returned `/_blob/<id>` in `blobs.json` by its path.
-   - Run `finish brand/ --blobs blobs.json --system current/`, then send the `write` files (`project/brand-kit.json` after its pictures), and `last` in the last call.
+   - Run the `finish` command `build` printed, then send the `write` files (`project/brand-kit.json` after its pictures), and `last` in the last call.
    - Say in one line which pictures went in and which purposes are still empty.
 5. **Read the title back, before anything is saved**, because a later chat finds the kit by its exact title. List the account's artifacts, find this link, write the title the list gives, and nothing else, in `_brand/<slug>/title.txt` with a file tool, and run `kit_artifact.py title _brand/<slug> --url=<link> --read-from=_brand/<slug>/title.txt`. It prints the command that saves the link, or the one call that sets the title first.
 6. **Save the link** with the `set-brand-kit` command step 5 printed, from ftk-start's `scripts/` (`python3 ../../shared/lib/siblings.py ftk-start`), with the org Id in its place, or none when no org is known.
@@ -54,15 +55,17 @@ It can when it has a tool that creates artifacts of the Design System type. With
 
 ## 3. Refresh, only when asked
 
-"Refresh our brand" reads the website again and takes any new uploads, through the skill's steps 1 to 4 (`--previous` is the system's `project/brand-kit.json` as it was read), then section 2 with `--system current/`. Only what changed is written, and what the person changed on the page is kept: say what `build` lists in `kept`, in one line.
+"Refresh our brand" reads the website again and takes any new uploads, through the skill's steps 1 to 4 (`--previous` is the system's `project/brand-kit.json` as it was read), then section 2 with `--system current/`. Only what changed is written, and what the person changed on the page is kept unless the draft listed a change of it: say what `build` lists in `kept`, in one line. When the page changed after the draft, `build` refuses and prints the command for a new draft.
+
+**A note the person asks for** goes in the system's `README.md`, below its line `<!-- end of the brand notes`. Take `brand/project/README.md` when `build` wrote one, else a copy of `current/project/README.md`, add the note below that line, and send it with the `write` files. A refresh writes only above the line, and leaves the file alone when the part above was edited (`kept` says so).
 
 ## 4. Read it back
 
 ```bash
-python3 scripts/kit_artifact.py read <file> [--images <folder>]
+python3 scripts/kit_artifact.py read <file> [--images <folder>] [--brands <folder>]
 ```
 
-`<file>` is the system's `project/brand-kit.json` read by its path and saved unchanged, or a kit file a person attached. Every value is checked, and `_brand/<slug>/` gets the kit. For a picture it lists as missing, read that path when a step needs it, save it unchanged, and run again with `--images`. Say which picture it refuses; the rest of the kit is used.
+`<file>` is the system's `project/brand-kit.json` read by its path and saved unchanged, or a kit file a person attached. Every value is checked, and `_brand/<slug>/` gets the kit (`--brands` is another place than `_brand`). For a picture it lists as missing, read that path when a step needs it, save it unchanged, and run again with `--images`. Say which picture it refuses; the rest of the kit is used.
 
 Read files by their path, never copy them from the artifact: a copy asks for permission and the reply stops.
 
@@ -77,5 +80,5 @@ A picture the person gives for it ("use this for the thank-you page") goes in at
 On the person's yes to using it:
 
 - **On the canvas:** `link-canvas design/project/canvas.json --system current/ --url <its link>` links it beside FlowToolKit Forms and the component library.
-- **In the plan:** `plan-style --system current/ --plan-dir _forms/<slug> --org <org Id> --url <the system's link>` prints the `style`, `assets`, `images`, `brand_board` and `images_from_kit` keys. Copy every key as printed: a canvas copies the pictures from the system in one `copy_asset` call, and does not load a blob url or the website's address.
+- **In the plan:** `plan-style --system current/ --plan-dir _forms/<slug> --org <org Id> --url <the system's link>` prints the `style`, `assets`, `images`, `brand_board` and `images_from_kit` keys. `--config` is the project config when it is not `flow-tool-kit.json` here. Copy every key as printed: a canvas copies the pictures from the system in one `copy_asset` call, and does not load a blob url or the website's address.
 - **Other pictures by purpose:** the thank-you image goes on the confirmation page and the email header on the emails, when the build has them.

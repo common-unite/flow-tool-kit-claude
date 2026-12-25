@@ -102,8 +102,14 @@ def lines(plan: dict, folder: pathlib.Path) -> list[str]:
     offer = orgrows.RESYNC if replycheck.was_sent(folder) else orgrows.OFFER
     age = [" ".join([orgrows.synced(read.get("synced")), offer, *([f"{read['of_another']}, so what it says of your fields can differ from it: a build starts with that resync."] if read.get("of_another") else [NOT_WHOLE] if read.get("not_whole") else [])])]
     title = str(((plan["intake"].get("library") or {}).get("title")) or "").strip()
-    age = [" ".join([f"The library I used is \"{title[:120]}\".", *age])] if title else age  # by name, always: a folder can hold one this request did not name (issue 753)
-    return age + ([read["signs_in"]] if read.get("signs_in") and not read.get("other") else []) + design.said(plan, firstdraw.asked_org(firstdraw.org_line(folder))[0])
+    age = [" ".join([f"The library I used is \"{title[:120]}\"{closing.follows(plan)}.", *age])] if title else age  # by name, always: a folder can hold one this request did not name (issue 753)
+    return age + ([read["signs_in"]] if read.get("signs_in") and not read.get("other") else []) + design.short(plan, firstdraw.asked_org(firstdraw.org_line(folder))[0])[0]
+
+
+def listed(plan: dict, folder: pathlib.Path) -> list[tuple[str, list[str]]]:
+    """What the notes board lists for the lines above that only count."""
+    design = builder("orgdesign")
+    return design.short(plan, firstdraw.asked_org(firstdraw.org_line(folder))[0])[1] if design and asked(plan) and not closing.in_org(plan) else []
 
 
 def first(plan: dict, folder: pathlib.Path) -> tuple | None:
