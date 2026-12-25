@@ -11,7 +11,7 @@ import html
 import re
 from html.parser import HTMLParser
 
-ENDS_A_LINE = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "td", "th", "tr", "table", "ul", "ol", "blockquote"}
+ENDS_A_LINE = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "td", "th", "tr", "table", "ul", "ol", "blockquote", "center", "hr"}
 A_MERGE = re.compile(r"\{\{\{?[^{}]*\}?\}\}|\{![^{}]*\}|\{[^{}\s]+\}")  # as build-template's chatbuild.same_html knows one: a test holds the two together
 OPEN, SHUT = "\ue07b", "\ue07d"  # the braces of a merge, once it is known for one; every brace that is left is a character
 MERGED = re.compile(f"{OPEN}+[^{OPEN}{SHUT}]*{SHUT}+")
@@ -20,7 +20,7 @@ A_NOTE = re.compile(r"<!--(?!\s*\[if\b).*?-->", re.S | re.I)  # a comment nobody
 IF_OUTLOOK = re.compile(r"^\s*(\[if[^\]]*\])>(.*?)(?:<!\[endif\]\s*)?$", re.S | re.I)
 LEADS = ("href", "src", "background", "action", "poster", "cite", "srcset")
 IN_A_STYLE = re.compile(r"url\(\s*['\"]?([^)'\"]*)['\"]?\s*\)", re.I)
-FIELDS = {"Subject", "HtmlValue", "IsActive"}  # what an update of an email changes
+FIELDS = {"Subject", "HtmlValue", "IsActive", "Body"}  # what an update of an email changes
 
 
 class Page(HTMLParser):
@@ -38,7 +38,7 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in ("style", "title", "script"):
             self.unseen = tag
-        if tag == "br":
+        if tag == "br" or tag in ENDS_A_LINE:  # words that stand loose before a table are a line of their own (issue 762)
             self.text.append("")
         said = {k: v or "" for k, v in attrs}
         for k in LEADS:
@@ -135,6 +135,8 @@ def said(before: dict, after: dict, named) -> list[str]:
         if old.notes != new.notes:
             page.append("A note in the page's code changes, which nobody sees in the email.")
         out += page or ["No word of it changes: only how the page is written."]
+    if (before.get("Body") or "") != (after.get("Body") or ""):  # what a mail program that shows no HTML has
+        out += [f"In its plain-text copy: {x}" for x in of_lines(*(list(filter(None, map(squeezed, str(x.get("Body") or "").splitlines()))) for x in (before, after)), named)]
     if before.get("IsActive") is False and after.get("IsActive") is not False:
         out.append("It is not active now, and it is made active.")
     return out

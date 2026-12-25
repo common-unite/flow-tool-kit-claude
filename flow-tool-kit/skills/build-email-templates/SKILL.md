@@ -7,7 +7,7 @@ description: Builds the emails a Flow Tool Kit (FTK) Form Template sends (confir
 
 **In claude.ai chat, this part is all you read.** No other page, script or `--help`.
 
-**Which org:** with more than one Salesforce connector, the one recorded for this org in `flow-tool-kit.json`, or ask which one, before anything else. Never pick one silently.
+**Which org:** with more than one Salesforce connector, the one recorded for this org in `flow-tool-kit.json`, or ask which one, before anything else. Never pick one silently. Read nothing of the org before step 3 (Organization, read already: `--row org=<its file>`).
 
 1. In one message: list this account's artifacts, once, and (Headless 360) `discover` "create an sObject record via headless" and "permission sets".
 2. In one message: the canvas with the form's name, or nearly: its `project/ftk-settings.json` and `project/plan.json`, each saved as it came into `_canvas/` in your working folder; the `<Organization> brand` design system's `project/brand-kit.json`, saved as `brand-kit.json`; `describe` until one skill creates a record of any object and one names FieldPermissions: their ids are `--skills`. No canvas: add `--canvas none`. No kit: leave `--brand` out.
@@ -17,11 +17,11 @@ description: Builds the emails a Flow Tool Kit (FTK) Form Template sends (confir
 python3 <this skill's folder>/scripts/chatemail.py start --form "<the form's name>" --emails <confirmation,staff> --show "confirmation:<an answer they want in it>" --show "staff:<an answer, or all>" --add "staff:<a line they gave, word for word>" --staff-to <address> --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
 ```
 
-Leave out what they did not say. One `--show` for each answer, in their own words, with its email before it. Other words for an email: `--subject`, `--heading`, `--body`, the same way.
+Leave out what they did not say. One `--show` for each answer, in their own words, with its email before it. Other words for an email: `--subject`, `--heading`, `--body`, or `--change "confirmation:<the words now>=><the new words>"`.
 
 ## In Claude Code
 
-This skill turns the emails form-design drew (or a short brief) into Lightning Email Templates on Form Submission: the respondent's own answers in the organization's letterhead, named on the Form Template, proved with one test.
+This skill turns the emails form-design drew (or a short brief) into Lightning Email Templates on Form Submission: the respondent's answers in the organization's letterhead, named on the Form Template, proved with one test.
 
 | Email | Form Template field | Sent when |
 |---|---|---|
@@ -57,11 +57,11 @@ Every one offers **A. do it now, or B. list it as a follow-up**. A yes covers on
 | claude.ai chat, with a Salesforce connector | The part at the top, while the `Email templates` route is on (What chat builds, Chat's routes, [../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)): the templates, a list field with its access, the names on the Form Template. While it says `not yet`, hand over `build.json` and the template files with one line: "Not from chat yet: putting the email in your org. Its files are ready for Claude Code, or for someone in Setup." Never a test email from chat, whoever asks |
 | claude.ai chat, no connector | Build and preview in code execution, then hand the person `build.json` and the template files |
 
-Say first what stays out of chat: a staff notification's flow (handed over), the answers PDF's running user, the test. In chat, write nothing in the org but through `chatemail.py`.
+Say first what stays out of chat: a staff notification's flow (handed over), the answers PDF's running user, the test. There, write nothing in the org but through `chatemail.py`.
 
 ## Before building
 
-1. **The project config**, `flow-tool-kit.json` (format: `../../shared/standards/project-config.md`): the org, its edition and whether the person chose a brand kit. Read `../../shared/standards/documentation.md` (section 6 is Naming): descriptions and names on templates and flows follow it.
+1. **The project config**, `flow-tool-kit.json` (`../../shared/standards/project-config.md`): the org, its edition and whether the person chose a brand kit. Read `../../shared/standards/documentation.md` (section 6 is Naming): descriptions and names on templates and flows follow it.
 2. **The plan.** form-design's `plan.json` for the form, with its `emails`, `template`, `style` and `assets`. Emails form-design drew were reviewed on its canvas; build them as drawn and do not rewrite approved words. **An email for a form that exists has no review canvas of its own:** the person sees `preview.html` in the reply. No plan (an existing form): read the Form Template from the org (Name, Stages Mode, Allow Save Progress, Send Save Progress Email, Attach PDF, Recipients, Web Form URL, and its pages' fields), then write the emails into `_forms/<slug>/emails.json` with the same keys. Format: [references/emails-format.md](references/emails-format.md).
 3. **The brand**, only if the person chose one: the plan's `style` and `assets`, else the brand kit, read from its `<Organization> brand` design system artifact (`project/brand-kit.json`, [../../shared/standards/brand-kit.md](../../shared/standards/brand-kit.md)) into `_brand/<slug>/brand-kit.json`, never from the org. None is fine: the letterhead falls back to Flow Tool Kit's neutral palette, and brand-kit is never run inside this build (its own step). Images must be Public Asset Files; how and why: [references/brand-and-images.md](references/brand-and-images.md).
 4. **The org context**, `org.json`: org Id, My Domain URL, the Asset Files and the Form Submission field names (queries in references/emails-format.md). In Claude Code run them with `sf data query`. With no org yet, build without it to review the words (no images, merges not checked), and again once it is connected, before anything is deployed.
@@ -99,11 +99,11 @@ Show the person the subject and words of each email, and confirm them in one mes
 ## Done when
 
 - `emailbuild.py build` ran clean; the person has seen the preview.
-- Every template is in the org once, by its developer name, on Form Submission, in Public Email Templates.
+- Every template is in the org once, on Form Submission, in Public Email Templates.
 - Each Form Template names its templates, and the email switches match the form's mode.
-- A test email to the fake test recipient was read back from the org and `verify` passed: merges filled, images in place, the PDF attached when asked, no real mailbox among the recipients. The Conversion Log shows the send. The test submission and its Contact are removed, on a yes of their own. Any step the person listed as a follow-up is in the reply with its command, and nothing was written for it.
-- In chat: `chatemail.py go` printed `passed`, and the person has every line and file it gave.
+- A test email to the fake test recipient was read back from the org and `verify` passed: merges filled, images in place, the PDF attached when asked, no real mailbox among the recipients. The Conversion Log shows it. The test submission and its Contact are removed, on a yes of their own. Each follow-up they listed is in the reply with its command.
+- In chat: `chatemail.py go` printed `passed`; they have every line and file it gave.
 
 ## Common mistakes
 
-Check the work against the mistakes seen on real builds before you report it done: [references/common-mistakes.md](references/common-mistakes.md).
+Before you report it done, check against: [references/common-mistakes.md](references/common-mistakes.md).

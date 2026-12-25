@@ -393,6 +393,37 @@ def confirmation(form: str, words: list[str], people: dict, shown: list[str], co
     return {"subject": f"We received your {form}", "heading": heading, "body": body}
 
 
+THANKS = re.compile(r"\s*(?:many )?thank(?:s| you)\b", re.I)
+ONLY_THANKS = re.compile(r"\s*(?:many )?thank(?:s| you)(?: (?:so|very) much)?\s*([.!]?)\s*", re.I)
+
+
+def greeting(form: str, email: dict, people: dict, given: dict) -> dict:
+    """A confirmation that greets the person by name where the form asks for one, and does not open twice with the same thanks (issue 762: "Thank you", then "Thank you for signing up",
+    and no name). A heading they gave stays word for word, and nothing is put in words that are all theirs."""
+    first = "{{" + people[FIRST] + "}}" if people.get(FIRST) else ""
+    heading, body = str(email.get("heading") or ""), [email["body"]] if isinstance(email.get("body"), str) else [str(x) for x in email.get("body") or []]
+    says = [re.sub(r"<[^>]+>", " ", x) for x in body]
+    named = first and bare(people[FIRST]) in {bare(m) for x in [heading, *says[:1]] for m in merges(x)}
+    if "heading" not in given and heading:
+        if says and THANKS.match(heading) and THANKS.match(says[0]):
+            return {**email, "heading": f"Hello, {first}" if first else f"We received your {form}"}
+        if first and not named and (bare_thanks := ONLY_THANKS.fullmatch(heading)):
+            return {**email, "heading": f"{heading.strip().rstrip('.!')}, {first}{bare_thanks[1]}"}
+    if first and not named and body and not ({"heading"} <= set(given) and {"body", "paragraphs"} & set(given)):
+        return {**email, "body": [f"Dear {first},", *body]}
+    return email
+
+
+def about(asks: list[dict], people: dict) -> str:
+    """Who a staff notice is about, for its subject: the first person whose name it shows, else who sent the form in."""
+    names = [q["field"] for q in asks if re.search(r"(?:First|Last)_Name$", bare(q["field"]).removesuffix("__c"))]
+    if names:
+        whose = re.sub(r"(?:First|Last)_Name$", "", bare(names[0]).removesuffix("__c"))
+        found = {end: n for n in names for end in ("First", "Last") if bare(n).removesuffix("__c") == f"{whose}{end}_Name"}
+        return " ".join("{{" + found[end] + "}}" for end in ("First", "Last") if end in found)
+    return " ".join("{{" + people[p] + "}}" for p in (FIRST, LAST) if people.get(p))
+
+
 SEE_ALL = "To see every answer, open Form Submission {{Name}} in Salesforce."
 
 
@@ -506,9 +537,13 @@ def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: 
             by_person = any(q.get("of") and q["field"] in asked for q in asks)
             made = staff(called, {p: f for p, f in people.items() if bare(f) not in apart("staff") and (not listed or f in asked)}, rest,
                          {bare(q["field"]): of_a_person(q, use) for q in reversed(list(who))} if by_person else None, asked=listed or every)
+            if who_for := about([q for q in asks if bare(q["field"]) not in apart("staff")], {p: f for p, f in people.items() if bare(f) not in apart("staff")}):
+                made["subject"] = f"New {called}: {who_for}"
         else:
             made = {**resume(), "shared": True, "label": names[use].replace("_", " ")[:80]}
         made = {**with_words(made, {k: v for k, v in (given.get(use) or {}).items() if k != "add" and k != "opening"}, contact_in), "name": names[use]}
+        if use == "confirmation":
+            made = greeting(called, made, people, given.get(use) or {})
         if use not in SHARED:
             made = with_shown(made, lines, contact_in)
         made = with_words(made, {k: v for k, v in (given.get(use) or {}).items() if k in ("add", "opening")}, contact_in)

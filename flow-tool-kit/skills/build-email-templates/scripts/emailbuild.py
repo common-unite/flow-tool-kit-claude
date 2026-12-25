@@ -56,6 +56,7 @@ import siblings  # noqa: E402  build-template's scripts, used where they are
 import brandimages  # noqa: E402  this org's names for the brand kit's pictures
 import emaillook  # noqa: E402  the one letterhead, shared with form-design's canvas
 import letterhead as lh  # noqa: E402
+import emailedit  # noqa: E402  a change to an email the org has, in the email as it is
 import ownfile  # noqa: E402  the proof that a file is this skill's own
 import listfields as lf  # noqa: E402  several choices in one answer, as a list a person can read
 from originallook import is_original  # noqa: E402  the original-look test, shared with form-design and build-template
@@ -294,7 +295,15 @@ def iter_fields(plan: dict):
                 yield field
 
 
-def check_email(use: str, email: dict, plan: dict, fields: set | None) -> list:
+def put_in(email: dict) -> dict:
+    """What is put in an email the org has, as an email to be checked."""
+    asks = email["asks"]
+    return {**{k: email[k] for k in ("name", "label", "to", "to_later", "choices_note") if k in email}, "subject": asks.get("subject") or "As it is", "heading": asks.get("heading") or "As it is",
+            "body": [*(asks.get("paragraphs") or []), *(asks.get("add") or []), *(new for _, new in asks.get("change") or []), *("{{%s}}" % x for x in asks.get("show") or [])]}
+
+
+def check_email(use: str, email: dict, plan: dict, fields: set | None, whole: bool = True) -> list:
+    """`whole`: an email drawn new. Of one the org has, only what is put in it now is checked, and how it is made up is not asked again."""
     out = []
     where = f"emails.{use}"
     name = email.get("name") or ""
@@ -350,7 +359,7 @@ def check_email(use: str, email: dict, plan: dict, fields: set | None) -> list:
                                      "5.3, so upgrade the package before building resume emails"))
             else:
                 out.append(("error", f"{where}: {{{{{m}}}}} is not a Form Submission field in this org"))
-    if use == "confirmation":
+    if use == "confirmation" and whole:
         text = plain(" ".join([email.get("heading", ""), *map(str, email.get("body") or [])]))
         original = is_original(plan)
         if paragraphs(email.get("body")) < 2:
@@ -588,14 +597,15 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
             if not isinstance(email, dict):
                 local.append(("error", f"emails.{use} must be an object"))
                 continue
-            local += check_email(use, email, plan, fields)
+            there = (org.get("emails_there") or {}).get(email.get("from") or email.get("name") or "") if isinstance(email.get("asks"), dict) else None  # the org's own: only what was asked for changes in it (issue 762)
+            local += [x for x in check_email(use, put_in(email) if there else email, plan, fields, not there) if not there or x[0] == "error"]
             way = email.get("choices_as") or emails.get("choices_as") or lf.LIST
             if way not in lf.WAYS:
                 local.append(("error", f"emails.{use}: choices_as {way!r} is neither \"{lf.LIST}\" (the choices with a comma between them) nor \"{lf.LINES}\" (one on each line)"))
                 way = lf.LIST
             name = email.get("name") or ""
             email, sample, lists, warned = choices_as_a_list(use, email, emails.get("sample_merge") or {}, ours, new_fields, way)
-            local += warned
+            local += [] if there else warned
             shows += [(form, f) for f in lists]  # before a shared template keeps only the first form's
             unsaid = [f for f in lists if not f["exists"] and not f["ordered"]]
             local += [("warning", f"emails.{use}: the choices of {f['source_label']} are in the order the org listed them, which may not be the form's: put the question's options "
@@ -606,10 +616,21 @@ def build(plans: list, org: dict, catalog: dict, brand: dict, names: dict | None
                      "subject": "", "html": "", "preview": lh.merge_sample(lh.inner_body(markup), sample),
                      "preview_subject": lh.merge_sample(_html.escape(email.get("subject", "")), sample),
                      "images": [u for u in images.values() if u], "pictures": {r: u for r, u in images.items() if u}, "list_fields": lists,
-                     "forms": [form], "uses": [use], "record": email.get("mark")}
+                     "forms": [form], "uses": [use], "record": email.get("mark"), **({"from": email["from"]} if there and email.get("from") else {})}
             try:
                 entry["subject"] = lh.merge_lightning(email.get("subject", ""))
                 entry["html"] = lh.merge_lightning(markup)
+                if there:
+                    asks = {**email["asks"]}
+                    for f in lists:
+                        for k in ("paragraphs", "add"):
+                            asks[k] = lf.renamed({"body": asks.get(k) or []}, f["source"], f["name"], way)["body"]
+                    twins = {n: m["api"] for m in ours.values() for n in (m.get("name"), (m.get("lines") or {}).get("name")) if n}
+                    entry["subject"], entry["html"], entry["pieces"] = emailedit.edited(there, {"Subject": entry["subject"], "HtmlValue": entry["html"]}, asks, lambda text: bool(CONTACT.search(text)), twins)
+                    drawn = emailedit.STORED.sub(lambda m: "{{" + m[1] + "}}", entry["html"])
+                    entry.update({"preview": lh.merge_sample(lh.inner_body(drawn) if "<body" in drawn else drawn, sample), "images": [], "pictures": {},
+                                  "preview_subject": lh.merge_sample(_html.escape(emailedit.STORED.sub(lambda m: "{{" + m[1] + "}}", entry["subject"])), sample),
+                                  "list_fields": [f for f in lists if f["name"] in emailedit.STORED.findall(entry["html"])]})
             except lh.MergeError as e:  # an email with no body is never built, whatever put the merge there
                 if ("error", f"emails.{use}: {e}") not in local:
                     local.append(("error", f"emails.{use}: {e}"))
@@ -835,7 +856,7 @@ def cmd_build(a, write: bool) -> int:
         "org": {k: result["org"].get(k) for k in ("org_id", "instance_url") if result["org"].get(k)},
         "templates": [{"name": t["name"], "label": t["label"], "uses": t["uses"], "forms": t["forms"], "images": t["images"], "pictures": t["pictures"], "list_fields": t["list_fields"],
                        "file": os.path.join(src, "email", "unfiled$public", t["name"] + ".email"),
-                       "record": record_for(t, result["org"])} for t in result["templates"].values()],
+                       "record": record_for(t, result["org"]), **{k: t[k] for k in ("pieces", "from") if k in t}} for t in result["templates"].values()],
         "form_templates": result["forms"],
         "permission_sets": sets,
         "flows": [{**f, "file": os.path.join(src, "flows", f["name"] + ".flow-meta.xml")} for f in result["flows"]],
