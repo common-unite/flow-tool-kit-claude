@@ -26,6 +26,8 @@ EDITS
 ```
 
 - **`--published all`** when every call of the last draw went through (`--published 2` when only the first two did), so this draw sends only what changed since.
+- **`--their-words "<what they wrote>"`** beside `--edits`, for a change the person asked for in a later message: it is drawn whatever reply went before, and its reply carries what is still owed. A control past the design system's limit is drawn from it only when those words have the question's full name and the control ("the grade as radio buttons"), or are a plain yes to the one offer in a reply they had; else it is offered.
+- **An `--edits` that stops with a reply to send:** no reply of this design was READY yet. Send that reply, or run the command it prints when the person asked for the change.
 - **Paths count from 0:** the error's "page 1, section 5" is `pages[0].sections[4]`. `field[tfa_12]` is the question placed from that source id. `python3 scripts/draw_plan.py _forms/<slug>/plan.json --list` prints each part with its path.
 - **They want a field their org already has:** `--use-field "<question id>=<Field__c>"` in place of the edits puts the question on it. The draw prints the command for each field it could not match itself.
 - **"Put these two on one row", in two boxes:** a row cannot cross two boxes. Say which box each is in and ask one plain A or B question, as the draw prints it (A: each stays beside that person's answers, your pick). Two people's questions stay apart.
@@ -72,7 +74,7 @@ claude.ai shows a line written between two steps as the reply's heading, so a wo
 
 - **Write nothing between steps.** No progress line and no decision made on the way ("Description__c shows only on the stages overview, so the intro goes into Details__c"): what it changed for their form is one of the assumptions, in plain words. The one exception is the line that says what was refused.
 - **No note to yourself, before the first step either** ("Same fix as before").
-- **The reply says the run's lines, as printed** ([../../shared/standards/asking.md](../../../shared/standards/asking.md), The reply says the run's lines). A draw prints the finished reply, from its own first sentence, the result, to the canvas link: the first line is the printed one, every count and setting comes from the facts line, and every ask is a printed line. Run the check it prints (`reply_check.py`) on your reply, and send it once it says READY.
+- **The reply says the run's lines, as printed** ([../../shared/standards/asking.md](../../../shared/standards/asking.md), The reply says the run's lines). A draw prints the finished reply, from its own first sentence, the result, to the canvas link: the first line is the printed one, every count and setting comes from the facts line, and every ask is a printed line. Run the check it prints (`reply_check.py`) on your reply: it says READY, or prints the reply whole with the lines you left out put in, which you check too. Send it once it is READY, and write no list of your own in its place.
 - **Say a change you made** only once the run has applied it.
 - **Differences from your original are the run's own too.** While a `Round` line says so, every `DIFFERENCE` line is fixed first, in this same turn, one `--edits` command a round. What is left goes under "Differences from your original", in plain words, never left out, and none is added from memory.
 - **Never name the workings**: no skill, script, batch, plan key or folder. Say what it means for them ("your form's questions"). A step's description is plain too: "Drawing your form".

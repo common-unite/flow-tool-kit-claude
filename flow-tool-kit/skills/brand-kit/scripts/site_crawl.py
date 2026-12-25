@@ -17,7 +17,7 @@ Why key pages, not the whole site: a few key pages plus the person's uploads giv
 a whole-site crawl of 80 pages takes minutes (issue 375).
 
 Exit code 3 means the site could not be reached at all (for example a code sandbox with no outside network): read the
-pages with a web fetch tool instead (SKILL.md, "When the site cannot be crawled").
+pages with a web fetch tool instead (references/site-scan-chat.md, Without Chrome).
 """
 import argparse
 import base64
@@ -546,19 +546,19 @@ def crawl(start_url, program="", name="", workers=4, everything=False):
 
 def main(argv=None):
     arguments = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    arguments.add_argument("start")
+    arguments.add_argument("start", help="the main website's address")
     arguments.add_argument("--program", default="", help="the program or campaign page the form serves; its copy is kept in full")
-    arguments.add_argument("--out", required=True)
+    arguments.add_argument("--out", required=True, help="the crawl's file, site-crawl.json in the brand's folder")
     arguments.add_argument("--name", default="", help="the organization's name, for telling its logo from partners' (default: the site's own)")
-    arguments.add_argument("--workers", type=int, default=4)
-    arguments.add_argument("--delay", type=float, default=0.3, help="seconds between requests to the site")
+    arguments.add_argument("--workers", type=int, default=4, help=argparse.SUPPRESS)
+    arguments.add_argument("--delay", type=float, default=0.3, help=argparse.SUPPRESS)  # seconds between requests: slowed by itself when the site asks
     arguments.add_argument("--all", action="store_true", help="every page the site links to, only when the person asks for the whole site")
     options = arguments.parse_args(argv)
     POLITE.delay = options.delay
     try:
         output = crawl(options.start, options.program, options.name, options.workers, options.all)
     except NetworkUnavailable as error:
-        print(f"site unreachable from here: {error}. Read the pages with a web fetch tool instead (SKILL.md). {egress_steps(options.start)}", file=sys.stderr)
+        print(f"site unreachable from here: {error}. Read the pages with a web fetch tool instead (references/site-scan-chat.md, Without Chrome). {egress_steps(options.start)}", file=sys.stderr)
         return 3
     except Exception as error:
         print(f"start page failed: {error}", file=sys.stderr)

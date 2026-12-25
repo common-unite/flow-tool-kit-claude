@@ -27,6 +27,8 @@ import paymentstep  # noqa: E402  a payment that waits for the flow with its amo
 import placeholders as held  # noqa: E402  the words still in brackets
 import reusedcomponent  # noqa: E402  a component as the person knows it, and how well it matches
 
+LISTED = buildlist.LISTED
+
 # Issue 472: this line said "at its end" while the draw's last line says the reply ends with the canvas link, and a brief's
 # reply (the most closing lines) ended on the ask with no link: the ask is the last thing before the link, never after it
 ONE = "The reply's one ask, as it is, last before the canvas link that ends the reply (ask nothing else in this reply; the next step is a statement, never a second question)"
@@ -54,7 +56,7 @@ VERSION = f"The reply's second line, right under the opening, {IN_VIEW}"
 READ = f"Then the read's own line, {IN_VIEW}"
 CREATES = "What the build creates, said in this reply as printed, a statement. The build compares its own list with this one, and asks again only for what is not here"
 ORG_READ = "Once your org's component library is made, a field there with these exact choices is used if there is one."
-PAST = ("What this design asks for past what the design system recommends, said in this reply as printed, a statement. It is this question's alone: never offer another "
+PAST = ("What this design has, or could have, past what the design system recommends, said in this reply as printed, a statement. It is this question's alone: never offer another "
         "question the same, whatever is left as it was")
 HANDED = "What Claude Code makes from this canvas, said in this reply as printed, a statement: a chat cannot put it in the org"
 FOR_THEM = re.compile(r"\b(?:say|ask|tell)(?: so| it| them)? (?:with the draft|once)\b", re.I)  # a script's mark on a line for the person
@@ -83,14 +85,17 @@ def creates(plan: dict, chat: bool = True) -> str:
             + f" Flow Tool Kit adds a Pre-fill Template for it by itself, one Form Submission record.{active}")
 
 
-def follows(plan: dict) -> list[str]:
-    """That the org's own component library and its design principles were used: a run printed it for the chat, and no reply said it (issue 753)."""
-    title = str(((plan.get("intake") or {}).get("library") or {}).get("title") or "").strip()
+def follows(plan: dict) -> str:
+    """That the layout follows the org's own design principles, for the line that names its library: a run printed it for the chat, and no reply said it (issue 753)."""
     clear = len((plan.get("principles") or {}).get("clear") or {})
-    if not title:
-        return []
-    return [f"I matched this form against your org's component library, {title}" + (
-        f", and its layout follows the {f'{clear} design principles that are' if clear > 1 else 'one design principle that is'} clear there" if clear else "") + "."]
+    return f", and this form's layout follows the {f'{clear} design principles that are' if clear > 1 else 'one design principle that is'} clear there" if clear else ""
+
+
+def matched(plan: dict) -> list[str]:
+    """The same as a line of its own, while the org's lines, which name the library first, have nothing to say of this form."""
+    intake = plan.get("intake") or {}
+    title = str((intake.get("library") or {}).get("title") or "").strip()
+    return [f"I matched this form against your org's component library, {title}{follows(plan)}."] if title and not intake.get("org_read") else []
 
 
 def stored(plan: dict) -> list[str]:
@@ -114,7 +119,7 @@ def _shown(text) -> str:
     return " ".join(html.unescape(re.sub(r"<[^<>]*>", "", str(text))).casefold().split())
 
 
-def _on_form(plan: dict, words: str) -> bool:
+def placed(plan: dict, words: str) -> bool:
     """Whether these words stand in any text of the form."""
     def texts(node):
         if isinstance(node, (dict, list)):
@@ -128,18 +133,26 @@ def _on_form(plan: dict, words: str) -> bool:
 def answered(plan: dict, was: dict | None) -> list[str]:
     """A question about words in brackets leaves the board with the edit that takes those words off the form: it was answered (issue 776: the board went on asking for a
     contact the person had given and every text already named). `was`: the design before this edit. Words that were never on it answer nothing, so their question stays."""
-    gone = [q for q in plan.get("questions") or [] if was and isinstance(q, dict) and q.get("placeholder") and _on_form(was, q["placeholder"]) and not _on_form(plan, q["placeholder"])]
+    gone = [q for q in plan.get("questions") or [] if was and isinstance(q, dict) and q.get("placeholder") and placed(was, q["placeholder"]) and not placed(plan, q["placeholder"])]
     if gone:
         plan["questions"] = [q for q in plan["questions"] if not any(q is g for g in gone)]
     return [f"answered, so it is off the board: {q.get('ask')}" for q in gone]
 
 
+THEIRS = '--their-words "<what they wrote>"'
+
+
 def answers(plan: dict) -> list[str]:
     """How a question that is still on the board is taken off it once the person has answered, by its own words: a place in the list is another question's after the first
     one leaves. One that stands for words on the form leaves by itself when those are written (`answered`), so nothing is said of it."""
+    from . import boards  # here: it reads this module
     path = lambda q: f"questions[ask={json.dumps(str(q['ask']), ensure_ascii=False)}]"  # noqa: E731
-    return [f"ONCE THEY ANSWER \"{str(q['ask']).split('?')[0]}?\": --edits {shlex.quote(json.dumps([{'at': path(q), 'remove': True}]))} with the change it asks for"
-            for q in plan.get("questions") or [] if isinstance(q, dict) and q.get("ask") and not (q.get("placeholder") and _on_form(plan, q["placeholder"]))]
+    lines = [(key, line) for key, line in boards.decided(boards.Ctx(reusedcomponent.as_reused(plan))) if key in ("signature", "address")]
+    assumed = [f"ONCE THEY CONFIRM OR CORRECT \"{line[:80].rstrip()}{'...' if len(line) > 80 else ''}\": --answered {key}, alone or beside --edits. It leaves the board for good" for key, line in lines]
+    assumed += ["Any other line of that board they have settled: --list prints each with its key, and --answered takes it off"] if assumed else []
+    return assumed + [f"ONCE THEY ANSWER \"{str(q['ask']).split('?')[0]}?\": --edits {shlex.quote(json.dumps([{'at': path(q), 'remove': True}]))} with the change that makes, and {THEIRS}"
+            for q in plan.get("questions") or [] if isinstance(q, dict) and q.get("ask") and not (q.get("placeholder") and placed(plan, q["placeholder"]))
+            and boards.words_key(boards.plain_note(f"Question: {q['ask']}") or "") not in (plan.get("answered") or [])]
 
 
 def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", forms: int = 1, build: bool | None = None) -> list[str]:
@@ -166,16 +179,17 @@ LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, KEPT, PAYMENT, FLOWS, PICTURES, T
 REPLY = "THE REPLY, said as printed. Your assumptions and any difference left go after its look line, one short line each:"
 SAID = "What to know before you answer ({n}):"
 CHANGE = "THE REPLY TO THIS CHANGE, said as printed, with one line of yours after its opening on what you changed:"
+SAME = "THE REPLY TO THIS CHANGE, said as printed. Nothing that is drawn changed, so say of no change that it is on the canvas:"
 CHANGED = "New with this change ({n}):"
 AGE = ("The library I used is", "Your org's library")  # how the line on the component library starts (orgread.lines)
 
 
-def reply(lines_out: list, opening: str, look: str, link: str, before: set | None = None, again: list = ()) -> list[str]:
+def reply(lines_out: list, opening: str, look: str, link: str, before: set | None = None, again: list = (), same: bool = False) -> list[str]:
     """The finished reply, from the closing lines a draw gathered (issue 717): what each line says, without the words that tell
     the chat how to say it. The version and the read's line come right under the opening, then the look and the component library with its age and its resync,
     the one ask last before the link. `before`: for a change, every line that stood when a reply was last READY, so what is not among them is all that is said, what was asked
     for past the design system's limits before all else (issue 776: 36 lines came again after a change, and the chat wrote a short reply of its own without the one line that
-    mattered). None until a first reply was READY: the whole of it. `again`: the lines of a limit this very edit passed, said and said first either way."""
+    mattered). None until a first reply was READY: the whole of it. `again`: the lines of a limit this very edit passed, said and said first either way. `same`: no board changed."""
     head, middle, ask, past = [], [], [], []
     for entry in lines_out:
         text = str(entry).strip()
@@ -199,7 +213,7 @@ def reply(lines_out: list, opening: str, look: str, link: str, before: set | Non
         head = [x for x in head if x.startswith("Flow Tool Kit")] or head[:1]
         library, look = [x for x in library if not any(b.startswith(AGE) for b in before)], "" if look in before else look
         listed = [CHANGED.format(n=len(new)), *(f"{n}. {x}" for n, x in enumerate(new, 1))] if len(new) > 1 else new
-        return [CHANGE, opening, *head, *[x for x in [look] if x], *library, *listed, *ask, link, "END OF THE REPLY"]
+        return [SAME if same else CHANGE, opening, *head, *[x for x in [look] if x], *library, *listed, *ask, link, "END OF THE REPLY"]
     middle = [*again, *(x for x in middle if x not in again)]
     last = [x for x in middle if x == BUILD]
     middle = [x for x in middle if x != BUILD]
@@ -248,7 +262,7 @@ def kept(plan: dict, ir: dict | None) -> str:
     if not any(names.values()):  # said too: the count is what shows that nothing was dropped (issue 748)
         return f"Your original asks {count(len(asked), 'question')}, and {'it is' if len(asked) == 1 else 'every one is'} on this form." + unseen
     said = {"card": lambda n: f"{count(n, 'card question')} ({{}}) {'is' if n == 1 else 'are'} replaced by the payment step",
-            "later": lambda n: f"{n} {'waits' if n == 1 else 'wait'} with the payment, as you said ({{}})",
+            "later": lambda n: f"{n} {'waits' if n == 1 else 'wait'} with the payment ({{}})",
             "ask": lambda n: f"{n} of the payment section {'was' if n == 1 else 'were'} not carried ({{}})",
             "row": lambda n: f"{n} {'is' if n == 1 else 'are'} asked as another row of the same questions ({{}})",
             "inside": lambda n: f"{n} {'is' if n == 1 else 'are'} asked inside another question ({{}})",
@@ -276,10 +290,10 @@ def plan_has_source(plan: dict) -> bool:
     return planrules.has_source_form(plan)
 
 
-def reuses(plan: dict) -> list[str]:
-    """Each component of the org or the package a section reuses, or will, with how well it matches: said in the first reply about the
-    design, never kept for the build question (issue 705)."""
-    out = []
+def _reused(plan: dict) -> tuple[list, list, list]:
+    """What each section makes of its match in the component library: (reused or offered: (section, component, what is done, what it changes), a close one that is not offered,
+    the component's own words: (section, component, each question it words otherwise))."""
+    offered, near_by, words = [], [], []
     sections = {s.get("component"): s for p in plan.get("pages") or [] for s in p.get("sections") or []}
     for c in plan.get("components") or []:
         match = c.get("library_match") or {}
@@ -287,20 +301,80 @@ def reuses(plan: dict) -> list[str]:
             near = c.get("library_closest") or {}
             if not match.get("name") and c.get("decision") not in ("reuse", "update") and near.get("why_not") and float(near.get("score") or 0) >= reusedcomponent.STRONG and c.get("key") in sections:
                 title = sections[c["key"]].get("Header_Title__c") or sections[c["key"]].get("Title__c") or "one section"
-                out.append(f"For {title}, {reusedcomponent.called(near)} is close, and is not offered: {str(near['why_not']).removesuffix('.')}. The section is built new.")
+                near_by.append(f"For {title}, {reusedcomponent.called(near)} is close, and is not offered: {str(near['why_not']).removesuffix('.')}. The section is built new.")
             continue
         close = f" ({reusedcomponent.percent(match)})" if match.get("score") else ""
         then = ("which it reuses" if c.get("decision") == "reuse" else "which the build reuses unless you say to build it new"
                 if reusedcomponent.by_default(match) else "built new unless you name the component in your yes")
-        changed = reusedcomponent.changes(sections.get(c.get("key")) or {}, match) if c.get("decision") == "reuse" or reusedcomponent.by_default(match) else ""
-        named = match.get("section") or "A section"
-        out.append(f"{named}: {reusedcomponent.called(match)}{close}, {then}.{changed and ' ' + changed}")
-        words = reusedcomponent.worded(sections.get(c.get("key")) or {}, match) if c.get("decision") == "reuse" or reusedcomponent.by_default(match) else []
-        if words:  # a line of its own, never a clause at the end of another (issue 776)
-            named = match.get("section") or "This section"
-            out.append(f"{named} is worded as {reusedcomponent.called(match, asked=True)} has it: {reusedcomponent.named(words)}. "
-                       f"Say to build {match.get('section') or 'this section'} new and the form keeps {'your original’s' if plan_has_source(plan) else 'your'} words.")
+        drawn = c.get("decision") == "reuse" or reusedcomponent.by_default(match)
+        section = sections.get(c.get("key")) or {}
+        offered.append((match.get("section") or "A section", f"{reusedcomponent.called(match)}{close}", then, reusedcomponent.changes(section, match) if drawn else ""))
+        if drawn and (own := reusedcomponent.worded(section, match)):
+            words.append((match.get("section") or "This section", reusedcomponent.called(match, asked=True), own))
+    return offered, near_by, words
+
+
+FEW = 3  # sections said one by one in the reply; above this it names them and the board says what each changes
+
+
+def reuses(plan: dict) -> list[str]:
+    """Each component of the org or the package a section reuses, or will, with how well it matches: said in the first reply about the
+    design, never kept for the build question (issue 705). The labels it words its own way are one line, and the board has each (issue 785)."""
+    offered, near_by, words = _reused(plan)
+    if len(offered) > FEW:
+        by_then: dict = {}
+        for section, component, then, _ in offered:
+            by_then.setdefault(then, []).append(f"{section}: {component}")
+        out = [f"{'; '.join(those)}, {then if len(those) == 1 else MANY_THEN[then]}." for then, those in by_then.items()]
+        out += [f"What reusing one changes is with it: {LISTED} each."] if any(x[3] for x in offered) else []
+    else:
+        out = [f"{section}: {component}, {then}.{changed and ' ' + changed}" for section, component, then, changed in offered]
+    out += near_by if len(near_by) < 2 else [f"{len(near_by)} sections are built new though a component is close to each: {LISTED} them, with why it is not offered."]
+    if words:
+        keeps = "your original’s" if plan_has_source(plan) else "your"
+        labels = lambda n: f"{n} label{'' if n == 1 else 's'}"  # noqa: E731
+        if len(words) == 1:
+            section, component, own = words[0]
+            named = section if section != "This section" else "this section"
+            out.append(f"{section} shows {labels(len(own))} in the words of {component}: {LISTED} {'it' if len(own) == 1 else 'them'}. Say to build {named} new and the form keeps {keeps} words.")
+        else:
+            out.append(f"{len(words)} sections show labels in the words of the component they reuse, {reusedcomponent.named(f'{s} ({len(own)})' for s, _, own in words)}: {LISTED} them. "
+                       f"Say to build one of them new and it keeps {keeps} words.")
     return out
+
+
+MANY_THEN = {"which it reuses": "which it reuses", "built new unless you name the component in your yes": "each built new unless you name its component in your yes",
+             "which the build reuses unless you say to build it new": "which the build reuses unless you say to build one of them new"}
+
+
+def details(plan: dict) -> list[tuple[str, list[str]]]:
+    """What the notes board lists for the lines of the reply that only count: (the heading, its lines). The two are made from the same things here, so a line never sends anybody to
+    a list that is not there (issue 785)."""
+    from . import boards, consistency, emptybox  # here: planrules reads this module's neighbours
+    if in_org(plan):
+        return []
+    offered, near_by, words = _reused(plan)
+    many = lambda lines, most=1: lines if len(lines) > most else []  # noqa: E731
+    out = [("Labels as the reused component words them", [f"{section}, as {component} has it: {reusedcomponent.named(own)}." for section, component, own in words]),
+           ("What reusing a component changes", [f"{section}: {changed}" for section, _, _, changed in offered if changed] if len(offered) > FEW else []),
+           ("Components that are close and not offered", many(near_by)),
+           ("Library matches", many(told(plan), FEW)),
+           ("Parts that are left out or wait", many(emptybox.said(plan), FEW)),
+           ("Rules nobody could write yet", many(open_rules(plan), FEW)),
+           ("Choices a field does not have", many(choices(plan))),
+           ("Rules that read a value people never see", [f"{c['change']}." for c in many(_always(plan)) if not (boards.change_line(c) or "...").endswith(c["change"][-20:])]),
+           ("What a field stores in other words", many(stored(plan))),
+           ("Where Flow Tool Kit's design goes its own way", many(consistency.outside_lines(plan)))]
+    return [(heading, lines) for heading, lines in out if lines]
+
+
+def _always(plan: dict) -> list[dict]:
+    return [c for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("always_shown") and c.get("rule_read")]
+
+
+def _few(lines: list, short: str, most: int = 1) -> list[str]:
+    """The lines as they are, or the one that says how many and where they are listed."""
+    return lines if len(lines) <= most else [f"{len(lines)} {short}"]
 
 
 def choices(plan: dict) -> list[str]:
@@ -308,6 +382,10 @@ def choices(plan: dict) -> list[str]:
     first = "" if in_org(plan) or ((plan.get("intake") or {}).get("org_read") or {}).get("name") else f" {ORG_READ}"
     return [chatcreates.choice_ways(str(f.get("label") or f["field"]), str(f["field"]), f["add_values"], obj=s.get("object")) + "." + first
             for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or [] if chatcreates.lacking(f)]
+
+
+def some_choices(plan: dict) -> list[str]:
+    return _few(choices(plan), f"questions save in fields that do not have all of their choices: {LISTED} each, with what can be done.")
 
 
 def told(plan: dict) -> list[str]:
@@ -338,12 +416,18 @@ def facts(plan: dict, ir: dict | None, chat: bool = True, images: dict | None = 
     out += [f'{PAYMENT}: "{line}."' for line in [not_carried(plan, ir), emptybox.doubt(plan, ir)] if line and not in_org(plan)]
     out += [f'{FLOWS}: "{line}."'.replace('.."', '."') for line in partwords.design(plan)] if not in_org(plan) else []
     out += [f'{CREATES}: "{creates(plan, chat)}"'] if not in_org(plan) else []
-    out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan, images)]
-    out += [f'{OPEN_RULE}: "{line}"' for line in open_rules(plan)] + [f'{SECOND}: "{line}"' for line in second_contact(plan) if not in_org(plan)]
-    drawn = [pastlimit.swaps(plan), *emptybox.said(plan), pagesplit.line(plan), *consistency.outside_lines(plan), *askedfor.new_lines(plan)]
-    out += [f'{STATED}: "{line}"' for line in [*drawn, *follows(plan), *stored(plan), *tables(plan), *told(plan)] if line and not in_org(plan)]
+    notes = [] if built.missing() else built.picture_notes(plan, images)
+    out += [f'{PICTURES}: "{" ".join(notes)}"'] if notes else []  # one line, whichever of the two are not there
+    out += [f'{OPEN_RULE}: "{line}"' for line in _few(open_rules(plan), f"rules of your original could not be written yet, so what they show is shown to everyone for now: {LISTED} each.", FEW)]
+    out += [f'{STATED}: "{line}"' for line in repeats(plan) if not in_org(plan)] + [f'{SECOND}: "{line}"' for line in second_contact(plan) if not in_org(plan)]
+    drawn = [pastlimit.swaps(plan), *_few(emptybox.said(plan), f"parts of your original are left out or wait for a value nobody types: {LISTED} each, with what brings it back.", FEW), pagesplit.line(plan),
+             *_few(consistency.outside_lines(plan), f"of your forms' own ways are not followed here, because Flow Tool Kit's design draws them another way: {LISTED} each."), *askedfor.new_lines(plan)]
+    kept_in = _few(stored(plan), f"questions store some choices in other words than the form shows, which reports and rules read: {LISTED} them.")
+    near = _few(told(plan), f"matches in your org's library were not taken: {LISTED} each, with what to say to take it.", FEW)
+    out += [f'{STATED}: "{line}"' for line in [*drawn, *matched(plan), *kept_in, *tables(plan), *near] if line and not in_org(plan)]
     out += [f'{PAST}: "{line}"' for line in pastlimit.lines(plan)]
-    out += [f'{STATED}: "{c["change"]}."' for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("always_shown")]
+    hidden = _few([f"{c['change']}." for c in _always(plan)], f"rules of your original read a value people never see, so what they decide always shows: {LISTED} each.")
+    out += [f'{STATED}: "{line}"' for line in [*hidden, *(f"{c['change']}." for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("always_shown") and not c.get("rule_read"))]]
     return out + [f'{TABLE}: "{line}"' for line in steptables.lines(ir)]
 
 
@@ -373,6 +457,13 @@ def second_contact(plan: dict) -> list[str]:
         return []
     return [f"The form's one second Contact is the person in {takes or 'the participant section'}, so what people write in {name(other) or 'Emergency contact'} stays as answers on the "
             "submission. It can become a Contact record too, when you ask for that before the build."]
+
+
+def repeats(plan: dict) -> list[str]:
+    """Where a repeating part's answers save: said beside "the answers save on the Form Submission", which is the main one alone (issue 785)."""
+    from . import boards  # here: it reads this module
+    names = reusedcomponent.named(f"“{name}”" for name in dict.fromkeys(name for name, _ in boards.repeat_blocks(plan)))
+    return [f"Each row people add in {names} saves as its own submission under the main one."] if names else []
 
 
 def tables(plan: dict) -> list[str]:

@@ -203,8 +203,9 @@ def line(state: dict) -> str | None:
 def _later(own: dict) -> str:
     """Who can give the form that title, and what its guests need for it."""
     who = "in Claude Code, signed in to this org as someone who may make a Form Component, or by an admin in Form Builder"
-    return (f"To show {own['title']} there, a header that shows it is made {who}, and set as this form's header."
-            + (f" Before that, your org needs {buildlist.GUEST_RULE}. Without it nobody who is not signed in can open the form." if own.get("guests") else ""))
+    now = f"Nothing is wrong with the form as it is now: its banner is Flow Tool Kit's own and shows {own['name']}. " if own.get("guests") else ""  # what is true now, then the later step (issue 785)
+    return (f"{now}To show {own['title']} there, a header that shows it is made {who}, and set as this form's header."
+            + (f" Your org needs {buildlist.GUEST_RULE}, before that header is set: with the header and no such rule, people who are not signed in could not open the form." if own.get("guests") else ""))
 
 
 def later(own: dict | None) -> list[dict]:

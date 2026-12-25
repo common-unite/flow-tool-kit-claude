@@ -448,7 +448,7 @@ def main(argv=None):
     parser.add_argument("--crawl", help="site_crawl.py's output")
     parser.add_argument("--css", action="append", default=[], help="a stylesheet saved as a file (repeatable)")
     parser.add_argument("--google-fonts", action="append", default=[], help="a Google Fonts link the site loads (repeatable)")
-    parser.add_argument("--out", required=True)
+    parser.add_argument("--out", required=True, help="the styles' file, site-styles.json in the brand's folder")
     options = parser.parse_args(argv)
     if not options.crawl and not options.css:
         parser.error("give --crawl or at least one --css")

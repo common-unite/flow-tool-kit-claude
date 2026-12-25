@@ -545,14 +545,30 @@ def _opening(sets: list, none: list) -> str:
 
 
 def _guest_line(group: dict) -> str:
-    sites, sets, none, new = (group[k] for k in ("sites", "sets", "none", "new"))
-    many = sum(len(names) for *_, names in sets) + len(none) + len(new)
-    line = (f"On {reusedcomponent.named(sites)}, people who are not signed in will not see {many} question{'' if many == 1 else 's'} until the site's guest user is given, in Setup, "
-            "permission sets that open them.")
+    sets, none, new = (group[k] for k in ("sets", "none", "new"))
+    line = _guest_head(group) + "."
     if sets or none:
         words = _opening(sets, none)
         line += f" {words if sets else words[0].upper() + words[1:]}."
     return line + (f" The set this build makes opens {_named(new)}." if new else "")
+
+
+def _guest_groups(guests: dict) -> list[dict]:
+    groups = [{**g, "new": guests["new"] if g["sites"] == guests["sites"] else []} for g in guests["groups"]]
+    if guests["new"] and not any(g["new"] for g in groups):  # hidden everywhere until the build's own set is given
+        groups.append({"sites": guests["sites"], "sets": [], "none": [], "new": guests["new"]})
+    return groups
+
+
+def _guest_short(group: dict) -> str:
+    """The same said whole in one sentence: how many questions, on which sites, and what opens them."""
+    return f"{_guest_head(group)}: {LISTED} each set and what it opens. {OPENS_ALL}"
+
+
+def _guest_head(group: dict) -> str:
+    many = sum(len(names) for *_, names in group["sets"]) + len(group["none"]) + len(group["new"])
+    return (f"On {reusedcomponent.named(group['sites'])}, people who are not signed in will not see {many} question{'' if many == 1 else 's'} until the site's guest user is given, in Setup, "
+            "permission sets that open them")
 
 
 def _lacking(obj: str, new: list, others: list) -> str:
@@ -564,59 +580,109 @@ def _lacking(obj: str, new: list, others: list) -> str:
 
 
 def said(plan: dict, asked_for: str = "") -> list[str]:
-    """The reply's lines about the org, in the order the reply says them. [] when it was not read. asked_for: the org, in the request's words."""
+    """What the org's library says of this form, a line for each question it is about: what a yes covers. [] when it was not read. asked_for: the org, in the request's words."""
+    return [line for _, line in _rows(plan, asked_for)]
+
+
+MANY = 2  # from this many questions of one kind on, the reply says how many and the notes board lists them (issue 785: ten lines of one shape, and the chat sent a short reply of its own)
+LISTED = buildlist.LISTED
+OPENS_ALL = "Each set opens all it holds to anyone not signed in."
+SHORT = {  # the reply's one line for a kind of which there are several, true of each of them. {n}: how many
+    "took": "{n} questions save in fields your org already has, so no new field is made for them: " + LISTED + " each with its field, and says which can have a new one instead.",
+    "renamed": "{n} questions get a new field of their own, though your org has one that is close or has the same name: " + LISTED + " each, with why, and what to say where your org's field can be used instead.",
+    "kinds": "{n} questions save in fields of your org that take another kind of answer than this design asks for: " + LISTED + " each. The answers save there unless you say to make a new field for one.",
+    "reuse_lacks": "{n} questions save in fields that do not offer every choice of the form, so the form cannot show those: " + LISTED + " them. Say to build that section new to keep every choice.",
+}
+
+
+HEADINGS = {"renamed": "New fields, though your org has one that is close", "kinds": "Fields of your org that take another kind of answer", "reuse_lacks": "Choices a component's own field does not offer",
+         "guests": "Who can see each question when nobody is signed in", "opens": "Permission sets for whoever fills in the form"}
+
+
+def _took(plan: dict) -> list:
+    """The questions put on a field the org has, never one that left the form (issue 776)."""
+    on_it = {f.get("source_id") for f, _ in _fields(plan)}
+    return [r for r in ((plan.get("intake") or {}).get("org_read") or {}).get("took") or [] if not r[3].get("source_id") or r[3]["source_id"] in on_it]
+
+
+def short(plan: dict, asked_for: str = "") -> tuple[list[str], list[tuple[str, list[str]]]]:
+    """(the reply's lines about the org, what the notes board lists for them: (a heading, its lines)): one line for each kind there is more than one question of, and each question's own line on the
+    board. One that stands alone is said as it is, and so is what has no kind."""
+    lines, listed, kinds, read = [], [], {}, (plan.get("intake") or {}).get("org_read") or {}
+    for n, (kind, line) in enumerate(_rows(plan, asked_for)):
+        kinds.setdefault({"": n, "there": "took"}.get(kind, kind), []).append((kind, line))
+    for kind, found in kinds.items():
+        count = len(found) + sum(len(read["there"]) - 1 for k, _ in found if k == "there")
+        if kind == "guests" and any(len(g["sets"]) + len(g["none"]) > 1 for g in read["guests"]["groups"]):
+            now = [_guest_short(g) for g in _guest_groups(read["guests"])]
+        elif kind == "opens" and len(read["opens"]["sets"]) + bool(read["opens"]["none"]) > 1:
+            now = [f"Whoever fills in the form needs permission sets for the fields your org already had, given in Setup: {LISTED} each with what it opens."]
+        elif kind in SHORT and (len(found) >= MANY or count > NAMED):
+            now = [SHORT[kind].format(n=count)]
+        else:
+            lines += [line for _, line in found]
+            continue
+        lines += now
+        if kind == "took":  # each on one line of the board: the question, its field, why
+            there = [f"{label}: {name}" for label, name in read.get("there") or []]
+            took = [f"{label}: {name}, which {offer['why']}" for label, name, _, offer in _took(plan)]
+            listed += [("Saved in fields your org already has. Say which should have a new field of its own instead, and I change the design first", took)] if took else []
+            listed += [("Saved in fields your org already has, by the same name" if took else "Saved in fields your org already has", there)] if there else []
+        else:
+            listed.append((HEADINGS[kind], [line for _, line in found]))
+    return lines, listed
+
+
+def _rows(plan: dict, asked_for: str) -> list[tuple[str, str]]:
+    """(its kind, a line), in the order the reply says them. A kind with no name of its own is "", and every line of those is said."""
     read = (plan.get("intake") or {}).get("org_read") or {}
     form = str((plan.get("template") or {}).get("Name") or "").strip()
     if read.get("not_read"):
-        return ["Your org's component library could not answer for this form, so which fields are there already, who can see each question and whether a form has this name are not checked yet. A resync comes before the build."]
+        return [("", "Your org's component library could not answer for this form, so which fields are there already, who can see each question and whether a form has this name are not checked yet. A resync comes before the build.")]
     if not read.get("name"):
         return []
     if read.get("other"):
-        return [f"{f'You named {asked_for}' if asked_for else 'This design is set up for another org'}; your org's library was synced with {read['name']} ({'a sandbox or scratch org' if read['sandbox'] else 'production'}). I could not match the two, so nothing "
-                f"here was checked against it, and nothing is built until the library is synced with the org you mean, or you tell me that {read['name']} is that org."]
-    on_it = {f.get("source_id") for f, _ in _fields(plan)}  # never of a question that left the form (issue 776)
-    out = [buildlist.SAME_NAME.format(form=form)] if read.get("same_name") else []
-    out += [x for x in [buildlist.name_line(plan)] if x]
+        return [("", f"{f'You named {asked_for}' if asked_for else 'This design is set up for another org'}; your org's library was synced with {read['name']} ({'a sandbox or scratch org' if read['sandbox'] else 'production'}). I could not match the two, so nothing "
+                f"here was checked against it, and nothing is built until the library is synced with the org you mean, or you tell me that {read['name']} is that org.")]
+    out: list = []
+    add = lambda *lines, kind="": out.extend((kind, x) for x in lines)  # noqa: E731
+    add(*([buildlist.SAME_NAME.format(form=form)] if read.get("same_name") else []), *(x for x in [buildlist.name_line(plan)] if x))
     if read.get("there"):
         one = len(read["there"]) == 1
-        out.append(f"{'This question uses a field' if one else 'These questions use fields'} your org already has, so {'it is' if one else 'they are'} not made again: "
-                   + "; ".join(f"{label} ({name})" for label, name in read["there"]) + ".")
-    out += [f"Your org already has a field for \"{label}\": {name}, which {offer['why']}. The answers save there and no new field is made. Say to make a new field for it and I change the design first."
-            for label, name, _, offer in read.get("took") or [] if not offer.get("source_id") or offer["source_id"] in on_it]
-    out += [_lacking(*row) for row in read.get("not_held") or []]
+        add(f"{'This question uses a field' if one else 'These questions use fields'} your org already has, so {'it is' if one else 'they are'} not made again: "
+                   + "; ".join(f"{label} ({name})" for label, name in read["there"]) + ".", kind="there")
+    add(*[f"Your org already has a field for \"{label}\": {name}, which {offer['why']}. The answers save there and no new field is made. Say to make a new field for it and I change the design first."
+            for label, name, _, offer in _took(plan)], kind="took")
+    add(*[_lacking(*row) for row in read.get("not_held") or []], kind="not_held")
     if read.get("forms_unread"):
-        out.append("The library does not list your org's forms yet, so I could not check whether one is already named " + (form or "as this one") + ".")
+        add("The library does not list your org's forms yet, so I could not check whether one is already named " + (form or "as this one") + ".")
     if read.get("access_shut"):
-        out.append(f"The library does not hold who can see {_named(read['access_shut'])} yet, so that is not checked until a resync.")
+        add(f"The library does not hold who can see {_named(read['access_shut'])} yet, so that is not checked until a resync.")
     if read.get("access_unread") and not read.get("access_not_held"):
-        out.append("Who can see these was not read, and the build checks it before its first change: " + "; ".join(f"{label} ({name.rsplit('.', 1)[1]})" for label, name in read["access_unread"]) + ".")
+        add("Who can see these was not read, and the build checks it before its first change: " + "; ".join(f"{label} ({name.rsplit('.', 1)[1]})" for label, name in read["access_unread"]) + ".")
     if read.get("unlooked"):
-        out.append("The library does not hold every object this form saves to, so I could not look for a field your org may already have for each new question: check the new fields named here before you say yes.")
-    out += [_own_field(*(*r, {})[:4]) for r in read.get("renamed") or []]
+        add("The library does not hold every object this form saves to, so I could not look for a field your org may already have for each new question: check the new fields named here before you say yes.")
+    add(*[_own_field(*(*r, {})[:4]) for r in read.get("renamed") or []], kind="renamed")
     if read.get("made_new"):
-        out.append("Not in your org, though your component library lists it, so it is made new: " + "; ".join(f"{label} ({name})" for label, name in read["made_new"]) + ".")
+        add("Not in your org, though your component library lists it, so it is made new: " + "; ".join(f"{label} ({name})" for label, name in read["made_new"]) + ".")
     if read.get("lacking"):
-        out.append("Your org does not have, or this connection cannot see: " + "; ".join(f"{label} ({name})" for label, name in read["lacking"])
+        add("Your org does not have, or this connection cannot see: " + "; ".join(f"{label} ({name})" for label, name in read["lacking"])
                    + ". The build stops on that until the question has a field that is there.")
-    out += [f"{label}: your org's field {name} takes {held}, and this design asks the question another way. The answers save there unless you say to make a new field for it." for label, name, held in read.get("kinds") or []]
+    add(*[f"{label}: your org's field {name} takes {held}, and this design asks the question another way. The answers save there unless you say to make a new field for it." for label, name, held in read.get("kinds") or []], kind="kinds")
     if read.get("unread"):
-        out.append("The library does not say which choices these fields offer, so one that is missing there would not show on the form: " + "; ".join(f"{label} ({name})" for label, name in read["unread"]) + ".")
-    out += [f"{label}: the component's own field ({name}) does not offer {', '.join(map(str, missing))}, so the form cannot show {'it' if len(missing) == 1 else 'them'}. Say to build that section new to keep every choice."
-            for label, name, missing in read.get("reuse_lacks") or []]
+        add("The library does not say which choices these fields offer, so one that is missing there would not show on the form: " + "; ".join(f"{label} ({name})" for label, name in read["unread"]) + ".")
+    add(*[f"{label}: the component's own field ({name}) does not offer {', '.join(map(str, missing))}, so the form cannot show {'it' if len(missing) == 1 else 'them'}. Say to build that section new to keep every choice."
+            for label, name, missing in read.get("reuse_lacks") or []], kind="reuse_lacks")
     guests = read.get("guests", {})
     if guests is None and read.get("access_not_held"):
-        out.append("The library does not hold who can see which field yet, so I could not check whether people who are not signed in will see each question.")
+        add("The library does not hold who can see which field yet, so I could not check whether people who are not signed in will see each question.")
     elif guests is None:
-        out.append("Whether people who are not signed in can see each question was not checked: this connection cannot read who sees which field (it needs View Setup and Configuration).")
+        add("Whether people who are not signed in can see each question was not checked: this connection cannot read who sees which field (it needs View Setup and Configuration).")
     elif guests.get("sites"):
-        groups = [{**g, "new": guests["new"] if g["sites"] == guests["sites"] else []} for g in guests["groups"]]
-        if guests["new"] and not any(g["new"] for g in groups):  # hidden everywhere until the build's own set is given
-            groups.append({"sites": guests["sites"], "sets": [], "none": [], "new": guests["new"]})
-        out += [_guest_line(g) for g in groups]
-        if groups:
-            out[-1] += " Each set opens all it holds to anyone not signed in."
+        lines = [_guest_line(g) for g in _guest_groups(guests)]
+        add(*lines[:-1], *(f"{x} {OPENS_ALL}" for x in lines[-1:]), kind="guests")
     if read.get("opens") and (read["opens"]["sets"] or read["opens"]["none"]):
-        out.append(f"Whoever fills in the form needs a permission set for the fields your org already had, given in Setup: {_opening(read['opens']['sets'], read['opens']['none'])}.")
+        add(f"Whoever fills in the form needs a permission set for the fields your org already had, given in Setup: {_opening(read['opens']['sets'], read['opens']['none'])}.", kind="opens")
     if read.get("styles_shut"):
-        out.append("For any style this design does not set, the form takes your org's own Form Style, which cannot be read from here, so a color, a text size or a border may differ from the canvas.")
+        add("For any style this design does not set, the form takes your org's own Form Style, which cannot be read from here, so a color, a text size or a border may differ from the canvas.")
     return out

@@ -17,6 +17,7 @@ import json
 import math
 import pathlib
 import re
+import zlib
 
 from . import askedfor, bannerhtml, built, closing, conditions, consistency, letterhead, payamount, planrules, sensitive, suggestions, tokens
 from . import buildernotes, orglogo, pastlimit  # the notes' own board, where the org's own logo will stand, and what was asked for past a limit
@@ -44,8 +45,9 @@ class Ctx:
     """One plan, ready to draw: its style, its images' canvas urls and its question index."""
 
     def __init__(self, plan: dict, images: dict | None = None, slug: str = "form", ir: dict | None = None,
-                 image_tags: bool = False, org_style: str | None = None):
+                 image_tags: bool = False, org_style: str | None = None, details: list | tuple = ()):
         self.plan, self.slug, self.ir = plan, slug, ir
+        self.details = details  # what the reply only counts: [(heading, lines)] (closing.details), from the plan before it is drawn
         self.org_style = org_style  # issue 556: org_style_line, after the first canvas only
         self.image_tags = image_tags  # chat: pictures are canvas files, drawn only from an <img src> (bannerhtml)
         self.style = planrules.style(plan)
@@ -1214,17 +1216,21 @@ def row_lines(ctx: Ctx) -> list[str]:
     one, and rows of people keep their questions on the row's own Contact 2 fields (repeating-data, Rows out). That is the
     design, never a second use of the main submission's Contact 2 (the emergency contact's): said, so nobody reads it so."""
     lines = []
-    for page in ctx.pages:
-        for s in page.get("sections") or []:
-            blocks = [(repeat_name(s), planrules.repeat_columns(s))] if repeat_name(s) else []
-            blocks += [(repeat_name(s, f), (f.get("repeater") or {}).get("columns") or []) for f in s.get("fields") or []
-                       if (f.get("repeater") or {}).get("columns")]
-            for name, cols in blocks:
-                labels = [str(c.get("label")) for c in cols if c.get("label")]
-                people = [str(c.get("label")) for c in cols if c.get("label") and "Contact2_" in str(c.get("field") or "")]
-                lines.append(f"{name}, each row its own submission under the main one: {', '.join(labels)}"
-                             + (f"; {', '.join(people)} on the row's Contact 2 fields, never the main submission's" if people else "") + ".")
+    for name, cols in repeat_blocks(ctx.plan):
+        labels = [str(c.get("label")) for c in cols if c.get("label")]
+        people = [str(c.get("label")) for c in cols if c.get("label") and "Contact2_" in str(c.get("field") or "")]
+        lines.append(f"{name}, each row its own submission under the main one: {', '.join(labels)}"
+                     + (f"; {', '.join(people)} on the row's Contact 2 fields, never the main submission's" if people else "") + ".")
     return lines
+
+
+def repeat_blocks(plan: dict) -> list[tuple[str, list]]:
+    """(its name, its questions) of each block that repeats."""
+    out = []
+    for s in (s for page in planrules.pages(plan) for s in page.get("sections") or []):
+        out += [(repeat_name(s), planrules.repeat_columns(s))] if repeat_name(s) else []
+        out += [(repeat_name(s, f), f["repeater"]["columns"]) for f in s.get("fields") or [] if (f.get("repeater") or {}).get("columns")]
+    return out
 
 
 def audit_boards(rows: list, style: dict, form_count: int, repeats: list | tuple = ()) -> list:
@@ -1319,6 +1325,33 @@ def change_line(change: dict) -> str | None:
 
 
 def decide_lines(ctx: Ctx) -> list[str]:
+    return [line for _, line in decided(ctx)]
+
+
+def words_key(line: str) -> str:
+    return f"line-{zlib.crc32(line.encode()):08x}"
+
+
+def blanks(plan: dict) -> dict[str, str]:
+    """{the line of each question about words in brackets that are still on the form: those words}. Writing the answer there takes the line off the board (closing.answered), and
+    nothing else does: the form would keep the brackets with nobody asking."""
+    return {plain_note(f"Question: {q['ask']}"): str(q["placeholder"]) for q in plan.get("questions") or [] if isinstance(q, dict) and q.get("ask") and q.get("placeholder")
+            and closing.placed(plan, q["placeholder"])}
+
+
+def decided(ctx: Ctx) -> list[tuple[str, str]]:
+    """(its key, the line) of each line of the board that the person has not answered: draw_plan.py --answered <key> takes one off for good, whatever kind it is (issue 785: the two
+    assumptions stood there after the person had confirmed both, and nothing could take them off). An assumption's key is what it is about, any other line's is its own words. What the
+    plan keeps is always the words (`words_key`): once an assumption says something else, it is on the board again."""
+    gone = set(ctx.plan.get("answered") or [])
+    own = {planrules.signature_assumption: "signature", planrules.address_assumption: "address"}
+    keyed = {f"Assumed: {said(ctx.plan)}": key for said, key in own.items() if said(ctx.plan)}
+    keyed = {plain_note(line): key for line, key in keyed.items()}
+    rows = [(keyed.get(line) or words_key(line), line) for line in _decide(ctx)]
+    return [(key, line) for key, line in rows if words_key(line) not in gone]
+
+
+def _decide(ctx: Ctx) -> list[str]:
     """What the person has to act on, and nothing else (issue 452): each difference from their original that is
     still there, each suggestion waiting for a yes or a no, each question and each gap. What the run decided by itself (a
     page heading's pattern, a rule's wording, who needs which permission) is in the reply and the field audit, not here."""
@@ -1429,21 +1462,35 @@ def notes_board(ctx: Ctx) -> dict | None:
     sticky note it replaces drew a long block of small text. A brief's suggested sections follow as cards, each with its
     one-line why (issue 542). None when there is nothing for the person to decide."""
     lines, cards = decide_lines(ctx), suggested_cards(ctx)
-    if not lines and not cards:
+    if not lines and not cards and not ctx.details:
         return None
+    lines = lines or ([] if cards else [NOTHING_OPEN])
     def text_h(line: str, size: int = NOTES_TEXT) -> int:
         return math.ceil(len(line) / int((NOTES_WIDTH - 96 - 40) / (size * 0.52))) * int(size * 1.4)
     h = 96 + NOTES_TITLE + 40 + sum(text_h(line) + 24 for line in lines)
     if cards:
         h += 40 + NOTES_TITLE + text_h(SUGGESTED_LEAD, 22) + sum(64 + text_h(t) + text_h(w, 22) for t, w in cards)
+    if ctx.details:
+        h += 80 + NOTES_TITLE + sum(60 + sum(text_h(x, 22) + 10 for x in found) for _, found in ctx.details)
     h = min(max(int(math.ceil(h / 20) * 20), 320), CAP)
     items = "".join(f'<li style="margin: 0 0 24px">{esc(line)}</li>' for line in lines)
     tree = el("div", {"style": f"width: {NOTES_WIDTH}px; min-height: {h}px; box-sizing: border-box; padding: 48px; background: #FFF6E0; "
                                f"color: #2E2E2E; font-family: {ctx.style['font_css']}"},
               raw(f'<h2 style="margin: 0 0 40px; font-size: {NOTES_TITLE}px; line-height: 1.1; font-weight: 600">{esc(NOTES_TITLE_TEXT)}</h2>'),
               raw(f'<ul style="margin: 0; padding: 0 0 0 40px; font-size: {NOTES_TEXT}px; line-height: 1.4">{items}</ul>') if lines else None,
-              suggested_node(cards) if cards else None)
+              suggested_node(cards) if cards else None, details_node(ctx.details) if ctx.details else None)
     return {"name": f"{ctx.slug}-notes.dc.html", "title": NOTES_TITLE_TEXT, "w": NOTES_WIDTH, "h": h, "tree": tree}
+
+
+NOTHING_OPEN = "Nothing here waits for an answer."
+DETAILS_TITLE = "The lists behind the reply"
+
+
+def details_node(details) -> dict:
+    """What the reply counts in one line, each by name (issue 785): nothing here has to be answered."""
+    rows = "".join(f'<p style="margin: 20px 0 8px; font-size: 24px; font-weight: 600">{esc(heading)}</p><ul style="margin: 0; padding: 0 0 0 32px; font-size: 22px; line-height: 1.4">'
+                   + "".join(f'<li style="margin: 0 0 10px">{esc(line)}</li>' for line in lines) + "</ul>" for heading, lines in details)
+    return raw(f'<h3 style="margin: 40px 0 0; font-size: 34px; font-weight: 600">{esc(DETAILS_TITLE)}</h3>{rows}')
 
 
 def suggested_node(cards: list[tuple[str, str]]) -> dict:

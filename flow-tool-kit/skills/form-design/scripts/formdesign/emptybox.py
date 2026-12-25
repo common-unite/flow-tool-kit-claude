@@ -23,7 +23,7 @@ from . import askedfor, conditions, planrules
 import paymentstep  # noqa: E402  the shared lib, on the path through planrules
 
 KEEP, KEEP_BILLING = "empty_boxes", "billing"
-BILLED = "left out with the payment, on the person's word"
+BILLED = "left out with the payment, which this design leaves for later"
 BILLING = re.compile(r"\bbilling\b", re.I)
 OTHER_ADDRESS = re.compile(r"\b(?:mailing|shipping|delivery|home|residential|physical|permanent|current|work|business|school|contact|emergency)\b", re.I)
 NUMBER = re.compile(r"^(\d+)(?= \S)")
@@ -144,7 +144,7 @@ def _as_one(plan: dict, group: list) -> bool:
         f.pop("waits_required", None)
         if not _theirs(plan, f):
             f["required"] = any(x.get("required") for x in said)
-        if f.get("required_change") in (WAITS, askedfor.SAID):
+        if f.get("required_change") in (WAITS, askedfor.SAID, askedfor.SAID_BEFORE):
             f.pop("required_change")
         if not f["required"]:
             f.setdefault("required_change", askedfor.SAID)
@@ -189,7 +189,7 @@ def doubt_command(plan: dict, ir: dict | None) -> list[str]:
         return []
     ids, here = [str(f["id"]) for f in offered(plan, ir)], planrules.on_form(plan)
     out = json.dumps([{"at": "payment.only_for_it", "set": [i for i in ids if i in here]}])
-    return [f"BILLING: when they say to leave those out: --edits {shlex.quote(out)}; when they say to keep them: --edits {shlex.quote(json.dumps([{'at': 'keep', 'append': KEEP_BILLING}]))}"]
+    return [f"BILLING: when they say to leave those out: --edits {shlex.quote(out)}; when they say to keep them: --edits {shlex.quote(json.dumps([{'at': 'keep', 'append': KEEP_BILLING}]))}; with either, --their-words \"<what they wrote>\""]
 
 
 def _for_payment(plan: dict, ir: dict | None) -> set:

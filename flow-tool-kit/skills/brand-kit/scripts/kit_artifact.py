@@ -198,7 +198,11 @@ def read(file, brands, images=None, renamed_from=None):
     (folder / "assets").mkdir(exist_ok=True)
     manifest_path.write_text(json.dumps(kept, indent=1) + "\n", encoding="utf-8")
     (folder / DATA).write_text(json.dumps(kit, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    brandkit.write_receipt(folder, kit, "artifact")  # published before, so confirmed then: an update still confirms its own values
+    system, more = pathlib.Path(file).resolve().parent, {}
+    if system.name == "project" and (system / "brand.json").is_file():  # read from a design system: only that one can be refreshed from it
+        import brand_system  # it imports brandkit
+        more = {"system": str(system.parent), "page": brand_system.page_mark(system.parent)}
+    brandkit.write_receipt(folder, kit, "artifact", **more)  # published before, so confirmed then: an update still confirms its own values
     return folder, kit, missing, refusals
 
 
@@ -249,18 +253,18 @@ def main(argv=None):
     p = sub.add_parser("read")
     p.add_argument("file")
     p.add_argument("--images", help="the folder the kit's pictures were read to")
-    p.add_argument("--brands", default="_brand")
+    p.add_argument("--brands", default="_brand", help="the folder that holds the brands' folders (_brand)")
     p.add_argument("--renamed-from", metavar="NAME", help="only on the person's yes: the name in the kit that is here, exactly")
     p = sub.add_parser("older")
     p.add_argument("file")
-    p.add_argument("--brands", default="_brand")
+    p.add_argument("--brands", default="_brand", help="the folder that holds the brands' folders (_brand)")
     p.add_argument("--confirmed", action="store_true", help="only after the person said yes to the values: dates the kit")
     p.add_argument("--renamed-from", metavar="NAME", help="only on the person's yes: the name in the kit that is here, exactly")
     a = parser.parse_args(argv)
     try:
         if a.command == "title":
             kit = load_kit(pathlib.Path(a.folder) / DATA)
-            problems = brandkit.validate(kit) or brandkit.save_problems(kit)
+            problems = brandkit.kit_problems(a.folder, kit) or brandkit.save_problems(kit)
             if problems:
                 raise KitError("\n".join(problems))
             if not re.fullmatch(r"https://[!-~]{1,500}", a.url):

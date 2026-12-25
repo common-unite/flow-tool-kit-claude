@@ -349,6 +349,21 @@ def slot(field: dict, used: set, refused: set) -> tuple[str, str] | None:
     return (free, f"the packaged generic {fm.SLOT_NAMES[kind]} holds it, with the question's own words on the form") if free else None
 
 
+def keep_fields(before: dict, plan: dict) -> None:
+    """A packaged field that an edit took off one question is no reason to move another question onto it (issue 785: a field written on one question moved the one four pages on): each
+    question that had a field of its own keeps it, on this draw and on every later one."""
+    had = {id_: f.get("field") for id_, f in _by_source(before)}
+    free = used_names(before) - used_names(plan)
+    for ident, f in _by_source(plan) if free else ():
+        if f.get("new_field") and had.get(ident) == f.get("field"):
+            told = f.setdefault("meaning_check", {}).setdefault("rejected", [])
+            told += [{"field": name, "why": "it was another question's when this one was given a field of its own"} for name in sorted(free - rejected(f))]
+
+
+def _by_source(plan: dict) -> list:
+    return [((str(f.get("source_id") or ""), f.get("field")), f) for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or []]
+
+
 def forget(plan: dict, name: str) -> None:
     """A proposal to create a field that is no longer new is no longer a question."""
     if not name:

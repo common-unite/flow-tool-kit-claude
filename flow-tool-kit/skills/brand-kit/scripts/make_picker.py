@@ -9,7 +9,8 @@ Reads from the brand folder (default file names shown) and writes there:
 
 - candidates.json  every image (grouped, with its size fit), every color with where it is used, the fonts, radius, button
                    labels and headings, and `defaults`: the best guess for each pick. With --previous, the saved kit's
-                   values are the defaults, so an update starts from what was confirmed last time.
+                   values and pictures are the defaults, so an update starts from what was confirmed last time, and the
+                   brand folder must be that kit's own.
 - brand-picker.html  one self-contained page: thumbnails are embedded, so it works opened as a file in any browser and
                    as a published artifact (which blocks images from other sites). An image with no thumbnail is shown
                    from its own web address, and where that cannot load, by its name and address; with --chat, by its
@@ -34,6 +35,7 @@ import io
 import json
 import pathlib
 import re
+import shlex
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
@@ -44,7 +46,10 @@ _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # 
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 from contrast import MIN_CONTRAST, darken_to, normalize_hex, ratio  # noqa: E402
+import brandkit  # noqa: E402
 import brandvalues  # noqa: E402
+import kitroute  # noqa: E402
+import siblings  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE.parent / "assets" / "brand-picker.html"
@@ -199,20 +204,37 @@ def guess_defaults(candidates):
     return d
 
 
+SAVED = {"logo": ("logo", "logo", "Your saved logo"), "logoAlternate": ("logo", "logo", "Your saved alternate logo"), "favicon": ("favicon", "favicon", "Your saved favicon"),
+         "banner": ("banners", "banner", "Your saved banner"), "tile": ("site photos", "tile", "Your saved tile")}  # role: group, fit, label
+
+
+def saved_pictures(kit):
+    """The saved kit's pictures as candidates, after the scan's own: picked, each stays in the design system as it is (`saved`)."""
+    out = []
+    for role, entry in (kit.get("images") or {}).items():
+        group, fit, label = SAVED.get(role) or ("site photos", "unknown size", f"Your saved photo: {entry.get('label') or role.split('/')[-1]}")
+        out.append({"url": f"saved kit: {role}", "label": label, "group": group, "fit": fit, "size": "", "pages": ["your saved kit"], "saved": role, "file": entry.get("file")})
+    return out
+
+
 def defaults_from_kit(kit, candidates):
-    """An update starts from the saved kit: its colors, fonts and style; images are picked again from the fresh scan."""
+    """An update starts from the saved kit: its colors, fonts, style, pictures and voice. What the kit does not have is offered, never
+    pre-selected, so an untouched picker changes nothing."""
     d = guess_defaults(candidates)
     colors, fonts, style = kit.get("colors") or {}, kit.get("fonts") or {}, kit.get("style") or {}
+    saved = {image["saved"]: i for i, image in enumerate(candidates["images"]) if image.get("saved")}
+    for role in SAVED:
+        d[role] = saved.get(role)
+    d["photos"] = [i for role, i in saved.items() if role.startswith("photos/")]
     for key in ("primary", "heading", "accent", "background"):
-        value = colors.get("primaryOriginal") if key == "primary" and colors.get("primaryOriginal") else colors.get(key)
-        if value:
-            d[key] = value
+        d[key] = colors.get(key) or (d.get(key) if key == "primary" else None)
+    original = colors.get("primaryOriginal")
+    if original and darken_to(normalize_hex(original)) == colors.get("primary"):  # else the person changed it on the page since
+        d["primary"] = original
     for key, role in (("bodyFont", "body"), ("headingFont", "heading")):
-        if fonts.get(role):
-            d[key] = fonts[role]
+        d[key] = fonts.get(role)
     for key in ("cornerRadius", "buttonRadius", "headingWeight", "buttonStyle"):
-        if style.get(key):
-            d[key] = style[key]
+        d[key] = style.get(key)
     if kit.get("voice"):
         d["voice"] = kit["voice"]
     return d
@@ -221,7 +243,7 @@ def defaults_from_kit(kit, candidates):
 def build_candidates(crawl, styles, rendered, previous, slug):
     crawl = crawl or {}
     images = [{k: image.get(k) for k in ("url", "label", "alt", "group", "fit", "size", "width", "height", "pages", "page", "program", "people", "homeLink")}
-              for image in crawl.get("images") or []]
+              for image in crawl.get("images") or []] + saved_pictures(previous or {})
     pages = crawl.get("pages") or {}
     buttons, headings = {}, []
     for page in pages.values():
@@ -231,7 +253,7 @@ def build_candidates(crawl, styles, rendered, previous, slug):
     program_path = re.sub(r"^https?://[^/]+", "", crawl.get("programPage") or "")
     headings = ((pages.get(program_path) or {}).get("headings") or []) + (home.get("headings") or [])
     computed = computed_look(rendered)
-    candidates = {"slug": slug, "brandName": crawl.get("organization") or (previous or {}).get("brandName") or "",
+    candidates = {"slug": slug, "brandName": (previous or {}).get("brandName") or crawl.get("organization") or "",
                   "source": crawl.get("start") or (previous or {}).get("source") or "", "programPage": crawl.get("programPage") or "",
                   "scannedOn": crawl.get("crawledOn") or "", "pagesScanned": len(pages), "images": images,
                   "colors": merge_colors(styles, rendered), "fonts": merge_fonts(styles, rendered),
@@ -358,10 +380,11 @@ def chat_picks(candidates, tones=(), most=4):
         for entry in groups[-1][1]:
             entry["recommended"] = entry["value"] is None
     voices = [{"adjectives": [w.strip() for w in tone.split(",") if w.strip()]} for tone in tones]
-    if not voices and (d.get("voice") or {}).get("adjectives"):
-        voices = [d["voice"]]
+    if (d.get("voice") or {}).get("adjectives") and (not voices or candidates.get("previousFile")):  # the saved kit's own comes first
+        voices = [d["voice"], *(v for v in voices if v["adjectives"] != d["voice"]["adjectives"])]
     if voices:
-        groups.append(("Tone", [{"pick": "voice", "value": v, "text": ", ".join(v["adjectives"]), "recommended": n == 0} for n, v in enumerate(voices)]))
+        nothing = candidates.get("previousFile") and not (d.get("voice") or {}).get("adjectives")  # an update adds no tone unasked
+        groups.append(("Tone", [{"pick": "voice", "value": v, "text": ", ".join(v["adjectives"]), "recommended": n == 0 and not nothing} for n, v in enumerate(voices)]))
     number = 0
     for _, entries in groups:
         for entry in entries:
@@ -384,23 +407,30 @@ PICK_LINE = ("Pick your logos, colors, fonts, corners, photos and tone in the pi
              "change only what you want and tell me when you are done.")
 
 
-def chat_steps(candidates):
+def chat_steps(candidates, folder="_brand/<slug>"):
     """What the conversation does with the picker, in chat and in Claude Code: publish, declare the database, say one line, read
-    the picks back. Never a numbered list, and never a request for numbers."""
+    the picks back, then the confirm command. Never a numbered list, and never a request for numbers."""
+    command = lambda name, *parts: " ".join(["python3", shlex.quote(str(HERE / name)), *(shlex.quote(str(p)) for p in parts)])
+    found, picked = pathlib.Path(folder) / "candidates.json", pathlib.Path(folder) / "picks.json"
     title, path = f"{candidates.get('brandName') or 'Brand'} brand picker", picks_path(candidates.get("slug"))
     line = PICK_LINE if (candidates.get("defaults") or {}).get("primary") else f"{PICK_LINE} I could not tell your brand color from the site, so please pick that one."
-    return (f"Publish brand-picker.html as an artifact titled \"{title}\", then declare its capabilities as exactly "
+    return ("NEXT, before you show or ask anything else: the person picks in the picker. The confirm step refuses until they had its link.\n"
+            f"The first reply in this chat says this line too, once: {siblings.version_line()}\n"
+            f"Publish brand-picker.html as an artifact titled \"{title}\", then declare its capabilities as exactly "
             f"{json.dumps(CAPABILITIES)} (after the first publish), so the picks save themselves. Give its link with this one line, "
             f"and end the turn:\n  {line}\nWhen the person is done, read the document {path} from that artifact's database "
             "(read_db, or db_get with its slug) into picks.json before saying they are saved. \"Go with your recommendations\", or "
-            "no document: brandkit.py picks <candidates.json> --numbers \"\" --out picks.json.")
+            "no document: brandkit.py picks <candidates.json> --numbers \"\" --out picks.json, which is\n  "
+            + command("brandkit.py", "picks", found, "--numbers", "", "--out", picked)
+            + "\nThen the draft, which prints what to show and ask:\n  " + command("brandkit.py", "confirm", found, picked) + " --picker=<the picker's link>"
+            "\nOnly when the person said to use the pictures as found, with no picker, in place of all that:\n  " + command("brandkit.py", "confirm", found, picked, "--as-found"))
 
 
 def picker_page(candidates, thumbs, chat=False):
     """`chat`: the page is a chat artifact. A picture shows only from its embedded thumbnail (an artifact blocks other sites),
     never from its address, and the picks save themselves in the artifact's database at `picks_path`."""
     template = TEMPLATE.read_text(encoding="utf-8")
-    page_data = {**candidates, "images": [{**image, "thumb": thumbs.get(image["url"])} for image in candidates["images"]], "chat": chat,
+    page_data = {**{k: v for k, v in candidates.items() if k != "previousFile"}, "of": brandkit.candidates_mark(candidates), "images": [{**image, "thumb": thumbs.get(image["url"])} for image in candidates["images"]], "chat": chat,
                  "picksPath": picks_path(candidates.get("slug"))}
     payload = json.dumps(page_data, ensure_ascii=False).replace("</", "<\\/")
     title = f"{candidates.get('brandName') or 'Brand'} Brand Picker"
@@ -445,18 +475,23 @@ def review_list(candidates):
     return "\n".join(lines) + "\n"
 
 
+# What a wrongly named folder keeps: whose it is, and what was made from its files
+NOT_MOVED = ("organization.json", "saved-kit.json", "brand-kit.json", "confirmed.json", "picked-files.json", "candidates.json", "picks.json", "picker-shown.json", "brand-picker.html",
+             "brand-review.md", "assets", "canvas", "brand")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("folder", help="the brand folder, _brand/<slug>")
-    parser.add_argument("--crawl", default="site-crawl.json")
-    parser.add_argument("--styles", default="site-styles.json")
+    parser.add_argument("--crawl", default="site-crawl.json", help="the crawl, when it is not site-crawl.json in the brand folder")
+    parser.add_argument("--styles", default="site-styles.json", help="the styles, when they are not site-styles.json in the brand folder")
     parser.add_argument("--rendered", action="append", default=[], help="render_scan.cjs or browser scan output (repeatable)")
     parser.add_argument("--previous", help="the saved brand-kit.json, when this is an update")
     parser.add_argument("--edited", action="store_true", help="candidates.json was corrected by hand (a logo the scan missed, a better "
                                                               "recommendation in defaults): write the list, the page and the review from it")
     parser.add_argument("--tone", action="append", default=[], help='a tone to offer, "warm, plain, neighborly"; the first is recommended')
-    parser.add_argument("--no-thumbs", action="store_true")
-    parser.add_argument("--width", type=int, default=240)
+    parser.add_argument("--no-thumbs", action="store_true", help="no embedded thumbnails: each image from its web address")
+    parser.add_argument("--width", type=int, default=240, help=argparse.SUPPRESS)
     parser.add_argument("--captured", help="a JSON file of {image address: its file or data URL}, the images taken from the page as "
                                            "Chrome rendered it (site-scan.js __thumb); their thumbnails come from these")
     parser.add_argument("--chat", action="store_true", help="the page is a chat artifact: pictures only from embedded thumbnails, "
@@ -471,23 +506,51 @@ def main(argv=None):
         return 1
     crawl, styles = load(resolve(a.crawl)), load(resolve(a.styles))
     rendered = [load(resolve(r)) for r in a.rendered]
+    if a.previous and not pathlib.Path(a.previous).is_file():
+        print(f"The saved kit is not at {a.previous}. Read it from its design system again (project/brand-kit.json, by its path), save it there, and run this again.", file=sys.stderr)
+        return 1
     previous = load(a.previous) if a.previous else None
     problems = brandvalues.problems(previous) if previous else []
     if problems:
         print("the previous kit cannot be used:\n" + "\n".join(problems), file=sys.stderr)
         return 1
+    if previous:
+        previous, _ = kitroute.saved_now(a.previous, "")  # what its page shows now
+    slug = (previous or {}).get("slug")
+    own = folder.resolve().name
+    if slug and own != slug and not own.startswith(slug + "-"):  # a design for one form starts from the organization's kit
+        right = folder.parent / slug
+        read = [p for p in sorted(folder.iterdir()) if p.name not in NOT_MOVED]
+        moved = lambda part: re.sub(rf"(^|=){re.escape(str(a.folder).rstrip('/'))}(?=/|$)", lambda m: m[1] + str(right), part)
+        argv = [moved(part) for part in (sys.argv[1:] if argv is None else argv)]
+        print(f"This kit's folder is {right}, not {folder}: the name comes from the kit, and an update never changes it. Run both:\n"
+              + f"  mkdir -p {shlex.quote(str(right))}" + (" && cp -R " + " ".join(shlex.quote(str(p)) for p in [*read, right]) + "/" if read else "") + "\n"
+              + "  " + kitroute.script("make_picker.py", *argv), file=sys.stderr)
+        return 1
     if not crawl and not styles and not a.edited:
-        print(f"nothing to review: no {a.crawl} or {a.styles} in {folder}", file=sys.stderr)
+        started = kitroute.read_json(folder / kitroute.STARTED)
+        again = [f"--previous={a.previous}"] if a.previous else [f"--org={started['name']}", f"--site={started['site']}"] if started.get("site") else ["--org=<name>", "--site=<website>"]
+        print(f"nothing to review: no {a.crawl} or {a.styles} in {folder}: the website was not read into it. This prints the commands that do:\n  "
+              + kitroute.script("brandkit.py", "start", *again), file=sys.stderr)
         return 1
     candidates = (load(folder / "candidates.json") if a.edited
                   else build_candidates(crawl, styles, [r for r in rendered if r], previous, folder.name))
     if not candidates:
         print(f"--edited: no candidates.json in {folder}", file=sys.stderr)
         return 1
+    if a.previous:
+        candidates["previousFile"] = str(kitroute.saved_copy(folder, a.previous))  # absolute: the next command may run from another folder
+    if previous:
+        candidates["kitMark"] = kitroute.kit_mark(previous)
     groups = chat_picks(candidates, a.tone)
-    if a.tone and not (candidates.get("defaults") or {}).get("voice"):  # the first tone is pre-selected in the picker too
+    if a.tone and not candidates.get("previousFile") and not (candidates.get("defaults") or {}).get("voice"):  # the first tone is pre-selected in the picker too
         candidates.setdefault("defaults", {})["voice"] = {"adjectives": [w.strip() for w in a.tone[0].split(",") if w.strip()]}
     candidates["chatPicks"] = [entry for _, entries in groups for entry in entries]
+    old = folder / "picks.json"
+    if old.is_file() and kitroute.read_json(old).get("of") != brandkit.candidates_mark(candidates):  # its numbers mean another scan's pictures
+        number = next(n for n in range(1, 10_000) if not (folder / f"picks-older-{n}.json").exists())
+        old.rename(folder / f"picks-older-{number}.json")
+        print(f"The picks that were here are another scan's: set aside as picks-older-{number}.json, and not used.")
     (folder / "candidates.json").write_text(json.dumps(candidates, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     thumbs = {}
     if not a.no_thumbs and candidates["images"]:
@@ -497,9 +560,12 @@ def main(argv=None):
             urls = [image["url"] for image in candidates["images"]]
             files = [None if not isinstance(captured.get(u), str) else captured[u] if captured[u].startswith("data:image/")
                      else folder / captured[u] for u in urls]  # an absolute path stays as it is
+            system = pathlib.Path(candidates.get("previousFile") or "").parent  # the saved kit's pictures, where its file was read to
+            files = [system / (image.get("file") or "-") if image.get("saved") else f for image, f in zip(candidates["images"], files)]
             thumbs = {u: t for u, t in zip(urls, pool.map(lambda uf: thumbnail(uf[0], a.width, uf[1]), zip(urls, files))) if t}
     page = picker_page(candidates, thumbs, a.chat)
     (folder / "brand-picker.html").write_text(page, encoding="utf-8")
+    (folder / "picker-shown.json").unlink(missing_ok=True)  # a new picker: the person has not seen this one (brandkit.SHOWN)
     (folder / "brand-review.md").write_text(review_list(candidates), encoding="utf-8")
     missing = len(candidates["images"]) - len(thumbs)
     print(f"{folder / 'candidates.json'}: {len(candidates['images'])} images, {len(candidates['colors'])} colors, "
@@ -509,10 +575,11 @@ def main(argv=None):
         print(f"Not shown in the picker, {missing}: take each from the page in Chrome (--captured), or leave it out and say so:")
         for n, image in enumerate(candidates["images"]):
             if image["url"] not in thumbs:
-                print(f"  {n}. {image.get('label') or image['url'].rsplit('/', 1)[-1]}")
+                print(f"  {n}. {image.get('label') or image['url'].rsplit('/', 1)[-1]}"
+                      + (f" (in the design system: read project/{image['file']} into {pathlib.Path(candidates.get('previousFile') or '').parent}/ and run this again)" if image.get("saved") and image.get("file") else ""))
     print(f"{folder / 'brand-review.md'}: everything found, for your reference only")
     (folder / "brand-picks.md").unlink(missing_ok=True)  # an older run's numbered list: never shown
-    print(chat_steps(candidates))
+    print(chat_steps(candidates, folder))
     return 0
 
 

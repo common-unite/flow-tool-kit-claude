@@ -144,9 +144,9 @@ def waiting(waits: dict) -> str:
     if waits["kind"] == "later":
         with_it, one = waits.get("with") or [], len(waits.get("with") or []) == 1
         named = with_it[0] if one else f"{', '.join(with_it[:-1])} and {with_it[-1]}" if with_it else ""
-        rest = (f". {named} {'is' if one else 'are'} left out with it, as you said, and {'comes' if one else 'come'} back when it is turned on. Every other question of the "
+        rest = (f". {named} {'is' if one else 'are'} left out with it, and {'comes' if one else 'come'} back when it is turned on. Every other question of the "
                 "payment page but the card's own stays on the form. ") if with_it else ", and every question of the payment page but the card's own stays on the form. "
-        return (f"The payment is left for later, as you asked, so the build leaves it off{rest}"
+        return (f"The payment is left for later, so the build leaves it off{rest}"
                 "Until it is turned on people can send the form without paying, so do not share it yet")
     if waits["kind"] == "nothing":
         return (f"Nothing on this form fills in “{waits['label']}”, the amount to charge, and people cannot type it, so the build leaves the payment off. {FILLS}{_named_prefill(waits)} "
@@ -159,7 +159,7 @@ def waiting(waits: dict) -> str:
 def left_off(waits: dict) -> str:
     """What this build does, in its question and its follow-ups, when that flow or component is not there."""
     if waits["kind"] == "later":
-        return ("Payment is not required yet: it is left for later, as you asked, so this build leaves Payment Required off, and people could send the form without paying. "
+        return ("Payment is not required yet: it is left for later, so this build leaves Payment Required off, and people could send the form without paying. "
                 "To turn it on, say so: it goes into the design, and this build runs again. Do not share the form before that.")
     if waits["kind"] == "nothing":
         return (f"Payment is not required yet: nothing on this form fills in “{waits['label']}”, the amount to charge, and people cannot type it. A required payment with no amount "

@@ -170,14 +170,19 @@ def take(plan: dict, component: dict, section: dict, holds: dict) -> None:
         component["adds"] = adds
 
 
+def shown_as(plan: dict) -> set:
+    """The keys of the components whose sections the canvas draws as the org's own (`as_reused`)."""
+    if isinstance(plan.get("build"), dict) and plan["build"].get("template_id"):
+        return set()
+    return {c.get("key") for c in plan.get("components") or [] if isinstance(c, dict) and by_default(c.get("library_match")) and not c["library_match"].get("answer")
+            and c.get("decision") != "reuse" and c["library_match"].get("holds")}
+
+
 def as_reused(plan: dict) -> dict:
     """The plan as the canvas draws it: a section whose match is close enough that the build reuses it on a plain yes is drawn with the component's own
     labels, required flags and, in an address, its Country, before any yes (issue 712: the first canvas drew the original's, and the build then
     made something else). The plan itself keeps the original's until the yes. A form in the org keeps its sections, so nothing is drawn otherwise."""
-    if isinstance(plan.get("build"), dict) and plan["build"].get("template_id"):
-        return plan
-    keys = {c.get("key") for c in plan.get("components") or [] if isinstance(c, dict) and by_default(c.get("library_match")) and not c["library_match"].get("answer")
-            and c.get("decision") != "reuse" and c["library_match"].get("holds")}
+    keys = shown_as(plan)
     if not keys:
         return plan
     out = copy.deepcopy(plan)

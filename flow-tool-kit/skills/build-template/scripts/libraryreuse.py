@@ -106,7 +106,7 @@ def default_lines(plan: dict) -> list[str]:
                *(f"- {where(m)}: {reusedcomponent.called(m)}, {reusedcomponent.percent(m)}. {says(m)}" for m in reused),
                (f"To build it new instead, say \"build {where(reused[0])} new\" in place of yes." if len(reused) == 1 else
                 f"To build one new instead, name it in place of yes: \"build {where(reused[0])} new\"." )]
-    return out + [f"{where(m)} is built new, as you said; {reusedcomponent.called(m)} fits it, {reusedcomponent.percent(m)}." for m in new]
+    return out + [f"{where(m)} is built new; {reusedcomponent.called(m)} fits it, {reusedcomponent.percent(m)}." for m in new]
 
 
 REUSE_OFFER = ("Before I build, I check your org's own form components, so this form reuses the ones you have. This org has no "
