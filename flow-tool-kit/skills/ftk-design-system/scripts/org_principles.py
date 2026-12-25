@@ -42,7 +42,7 @@ READS = [
      "soql": f"SELECT Id, QualifiedApiName, {NS}config__c, {NS}required__c FROM {NS}Form_Field__mdt"},
     {"key": TEMPLATE_SECTIONS, "order": "Id", "size": 20, "optional": True,
      "why": "the active Form Templates' sections (frame, header and the JSON of a section built in place), for the design principles",
-     "soql": f"SELECT Id, {NS}Form_Template_Page__r.{NS}Form_Template__c, {NS}Form_Template_Page__r.{NS}Form_Template__r.Name, "
+     "soql": f"SELECT Id, {NS}Form_Template_Page__c, {NS}Form_Template_Page__r.{NS}Form_Template__c, {NS}Form_Template_Page__r.{NS}Form_Template__r.Name, "
              f"{NS}Position__c, {NS}Title__c, {NS}Header_Title__c, {NS}Show_Header__c, {NS}Header_Style__c, {NS}Header_Display__c, "
              f"{NS}Section_Frame__c, {NS}Component_Type__c, {NS}FormQualifiedApiName__c, {NS}FormConfigJSON__c "
              f"FROM {NS}Form_Template_Page_Section__c WHERE {NS}Form_Template_Page__r.{NS}Form_Template__r.{NS}IsActive__c = true"},

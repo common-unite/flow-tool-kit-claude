@@ -422,7 +422,11 @@ class Accepted:
     what was asked never run ahead of plan.json. `hold` before the first file is written, `done` once the checks of the written files pass."""
 
     def __init__(self):
-        self.folder, self.files, self.were = None, [], {}
+        self.folder, self.files, self.were, self.beside = None, [], {}, {}
+
+    def also(self, files: list) -> None:
+        """Files outside the canvas that a draw writes before its checks (the library's answers): held from here, to be put back with the rest (issue 753)."""
+        self.beside = {p: p.read_bytes() if p.is_file() else None for p in files}
 
     def hold(self, folder: pathlib.Path, files: list) -> None:
         self.folder, self.files = folder, files
@@ -433,12 +437,17 @@ class Accepted:
         return [*inside, *(p for p in self.files if p.is_file())]
 
     def done(self) -> None:
-        self.folder = None
+        self.folder, self.beside = None, {}
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_) -> None:
+        for path, held in self.beside.items():
+            if held is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(held)
         if self.folder is None:
             return
         for path in self._now():

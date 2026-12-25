@@ -74,7 +74,8 @@ def prepare(plan: dict, missing: set, org: str, check: dict, reader, give_to: st
         have = cb.known_set(plan, check, reader)
         pairs = newfields.set_pairs(plan, None)
         taken = [] if have else reader.query(orgsets.taken_soql(pairs))
-        people = newfields.holders(have["id"], reader) if have else []
+        library = getattr(reader, "library", None)  # who has a set is not in it: the question says whoever has it
+        people = newfields.holders(have["id"], reader) if have and not library else []
         who = person(give_to, reader) if not have else None
         made = newfields.chat_fields(plan, org, check, reader, only)
         if reader.needs:
@@ -97,20 +98,23 @@ def prepare(plan: dict, missing: set, org: str, check: dict, reader, give_to: st
     lines += [f"- The new field {r['label']}: {r['api_name']}, {r['type']}, on {r['object']}" + newfields.short_said(r) for r in rows]
     if have:
         lines += [f"- Read and Edit on {these} and nothing else, added to the permission set {name}, which I made for this form before"
-                  + (f". {newfields.said_held(held)} {'has' if len(held) == 1 else 'have'} it, and will see and fill in {these}" if held else ". Nobody has it yet")]
+                  + (f". Whoever has it will see and fill in {these}" if library else f". {newfields.said_held(held)} {'has' if len(held) == 1 else 'have'} it, and will see and fill in {these}" if held else ". Nobody has it yet")]
     else:
         lines += [f"- The permission set {label} (API name {name}), with Read and Edit on {these} and nothing else",
                   f"- That permission set given to {who['said']}" + ("" if who["people"] else f": nobody sees {these} until somebody has it"),
                   "To give it to somebody else, say their name instead of yes" + (", or say nobody." if who["people"] else "."), newfields.for_whom(plan)]
     lines += newfields.left_out(plan, check["namespace"])  # the form's other fields of the org's own, never opened (issue 679)
     lines += [x for x in (cb.namespace_line(check, only and creates[0]["body"]["fullName"].split(".", 1)[1]),) if x]
-    return {"covers": covers, "lines": [*lines, ONE_YES]}
+    return {"covers": covers, "creates": creates, "lines": [*lines, ONE_YES]}
 
 
 def person(give_to: str | None, reader) -> dict:
     """Who the question names: the account this chat is connected with (the org says whose it is only once that account made the set),
     the one active user of the name Setup shows (or of that username), or nobody. The yes is to that user's record: its Id, name and
     username are kept, and each is compared again before anything is given."""
+    if not give_to and getattr(reader, "library", None):
+        import fromlibrary
+        return fromlibrary.owner(reader.library)
     if not give_to or give_to.casefold() == NOBODY:
         return {"people": [] if give_to else OWN, "said": NOBODY if give_to else OWN, "users": {}}
     user = newfields.person_named(give_to, reader)

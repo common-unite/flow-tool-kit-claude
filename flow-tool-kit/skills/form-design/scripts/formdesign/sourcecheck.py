@@ -151,7 +151,7 @@ def shared_words(labels: list) -> str:
         if len({w.lower() for w in column}) != 1:
             break
         shared.append(column[0])
-    return " ".join(shared) if shared and len(words) > 1 and all(len(w) > len(shared) for w in words) else ""
+    return " ".join(shared) if shared and not any(map(planrules.own_question, labels)) and len(words) > 1 and all(len(w) > len(shared) for w in words) else ""
 
 
 def numbered(title) -> tuple[int | None, str]:

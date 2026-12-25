@@ -198,6 +198,29 @@ def label_words(text: str | None) -> set[str]:
     return kept or set(all_words)
 
 
+COUNTED = {w: str(n) for n, both in enumerate("one first|two second ii|three third iii|four fourth iv|five fifth|six sixth vi|seven seventh vii|eight eighth viii|nine ninth ix|ten tenth".split("|"), 1) for w in both.split()}
+TURNS = set("last previous next another other current former past alternate alternative backup primary secondary main additional left right morning afternoon evening night "
+            "spring summer autumn fall winter".split())
+
+
+def turns(text: str | None) -> tuple:
+    """Which of several answers a label is about, in its order: every number, digits or words or an ordinal, a single letter, and the words that set one apart from its twin. "Row 2" is not "Row 1",
+    "Second choice" not "First choice", "Bed B" not "Bed A": two such labels are two questions, whatever else they share (issue 753). A question's own number in front ("3. Row") is none."""
+    said = re.sub(r"(?i)^\s*(?:q(?:uestion)?\s*)?\d+\s*[.):]\s+", "", str(text or "").replace("_", " ")).replace("\u2019", "'")
+    said = re.sub(r"(?i)\bwhich one\b|(?<=\w)'\w+", " ", said)
+    found = re.findall(r"\d+(?=(?:st|nd|rd|th)\b)|\d+|[^\W\d_]+", said)
+    out = []
+    for n, word in enumerate(found):
+        low = word.casefold()
+        if word.isdigit():
+            out.append(str(int(word)))
+        elif low in COUNTED:
+            out.append(COUNTED[low])
+        elif low in TURNS or len(low) == 1 and not (low == "i" or word == "a" or word == "A" and n < len(found) - 1):
+            out.append(low)
+    return tuple(out)
+
+
 def name_words(name: str) -> set[str]:
     core = re.sub(r"__c$", "", PERSON.sub("", bare(name)))
     return label_words(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", core.replace("_", " ")))

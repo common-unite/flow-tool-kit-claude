@@ -9,7 +9,10 @@ import pathlib
 import re
 import sys
 
+import checked
+import orgdesign
 import reusedcomponent
+import rowspec
 import savedlibrary
 from sforg import BuildError
 
@@ -242,12 +245,17 @@ def take_library_answers(plan: dict, names: list[str]) -> list[str]:
 
 
 def reuse_it(plan: dict, c: dict) -> None:
-    """The component's library match answered reuse, in place."""
+    """The component's library match answered reuse, in place. Repeating rows whose check held are checked again with the component's questions in them: the record is of the
+    rows as they were, so the build stopped on every reuse in a Repeater (issue 753)."""
     match, key = c["library_match"], c["key"]
     match["answer"] = "reuse"
     c.clear()
-    for section in (s for p in plan.get("pages") or [] for s in p.get("sections") or [] if s.get("component") == key):
+    sections = [s for p in plan.get("pages") or [] for s in p.get("sections") or [] if s.get("component") == key]
+    held = [s for s in sections if s.get("checked") and checked.problem(s, s["checked"].get("by"), rowspec.basis(plan, s)) is None]
+    for section in sections:
         reusedcomponent.take(plan, c, section, match.get("holds") or {})  # the plan says what the form will show (issue 674)
+    if held:
+        orgdesign.design("rowcheck").apply(plan, held)
     c.update(key=key, decision="reuse", name=match["name"], object=match.get("object") or "Form_Submission__c",
              shape=match.get("shape") or "record", reason="Library match: " + str(match.get("why") or ""),
              catalog_match={"name": match["name"], "why": match.get("why"), "auto": True, "mapped": bool(match.get("mapped")),

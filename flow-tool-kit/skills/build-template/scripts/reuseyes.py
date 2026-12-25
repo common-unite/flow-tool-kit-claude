@@ -43,14 +43,14 @@ def settle(state: dict, file: str, seal) -> bool:
     not read, and the caller prints the command that reads it."""
     import buildtemplate
     path, rows = pathlib.Path(file), state.get("rows_file")
-    if not path.is_file() or not rows or not pathlib.Path(rows).exists() or not pathlib.Path(str(state.get("plan") or "")).is_file():
+    if not path.is_file() or not (state.get("from_library") or rows and pathlib.Path(rows).exists()) or not pathlib.Path(str(state.get("plan") or "")).is_file():
         return False
     plan = pathlib.Path(state["plan"])
     before, out = plan.read_text(encoding="utf-8"), path.with_name(path.stem + "-as-chosen.json")
     path.write_text(json.dumps(seal(state), indent=1, ensure_ascii=False), encoding="utf-8")  # the yes stands in the file from here
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            buildtemplate.main([state["plan"], "--dry-run", "--chat", *[str(x) for x in state.get("run_with") or []], "--org-rows", str(rows), "--reuse", ",".join(state["reuse"]),
+            buildtemplate.main([state["plan"], "--dry-run", "--chat", *[str(x) for x in state.get("run_with") or []], *(["--org-rows", str(rows)] if rows else []), "--reuse", ",".join(state["reuse"]),
                                 "--answered", str(path), "--out", str(out)])
         new = json.loads(out.read_text(encoding="utf-8"))
     except (BuildError, SystemExit, OSError, ValueError):

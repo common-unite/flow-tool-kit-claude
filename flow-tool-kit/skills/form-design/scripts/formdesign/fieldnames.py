@@ -116,21 +116,4 @@ def _library(plan: dict, base: pathlib.Path) -> dict:
     """The field list of the library this plan was matched against, never another org's beside it, with what the org itself answered over it."""
     if not ((plan.get("intake") or {}).get("library") or {}).get("folder"):
         return {}
-    return answered((savedlibrary.read(savedlibrary.places(pathlib.Path(base) / "plan.json", plan)[0]) or {}).get("fields") or {}, plan, base)
-
-
-def answered(fields: dict, plan: dict, base: pathlib.Path) -> dict:
-    """The saved list with the org's own answers over it, which are newer (issue 748: Grade__c was in the answers, the saved list was older than the field, and the draw
-    said the org has none). An object the list does not have stays out of it: the answers hold the fields this form asks for, never all of an object's."""
-    from . import orgread
-    read, facts = (plan.get("intake") or {}).get("org_read") or {}, orgread.builder("orgfacts")
-    held = facts.as_read(base) if facts and read.get("org_id") and not read.get("other") else None
-    if not held or str(held.organization().get("Id"))[:15] != str(read["org_id"])[:15]:
-        return fields
-    there = held.every_field()
-    out = {**fields, "objects": dict(fields.get("objects") or {})}
-    for name, listed in out["objects"].items():
-        for obj, new in there.items():
-            if fieldmeaning.object_key(obj) == fieldmeaning.object_key(name) and isinstance(listed.get("fields"), dict) and listed["fields"]:
-                out["objects"][name] = {**listed, "fields": {**listed["fields"], **{n: {**(listed["fields"].get(n) or {"label": n.removesuffix("__c").replace("_", " ")}), **f} for n, f in new.items()}}}
-    return out
+    return (savedlibrary.read(savedlibrary.places(pathlib.Path(base) / "plan.json", plan)[0]) or {}).get("fields") or {}

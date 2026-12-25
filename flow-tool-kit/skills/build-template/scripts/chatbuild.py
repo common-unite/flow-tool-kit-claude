@@ -467,6 +467,7 @@ def row_digest(rows) -> str:
 class RowsOrg:
     """An org chat reads through its connector: a query is answered from the saved rows, or listed in `needs` to run."""
 
+    library = None  # the org's component library, which answers for a new form (fromlibrary.py, issue 753)
     facts = None  # what was read before the canvas was drawn (orgfacts.Facts)
 
     def __init__(self, saved: dict | None = None, wanted: dict | None = None):
@@ -476,6 +477,12 @@ class RowsOrg:
 
     def ask(self, soql: str, tooling: bool = False) -> list[dict]:
         name = ("tooling " if tooling else "") + soql
+        if self.library is not None and " FROM User " not in soql:  # somebody named to get the permission set is looked up by that name
+            import fromlibrary
+            try:
+                return answer_rows(self.library.answer(soql, tooling))
+            except fromlibrary.orgrows.NotHeld as what:
+                raise fromlibrary.lacks(self.library, str(what)) from None
         if "FROM FlowToolKit__Form_Style_Defaults__c" in soql and row_key(name) not in self.saved and not self.styles_open():
             raise BuildError("Flow Tool Kit keeps an org's Form Style to itself (a protected setting), so no read from outside the package answers.")
         if self.facts is not None and row_key(name) not in self.saved and self.facts.of_this(self.saved) and (known := self.facts.answer(soql, tooling)) is not None:
@@ -486,7 +493,7 @@ class RowsOrg:
 
     def now(self, soql: str) -> list[dict]:
         """The org's answer now, never the one the design was drawn from: the form may have been made since (issue 743)."""
-        return self.look_up(soql, {**apart(get(soql)), "soql": soql, "tooling": False})
+        return self.ask(soql) if self.library is not None else self.look_up(soql, {**apart(get(soql)), "soql": soql, "tooling": False})
 
     def record(self, obj: str, record_id: str) -> list[dict]:
         """One record whole, by its Id."""
@@ -1117,6 +1124,8 @@ def org_is_read(state: dict, mark: bool = False) -> bool:
         if mark:
             org_folder().mkdir(exist_ok=True)
             kept_at.write_text(now().isoformat())
+        if state.get("from_library"):  # one identity read for the build: it stands for this yes, whatever it takes (issue 753)
+            return bool(state.get("yes_id")) and bool(kept_at.read_text())
         return bool(state.get("yes_id")) and now() - datetime.datetime.fromisoformat(kept_at.read_text()) <= JUST_READ
     except (OSError, ValueError, TypeError):
         return False
@@ -1191,8 +1200,8 @@ def org_answers(path, form: str | None = None) -> dict:
 
 
 def org_again(state: dict) -> None:
-    """A change is looked for before it is sent again: the org says once more which one it is."""
-    for end in ("", ".ask"):
+    """A change is looked for before it is sent again: the org says once more which one it is. A build from the library asks it once (issue 753)."""
+    for end in () if state.get("from_library") else ("", ".ask"):
         try:
             (org_folder() / (org_mark(state) + end)).unlink()
         except (OSError, KeyError):
@@ -1379,7 +1388,7 @@ class NotTaken(BuildError):
 
 def next_after(state: dict, file: str) -> str:
     """What a yes that settled everything starts."""
-    if not state.get("whole"):
+    if not state.get("whole") or state.get("from_library"):
         return "chatbuild.py next gives the first request"
     import wholebuild
     return wholebuild.next_steps(state, file)
@@ -1453,7 +1462,7 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
         state["done"] = [s for s in state["done"] if s not in again]  # what a question rests on is read after its own yes, every time
     offers = with_earlier(state, words)
     named = not_by_default(state, library_named(offers, restates.left_of(offers, words, library_named))[0])
-    if not named and state.get("whole"):
+    if not named and state.get("whole") and not state.get("from_library"):
         return {"yes": words, "next": next_after(state, file)}
     if named:  # the build question listed them: the yes answers it, and the requests are written again with them (issue 545)
         state["reuse"] = named
@@ -1498,7 +1507,7 @@ def give(state: dict, file: str = "<this file>") -> dict:
         raise BuildError(state["stuck"])
     if state.get("reuse"):
         raise Steps(reuse_next(state, file))
-    if state.get("whole") and state.get("yes"):
+    if state.get("whole") and state.get("yes") and not state.get("from_library"):
         import wholebuild
         raise Steps(wholebuild.next_steps(state, file))
     if state.get("yes") and not stale(state):
@@ -1527,6 +1536,9 @@ def give(state: dict, file: str = "<this file>") -> dict:
         state.pop("just_read", None)  # the first change goes out now
     if not request and compares(state):
         return {"all_sent": True, **closing(state)}
+    if not request and state.get("from_library"):
+        import fromlibrary
+        return {"all_sent": True, **fromlibrary.finish(state, file)}
     if not request:
         return {"all_sent": True, **reads_back(state)}
     missing = [w for w in request["waits_for"] if w not in state["ids"]]
@@ -1716,6 +1728,11 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
             lost, renamed = stored_names(state, request, found)
             if lost:
                 return refused(state, step, f"the org has no field by the Id it gave for {', '.join(lost)}")
+        elif "package_made" in request:
+            import fromlibrary
+            wrong = fromlibrary.package_made(state, request, found)
+            if wrong:
+                return refused(state, step, wrong)
         elif "parents" in request:  # the section Flow Tool Kit made on each new page: one on each, or a stop
             on: dict = {}
             for row in found:
@@ -1811,7 +1828,7 @@ def org_read(state: dict, rows) -> dict:
 @kept
 def resume(state: dict) -> dict:
     """A file from another chat, or left for a while: the yes in it starts nothing. What is there is read, shown, and asked about."""
-    if state.get("whole"):
+    if state.get("whole") and not state.get("from_library"):
         raise BuildError("This file asks about the whole build, and nothing is sent from it. Run the dry run again: it reads what is there and asks about what is left.")
     if state.get("batch"):  # fields handed out with no answer recorded are looked for by name before any is sent again
         b = batch_of(state)
@@ -2815,6 +2832,11 @@ def compares(state: dict) -> bool:
     return any("compares" in r or "compares_all" in r for r in state.get("requests") or [])
 
 
+def of_form(state: dict) -> bool:
+    """Whether this file is a form's build: one that is compared as it goes, or one built from the library."""
+    return compares(state) or bool(state.get("from_library"))
+
+
 def compared(state: dict, request: dict, rows) -> dict:
     """One record's answer against what was sent, or one list's against the records of the plan. An answer that is not whole is asked for
     again and changes nothing; one the org refused is a stop like any other."""
@@ -3181,6 +3203,8 @@ def found_out(state: dict) -> dict:
     """What the comparison says: every record compared, how many there are, and each difference."""
     writes = [r for r in state["requests"] if r["kind"] != "read" and not r.get("fix")]
     unsent = [title(r) for r in writes if r["step"] not in state["done"]]
+    if state.get("from_library"):  # the org's answer to each change is its proof: made, or changed, and its Id
+        return {"passed": not unsent, "not_sent": unsent, "not_read_back": [], "differences": []}
     reads = [(r, [r["compares"]] if "compares" in r else r["compares_all"]) for r in state["requests"] if "compares" in r or "compares_all" in r]
     looked_at = {s for r, of in reads if r["step"] in state["done"] for s in of}
     waiting = {s for r, of in reads if r["step"] not in state["done"] for s in of}
@@ -3243,7 +3267,7 @@ def _closing(state: dict) -> dict:
     whole = f"the form, {pages} page{'s' if pages != 1 else ''} and {sections} section{'s' if sections != 1 else ''}"
     later = state.get("follow_ups") or []
     if not found["passed"]:  # none of them is about a form that is there as designed, and none may read as if it were
-        now = "the form is not compared with the design yet" if found["not_sent"] or found["not_read_back"] else "the form is not as designed"
+        now = "the form is not finished" if state.get("from_library") else "the form is not compared with the design yet" if found["not_sent"] or found["not_read_back"] else "the form is not as designed"
         later = [{**row, "form": now, "what": f"Not yet: {now}. Once it is built as designed: {row.get('what') or ''}"} for row in later]
     if state.get("updated") and found["passed"]:  # what changed, in a line each, and nothing of what did not (issue 723)
         only_settings = all(r.get("object") == TEMPLATE for r in writes)
@@ -3254,11 +3278,12 @@ def _closing(state: dict) -> dict:
                 "next": "do canvas first, then the reply: its first line is the first line of say_first, all of it word for word, then open_it and the follow_ups, when there are any. "
                         "Nothing goes before it, and it asks nothing of yours: a placeholder is said there, never asked about"}
     if found["passed"]:
-        first = [state.get("before_you_share_it"), f"Built in {org}, and compared with the design: {whole} read back as they were " + as_designed(later),
+        first = [state.get("before_you_share_it"), f"Built in {org}: {whole}. Your org took every record as it was sent, and answered each with its Id." + as_designed(later).partition("field by field.")[2]
+                 if state.get("from_library") else f"Built in {org}, and compared with the design: {whole} read back as they were " + as_designed(later),
                  pictures_not_set(later)]
         then = "open the reply with say_first, word for word, then what was built, open_it, the follow_ups, and the next step"
     elif found["not_sent"] or found["not_read_back"]:
-        first = [" ".join([f"Not compared with the design: I can't say that anything in {org} matches it.",
+        first = [" ".join(["Not finished." if state.get("from_library") else f"Not compared with the design: I can't say that anything in {org} matches it.",
                            *([f"Not sent: {'; '.join(found['not_sent'])}."] if found["not_sent"] else []),
                            *([f"Not read back yet: {'; '.join(found['not_read_back'])}."] if found["not_read_back"] else [])]), state.get("before_you_share_it")]
         then = "chatbuild.py next goes on. A reply before it is finished opens with say_first, word for word, and never says built, done or matches"
@@ -3320,12 +3345,12 @@ def known_set(plan: dict, check: dict, org: RowsOrg) -> dict | None:
         raise BuildError(refuse + "its record was edited or is not chat's own. Take build.chat_permission_set out of the plan to make a new set.")
     if record.get("org_id") != check["org_id"]:
         raise BuildError(refuse + "it was made in another org. Take build.chat_permission_set out of the plan to make a new set.")
-    rows = org.query(f"SELECT Id, {', '.join(SET_FIELDS)}, IsOwnedByProfile FROM PermissionSet WHERE Id = '{record['id']}'")
+    rows = org.query(f"SELECT Id, {', '.join(k for k in SET_FIELDS if k in record)}, IsOwnedByProfile FROM PermissionSet WHERE Id = '{record['id']}'")
     if org.needs:
         return None
     if len(rows) != 1 or rows[0].get("IsOwnedByProfile") or rows[0].get("NamespacePrefix") not in (None, check["namespace"]) or \
             set_mark(record["org_id"], str(rows[0].get("Name")), str(record.get("checked"))) not in str(rows[0].get("Description")) or str(rows[0].get("Id"))[:15] != record["id"][:15] or \
-            any(not same(record.get(k), rows[0].get(k)) for k in SET_FIELDS):
+            any(not same(record.get(k), rows[0].get(k)) for k in SET_FIELDS if k in record):
         raise BuildError(refuse + "the org does not answer for it as it did when chat made it.")
     return record
 
@@ -3398,13 +3423,16 @@ def with_ids(plan: dict, state: dict) -> None:
 
 def keep_ids(state: dict, plan_path: pathlib.Path) -> bool:
     """A build's Ids go into plan.json as the org gives them: they depend on no later step, the comparison included."""
-    if not compares(state) or not state["ids"].get("template") or not plan_path.is_file():
+    if not of_form(state) or not plan_path.is_file() or not state["ids"].get("template") and not state.get("from_library"):
         return False
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     before = json.dumps(plan)
     build = plan.setdefault("build", {})
     build["namespace_check"] = state["namespace_check"]
     build.update(state.get("plan_build") or {})
+    if state.get("from_library"):
+        import fromlibrary
+        fromlibrary.keep(state, plan)
     with_ids(plan, state)
     if json.dumps(plan) != before:
         plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -3502,7 +3530,7 @@ def main(argv=None) -> int:
     parser.add_argument("action", choices=["yes", "next", "sent", "refused", "unclear", "resume", "words", "reads", "check", "compare"])
     parser.add_argument("file")
     parser.add_argument("other", nargs="?")
-    for flag in ("--question", "--words", "--step", "--id", "--rows", "--answers", "--error", "--plan", "--org"):
+    for flag in ("--question", "--words", "--step", "--id", "--rows", "--answers", "--error", "--plan", "--org", "--published"):
         parser.add_argument(flag)
     parser.add_argument("--expect", action="append", default=[])
     args = parser.parse_args(argv)
@@ -3544,7 +3572,7 @@ def main(argv=None) -> int:
             if args.step == "org":
                 raise BuildError("Nothing records that read as done: chatbuild.py next <this file> --org <its answer> takes the answer itself, and gives the change.")
             out = sent_all(state, saved_answers(args.answers, ["org", *(r["step"] for r in state.get("requests") or [])])) if args.answers else sent(state, args.step, args.id, answered(args.rows))
-            if not compares(state) and state.get("yes") and not upcoming(state) and not any(state.get(k) for k in ("refused", "resume", "stuck", "unclear")):
+            if not compares(state) and state.get("yes") and state.get("requests") and not upcoming(state) and not any(state.get(k) for k in ("refused", "resume", "stuck", "unclear")):
                 out.update(give(state, str(path)))  # all sent: its reads come with this answer
         elif args.action == "refused":
             out = refused(state, args.step, args.error or "", answered(args.rows))
@@ -3554,10 +3582,15 @@ def main(argv=None) -> int:
             answer = answered(args.rows)
             out = unclear(state, args.step, args.error or words(answer), args.id or made_id(answer))
         elif args.action == "words":
-            if not compares(state):
+            if not of_form(state):
                 raise BuildError("This file is not a form's build: its words are the check's (chatbuild.py reads, then check).")
-            out = closing(state)
-        elif args.action in ("reads", "check") and compares(state):  # a build's comparison is its own steps: no rows given here stand in for one
+            if args.published and state.get("from_library"):
+                import fromlibrary
+                fromlibrary.published(state, args.published)
+                sealed(state)
+            stop = (state.get("from_library") or {}).get("stop") if state.get("refused") or state.get("stuck") else None
+            out = dict(stop) if stop else give(state) if state.get("from_library") and not upcoming(state) else closing(state)
+        elif args.action in ("reads", "check") and of_form(state):  # a build's comparison is its own steps: no rows given here stand in for one
             out = {"passed": found_out(state)["passed"], **closing(state)}
         elif args.action == "reads":
             out = reads_back(state)
@@ -3567,8 +3600,11 @@ def main(argv=None) -> int:
             if out["passed"] and plan_path and pathlib.Path(plan_path).is_file():
                 keep(state, pathlib.Path(plan_path))
                 out["plan"] = f"{plan_path} now holds what was made, so the next build uses it"
-        if compares(state):
+        if of_form(state):
             plan_path = args.plan or state.get("plan")
+            if state.get("from_library") and "tell_them" in out:
+                import fromlibrary
+                out = fromlibrary.stopped(state, out)
             if state["ids"].get("template"):
                 out["plan"] = (f"{plan_path} holds the form's Ids, so the next build updates it: give the person that file"
                                if plan_path and keep_ids(state, pathlib.Path(plan_path)) else "the plan's file is not here, so it does not hold the form's Ids: put it back and "

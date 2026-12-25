@@ -91,7 +91,7 @@ def not_named(state: dict, plan: dict, drawn: dict | None, told: set = frozenset
     writes = [r for r in state["requests"] if r["kind"] != "read"]
     if any(r.get("object") == cb.TEMPLATE and r["kind"] != "create" for r in writes) or not any(r.get("object") == cb.TEMPLATE for r in writes):
         out.append("changing a form your org has already")
-    out += [f"{cb.title(r)}" for r in writes if r.get("object") not in MADE]
+    out += [f"{cb.title(r)}" for r in writes if r.get("object") not in MADE and not r.get("covered")]
     made = tuple(sum(r.get("object") == obj for r in writes) for obj in (cb.PAGE, cb.SECTION))
     if made != _counts(drawn):
         out.append(f"{made[0]} pages and {made[1]} sections, where the canvas had {_counts(drawn)[0]} and {_counts(drawn)[1]}")
@@ -107,7 +107,8 @@ def not_named(state: dict, plan: dict, drawn: dict | None, told: set = frozenset
             out.append(f"access to the new fields added to the permission set {covers['set']['label']}, which was made for this form before")
         elif buildlist.ONE_SET not in named or not _set_named(covers, drawn):
             out.append(f"the permission set {covers['set']['label']}")
-        if covers["people"] and not (covers["people"] == "the account this chat is connected with" and buildlist.GIVEN_TO in named):
+        me = (state.get("from_library") or {}).get("me") or {}
+        if covers["people"] and not (covers["people"] == "the account this chat is connected with" and buildlist.GIVEN_TO in named or covers["people"] == me.get("people") and f"given to {me['said']}" in named):
             who = covers["people"] if isinstance(covers["people"], str) else ", ".join(f"{name} ({username})" for name, username, _ in covers["users"].values())
             out.append(f"giving that permission set to {who}")
     return out

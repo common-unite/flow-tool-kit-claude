@@ -60,7 +60,7 @@ def creates(plan: dict, skill_dir, chat: bool = True) -> dict | None:
     new = {f"{r['object']}.{r['api_name']}" for r in rows}  # two objects can have a field of one name
     own = [label for name, label in fields.asked_fields(plan, None).items() if name not in new]
     read = (plan.get("intake") or {}).get("org_read") or {}
-    return {"own": own, "read": bool(read.get("name") and not read.get("other") and (read.get("guests") or read.get("opens"))), "who": fields.who_fills_it_in(plan), "fields": rows, "permission_set": fields.permission_set_name(plan) if rows else "", "given_to": (CHAT if chat else fields.ASSIGNED_TO) if rows else ""}
+    return {"own": own, "read": bool(read.get("name") and not read.get("other") and (read.get("guests") or read.get("opens"))), "who": fields.who_fills_it_in(plan), "fields": rows, "permission_set": fields.permission_set_name(plan) if rows else "", "given_to": (read.get("me") or CHAT if chat else fields.ASSIGNED_TO) if rows else ""}
 
 
 # Words only a sandbox's name holds. "dev" is not one: a Developer Edition org is no sandbox
@@ -79,7 +79,7 @@ def wrong_org(plan: dict, organization: dict) -> str:
     if read.get("other") and str(read.get("org_id"))[:15] == str(organization.get("Id"))[:15]:
         return (f"Nothing was written. This form was asked for in another org than the one this chat is connected with, {organization.get('Name') or 'which has no name'}, and the reply said so. "
                 f"Say so and stop: the right org's connector is turned on and this runs again. Only when the person says in their own words that this is the org they mean, put its Id, "
-                f"{organization['Id']}, on the org: line of spec.txt and draw again with --org-rows, as the draw said.")
+                f"{organization['Id']}, on the org: line of spec.txt and draw again.")
     if (plan.get("intake") or {}).get("org_kind") != "sandbox" or organization.get("IsSandbox") not in (False, "false"):
         return ""
     return (f"Nothing was written. This form was asked for in a sandbox, and the org this chat is connected with, {organization.get('Name') or 'which has no name'}, "

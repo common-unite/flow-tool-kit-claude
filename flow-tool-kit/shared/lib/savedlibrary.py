@@ -11,6 +11,10 @@ build question said a component did not fit that did. So:
     compare   newer finds the saved library of the same title around a plan and says whether it is newer than that stamp;
               match_again runs spec_plan.py --rematch on that very plan file
 
+    whose     known, same and verified say whether a library is the one a plan is for: a working folder can hold another customer's, and a
+              title can be shared by two (issue 753)
+    whole     a folder of changed files gets the rest of the library beside them, so nothing older is read in its place
+
 Python 3 standard library only.
 """
 from __future__ import annotations
@@ -61,6 +65,40 @@ def read(folder) -> dict | None:
     return {"index": index, "fields": fields or {}, "folders": folders}
 
 
+def parts(folder) -> set[str]:
+    """The files of the library in one folder that are read from it, by their path."""
+    return {f"project/{p.name}" for p in (base_of(folder) / "project").glob("*.json")}
+
+
+def whole(out, written, folders) -> None:
+    """Every part `out` did not just write, as `folders` (newest first) hold it: a folder used before, or one that says only what changed, gives no older part."""
+    out, folders = pathlib.Path(out).resolve(), [base_of(f).resolve() for f in folders]
+    for path in {p for f in folders for p in parts(f)} - set(written):
+        source = next(f for f in folders if (f / path).exists())
+        if source != out:
+            (out / path).parent.mkdir(parents=True, exist_ok=True)
+            (out / path).write_bytes((source / path).read_bytes())
+
+
+def undone(base, out, written) -> list[str]:
+    """What an earlier sync or build published and this one, compared with `base`, has as `base` has it: published again, or the artifact keeps the older change."""
+    base, out = base_of(base).resolve(), pathlib.Path(out).resolve()
+    again = {p for f in (read(base) or {"folders": []})["folders"] if f.resolve() not in (base, out) for p in (_load(f / "publish.json") or {}).get("write") or []}
+    again = sorted(p for p in again - set(written) if (base / p).is_file())
+    for path in again:
+        (out / path).parent.mkdir(parents=True, exist_ok=True)
+        (out / path).write_bytes((base / path).read_bytes())
+    return again
+
+
+def free(home, name: str) -> pathlib.Path:
+    """A folder of this name that holds nothing yet: name, name-2, name-3."""
+    n, home = 1, pathlib.Path(home)
+    while (at := home / (name if n == 1 else f"{name}-{n}")).exists():
+        n += 1
+    return at
+
+
 def mark(folder, out) -> None:
     """Note beside the library in `folder` that its newest files are in `out`. The note takes the place of the one before it, so the fields
     an earlier refresh found go with it when this one wrote none (issue 689)."""
@@ -77,7 +115,34 @@ def stamp(library: dict) -> dict:
     """What a plan keeps of the library it was matched against: when it last changed, and a digest of what is matched."""
     index = library.get("index") or {}
     seen = [index.get("components") or [], (library.get("fields") or {}).get("objects") or {}]
-    return {"changed": changed(index), "digest": hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).hexdigest()[:16]}
+    return {"changed": changed(index), "of": sorted(_digest(x) for x in known(index)), "digest": hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).hexdigest()[:16]}
+
+
+def _digest(org_id: str) -> str:
+    return hashlib.sha256(org_id.encode()).hexdigest()[:12]
+
+
+def known(index: dict | None) -> set[str]:
+    """The orgs a library was read from, by the 15 characters of each Id: its customer's production and sandboxes."""
+    index = index or {}
+    ids = [(index.get("org") or {}).get("id"), (index.get("customer") or {}).get("production_org_id"), *(e.get("org_id") for e in index.get("environments") or [])]
+    return {str(x)[:15] for x in ids if x}
+
+
+def same(plan: dict, index: dict | None) -> bool:
+    """Whether this is the library the plan was matched against: its title, and an org in common where both say which orgs."""
+    met = (plan.get("intake") or {}).get("library") or {}
+    mine, theirs = set(met.get("of") or []), {_digest(x) for x in known(index)}
+    return bool(met.get("title")) and met["title"] == (index or {}).get("title") and (not mine or not theirs or bool(mine & theirs))
+
+
+def verified(plan: dict, index: dict | None) -> bool:
+    """Whether a library is this plan's: the one it was matched against, or, matched against none yet, one read from the very org the form is for. A library that is only
+    in the folder never is."""
+    intake = plan.get("intake") or {}
+    if (intake.get("library") or {}).get("title"):
+        return same(plan, index)
+    return bool(intake.get("org_id")) and str(intake["org_id"])[:15] in known(index)
 
 
 def home(plan_path: pathlib.Path) -> pathlib.Path:
@@ -113,7 +178,7 @@ def newer(plan_path: pathlib.Path, plan: dict) -> dict | None:
     met = intake.get("library")
     if not isinstance(met, dict) or not met.get("title") or intake.get("library_declined") or (plan.get("build") or {}).get("template_id"):
         return None
-    saved = [(p, lib) for p in places(plan_path, plan) if (lib := read(p)) and lib["index"].get("title") == met["title"]]
+    saved = [(p, lib) for p in places(plan_path, plan) if (lib := read(p)) and same(plan, lib["index"])]
     if not saved:
         return None
     folder, library = max(saved, key=lambda x: (changed(x[1]["index"]), bool(x[1]["fields"])))  # a refresh's own folder may hold no fields.json

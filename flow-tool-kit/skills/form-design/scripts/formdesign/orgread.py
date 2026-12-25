@@ -1,28 +1,28 @@
-"""The one read of the org beside the first draw, and what the canvas and the reply take from it (issue 734).
+"""What a form's canvas and reply take from the org's component library, with no read of the org (issue 753; a batch of reads beside the first draw until then, issue 734).
 
-The builder owns all of it: which reads (orgfacts.py), what they change on the plan and how it is said (orgdesign.py). Here is only when the draw
-asks for them, how they are printed for chat, and what happens when they cannot be made: the canvas is never held for an org that does not answer.
+The builder owns what is asked and what it changes: which questions (orgfacts.py), their answers from the library (fromlibrary.py), what they change on the plan and
+how it is said (orgdesign.py). Here is only when a draw takes them, and what the reply says of the library itself: how old it is, and that a resync is there for the asking.
 
-    wanted    the reads to print, as lines: a first chat draw of forms whose org the spec names, once
-    take      their answers, put on every plan before the plans are checked and drawn
+    take      the library's answers, put on every plan before the plans are checked and drawn
+    lines     what they mean for this form, for the reply
+    first     the ask of a form with no library: it is made first, from one read of the org
 
 Python 3 standard library only.
 """
 from __future__ import annotations
 
 import copy
-import json
 import pathlib
 
-from . import closing, firstdraw
-import savedanswers  # noqa: E402
+from . import closing, conditions, consistency, emptybox, firstdraw, planrules
 import buildlist  # noqa: E402
+import orgrows  # noqa: E402
 
-ROWS = "org-rows.json"
-NONE = "none"
-HOW = ("ORG READS, read only, in {org}: {n} queries, sent in the same message as {beside}, as parallel calls (Headless 360: dispatch_readonly, GET, the query as `q`, to "
-       f"{closing.QUERY}, or to {closing.QUERY.replace('/query', '/tooling/query')} where a line says tooling). Save every answer whole, as it came, under its key in one file, {{file}}; one that "
-       "is refused is saved as it came too:")
+WRITES = ("org-facts.json",)  # what `take` leaves beside a plan (orgfacts.STORE)
+NOT_WHOLE = "It does not hold all that a build asks yet, so a build starts with that resync."
+NONE_YET = ("Your org's component library is not here, so nothing on this form was checked against your org.",
+            "Shall I make your org's component library first? That is one read of your org, and nothing in it is changed. Then I check this form against it, show you what that changes, and build it on your yes.",
+            "Before a build I make your org's component library, from one read of your org.")
 
 
 def builder(name: str):
@@ -33,76 +33,84 @@ def builder(name: str):
 
 
 def asked(plan: dict) -> bool:
-    """Whether this plan already holds what the org said, or that it could not be read."""
+    """Whether this plan holds what the org has."""
     return bool((plan.get("intake") or {}).get("org_read"))
 
 
-def wanted(triples: list, org: str, beside: str) -> tuple[list[str], str]:
-    """(the lines, the file their answers go in); nothing when a form is in the org already, or it was read. org: the one named, "" for whichever is connected."""
-    facts = builder("orgfacts")
-    fresh = [(plan, base) for _, plan, base in triples if not closing.in_org(plan) and not asked(plan)]
-    if facts is None or not fresh:
-        return [], ""
-    reads: list = []
-    for _, base in fresh:  # each form's build finds them beside its own plan
-        reads = facts.batch([plan for plan, _ in fresh], base)
-    where = fresh[0][1] / ROWS
-    return [HOW.format(org=org or "the org that is connected", n=len(reads), beside=beside, file=where),
-            *(f"  {r['key']}{' tooling' if '/tooling/' in r['path'] else ''}: {r['soql']}" for r in reads)], str(where)
+def held(plan: dict, path: pathlib.Path):
+    """The library this form was matched against, or None."""
+    library = builder("fromlibrary")
+    return library.held(plan, path) if library and not closing.in_org(plan) else None
 
 
-def not_its_library(plans: list, given: str) -> str:
-    """Why nothing is drawn: a form for the connected org was given the component library of another one, and the org has answered now (issue 748). Read before anything is
-    written, so the plan, the answers kept beside it and the canvas stay as they are. "" when each library is that org's own, or no answer says which org it is."""
-    facts = builder("orgfacts")
-    try:
-        rows = {} if given == NONE or facts is None else savedanswers.saved(given)
-    except ValueError:
-        return ""  # take says it, and stops too
-    for path, plan in plans:
-        found = None if closing.in_org(plan) or not rows else facts.answering(path.parent, rows)
-        wrong = firstdraw.other_library(plan, path.parent, *found) if found else ""
-        if wrong:
-            return f"{path}: {wrong}"
-    return ""
-
-
-def take(plans: list, given: str, audiences) -> list[str]:
-    """The answers in that file on every plan; the lines the run prints. `given` is "none" when there is no connector or no read could be made."""
-    facts, design = builder("orgfacts"), builder("orgdesign")
+def take(plans: list, audiences) -> list[str]:
+    """The library's answers on every plan it is for; the lines the run prints."""
     out = []
-    try:
-        rows = {} if given == NONE else savedanswers.saved(given)
-    except ValueError as error:
-        raise SystemExit(f"Stopped: {error}. Nothing was drawn; --org-rows none draws without the org.")
     for path, plan in plans:
-        if closing.in_org(plan) or facts is None or design is None:
+        library = held(plan, path)
+        if library is None:
             continue
-        lacking = facts.keep(path.parent, rows) if rows else ["every read"]
-        found = facts.load(path.parent) if not lacking else None
+        facts, design = builder("orgfacts"), builder("orgdesign")
+        trial = copy.deepcopy(plan)  # an answer that is not there leaves the design as it was
+        # The whole form is asked about as it will be drawn: with the boxes that are off it for now, and each question on the control its answer takes. A count that is a text box here gets
+        # its number input further on, and the org's own number field would have been missed (issue 754)
+        off = emptybox.restore(trial)
+        consistency.typed_controls(trial)
+        consistency.numbers(trial, planrules.load_ir(trial, path.parent))
         try:
-            if found is None:
-                raise ValueError(f"{len(lacking)} of the answers are not in the file")
-            line, trial = firstdraw.org_line(path.parent), copy.deepcopy(plan)  # a read refused half way leaves the design as it was
-            read = design.settle(trial, found, audiences(plan), firstdraw.answers_to(line, found.organization(), found.address()))
-            plan.clear()
-            plan.update(trial)
-            if read.get("other"):
-                out.append(f"{path}: the org that answered, {read['name']}, is not matched to the org the spec names. Only when the person says it is the one they mean: put its Id, "
-                           f"{read['org_id']}, on the org: line of {path.parent / 'spec.txt'} and run this same command again.")
-        except (ValueError, KeyError, IndexError, facts.cb.BuildError) as why:  # the org did not answer: said, and nothing waits for it
+            missing = builder("fromlibrary").fill([trial], path.parent, library)
+            found = facts.load(path.parent)
+            read = design.settle(trial, found, audiences(plan), firstdraw.answers_to(firstdraw.org_line(path.parent), found.organization(), found.address()))
+        except (ValueError, KeyError, IndexError, facts.cb.BuildError) as why:
             plan.setdefault("intake", {})["org_read"] = {"not_read": True}
-            out.append(f"{path}: drawn without the org's answers ({why})")
+            out.append(f"{path}: drawn without the library's answers ({why})")
+            continue
+        read.update(synced=library.index.get("last_refresh"), me=builder("fromlibrary").owner(library)["said"])
+        asks = {f.get("source_id"): f for _, _, f in conditions.iter_fields(trial)}
+        for m in trial.get("library_matches") or []:  # one the spec run took from the library, before this
+            f = asks.get(m.get("source_id")) or {}
+            name = str(m.get("field") or "")
+            if m.get("kind") == "field" and m.get("auto") and f.get("field") == name and name.endswith("__c") and not name.startswith("FlowToolKit__") and name not in [r[1] for r in [*read["there"], *read["took"]]]:
+                label = str(f.get("label") or name).rstrip(" :*?.")
+                if m.get("planned") and f.get("source_id"):  # it was to be a new one, so the reply gives the way back to that
+                    read["took"].append([label, name, m["planned"], {"why": "asks the same" + (" and has each of your choices" if f.get("options") else ""), "source_id": f["source_id"],
+                                                                    "object": design.guestread.object_of(f.get("object"), None)}])
+                else:
+                    read["there"].append([label, name])
+        if missing or not library.whole:
+            read["not_whole"] = True
+        emptybox.apply(trial, off)
+        plan.clear()
+        plan.update(trial)
     return out
 
 
 def lines(plan: dict, folder: pathlib.Path) -> list[str]:
     design = builder("orgdesign")
-    return design.said(plan, firstdraw.asked_org(firstdraw.org_line(folder))[0]) if design and asked(plan) and not closing.in_org(plan) else []
+    if not design or not asked(plan) or closing.in_org(plan):
+        return []
+    read = plan["intake"]["org_read"]
+    age = [" ".join([orgrows.synced(read["synced"]), orgrows.RESYNC, *([NOT_WHOLE] if read.get("not_whole") else [])])] if read.get("synced") else []
+    title = str(((plan["intake"].get("library") or {}).get("title")) or "").strip()
+    age = [" ".join([f"The library I used is \"{title[:120]}\".", *age])] if title else age  # by name, always: a folder can hold one this request did not name (issue 753)
+    return age + design.said(plan, firstdraw.asked_org(firstdraw.org_line(folder))[0])
+
+
+def first(plan: dict, folder: pathlib.Path) -> tuple | None:
+    """The ask of a new form whose org is known and whose library is not here."""
+    return NONE_YET if firstdraw.org_line(folder) and not closing.in_org(plan) and not asked(plan) and builder("fromlibrary") else None
+
+
+def sync(plan: dict, path: pathlib.Path) -> list[str]:
+    """What the chat runs on a yes to a resync, or to making the library."""
+    library = builder("fromlibrary")
+    if library is None or closing.in_org(plan) or not (asked(plan) or first(plan, path.parent)):
+        return []
+    return ["IF THEY SAY YES TO " + ("A RESYNC" if asked(plan) else "MAKING THE LIBRARY") + ", and only then. It is the one read of the org there is:", *(f"  {x}" for x in library.sync(plan, path))]
 
 
 def says(plan: dict) -> str | None:
-    """The org the build's question names, from its own answer; "" when the connector reaches another org; None when it was not read."""
+    """The org the build's question names, as the library has it; "" when the form is for another one; None when no library says."""
     read = (plan.get("intake") or {}).get("org_read") or {}
     if not read.get("name"):
         return None

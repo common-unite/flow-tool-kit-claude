@@ -759,6 +759,12 @@ def stored(name: str, namespace: str | None) -> str:
     return f"{namespace}__{name}" if namespace and name.count("__") == 1 else name
 
 
+def held_as(field: dict, meta: dict) -> dict:
+    """What the org's component library keeps of it once it is made."""
+    values = ((meta.get("valueSet") or {}).get("valueSetDefinition") or {}).get("value") or []
+    return {"label": meta.get("label"), "type": meta.get("type"), "help": meta.get("inlineHelpText"), "values": [[str(v.get("fullName")), str(v.get("label") or v.get("fullName"))] for v in values]}
+
+
 def chat_fields(plan: dict, org: str, check: dict, reader, only=None) -> dict | None:
     """The fields' own yes and its requests: every field's create, sent together (one batch), each with the field skill's Id when it is
     known, then one Tooling read of all their Ids, which alone shows the names the org gave them. One whose name the org has already is
@@ -785,7 +791,7 @@ def chat_fields(plan: dict, org: str, check: dict, reader, only=None) -> dict | 
         requests.append({"step": step, "kind": "create", "method": "POST", "path": cb.FIELD_PATH, "params": {"type": "CustomField", "fullName": full},
                          "type": "CustomField", "batch": "fields", **({"skillId": cb.FIELD_SKILL_ID} if cb.FIELD_SKILL_ID else {}),
                          "body": body("CustomField", full, chat_xml(field, form, full.split(".", 1)[1])), "waits_for": [],
-                         "say": f"The field {label}: created.", "label": label, **({"values": values} if values else {}),
+                         "say": f"The field {label}: created.", "label": label, **({"values": values} if values else {}), "held": held_as(field, meta),
                          "read_back": f"{cb.API}/tooling/sobjects/CustomField/{cb.whole_id(step)}",
                          "expect": {f"Metadata.{k}": meta[k] for k in ("label", "type", "length", "precision", "scale", "required", "description") if k in meta}})
     made = [r for r in requests if r["kind"] == "create"]
@@ -1080,18 +1086,12 @@ def chat_access(plan: dict, org: str, check: dict, made_file: dict | None, reade
         return {"nothing_to_make": f"Read and Edit on this form's new fields are in the permission set {there_already} already, so there is nothing to add.",
                 "next": "say that line, then newfields.py --chat assign, which asks who gets it, as its own question. Nothing is written here"}
     name, label = (have["Name"], None) if have else orgsets.free(pairs, taken)
-    meta = {"label": label, "hasActivationRequired": False,
-            "description": f"{set_says(form, plan)} {cb.set_mark(check['org_id'], name, check['checked'])}"}
     again = [cb.read_again(f"holders:{n}", cb.get(soql), reader.query(soql), "Who has it: read again.") for n, soql in enumerate(holder_reads(have["id"]), 1)] if have else []
     again += whole_again(good, plan, made[0][0]["step"].replace("field:", "access:")) if have else []
     free_still = {**cb.read_again("names", cb.get(orgsets.taken_soql(pairs)), taken, "Its name and its label: read again."), "until": "set",
                   "no_way_on": f"A permission set with the name or the label I asked about ({name}, {label}), or one numbered like it, is in {org} now and was not when I asked, so I made "
                                "nothing. A yes does not go on from this question: I read your org again and ask a new one, with a name and a label that are free."}
-    requests = again if have else [free_still, {"step": "set", "kind": "create", "method": "POST", "path": METADATA_PATH, "type": "PermissionSet",
-                                 "body": body("PermissionSet", name, set_xml(meta)), "waits_for": [],
-                                 "say": f"The permission set {name}: created.",
-                                 "read_back": f"{cb.API}/sobjects/PermissionSet/{cb.whole_id('set')}?fields=" + ",".join(cb.SET_FIELDS),
-                                 "expect": {"Name": name, "NamespacePrefix": check["namespace"], "Label": meta["label"], "Description": meta["description"]}}]
+    requests = again if have else [free_still, set_request(plan, check, name, label)]
     requests += grants(made)
     these = "this field" if len(made) == 1 else f"these {len(made)} fields"
     start = f"Add {these} to the permission set {name}, which I made in {org}" if have else f"Create the permission set {label} (API name {name}) in {org}"
@@ -1110,6 +1110,16 @@ def chat_access(plan: dict, org: str, check: dict, made_file: dict | None, reade
                     set_label=label, held_by=who)
     out["ids"] = {"set": have["id"]} if have else {}
     return cb.sealed(out)
+
+
+def set_request(plan: dict, check: dict, name: str, label: str) -> dict:
+    """The create of the one permission set of chat's own."""
+    import chatbuild as cb
+    form = (plan.get("template") or {}).get("Name") or "this"
+    meta = {"label": label, "hasActivationRequired": False, "description": f"{set_says(form, plan)} {cb.set_mark(check['org_id'], name, check['checked'])}"}
+    return {"step": "set", "kind": "create", "method": "POST", "path": METADATA_PATH, "type": "PermissionSet", "body": body("PermissionSet", name, set_xml(meta)), "waits_for": [],
+            "say": f"The permission set {name}: created.", "read_back": f"{cb.API}/sobjects/PermissionSet/{cb.whole_id('set')}?fields=" + ",".join(cb.SET_FIELDS),
+            "expect": {"Name": name, "NamespacePrefix": check["namespace"], "Label": label, "Description": meta["description"]}}
 
 
 def grants(made: list[tuple[dict, str]]) -> list[dict]:
@@ -1444,6 +1454,11 @@ def chat_main(args, plan: dict, only) -> int:
                 out["not_from_chat_yet"] = left
         else:
             org = cb.RowsOrg(org_rows(rows_there(args.rows)))
+            import fromlibrary
+            if fromlibrary.used(plan) and not args.rows and not code:  # a new form asks its org's library, never the org (issue 753)
+                org.library = fromlibrary.held(plan, args.plan)
+                if org.library is None:
+                    raise fromlibrary.first_the_library(plan, args.plan)
             row = cb.organization(org)
             fits = generic_fits(plan, org, only)
             if org.needs:
@@ -1462,6 +1477,9 @@ def chat_main(args, plan: dict, only) -> int:
                 pathlib.Path(args.plan).write_text(json.dumps(plan, indent=1, ensure_ascii=False))
     except NotYet as what:
         sys.exit("newfields: " + not_yet_words(what, args.surface, code and cli_signed_in(args.org, (row or {}).get("Id"))))
+    except cb.Steps as first:  # nothing is wrong: something else comes first
+        print(first)
+        return 0
     except (ValueError, cb.BuildError) as error:
         sys.exit(f"newfields: {error}")
     print(json.dumps(out, indent=1, ensure_ascii=False))

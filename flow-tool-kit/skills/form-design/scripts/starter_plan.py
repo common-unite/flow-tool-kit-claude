@@ -795,17 +795,18 @@ def fit_rows(section: dict) -> None:
 def box_runs(section: dict) -> None:
     """Separate check boxes that are the choices of one question ("Role One-on-One Tutor", "Role Book Drives", as a fillable
     PDF names each box) carry `choice_of`, the words they share, so the ladder's merge makes them one multi-select. A day
-    run needs none: a box ending in a day name is a day. A consent, agreement or policy box is its own question."""
+    run needs none: a box ending in a day name is a day. A consent, agreement or policy box is its own question,
+    and so is a box whose words are a whole question or sentence (planrules.own_question)."""
     fields, i = section["fields"], 0
     while i < len(fields):
         first = fields[i]
         words = str(first.get("label") or "").split()
-        if first.get("control") != "Checkbox" or first.get("variant") == "attestation" or len(words) < 2 or WEEKDAY.search(first["label"]):
+        if first.get("control") != "Checkbox" or first.get("variant") == "attestation" or len(words) < 2 or WEEKDAY.search(first["label"]) or planrules.own_question(first["label"]):
             i += 1
             continue
         run = [first]
         while (i + len(run) < len(fields) and fields[i + len(run)].get("control") == "Checkbox"
-               and fields[i + len(run)].get("variant") != "attestation"
+               and fields[i + len(run)].get("variant") != "attestation" and not planrules.own_question(fields[i + len(run)].get("label"))
                and str(fields[i + len(run)].get("label") or "").split()[:1] == words[:1]
                and len(str(fields[i + len(run)].get("label") or "").split()) > 1):
             run.append(fields[i + len(run)])

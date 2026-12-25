@@ -58,6 +58,18 @@ DEFAULT_STYLE = {"brand": headings.THEME_BRAND, "heading_color": "#032d60", "acc
 FONT_SIZE = re.compile(r"font-size:\s*(\d+(?:\.\d+)?)px")
 
 
+# A label that opens with one of these is a sentence or a question of its own. Boxes that share no more than that are not the choices of one question: "Did you harvest ...?" and
+# "Did you eat ...?" were drawn as one question called "Did" (issue 753)
+OPENS_A_SENTENCE = frozenset("did do does is are was were am has have had can could will would should shall may might must who whom whose what when where which why how i we my our you your he she they "
+                             "his her their it its the a an this that these those any all each in on at for to of from with by if no not yes please".split())
+
+
+def own_question(label) -> bool:
+    """Whether a check box's words are a whole question or sentence, never one choice under words it shares with the box beside it."""
+    words = str(label or "").strip()
+    return words.endswith("?") or re.sub(r"[^a-z']", "", (words.lower().split() or [""])[0]).split("'")[0] in OPENS_A_SENTENCE
+
+
 # ---------------------------------------------------------------- reading the plan
 def pages(plan: dict) -> list:
     return plan.get("pages") or []

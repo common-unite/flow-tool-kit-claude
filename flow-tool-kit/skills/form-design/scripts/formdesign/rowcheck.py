@@ -4,7 +4,7 @@ build-template builds a Repeater only with the record repeater.py's check leaves
 the first canvas ran that check, so every form with repeating rows was refused after the person's yes, and the check then changed the
 Add button's words the canvas had shown. The draw runs it last, on the section as it is drawn, and draws what it leaves:
 
-    apply(plan)   the row button takes a word the package's list holds, the check runs, and its record goes on the section. A section with
+    apply(plan)   (`only`: these sections of it, whose questions a reused component replaced) the row button takes a word the package's list holds, the check runs, and its record goes on the section. A section with
                   an error keeps no record: the build says what is wrong, as before. The lines say each change.
 
 A Table is not here: its New and Edit window loads a second form by name, with every question of a row, and the build refuses one the org
@@ -28,10 +28,12 @@ def label_of(name: str, words) -> str:
     return next((w for w in offered if re.match(rf"{w}\b", said, re.I)), "Add" if name == "new" else offered[0])
 
 
-def apply(plan: dict) -> list[str]:
+def apply(plan: dict, only: list | None = None) -> list[str]:
     out = []
     for p, page in enumerate(plan.get("pages") or []):
         for s, section in enumerate(page.get("sections") or []):
+            if only is not None and not any(section is x for x in only):
+                continue
             if (section.get("Component_Type__c") or section.get("component_type")) != "Repeater" or checked.problem(section, BY, rowspec.basis(plan, section)) is None:
                 continue
             where = f"pages[{p}].sections[{s}]"
