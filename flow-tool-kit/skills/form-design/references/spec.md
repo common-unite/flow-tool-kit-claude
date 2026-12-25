@@ -1,6 +1,8 @@
 # The compact spec: what chat writes in place of plan.json
 
-Chat writes only what needs judgement; what the brand kit, the component library, its principles and the catalog already hold is taken from them, never typed. `scripts/spec_plan.py` expands it with the source (`ir.json`) and its mappings into the full `plan.json` and draws it strictly. Widths, frames, styles, header settings, who signs, the Address and signature blocks, Month, Day and Year as one date, the confirmation, the emails and the field audit are derived: never write them. What the source answers is put right by the run (`REPAIRED:` lines: go on). Only the person's own choice, or words it cannot read, is refused, one `ERROR: spec:` line each: fix all.
+Chat writes only what needs judgement; what the brand kit, the component library, its principles and the catalog already hold is taken from them, never typed. `scripts/spec_plan.py` expands it with the source (`ir.json`) and its mappings into the full `plan.json` and draws it strictly. Widths, frames, styles, header settings, who signs, the Address and signature blocks, Month, Day and Year as one date, the confirmation, the emails and the field audit are derived: never write them.
+
+What the source answers is put right by the run (`REPAIRED:` lines: go on). Only the person's own choice, or words it cannot read, is refused, one `ERROR: spec:` line each: fix all.
 
 ## The lines
 
@@ -21,7 +23,9 @@ page: Page 2
 section: Address | common address
 ```
 
-- **Head lines.** `look:` `original` or `optimised` (the person's answer; required for a source form). `objects:` the records the form creates or updates; name Contact when it asks who the person is. `brand:` what this account's artifact list showed (required): `none`, `unlisted` (list not read) or `<title> | own, shared or unknown | <link>`, `;` between kits: the run prints its question or offer. `organization:` who the form is for. `branding:` `asked <the brand it names, if any>` (the request asks for it), `organization` (it names who the form is for) or `saved` (this org's saved choice): with exactly one kit of theirs, read into `_kit/`, the first draw wears it. `form:`, `kind:` (registration, application, survey, intake, consent, request, donation, feedback, other), `submit:` (a button from chat.md, step 4) and `contact:` (the confirmation's contact) are optional. `org:` the org the request names, else `connected: <its connector>`. The library in `_library/` is used with no line when it is that org's, else the run says so; `principles: none`: its artifact holds no `design-principles.json`.
+- **Head lines.** `look:` `original` or `optimised` (the person's answer; required for a source form). `objects:` the records the form creates or updates; name Contact when it asks who the person is. `brand:` what this account's artifact list showed (required): `none`, `unlisted` (list not read) or `<title> | own, shared or unknown | <link>`, `;` between kits: the run prints its question or offer. `organization:` who the form is for.
+- `branding:` `asked <the brand it names, if any>` (the request asks for it), `organization` (it names who the form is for) or `saved` (this org's saved choice): with exactly one kit of theirs, read into `_kit/`, the first draw wears it.
+- `form:`, `kind:` (registration, application, survey, intake, consent, request, donation, feedback, other), `submit:` (their words, else Submit) and `contact:` (the confirmation's contact) are optional. `org:` the org the request names, else `connected: <its connector>`. The library in `_library/` is used with no line when it is that org's, else the run says so; `principles: none`: its artifact holds no `design-principles.json`.
 - **`page: <title>`**, optionally `| button <label>`; original look: one per source page, in order; **`section: <title>`**, the source's printed title, never an id; none named (a brief, a source without them): a bare `section:`, never invented; the run groups them. Section settings: `repeater` (`min N`, `max N`, `add <label>`), `table`, `once`, `show when <q> = <value>`, `reuse <Component>`, `new` (never a library match).
 - **A catalog section: name it, never type its questions**: `section: <title> | common <name>` (names: first-canvas.md) lists every question the source asks of it, with or without that heading. Under it, only one whose setting differs.
 - **A question: its source id** (its printed label works when only one question has it), in the order the form asks. A setting only when the source does not settle it: a control (`text`, `long`, `email`, `phone`, `url`, `number`, `currency`, `date`, `select`, `radio`, `buttons`, `multi`, `checkbox`, `consent`, `file`, `image`, `signature`, or `Control/variant`), `field <ApiName>` or `new [<ApiName>]`, `req` or `opt`, `show when <q> = <value>` (`!=`; several values with `or`), `always` (no rule), `label <text>`, `options A; B; C`, `asked` (they want this), `statement <a consent's words>`.
@@ -51,6 +55,6 @@ python3 scripts/spec_plan.py _forms/<slug> --spec - <<'SPEC'
 SPEC
 ```
 
-Publish what it prints. A later change to the drawn plan is an `--edits` list ([chat.md](chat.md), step 5), never a new spec over a plan the person has changed.
+Publish what it prints. A later change to the drawn plan is an `--edits` list ([chat.md](chat.md)), never a new spec over a plan the person has changed.
 
 A refused spec: run the file named after `CORRECTED:`; with none, settle its lines in yours. A refused draw names a rule: open the full page it names ([drawing.md](drawing.md), The design checks; [plan-format.md](../../../shared/standards/plan-format.md); [form-type-rules.md](../../../shared/standards/form-type-rules.md)), one page per command.

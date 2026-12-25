@@ -220,7 +220,7 @@ def dry_run(plan: pathlib.Path, files: dict | None = None) -> int:
     question = report["question"]["id"]
     print(json.dumps({k: report[k] for k in ("warnings",) if report.get(k)}, indent=1, ensure_ascii=False) + "\nThe notes above are for you: say one only where it is about this change. What the list below changes and nobody asked for comes out of the design first (--edits again).\n"
           f"Their next message is the answer to it, whole and as they typed it:\npython3 {shlex.join([str(HERE / 'chatbuild.py'), 'yes', str(out), '--question', question])} --words \"<their whole message>\"\n"
-          f"then python3 {shlex.join([str(HERE / 'chatbuild.py'), 'next', str(out)])}, and each request as it says (references/chat-build.md, step 4).")
+          f"then python3 {shlex.join([str(HERE / 'chatbuild.py'), 'next', str(out)])}, and each request as it says (references/chat-build.md, On the yes).")
     changeanswers.keep(plan, {k: v for k, v in now.items() if k != "opening"})
     changeanswers.settled(plan)
     reply(plan, [*(now.get("opening") or []), madesofar.line(plan), *changewords.still(now.get("already") or [], report["ask"]), FOLLOWS if held(plan).get("canvas_url") else None, report["ask"]])

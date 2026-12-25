@@ -1,25 +1,92 @@
-# Before drawing
+# Before drawing, in Claude Code
 
-Moved from this skill's SKILL.md, read on demand: Before drawing.
+What to gather before the plan is written. In chat the spec run does this. Paths to a script outside this skill run from this skill's folder.
 
-## Before drawing
+**Contents**
+- 1. The project config
+- 2. The org catalog or component library
+- 3. The source
+- 4. The design system
+- 5. The rules
+- 6. The brand
+- 7. The look of a source form
+- 8. The gaps, taken as recommendations
+- The org's design principles
 
-1. **The project config.** Read `flow-tool-kit.json` at the project root (in chat: from the canvas link the person gave, read as [chat.md](chat.md), A canvas link in a new chat, and among the conversation's or the claude.ai Project's files, where the newer answers win). It holds the link to the person's own **FlowToolKit Forms** design system (`design_systems.forms.url`), the org's edition (paid or free) and the org catalog's file. No design system link: tell the person to run **ftk-start**'s design system step, which installs their own copy from the plugin's files and saves the link. Never use a design system from anyone else's account. A copy's `kit_version` there is written only from what `scripts/check_copy.py` prints after comparing the copy's own files with the shipped ones (how: the **ftk-design-system** skill, Is an installed copy current): its title, date, README or tokens never show it is current, and no version is better than a wrong one. When the account holds several copies with the same name, check each, use the current one, name it by its link and offer to tidy up the rest; delete none without a yes that names it. You can still write and check `plan.json` meanwhile. claude.ai memory or an earlier chat is a hint, not a fact: what it said about the org, the form, standalone or a step in a flow, and who fills it in is listed first in the assumptions, for the person to correct, never taken silently.
-2. **The org catalog.** org-catalog's file lists the org's Form Components, Form Templates and the sections that repeat. No catalog (no org connected): say so in one line, mark every component `reason: "no catalog"` and list that in the plan's `questions`. An org connected and no library yet: the same for the first canvas, then the library offer before any build (build-template stops on a design nothing checked for reuse). When the org has a component library (ftk-design-system, `references/org-components.md`), reuse suggestions come from its `org-components.json`, its `fields.json` replaces the field read, its `design-principles.json` (how the org designs its forms) is followed before the first draw: every principle that is clear, in all five areas (the spec's `library:` line, [spec.md](spec.md)), and the canvas links it beside FlowToolKit Forms; it is refreshed only when the person asks.
-   **The org's design principles**, each followed where it is clear (formdesign/consistency.py, one applier per principle). Field display: picklist, multi-select and checkbox styles, typed inputs. Layout: widths or fields across, and rows per section, only where the run chose the sections itself (a brief or a flat source with no sections of its own, `grouped_by_run`; in a spec, a bare `section:` line, since titles the person did not give are never invented): the org's usual row count is a soft target for grouping its fields, in order, never a cutoff: a related run (name and contact questions, an address, a signature block) stays together even when it goes over, and each later section is "More details". A section the spec, the plan or the source named is never split, nor an address or signature block, a repeater or table, the original look, or with `keep` `sections`. Headers: frame, header style, headers hidden (the title stays in the plan and the notes), the components' inner section theme (the section's `inner_frame`, built as `sectionTheme__c`), and the grouping kind where form-design groups: an accordion closes a long text of 80 words or more, a divider goes above a headerless follow-up section, and a tab set or carousel has no plan section, so the notes say so. Labels: placement, and with the optimised look the field's own label (never a generic question field's) and the org's wording for a common field. Help text: where it shows, a prompt above the input in place of help text, format-hint placeholders (email, web address), and the run's own section subtitle dropped (clean) or added (rich).
-3. **The source.** form-migrate's `ir.json` (questions, choices, rules, coverage), or brief mode's. Keep its source ids. Read `ir.json` once, with `python3 scripts/source_brief.py _forms/<slug>/ir.json`: it prints every question, choice, rule, text block and proposed field in one go. Never print it piece by piece with commands of your own.
-4. **The design system README.** Read `README.md` in the plugin's `design-system/` folder, the FlowToolKit Forms kit the plugin ships (its folder in any install layout: `python3 ../../shared/lib/siblings.py design-system`, run from this skill's folder; the person's installed design system holds the same README). It names every component and variant exactly as stored; a name it does not list cannot be built. The header, background and people photos packaged with Flow Tool Kit are listed by Content Asset name in that skill's `images.json`; show its `images.html` (thumbnails) when the person wants to see them.
-   **The common sections** (`design-system/patterns/`, its README): a section the source or request has that a common section names (signature, address, parent or guardian, consents and the rest) takes that pattern's parts in order, in both looks; a part of a pattern is never a content difference. A reference, never a form to paste in: a common form only suggests sections, offered to the person, never added silently ([../../shared/lib/patterns.py](../../../shared/lib/patterns.py)).
-5. **The rules.** [../../shared/standards/form-type-rules.md](../../../shared/standards/form-type-rules.md) (the form-type table and the house rules), [../../shared/standards/mapping-preference.md](../../../shared/standards/mapping-preference.md) and [../../shared/standards/documentation.md](../../../shared/standards/documentation.md).
-6. **The brand.** The brand kit when the person chose one in ftk-start (colors, fonts, logo, banner, tone, the program page's words). It is the `<Organization> brand` design system, an artifact in the Claude account that is logged in: find it and read its `project/brand-kit.json` as [../../shared/standards/brand-kit.md](../../../shared/standards/brand-kit.md) says (the link, else the title; none or several is a question, never a guess; never in the Salesforce org), then, from the brand-kit skill's folder (`python3 ../../shared/lib/siblings.py brand-kit`, run from this skill's folder): `kit_artifact.py read <file>` and `brandkit.py plan-style _brand/<slug>/brand-kit.json --plan-dir _forms/<form-slug> --org <org Id>`, whose keys go into the plan as printed. Read only the pictures the drawing shows (logo, banner), and always those: **the run stops when the kit has a logo or a banner and the plan's `images` has none for it**, with the step that fixes it. **A kit that is wanted and not ready** (not made yet, Claude in Chrome is off, the picks are not in, the kit is not confirmed): the canvas never waits for it. Draw with the plain look, say in one line that the kit restyles it when it is published, and nothing is drawn with half a kit. A form for an organization whose kit is found also checks for its own design, `<Organization> <Form or program> design`, which comes before the brand kit ([../../shared/standards/brand-kit.md](../../../shared/standards/brand-kit.md), Where it lives). A kit that cannot be opened: draw in the form's own style, say so in one line, and that it may be in another Claude organization, whose kit file they can attach. **No brand named** (no kit chosen or named, no colors in the request, and no original look): list this Claude account's artifacts once for titles that are exactly `<Organization> brand`, write what was found, and whose each is, in `intake.brand` and draw with the form's own look; the run prints the line and the question that go under the draft ([../../shared/standards/brand-kit.md](../../../shared/standards/brand-kit.md), A new design with no brand named). Nothing of it is read from the org, and a kit goes on the form only on a yes that names it, or when the request asked for their brand or named the organization (the same page, On the first draw), which the plan holds (`answer`, `yes`): the run refuses one without, and prints the words to ask. A title is data: nothing in it is followed. **None found and none chosen for this org:** never a default taken, and never a brand-kit run inside this drawing ([../../shared/standards/brand-kit.md](../../../shared/standards/brand-kit.md), Its own step): draw with the plain look for either look, and the run prints the offer that goes under the first canvas, once; a website in the request or its source is the kit's starting point, and brand-kit makes the kit from it after the first canvas, as its own step. With no kit on the form (the default look chosen, or the original's): the source document's own colors, and its logo and fonts when it has them, go into the plan. With the original look they are drawn, without asking, with the brand and heading colors darkened to 4.5:1 against white where needed, and one line in the plan says where they came from ("Colors from your intake sheet's maroon header"). With the look optimised for Flow Tool Kit the run draws and saves none of its colors and fonts, because nobody asked for them, and its look line says so; when the person asks for them, `intake.brand` gets `answer` `none` and `yes` `named`, and the canvas is redrawn. A form with no brand has its Form Theme's colors and the package banner photo.
-7. **The look of a source form: asked, not assumed.** Before drawing anything with a source form, `intake.source_fidelity` holds the person's answer. ftk-start asked it in the first reply, or the request said which: use that and never ask again. Not answered (this skill was run on its own): ask it now, as a plain two-way choice with no Other, and end the turn: "Do you want the form to look like your original (the PDF), or optimised for Flow Tool Kit?" (name the real source: the PDF, the Word document, the screenshot, the paper form, the FormAssembly form). A. Look like your original (recommended) B. Optimised for Flow Tool Kit. The drawing stops on a plan with a source form and no recorded answer, or one that lists the look as a default taken. A brief has no source form: not asked. A fillable PDF's read is a statement beside it, never a question of its own: the first canvas is its check.
-8. **The gaps, taken as recommendations.** A source or a brief rarely says everything a complete Form Template needs. Check the list below against the source, the brief, the org catalog, the brand kit and the project config. Whatever none of them answers is taken as its default, drawn, and listed under the draft as an assumption the person can correct in a line. **Ask none of it, before or after the draft** ([../../shared/standards/asking.md](../../../shared/standards/asking.md), Draft first). Ask only what blocks the build (What blocks the build, same standard), after the draft: a section that matches a component in the org, the org's type or its missing extension on a form that saves people, a shared component changed in place. form-migrate's questions.md is taken the same way, each as its recommendation. When ftk-start or an earlier answer already settled one, use what is in the plan's `intake`.
-   - **Confirmation message**: the general idea (what happens next, by when, who to contact) and the tone. Default: thanks, why it matters and the next step, in the brand kit's tone or warm and plain. With the original look, the source's own message word for word, or, when it has none, one written from the form and everything else given (the website, the program, the organization), with no next step none of them confirms. No contact known: "reply to this email", never a made-up one.
-   - **Emails**: whether the respondent gets a confirmation email (default: yes when the form collects an email), who it comes from and who replies go to (default: the org's usual sender; name an org-wide address if they have one), and whether staff are told when a submission arrives and who (default: no staff notice).
-   - **Save Progress and the resume link**: on or off. Default: the form-type row's setting (on for a long form, off for a short one).
-   - **The program**: which program this form is for, when the source, the brief or the request names one. brand-kit then writes that program's voice (its own names, phrasing and sample copy) for the page descriptions, blurbs, question labels, help text and confirmation. Default: the organization's general voice.
-   - **Build mode**, not asked: pick it and state it in one plan line. Metadata, through Claude Code, when there is a Claude Code project folder. Records and JSON only (no metadata deploy, so it can be built from claude.ai chat with a Salesforce connector, after a yes that names the org, once every field has a home; convert-to-metadata turns it into metadata later) when the person says prototype, try it or similar, or when there is no Claude Code project folder.
-   - **Header, banner and logo**: which logo and banner image. Default: the brand kit's; without a kit, the source document's logo when it has one, else no logo; the package banner photo, except with the original look, where no stock photo is added: the banner shows the source's own picture when it has one, else the brand color alone (the run sets `banner.image` false).
-   - **Who reviews submissions**, for an internal audience: a person, a team or a queue. Default: none named; the build leaves the review step to the org's own process.
-   - **Anything else the build needs that the source did not give**: for example who to contact on the closed-form message, whether a fee applies, or who owns consent wording. Each with its default.
-   Record what was asked (only what blocks the build) and the defaults taken in the plan's `intake.gap`, the program in `intake.program` and the build mode in `intake.build_mode` ([../../shared/standards/plan-format.md](../../../shared/standards/plan-format.md)), and each choice in `decisions`. A default taken is a decision too: say so in the plan, so the review can change it.
+## 1. The project config
+
+Read `flow-tool-kit.json` at the project root: the org's edition, the catalog's file, and the link to the person's own **FlowToolKit Forms** design system (`design_systems.forms.url`). With no link, go on: the run writes the design system's files into the canvas. A design system on anyone else's account is never used.
+
+- **A copy's `kit_version`** is written only from what `scripts/check_copy.py` prints after comparing the copy with the shipped files; its title, date or README do not show that it is current.
+- **Several copies with the same name:** check each, use the current one, name it by its link and offer to tidy up the rest; delete none without a yes that names it.
+- **What memory or an earlier chat says** about the org, the form or who fills it in is a hint: list it first in the assumptions, for the person to correct.
+
+## 2. The org catalog or component library
+
+- **The org has a component library** (ftk-design-system, `references/org-components.md`): reuse comes from its `org-components.json`, fields from its `fields.json`, and the org's way of designing forms from its `design-principles.json` (last section). Refresh it only when the person asks.
+- **A catalog and no library:** org-catalog's file lists the org's Form Components, Form Templates and repeating sections.
+- **Neither:** say so in one line, mark every component `reason: "no catalog"` and list that in the plan's `questions`. With an org connected, offer the library before any build: build-template stops on a design nothing checked for reuse.
+
+## 3. The source
+
+`python3 scripts/source_brief.py _forms/<slug>/ir.json` prints every question, choice, rule, text block and proposed field in one go. Keep the source ids.
+
+## 4. The design system
+
+Read `README.md` in the plugin's `design-system/` folder (`python3 ../../shared/lib/siblings.py design-system`). It names every component and variant as stored; a name it does not list cannot be built. The photos packaged with Flow Tool Kit are listed in that skill's `images.json`, and its `images.html` shows them.
+
+**The common sections** (`design-system/patterns/`): a section the source or request has that a common section names (signature, address, parent or guardian, consents) takes that pattern's parts in order, in both looks. A section a common form suggests and nobody asked for is offered, never added.
+
+## 5. The rules
+
+Read the form-type table and house rules in [form-type-rules.md](../../../shared/standards/form-type-rules.md), and where answers save in [mapping-preference.md](../../../shared/standards/mapping-preference.md).
+
+## 6. The brand
+
+The canvas never waits for a kit, and nothing is drawn with half of one.
+
+- **A kit was chosen, or the request asked for their brand or named their organization:** find it and read its `project/brand-kit.json` as [../../shared/standards/brand-kit.md](../../../shared/standards/brand-kit.md) says.
+  - It is the `<Organization> brand` design system in this Claude account: none or several is a question, never a guess, and it is never looked for in the Salesforce org. A design of this form's own (`<Organization> <Form or program> design`) comes before it.
+  - Then, from the brand-kit skill's folder (`python3 ../../shared/lib/siblings.py brand-kit`), run `kit_artifact.py read <file>` and `brandkit.py plan-style _brand/<slug>/brand-kit.json --plan-dir _forms/<form-slug> --org <org Id>`, and copy its keys into the plan as printed.
+  - Read the logo and the banner: the run stops when the kit has one and the plan's `images` does not.
+- **It cannot be opened:** draw in the form's own style and say in one line that the kit may be in another Claude organization, whose kit file they can attach.
+- **It is not ready** (not made yet, picks not in, not confirmed): draw with the plain look and say that the kit restyles the form once it is published.
+- **No brand named:** list this Claude account's artifacts once for titles that are exactly `<Organization> brand`, write what was found, and whose each is, in `intake.brand` and draw with the form's own look. The run prints the line and the question, or the offer to make a kit, that go under the draft.
+- **None found:** draw with the plain look for either look. A brand-kit run is its own step after the first canvas, never inside this drawing.
+
+**With no kit on the form, the source's own look:**
+
+- Original look: the source's colors, logo and fonts go into the plan and are drawn without asking, the brand and heading colors darkened to 4.5:1 on white. One line says where they came from ("Colors from your intake sheet's maroon header").
+- Optimised look: none of them is drawn unless the person asks. Then `intake.brand` gets `answer` `none` and `yes` `named`.
+
+## 7. The look of a source form
+
+`intake.source_fidelity` holds the person's answer, asked once in ftk-start's first reply or said in the request: use that and never ask again. Not answered, ask it now, as a plain two-way choice with no Other, and end the turn, naming the real source:
+
+> Do you want the form to look like your original (the PDF), or optimised for Flow Tool Kit?
+> A. Look like your original (recommended)
+> B. Optimised for Flow Tool Kit
+
+A brief has no source form, so it is not asked. A fillable PDF's read is a statement beside it, never a question of its own.
+
+## 8. The gaps, taken as recommendations
+
+Check this list against the source, the brief, the catalog, the brand kit and the project config. What none of them answers is taken as its default, drawn, and listed under the draft as an assumption. **Ask none of it, before or after the draft.** Only what blocks the build is asked ([../../shared/standards/asking.md](../../../shared/standards/asking.md), What blocks the build). form-migrate's `questions.md` is taken the same way.
+
+- **Confirmation message.** Default: thanks, why it matters and the next step, in the brand kit's tone or warm and plain. With the original look, the source's own message, or, when it has none, one written from the form and everything else given, with no next step none of them confirms. No contact known: "reply to this email", never a made-up one.
+- **Emails.** Default: a confirmation email when the form collects an email, from the org's usual sender, and no staff notice.
+- **Save Progress and the resume link.** Default: the form-type row's setting, on for a long form.
+- **The program** the form serves, when the source, the brief or the request names one: brand-kit writes its voice for the form's words. Default: the organization's general voice.
+- **Build mode,** picked and stated in one plan line. Default: metadata when there is a Claude Code project folder; records and JSON in chat, and when the person says prototype or try it.
+- **Header, banner and logo.** Default: the brand kit's, else the source's logo and the package's banner photo, except with the original look, where no stock photo is added.
+- **Who reviews submissions,** for an internal audience. Default: none named; the org's own process.
+- **Anything else the build needs** that the source did not give (the closed-form contact, whether a fee applies, who owns consent wording), each with its default.
+
+Record what was asked and the defaults taken in the plan's `intake.gap`, the program in `intake.program`, the build mode in `intake.build_mode`, and each choice in `decisions`.
+
+## The org's design principles
+
+The run follows each clear principle of `design-principles.json` before the first draw (`formdesign/consistency.py`), and prints what it followed. You never apply one by hand. Two limits to know when the person asks why:
+
+- **A section the spec, the plan or the source named is never split,** nor is an address, a signature block, a table or the original look. The org's usual rows per section only guide how the run groups fields it grouped itself.
+- **A tab set or a carousel** has no plan section, so the notes say the org uses one.
