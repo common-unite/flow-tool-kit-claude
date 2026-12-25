@@ -11,13 +11,13 @@ Steps 1 and 2 of [SKILL.md](../SKILL.md): read the canvas, and save each exactly
 ## 2. The reads: the first command, from their words
 
 ```bash
-# a confirmation with some answers, and a staff notice with every answer
+# a confirmation, and a staff notice with every answer
 python3 scripts/chatemail.py start --form "<the form's name>" --emails confirmation,staff --show "confirmation:<an answer they want in it>" --show staff:all --staff-to <address> --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
-# a staff notice with the answers they listed, and a line they gave
+# a staff notice with answers they listed, and a line
 python3 scripts/chatemail.py start --form "<the form's name>" --emails staff --show "staff:<an answer they want in it>" --add "staff:<the line, word for word>" --staff-to <address> --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
-# other words for an email
-python3 scripts/chatemail.py start --form "<the form's name>" --emails confirmation --subject "confirmation:<words>" --heading "confirmation:<words>" --body "confirmation:<a paragraph>" --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
-# emails already written in a plan (emails-format.md): no --show, the plan has their answers
+# a few words changed (a new subject, heading or paragraph: --subject, --heading, --body)
+python3 scripts/chatemail.py start --form "<the form's name>" --emails confirmation --change "confirmation:<the words now>=><the new words>" --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
+# emails already written in a plan (emails-format.md): no --show
 python3 scripts/chatemail.py start _forms/<slug>/plan.json --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
 ```
 
@@ -26,7 +26,7 @@ Leave out what they did not say. One `--show` for each answer, **in their own wo
 - **Type no color, font, name or plan**, and no words they did not give.
 - **Never stop to ask who gets the staff notice**: without `--staff-to` the question proposes the form's own address.
 - **`--emails` takes `resume` and `saved` too:** one email for the organization. A resume email shows no answers. `--use-resume` names it on the form, only when they said so. **An email the form names already is live once it is made:** a resume email always, a confirmation when its sending is on.
-- **They ask again for an email the form has:** the same command. It is changed in place, never copied: the question says what changes in it, line by line.
+- **They ask for a change to an email the form has:** the one the form names now, whatever the design calls it. Only what they ask for changes in it. Later in this chat: `all --out email.json` with what is new alone. `--redraw`: all of it drawn again, only when they ask.
 - **Several forms of one name:** the newest, and the question says so. They mean another: `--form-id`. Never ask for a rename.
 
 ## 3. The draft and its question: one command, with every answer
@@ -39,7 +39,7 @@ python3 scripts/chatemail.py all --out email.json --rows answers.json
 
 It keeps the first command's answers: **type only what is new.** It prints `ask` (compare nothing yourself: what changes in an email the org has is in it); or `reads` once more (the definitions of the org's own flows, a field's formula: they need the first answers), until it prints no `reads`; make no read it did not print, and never a list of every field. `to_fix`: put it right in the command it prints. `look_at` (no canvas): take from that answer what it says. `ask_them`: ask it and end the turn. They changed the org: `--fresh`.
 
-**The reply:** `say_first`, as printed, opens it (the plugin's version line is in every first reply, a stop too). Then `preview.html` with each subject, as it is: no picture of it, and `words` is what each says. Then `say_with_the_preview`. Last `ask`, word for word, last in the same reply, and the only question. It is one question that names every change. It names the org, every template with its form and subject, the new field, the permission set **and who gets it**, each blank, and whether real people then get the new email. Then the turn ends.
+**The reply:** `say_first`, as printed, opens it. Then `preview.html` with each subject, as it is: no picture of it, and `words` is what each says. Then `say_with_the_preview`. Last `ask`, word for word, last in the same reply, and the only question. It is one question that names every change. It names the org, every template with its form and subject, the new field, the permission set **and who gets it**, each blank, and whether real people then get the new email. Then the turn ends.
 
 They want other words: one run, with what is new alone, then the new draft and its question. To take something away, the first command again, whole.
 
@@ -77,7 +77,7 @@ python3 scripts/chatemail.py check email.json --rows <file> --out fix.json # set
 ## What it keeps to
 
 - **The kind of template a deploy makes**: a Lightning template (`UiType` SFX, `TemplateType` custom, `TemplateStyle` none) on Form Submission, in Public Email Templates.
-- **Never a second one.** This form's own email is changed in place, and its flow's file names that very template: edit no file. One that another form names or another flow sends, or whose description this skill did not write (made by hand, whatever its name), is never changed: a new one takes the next free name, and the question says why.
+- **Never a second one.** This form's own email is changed in place, and its flow's file names that very template: edit no file. One that another form names or another flow sends, or whose description this skill did not write (made by hand), is never changed: the change goes in a copy under the next free name, and the question says why.
 - **The right names.** A merged field is read in the org and written the way the org stores it, its namespace too. One it lacks stops it.
 - **Two lines on its limits**, in the question and again with the result. Not checked from chat: the Default Workflow User and Deliverability ("Check them in Setup, or in Claude Code"). Not shown from chat: the answers filled into the email.
 - **Only the four fields that name a template** (`Email_Template_Name_Confirmation__c`, `_Saved__c`, `_Resume_Form__c`, `_Start_Form__c`) are written on the Form Template. Anything else in the build's settings is refused.
