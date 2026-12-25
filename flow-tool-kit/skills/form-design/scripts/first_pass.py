@@ -15,7 +15,7 @@
 
 It never writes plan.json, and nobody writes it by hand in chat: the chat reads one page, references/spec.md, takes the
 source this command printed and writes the short spec that spec_plan.py expands into plan.json and draws
-(references/chat.md, Few steps). main() returns 3 when the read waits for the person, 2 when the source could not be
+(ftk-start's references/first-canvas.md). main() returns 3 when the read waits for the person, 2 when the source could not be
 read, else plan_form.py's; the command exits 0 on a wait, whose STOP line is the answer (a non-zero exit shows as "Failed"). Python 3 standard library only (the pdf reader uses pypdf for a fillable PDF).
 """
 from __future__ import annotations

@@ -37,4 +37,4 @@ The catalog's common sections need no read: the source's read matches them. No o
 
 ## After "All sections drawn"
 
-The library offer or what it reused (form-design's `references/chat.md`, step 6), a brief's objects (`references/brief-mode.md`, step 6), the rest (`references/after-first-canvas.md`). The reply says when the library was last synced and offers a resync: only on their yes, run what the draw printed under `IF THEY SAY YES TO A RESYNC` (or `TO MAKING THE LIBRARY`). A design reads the org in no other way.
+The library offer or what it reused (form-design's `references/chat.md`, The component library), a brief's objects (`references/brief-mode.md`, step 6), the rest (`references/after-first-canvas.md`). The reply says when the library was last synced and offers a resync: only on their yes, run what the draw printed under `IF THEY SAY YES TO A RESYNC` (or `TO MAKING THE LIBRARY`). A design reads the org in no other way.
