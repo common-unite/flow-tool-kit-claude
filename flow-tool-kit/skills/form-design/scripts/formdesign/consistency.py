@@ -36,14 +36,16 @@ import html
 import pathlib
 import re
 import sys
+from html.parser import HTMLParser
 
-from . import fieldfit, ladder, original as originalrule, planrules, starterlook, topicline
+from . import askedfor, built, dslimits, fieldfit, ladder, original as originalrule, planrules, starterlook, topicline
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402
 import apiname  # noqa: E402
+import copyrules  # noqa: E402
 import orgprinciples  # noqa: E402
 import patterns  # noqa: E402  the design system's common sections: each one's own subtitle
 
@@ -456,18 +458,52 @@ def typed(field: dict) -> tuple[str, str] | None:
     return next((c for words, c in TYPED if words.search(str(field.get("label") or ""))), None)
 
 
+def _asked(plan: dict, field: dict, key: str) -> bool:
+    return askedfor.holds(plan, "field", askedfor.field_id(field), key)
+
+
 def typed_controls(plan: dict) -> list[str]:
     lines = []
     if _clear(plan, "display.typed") == "text":  # the org asks these as plain text boxes: followed in follow_principles
         return lines
     for _, _, _, section, where in planrules._sections(plan):
         for i, f in enumerate(section.get("fields") or []):
-            found = typed(f) if f.get("control") == "TextInput" and f.get("variant") in (None, "standard") else None
+            found = typed(f) if f.get("control") == "TextInput" and f.get("variant") in (None, "standard") and not _asked(plan, f, "control") else None
             if found:
                 f["control"], f["variant"] = found
                 if f["control"] == "DateInput":
                     f["widths"] = [4, 6, 12]
                 lines.append(f"{where}.fields[{i}]: {f.get('label')!r} is {found[0]} {found[1]} (its words say so)")
+    return lines
+
+
+NOT_A_COUNT = re.compile(r"\b(zip|postal|post ?code|code|id|ids|account|member(?:ship)? number|phone|fax|ssn|security|licen[cs]e|serial|year)\b", re.I)
+MONEY = re.compile(r"\b(income|amount|dues|cost|price|fee|salary|wages?|budget|donation)\b|\$", re.I)
+COUNT = re.compile(r"\b(number of|total number|how many|count of|head ?count)\b", re.I)
+
+
+def numbers(plan: dict, ir: dict | None) -> list[str]:
+    """A question whose source takes only a number is asked with the number input, a count with its stepper and money as currency (form-type-rules.md; the
+    NumberInput page: "a stepper for small counts (tickets, people)"). Two counts of a FormAssembly form were text boxes (issue 754). Its field follows: a
+    generic text field is given up for the packaged number one (ladder.place)."""
+    checks = {str(f.get("id")): {str(v).lower() for v in f.get("validation") or [] if isinstance(v, str)} for f in (ir or {}).get("fields") or []}
+    lines = []
+    for _, _, _, section, where in planrules._sections(plan):
+        for i, f in enumerate(section.get("fields") or []):
+            label = str(f.get("label") or "")
+            if f.get("control") != "TextInput" or f.get("variant") not in (None, "standard") or _asked(plan, f, "control") or f.get("read_only") \
+                    or not checks.get(str(f.get("source_id")), set()) & {"integer", "number", "float", "numeric", "currency"} or NOT_A_COUNT.search(label):
+                continue
+            variant = "currency" if MONEY.search(label) else "stepper" if COUNT.search(label) else "standard"
+            kind = (fieldfit.packaged().get(fieldfit.bare(f.get("field")).lower()) or {}).get("type")
+            holds = kind in ("Number", "Currency", "Percent") or bool(f.get("new_field"))
+            trial = {**f, "control": "NumberInput", "variant": variant}
+            if not holds and not (GENERIC.search(fieldfit.bare(f.get("field"))) and ladder.slot(trial, ladder.used_names(plan), set())):
+                continue  # its field takes text: the control follows the field
+            f["control"], f["variant"] = "NumberInput", variant
+            if not holds:
+                f["new_field"] = True  # placed again, on a field that holds a number
+            lines.append(f"{where}.fields[{i}]: {label!r} takes only a number on the original, so it is the number input ({variant})")
     return lines
 
 
@@ -500,7 +536,7 @@ def consents(plan: dict) -> list[str]:
                     f["attestation_text"] = words
                 f["label"] = words
                 lines.append(f"{where}.fields[{i}]: {words!r} is required, so the form draws its mark: the one typed in the source's label is gone")
-            if f.get("control") == "Checkbox" and f.get("variant") in (None, "standard") and starterlook.CONSENT.search(str(f.get("label") or "")):
+            if f.get("control") == "Checkbox" and f.get("variant") in (None, "standard") and not _asked(plan, f, "variant") and starterlook.CONSENT.search(str(f.get("label") or "")):
                 f["variant"] = "attestation"
                 f.setdefault("attestation_text", f.get("label"))
                 lines.append(f"{where}.fields[{i}]: {f.get('label')!r} is the consent checkbox (attestation), never the toggle")
@@ -578,7 +614,7 @@ def _clear(plan: dict, key: str):
 
 
 def house_picklist(field: dict) -> str:
-    return "radio" if len(ladder.options(field)) <= 5 else "standard"
+    return "radio" if len(ladder.options(field)) <= dslimits.HOUSE_RADIO else dslimits.LONG_LIST
 
 
 def _width_kind(field: dict) -> str | None:
@@ -746,13 +782,15 @@ class _Follow:
         self.applied = org.setdefault("applied", [])
         self.done = {(a.get("id"), a.get("key")) for a in self.applied if isinstance(a, dict)}
         self.original = originalrule.adds_nothing(plan)
+        self.public = "public" in str((plan.get("intake") or {}).get("audience") or "").lower()
+        self.built = planrules.is_built(plan)  # a form in the org keeps what it shows
         self.lines = []
 
     def clear(self, key: str):
         return _clear(self.plan, key)
 
     def __call__(self, target: dict, ident: str, key: str, value, principle: str, section: str, where: str) -> bool:
-        if (ident, key) in self.done or planrules.kept(self.plan, key):
+        if (ident, key) in self.done or planrules.kept(self.plan, key) or self.asked(target, ident, key):
             return False
         if value is None:
             target.pop(key, None)
@@ -760,6 +798,24 @@ class _Follow:
             target[key] = value
         self.record(ident, key, principle, section, f"{where}: {key} is {value!r}, the org's design principle ({orgprinciples.info(principle)[1]})")
         return True
+
+    def asked(self, target: dict, ident: str, key: str) -> bool:
+        """The person set this on the drawn design (askedfor.py): it wins over every principle, whatever value they gave it."""
+        what, _, name = ident.partition(":")
+        return askedfor.holds(self.plan, what, askedfor.section_id(target) if what == "section" else name, {"fieldPrompt__c": "help"}.get(key, key))
+
+    def outside(self, ident: str, key: str, principle: str, line: dict) -> None:
+        """A principle the design system's own page does not allow here: kept for the reply (dslimits.py), one row a question."""
+        rows = [r for r in self.plan["principles"].get("outside") or [] if (r.get("id"), r.get("key")) != (ident, key)]
+        self.plan["principles"]["outside"] = rows + [{"id": ident, "key": key, "principle": principle, **line}]
+
+    def inside(self, ident: str, key: str) -> bool:
+        """The exception kept for this question is taken away; whether there was one."""
+        rows = self.plan["principles"].get("outside") or []
+        found = [r for r in rows if (r.get("id"), r.get("key")) == (ident, key)]
+        if found:
+            self.plan["principles"]["outside"] = [r for r in rows if r not in found]
+        return bool(found)
 
     def record(self, ident: str, key: str, principle: str, section: str, line: str) -> None:
         self.done.add((ident, key))
@@ -828,6 +884,22 @@ def follow_show(do: _Follow, section, sid, title, where) -> None:
 
 def follow_display(do: _Follow, section, f, fid, title, here) -> None:
     control, variant = f.get("control"), f.get("variant") or "standard"
+    choices = len(ladder.options(f))
+    if not do.built:
+        do.inside(fid, "variant")  # judged again below: only an exception that holds now is kept for the reply
+    wanted = {"Picklist": PICKLIST, "MultiPicklist": MULTI}.get(control, {}).get(do.clear(f"display.{str(control).lower()}"))
+    principle = f"display.{str(control).lower()}"
+    followed = any(a.get("id") == fid and a.get("key") == "variant" for a in do.applied)
+    if wanted and not dslimits.fits(control, wanted, choices, do.public) and not do.built and not do.asked(f, fid, "variant"):
+        # The component's own page has the last word: its list for this many choices, also where an earlier draw followed the principle past it
+        house = house_picklist(f) if control == "Picklist" else "multiselectcheckbox"
+        if variant == house or followed and variant == wanted:
+            if variant != house:
+                f["variant"] = house
+                do.applied[:] = [a for a in do.applied if (a.get("id"), a.get("key")) != (fid, "variant")]
+                do.lines.append(f"{here}: variant is {house!r}: {wanted} is for at most {dslimits.PICKLIST_MOST.get(wanted)} choices (dslimits.py), and this has {choices}")
+            do.outside(fid, "variant", principle, {"label": str(f.get("label") or ""), "wanted": wanted, "choices": choices})
+        return
     if control == "Picklist" and variant == house_picklist(f) and PICKLIST.get(do.clear("display.picklist")) not in (None, variant):
         do(f, fid, "variant", PICKLIST[do.clear("display.picklist")], "display.picklist", title, here)
     elif control == "MultiPicklist" and variant == "multiselectcheckbox" and MULTI.get(do.clear("display.multipicklist")) not in (None, variant):
@@ -843,10 +915,36 @@ def follow_display(do: _Follow, section, f, fid, title, here) -> None:
 def follow_widths(do: _Follow, section, f, fid, title, here) -> None:
     house = HOUSE_WIDTHS.get(f.get("control"), [12, 12, 12])
     wanted = _widths(do.plan, f)
+    half = _half(do, section, f, fid)
+    if half:
+        if f.get("widths") != half:
+            f["widths"] = half
+            do.lines.append(f"{here}: widths is {half!r}: the design system draws these two on one row (dslimits.py)")
+        do.outside(fid, "widths", "layout.across", {"label": str(f.get("label") or "")})
+        return
+    if do.inside(fid, "widths") and wanted and not do.asked(f, fid, "widths"):  # its other half moved away: the row is its own again
+        f["widths"] = wanted if (fid, "widths") in do.done else house
     if wanted and f.get("widths") == house and wanted != house and "source_row" not in f and not planrules.kept(do.plan, "widths"):
         kind = _width_kind(f)
         principle = f"layout.width.{kind}" if do.clear(f"layout.width.{kind}") is not None else "layout.across"
         do(f, fid, "widths", wanted, principle, title, here)
+
+
+def _half(do: _Follow, section: dict, f: dict, fid: str) -> list | None:
+    """This question's width beside the one it shares a row with (dslimits.PAIRS), where the org's principle would give each a row of its own."""
+    fields = section.get("fields") or []
+    at = next((n for n, other in enumerate(fields) if other is f), -1)
+    shared = dslimits.pairs(fields)
+    if at not in shared or do.built or planrules.kept(do.plan, "widths"):
+        return None
+    other = fields[at + 1] if at + 1 in shared and dslimits.pairs(fields[at:at + 2]) else fields[at - 1]
+    if any("source_row" in x or do.asked(x, _fid(x), "widths") for x in (f, other)):
+        return None
+    return shared[at] if any((_widths(do.plan, x) or [0])[0] == dslimits.FULL for x in (f, other)) else None
+
+
+def _fid(f: dict) -> str:
+    return f"field:{f.get('source_id') or f.get('field') or f.get('label')}"
 
 
 def follow_prompt(do: _Follow, section, f, fid, title, here) -> None:
@@ -952,7 +1050,7 @@ def follow_rows(do: _Follow, page: dict, p: int) -> None:
         sid = f"section:{title}"
         fields = section.get("fields") or []
         repeats = section.get("component_type") == "Table" or any(f.get("control") == "Repeater" for f in fields)
-        if not section.get("grouped_by_run") or (sid, "sections") in do.done or repeats or not fields:
+        if not section.get("grouped_by_run") or (sid, "sections") in do.done or repeats or not fields or askedfor.grouped(do.plan, section):
             out.append(section)
             continue
         chunks = [[]]
@@ -985,7 +1083,7 @@ def _renumber(plan: dict) -> None:
     """The starter numbers the sections it names ("1 About You"); once rows per section has split or joined them, the
     numbers run again in order, "More details" taking its own. Only when every titled section is the run's: a source's
     or a person's numbers are never touched."""
-    sections = [s for page in planrules.pages(plan) for s in page.get("sections") or [] if s.get("Header_Title__c")]
+    sections = [s for page in planrules.pages(plan) for s in page.get("sections") or [] if s.get("Header_Title__c") and not s.get("continues")]
     if not sections or not all(s.get("grouped_by_run") for s in sections) \
             or not any(re.match(r"\d+ \S", str(s["Header_Title__c"])) for s in sections):
         return
@@ -1010,7 +1108,7 @@ def _merge_small(do: _Follow, sections: list, most: int, p: int) -> list:
     out = []
     for section in sections:
         prev = out[-1] if out else None
-        if prev is not None and _mergeable(prev) and _mergeable(section) \
+        if prev is not None and _mergeable(prev) and _mergeable(section) and not any(askedfor.touched(do.plan, s) for s in (prev, section)) \
                 and orgprinciples.rows(_large(prev["fields"] + section["fields"])) <= most:
             title = prev.get("Header_Title__c") or prev.get("Title__c") or "untitled"
             prev["fields"] = prev["fields"] + section["fields"]
@@ -1053,20 +1151,134 @@ def follow_principles(plan: dict) -> list[str]:
     if not isinstance(org, dict) or not org.get("clear"):
         return []
     do = _Follow(plan)
+    kept = sorted(map(str, org.get("outside") or []))
     for _, _, _, section, where in planrules._sections(plan):
         title = section.get("Header_Title__c") or section.get("Title__c") or "untitled"
         sid = f"section:{title}"
         for apply_section in SECTION_APPLIERS[:-1]:
             apply_section(do, section, sid, title, where)
         for i, f in enumerate(section.get("fields") or []):
-            fid = f"field:{f.get('source_id') or f.get('field') or f.get('label')}"
+            fid = _fid(f)
             for apply_field in FIELD_APPLIERS:
                 apply_field(do, section, f, fid, title, f"{where}.fields[{i}]")
         SECTION_APPLIERS[-1](do, section, sid, title, where)  # the header hidden last: the frame and style follow a titled section
     for p, page in enumerate(planrules.pages(plan)):
         for apply_page in PAGE_APPLIERS:
             apply_page(do, page, p)
+    if sorted(map(str, org.get("outside") or [])) != kept:  # a line, so the plan that is drawn and written has them
+        do.lines.append("principles: which questions the design system's own pages keep from one")
     return do.lines
+
+
+def _long_lists(rows: list) -> str:
+    wanted, many = dslimits.PICKLIST_WORDS.get(rows[0]["wanted"], rows[0]["wanted"]), [f"{_said_label(r)} ({r['choices']})" for r in rows]
+    return f"Your forms use {wanted} for choices; " + (f"{_said_label(rows[0])} has {rows[0]['choices']} choices, so it is a dropdown." if len(rows) == 1
+                                                       else f"these lists are too long for that, so each is a dropdown: {', '.join(many)}.")
+
+
+def _staff_only(rows: list) -> str:
+    return ("Your forms use the two-list picker for several choices, which is for staff forms; on this public form "
+            + (f"{_said_label(rows[0])} is check boxes." if len(rows) == 1 else f"these are check boxes: {', '.join(map(_said_label, rows))}."))
+
+
+def _said_label(row: dict) -> str:
+    return str(row.get("label") or "a question").strip(" :*")
+
+
+OUTSIDE_WORDS = {"display.picklist": _long_lists, "display.multipicklist": _staff_only,
+                 "layout.across": lambda rows: "Your forms put one question on a row; short pairs such as first and last name share one, as Flow Tool Kit's design draws them."}
+
+
+def outside_lines(plan: dict) -> list[str]:
+    """For the reply: each principle of the org the design system's own pages kept from a question, in one short line a principle. One with no words of its
+    own here is said all the same, so none is ever kept from the person."""
+    now = {_fid(f) for _, _, _, section, _ in planrules._sections(plan) for f in section.get("fields") or []}
+    kinds: dict = {}
+    for row in (plan.get("principles") or {}).get("outside") or []:
+        if isinstance(row, dict) and row.get("id") in now:
+            kinds.setdefault(str(row.get("principle")), []).append(row)
+    other = lambda name, rows: (f"Your forms' own way with {orgprinciples.info(name)[1].lower()} is not used for "  # noqa: E731
+                                f"{', '.join(map(_said_label, rows))}: Flow Tool Kit's design draws it another way.")
+    return [OUTSIDE_WORDS[name](rows) if name in OUTSIDE_WORDS else other(name, rows) for name, rows in kinds.items()]
+
+
+def box_lines(plan: dict) -> list[str]:
+    """Each titled box that goes on with the section above it (placing.boxes) has a line of its own, from the questions it holds now, as every titled
+    section has (issues 476 and 754). A line the person or the source gave stays."""
+    lines = []
+    for section in [] if planrules.is_built(plan) or planrules.is_original(plan) or copyrules.density(plan) == "clean" else [s for p in planrules.pages(plan) for s in p.get("sections") or []]:
+        has = section.get("Header_Subtitle__c")
+        if section.get("continues") and section.get("Header_Title__c") and (not has or has == section.get("subtitle_by_run")):
+            line = subtitle_for(section, planrules.kind(plan))
+            if line and line != has:
+                section["Header_Subtitle__c"] = section["subtitle_by_run"] = line
+                lines.append(f"{section['Header_Title__c']}: its line, from the questions it holds")
+    return lines
+
+
+class _Words(HTMLParser):
+    """The words of a text, and whether it is words alone: one run of them, with no link, emphasis, list, picture or look of its own."""
+    PLAIN, BREAKS = {"p", "div", "span", "br"}, {"p", "div", "br"}
+    LAYOUT = re.compile(r"\s*(?:(?:margin|padding)(?:-\w+)?|text-align|line-height|font-family)\s*:[^;]*", re.I)
+
+    def __init__(self, markup):
+        super().__init__(convert_charrefs=True)
+        self.runs, self.alone = [""], True
+        self.feed(str(markup or ""))
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        look = [part for k, v in attrs if k == "style" for part in str(v or "").split(";") if part.strip()]
+        self.alone = self.alone and tag in self.PLAIN and all(k in ("class", "id", "dir", "lang", "style") for k, _ in attrs) and all(self.LAYOUT.fullmatch(x) for x in look)
+        self.runs += [""] if tag in self.BREAKS else []
+
+    def handle_endtag(self, tag):
+        self.runs += [""] if tag in self.BREAKS else []
+
+    def handle_data(self, data):
+        self.runs[-1] += data
+
+    def _other(self, *_):
+        self.alone = False
+
+    handle_decl = unknown_decl = handle_pi = _other
+
+
+def only_words(markup) -> str | None:
+    """The text's words when words are all it holds, so they can be said somewhere else with nothing lost; None for any other text."""
+    read = _Words(markup)
+    runs = [run for run in (" ".join(r.split()) for r in read.runs) if run]
+    return runs[0] if read.alone and len(runs) == 1 else None
+
+
+def intros_back(plan: dict) -> list[str]:
+    """Each intro its banner said is on its page again before the rules run, so `said_twice` judges it on every draw, whatever the header is now."""
+    texts = []
+    for page in planrules.pages(plan):
+        if isinstance(page.get("intro_in_banner"), str) and not planrules.is_built(plan):
+            text = page.pop("intro_in_banner")
+            texts.append(text)
+            if not page.get("Details__c") and not askedfor.holds(plan, "page", askedfor.page_id(page), "Details__c"):
+                page["Details__c"] = text
+    return texts
+
+
+def said_twice(plan: dict, before: list | tuple = ()) -> list[str]:
+    """A page's intro that its banner already says, word for word, is taken off the page: it was drawn twice, one above the other (issue 754).
+    Only when nothing of it is lost: a banner holds words and no link, list or emphasis (issue 670), and shows them in the Stacked header alone.
+    The intro is kept beside the page (`intros_back`, which gives the ones an earlier draw took off: `before`). A line for each that changed."""
+    lines, still = [], list(before)
+    for page in [] if planrules.is_built(plan) else planrules.pages(plan):
+        head = built.page_header(page) if page.get("Details__c") else {}
+        lead = str(head.get("Header_Lead__c") or "") if head.get("Header_Title__c") else ""  # with no title no heading is drawn
+        said, words = only_words(page.get("Details__c")), only_words(page.get("Description__c") if "Description__c" in lead else lead)
+        if said and said == words and not askedfor.holds(plan, "page", askedfor.page_id(page), "Details__c"):
+            page["intro_in_banner"] = page.pop("Details__c")  # it still is a page with something to explain, so its header stays (planrules)
+            if page["intro_in_banner"] in still:
+                still.remove(page["intro_in_banner"])
+                continue
+            lines.append(f"{page.get('Page_Label__c')}: its intro is in the banner, so it is not said again under it")
+    return lines + ["an intro its banner no longer says is on its page again" for _ in still]
 
 
 def principle_notes(plan: dict) -> list[str]:
@@ -1161,7 +1373,7 @@ def apply(plan: dict, ir: dict | None = None, fields: bool = True, split: bool =
         return []
     import json
     before = json.dumps(plan, sort_keys=True)
-    lines = typed_controls(plan) + consents(plan)
+    lines = typed_controls(plan) + numbers(plan, ir) + consents(plan)
     if not planrules.kept(plan, "custom_address"):
         lines += address_blocks(plan, split, originalrule.adds_nothing(plan))
     # The signature block and the guardian's own section are trained common-form patterns of the design system: drawn in

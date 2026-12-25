@@ -193,10 +193,44 @@ def look_for_pictures(plan: dict, entry: dict) -> list[str]:
     return [f"{NOT_FOUND}: {', '.join(lacks.values()) or 'none'}"]
 
 
-def picture_notes(plan: dict) -> list[str]:
-    """What has to be said beside a picture the canvas cannot draw as the form shows it."""
-    lacks = plan.get(NOT_FOUND) or {}
-    return [note for note in (_header().picture_note(role, state, lacks.get(role)) for role, state in pictures(plan).items()) if note]
+def kit_on(plan: dict) -> bool:
+    """The plan wears a brand kit: its pictures are the kit's, or none."""
+    return bool((plan.get("style") or {}).get("brand_kit") or plan.get("images_from_kit"))
+
+
+def banner_drawn(plan: dict, state: str | None = None) -> str:
+    """The photo the canvas draws in the banner: "own" (the plan's or its kit's), "package" (Flow Tool Kit's own photo, as the form shows
+    it) or "" for none. A kit's picture is drawn before it is in the org, as its logo is, and with a kit on the package's photo never stands
+    in for one: a live canvas of a kit with a banner showed a forest (issue 754)."""
+    state = state or ("shown" if missing() else pictures(plan)["banner"])
+    if kit_on(plan):
+        return "own" if state in ("shown", "not built") else ""
+    return {"shown": "own", "none": "package", "not built": "package"}.get(state, "")
+
+
+KIT_BANNER = ("Your brand kit's banner picture is drawn here. The built form shows Flow Tool Kit's own photo in its place until the picture is loaded into "
+              "your Salesforce org; the steps to load it come with the build.")
+NO_KIT_BANNER = ("Your brand kit has no banner picture, so the banner is drawn with no photo. The built form shows Flow Tool Kit's own photo there until "
+                 "a picture of yours is loaded into your Salesforce org.")
+# A picture the canvas could not take in: the note never says it is drawn
+NOT_COPIED = {"logo": "Your logo could not be brought onto this canvas, so its place is marked in the banner. It is not on the form until it is loaded into your "
+                      "Salesforce org; the steps to load it come with the build.",
+              "banner": "Your brand kit's banner picture could not be brought onto this canvas, so the banner is drawn with no photo. The built form shows Flow Tool "
+                        "Kit's own photo there until the picture is loaded into your Salesforce org; the steps to load it come with the build."}
+
+
+def picture_notes(plan: dict, images: dict | None = None) -> list[str]:
+    """What has to be said beside a picture the canvas cannot draw as the form shows it. images: the pictures this canvas has, by role, when
+    that is known, so no line says a picture is drawn that is not."""
+    lacks, notes = plan.get(NOT_FOUND) or {}, []
+    for role, state in pictures(plan).items():
+        note = _header().picture_note(role, state, lacks.get(role))
+        if state == "not built" and (role == "logo" or kit_on(plan)):
+            note = NOT_COPIED[role] if images is not None and not images.get(role) else KIT_BANNER if role == "banner" else note
+        elif role == "banner" and state == "none" and kit_on(plan):
+            note = NO_KIT_BANNER
+        notes += [note] if note else []
+    return notes
 
 
 def part_label(field: dict) -> str | None:

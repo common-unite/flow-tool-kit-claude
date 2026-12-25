@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 import re
 
-from . import controller, planrules
+from . import askedfor, controller, planrules
 import addressparts  # noqa: E402  the shared lib, on the path through planrules
 import otherparty  # noqa: E402
 
@@ -101,8 +101,53 @@ def split_off(plan: dict, page: dict, section: dict, comp: dict, obj: str) -> di
     plan.setdefault("changes_from_source", []).append(
         {"change": f"{said} own box right under {title}", "kind": "web",
          "why": f"{title} saves to the {obj}, and {'these answers stay' if len(names) > 1 else 'this answer stays'} on the Form Submission: "
-                "one section saves to one record"})
+                "one section saves to one record"})  # titled, and said again as it is, on each draw (boxes)
     return box
+
+
+OWN_BOX = re.compile(r" sits? in (?:its|their) own box right under ")
+
+
+def boxes(plan: dict) -> list[str]:
+    """Every box that goes on with the section above it, as it is on this draw: titled for that section, for an untitled one read as a stray block, and said once
+    with the questions it holds now (issue 754: a note went on saying where a question was before it was moved)."""
+    if planrules.is_built(plan):
+        return []
+    components, homes, now = {c.get("key"): c for c in plan.get("components") or []}, {}, []
+    lines, count = [], {}
+    for page in planrules.pages(plan):
+        for section in page.get("sections") or []:
+            homes[section.get("component")] = section
+            home = homes.get(section["continues"]) if section.get("continues") else None
+            if home is None or not section.get("fields"):
+                continue
+            while home.get("continues") in homes and home.get("continues") != home.get("component"):
+                home = homes[home["continues"]]  # a third box goes on with the first
+            title = str(home.get("Header_Title__c") or home.get("Title__c") or "this section").rstrip(" :*")
+            count[title] = count.get(title, 0) + 1
+            words = f"{title}, continued" + (f" {count[title]}" if count[title] > 1 else "")
+            key = askedfor.section_id(section)
+            if not planrules.is_original(plan) and home.get("Header_Title__c") and home.get("Show_Header__c") is not False and section.get("Header_Title__c") != words \
+                    and not any(askedfor.holds(plan, "section", key, k) for k in ("Header_Title__c", "Show_Header__c")):
+                section.pop("Show_Header__c", None)
+                section["Header_Title__c"] = section["Title__c"] = words
+                for k in ("Header_Style__c", "Header_Icon_Name__c"):
+                    if home.get(k):
+                        section.setdefault(k, home[k])
+                lines.append(f"{words}: a title for the box right under {title}")
+            names = [str(f.get("label") or f.get("field")).rstrip(" :*") for f in section["fields"] if not addressparts.plan_variant(f) or addressparts.plan_variant(f) == "Address"]
+            one, obj = len(names) == 1, _name((components.get(home.get("component")) or {}).get("object"))
+            said = f"{names[0]} sits in its" if one else f"{', '.join(names[:-1])} and {names[-1]} sit in their"
+            now.append({"change": f"{said} own box right under {title}", "kind": "web",
+                        "why": f"{title} saves to the {obj}, and {'this answer stays' if one else 'these answers stay'} on the Form Submission: one section saves to one record"})
+    before = plan.get("changes_from_source") or []
+    kept = [c for c in before if not (isinstance(c, dict) and OWN_BOX.search(str(c.get("change") or "")))]
+    if kept + now != before and (now or len(kept) != len(before)):
+        at = next((n for n, c in enumerate(before) if isinstance(c, dict) and OWN_BOX.search(str(c.get("change") or ""))), len(kept))
+        plan["changes_from_source"] = kept[:at] + now + kept[at:]
+        if plan["changes_from_source"] != before:
+            lines.append("the notes say which questions sit in a box of their own now")
+    return lines
 
 
 def respread(*boxes) -> None:
@@ -115,6 +160,58 @@ def respread(*boxes) -> None:
             for f in run:
                 f["widths"] = list(_starter().WIDTHS.get(f.get("control"), [12, 12, 12]))
             _starter().fit_rows({"fields": run})
+
+
+def together(before: dict, plan: dict) -> list[str]:
+    """Questions the person put in one section stay in it, whatever record each was on (issue 754). A chat asked for two people's phones on one row was
+    refused twice, and once drew them and took them apart again. One section saves to one record, so the questions there that went straight to a
+    Contact or an Account are asked on the packaged Form Submission field each was mapped to, from which the conversion fills that same record.
+    They are the respondent's as they were, whatever the section is now called (`held_together`, planrules.record_questions)."""
+    if planrules.is_built(plan):
+        return []
+    said, components = [], {c.get("key"): c for c in plan.get("components") or []}
+    was: dict = {}  # each question's packaged field before the edits: its own, or the one its section maps it to
+    maps = {c.get("key"): (c.get("form_template_mapping") or {}).get("fields") or {} for c in before.get("components") or []}
+    for page in planrules.pages(before):
+        for section in page.get("sections") or []:
+            for f in section.get("fields") or []:
+                was[askedfor.field_id(f)] = (section.get("component"), maps.get(section.get("component"), {}).get(f.get("field")) or f.get("field"))
+    for page in planrules.pages(plan):
+        for section in page.get("sections") or []:
+            comp = components.get(section.get("component"))
+            if comp is None or comp.get("decision") in SETTLED or not askedfor.grouped(plan, section):
+                continue
+            fields, own = section.get("fields") or [], _name(comp.get("object"))
+            mixed = {_name(f.get("object") or own) for f in fields if f.get("field")} != {own}
+            here = (comp.get("form_template_mapping") or {}).get("fields") or {}
+            moved = []
+            for f in fields:
+                home, packaged = was.get(askedfor.field_id(f), (None, None))
+                direct = _name(f.get("object") or "Form_Submission__c") != "Form_Submission__c"
+                if direct and not mixed and home != comp.get("key") and packaged != f.get("field"):  # the same record, so its map comes with it
+                    comp.setdefault("form_template_mapping", {"apply_to": "all records"}).setdefault("fields", {})[f["field"]] = packaged
+                if direct and mixed and packaged and packaged != f.get("field"):
+                    here.pop(f["field"], None)
+                    f.update(object="Form_Submission__c", field=packaged, placement="submission: the packaged field it was mapped to, beside what the person asked for")
+                    moved.append(str(f.get("label") or packaged).strip(" :*"))
+            if mixed and all(_name(f.get("object") or "Form_Submission__c") == "Form_Submission__c" for f in fields if f.get("field")):
+                comp["object"] = "Form_Submission__c"
+                comp.pop("form_template_mapping", None)
+            held = [askedfor.field_id(f) for f in fields if was.get(askedfor.field_id(f), (None, None))[1] == f.get("field")]
+            if held:
+                section["held_together"] = held
+            if moved:
+                names = f"{', '.join(moved[:-1])} and {moved[-1]}" if len(moved) > 1 else moved[0]
+                one = len(moved) == 1
+                change = (f"{askedfor.title_of(section)} holds questions about more than one record, as you asked, so the {'answer' if one else 'answers'} to {names} "
+                          f"{'is' if one else 'are'} saved on the form submission first, and the conversion fills the record from there")
+                plan.setdefault("changes_from_source", []).append({"change": change, "kind": "web", "why": "one section saves to one record", "always_shown": True})
+                said.append(f"{', '.join(moved)}: on the Form Submission field each was mapped to, in {askedfor.title_of(section)}")
+    return said
+
+
+def _name(obj) -> str:
+    return str(obj or "Form_Submission__c").removeprefix("FlowToolKit__")
 
 
 SETTLED = ("reuse", "update", "extend", "shared-new", "flow-section", "custom-lwc")

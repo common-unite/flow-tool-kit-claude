@@ -16,7 +16,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from formdesign import replycheck  # noqa: E402
+from formdesign import asboard, replycheck  # noqa: E402
 
 
 def main(argv=None) -> int:
@@ -29,6 +29,11 @@ def main(argv=None) -> int:
     if not (out / replycheck.FILE).is_file():
         print(f"No printed reply is kept in {args[0]}: draw the form first.")
         return 2
+    unshown = asboard.left(out)
+    if unshown:
+        print("NOT READY: the board does not show what the person asked for, so no reply says it is done. Draw it again, or say what the form does instead:")
+        print("\n".join(f"- {x}" for x in unshown))
+        return 1
     left = replycheck.missing(out, sys.stdin.read() if args[1] == "-" else pathlib.Path(args[1]).read_text(encoding="utf-8"))
     if not left:
         print("READY: every line is in it. Send it as it is.")

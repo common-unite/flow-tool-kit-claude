@@ -17,7 +17,7 @@ import math
 import pathlib
 import re
 
-from . import bannerhtml, built, closing, conditions, consistency, letterhead, payamount, planrules, sensitive, suggestions, tokens
+from . import askedfor, bannerhtml, built, closing, conditions, consistency, letterhead, payamount, planrules, sensitive, suggestions, tokens
 from . import orglogo  # where the org's own logo will stand
 from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
@@ -73,12 +73,13 @@ class Ctx:
         return next((self.images[k] for k in keys if self.images.get(k)), None)
 
     def picture(self, role: str):
-        """The logo or the banner picture as the form shows it: the plan's own when the form has it, the package's photo on a
-        form with no banner picture of its own. The design's logo is drawn before it is loaded into the org too (issue 652:
-        a kit's logo was a "Logo" box): the form has no picture in its place, and the note beside it says what is still to do."""
+        """The logo or the banner picture: the plan's own when the form has it, the package's photo on a form with no banner picture and no
+        brand kit (built.banner_drawn). The design's logo and a kit's banner are drawn before they are loaded into the org too (issue 652:
+        a kit's logo was a "Logo" box): the note beside it says what is still to do."""
         state = self.pictures.get(role, "shown")
-        if role == "banner" and state in ("none", "not built"):
-            return self.image("package-banner", "banner")
+        if role == "banner":
+            drawn = built.banner_drawn(self.plan, state)
+            return self.image("package-banner", "banner") if drawn == "package" else self.image(role) if drawn else None
         return self.image(role) if state == "shown" or (role == "logo" and state == "not built") else None
 
 
@@ -167,7 +168,31 @@ def banner(ctx: Ctx, index: int | None = None) -> dict:
         "backgroundColor": BRAND, "scrimColor": own.get("scrimColor"), "tagColor": own.get("tagColor"),
         "logo": logo, "logoAlt": (b.get("logoAlt") or assets.get("logo_alt") or "") if logo else None,
         "logoShape": own.get("logoShape") if logo or place else None}
-    return bannerhtml.banner(props, title, paragraphs, place) if place or ctx.image_tags and (image or logo) else el("FTK.Banner", props)
+    node = bannerhtml.banner(props, title, paragraphs, place) if place or ctx.image_tags and (image or logo) else el("FTK.Banner", props)
+    if index is not None and subtitle and built.writtenform.pattern(ctx.plan) == "banner":  # the page's name, in the banner
+        lines = node if node["t"] == "FTK.Banner" else next(x for x in walk(node) if x["p"].get("class") == "ftk-banner-subtitle")
+        lines["says"] = [says(index, "Page_Label__c", "subtitle", whole=False)]
+    return node
+
+
+def walk(node):
+    """Every element of a tree, this one first."""
+    if isinstance(node, dict) and "t" in node:
+        yield node
+        for child in node["c"]:
+            yield from walk(child)
+
+
+def says(index: int, key: str, *path, whole: bool = True) -> dict:
+    """Where an element shows a page's own words (its `says`): the page, the words' key, and the way to them in the element's properties. asboard.py checks what
+    was asked of a page there, and nowhere else. whole: they are all it says there."""
+    return {"page": index, "key": key, "path": list(path), "whole": whole}
+
+
+def steps(ctx: Ctx, kind: str, current: str) -> dict:
+    """The step indicator, which names every page."""
+    return {**el("FTK.StageIndicator", {"type": kind, "stages": stage_labels(ctx), "current": current}),
+            "says": [says(n, "Page_Label__c", "stages", n) for n in range(len(ctx.pages))]}
 
 
 # ---------------------------------------------------------------- fields and sections
@@ -338,8 +363,7 @@ def gap_card(f: dict) -> dict:
                f'Gap: {esc(f.get("label"))} ({esc(f.get("control"))}). Not drawn as working; listed in the plan\'s gaps.</div>')
 
 
-def field_key(f: dict) -> str:
-    return str(f.get("source_id") or f.get("field") or f.get("label") or "")
+field_key = askedfor.field_id  # which question a control is, one id for the boards, the checks and what was asked
 
 
 def with_part_words(fields: list) -> list:
@@ -584,6 +608,8 @@ def section_node(section: dict, fields: list, ctx: Ctx, continued: bool = False)
     """One section as it will be built, inside a suggestion's box while a suggestion it holds is not answered."""
     kinds = suggestions.early(ctx.plan, section)
     node = built_section(section, fields, ctx, continued)
+    if not continued:  # which section this is, for the check that what was asked is on the board (asboard.py)
+        node["section"] = askedfor.section_id(section)
     return suggestions.framed(kinds, node) if kinds else node
 
 
@@ -618,7 +644,28 @@ def words_node(key: str, markup: str, ctx: Ctx) -> dict:
 
 
 def page_words(ctx: Ctx, page: dict, keys: tuple) -> list:
-    return [words_node(key, markup, ctx) for key, markup in pagewords.around(page, keys)]
+    out = [words_node(key, markup, ctx) for key, markup in pagewords.around(page, keys)]
+    index = next((n for n, p in enumerate(ctx.pages) if p is page), None)
+    for node in out:
+        node["c"][0]["says"] = [says(index, node["words"], "html"), *([says(index, "Description__c", "html", whole=False)] if _describes(page, node["c"][0]["p"]["html"]) else [])]
+    return out
+
+
+def _describes(page: dict, text) -> bool:
+    """These words say the page's description: its merge field, or the same words."""
+    said = pagewords.plain(page.get("Description__c"))
+    return bool(said) and (built.writtenform.PAGE_DESCRIPTION in str(text or "") or said in pagewords.plain(text))
+
+
+HEADING_WORDS = {"Header_Title__c": "title", "Header_Subtitle__c": "subtitle", "Header_Kicker__c": "kicker", "Header_Lead__c": "lead", "Header_Footer__c": "footer"}
+
+
+def page_heading(look: dict, ctx: Ctx, page: dict, index: int) -> dict:
+    """A page's heading, which knows where in it the page's name and description stand."""
+    node, head = heading_node(look, ctx, "page"), built.page_header(page)
+    there = [(field, prop) for field, prop in HEADING_WORDS.items() if node["p"].get(prop)]
+    return {**node, "says": [*(says(index, "Page_Label__c", prop, whole=False) for field, prop in there if built.writtenform.PAGE_LABEL in str(head.get(field) or "")),
+                             *(says(index, "Description__c", prop, whole=False) for field, prop in there if _describes(page, head.get(field)))]}
 
 
 def footer_node(ctx: Ctx) -> dict | None:
@@ -636,7 +683,11 @@ def aside(text: str | None) -> dict | None:
 
 def picture_asides(ctx: Ctx) -> list:
     """Above a card that shows the banner: which of the plan's pictures is not drawn as the form shows it, and why."""
-    return [aside(note) for note in built.picture_notes(ctx.plan)] if ctx.pictures else []
+    return [aside(note) for note in picture_lines(ctx)]
+
+
+def picture_lines(ctx: Ctx) -> list[str]:
+    return built.picture_notes(ctx.plan, ctx.images) if getattr(ctx, "pictures", None) else []
 
 
 # ---------------------------------------------------------------- heights
@@ -814,7 +865,7 @@ def bar(ctx: Ctx, back: str | None, forward: dict) -> dict:
     position = ctx.built.get("Buttons_Position__c") or planrules.button_position(ctx.plan)
     alignment = ctx.built.get("Button_Alignment__c") or ("center" if ctx.stages else "spread")
     current = forward.pop("current", None)
-    footer = el("FTK.StageIndicator", {"type": ctx.indicator, "stages": stage_labels(ctx), "current": current}) \
+    footer = steps(ctx, ctx.indicator, current) \
         if str(ctx.indicator or "").startswith("footer") else None
     return el("FTK.Buttons", {"position": position, "alignment": alignment, "saveProgress": True if ctx.save else None, "backLabel": back, **forward}, footer)
 
@@ -828,19 +879,21 @@ def buttons(ctx: Ctx, index: int, last: bool) -> dict:
     if ctx.stages:  # inside a step the package shows Return, Save Progress, Mark Complete; the review step submits
         return bar(ctx, "Return", {"nextLabel": "Mark Complete", "submitLabel": submit_label(ctx), "current": labels[index]})
     back = labels[index - 1] if index > 0 else None
+    before = [says(index - 1, "Page_Label__c", "back-label")] if index > 0 else []
     if not last:
-        return bar(ctx, back, {"nextLabel": ctx.pages[index].get("Button_Label__c") or "Continue", "submitLabel": submit_label(ctx), "current": labels[index]})
+        return {**bar(ctx, back, {"nextLabel": ctx.pages[index].get("Button_Label__c") or "Continue", "submitLabel": submit_label(ctx), "current": labels[index]}),
+                "says": [*before, says(index, "Button_Label__c", "next-label")]}
     review = {"reviewNext": True, "reviewLabel": ctx.built["Review_Page_Button_Label__c"]} if ctx.review else {}
-    return bar(ctx, back, {"lastPage": True, "submitLabel": submit_label(ctx), **review, "current": labels[index]})
+    return {**bar(ctx, back, {"lastPage": True, "submitLabel": submit_label(ctx), **review, "current": labels[index]}), "says": before}
 
 
 def stage_rail(ctx: Ctx, current: str) -> dict | None:
     return el("div", {"class": "form-card", "style": "width: 300px; flex: none; padding: 24px 16px; box-sizing: border-box"},
-              el("FTK.StageIndicator", {"type": "vertical", "stages": stage_labels(ctx), "current": current})) if ctx.rail else None
+              steps(ctx, "vertical", current)) if ctx.rail else None
 
 
 def stage_top(ctx: Ctx, current: str) -> dict | None:
-    return el("div", {"style": "padding: 16px 40px 0"}, el("FTK.StageIndicator", {"type": ctx.indicator, "stages": stage_labels(ctx), "current": current})) \
+    return el("div", {"style": "padding: 16px 40px 0"}, steps(ctx, ctx.indicator, current)) \
         if ctx.indicator in ("base", "path") else None
 
 
@@ -860,7 +913,7 @@ def page_boards(ctx: Ctx, index: int) -> list:
         first, final = n == 1, n == len(chunks)
         end = index == len(ctx.pages) - 1 and final
         look = page_look(ctx.plan, page, ctx.tokens, ctx) if first else None
-        heading = heading_node(look, ctx, "page") if look else None
+        heading = page_heading(look, ctx, page, index) if look else None
         sections = [suggestions.card(ctx.plan, s) if fields is None else section_node(s, fields, ctx, continued) for s, fields, continued in pieces]
         pay = payment_node(ctx) if end and not ctx.review and not ctx.stages else None  # a form with a review screen: on it
         if pay:
@@ -879,7 +932,7 @@ def page_boards(ctx: Ctx, index: int) -> list:
         line = source_line(ctx, "".join(notes) + steps_note(ctx))
         rule = tag(f"Whole page: {conditions.describe(page['condition'], ctx.index)}") if first and page.get("condition") else None
         kept = hidden_description(ctx, page) if first else None
-        kept = [aside(f"Page description, kept on the page record and not shown on this page: {kept}" if kept else None),
+        kept = [{**aside(f"Page description, kept on the page record and not shown on this page: {kept}"), "says": [says(index, "Description__c", whole=False)]} if kept else None,
                 *(aside(note) for note in (pagewords.notes(ctx.plan, ctx.tokens) if first and index == 0 else [])),
                 *(picture_asides(ctx) if first else [])]
         body = el("div", {"class": "form-body"}, heading, above, sections, below)
@@ -917,10 +970,12 @@ def stages_board(ctx: Ctx) -> dict:
                               "buttons": [{"label": "Save Progress", "variant": "brand-outline", "iconName": "utility:save", "iconPosition": "right"}]}) if ctx.save else None
     rules = [tag(f"{p.get('Page_Label__c')}: {conditions.describe(p['condition'], ctx.index)}") for p in ctx.pages if p.get("condition")]
     subtitle = None if header else (plain_text(ctx.template.get("banner", {}).get("subtitle")) or None)
+    overview = {**el("FTK.StagesOverview", {"title": "" if header else ctx.title, "subtitle": subtitle, "stages": stages}),
+                "says": [says(n, key, "stages", n, prop) for n in range(len(stages))
+                         for key, prop in (("Page_Label__c", "title"), ("Description__c", "description"), ("Button_Label__c", "startLabel"))]}
     tree = form_style(ctx, frame(FORM_WIDTH, height, source_line(ctx, " · stages mode" + (" with Save Progress" if ctx.save else "")), el("div", {}, rules) if rules else None, asides,
                                  el("div", {"class": "form-card"}, banner(ctx) if header else None,
-                                    el("div", {"class": "form-body"}, el("FTK.StagesOverview", {"title": "" if header else ctx.title, "subtitle": subtitle,
-                                                                                                "stages": stages})), foot)))
+                                    el("div", {"class": "form-body"}, overview), foot)))
     return {"name": f"{ctx.slug}-stages.dc.html", "title": "Stages overview (start screen)", "w": FORM_WIDTH, "h": height, "tree": tree}
 
 
@@ -941,8 +996,8 @@ def sensitive_list(marks: list) -> dict:
 def review_boards(ctx: Ctx) -> list:
     """The review screen a form with Enable_Review_Screen__c ends on, stages or not: every page's questions by section,
     answers empty, then the real submit. Its heading and line are the template's own (Review_Page_Label__c, Subtitle__c)."""
-    rows, waiting = [], suggestions.unanswered(ctx.plan)
-    for page in ctx.pages:
+    rows, waiting, at = [], suggestions.unanswered(ctx.plan), {}
+    for index, page in enumerate(ctx.pages):
         sections = []
         for s in page.get("sections") or []:
             fields = [{"label": f.get("label"), "value": "", "type": review_type(f)} for f in s.get("fields") or []
@@ -951,6 +1006,7 @@ def review_boards(ctx: Ctx) -> list:
                 sections.append({"title": s.get("Header_Title__c") or "", "showHeader": bool(s.get("Header_Title__c")), "fields": fields})
         if sections:
             rows.append({"label": page.get("Page_Label__c"), "sections": sections})
+            at[id(rows[-1])] = index
     page_h = lambda p: 52 + 64 * len(p["sections"]) + 36 * sum(len(s["fields"]) for s in p["sections"])
     marks = sensitive.listed(ctx.pages)
     chunks, cur, h = [], [], 520 + (70 + 22 * len(marks) if marks else 0) + 40 * len(picture_asides(ctx))
@@ -968,13 +1024,16 @@ def review_boards(ctx: Ctx) -> list:
         final = n == len(chunks)
         height = int(math.ceil((height + (footer_height(ctx) if final else 0)) / 20) * 20)
         foot = bar(ctx, back, {"lastPage": True, "submitLabel": submit_label(ctx), "current": title}) if final else None
+        if foot and not ctx.stages:
+            foot["says"] = [says(len(ctx.pages) - 1, "Page_Label__c", "back-label")]
+        answers = {**el("FTK.ReviewPage", {"title": plain_text(title), "subtitle": plain_text(ctx.built["Review_Page_Subtitle__c"]), "pages": pages}),
+                   "says": [says(at[id(p)], "Page_Label__c", "pages", i, "label") for i, p in enumerate(pages)]}
         pay = payment_node(ctx) if final else None
         if pay:
             height += 220
         split = ctx.stages or ctx.rail
         head = [banner(ctx), stage_top(ctx, title)] if n == 1 else [None, None]
-        body = el("div", {"class": "form-body"}, el("FTK.ReviewPage", {"title": plain_text(title), "subtitle": plain_text(ctx.built["Review_Page_Subtitle__c"]),
-                                                                       "pages": pages}), pay,
+        body = el("div", {"class": "form-body"}, answers, pay,
                   footer_node(ctx) if final else None)
         if split:
             card = el("div", {"class": "form-card", "style": "flex: 1; min-width: 0"}, head[1], body, foot)
@@ -1343,7 +1402,7 @@ def decide_lines(ctx: Ctx) -> list[str]:
     waits = paymentstep.waits_for(ctx.plan)
     whole = [f"Payment: {paymentstep.waiting(waits)}."] if waits else []
     whole += [f"Flow: {line}" for line in partwords.design(ctx.plan, how=False)]
-    whole += [f"Choices to settle: {line}" for line in closing.choices(ctx.plan)] + (built.picture_notes(ctx.plan) if getattr(ctx, "pictures", None) else [])
+    whole += [f"Choices to settle: {line}" for line in closing.choices(ctx.plan)] + picture_lines(ctx)
     return [line for line in [*changes, *(plain_note(line, RULE_LINE) for line in whole), *map(plain_note, lines)] if line]
 
 

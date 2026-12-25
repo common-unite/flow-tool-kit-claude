@@ -1,0 +1,387 @@
+"""What the person asked to change on a drawn design, kept on the plan and held on every later draw (issue 754).
+
+A live chat put phone and email on one row; the widths it wrote were the house's own, so the org's one-column principle took them for
+untouched and wrote them over, and the reply said the change was made. An edit of a drawn plan is now recorded in ``plan["asked"]``:
+
+    {"what": "field", "id": "phone_2", "key": "widths", "value": [6, 6, 12], "name": "Phone"}
+
+``what`` is field, section or page; ``order`` rows hold the questions of a section, or the sections of a page, in the order asked, with those the
+person moved in (``moved``). ``named``: an edit of the last list named this very value. ``was`` is what the first ask of a thing found there. A part with no id of its own, or one another part has too, is given one that
+stays (``asked_id``), so an ask never lands on another part or loses its own when a field is chosen or a section is moved. ``holds``
+is what the house rules and the org's principles ask before they write; ``restore`` runs after all of them, so a rule nobody taught
+this keeps the edit too. A later edit of the same thing takes the first one's place. asboard.py reads the boards against these rows.
+
+Python 3 standard library only.
+"""
+from __future__ import annotations
+
+import copy
+import json
+
+from . import edits as editing
+from . import planrules
+
+FIELD_KEYS = ("label", "label_hidden", "help", "helpTextDisplay", "placeholder", "control", "variant", "columns", "widths", "required", "read_only", "options")
+SECTION_KEYS = ("Header_Title__c", "Header_Subtitle__c", "Header_Style__c", "Header_Icon_Name__c", "Show_Header__c", "Section_Frame__c", "rich_text",
+                "rich_text_collapsed", "columns")
+PAGE_KEYS = ("Page_Label__c", "Description__c", "Details__c", "Button_Label__c")
+LAID_OUT = ("widths", "control", "variant", "columns", "help", "options")  # what a reused component decides beside its words
+KEYS = {"field": FIELD_KEYS, "section": SECTION_KEYS, "page": PAGE_KEYS}
+# Taken away, these stay away; any other key taken out goes back to what the run writes there
+STAYS_OUT = {"help", "placeholder", "Header_Title__c", "Header_Subtitle__c", "Header_Icon_Name__c", "rich_text", "rich_text_collapsed", "Description__c", "Details__c"}
+SAID = "changed on the person's word, in the review"
+
+
+def labels(options) -> list[str]:
+    return [str(o.get("label") if isinstance(o, dict) else o) for o in options or []]
+
+
+def field_id(field: dict) -> str:
+    """Which question this is: the one id the boards, the checks and the asks know it by."""
+    return str(field.get("asked_id") or field.get("source_id") or field.get("field") or field.get("label") or "")
+
+
+def section_id(section: dict) -> str:
+    return str(section.get("asked_id") or section.get("component") or section.get("Header_Title__c") or section.get("Title__c") or "")
+
+
+def page_id(page: dict) -> str:
+    """A page by its first section, which it keeps when it is renamed or another page goes in before it."""
+    return str(page.get("asked_id") or next((section_id(s) for s in page.get("sections") or []), page.get("Page_Label__c") or ""))
+
+
+def title_of(section: dict) -> str:
+    return str(section.get("Header_Title__c") or section.get("Title__c") or "a section")
+
+
+def parts(plan: dict):
+    """(what, its id, the part) of every page, section and question."""
+    for page in planrules.pages(plan):
+        yield "page", page_id(page), page
+        for section in page.get("sections") or []:
+            yield "section", section_id(section), section
+            for field in section.get("fields") or []:
+                yield "field", field_id(field), field
+
+
+def _own(what: str, part: dict) -> str:
+    """The id a part has without a given one."""
+    return {"field": field_id, "section": section_id, "page": page_id}[what]({k: v for k, v in part.items() if k != "asked_id"})
+
+
+def stamped(plan: dict) -> dict:
+    """A copy in which every part keeps its id through the edits, and no two have the same."""
+    out = copy.deepcopy(plan)
+    every = [(what, part, _own(what, part)) for what, _, part in parts(out)]
+    taken = {(what, part["asked_id"]) for what, part, _ in every if part.get("asked_id")}
+    for what, part, own in every:
+        if part.get("asked_id") or not own:
+            continue
+        ident, n = own, 2
+        while (what, ident) in taken:
+            ident, n = f"{own}#{n}", n + 1
+        taken.add((what, ident))
+        if what == "page" or ident != own or own != str(part.get("source_id" if what == "field" else "component") or ""):
+            part["asked_id"] = ident
+    return out
+
+
+def _unstamp(plan: dict) -> None:
+    """Only what an ask rests on keeps a given id, and the parts that would be taken for it."""
+    held = {(r["what"], r["id"]) for r in rows(plan)} | {(("field" if r["what"] == "section" else "section"), i) for r in rows(plan) if r["key"] == "order" for i in r["value"]}
+    for what, ident, part in list(parts(plan)):
+        if part.get("asked_id") and (what, ident) not in held and (what, _own(what, part)) not in held:
+            part.pop("asked_id")
+
+
+def off(plan: dict) -> set:
+    """(what, id) of each part that is not drawn now because nobody could answer it (emptybox.py): what was asked of it waits with it."""
+    out = set()
+    for box in plan.get("left_off") or []:
+        out |= {("section", section_id(box["section"])), *(("field", field_id(f)) for f in box["section"].get("fields") or [])}
+        out |= {("page", box["page"]["asked_id"])} if box["page"].get("asked_id") else set()
+    return out - {(what, ident) for what, ident, _ in parts(plan)}
+
+
+def find(plan: dict, what: str, ident: str) -> dict | None:
+    if what == "page":  # its own id, else whichever section comes first on it now
+        own = next((p for p in planrules.pages(plan) if p.get("asked_id") == ident), None)
+        return own or next((p for p in planrules.pages(plan) if ident in ([section_id(s) for s in p.get("sections") or []] or [page_id(p)])), None)
+    found = [part for kind, i, part in parts(plan) if kind == what and i == ident]
+    return found[0] if len(found) == 1 else None
+
+
+def rows(plan: dict) -> list[dict]:
+    return [r for r in plan.get("asked") or [] if isinstance(r, dict) and r.get("what") and r.get("key")]
+
+
+def holds(plan: dict, what: str, ident: str, key: str) -> bool:
+    """The person set this, so no house rule and no principle of the org writes over it."""
+    return any(r["what"] == what and r["id"] == ident and (r["key"] == key or key == "Show_Header__c" and r["key"] == "Header_Title__c" and r["value"])
+               for r in rows(plan))
+
+
+def touched(plan: dict, section: dict) -> bool:
+    """The person asked for something on this section, or for its place: it stays a section."""
+    ident = section_id(section)
+    return any(r["what"] == "section" and r["id"] == ident or r["what"] == "page" and r["key"] == "order" and ident in r["value"] for r in rows(plan))
+
+
+def grouped(plan: dict, section: dict) -> bool:
+    """The person put this section's questions in it, in this order: nothing joins, splits or sorts it."""
+    return holds(plan, "section", section_id(section), "order")
+
+
+def _name(what: str, part: dict) -> str:
+    return str(part.get("Page_Label__c") or "a page") if what == "page" else title_of(part) if what == "section" else str(part.get("label") or part.get("field") or "a question")
+
+
+def _homes(plan: dict) -> dict:
+    return {field_id(f): section_id(s) for p in planrules.pages(plan) for s in p.get("sections") or [] for f in s.get("fields") or []}
+
+
+def _changed(before: dict, after: dict, direct: tuple | None, found: dict) -> list[dict]:
+    """The rows one edit makes: every value it changed, and the one its path names even where it writes what was there already. `found` is the plan
+    as the whole list found it: a move is one edit that takes a question out and another that puts it in."""
+    was, homes = {}, _homes(found)
+    for what, ident, part in [*parts(before), *(x for x in parts(found) if x[0] == "field")]:
+        was.setdefault((what, ident), part)
+    for page in planrules.pages(after):  # a page written again whole: the one it was, by the sections it still holds
+        if ("page", page_id(page)) in was:
+            continue
+        here = [section_id(s) for s in page.get("sections") or []]
+        old = max(planrules.pages(before), key=lambda p: sum(section_id(s) in here for s in p.get("sections") or []), default=None)
+        if old is not None and any(section_id(s) in here for s in old.get("sections") or []):
+            was[("page", page_id(page))] = old
+    out = []
+    for what, ident, part in parts(after):
+        old = was.get((what, ident))
+        if not ident or old is None:
+            continue
+        for key in KEYS[what]:
+            named = direct == (what, ident, key)
+            swapped = key == "variant" and part.get("control") != old.get("control")  # a control is asked for with the look it is given
+            if part.get(key) != old.get(key) or named or swapped:
+                out.append({"what": what, "id": ident, "key": key, "value": copy.deepcopy(part.get(key)), "name": _name(what, old), "out": key not in part, "was": copy.deepcopy(old.get(key)),
+                            **({"named": True} if named else {})})
+        if what == "page":
+            here, there = ([section_id(s) for s in p.get("sections") or []] for p in (part, old))
+            if direct and direct[0] == "page" and direct[1] != ident:
+                direct = direct if direct[1] not in there else (direct[0], ident, direct[2])
+            both = [i for i in here if ("section", i) in was]
+            if [i for i in both if i in there] != [i for i in there if i in both] or any(i not in there for i in both):
+                out.append({"what": what, "id": ident, "key": "order", "value": here, "name": _name(what, part), "was": there, "moved": [i for i in both if i not in there]})
+        elif what == "section":
+            here, there = ([field_id(f) for f in p.get("fields") or []] for p in (part, old))
+            moved_in = [i for i in here if i not in there and i in homes]
+            if [i for i in here if i in there] != [i for i in there if i in here] or moved_in:
+                out.append({"what": what, "id": ident, "key": "order", "value": here, "name": _name(what, part), "was": there, "moved": moved_in})
+    known = {(what, ident) for what, ident, _ in parts(before)}
+    for page in planrules.pages(after):  # a section the edit made: its questions, new ones and those the form had, stay in it
+        for section in page.get("sections") or []:
+            here = [field_id(f) for f in section.get("fields") or []]
+            if section_id(section) and ("section", section_id(section)) not in known:
+                out.append({"what": "section", "id": section_id(section), "key": "order", "value": here, "name": title_of(section), "was": [],
+                            "moved": [i for i in here if i in homes], "made": True})
+    return out
+
+
+def _direct(plan: dict, edit: dict) -> tuple | None:
+    """(what, id, key) an edit's path names, for a "set" of one value."""
+    if "set" not in edit:
+        return None
+    trail = editing.locate(plan, edit)[1]
+    holder, key = trail[-1]
+    return next(((what, ident, key) for what, ident, part in parts(plan) if part is holder and key in KEYS[what]), None)
+
+
+def seen(plan: dict, drawn: bool) -> bool:
+    """The design was drawn: before that an edit fixes the run's own draft, and is nobody's word."""
+    ledger = plan.get("ledger") or {}
+    return bool(ledger.get("first_draw") or "first_draw" not in ledger and (drawn or plan.get("canvas_url")))  # a plan of no spec keeps no times
+
+
+def record(before: dict, given: list, plan: dict, ir: dict | None = None) -> None:
+    """Write on the edited `plan` what its edits asked for. `before` is the design as it was drawn, `stamped`, and `plan` was edited from that."""
+    now, made = before, []
+    for edit in given:
+        direct = _direct(now, edit)
+        then = editing.apply(now, [edit])[0]
+        made += _changed(now, then, direct, before)
+        now = then
+    held = {(r["what"], r["id"], r["key"]): r for r in rows(plan)}
+    for row in held.values():
+        row.pop("named", None)
+    for row in made:
+        if row["what"] == "page":  # the name an earlier edit's rows gave this page
+            row["id"] = next((i for what, i, _ in held if what == "page" and find(plan, "page", i) is find(plan, "page", row["id"])), row["id"])
+        gone, at = row.pop("out", False), (row["what"], row["id"], row["key"])
+        first = held.get(at)
+        if first is not None:  # what the form itself had there, before the person's first word on it
+            row["was"] = first.get("was")
+            if row["key"] == "order":
+                row["moved"] = list(dict.fromkeys([*(first.get("moved") or []), *row["moved"]]))
+                row.update({"made": True} if first.get("made") else {})
+        if gone and row["key"] not in STAYS_OUT:
+            held.pop(at, None)  # "take it out" is "as the form would have it"
+            continue
+        held.pop(at, None)
+        held[at] = row
+    _settle(plan, held)
+    _reasons(plan, made, ir)
+    count = [len(planrules.pages(p)) for p in (before, plan)]
+    if count[0] != count[1]:
+        plan["asked_pages"] = {"was": (before.get("asked_pages") or {}).get("was", count[0]), "now": count[1]}
+    _unstamp(plan)
+
+
+def _settle(plan: dict, held: dict) -> None:
+    """Only what is still on the form, and one row for a question's place: a later move takes it out of the section it was asked in before."""
+    away = off(plan)
+    there = {(what, ident) for what, ident, _ in parts(plan)} | away
+    kept = [r for (what, ident, _), r in held.items() if find(plan, what, ident) is not None or (what, ident) in away]
+    for whole, piece in (("section", "field"), ("page", "section")):
+        taken: set = set()
+        for row in reversed([r for r in kept if r["key"] == "order" and r["what"] == whole]):
+            row["value"] = [i for i in row["value"] if i not in taken and (piece, i) in there]
+            row["moved"] = [i for i in row.get("moved") or [] if i in row["value"]]
+            taken |= set(row["value"])
+    kept = [r for r in kept if r["key"] != "order" or r["value"] or r.get("made")]
+    for row in kept:  # a title is on the board only while its header shows, and is kept for when it shows again
+        section = find(plan, "section", row["id"]) if row["what"] == "section" and row["key"] in ("Header_Title__c", "Header_Subtitle__c") else None
+        row.pop("hidden", None)
+        if section is not None and (section.get("Show_Header__c") is False or row["key"] == "Header_Subtitle__c" and not section.get("Header_Title__c")):
+            row["hidden"] = True
+    if kept:
+        plan["asked"] = kept
+    else:
+        plan.pop("asked", None)
+
+
+def _reasons(plan: dict, made: list, ir: dict | None) -> None:
+    """A question that now reads or is required otherwise than its original says whose word that is, where the checks look for it."""
+    source = {str(f.get("id")): f for f in (ir or {}).get("fields") or []}
+    for row in made:
+        note = {"label": "label_change", "required": "required_change"}.get(row["key"]) if row["what"] == "field" else None
+        field = find(plan, "field", row["id"]) if note else None
+        theirs = source.get(row["id"])
+        if field is None or theirs is None or str(field.get(note) or "").strip():
+            continue
+        same = planrules._norm(theirs.get("label")) == planrules._norm(field.get("label")) if note == "label_change" else theirs.get("required") in (None, bool(field.get("required")))
+        if not same:
+            field[note] = SAID
+
+
+def _plain(value):
+    return planrules._norm(str(value).strip(" *"))
+
+
+# The source check's kinds of difference (sourcecheck.py) an asked change explains, by what was asked
+EXPLAINS = {"label": ("label", "label_hidden"), "control": ("control", "variant"), "format": ("control", "variant"), "choices": ("options", "control"),
+            "required": ("required",)}
+
+
+def explains(plan: dict, code: str, about: str) -> bool:
+    """A question's difference from the original that is the person's own change: never corrected back, and no fault. What a page or a section differs in is
+    matched to its own page or section where it is found (sourcecheck.py), with `row`, `moved` and `turned`."""
+    return any(r["what"] == "field" and r["id"] == about and r["key"] in EXPLAINS.get(code.split(".")[0], ()) for r in rows(plan))
+
+
+def row(plan: dict, what: str, ident: str, key: str) -> dict | None:
+    return next((r for r in rows(plan) if (r["what"], r["id"], r["key"]) == (what, ident, key)), None)
+
+
+def moved(plan: dict, what: str) -> set:
+    """The questions ("field"), or the sections, the person moved to where they are now."""
+    return {i for r in rows(plan) if r["key"] == "order" and r["what"] == ("section" if what == "field" else "page") for i in r.get("moved") or []}
+
+
+def turned(plan: dict, what: str, first: str, then: str) -> bool:
+    """The person put `then` before `first`, which came in that order until they did."""
+    if {first, then} & moved(plan, what):
+        return True
+    for r in rows(plan):
+        was = r.get("was") or []
+        if r["key"] == "order" and r["what"] == ("section" if what == "field" else "page") and {first, then} <= set(r["value"]) & set(was):
+            return was.index(first) < was.index(then) and r["value"].index(then) < r["value"].index(first)
+    return False
+
+
+def _put(part: dict, row: dict) -> bool:
+    value, key = row["value"], row["key"]
+    if key == "label" and value and _plain(value) == _plain(part.get(key)):
+        return False  # a required mark typed into the words is drawn as the mark
+    if key == "options" and labels(value) == labels(part.get(key)):
+        return False  # the values a choice is saved as are the field's own
+    if value is None:
+        return part.pop(key, None) is not None
+    if part.get(key) == value:
+        return False
+    part[key] = copy.deepcopy(value)
+    return True
+
+
+def _in_order(now: list, wanted: list, ident) -> list:
+    """The list with what was asked in the order asked, in the places those had; what the run put beside them stays where it is."""
+    rank = {i: n for n, i in enumerate(wanted)}
+    mine = iter(sorted((x for x in now if ident(x) in rank), key=lambda x: rank[ident(x)]))
+    return [next(mine) if ident(x) in rank else x for x in now]
+
+
+def restore(plan: dict) -> list[str]:
+    """Every asked value back on the plan, after the rules have run. One line for each that a rule had written over."""
+    lines = []
+    for row in rows(plan):
+        part = find(plan, row["what"], row["id"])
+        if part is None:
+            continue
+        if row["key"] != "order":
+            done = _put(part, row)
+        else:
+            key, ident = ("fields", field_id) if row["what"] == "section" else ("sections", section_id)
+            held = _in_order(part.get(key) or [], row["value"], ident)
+            done = [id(x) for x in held] != [id(x) for x in part.get(key) or []]
+            part[key] = held
+        lines += [f"{row['name']}: {row['key']} stays as asked"] if done else []
+    return lines
+
+
+def build_new(plan: dict) -> list[str]:
+    """A section that would be drawn as a component of the org which words or requires a question otherwise than the person asked is built
+    new instead: what they asked is on the form. One line for each, and the reply says it (component `asked_new`)."""
+    lines = []
+    components = {c.get("key"): c for c in plan.get("components") or [] if isinstance(c, dict)}
+    for page in planrules.pages(plan):
+        for section in page.get("sections") or []:
+            match = (components.get(section.get("component")) or {}).get("library_match") or {}
+            if not match.get("name") or match.get("answer"):
+                continue
+            for question in (match.get("holds") or {}).get("questions") or []:
+                field = next((f for f in section.get("fields") or [] if question.get("source_id") and f.get("source_id") == question["source_id"]), None)
+                own = (question.get("to") or [{}])[0]
+                differs = [key for key in ("label", "required") if field is not None and key in own and holds(plan, "field", field_id(field), key)
+                           and (planrules._norm(own[key]) != planrules._norm(field.get(key)) if key == "label" else bool(own[key]) != bool(field.get(key)))]
+                # Its layout, controls, help and choices are its own as well: what was asked of them is on the form only when it is built new
+                differs = differs or [key for key in LAID_OUT if field is not None and holds(plan, "field", field_id(field), key)]
+                if differs:
+                    match["answer"] = "new"
+                    what = ("is worded" if differs == ["label"] else f"is {'required' if field.get('required') else 'optional'}" if differs[0] in ("label", "required")
+                            else "is drawn")
+                    components[section["component"]]["asked_new"] = {"name": match.get("label") or match["name"], "question": str(field.get("label")), "why": what}
+                    lines.append(f"{title_of(section)}: built new, for the change asked on {field.get('label')!r}")
+                    break
+    return lines
+
+
+def new_lines(plan: dict) -> list[str]:
+    """For the reply: each component of the org a change took off the form."""
+    titles = {s.get("component"): title_of(s) for p in planrules.pages(plan) for s in p.get("sections") or []}
+    return [f"{titles[c['key']]} is built new and does not reuse your {c['asked_new']['name']}, where {c['asked_new']['question']} {c['asked_new']['why']} differently than you asked."
+            for c in plan.get("components") or [] if isinstance(c, dict) and c.get("asked_new") and c.get("key") in titles and c.get("decision") != "reuse"]
+
+
+def lost(plan: dict, asked: dict) -> bool:
+    """The design itself no longer holds what this row asked: a rule wrote over it."""
+    now = find(plan, asked["what"], asked["id"]).get(asked["key"])
+    same = asked["key"] == "label" and _plain(now) == _plain(asked["value"]) or asked["key"] == "options" and labels(now) == labels(asked["value"])
+    return not same and json.dumps(now) != json.dumps(asked["value"]) and not (asked["value"] in (None, "", False) and now in (None, "", False))

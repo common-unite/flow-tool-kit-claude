@@ -28,9 +28,16 @@ def density(plan: dict):
     return (((plan.get("principles") or {}).get("clear") or {}).get("help.density") or {}).get("choice")
 
 
+def asked(plan: dict, section: dict, *keys: str) -> bool:
+    """The person set one of these on this section in the review (form-design's askedfor.py): no house rule of the wording refuses it."""
+    ident = section.get("asked_id") or section.get("component")
+    return any(isinstance(r, dict) and r.get("what") == "section" and r.get("id") == ident and r.get("key") in keys for r in plan.get("asked") or [])
+
+
 def needs_subtitle(plan: dict, section: dict) -> bool:
-    return (bool(section.get("Header_Title__c")) and section.get("Show_Header__c") is not False
-            and density(plan) != "clean" and not is_original(plan))
+    # a box that goes on with the one above it (placing.boxes) gets its line from the draw (consistency.box_lines), when its questions make one
+    return (bool(section.get("Header_Title__c")) and not section.get("continues") and section.get("Show_Header__c") is not False
+            and density(plan) != "clean" and not is_original(plan) and not asked(plan, section, "Header_Subtitle__c"))
 
 
 def short(plan: dict, page: dict) -> bool:

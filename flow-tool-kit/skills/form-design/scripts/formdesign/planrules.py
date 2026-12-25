@@ -700,7 +700,7 @@ def page_headings(plan: dict) -> dict | None:
     if str(banner.get("subtitle") or "").strip():
         return {"pattern": "page", "why": "the template has its own subtitle, so each page gets a Stacked page header with its title and what to know"}
     long_pages = [str(p.get("Page_Label__c") or f"page {i}") for i, p in enumerate(pages(plan), 1)
-                  if len(p.get("sections") or []) > SIMPLE_SECTIONS or float(p.get("Estimated_Time__c") or 0) > SIMPLE_MINUTES or p.get("Details__c")]
+                  if len(p.get("sections") or []) > SIMPLE_SECTIONS or float(p.get("Estimated_Time__c") or 0) > SIMPLE_MINUTES or p.get("Details__c") or p.get("intro_in_banner")]
     if long_pages:
         return {"pattern": "page", "why": f"pages that need explaining ({'; '.join(long_pages)}), so each page gets a Stacked page header with its title and what to know"}
     return {"pattern": "banner", "why": "a very simple form: no template subtitle and short pages, so each page's title is the Compact banner's subtitle"}
@@ -1396,10 +1396,13 @@ def dropped_visible_problems(plan: dict, ir: dict | None) -> list[str]:
     by_id = {str(f.get("id")): f for f in (ir or {}).get("fields") or []}
     placed, inside, of_card = _placed_in(plan), asked_inside(plan, ir), card_ids(ir)
     problems, cards, asks = [], [], {str(f.get("id")) for f in not_carried(plan, ir)}
+    boxes = {str(f.get("source_id")) for box in plan.get("left_off") or [] for f in box["section"].get("fields") or []}
     for drop in plan.get("dropped") or []:
         if not isinstance(drop, dict) or str(drop.get("source_id")) in asks:
             continue
         field = by_id.get(str(drop.get("source_id")))
+        if str(drop.get("source_id")) in boxes:  # nobody could answer it (emptybox.py): the reply says where it went
+            continue
         if field is None or not seen_in_source(field) or held_by(plan, drop, inside, placed) or unasked_statement(plan, drop):
             continue
         if str(field.get("id")) in of_card:
@@ -1764,6 +1767,10 @@ def record_questions(plan: dict) -> tuple[list, list, list]:
             # A packaged block field is a Form Submission field whatever object the row names: Contact has no
             # Contact1_Email__c, so a row "object Contact, field Contact1_Email__c" still asks it on Form Submission
             asked = [f for f in section.get("fields") or [] if str(f.get("field") or "").removeprefix("FlowToolKit__") in OWN_FIELDS[obj]]
+            held = [f for f in asked if str(f.get("source_id") or f.get("field") or f.get("label")) in (section.get("held_together") or [])]  # placing.together
+            if obj == "Contact":
+                placed |= {str(f["field"]).removeprefix("FlowToolKit__") for f in held}
+            asked = [f for f in asked if not any(f is h for h in held)]
             names = {str(f["field"]).removeprefix("FlowToolKit__") for f in asked}
             if not asked:
                 continue

@@ -283,7 +283,7 @@ def check(plan: dict, base=None, project: dict | None = None, types=None) -> tup
             if copyrules.needs_subtitle(plan, section) and not section.get("Header_Subtitle__c"):
                 errors.append(f"{sw}: every titled section has a one-line description (Header_Subtitle__c)")
             subtitle = section.get("Header_Subtitle__c")
-            if titled and subtitle and not section.get("subtitle_source") and consistency.restates_title(subtitle, section.get("Header_Title__c")):
+            if titled and subtitle and not section.get("subtitle_source") and not copyrules.asked(plan, section, "Header_Title__c", "Header_Subtitle__c") and consistency.restates_title(subtitle, section.get("Header_Title__c")):
                 # issue 476, Q56: a subtitle gives the section's context, never filler and never its title again
                 errors.append(f"{sw}: subtitle {subtitle!r} says nothing the title does not: write a short line of context for this "
                               "section (the source's own words under its heading, else what the section asks), never the generic filler")
