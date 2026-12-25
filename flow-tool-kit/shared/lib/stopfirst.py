@@ -21,7 +21,9 @@ def reason(text: str) -> str:
     """The line that says why: the stop's own words with the first error under them, else the last line."""
     lines = [x.strip() for x in text.splitlines() if x.strip()]
     stop, error = (next((x for x in lines if kind.match(x)), "") for kind in REASON)
-    return " ".join(dict.fromkeys(x for x in (error, stop) if x)) or (lines[-1] if lines else "")
+    more = len({x for x in lines if REASON[1].match(x)}) - 1
+    also = f"({more} more error{'' if more == 1 else 's'} below)" if more > 0 else ""
+    return " ".join(dict.fromkeys(x for x in (error, also, stop) if x)) or (lines[-1] if lines else "")
 
 
 def run(main, *args) -> int:

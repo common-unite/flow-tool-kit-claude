@@ -5,8 +5,9 @@
     ...the whole reply...
     REPLY
 
-Prints READY, or NOT READY with each line left out or changed, to be put in as printed, and that reply is not sent (issue 748, where one went out without
-the two lines this had just named). The same check on the whole reply says READY before it goes. Both are answers, so both exit 0: the person saw "Failed" on a check that worked
+Prints READY, or NOT READY with the draft whole, each line it left out or changed put in, and each line of its own that gives another count than the boards named and taken
+out (issue 776: 37 lines were named to be copied by hand, and the short draft went out as it was). That whole one is checked the same way: it is READY, and only a reply that
+was READY counts as sent (replycheck.ready). One it cannot make whole, for want of the canvas's address, is not handed back as finished. Both are answers, so both exit 0: the person saw "Failed" on a check that worked
 (issue 753). Exit 2: it could not check, and says why.
 The words alone, with no `-`, are checked the same way; with none at all it lists the lines a reply has to carry and exits 0 (issue 769: asked that, it failed, and the reply was
 sent unchecked with no version in it).
@@ -65,14 +66,25 @@ def main(argv=None) -> int:
         print("The lines the reply has to carry, as printed. Write it with them, then check the whole reply before it is sent:\n" + replycheck.HOW.format(command=f"python3 scripts/reply_check.py {args[0]}"))
         print("\n".join(f"- {x}" for x in replycheck.missing(out, "")))
         return 0
+    said, wrong = replycheck.agrees(out, said)
     left = replycheck.missing(out, said)
-    if not left:
-        replycheck.sent(out)
+    if not left and not wrong:
+        replycheck.ready(out)
         print("READY: every line is in it. Send it as it is.")
         return 0
-    print(f"NOT READY: {len(left)} line{'s are' if len(left) != 1 else ' is'} left out or changed, so this reply is not sent yet. "
-          f"Put {'each' if len(left) != 1 else 'it'} in as printed, and check the whole reply again:")
-    print("\n".join(f"- {x}" for x in left))
+    whole = replycheck.whole(out, said)
+    done = "\n".join(whole)
+    still = [*replycheck.missing(out, done), *replycheck.agrees(out, done)[1]]  # the reply handed back passes this very check, or is not called whole
+    why = [f"{len(left)} line{'s are' if len(left) != 1 else ' is'} left out or changed"] if left else []
+    why += [f"{len(wrong)} of the lines below had another number than the boards"] if wrong else []
+    print(f"NOT READY: {', and '.join(why)}, so this reply is not sent yet.")
+    print("".join(f"- {x}\n" for x in left if len(left) < 4 and not x.startswith(replycheck.LINK)) + "".join(f"PUT RIGHT, the boards say otherwise: {x}\n" for x in wrong), end="")
+    if any(x.startswith(replycheck.LINK) for x in still):
+        print(f"WHAT TO ADD: the last line, which is \"{replycheck.LINK.strip()}\" and the address of the canvas these boards were published to. I do not have it, so the reply below ends without it: "
+              "put it under it, then run this check on all of it.")
+    else:
+        print("The reply below is yours made whole. Run this same check on it, as it is: it is READY then, and that one is sent.")
+    print("\n".join(["THE WHOLE REPLY:" if not still else "THE REPLY WITHOUT ITS LAST LINE:", *whole, "END OF THE REPLY"]))
     return 0  # not yet, and no failure: the first words say which
 
 

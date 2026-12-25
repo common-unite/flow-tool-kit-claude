@@ -45,6 +45,7 @@ import sourcequestions  # noqa: E402
 import cardstop  # noqa: E402,F401  the build's own stop, which the draw's check says first
 import carddetails  # noqa: E402  a card's or a bank account's own detail, and what a payment page asks besides (issue 743)
 import paymentstep  # noqa: E402  the payment step, one rule for the canvas, this check and the build (issue 626)
+import buildlist  # noqa: E402  the record's name and the title a visitor reads
 
 LONG_KINDS = ("application", "grant")
 FORM_KINDS = ("survey", "application", "grant", "registration", "intake", "release", "request", "feedback", "other")
@@ -530,21 +531,74 @@ def added_kind(field: dict) -> str:
         return "an address's own parts"
     if str(field.get("source_id") or "").endswith("#last"):
         return "a name asked as first and last"
-    if _bare(str(field.get("field") or "")) in set(SIGNATURE_FIELDS.values()) | set(GUARDIAN_FIELDS.values()):
+    if role(field) in set(SIGNATURE_FIELDS.values()) | set(GUARDIAN_FIELDS.values()):
         return "a signature's printed name and date"
     return "questions of the form's own"
 
 
+def role(field: dict) -> str:
+    """The standard field this one stands for: the org may hold one of that name for something else, and this form's then has a number after it (issue 776)."""
+    return re.sub(r"_\d+__c$", "__c", _bare(str(field.get("field") or "")))
+
+
+def renamed(before: dict, plan: dict, given: list) -> None:
+    """The title and the closed message follow a new name while they were the old one's, and a title these edits set is kept as it was given, a number at its end included
+    (issue 776: a form renamed on its canvas kept the old name in its banner)."""
+    sets = lambda path, now, then: now != then or any("set" in e and e.get("at") == path for e in given)  # noqa: E731
+    template, old = plan.get("template") or {}, before.get("template") or {}
+    banner, keep = template.get("banner") or {}, [k for k in plan.get("keep") or [] if k != "banner.title"]
+    was = {str(old.get("Name") or ""), buildlist.taken(before)} - {""}
+    if banner.get("title") and sets("template.banner.title", banner["title"], (old.get("banner") or {}).get("title")):
+        plan["keep"] = [*keep, "banner.title"]
+    elif template.get("Name") != old.get("Name") and banner.get("title") in was:
+        banner["title"] = buildlist.taken(plan) or template["Name"]
+        plan.update({"keep": keep} if "keep" in plan else {})
+    was |= {buildlist.visible_title(before)} - {""} if banner.get("title") != (old.get("banner") or {}).get("title") else set()  # a title of its own that stays keeps its message
+    if not sets("template.Offline_Message__c", template.get("Offline_Message__c"), old.get("Offline_Message__c")) and template.get("Offline_Message__c") in {closed_message(x) for x in was}:
+        template["Offline_Message__c"] = closed_message(buildlist.visible_title(plan))
+
+
+def own_words_back(plan: dict) -> list[str]:
+    """The visitor's title back over the record's numbered name, in the banner and the closed message (issue 776). Asked on the first draw and with an edit: a canvas the
+    person has seen changes only when something is asked of it."""
+    template, was = plan.get("template") or {}, buildlist.taken(plan)
+    banner, lines = template.get("banner") or {}, []
+    if kept(plan, "banner.title"):  # the title an edit gave
+        return lines
+    if was and banner.get("title") == template["Name"]:
+        banner["title"] = was
+        lines.append(f"template.banner.title: {was}, the title a visitor reads; the record is saved as {template['Name']}")
+    if was and template.get("Offline_Message__c") == closed_message(template["Name"]):
+        template["Offline_Message__c"] = closed_message(buildlist.visible_title(plan))
+        lines.append("template.Offline_Message__c: names the form as a visitor knows it")
+    return lines
+
+
 def signature_assumption(plan: dict) -> str:
     """form-type-rules, Always rules: the signature is required, the guardian's included, as an assumption listed with the
-    draft (issue 465: neither the reply nor the note board said it). "" when the form has no required signature pad."""
-    pads = [(section, f) for _, _, _, section, _ in _sections(plan) for f in section.get("fields") or []
-            if f.get("control") == "SignaturePad" and f.get("required")]
+    draft (issue 465: neither the reply nor the note board said it). "" when the form has no required signature pad.
+    Read from the plan: a pad that is optional is named, and so are the printed name and date nobody has to fill in (issue 776)."""
+    signed = [(section, f) for _, _, _, section, _ in _sections(plan) for f in section.get("fields") or [] if f.get("control") == "SignaturePad"]
+    pads = [(section, f) for section, f in signed if f.get("required")]
     if not pads:
         return ""
-    guardian = any(_bare(str(f.get("field") or "")) == GUARDIAN_FIELDS["pad"] or section.get("condition") for section, f in pads)
+    called = lambda f: str(f.get("label") or "the signature").strip(" :*")  # noqa: E731
+    loose = [called(f) for _, f in signed if not f.get("required")]
+    beside = []
+    for section, pad in pads:
+        own = next((names for names in (GUARDIAN_FIELDS, SIGNATURE_FIELDS) if role(pad) == names["pad"]), {})
+        free = [called(f) for f in section.get("fields") or [] if role(f) in {own.get("print"), own.get("date")} - {None} and not f.get("required")]
+        if free:
+            beside.append(f"{reusedcomponent.named(free)} beside “{called(pad)}” {'is' if len(free) == 1 else 'are'} optional")
+    rest = f" {'; '.join(beside)}." if beside else ""
+    if loose:
+        named = lambda names: reusedcomponent.named([f"“{n}”" for n in names])  # noqa: E731
+        required = [called(f) for _, f in pads]
+        return (f"{named(required)} {'is' if len(required) == 1 else 'are'} required: the standard for a signature, unless you tell me {'it is' if len(required) == 1 else 'one is'} optional. "
+                f"{named(loose)} {'is' if len(loose) == 1 else 'are'} optional.{rest}")
+    guardian = any(role(f) == GUARDIAN_FIELDS["pad"] or section.get("condition") for section, f in pads)
     return ("Every signature is required" + (", the parent or guardian's included when their section shows" if guardian else "")
-            + ": the standard for a signature, unless you tell me one is optional.")
+            + ": the standard for a signature, unless you tell me one is optional." + rest)
 
 
 def address_assumption(plan: dict) -> str:
@@ -1042,14 +1096,14 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
     if not banner.get("height"):
         ch.set(banner, "height", "small", "template.banner.height")
     if not banner.get("title") and template.get("Name"):
-        ch.set(banner, "title", template["Name"], "template.banner.title")
+        ch.set(banner, "title", buildlist.taken(plan) or template["Name"], "template.banner.title")
     if plain_banner(plan):
         ch.set(banner, "image", False, "template.banner.image")
     for key in ("subtitle", "tags") if not is_original(plan) and not is_built(plan) else ():  # the original look keeps the source's time word for word
         if banner.get(key) and with_time(banner[key], plan) != banner[key]:
             ch.set(banner, key, with_time(banner[key], plan), f"template.banner.{key}")
     if not template.get("Offline_Message__c") and template.get("Name") and not kept(plan, "Offline_Message__c"):
-        ch.set(template, "Offline_Message__c", closed_message(template["Name"]), "template.Offline_Message__c")
+        ch.set(template, "Offline_Message__c", closed_message(buildlist.visible_title(plan)), "template.Offline_Message__c")
     assets = plan.get("assets") or {}
     for key, asset in (("imageAsset", assets.get("banner")), ("logoAsset", assets.get("logo"))):
         if asset and not banner.get(key):

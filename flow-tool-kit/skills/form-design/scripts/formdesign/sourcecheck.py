@@ -864,7 +864,11 @@ class Check:
             if field.get("control") == "SignaturePad" and now and not requiredness.says_optional(asked):
                 continue  # a signature is required, the signature pattern's assumption said with the draft (requiredness.py)
             label = source.label(sid)
-            words = f"{label!r} is {requiredness.word(wanted)} on the original and {requiredness.word(now)} on the form"
+            who, are = repr(label), "is"
+            if field.get("control") == "Address" and wanted and asked.get("required") is not True:  # said of the parts it is true of
+                parts = [repr(source.label(i)) for i in run if i in source.by_id and source.by_id[i].get("required") is True]
+                who, are = f"{', '.join(parts[:-1])} and {parts[-1]}" if len(parts) > 1 else parts[0], "are" if len(parts) > 1 else "is"
+            words = f"{who} {are} {requiredness.word(wanted)} on the original and {requiredness.word(now)} on the form"
             if text_of(field.get("required_change")):
                 self.add(NOTE, "required", f"{words}. Recorded in the plan: {clip(field.get('required_change'), 120)}", sid)
             else:

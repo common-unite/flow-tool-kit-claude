@@ -41,11 +41,23 @@ def place_on_objects(plan: dict) -> None:
                 comp = components.get(section.get("component"))
                 if not hits or comp is None or comp.get("object") not in (None, "", obj, "FlowToolKit__Form_Submission__c", "Form_Submission__c"):
                     continue
+                if lone(section, hits):
+                    section["held_together"] = [askedfor.field_id(f) for f in hits]
+                    break
                 rest = onto(plan, page, section, comp, obj, hits)
                 if rest:
                     components[rest["component"]] = plan["components"][-1]
                     todo.append(rest)  # it may hold another object's questions (an organization's name beside the person's)
                     break
+
+
+def lone(section: dict, hits: list) -> bool:
+    """One question of this section would be left in an untitled box of its own by moving the others to their record (issue 776: Preferred Name under About You). The
+    section stays whole then, on the Form Submission's own fields for that record, from which the conversion fills it (`together` does the same for a person's own grouping)."""
+    if any(addressparts.plan_variant(f) for f in section.get("fields") or []):
+        return False  # an address saves on the record it is mapped to, by its own row
+    rest = [f for f in section.get("fields") or [] if f.get("field") and not any(f is h for h in hits) and not addressparts.plan_variant(f)]
+    return len(rest) == 1 and len(hits) > 0 and str(rest[0].get("object") or "Form_Submission__c").removeprefix("FlowToolKit__") == "Form_Submission__c"
 
 
 def onto(plan: dict, page: dict, section: dict, comp: dict, obj: str, asked: list) -> dict | None:
@@ -250,7 +262,7 @@ def together(before: dict, plan: dict) -> list[str]:
             if moved:
                 names = f"{', '.join(moved[:-1])} and {moved[-1]}" if len(moved) > 1 else moved[0]
                 one = len(moved) == 1
-                change = (f"{askedfor.title_of(section)} holds questions about more than one record, as you asked, so the {'answer' if one else 'answers'} to {names} "
+                change = (f"{askedfor.title_of(section)} holds questions about more than one record now, so the {'answer' if one else 'answers'} to {names} "
                           f"{'is' if one else 'are'} saved on the form submission first, and the conversion fills the record from there")
                 plan.setdefault("changes_from_source", []).append({"change": change, "kind": "web", "why": "one section saves to one record", "always_shown": True})
                 said.append(f"{', '.join(moved)}: on the Form Submission field each was mapped to, in {askedfor.title_of(section)}")

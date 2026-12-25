@@ -2,13 +2,15 @@
 
 Three rules, and no judgment of a script's on what the person meant:
 
-1. **The first draw** draws the design system's own control, always (`at_first`). Where the chat marks that the person asked for another one (``grade | radio | asked`` in
-   the spec), the reply offers it in one line. A mark that is wrong costs a line, never a limit. Where the source's own radio buttons became a dropdown, the reply says which.
+1. **The first draw** draws the design system's own control, always (`at_first`). Where a spec line asks for another one, or an edit sets one, or gives a question more choices
+   than its control takes, before a first reply was called READY (replycheck.first_sent), the reply offers it in one line: nothing has to be marked and no spec sent again. The
+   line says what the design asked for, which is true whoever asked (issue 776). Where the source's own radio buttons became a dropdown, the reply says which.
 2. **The person's yes, or any later ask, is an edit**: it is drawn, recorded (askedfor.py) and said, with its way back (`settle`, ``plan["past_limit"]``).
 3. **A redraw changes no control**: a canvas from before these rules that holds twelve radio buttons keeps them until an edit names that question.
 
-The offers and swaps of the first draw stay in ``plan["at_first"]`` until the first edit of the drawn design, so they are said in the first reply alone. The plan's question holds
-the control that is drawn, and the build writes that one; these rows are read by the reply and by the notes' board only.
+Each offer and swap stays in ``plan["at_first"]`` until the person answers that one: an edit that names the question's control, after the first reply was READY. No publish, no
+redraw and no other edit takes it away. The plan's question holds the control that is drawn, and the build writes that one; these rows are read by the reply and by the notes'
+board only.
 
 Python 3 standard library only.
 """
@@ -41,16 +43,17 @@ def _asked(plan: dict, f: dict) -> bool:
 
 
 def mark(plan: dict, f: dict, asked: bool) -> str | None:
-    """A control a spec line gives a question. Past its limit it is not drawn on the first canvas: kept on the question where the chat says the person asked for it, for
-    the reply to offer. A line for the chat either way."""
-    f.pop("asked_control", None)
+    """A control a spec line gives a question. Past its limit it is not drawn on the first canvas: kept on the question for the reply to offer, on a line of its own where
+    the spec marks it `asked`, though the source has the same control."""
+    f.pop("asked_control", None), f.pop("asked_said", None)
     if not _past(plan, f):
         return None
+    f["asked_control"] = f.get("variant") or "standard"
     if asked:
-        f["asked_control"] = f.get("variant") or "standard"
+        f["asked_said"] = True
     drawn = _drawn(f["control"], f.get("variant") or "standard")
-    says = "the reply offers it" if asked else 'when the person asked for it, the word "asked" on its line has the reply offer it'
-    return f"{_label(f)} as {drawn} is past what the design system recommends for {len(ladder.options(f))} choices, so the first canvas has {BACK[f['control']]}: {says}"
+    return (f"{_label(f)} as {drawn} is past what the design system recommends for {len(ladder.options(f))} choices, so the first canvas has {BACK[f['control']]} "
+            "and the reply offers the other: nothing to do")
 
 
 BACK = {"Picklist": "a dropdown", "MultiPicklist": "check boxes"}
@@ -73,33 +76,63 @@ def _questions(plan: dict):
                 yield from ((page, f) for f in section.get("fields") or [])
 
 
-def at_first(plan: dict, first: bool) -> list[str]:
-    """The first draw's own rule: every control past its limit is the design system's, whoever set it."""
+NOT_YET = "OFFERED, NOT DRAWN: "
+
+
+def early(before: dict, plan: dict, named: set = frozenset()) -> set[str]:
+    """The questions whose control or choices these edits set, by their id: what they changed, and what they named though it was so already."""
+    of = lambda f: (f.get("control"), f.get("variant"), ladder.options(f))  # noqa: E731
+    was = {askedfor.field_id(f): of(f) for _, f in _questions(before)}
+    return {i for _, f in _questions(plan) if (i := askedfor.field_id(f)) in named or was.get(i) != of(f)}
+
+
+def redone(before: dict, plan: dict) -> set[str]:
+    """The questions these edits gave another control, whatever they wrote to do it: the value itself, the whole question, or the section it is in."""
+    of = lambda f: (f.get("control"), f.get("variant") or "standard")  # noqa: E731
+    was = {askedfor.field_id(f): of(f) for _, f in _questions(before)}
+    return {i for _, f in _questions(plan) if was.get(i := askedfor.field_id(f), of(f)) != of(f)}
+
+
+def at_first(plan: dict, first: bool, early: set | None = None) -> list[str]:
+    """The first canvas's own rule: every control past its limit is the design system's, whoever set it. It holds until a first reply was READY: what an edit
+    before then set (`early`), or took past its limit with more choices, is offered and not drawn (issue 776). A redraw changes no control."""
     lines = []
-    for _, f in _questions(plan) if first and not planrules.is_built(plan) else []:
-        if _past(plan, f):
+    for _, f in _questions(plan) if (first or early) and not planrules.is_built(plan) else []:
+        set_ = askedfor.field_id(f) in (early or ())
+        if not first and not set_:
+            continue
+        if _past(plan, f) and set_:
+            f.update(asked_control=f.get("variant") or "standard", asked_said=True)
+            plan["asked"] = [r for r in plan.get("asked") or [] if not (r.get("what") == "field" and r.get("id") == askedfor.field_id(f) and r.get("key") in ("variant", "control"))]
+            f["variant"] = dslimits.instead(f["control"])
+            lines.append(f"{NOT_YET}{_label(f)} keeps {BACK[f['control']]} on the first canvas, and the reply below offers {_drawn(f['control'], f['asked_control'])}. "
+                         "Once reply_check.py has called that reply READY and the person has said yes to it, the same edit draws it")
+        elif _past(plan, f):
             lines.append(f"{_label(f)}: {f.get('variant') or 'standard'} is past the design system's limit, so the first canvas has {BACK[f['control']]}")
             f["variant"] = dslimits.instead(f["control"])
     return lines
 
 
-def said_first(plan: dict, ir: dict | None, first: bool, edited: bool) -> list[str]:
-    """Writes ``plan["at_first"]`` as the first draw is drawn: what the person asked for that it does not have, and the source's own radio buttons it draws as a dropdown.
-    The first edit of a drawn design takes it away: the reply to it is another one. A line when it changed."""
-    was = plan.get("at_first")
-    if not first:
-        if edited:
-            plan.pop("at_first", None)
-            for _, f in _questions(plan):
-                f.pop("asked_control", None)
-        return ["what the first canvas offered is no longer offered"] if was and edited else []
-    source, rows = {str(f.get("id")): f for f in (ir or {}).get("fields") or []} if planrules.has_source_form(plan) else {}, []
+def said_first(plan: dict, ir: dict | None, first: bool, answered: set = frozenset()) -> list[str]:
+    """Writes ``plan["at_first"]``: what the design asked for that the canvas does not have, and the source's own radio buttons it draws as a dropdown. `first`: no first
+    reply was READY yet, so every one is found; later only those already offered stay. `answered`: the questions whose control the person's own edit named, the one thing
+    that takes an offer away. A line when it changed."""
+    was, source, rows = plan.get("at_first"), {str(f.get("id")): f for f in (ir or {}).get("fields") or []} if planrules.has_source_form(plan) else {}, []
+    offered = {r.get("id") for r in was or []}
     for page, f in _questions(plan):
+        ident = askedfor.field_id(f)
+        if ident in answered:
+            f.pop("asked_control", None), f.pop("asked_said", None)
+            continue
         control, variant, wanted = f.get("control"), f.get("variant") or "standard", f.get("asked_control")
-        row = {"id": askedfor.field_id(f), "label": _label(f), "control": control, "choices": len(ladder.options(f))}
-        if wanted and control in BACK and variant == dslimits.instead(control):
-            rows.append({**row, "asked": wanted, "longer": _longer(plan, page, f, wanted, variant)})
-        elif control == "Picklist" and variant == dslimits.LONG_LIST and row["choices"] > dslimits.HOUSE_RADIO and _radios(source.get(str(f.get("source_id")))):
+        if not first and ident not in offered:
+            continue
+        row = {"id": ident, "label": _label(f), "control": control, "choices": len(ladder.options(f))}
+        radios = control == "Picklist" and variant == dslimits.LONG_LIST and _radios(source.get(str(f.get("source_id"))))  # the source's own circles: `swaps` says so
+        if wanted and control in BACK and variant == dslimits.instead(control) and (f.get("asked_said") or not radios or wanted != "radio"):
+            fits = dslimits.fits(control, wanted, row["choices"], _public(plan))
+            rows.append({**row, "asked": wanted, **({"fits": True} if fits else {}), "longer": _longer(plan, page, f, wanted, variant)})
+        elif radios and row["choices"] > dslimits.HOUSE_RADIO:
             rows.append({**row, "source": "radio"})
     plan.pop("at_first", None)
     if rows and not planrules.is_built(plan):
@@ -129,12 +162,12 @@ def settle(plan: dict) -> list[str]:
                 back = dslimits.instead(control)
                 out.append({"id": ident, "label": str(f.get("label") or "").strip(" :*"), "control": control, "variant": variant, "choices": count,
                             **({"most": dslimits.PICKLIST_MOST[variant]} if control == "Picklist" else {}), "recommended": back, "longer": _longer(plan, page, f, variant, back),
-                            "why": "the person asked for it" if _asked(plan, f) else "the person gave it more choices"})
+                            "why": "an edit asked for it" if _asked(plan, f) else "an edit gave it more choices"})
     if out:
         plan["past_limit"] = out
     else:
         plan.pop("past_limit", None)
-    return ["what the person asked for past the design system's limits is written down"] if plan.get("past_limit") != before else []
+    return ["what was asked for past the design system's limits is written down"] if plan.get("past_limit") != before else []
 
 
 def _said(row: dict) -> tuple[str, str]:
@@ -146,19 +179,28 @@ def _said(row: dict) -> tuple[str, str]:
     return drawn, f"The design system uses a dropdown above {row['most']} choices, because {why}"
 
 
+def again(plan: dict, named: set) -> list[str]:
+    """The lines of the questions whose control or choices this edit set past the limit, drawn or held back: said with that edit, however often they were said before."""
+    return lines({k: [r for r in plan.get(k) or [] if r["id"] in named] for k in ("past_limit", "at_first")})
+
+
 def lines(plan: dict) -> list[str]:
-    """For the reply: one line for each, with its way back; on the first canvas what the person asked for and does not see yet."""
+    """For the reply: one line for each, with its way back; and what the design asked for and does not have yet."""
     out = []
     for row in plan.get("past_limit") or []:
         drawn, why = _said(row)
-        out.append(f"“{row['label']}” is drawn as {drawn}, as you asked. {why}. Say the word and I will switch it back." if row["why"] == "the person asked for it" else
+        out.append(f"“{row['label']}” is drawn as {drawn}. {why}. Say the word and I will switch it back." if row["why"] == "an edit asked for it" else
                    f"“{row['label']}” is still drawn as {drawn}, now with {row['choices']} choices. {why}. Say the word and I will switch it.")
     for row in plan.get("at_first") or []:
         if row.get("asked"):
             drawn = _drawn(row["control"], row["asked"])
             longer = f" ({drawn} would make the page {row['longer']:,} px longer)" if row["longer"] > 0 else ""
+            if row.get("fits"):
+                out.append(f"The design asked for {drawn} on {row['label']}, and with {row['choices']} choices the design system takes {'them' if drawn.endswith('buttons') else 'it'} there. "
+                           f"The form has {BACK[row['control']]} now. Say the word and I will change it.")
+                continue
             uses = f"With {row['choices']} choices the design system uses {BACK[row['control']]}" if row["control"] == "Picklist" else f"On a public form the design system uses {BACK[row['control']]}"
-            out.append(f"You asked for {drawn} on {row['label']}. {uses}{longer}. Say the word and I will make {'them' if drawn.endswith('buttons') else 'it'} {drawn}.")
+            out.append(f"The design asked for {drawn} on {row['label']}. {uses}{longer}. Say the word and I will make {'them' if drawn.endswith('buttons') else 'it'} {drawn}.")
     return out
 
 

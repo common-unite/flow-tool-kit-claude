@@ -11,7 +11,7 @@ import pathlib
 import re
 
 FILE, SENT = "reply.json", "reply-sent.json"
-HOW = "Before you send the reply below, once: {command} - <<'REPLY' ... your whole reply ... REPLY. It prints READY, or each line that is left out: only a reply it calls READY is sent, with the plugin's version as its second line; a shorter one of your own leaves out what the person has to know."
+HOW = "Before you send the reply below: {command} - <<'REPLY' ... your whole reply ... REPLY. It prints READY, or your reply whole with each line it left out put in: give it that one the same way, and send it once it is READY. A change after a reply that never was READY prints the first one whole again."
 LINK = "Your canvas: "
 COUNTED = re.compile(r"^(\d+)\. ")
 
@@ -21,23 +21,64 @@ def lines(reply: list) -> list[str]:
     itself, in brackets, nor the words over the counted list."""
     from . import closing
     end = reply.index("END OF THE REPLY") if "END OF THE REPLY" in reply else len(reply)
-    head = closing.SAID.split("{n}")[0]
-    return [COUNTED.sub("", x) for x in reply[1:end] if x.strip() and not x.startswith(("(", head))]
+    heads = tuple(x.split("{n}")[0] for x in (closing.SAID, closing.CHANGED))
+    return [COUNTED.sub("", x) for x in reply[1:end] if x.strip() and not x.startswith(("(", *heads))]
 
 
-def keep(out: pathlib.Path, reply: list) -> None:
+def keep(out: pathlib.Path, reply: list, whole: list | None = None) -> None:
+    """The printed reply's own lines, and every line that stands with it (`whole`, a change's reply says the new ones alone)."""
     out.mkdir(parents=True, exist_ok=True)
-    (out / FILE).write_text(json.dumps({"lines": lines(reply)}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out / FILE).write_text(json.dumps({"lines": lines(reply), "stands": lines(whole or reply)}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def sent(out: pathlib.Path) -> None:
-    """The reply was called READY, so the person has it: what a first reply asks once is not asked by the next. Beside the canvas's files, which a redraw can clear."""
-    ((out.parent if out.name == "design" else out) / SENT).write_text("{}\n", encoding="utf-8")
+def _mark(out: pathlib.Path) -> pathlib.Path:
+    """Beside the canvas's files, which a redraw can clear."""
+    return (out.parent if out.name == "design" else out) / SENT
+
+
+def _read(path: pathlib.Path) -> dict:
+    try:
+        held = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return held if isinstance(held, dict) else {}
+
+
+def ready(out: pathlib.Path) -> None:
+    """A reply was READY. The one thing that says a reply was sent (issue 776): no draw, no publish and no reply that was NOT READY does. What stood with it is what a
+    change's reply need not say again; a build's reply holds no first one."""
+    kept, held = _read(out / FILE), _read(_mark(out))
+    _mark(out).write_text(json.dumps({**held, "ready": True, **({"stood": kept["stands"]} if "stands" in kept else {})}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def was_sent(folder: pathlib.Path) -> bool:
-    """Whether a reply about this form was sent in this chat; its canvas can be one it shares with other forms."""
-    return any((at / SENT).is_file() for at in (folder, folder.parent))
+    """Whether a reply about this form was READY in this chat; its canvas can be one it shares with other forms."""
+    return any(_read(at / SENT).get("ready") for at in (folder, folder.parent))
+
+
+def stood(out: pathlib.Path) -> set[str] | None:
+    """Every line that stood when a design's reply was last READY; None while none was, so its first reply is still owed."""
+    held = _read(_mark(out)).get("stood")
+    return None if held is None else set(held)
+
+
+def from_elsewhere(out: pathlib.Path, canvas_url: str | None) -> None:
+    """Written down before the first draw here of a canvas that was drawn in another chat, or was read from its link: its person has seen it."""
+    if (canvas_url and not (out / "project" / "canvas.json").exists() or "read_at" in _read(out / "publish-state.json")) and not _read(_mark(out)).get("elsewhere"):
+        _mark(out).parent.mkdir(parents=True, exist_ok=True)
+        _mark(out).write_text(json.dumps({**_read(_mark(out)), "elsewhere": True}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def new_design(out: pathlib.Path) -> None:
+    """A design nobody has seen is drawn here: no reply about it was READY."""
+    held = {k: v for k, v in _read(_mark(out)).items() if k not in ("stood", "elsewhere")}
+    if _mark(out).is_file():
+        _mark(out).write_text(json.dumps(held, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def first_sent(out: pathlib.Path) -> bool:
+    """Whether the person has read this design's offers: its first reply was READY, or it came here as a canvas they had."""
+    return stood(out) is not None or bool(_read(_mark(out)).get("elsewhere"))
 
 
 def _plain(text) -> str:
@@ -51,6 +92,68 @@ def missing(out: pathlib.Path, said: str) -> list[str]:
     kept = json.loads((out / FILE).read_text(encoding="utf-8")).get("lines") or []
     text = f" {_plain(said)} "
     return [x for x in kept if not (_linked(x, said) if x.startswith(LINK) else f" {_plain(x)} " in text)]
+
+
+NUMBERS = "zero one two three four five six seven eight nine ten eleven twelve".split()
+SHAPES = re.compile(r"^(?:The build creates the form template\b|Your original asks \d|The library I used is|Your org's library)|\bversion \d+\.\d+|\d px\b")  # the lines of ours that count something
+
+
+def _masked(text) -> tuple[list[str], list[str]]:
+    """(the words with every number out and no word's plural, the numbers): what a line is, whatever it counts. "a page" is one page."""
+    text = re.sub(r"\ban? (?=(?:minute|hour|day|week|month)\b)", "1 ", re.sub(r"(?<=\d),(?=\d{3})", "", COUNTED.sub("", str(text).lstrip("-*\u2022 \t"))))
+    words = _plain(text).split()
+    number = lambda w: w if w.isdigit() else str(NUMBERS.index(w)) if w in NUMBERS else ""  # noqa: E731
+    return ["#" if number(w) else {"are": "is", "were": "was"}.get(w, w.removesuffix("s")) for w in words], [number(w) for w in words if number(w)]
+
+
+def agrees(out: pathlib.Path, said: str) -> tuple[str, list[str]]:
+    """(the draft with each of our own counting lines right again, those it had with another number): beside the printed line with the right one, a person read two different
+    numbers (issue 776). Only a line of our own shape, from its first word on, is ever touched: what else the draft says, numbers and all, is the writer's and stays as it is."""
+    kept = _read(out / FILE)
+    ours = [(x, *_masked(x)) for x in dict.fromkeys([*(kept.get("lines") or []), *(kept.get("stands") or [])]) if SHAPES.search(COUNTED.sub("", x))]
+    rows, wrong, there = said.splitlines(), [], {_plain(COUNTED.sub("", x.lstrip("-*\u2022 \t"))) for x in said.splitlines()}
+    for n, row in enumerate(rows):
+        words, numbers = _masked(row)
+        of = [(sum(a == b for a, b in zip(numbers, its)), x) for x, shape, its in ours if numbers and shape[:len(words)] == words and "#" in words]
+        if not of or any(same == len(numbers) for same, _ in of):
+            continue
+        right = max(of, key=lambda x: x[0])[1]
+        wrong.append(row.strip())
+        lead = re.match(rf"[-*\u2022 \t]*(?:{COUNTED.pattern.lstrip('^')})?", row).group()  # its bullet or its number in the list is not part of the count
+        rows[n] = None if _plain(right) in there else lead + COUNTED.sub("", right)
+        there.add(_plain(right))
+    return "\n".join(x for x in rows if x is not None) if wrong else said, wrong
+
+
+REAL = re.compile(r"https://claude\.ai/(?:[\w-]+/)+[\w-]{12,}(?:[?#][^\s)>\]]*)?")
+
+
+def _is_link(row: str) -> bool:
+    """The one line that only gives the canvas's address, or a place for it: "Your canvas looks right to me" is the writer's own."""
+    bare = lambda kept: _plain(re.sub(r"https?://\S+|<[^>]*>", " ", re.sub(r"\[([^\]]*)\]\([^)]*\)", kept, row)))  # noqa: E731
+    return any(re.fullmatch(r"your canvas(?: (?:is|here|at|now|link|ready))*", bare(kept)) for kept in (r" \1 ", " "))  # a link says what its writer likes
+
+
+def whole(out: pathlib.Path, said: str) -> list[str]:
+    """The draft with each line it leaves out put in, in the printed order (issue 776: a short draft was refused with 37 lines to copy, and was sent as it was), and every
+    line of its own as it was written, in its order. What stands under the opening goes there, the rest after the draft's own words, and the canvas link ends it: the canvas's
+    own address where the draft or the draw has one, no line at all where neither does."""
+    kept, left = json.loads((out / FILE).read_text(encoding="utf-8")).get("lines") or [], missing(out, said)
+    rows = said.strip("\n").splitlines()
+    link = [x for x in kept if x.startswith(LINK)][-1:]
+    if link and link[0] in left:  # none, or one that goes elsewhere
+        rows = [x for x in rows if not _is_link(x)]
+        own = {_address(x): x.rstrip(".,;:!") for x in REAL.findall(said)}
+        link = link if link[0].removeprefix(LINK).startswith("http") else [f"{LINK}{x}" for x in own.values()] if len(own) == 1 else []
+    elif link:
+        at = max(n for n, x in enumerate(rows) if _is_link(x))
+        link, rows = rows[at:], rows[:at]
+    head = 1 + next((n for n, x in enumerate(kept[:6]) if x.startswith(("The library I used is", "Your org's library"))), 2 if len(kept) > 2 else 0)
+    top = [x for x in kept[1:head] if x in left]
+    rest = [x for x in kept[head:] if x in left and not x.startswith(LINK)]
+    opening = [kept[0]] if kept and kept[0] in left else rows[:1]
+    rows = rows if kept and kept[0] in left else rows[1:]
+    return [*opening, *top, *rows, *[f"- {x}" if len(rest) > 1 else x for x in rest], *link]
 
 
 def _to(text: str) -> list[str]:
@@ -69,6 +172,6 @@ def _address(url: str) -> str:
 def _linked(line: str, said: str) -> bool:
     """Whether the draft's canvas line goes to the canvas, and nowhere else: to the printed address, or, where the draw knew none yet, to a real one."""
     rows = [x for x in said.splitlines() if x.strip()]
-    found = [_to(x) or _to(rows[n + 1] if n + 1 < len(rows) else "") for n, x in enumerate(rows) if re.match(r"[\W_]*your canvas\b", x, re.I)]
-    url, real = line.removeprefix(LINK).strip(), re.compile(r"https://claude\.ai/(?:[\w-]+/)+[\w-]{12,}(?:[?#]\S*)?")
+    found = [_to(x) or _to(rows[n + 1] if n + 1 < len(rows) else "") for n, x in enumerate(rows) if _is_link(x)]
+    url, real = line.removeprefix(LINK).strip(), REAL
     return bool(found) and all(len(to) == 1 and (to[0] == _address(url) if url.startswith("http") else real.fullmatch(to[0])) for to in found)

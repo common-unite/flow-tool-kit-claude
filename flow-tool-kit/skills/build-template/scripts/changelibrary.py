@@ -98,6 +98,8 @@ def shown(form: str, by_page: list, stay: list) -> dict:
 def made(plan: dict, state: dict, held) -> dict:
     """What add-built takes: the form as it is now, and each field a change made that the library does not have yet, with the set that opens it."""
     out = {"forms": [{"Id": state["ids"]["template"], **askedbefore.on_form(state[LISTED], plan)}]}
+    if header := cb.ownheader.row(state):
+        out["components"] = [header]
     new: dict = {}
     for obj, field in newfields.new_fields(plan):
         obj, name = guestread.object_of(obj, None), str(field["field"]).replace("*__", "")

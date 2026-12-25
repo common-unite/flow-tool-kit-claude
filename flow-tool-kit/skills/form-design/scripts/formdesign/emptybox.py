@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import shlex
 
 from . import askedfor, conditions, planrules
 import paymentstep  # noqa: E402  the shared lib, on the path through planrules
@@ -123,7 +124,64 @@ def doubt(plan: dict, ir: dict | None) -> str:
         return ""
     one = len(stays) == 1
     return (f"{_names(stays)} {'is' if one else 'are'} still on the form, though the payment is left out. Should I keep {'it' if one else 'them'}, or leave {'it' if one else 'them'} out "
-            f"with the payment? {'It stays' if one else 'They stay'} until you say")
+            f"with the payment? {'It stays' if one else 'They stay'} until you say"
+            + (f", and nobody has to fill {'it' if one else 'them'} in before that" if any(f.get("waits_required") for p in planrules.pages(plan) for s in p.get("sections") or [] for f in s.get("fields") or []) else ""))
+
+
+WAITS = "nobody has to answer it while the payment is left out and you have not said whether it stays"
+
+
+def _theirs(plan: dict, f: dict) -> bool:
+    """The person said of this one whether it has to be filled in: that stands, whatever is said of the address after it."""
+    return askedfor.holds(plan, "field", askedfor.field_id(f), "required")
+
+
+def _as_one(plan: dict, group: list) -> bool:
+    """An address when the person said it of one part: Flow Tool Kit's Address takes one setting for the whole address, so the parts nobody named follow, and none of it waits."""
+    address = [f for f in group if f.get("control") == "Address"]
+    said = [f for f in address if _theirs(plan, f)]
+    for f in address if said else []:
+        f.pop("waits_required", None)
+        if not _theirs(plan, f):
+            f["required"] = any(x.get("required") for x in said)
+        if f.get("required_change") in (WAITS, askedfor.SAID):
+            f.pop("required_change")
+        if not f["required"]:
+            f.setdefault("required_change", askedfor.SAID)
+    return bool(said)
+
+
+def required_back(plan: dict) -> list[str]:
+    """The questions of a billing address that wait for the person's word, required again as the form has them, so every rule judges the whole form. `hold_required` comes last."""
+    was = []
+    for section in (s for p in planrules.pages(plan) if not planrules.is_built(plan) for s in p.get("sections") or []):
+        waited = [f for f in section.get("fields") or [] if f.pop("waits_required", False)]
+        for f in waited:
+            f["required"] = bool(f.get("required")) if _theirs(plan, f) else True
+            if f.get("required_change") == WAITS:
+                f.pop("required_change")
+                f.update({} if f["required"] else {"required_change": askedfor.SAID})
+            was.append(askedfor.field_id(f))
+        _as_one(plan, section["fields"] if waited else [])
+    return was
+
+
+def hold_required(plan: dict, ir: dict | None, was: list, may: bool) -> list[str]:
+    """A billing address the reply asks about stays on the form, and nobody has to fill it in before that is answered (issue 776: with the payment left out, everyone
+    was made to type a billing address). `may`: on the first draw or with an edit; a canvas the person has seen changes for nothing else."""
+    open_, now = doubt(plan, ir) if may or was else "", []
+    ids, followed = {str(f["id"]) for f in offered(plan, ir)} if open_ else set(), False
+    for section in (s for p in planrules.pages(plan) for s in p.get("sections") or []):
+        held = [section["fields"][n] for n in _billing(section, ids)]
+        before = json.dumps(held)
+        settled = _as_one(plan, held)
+        followed = followed or json.dumps(held) != before
+        for f in held:
+            if f.get("required") and not _theirs(plan, f) and not (settled and f.get("control") == "Address"):
+                f.update(required=False, waits_required=True)
+                f.setdefault("required_change", WAITS)
+                now.append(askedfor.field_id(f))
+    return ["who has to fill in the billing address follows whether it stays"] if now != was or followed else []
 
 
 def doubt_command(plan: dict, ir: dict | None) -> list[str]:
@@ -131,7 +189,7 @@ def doubt_command(plan: dict, ir: dict | None) -> list[str]:
         return []
     ids, here = [str(f["id"]) for f in offered(plan, ir)], planrules.on_form(plan)
     out = json.dumps([{"at": "payment.only_for_it", "set": [i for i in ids if i in here]}])
-    return [f"BILLING: when they say to leave those out: --edits '{out}'; when they say to keep them: --edits '{json.dumps([{'at': 'keep', 'append': KEEP_BILLING}])}'"]
+    return [f"BILLING: when they say to leave those out: --edits {shlex.quote(out)}; when they say to keep them: --edits {shlex.quote(json.dumps([{'at': 'keep', 'append': KEEP_BILLING}]))}"]
 
 
 def _for_payment(plan: dict, ir: dict | None) -> set:

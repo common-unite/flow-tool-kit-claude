@@ -20,6 +20,7 @@ import json
 import re
 
 from . import conditions, sensitive
+import addressparts  # noqa: E402  the shared lib, on the path through conditions
 
 SAYS_OPTIONAL = re.compile(r"\b(optional|not required|if you (wish|like|choose|want)|may be left blank)\b", re.I)
 SIGNATURE_ASSUMED = "signature_required"
@@ -52,15 +53,30 @@ def assume_signatures(plan: dict, ir: dict | None) -> list[str]:
     return lines
 
 
+def _address_marks(plan: dict, ir: dict) -> dict:
+    """{the source id on an address's row: whether the source requires any of that address's questions}. Flow Tool Kit's Address takes one setting for the whole address, its row's
+    (sourcecheck reads it the same way), so a street that may be left empty beside a city that may not is no difference to ask about."""
+    asked = {f.get("id"): f.get("required") for f in ir.get("fields") or []}
+    out = {}
+    for section in (s for p in plan.get("pages") or [] for s in p.get("sections") or []):
+        for kind, run in addressparts.groups(section.get("fields") or []):
+            row = next((f for f in run if f.get("control") == "Address" and addressparts.plan_variant(f) == "Address" and f.get("source_id")), None)
+            said = [asked[f["source_id"]] for f in run if isinstance(asked.get(f.get("source_id")), bool)]
+            if kind == "address" and row and said:
+                out[row["source_id"]] = any(said)
+    return out
+
+
 def problems(plan: dict, ir: dict | None) -> tuple[list[str], list[str]]:
     errors, warnings = [], []
     if not ir:
         return errors, warnings
     placed = conditions.by_source_id(plan)
+    marks = _address_marks(plan, ir)
     dropped = {d.get("source_id") for d in plan.get("dropped") or []}
     asked = json.dumps(plan.get("questions") or [])
     for source in ir.get("fields") or []:
-        wanted = source.get("required")
+        wanted = marks.get(source.get("id"), source.get("required"))
         field = placed.get(source.get("id"))
         if not isinstance(wanted, bool) or field is None or source.get("id") in dropped:
             continue  # the source does not say, or the source-field check reports a question neither placed nor dropped

@@ -38,7 +38,7 @@ import re
 import sys
 from html.parser import HTMLParser
 
-from . import askedfor, built, dslimits, fieldfit, ladder, original as originalrule, planrules, starterlook, topicline
+from . import askedfor, built, conditions, dslimits, fieldfit, ladder, original as originalrule, planrules, starterlook, topicline
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -66,6 +66,7 @@ OTHER_ADDRESS_FIELDS = {"Street": "FlowToolKit__Street__c", "City": "FlowToolKit
 ADDRESS_SETS = (ADDRESS_FIELDS, OTHER_ADDRESS_FIELDS)
 NEW_PART = {"Street": "Street", "City": "City", "State": "State_Province", "PostalCode": "Postal_Code", "Country": "Country"}
 STREET = re.compile(r"\b(street|address)\b", re.I)
+LINE_TWO = re.compile(r"\b(?:line|address|addr|street)\W*(?:2|two)\b", re.I)  # beside its street, a line the source asks for by itself and may leave free
 MAILING = re.compile(r"\b(mailing|home)\b", re.I)
 PART_WORDS = {"street", "address", "line", "addr", "city", "town", "state", "province", "zip", "postal", "code", "postcode", "country",
               "the", "of", "your", "you", "and", "or", "1", "2"}
@@ -96,7 +97,7 @@ def _blocks(section: dict) -> list[list[tuple[dict, str]]]:
         if str(f.get("object") or section.get("object") or "Form_Submission__c").removeprefix("FlowToolKit__") != "Form_Submission__c":
             continue
         part = address_part(f)
-        if not part:
+        if not part or part == "Street" and "Street" in roles and LINE_TWO.search(str(f.get("label") or "")):
             continue
         own = qualifier(f.get("label"))
         if not blocks or part in roles or (own and words and own != words):
@@ -225,9 +226,11 @@ def address_blocks(plan: dict, split: bool = False, original: bool = False) -> l
                 pieces = ([{**section, "fields": before}] if before else []) + [address] + ([{**frame, "fields": after}] if after else [])
             elif len(blocks) == 1:  # one address: the questions beside it keep the section, the address right after it
                 block, piece, rule = built[0]
+                more = [f for f in others if LINE_TWO.search(str(f.get("label") or ""))]  # its second line comes under it, never over it
+                others = [f for f in others if f not in more]
                 address = {**(frame if others else section), "fields": piece, **({"Header_Title__c": "Address"} if others else {}),
                            **({"condition": rule} if rule else {})}
-                pieces = ([{**section, "fields": others}] if others else []) + [address]
+                pieces = ([{**section, "fields": others}] if others else []) + [address] + ([{**frame, "fields": more, **({"condition": rule} if rule else {})}] if more else [])
             else:  # two or more: each address and each run of questions between them, in the source's order
                 pieces, run, firsts = [], [], {id(block[0][0]): n for n, (block, _, _) in enumerate(built)}
                 for f in section["fields"]:
@@ -378,6 +381,11 @@ AGE_WORDS = re.compile(r"\b(under (the age of )?18|18 or (older|over)|over 18|yo
 ADULT = re.compile(r"\b(18 or (older|over)|over 18)\b", re.I)
 
 
+def _role(field: dict) -> str:
+    """The guardian's own field this one stands for: the org may hold one of that name for something else, and this form's then has a number after it (issue 776)."""
+    return planrules.role(field)
+
+
 def guardian_rule(plan: dict, ir: dict | None) -> list[str]:
     """A parent or guardian signs only for a respondent under 18, when the source says so ("If Under 18", "18 or older")
     and asks the respondent's age as a choice: the guardian's section shows when that answer says under 18. It is the
@@ -399,6 +407,7 @@ def guardian_rule(plan: dict, ir: dict | None) -> list[str]:
     value = no if adult else yes
     if value is None:
         return []
+    value = next((o["value"] for o in conditions.options_of(field) if str(o.get("label")) == value), value)  # as the org stores it: what a rule compares
     def rule():
         return {"label": "Applicant is under 18", "show_when": f"{field.get('source_id')} = {value}",
                 "object": "Form_Submission__c", "mode": "showWhen", "type": "AND", "source_stated": said.group(0),
@@ -410,10 +419,10 @@ def guardian_rule(plan: dict, ir: dict | None) -> list[str]:
     for p, page in enumerate(pages):
         for s, section in enumerate(page.get("sections") or []):
             fields = section.get("fields") or []
-            if not any(planrules._bare(f.get("field")) == planrules.GUARDIAN_FIELDS["pad"] for f in fields):
+            if not any(_role(f) == planrules.GUARDIAN_FIELDS["pad"] for f in fields):
                 continue
             where = f"pages[{p}].sections[{s}]"
-            if all(planrules._bare(f.get("field")) in guardians for f in fields):  # the guardian's own section (guardian_sections)
+            if all(_role(f) in guardians for f in fields):  # the guardian's own section (guardian_sections)
                 if not section.get("condition"):
                     lines.append(f"{where}.condition: the guardian's section shows when {field.get('label')!r} is {value!r} "
                                  f"(the source says {said.group(0)!r})")
@@ -429,11 +438,11 @@ def guardian_rule(plan: dict, ir: dict | None) -> list[str]:
             # The guardian signs in a section the respondent's own questions share (the original look keeps the source's
             # section, issue 452): the rule goes on the guardian's parts only, never on the questions beside them
             for i, f in enumerate(fields):
-                if planrules._bare(f.get("field")) in guardians and not f.get("condition"):
+                if _role(f) in guardians and not f.get("condition"):
                     lines.append(f"{where}.fields[{i}].condition: the guardian's {f.get('label')!r} shows when "
                                  f"{field.get('label')!r} is {value!r} (the source says {said.group(0)!r})")
                     f["condition"] = rule()
-                elif planrules._bare(f.get("field")) in guardians:
+                elif _role(f) in guardians:
                     lines += _stated(f["condition"], test, said.group(0), f"{where}.fields[{i}]")
     return lines
 

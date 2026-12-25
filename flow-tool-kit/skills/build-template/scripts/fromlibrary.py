@@ -227,12 +227,12 @@ def requests(plan: dict, facts: dict, form: list, library) -> tuple[list, dict, 
         out = [{**r, "covered": True} for r in out]
     writes = [r for r in form if r["kind"] != "read"]
     pages, sections = ([r for r in writes if r["object"] == kind] for kind in (cb.PAGE, cb.SECTION))
-    first, others = pages[:1], pages[1:]
+    first, others, form = pages[:1], pages[1:], [r for r in writes if r["object"] not in (cb.PAGE, cb.SECTION)]  # its own header, when it gets one, and the form
     lookup = f"{N}Form_Template_Page__r.{N}Form_Template__"
     made = cb.read("form/made", f"SELECT Id, {N}Form_Template_Page__c, {lookup}r.{N}Prefill_Template__c FROM {cb.SECTION} WHERE {lookup}c = '{cb.whole_id('template')}'",
                    "form/made", "Found the page and the sections Flow Tool Kit makes by itself on a new form.")
     made = {**made, "what": "Looking for the page and the sections Flow Tool Kit makes by itself on a new form", "package_made": [r["step"] for r in others], "waits_for": ["template", *(r["step"] for r in others)]}
-    out += [writes[0], *others, made, *({k: v for k, v in r.items() if k != "together"} for r in first), *sections]
+    out += [*form, *others, made, *({k: v for k, v in r.items() if k != "together"} for r in first), *sections]
     index = library.index
     return out, ids, {**more, "from_library": {"synced": index.get("last_refresh"), "title": index.get("title"), "folder": str(library.folder), "orgs": sorted(savedlibrary.known(index)), "me": owner(library)}}
 
@@ -300,6 +300,7 @@ def built(state: dict) -> dict:
     asks = askedbefore.by_place(_plan(state))
     asked = lambda step: asks.get(tuple(int(x) for x in re.findall(r"\d+", step)[:2]))  # noqa: E731  "page:2/section:1"
     sections = [{**body, N + "Form_Template_Page__c": on.get(step), "questions": asked(step)} for step, body in zip([r["step"] for r in state["requests"] if r.get("object") == cb.SECTION and r["kind"] != "read" and r["step"] in state["done"]], rows[cb.SECTION])]
+    out["components"] = [x for x in [cb.ownheader.row(state)] if x]
     out["forms"] = orgrows.with_pages([keep(t, "Name", "IsActive__c", "Theme__c") for t in rows[cb.TEMPLATE]], pages, sections)
     return {k: v for k, v in out.items() if v}
 

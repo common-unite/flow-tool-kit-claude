@@ -357,6 +357,8 @@ def about(changes: list, later: list, new_fields: set, pictures=()) -> list:
         kind = row.get("follow_up")
         if kind in ("pictures to upload and assign", "turning the form's emails on", "questions a site's guest user cannot read", DEFAULT_LEFT):  # each says itself when it is news
             out.append(row)
+        elif str(kind).startswith("a header that shows "):  # said once for a title (ownheader.later)
+            out.append(row)
         elif kind in ("access to this form's own fields", "picklist values by record type", "guest access to this form's own fields"):
             out += [row] if new_fields else []
         elif any(str(n) and str(n) in said for n in row.get("names") or []) or kind == "what the reused components ask" and "component" in said:

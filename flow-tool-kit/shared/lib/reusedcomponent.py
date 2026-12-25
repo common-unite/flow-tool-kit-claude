@@ -158,6 +158,7 @@ def take(plan: dict, component: dict, section: dict, holds: dict) -> None:
                 _follow(plan, entry, old, own["field"])
             if " ".join(str(entry.get("label") or "").split()).casefold() != " ".join(str(own["label"] or "").split()).casefold():
                 entry.setdefault("label_change", WORDS)
+                entry.setdefault("label_before", entry.get("label"))  # said in the reply with the component's own (`worded`)
             entry["object"] = bare(own.get("object") or "Form_Submission__c")  # the field's own object goes with it: a Contact question reused here is no longer one of the Contact's
             entry.update(field=own["field"], label=own["label"], placement=OWN if bare(own.get("object") or "Form_Submission__c") == "Form_Submission__c" else OWN.replace("submission", "source-object", 1))
             if "required" in own:
@@ -221,18 +222,22 @@ def changes(section: dict, match: dict) -> str:
     optional, and the person read it after the build). What the org itself says of the component is in match["holds"]."""
     holds, fields = match.get("holds") or {}, section.get("fields") or []
     softer, harder = ([x["label"] for x in flags(section, match) if x["required"] == to != x["before"]] for to in (False, True))
-    words = []
-    for q in holds.get("questions") or []:
-        entry = _entry(fields, q)
-        theirs = [str(o.get("label") or "") for o in q.get("to") or []]
-        mine = str((entry or {}).get("label") or "").strip(" :*")
-        if entry and all(theirs) and " ".join(mine.split()).casefold() not in {" ".join(x.strip(" :*").split()).casefold() for x in theirs}:
-            words.append(f"“{mine}” as {' and '.join(f'“{x}”' for x in theirs)}")
     out = [required_words(softer, False)] if softer else []
     out += [required_words(harder, True)] if harder else []
-    out += [f"It words {named(words)}."] if words else []
     adds = adds_words(holds.get("adds"))
     return " ".join(out + ([f"It also asks {adds}."] if adds else []))
+
+
+def worded(section: dict, match: dict) -> list[str]:
+    """Each question the component words otherwise than the original or the person did: "“State” reads “State/Province”" (issue 776: never silent, and the way back beside it)."""
+    out, same = [], lambda x: " ".join(str(x).strip(" :*").split()).casefold()  # noqa: E731
+    for q in (match.get("holds") or {}).get("questions") or []:
+        entry = _entry(section.get("fields") or [], q)
+        theirs = [str(o.get("label") or "") for o in q.get("to") or []]
+        mine = str((entry or {}).get("label_before") or (entry or {}).get("label") or "").strip(" :*")
+        if entry and theirs and all(theirs) and same(mine) not in {same(x) for x in theirs}:
+            out.append(f"“{mine}” reads {' and '.join(f'“{x}”' for x in theirs)}")
+    return out
 
 
 def differences(section: dict, component: dict, real: list) -> list[str]:
