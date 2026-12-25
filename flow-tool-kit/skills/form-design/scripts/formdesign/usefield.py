@@ -1,6 +1,7 @@
 """The person's yes to a field the org already has, put on the plan by one command (issue 741).
 
     draw_plan.py <plan.json> --use-field "camp_weeks=Camp_Weeks__c"
+    draw_plan.py <plan.json> --use-field "camp_weeks=new"             the other way: they want a new field, though the org has one (issue 753)
 
 A live chat was told its camp weeks would get a second field beside the org's own, the person said to use the one that is there, and the
 chat wrote seven edits by hand: the field, its choices, its rules, its note, each its own chance to be refused. Here the question takes the
@@ -51,6 +52,14 @@ def _kind(said) -> str:
     return "MultiselectPicklist" if "multi" in said else KINDS.get(re.sub(r"\(.*|[^a-z]", "", said), "")
 
 
+def _asked(held, obj: str, names: list, design):
+    """The org's rows of these fields; None when its library does not hold that object's."""
+    try:
+        return held.particles(obj, names)
+    except design.BuildError:
+        return None
+
+
 def _offers(plan: dict, base: pathlib.Path, obj: str, name: str) -> tuple[str, dict]:
     """(the field's name as the org writes it, what is known of it): the org's own answer, else the library's, both as the plan keeps them on a question
     (FIELD_FACTS); else {"package": True}, the package's own list, which every check reads by the field's name."""
@@ -58,7 +67,7 @@ def _offers(plan: dict, base: pathlib.Path, obj: str, name: str) -> tuple[str, d
     held = facts.load(base) if facts else None
     space = held.organization().get("NamespacePrefix") if held else None
     of = design.guestread.object_of(obj, space) if held and design else ""
-    rows = held.particles(of, sorted(design.cb.spellings(name, space))) if of else None
+    rows = _asked(held, of, sorted(design.cb.spellings(name, space)), design) if of else None
     listed = ((fieldnames._library(plan, base).get("objects") or {}))
     known = next((d.get("fields") or {} for o, d in listed.items() if fieldmeaning.object_key(o) == fieldmeaning.object_key(obj)), {})
     found = next((n for n in known if n.casefold() == name.casefold()), None)
@@ -86,11 +95,40 @@ def _unfit(field: dict, kind: str) -> str:
     return f"is a {kind} field" if kind and takes and kind not in takes else ""
 
 
+def anew(plan: dict, base: pathlib.Path, ref: str) -> list[str]:
+    """The person said to make a new field for a question that saves in the org's own: it takes the name that was planned for it, or the next one that is free there."""
+    section, field = _question(plan, ref)
+    label, old = str(field.get("label") or "").strip(), str(field["field"])
+    if field.get("new_field"):
+        return [f"{label!r} gets a new field already, {old}"]
+    read = (plan.get("intake") or {}).get("org_read") or {}
+    row = next((r for r in read.get("took") or [] if r[3].get("source_id") and r[3]["source_id"] == field.get("source_id")), None)
+    if row is None:
+        raise edits.EditError(f"--use-field: {label!r} was not put on {old} for a new field, so no name is kept for one. Give it one with --edits (field, new_field true)")
+    facts, design = orgread.builder("orgfacts"), orgread.builder("orgdesign")
+    held, obj = facts.as_read(base), design.guestread.object_of(field.get("object") or row[3].get("object"), None)
+    free = [x for x in (row[2], *facts.free_names(plan, obj, row[2])) if held and _asked(held, obj, sorted(design.cb.spellings(x)), design) == []]
+    name = (free or [row[2]])[0]
+    for key in ("add_values", *FIELD_FACTS):
+        field.pop(key, None)
+    field.update(field=name, new_field=True, status="verify", placement="submission: a new field, because the person said so")
+    controller.follow(plan, field, old)
+    read["took"].remove(row)
+    read["access_unread"] = [r for r in read.get("access_unread") or [] if r[1].rsplit(".", 1)[-1] != old]
+    if isinstance(read.get("guests"), dict) and isinstance(read["guests"].get("new"), list):
+        read["guests"]["new"].append(label.rstrip(" :*"))
+    plan.setdefault("spec", {}).setdefault("new_fields", []).append(field["source_id"])  # their own no: no later match takes it back
+    plan.setdefault("decisions", []).append({"what": f"{label!r} gets a field of its own, {name}, beside the org's {old}", "why": "The person said to make a new one"})
+    return [f"{label!r} gets a new field, {name}, and the org's {old} stays as it is"]
+
+
 def use(plan: dict, base: pathlib.Path, said: str) -> list[str]:
     """Puts the named field on the question, in place; what it did, one line each. EditError when that field cannot hold the answer."""
     ref, _, name = (x.strip() for x in said.partition("="))
     if not ref or not name:
         raise edits.EditError(f"--use-field {said!r}: write \"<question id>=<Field__c>\"")
+    if name.casefold() == "new":
+        return anew(plan, base, ref)
     section, field = _question(plan, ref)
     component = next((c for c in plan.get("components") or [] if c.get("key") == section.get("component")), {})
     obj = field.get("object") or component.get("object") or "Form_Submission__c"
@@ -146,12 +184,14 @@ def use(plan: dict, base: pathlib.Path, said: str) -> list[str]:
 
 
 def offers(plan: dict, path: pathlib.Path) -> list[str]:
-    """The command for each field the org has that a question did not take, for when the person says to use it."""
-    out = []
+    """The command for each field the org has that a question did not take, for when the person says to use it, and for each one it did take, for when they want a new one."""
+    draw = f"python3 {pathlib.Path(__file__).resolve().parents[1] / 'draw_plan.py'} {path} --use-field"
+    out = [f"IF THEY SAY TO MAKE A NEW FIELD for {label!r}: {draw} \"{offer['source_id']}=new\" --published all, with the draw's other options. Never edit the plan or the spec for it"
+           for label, _, _, offer in ((plan.get("intake") or {}).get("org_read") or {}).get("took") or [] if offer.get("source_id")]
     for label, was, now, offer in ((*r, {})[:4] for r in ((plan.get("intake") or {}).get("org_read") or {}).get("renamed") or []):
         field = next((f for _, _, f in conditions.iter_fields(plan) if offer.get("source_id") and f.get("source_id") == offer["source_id"] and str(f.get("field") or "").replace("*__", "") == now), None)
         if field:  # a field that holds another kind of answer is no offer
-            out.append(f"IF THEY SAY TO USE THE ORG'S OWN {was} for {label!r}: python3 {pathlib.Path(__file__).resolve().parents[1] / 'draw_plan.py'} {path} --use-field "
+            out.append(f"IF THEY SAY TO USE THE ORG'S OWN {was} for {label!r}: {draw} "
                        f"\"{field['source_id']}={was}\" --published all, with the draw's other options. Never edit the plan or the spec for it")
     return out
 

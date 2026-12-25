@@ -461,8 +461,20 @@ class _Repair:
         group = lambda x: next((n for n, ids in self.host.source_repeats(self.asked, self.nodes).items() if x in ids), None)  # noqa: E731
         return not repeats or group(i) == group(j)
 
+    def continued(self, page: dict, section: dict) -> str:
+        """The title of a section the spec and the source both leave without one: the section it follows, continued, as the draw calls a box that goes on (placing.py), else its
+        page's own (issue 753: a refusal here cost a second whole spec)."""
+        titles = [s["title"] for s in page["sections"][:next(i for i, s in enumerate(page["sections"]) if s is section)] if s["title"]]
+        if not titles:
+            return page["title"] if page["title"] and not re.fullmatch(r"Page \d+", page["title"]) else "Your answers"
+        stem, n = re.sub(r", continued(?: \d+)?$", "", titles[-1]), 2
+        name, taken = f"{stem}, continued", {s["title"] for s in page["sections"]}
+        while name in taken:
+            name, n = f"{stem}, continued {n}", n + 1
+        return name
+
     def titles(self) -> None:
-        """A page or a section with no title of its own takes the source's."""
+        """A page or a section with no title of its own takes the source's, and a section neither names goes on from the one before it."""
         named = self.brief or self.look == "original" or not self.host.source_sections(self.ir, self.asked)
         pages = [n for n in self.ir.get("structure") or [] if n.get("tag") == "page"]
         for n, page in enumerate(self.spec.pages, 1):
@@ -473,6 +485,9 @@ class _Repair:
                 if own:
                     self.said.append(f"line {section['line']}: the section's title is the source's, {own[0]!r}")
                     section["title"] = own[0]
+                elif section["questions"]:
+                    section["title"] = self.continued(page, section)
+                    self.said.append(f"line {section['line']}: a section the source gives no title, so it is titled {section['title']!r}")
             if not page["title"]:
                 mine = [self.page_of(f.get("id")) for s in page["sections"] for f in self.of(s)]
                 own = self.starter.title_of(self.nodes.get(next((k for k in mine if k), None)))

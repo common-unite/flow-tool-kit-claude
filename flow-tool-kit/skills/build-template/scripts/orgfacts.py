@@ -67,6 +67,9 @@ def _objects(plan: dict):
                         yield guestread.object_of(rule.get("object") or "Form_Submission__c", None), {"field": c.get("field")}
     for parameter in plan.get("url_parameters") or []:
         yield cb.SUBMISSION, {"field": parameter.get("field")}
+    for match in plan.get("library_matches") or []:  # a field of nearly the same name, which only a saved library knows: the org says what it is now (issue 753)
+        if isinstance(match, dict) and match.get("kind") == "near" and match.get("field"):
+            yield guestread.object_of(match.get("object") or "Form_Submission__c", None), {"field": match["field"], "options": True}
     lists = {f.get("source_id"): f["options"] for p in plan.get("pages") or [] for s in p.get("sections") or [] for f in s.get("fields") or [] if f.get("source_id") and f.get("options")}
     for c in components.values():  # a component offered for a section asks fields of its own
         holds = (c.get("library_match") or {}).get("holds") or {}
@@ -147,6 +150,9 @@ def reads(plans: list, also: dict | None = None) -> list[dict]:
     out = [("exact", cb.ORGANIZATION, False, None), *(("exact", cb.listed_soql(obj), False, None) for obj in cb.PACKAGE)]
     on = lambda part: ("SELECT EntityDefinition.QualifiedApiName, QualifiedApiName, FieldDefinition.QualifiedApiName, IsPermissionable, DataType FROM EntityParticle WHERE "  # noqa: E731
                        f"EntityDefinition.QualifiedApiName IN ({quoted(here)}) AND DeveloperName IN ({quoted(part)})")
+    import samefield  # here: it reads what this module holds
+    # Who opens a field the org has for a question marked new, by the names a build gives one: which one it is, the same answers say (issue 753)
+    full = sorted({*full, *(f"{obj}.{name}" for plan in plans for obj, field in samefield._new(plan) for name in samefield.names(plan, field))})
     opens = lambda part: ("SELECT Field, ParentId, PermissionsEdit FROM FieldPermissions WHERE PermissionsRead = true AND Parent.IsOwnedByProfile = false "  # noqa: E731
                           f"AND Field IN ({quoted(part)})")
     out += [("fields", on(part), True, {"objects": here, "names": part}) for part in _parts(names, on)]
@@ -164,6 +170,7 @@ def reads(plans: list, also: dict | None = None) -> list[dict]:
         listed = lambda part: ("SELECT EntityParticle.EntityDefinition.QualifiedApiName, EntityParticle.QualifiedApiName, Value, Label FROM PicklistValueInfo WHERE "  # noqa: E731
                                f"EntityParticle.EntityDefinition.QualifiedApiName IN ({quoted(on_these)}) AND EntityParticle.QualifiedApiName IN ({quoted(part)})")
         out += [("values", listed(part), False, {"objects": on_these, "names": part}) for part in _parts(wanted, listed)]
+    out += samefield.reads(plans, _parts)
     if of["components"]:
         form, field = N + "Form__r", N + "fieldName__r"
         out += [("kinds", f"SELECT Id, {N}QualifiedApiName__c, RecordType.DeveloperName FROM {N}Form_Component__c WHERE {N}QualifiedApiName__c IN ({quoted(of['components'])})", False, of["components"]),
@@ -378,13 +385,39 @@ class Facts:
     def particles(self, obj: str, names) -> list[dict] | None:
         """[{name, of, open, type}] of these fields that are on the object, those this build made included."""
         wanted = {developer(permission_field(n)) for n in names}
+        wanted -= {developer(n) for n in self.own(obj)}
         rows = self.rows("fields", lambda cs: any(obj in c["objects"] for c in cs) and wanted <= {n for c in cs for n in c["names"]})
         if rows is None:
             return None
         found = [{"name": str(_of(r, "QualifiedApiName")), "of": str(_of(r, "FieldDefinition.QualifiedApiName") or permission_field(str(_of(r, "QualifiedApiName")))),
                   "open": _of(r, "IsPermissionable") in (True, "true"), "type": str(_of(r, "DataType") or "").lower()} for r in rows if _of(r, "EntityDefinition.QualifiedApiName") == obj]
+        found += [{"name": n, "of": n, "open": i["open"], "type": i["type"]} for n, i in self.own(obj).items() if n not in {r["name"] for r in found}]
         found += [{"name": f.split(".", 1)[1], "of": f.split(".", 1)[1], "open": True, "type": ""} for f in self.made.get("fields") or {} if f.split(".", 1)[0] == obj]
         return [r for r in found if {r["name"], r["of"]} & set(names)]
+
+    def looked(self, kind: str) -> list[dict] | None:
+        """The rows of a look for the org's own fields; None when the org refused it, which stops nothing (samefield.unread says so)."""
+        try:
+            return self.rows(kind, bool) or []
+        except BuildError:
+            return None
+
+    def own(self, obj: str) -> dict:
+        """{field: {"label", "type", "open", "values": [(value, label)], "whole"}} of the org's own fields that the labels and the choices of new questions found (samefield.reads). `whole`: every
+        choice it has is here; else only those the questions ask for."""
+        out: dict = {}
+        for kind, at in (("alike", "EntityParticle."), ("holding", "EntityParticle."), ("named", "")):
+            for r in self.looked(kind) or []:
+                prefix = str(self.organization().get("NamespacePrefix") or "") + "__"
+                name = str(_of(r, at + "QualifiedApiName")).removeprefix(prefix)
+                if _of(r, at + "EntityDefinition.QualifiedApiName") != obj or not name.endswith("__c") or name.count("__") != 1:
+                    continue  # another object's, a standard field, or another package's
+                info = out.setdefault(name, {"label": str(_of(r, at + "Label") or ""), "type": str(_of(r, at + "DataType") or "").lower(), "open": _of(r, "IsPermissionable") not in (False, "false"),
+                                             "values": [], "whole": kind == "alike"})
+                choice = (str(r.get("Value")), str(r.get("Label") or r.get("Value")))
+                if at and choice not in info["values"]:
+                    info["values"].append(choice)
+        return out
 
     def every_field(self) -> dict:
         """{object: {field: {"type", "values"}}} of every field the org answered with, whatever was asked."""
@@ -395,11 +428,14 @@ class Facts:
             field = out.get(str(_of(r, "EntityParticle.EntityDefinition.QualifiedApiName")), {}).get(str(_of(r, "EntityParticle.QualifiedApiName")))
             if field:
                 field.setdefault("values", []).append(str(r.get("Value")))
+        for obj in {str(_of(r, at + "EntityDefinition.QualifiedApiName")) for kind, at in (("alike", "EntityParticle."), ("holding", "EntityParticle."), ("named", "")) for r in self.looked(kind) or []}:
+            for name, info in self.own(obj).items():
+                out.setdefault(obj, {}).setdefault(name, {"type": info["type"], "label": info["label"], **({"values": [v for v, _ in info["values"]]} if info["whole"] else {})})
         return out
 
     def known(self, fields, covers: list) -> bool:
         """Whether the reads of who opens a field cover these. Nobody is given a record's Id: everyone has it."""
-        return {f for f in fields if not f.endswith(".Id")} <= {f for c in covers for f in c} | set(self.made.get("fields") or {})
+        return {f.casefold() for f in fields if not f.endswith(".Id")} <= {f.casefold() for c in [*covers, self.made.get("fields") or {}] for f in c}
 
     def objects(self, fields, covers: list) -> bool:
         return {f.split(".", 1)[0] for f in fields} <= {o for c in covers for o in c}
@@ -462,12 +498,15 @@ class Facts:
         if found and not self.made.get("value"):  # a choice this build added: the org says the list as it is now
             names = set(_names(soql, "EntityParticle.QualifiedApiName"))
             mine = {f.split(".", 1)[1]: v for f, v in (self.made.get("fields") or {}).items() if f.split(".", 1)[0] == found[1]}
-            rows = self.rows("values", lambda cs: any(found[1] in c["objects"] for c in cs) and names - set(mine) <= {n for c in cs for n in c["names"]})
+            own = {n: i["values"] for n, i in self.own(found[1]).items() if n in names and i["whole"]}
+            rest = names - set(mine) - set(own)
+            rows = self.rows("values", lambda cs: any(found[1] in c["objects"] for c in cs) and rest <= {n for c in cs for n in c["names"]}) if rest else []
             if rows is None:
                 return None
+            mine.update({n: vs for n, vs in own.items() if n not in mine and not any(_of(r, "EntityParticle.QualifiedApiName") == n for r in rows)})
             return [{"EntityParticle": {"QualifiedApiName": _of(r, "EntityParticle.QualifiedApiName")}, "Value": r.get("Value"), "Label": r.get("Label")} for r in rows
                     if _of(r, "EntityParticle.EntityDefinition.QualifiedApiName") == found[1] and _of(r, "EntityParticle.QualifiedApiName") in names] + \
-                   [{"EntityParticle": {"QualifiedApiName": n}, "Value": v, "Label": v} for n in sorted(names & set(mine)) for v in mine[n]]
+                   [{"EntityParticle": {"QualifiedApiName": n}, "Value": v[0], "Label": v[1]} for n in sorted(names & set(mine)) for v in [x if isinstance(x, tuple) else (x, x) for x in mine[n]]]
         for kind, start, column in (("kinds", f"SELECT Id, {N}QualifiedApiName__c, RecordType.DeveloperName FROM {N}Form_Component__c WHERE ", f"{N}QualifiedApiName__c"),
                                     ("asks", f"SELECT {N}Form__r.QualifiedApiName, {N}fieldName__r.QualifiedApiName, ", f"{N}Form__r.QualifiedApiName")):
             if soql.startswith(start) and _names(soql, column):

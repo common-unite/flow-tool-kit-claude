@@ -466,6 +466,7 @@ def main(argv=None) -> int:
     print(f"  call 1: {' '.join(send)}" + (f" ; remove: {' '.join(gone)}" if gone else ""))
     for path in big_plans(design / "project", entries):
         print(f"warning: {path} is over 1 MB; it still fits in the canvas")
+    print(sentstate.LIVE)
     print("Make the call with no text to the person before or after it. The files are given to the person only when they ask.")
     return 0
 

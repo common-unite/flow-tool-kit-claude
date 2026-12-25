@@ -44,6 +44,7 @@ KIT, LIBRARY, CLOCK = "_kit", "_library", "read-started.txt"
 ASKED = ("asked", "organization", "saved")
 NONE = "none in the library"
 SUFFIX = " component library"
+UNSURE = "?"  # before a library folder that is not known to be the connected org's: no folder is named so
 SKILL = pathlib.Path(__file__).resolve().parents[2]
 
 
@@ -92,9 +93,8 @@ def is_theirs(index: dict, named: list, config: dict | None = None, org_id: str 
     """Whether a saved library is the intended org's: that org is one of its environments, or the customer is the one named (its
     production and every sandbox share the library). named: who the form is for and the org, in the spec's words."""
     of = customers()
-    saved, environments = index.get("customer") or {}, index.get("environments") or []
-    known = (of.known_ids(saved, environments) if of else set()) | {str((index.get("org") or {}).get("id") or "")[:15]} - {""}
-    if org_id and str(org_id)[:15] in known:
+    saved = index.get("customer") or {}
+    if org_id and str(org_id)[:15] in savedlibrary.known(index):
         return True
     entry = _entry(config, org_id)
     theirs = {_name(x) for x in (index.get("title"), (index.get("org") or {}).get("name"), saved.get("my_domain_name"))} - {""}
@@ -102,28 +102,40 @@ def is_theirs(index: dict, named: list, config: dict | None = None, org_id: str 
     return bool({_name(x) for x in [*named, entry.get("name")]} & theirs or saved.get("my_domain_name") and saved["my_domain_name"] in domains)
 
 
+def not_theirs(index: dict, named: list, config: dict | None = None, org_id: str | None = None) -> str:
+    """Why a library cannot be the intended org's, whoever names it: it was read from other orgs than that one, or from another customer's address. "" when nothing says so."""
+    if is_theirs(index, named, config, org_id):
+        return ""
+    of, mine = customers(), (index.get("customer") or {}).get("my_domain_name")
+    domains = {(of.parse(x) or {}).get("customer") for x in named if x} - {None} if of else set()
+    if org_id and savedlibrary.known(index) or mine and domains:
+        return f"{str(index.get('title') or 'this library')[:120]} was read from another org than the one this form is for"
+    return ""
+
+
 def library_line(folder: pathlib.Path, named: list, config: dict | None = None, org_id: str | None = None, connected: bool = False) -> tuple[str, str]:
-    """(the spec's library when it names none, why one that is here is not used). A working folder can hold another customer's. `connected`: the form is built in the org
-    this chat is connected to, so the library read from it is this form's, whoever the form is for (issue 748: a waitlist for a customer was drawn without it, and it came
-    in after the yes, with a redraw and its reads). The org's own answer says whether it is that org's (other_library)."""
-    found = savedlibrary.read(place(folder, LIBRARY))
-    if not found:
+    """(the spec's library when it names none, why one that is here is not used). A working folder can hold another customer's, so only one that is known to be the intended
+    org's is taken (issue 753). `connected`: the form is built in the org this chat is connected to, which its line does not name. In a chat's own
+    folder the front door loads one library, that org's, and it is this form's whoever the form is for (issue 748: a waitlist for a customer was drawn without it); the build
+    still holds the org's own Id to it before the first change. Where orgs are set up here, or two customers' libraries are, that says nothing: UNSURE before the folder has it
+    asked before anything is drawn."""
+    here = savedlibrary.home(folder / "plan.json")
+    all_here = [(p, lib) for p in dict.fromkeys([here / LIBRARY, *savedlibrary.places(folder / "plan.json", {})]) if (lib := savedlibrary.read(p))]
+    if not all_here:
         return "", ""
-    if connected or is_theirs(found["index"], named, config, org_id):
-        return LIBRARY, ""
+    mine = next((p for p, lib in all_here if is_theirs(lib["index"], named, config, org_id)), None)
+    if mine:
+        return savedlibrary.called(folder / "plan.json", mine) or LIBRARY, ""
+    at, found = all_here[0]
+    customers_here = [savedlibrary.known(lib["index"]) or {str(lib["index"].get("title"))} for _, lib in all_here]
+    alone = all(x & customers_here[0] for x in customers_here)
+    if connected and not org_id and alone and not (config or {}).get("orgs"):
+        return savedlibrary.called(folder / "plan.json", at) or LIBRARY, ""
+    if connected and not org_id:
+        return UNSURE + (savedlibrary.called(folder / "plan.json", at) or LIBRARY), str(found["index"].get("title") or "the component library")[:120]
     title = str(found["index"].get("title") or "the component library")[:120]
     return "", (f"LIBRARY: {title} is in {LIBRARY}/ and was not used: nothing here says this form is for its organization. Add \"library: {LIBRARY}\" to "
                 "the spec only when it is the connected org's own")
-
-
-def other_library(plan: dict, folder: pathlib.Path, organization: dict, address: str) -> str:
-    """The stop when the library a form for the connected org was drawn with is of another org than the one that answered, "" when it is this one's."""
-    met = (plan.get("intake") or {}).get("library")
-    index = (savedlibrary.read(place(folder, str(met.get("folder") or LIBRARY))) or {}).get("index") if isinstance(met, dict) else None
-    if not index or not any(index.get(k) for k in ("org", "customer", "environments")) or asked_org(org_line(folder))[1] or is_theirs(index, [organization.get("Name"), address], None, organization.get("Id")):
-        return ""
-    return (f"the component library in {met.get('folder') or LIBRARY}/ is {str(index.get('title') or 'another org')[:120]}, and the org that answered is {organization.get('Name')}. "
-            f"Put \"library: none\" in {folder / 'spec.txt'}, or read this org's own library (ftk-design-system org-components), and run the spec again")
 
 
 def _entry(config: dict | None, org_id) -> dict:

@@ -26,7 +26,7 @@ After a build creates components or fields in the org (no org read):
     python3 org_components.py add-built built.json --library <folder> --out <folder>
 
 Using the library:
-    python3 org_components.py age --library <folder>                       # "It's been 4 weeks since your last refresh."
+    python3 org_components.py age --library <folder>                       # "Your org's library was last synced 4 weeks ago."
     python3 org_components.py probe-queries --library <folder>             # the change probe, one round
     python3 org_components.py probe --library <folder> --result components=c.json --result fields:Contact=f.json
     python3 org_components.py find --library <folder> ["address"] [--object Contact] [--limit 12]
@@ -59,8 +59,10 @@ sys.path.insert(0, str(_SHARED_LIB))
 import builderrequest  # noqa: E402
 import picklistvalues  # noqa: E402  the PicklistValueInfo query and its URL budget, one copy shared with build-template
 import orgdraw  # noqa: E402
+import orgrows  # noqa: E402  what a build asks of the org, kept here so that no form chat reads it (issue 753)
 import org_principles  # noqa: E402
 import orgprinciples  # noqa: E402
+import savedanswers  # noqa: E402  a round's answers as a chat saves them
 import savedlibrary  # noqa: E402  the library as the working folder holds it now, and the plans matched against an older one
 import siblings  # noqa: E402
 
@@ -296,7 +298,7 @@ def objects_in(components: list) -> set:
 def field_query(obj: str) -> dict:
     """One object's fields in one query: EntityParticle ignores LIMIT and takes only = comparisons (Tooling API guide)."""
     return {"key": f"fields:{obj}", "optional": obj != SUBMISSION,
-            "soql": f"SELECT QualifiedApiName, Label, DataType, InlineHelpText, FieldDefinitionId FROM EntityParticle "
+            "soql": f"SELECT QualifiedApiName, Label, DataType, InlineHelpText, FieldDefinitionId, FieldDefinition.QualifiedApiName, IsPermissionable FROM EntityParticle "
                     f"WHERE EntityDefinition.QualifiedApiName = '{obj}'",
             "why": f"every {obj} field: label, type and help text, for the field dictionary"}
 
@@ -339,6 +341,13 @@ def value_queries(raw: dict, obj: str) -> list:
              "why": f"the choices of {len(chunk)} {obj} picklist field(s)"} for chunk in chunks]
 
 
+ALWAYS = {"Contact"}  # who the person is: nearly every form reads or creates one, whether or not a component of the org's uses it (issue 753)
+
+
+def also_read(raw: dict) -> set:
+    return ALWAYS | set(raw.get("also") or [])
+
+
 def listed_objects(raw: dict) -> set:
     """The objects known from the component lists alone, so their fields are read while the form JSON is."""
     types, metas = kinds(raw)
@@ -373,7 +382,7 @@ def next_queries(raw: dict, index: dict | None = None) -> list:
     # On the 5.10 path the components come from formCatalog; until the version is known, today's first page goes out as well
     pending = [p for q in PAGED for p in pages(raw, q) if not (gate and q is PAGED[0])] + catalog
     # The design principles' reads (metadata settings, the active templates' own sections) run beside the rest
-    todo += pending + [p for q in org_principles.READS for p in pages(raw, q)]
+    todo += pending + [p for q in org_principles.READS for p in pages(raw, q)] + answer_queries(raw)
     listed = catalog_done(raw) if gate else done(raw, PAGED[0])
     if not listed or not done(raw, PAGED[1]) or "record_types" not in queries:
         return todo
@@ -386,11 +395,46 @@ def next_queries(raw: dict, index: dict | None = None) -> list:
         todo.append(json_chunk([i], raw))
     for i in range(0, len(rest), JSON_CHUNK):
         todo.append(json_chunk(rest[i:i + JSON_CHUNK], raw))
-    objects = listed_objects(raw) | set(((index or {}).get("objects") or []))
+    objects = listed_objects(raw) | set(((index or {}).get("objects") or [])) | also_read(raw)
     if pending or wanted:
         return todo + object_queries(raw, objects)
     components, _ = parsed(raw, index, {})
-    return todo + object_queries(raw, objects | objects_in(components))
+    objects |= objects_in(components)
+    return todo + object_queries(raw, objects) + opens_queries(raw, objects)
+
+
+# ---- reading: what a form's build asks of the org (issue 753) --------------------------------------------------------
+
+def answer_queries(raw: dict) -> list:
+    """The reads that depend on nothing: names a build must not take twice, the sites' guests, the themes, the account the connector runs as."""
+    queries, out = raw.get("queries") or {}, []
+    for key, (_, soql, tooling, size) in orgrows.READS.items():
+        q = {"key": key, "soql": soql, "why": "what a form's build asks of the org, so that no form chat reads it", "optional": not key.startswith("org_fields:"), **({"tooling": True} if tooling else {})}
+        out += pages(raw, {**q, "order": "Id", "size": size}) if size else [] if key in queries else [{**q, "soql": with_drops(raw, q)}]
+    who = orgrows.me_soql(records(raw, "org_me"))
+    style = orgrows.style_soql((records(raw, "org") or [{}])[0])
+    if style and orgrows.STYLE not in queries:
+        out.append({"key": orgrows.STYLE, "soql": style, "why": "the org's own Form Style defaults", "optional": True})
+    if who and orgrows.ME not in queries:
+        out.append({"key": orgrows.ME, "soql": who, "why": "the account this connector runs as: a form's new permission set is given to it, by name", "optional": True})
+    return out
+
+
+def opens_queries(raw: dict, objects) -> list:
+    """Who opens each field, once every object is known."""
+    return [p for key, guest in ((orgrows.OPENS, False), (orgrows.GUEST_OPENS, True))
+            for p in pages(raw, {"key": key, "soql": orgrows.opens_soql(objects, guest), "order": "Id", "size": orgrows.PAGE, "optional": True,
+                                 "why": "which permission sets open each field" if not guest else "which fields a site's guest user sees"})]
+
+
+def answers_doc(raw: dict, objects, stamp: str) -> dict:
+    """The org's picture beside its fields and components (orgrows.FILES)."""
+    queries = raw.get("queries") or {}
+    error = lambda key: next((str(e["error"]) for k, e in queries.items() if k.split("@")[0] == key and "error" in e and not (k.endswith("@1") and key in queries)), None)  # noqa: E731
+    types, metas = kinds(raw)
+    components = [(r.get("Id"), val(r, f"{NS}QualifiedApiName__c"), not is_tracking(r, types, metas)) for r in chosen_rows(merged(raw, "components")).values()]
+    asked = orgrows.asks(merged(raw, "fields_mdt"), org_principles.rows(raw, org_principles.FIELD_CONFIG))
+    return orgrows.collect(lambda key: merged(raw, key), error, objects, val((records(raw, "org") or [{}])[0], "NamespacePrefix"), components, asked, stamp)
 
 
 # ---- reading: Builder Request's formCatalog (Flow Tool Kit 5.10 or later) ---------------------------------------------
@@ -580,10 +624,36 @@ def add(raw: dict, key: str, rows=None, error: str | None = None) -> str:
                 return f"{key}: column {found.group(1)} is not in this org's package; asked again without it"
         raw["queries"][key] = {"error": error}
         return f"{key}: error kept"
-    if isinstance(rows, dict):
-        rows = rows.get("records") if "records" in rows else (rows.get("result") or {}).get("records", [])
-    raw["queries"][key] = {"records": rows or []}
-    return f"{key}: {len(rows or [])} rows"
+    try:
+        rows = savedanswers.rows(rows)
+    except savedanswers.Refused as why:
+        return add(raw, key, error=str(why))
+    except savedanswers.Unknown as why:
+        return f"{key}: NOT put in, and still to run: {why}"
+    raw["queries"][key] = {"records": rows}
+    return f"{key}: {len(rows)} rows"
+
+
+# ---- one sync, from its first question to its library (issue 753) ----------------------------------------------------
+# A second sync in one folder found the first one's answers, asked nothing, and dated them as read now
+
+LONGEST_SYNC = 24 * 3600
+
+
+def moment(stamp) -> float:
+    return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+
+
+def begun(raw: dict) -> dict:
+    """The raw file of the sync that is under way: itself, or, when it was built, is a day old or does not say when it began, a new one with no answer in it."""
+    if raw.get("started") and not raw.get("built") and moment(now()) - moment(raw["started"]) < LONGEST_SYNC:
+        return raw
+    return {**({"also": raw["also"]} if raw.get("also") else {}), "started": now()}
+
+
+def read_at(raw: dict, path) -> str:
+    """The date of what this sync read: when it began, which none of its answers is older than."""
+    return raw.get("started") or datetime.fromtimestamp(pathlib.Path(path).stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 # ---- building --------------------------------------------------------------------------------------------------------
@@ -776,6 +846,10 @@ def field_doc(raw: dict, previous: dict, objects: list) -> dict:
             item = {"label": val(r, "Label"), "type": val(r, "DataType")}
             if val(r, "InlineHelpText"):
                 item["help"] = val(r, "InlineHelpText")
+            if val(r, "FieldDefinition.QualifiedApiName") not in (None, name):
+                item["of"] = val(r, "FieldDefinition.QualifiedApiName")  # a part of an address or a name: access is given to the whole
+            if val(r, "IsPermissionable") in (False, "false"):
+                item["closed"] = True  # everyone has it
             if name in values:
                 item["values"] = values[name]
             elif PLACE_CODES.search(str(name)) and "picklist" in str(item["type"]).lower():
@@ -831,9 +905,9 @@ def environments_after(old_index: dict, env: dict | None, stamp: str) -> list:
 
 
 def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: pathlib.Path, refresh: bool,
-             env: dict | None, kit_version: str | None, problems: list, forms_files: str = "copy") -> dict:
+             env: dict | None, kit_version: str | None, problems: list, forms_files: str = "copy", read: str | None = None) -> dict:
     """Write every changed file into out/ and out/publish.json. refresh: a read of the connected environment `env`
-    (its last_refresh; nothing is removed); otherwise components and fields a build just created, added to the library as it is."""
+    (its last_refresh, `read`: when its answers were asked for; nothing is removed); otherwise components and fields a build just created, added to the library as it is."""
     kit = orgdraw.renderer()
     stamp = now()
     old_index = lib["index"] or {}
@@ -884,7 +958,7 @@ def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: p
             e["repeats"] = True
         else:
             e.pop("repeats", None)
-    environments = environments_after(old_index, env if refresh else None, stamp)
+    environments = environments_after(old_index, env if refresh else None, read or stamp)
     if refresh and env:  # never removed: a component this environment lacks keeps its card and the environment it was last read in
         first = environments[0]["name"] if not old_index.get("environments") and environments else None
         seen = {c["name"] for c in components} | set(lib.get("unchanged") or [])
@@ -897,7 +971,7 @@ def assemble(components: list, field_objects: dict, lib: dict, org: dict, out: p
     name = org.get("name") or (old_index.get("org") or {}).get("name") or ""
     title = library_name(name)
     created = old_index.get("created_at") or stamp
-    last_refresh = stamp if refresh else old_index.get("last_refresh")
+    last_refresh = (read or stamp) if refresh else old_index.get("last_refresh")
     forms = forms_stamp(kit_version) if copied else {"mode": "none"}
     if forms != old_index.get("forms_files"):
         for rel in forms.get("files") or []:
@@ -1050,7 +1124,8 @@ def matched_again(library, out: pathlib.Path) -> list[str]:
         if not isinstance(plan, dict):
             continue
         for place in savedlibrary.places(path, plan):
-            if place != out.resolve() and (load(place / INDEX) or {}).get("title") == title:
+            there = load(place / INDEX) or {}
+            if place != out.resolve() and there.get("title") == title and savedlibrary.known(there) & savedlibrary.known(load(out / INDEX)):
                 savedlibrary.mark(place, out)
         saved = savedlibrary.newer(path, plan)
         if saved is None:
@@ -1096,7 +1171,7 @@ def cmd_build(args) -> int:
             if not is_tracking(row, types, metas) and row.get("Id") not in read:
                 unchanged.add(name)
         lib["unchanged"] = sorted(unchanged)
-    objects = sorted(objects_in(components) | set((lib["index"] or {}).get("objects") or []))
+    objects = sorted(objects_in(components) | set((lib["index"] or {}).get("objects") or []) | also_read(raw))
     fdoc = field_doc(raw, lib["fields"], objects)
     rows = merged(raw, "components")
     count = (records(raw, "components_count") or [None])[0] if gate else None  # formCatalog lists no older metadata versions
@@ -1104,17 +1179,31 @@ def cmd_build(args) -> int:
                     if count is None else {"n": val(count, "n") if val(count, "n") is not None else val(count, "expr0"),
                                            "last": val(count, "latest") or val(count, "expr1") or ""},
                     "fields": {o: digest(sorted(n.lower() for n in fdoc[o]["fields"])) for o in fdoc}}
-    result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), True, env, args.kit_version, problems, args.forms_files)
-    principles = design_principles(raw, lib, fdoc, org, pathlib.Path(args.out))
-    if principles:
-        result["write"] = sorted(set(result["write"]) | set(principles))
-        dump(pathlib.Path(args.out) / "publish.json", result)
+    result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), True, env, args.kit_version, problems, args.forms_files, read_at(raw, args.raw))
+    principles = design_principles(raw, lib, fdoc, org, pathlib.Path(args.out)) or []
+    result["write"] = sorted(set(result["write"]) | set(principles) | put_answers(pathlib.Path(args.out), answers_doc(raw, objects, result["last_refresh"])))
+    if args.library:
+        result["write"] = sorted({*result["write"], *savedlibrary.undone(args.library, args.out, result["write"])})
+        savedlibrary.whole(args.out, result["write"], [args.library])
+    dump(pathlib.Path(args.out) / "publish.json", result)
     print(json.dumps({k: result[k] for k in ("library", "last_refresh", "components", "problems")}, indent=1))
     moved = f" and remove {len(result['remove'])} moved card file(s)" if result["remove"] else ""
     print(f"Publish {len(result['write'])} file(s){moved}: {pathlib.Path(args.out) / 'publish.json'}")
     for line in matched_again(args.library, pathlib.Path(args.out)) if args.library else []:
         print(line)
+    dump(pathlib.Path(args.raw), {**load(args.raw, {}), "built": now()})
     return 0
+
+
+def put_answers(out: pathlib.Path, answers: dict, before: dict | None = None) -> set:
+    """Each part of the org's picture in its own file, those that say something new since `before`; the files written."""
+    old, written = orgrows.split(before) if before else {}, set()
+    for path, doc in orgrows.split(answers).items():
+        if doc != old.get(path):
+            (out / path).parent.mkdir(parents=True, exist_ok=True)
+            (out / path).write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+            written.add(path)
+    return written
 
 
 def cmd_add_built(args) -> int:
@@ -1132,7 +1221,8 @@ def cmd_add_built(args) -> int:
     for obj, fields in (built.get("fields") or {}).items():
         obj = canonical_object(obj)
         old = (((lib["fields"].get("objects") or {}).get(obj) or {}).get("fields") or {})
-        rows = [{"QualifiedApiName": n, "Label": f.get("label"), "DataType": f.get("type"), "InlineHelpText": f.get("help")} for n, f in old.items()]
+        rows = [{"QualifiedApiName": n, "Label": f.get("label"), "DataType": f.get("type"), "InlineHelpText": f.get("help"), "FieldDefinition": {"QualifiedApiName": f.get("of")},
+                 "IsPermissionable": not f.get("closed")} for n, f in old.items()]
         rows = [r for r in rows if r["QualifiedApiName"] not in {ns(f.get("QualifiedApiName") or f.get("name")) for f in fields}]
         rows += [{"QualifiedApiName": ns(f.get("QualifiedApiName") or f.get("name")), "Label": f.get("Label") or f.get("label"),
                   "DataType": f.get("DataType") or f.get("type"), "InlineHelpText": f.get("InlineHelpText") or f.get("help")} for f in fields]
@@ -1147,24 +1237,33 @@ def cmd_add_built(args) -> int:
     fdoc = field_doc(raw, lib["fields"], [o for o in new_objects if o in {canonical_object(x) for x in built.get("fields") or {}}])
     org = (lib["index"] or {}).get("org") or {}
     result = assemble(components, fdoc, lib, org, pathlib.Path(args.out), False, None, args.kit_version, problems, args.forms_files)
+    held = orgrows.load((savedlibrary.read(args.library) or {}).get("folders") or [])
+    if held and any(built.get(k) for k in ("forms", "sets", "opens", "components", "forms_mdt")):
+        result["write"] = sorted({*result["write"], *put_answers(pathlib.Path(args.out), orgrows.made(held.held, built), held.held), INDEX, DS})
+        dump(pathlib.Path(args.out) / "publish.json", result)
     print(f"Added {len(components)} component(s) and the fields of {len(fdoc)} object(s). Publish {len(result['write'])} file(s): "
           f"{pathlib.Path(args.out) / 'publish.json'}")
+    savedlibrary.whole(args.out, result["write"], (savedlibrary.read(args.library) or {}).get("folders") or [])
     savedlibrary.mark(args.library, args.out)
     return 0
 
 
 def age_text(last: str | None, at: datetime | None = None) -> str:
-    if not last:
-        return "This component library has never been refreshed from the org."
-    then = datetime.strptime(last[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
-    days = ((at or datetime.now(timezone.utc)) - then).days
-    if days < 1:
-        span = "less than a day"
-    elif 14 <= days < 91:
-        span = f"{days // 7} weeks"
-    else:
-        span = f"{days} day" + ("s" if days != 1 else "")
-    return f"It's been {span} since your last refresh."
+    return orgrows.synced(last, at)
+
+
+def add_answers(raw: dict, given: dict, index: dict | None) -> list[str]:
+    """The answers of one round, each under its query's key, put in together. What is still to run is printed after them, so an answer that came is never asked for again."""
+    out = []
+    for q in next_queries(raw, index):
+        answer = given.get(q["key"])
+        if answer is None:
+            continue
+        if q["key"].startswith(CATALOG + "@"):
+            out.append(add_catalog(raw, q["key"], answer))
+            continue
+        out.append(add(raw, q["key"], answer))
+    return out
 
 
 def probe_queries(index: dict) -> list:
@@ -1191,8 +1290,13 @@ def probe(index: dict, results: dict) -> list:
 
 
 def rows_of(path: str) -> list:
-    data = load(path, [])
-    return data.get("records", []) if isinstance(data, dict) else data
+    """The rows of one saved answer; a file that is not there, or holds none that can be told, is an error and never no rows."""
+    try:
+        return savedanswers.rows(json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig")))
+    except savedanswers.Refused:
+        raise
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"Stopped: the answer in {path} is not taken ({savedanswers.what(error)}). Nothing was put in.") from None
 
 
 def main(argv=None) -> int:
@@ -1201,9 +1305,12 @@ def main(argv=None) -> int:
     p = sub.add_parser("next-queries")
     p.add_argument("raw")
     p.add_argument("--library")
+    p.add_argument("--object", action="append", default=[], help="an object the form asks about, read too when no component uses it")
     p = sub.add_parser("add")
     p.add_argument("raw")
-    p.add_argument("--key", required=True)
+    p.add_argument("--key")
+    p.add_argument("--answers", help="a whole round at once: a folder with a file for each key, one JSON file by key, or - with each key's own line on the input")
+    p.add_argument("--library")
     p.add_argument("--records-file")
     p.add_argument("--error")
     customer_help = {"my_domain": "the connected org's address (sf org display's Instance Url, or a Salesforce page's address "
@@ -1243,14 +1350,47 @@ def main(argv=None) -> int:
             p.add_argument("--raw", required=True)
     args = ap.parse_args(argv)
     if args.cmd == "next-queries":
-        print(json.dumps(next_queries(load(args.raw, {}), read_library(args.library)["index"]), indent=1))
+        raw = begun(load(args.raw, {}))
+        if args.object:
+            raw["also"] = sorted({*(raw.get("also") or []), *map(canonical_object, args.object)})
+        dump(pathlib.Path(args.raw), raw)
+        print(json.dumps(next_queries(raw, read_library(args.library)["index"]), indent=1))
         return 0
     if args.cmd == "add":
         raw = load(args.raw, {})
+        if not args.key and not args.answers:
+            ap.error("add takes --answers, or one --key")
+        if args.key and not args.records_file and args.error is None:
+            ap.error("add --key takes --records-file, or --error")
+        if raw.get("built"):
+            print("Stopped: this sync is finished and its library is built. next-queries starts a new one, which asks for everything again. Nothing was put in.")
+            return 1
+        since = moment(raw["started"]) if raw.get("started") else 0
+        if args.records_file and pathlib.Path(args.records_file).exists() and pathlib.Path(args.records_file).stat().st_mtime < since:
+            print(f"Stopped: {args.records_file} was saved before this sync began, so it holds an older answer. Nothing was put in: run {args.key} again.")
+            return 1
+        if args.answers:
+            index = read_library(args.library)["index"]
+            asked = {q["key"]: q.get("soql") or q["key"] for q in next_queries(raw, index)}
+            try:
+                given = savedanswers.typed(sys.stdin.read(), asked, since) if args.answers == "-" else savedanswers.saved(args.answers, asked)
+                if args.answers != "-":  # an answers folder of an earlier sync answers nothing of this one
+                    given = {k: v for k, v in given.items() if k not in asked or savedanswers.saved_at(args.answers, k) >= since}
+            except ValueError as error:
+                print(f"Stopped: {error}. Nothing was put in.")
+                return 1
+            print("\n".join(add_answers(raw, given, index)))
+            dump(pathlib.Path(args.raw), raw)
+            left = next_queries(raw, index)
+            print("All in: build the library now." if not left else f"{len(left)} still to run, in one message. An answer that is in is never asked for again:\n" + json.dumps(left, indent=1))
+            return 0
         if args.key.startswith(CATALOG + "@"):  # one formCatalog page: the action's answer as it came back
             print(add_catalog(raw, args.key, load(args.records_file) if args.records_file else [{"errorCode": "FAILED", "message": args.error or ""}]))
         else:
-            print(add(raw, args.key, rows_of(args.records_file) if args.records_file else [], args.error))
+            try:
+                print(add(raw, args.key, rows_of(args.records_file) if args.records_file else [], args.error))
+            except savedanswers.Refused as why:
+                print(add(raw, args.key, error=str(why)))
         dump(pathlib.Path(args.raw), raw)
         return 0
     if args.cmd == "customer":
@@ -1271,7 +1411,11 @@ def main(argv=None) -> int:
     elif args.cmd == "probe-queries":
         print(json.dumps(probe_queries(index), indent=1))
     elif args.cmd == "probe":
-        changes = probe(index, {k: rows_of(v) for k, v in (r.split("=", 1) for r in args.result)})
+        try:
+            changes = probe(index, {k: rows_of(v) for k, v in (r.split("=", 1) for r in args.result)})
+        except savedanswers.Refused as why:
+            print(f"The probe could not be read: {why}")
+            return 1
         print("\n".join(changes + [REFRESH_QUESTION]) if changes else "No change the probe can see since the last refresh.")
         return 2 if changes else 0
     elif args.cmd == "find":

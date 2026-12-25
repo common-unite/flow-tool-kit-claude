@@ -68,8 +68,14 @@ def asked(drawn: dict | None) -> dict:
     near = {m.get("source_id"): m for m in (drawn or {}).get("library_matches") or [] if isinstance(m, dict) and m.get("kind") == "near" and "Ask with the draft" in str(m.get("line"))}
     for f, of in orgdesign._fields(drawn or {}):
         obj = orgdesign.guestread.object_of(of, None)
-        if f.get("new_field") and f.get("source_id") in near and orgdesign.alone(drawn, f):
+        if f.get("new_field") and f.get("source_id") in near and not any(r[4] == f["source_id"] for r in rows) and orgdesign.alone(drawn, f):
             rows.append([str(f.get("label") or near[f["source_id"]]["field"]), near[f["source_id"]]["field"], _bare(f), obj, f["source_id"]])
+    def free(r):  # nobody else on this form saves there, and it was not offered to one before: a yes never puts two questions on one field (issue 753)
+        mine = next((f for f, of in orgdesign._fields(drawn or {}) if f.get("source_id") == r[4] and orgdesign.guestread.object_of(of, None) == r[3]), None)
+        if orgdesign.orgfacts.developer(r[1]).casefold() in orgdesign.samefield.promised(drawn or {}, mine, r[3]):
+            return False
+        return not any(_bare(f) == r[1] and orgdesign.guestread.object_of(of, None) == r[3] and f.get("source_id") != r[4] for f, of in orgdesign._fields(drawn or {}))
+    rows = [r for n, r in enumerate(rows) if free(r) and not any((x[1], x[3]) == (r[1], r[3]) for x in rows[:n])]
     return {"name": str(read.get("name_taken") or (_name(drawn) if read.get("same_name") else "")), "fields": rows}
 
 

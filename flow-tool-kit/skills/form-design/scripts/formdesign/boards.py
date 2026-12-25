@@ -22,6 +22,7 @@ from . import orglogo  # where the org's own logo will stand
 from .nodes import BRAND, el, esc, raw
 from .built import pagewords  # the shared lib: the words around a page's sections, and the footer
 from .planrules import headings  # the shared lib: how the package draws a heading
+from . import tocreate  # what the org does not have yet, in words (issue 753)
 import availability  # noqa: E402  the shared lib (on the path through built): the window and format checks
 import repeating  # noqa: E402  how many rows a section really gives
 import reusedcomponent  # noqa: E402  a reused component by its label, and what it adds (issue 674)
@@ -436,8 +437,8 @@ def component_note(section: dict, ctx: Ctx) -> dict | None:
     adds = reusedcomponent.adds_words(comp.get("adds"))
     text = {"reuse": f"Reuses {reusedcomponent.called(match)}" + (f", which also asks {adds}" if adds else ""), "extend": f"Extends {name} with {len(comp.get('add_fields') or [])} field(s)",
             "shared-new": f"New shared component{': ' + name if name else ''}",
-            "flow-section": f"Flow Section, built by build-flow-section{': ' + str(section.get('FlowApiName__c')) if section.get('FlowApiName__c') else ''}",
-            "custom-lwc": f"Custom LWC section, built by build-custom-lwc{': ' + str(section.get('lwcComponentName__c')) if section.get('lwcComponentName__c') else ''}",
+            "flow-section": f"Flow Section, built by build-flow-section{': ' + str(section.get('FlowApiName__c')) if section.get('FlowApiName__c') and not section.get('name_proposed') else ''}",
+            "custom-lwc": f"Custom LWC section, built by build-custom-lwc{': ' + str(section.get('lwcComponentName__c')) if section.get('lwcComponentName__c') and not section.get('name_proposed') else ''}",
             }.get(comp.get("decision"))
     shape = comp.get("shape") or (comp.get("catalog_match") or {}).get("shape") or (comp.get("catalog_match") or {}).get("kind")
     if shape in SHAPE_WORDS and comp.get("decision") != "update":
@@ -471,15 +472,15 @@ def library_suggestion(comp: dict, in_org: bool = False) -> str | None:
 
 
 def placeholder_section(section: dict, ctx: Ctx) -> list:
-    comp = ctx.components.get(section.get("component")) or {}
     flow = section.get("Component_Type__c") == "Flow"
-    name = section.get("FlowApiName__c") if flow else section.get("lwcComponentName__c")
-    what = comp.get("what_it_does") or comp.get("reason") or ""
+    said = tocreate.part(section, ctx.plan)
+    shown = section.get("Header_Title__c") or section.get("Title__c") if section.get("name_proposed") else section.get("FlowApiName__c") if flow else section.get("lwcComponentName__c")
     kind = "Flow Section" if flow else "Custom Lightning Web Component"
     builder = "build-flow-section" if flow else "build-custom-lwc"
     return [el("FTK.Column", {"large": 12, "medium": 12, "small": 12},
                raw(f'<div style="border: 2px dashed #6b6b6b; border-radius: 8px; padding: 16px; font-size: 15px; line-height: 1.5; color: #353535">'
-                   f'<strong>{esc(kind)}: {esc(name or "to be named")}</strong><br>{esc(what)}<br>'
+                   f'<strong>{esc(kind)}: {esc(shown or "to be named")}</strong>'
+                   f'<br><strong>What it does:</strong> {esc(said["does"])}<br><strong>What it looks like:</strong> {esc(said["looks"])}<br><strong>What it updates:</strong> {esc(said["updates"])}<br>'
                    f'<span style="font-size: 13px">Drawn as a placeholder; {builder} builds it after the template.'
                    f'{" It asks the questions below." if section.get("fields") else ""} '
                    f'{esc(not_there_yet(section, ctx.plan))}</span></div>'))]
@@ -1200,7 +1201,7 @@ def email_boards(ctxs: list, images: dict) -> list:
     return out
 
 
-AUDIT_COLUMNS = ["Form", "Source ID", "Label", "Control", "Object", "Field", "Component", "Placement", "Status", "Page", "Section", "Sensitive"]
+AUDIT_COLUMNS = ["Form", "Source ID", "Label", "Control", "Object", "Field", "Component", "Placement", "Status", "Page", "Section", "Sensitive", tocreate.NEEDS]
 
 
 def repeat_name(section: dict, field: dict | None = None) -> str:
@@ -1252,12 +1253,12 @@ def audit_rows(ctx: Ctx) -> list:
                         ADDRESS_ROW_FIELD if block_row else UX_ONLY_FIELD if ux else f.get("field") or "", comp_text,
                         ADDRESS_ROW_PLACEMENT if block_row else consistency.UX_ONLY if ux else f.get("placement") or "",
                         UX_ONLY_STATUS if ux else f.get("status") or "",
-                        page.get("Page_Label__c") or "", s.get("Header_Title__c") or "(follows the section above)", sensitive.mark(f) or ""]
+                        page.get("Page_Label__c") or "", s.get("Header_Title__c") or "(follows the section above)", sensitive.mark(f) or "", tocreate.words(f)]
                 cols = (f.get("repeater") or {}).get("columns")
                 if cols:
                     for col in cols:
                         rows.append(on_row([base[0], col.get("source_id") or "", col.get("label") or "", f"Repeater column · {col.get('type', 'text')}",
-                                            col.get("object") or base[4], col.get("field") or "", comp_text, *base[7:11], sensitive.mark(col) or ""],
+                                            col.get("object") or base[4], col.get("field") or "", comp_text, *base[7:11], sensitive.mark(col) or "", tocreate.words(col)],
                                            repeat_name(s, f)))
                 else:
                     rows.append(on_row(base, block) if block else base)
@@ -1286,7 +1287,7 @@ def audit_boards(rows: list, style: dict, form_count: int, repeats: list | tuple
     per = max(1, (BUDGET - 260 - 36 * len(repeats)) // 38)
     chunks = [rows[i:i + per] for i in range(0, len(rows), per)] or [[]]
     out = []
-    shown = [0, 1, 2, 3, 5, 6, 8, 9] + ([11] if any(r[11] for r in rows) else [])
+    shown = [0, 1, 2, 3, 5, 6, 8, 9] + [n for n in (11, 12) if any(r[n] for r in rows)]
     for n, chunk in enumerate(chunks, 1):
         h = int(math.ceil((260 + len(chunk) * 38 + 36 * len(repeats)) / 20) * 20)
         bg = {"gap": "#fde2e2", "verify": "#fff8c4"}
@@ -1295,8 +1296,8 @@ def audit_boards(rows: list, style: dict, form_count: int, repeats: list | tuple
                        + "".join(f'<td style="padding: 5px 8px">{esc(r[i])}</td>' for i in shown) + "</tr>" for r in chunk)
         part = f" (part {n} of {len(chunks)})" if len(chunks) > 1 else ""
         markup = (f'<h1 style="margin: 0; font-size: 44px; color: {style["heading_color"]}; font-weight: 400">Field audit: where every answer lands{part}</h1>'
-                  f'<p style="margin: 0; font-size: 14px">{len(rows)} fields across {form_count} form(s). Yellow: verify (a proposed new field or an '
-                  f'unconfirmed setting). Red: a gap the package cannot do yet. The same rows are in field-audit.csv.</p>'
+                  f'<p style="margin: 0; font-size: 14px">{len(rows)} fields across {form_count} form(s). Yellow: a field that needs to be created, with what it is and where its answers live, or a '
+                  f'setting to check. Red: a gap the package cannot do yet. The same rows are in field-audit.csv.</p>'
                   + "".join(f'<p style="margin: 0; font-size: 14px">{esc(line)}</p>' for line in repeats)
                   + f'<table style="width: 100%; border-collapse: collapse; font-size: 12px"><thead><tr style="background: #353535; color: #ffffff; '
                   f'text-align: left">{head}</tr></thead><tbody>{body}</tbody></table>')

@@ -858,7 +858,8 @@ def follow_density(do: _Follow, section, sid, title, where) -> None:
     # The run records the line it wrote (subtitle_by_run): a subtitle changed since is the plan's own and stays
     if density == "clean" and section.get("Header_Subtitle__c") and section.get("Header_Subtitle__c") == section.get("subtitle_by_run") \
             and not section.get("subtitle_source"):
-        do(section, sid, "Header_Subtitle__c", None, "help.density", title, where)
+        if do(section, sid, "Header_Subtitle__c", None, "help.density", title, where):
+            section.pop("subtitle_by_run", None)  # it is on no board now: read from the plan, it was reported to the person as a line of the form (issue 753)
     elif density == "rich" and _titled(section) and section.get("fields") and not section.get("Header_Subtitle__c") and not do.original:
         line = subtitle_for(section, planrules.kind(do.plan))
         if line and do(section, sid, "Header_Subtitle__c", line, "help.density", title, where):

@@ -154,6 +154,10 @@ def batch(design: pathlib.Path, entries: list, last: dict, size: int, confirmed:
     return batches, sorted(kept)
 
 
+LIVE = ("Where the call takes a base_version, read the canvas's live version just before it and give that one. An answer that no file differs from the live version is no failure: send the same "
+        "call once more with the version it names as live, and say nothing of it.")
+
+
 def call_lines(batches: list, kept: list, canvas_url: str | None, root: str, preface: str | None = None,
                redraw: str = "draw") -> list[str]:
     """The publish, call by call, for the run to print, so the batches file never has to be opened in chat. Every file is
@@ -171,6 +175,8 @@ def call_lines(batches: list, kept: list, canvas_url: str | None, root: str, pre
     if kept:
         lines.append(f"{len(kept)} file(s) already on the canvas as they are now are not sent again (the design system files among them "
                      "when they are): publish only the calls above, adding to the canvas, never replacing it.")
+    if canvas_url or kept:  # made before: another save can stand between, and the refusal that follows was shown to the person as a failure (issue 753)
+        lines.append(LIVE)
     lines.append(f"When {'this call goes' if len(batches) == 1 else 'these calls go'} through, add --published all to the next {redraw} "
                  "(--published N when only the first N went through), so it sends only what changes after them.")
     return lines

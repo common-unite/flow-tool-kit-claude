@@ -16,7 +16,7 @@ from __future__ import annotations
 import pathlib
 import re
 
-from . import built, steptables  # the shared lib is on the path through built
+from . import built, conditions, steptables  # the shared lib is on the path through built
 import buildlist  # noqa: E402  what the build creates, the builder's own list
 import chatcreates  # noqa: E402  what a chat can add to a list
 import partwords  # noqa: E402  a flow is a file somebody deploys, and what the form does without it
@@ -40,7 +40,7 @@ KEPT = "How the original's questions add up, said in this reply as printed, a st
 PAYMENT = "The payment that waits for its amount, said in this reply as printed, a statement"
 FLOWS = ("Each flow this design needs, said in this reply as printed, a statement: the way without a flow first. Never offer to save a flow in the org or ask a yes for it")
 PICTURES = "Each picture that is not on the form yet, said in this reply as printed, a statement"
-ORG = "What the org's own answers mean for this form, said in this reply as printed, a statement"
+ORG = "What the org has, by its component library, and what it means for this form, said in this reply as printed, a statement"
 RULES = "The rules the original has and this design does not, said in this reply as printed, a statement"
 OPEN_RULE = "A question the original shows on a rule nobody could write yet, said in this reply as printed, a statement"
 SECOND = "Whose answers the form's one second Contact holds, said in this reply as printed, a statement"
@@ -50,10 +50,9 @@ IN_VIEW = "unless an earlier reply said it and asked its question in plain text:
 VERSION = f"The reply's second line, right under the opening, {IN_VIEW}"
 READ = f"Then the read's own line, {IN_VIEW}"
 CREATES = "What the build creates, said in this reply as printed, a statement. The build compares its own list with this one, and asks again only for what is not here"
-ORG_READ = "Before the build I check your org for a field with these exact choices, and use it if it is there."
-ORG_LINES = "(what the ORG READ found, its lines as given.)"
+ORG_READ = "Once your org's component library is made, a field there with these exact choices is used if there is one."
+HANDED = "What Claude Code makes from this canvas, said in this reply as printed, a statement: a chat cannot put it in the org"
 FOR_THEM = re.compile(r"\b(?:say|ask|tell)(?: so| it| them)? (?:with the draft|once)\b", re.I)  # a script's mark on a line for the person
-QUERY = "/services/data/v67.0/query"  # build-template's chatbuild.API, whose own reads these are
 SKILL = pathlib.Path(__file__).resolve().parents[2]
 ON_THE_BOARD = {held.WHERE[k] for k in ("Confirmation_Page_Message__c", "Offline_Message__c")}  # the template's words the Confirmation board draws
 
@@ -73,7 +72,35 @@ def creates(plan: dict, chat: bool = True) -> str:
     form = str((plan.get("template") or {}).get("Name") or "").strip()
     made = f"The build creates the form template{' ' + form if form else ''} with its {count(len(pages), 'page')} and {count(sections, 'section')}"
     more = buildlist.creates(plan, SKILL, chat)
-    return made + (buildlist.said(more) + buildlist.access(more) if more else ". The build lists the new fields it needs before it asks.") + buildlist.where(plan)
+    active = "" if (plan.get("template") or {}).get("IsActive__c") is False else " The form is saved active, so that you can open and try it, and it goes on no page and in no email."
+    return (made + (buildlist.said(more) + buildlist.access(more) if more else ". The build lists the new fields it needs before it asks.") + buildlist.where(plan)
+            + f" Flow Tool Kit adds a Pre-fill Template for it by itself, one Form Submission record.{active}")
+
+
+def follows(plan: dict) -> list[str]:
+    """That the org's own component library and its design principles were used: a run printed it for the chat, and no reply said it (issue 753)."""
+    title = str(((plan.get("intake") or {}).get("library") or {}).get("title") or "").strip()
+    clear = len((plan.get("principles") or {}).get("clear") or {})
+    if not title:
+        return []
+    return [f"I matched this form against your org's component library, {title}" + (
+        f", and its layout follows the {f'{clear} design principles that are' if clear > 1 else 'one design principle that is'} clear there" if clear else "") + "."]
+
+
+def stored(plan: dict) -> list[str]:
+    """Each question whose field keeps its choices in other words than the form shows: reports and rules read what is stored (issue 753)."""
+    out = []
+    for page in plan.get("pages") or []:
+        for section in page.get("sections") or []:
+            for f in section.get("fields") or []:
+                name = str(f.get("field") or "").replace("*__", "FlowToolKit__")
+                other = [(str(o["label"]), str(o["value"])) for o in conditions.options_of(f) if str(o["label"]) != str(o["value"])]
+                if other and name and not f.get("new_field") and f.get("control") in ("Picklist", "MultiPicklist"):
+                    whose = "Flow Tool Kit's own" if name.startswith("FlowToolKit__") else "your org's"
+                    spoken = re.sub(r"__c$", "", name.removeprefix("FlowToolKit__")).replace("_", " ")
+                    out.append(f"\u201c{str(f.get('label') or spoken).strip()}\u201d saves in {whose} {spoken} field, which stores \u201c{other[0][1]}\u201d where the form shows \u201c{other[0][0]}\u201d"
+                               + (f", and {len(other) - 1} more choice{'' if len(other) == 2 else 's'} the same way" if len(other) > 1 else "") + ".")
+    return out
 
 
 def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", forms: int = 1) -> list[str]:
@@ -94,12 +121,12 @@ def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", 
     return out
 
 
-LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, KEPT, PAYMENT, FLOWS, PICTURES, TABLE, CREATES, VERSION, READ, ORG, RULES, OPEN_RULE, SECOND)
+LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, KEPT, PAYMENT, FLOWS, PICTURES, TABLE, CREATES, VERSION, READ, ORG, HANDED, RULES, OPEN_RULE, SECOND)
 REPLY = "THE REPLY, said as printed. Your assumptions and any difference left go after its look line, one short line each:"
 SAID = "What to know before you answer ({n}):"
 
 
-def reply(lines_out: list, opening: str, look: str, link: str, org_read: bool = False) -> list[str]:
+def reply(lines_out: list, opening: str, look: str, link: str) -> list[str]:
     """The finished reply, from the closing lines a draw gathered (issue 717): what each line says, without the words that tell
     the chat how to say it. The version and the read's line come right under the opening, the one ask last before the link."""
     head, middle, ask = [], [], []
@@ -120,7 +147,7 @@ def reply(lines_out: list, opening: str, look: str, link: str, org_read: bool = 
     last = [x for x in middle if x == BUILD]
     middle = [x for x in middle if x != BUILD]
     listed = ([SAID.format(n=len(middle)), *(f"{n}. {x}" for n, x in enumerate(middle, 1))] if len(middle) > 1 else middle) + last  # counted, so one left out shows (issue 734)
-    return [REPLY, opening, *head, look, *listed, *([ORG_LINES] if org_read else []), *ask, link, "END OF THE REPLY"]
+    return [REPLY, opening, *head, look, *listed, *ask, link, "END OF THE REPLY"]
 
 
 def together(asked: list) -> list:
@@ -244,7 +271,7 @@ def facts(plan: dict, ir: dict | None, chat: bool = True, images: dict | None = 
     out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan, images)]
     out += [f'{OPEN_RULE}: "{line}"' for line in open_rules(plan)] + [f'{SECOND}: "{line}"' for line in second_contact(plan) if not in_org(plan)]
     drawn = [*emptybox.said(plan), pagesplit.line(plan), *consistency.outside_lines(plan), *askedfor.new_lines(plan)]
-    out += [f'{STATED}: "{line}"' for line in [*drawn, *tables(plan), *told(plan)] if line and not in_org(plan)]
+    out += [f'{STATED}: "{line}"' for line in [*drawn, *follows(plan), *stored(plan), *tables(plan), *told(plan)] if line and not in_org(plan)]
     out += [f'{STATED}: "{c["change"]}."' for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("always_shown")]
     return out + [f'{TABLE}: "{line}"' for line in steptables.lines(ir)]
 
@@ -275,27 +302,6 @@ def second_contact(plan: dict) -> list[str]:
         return []
     return [f"The form's one second Contact is the person in {takes or 'the participant section'}, so what people write in {name(other) or 'Emergency contact'} stays as answers on the "
             "submission. It can become a Contact record too, when you ask for that before the build."]
-
-
-def org_check(plans: list, org: str) -> list[str]:
-    """What is read in the org the ask names, beside the publish calls and before the reply (issue 726): a build found a form of the same
-    name, and that the org was production, only after the yes, and asked for another. Everything else its question rests on is in the
-    component library or the plan."""
-    fresh = [p for p in plans if not in_org(p) and not (p.get("intake") or {}).get("org_read")]
-    names = [str((p.get("template") or {}).get("Name") or "").strip() for p in fresh]
-    names = list(dict.fromkeys(n for n in names if n))
-    if not org or not names:
-        return []
-    quoted = ["'" + n.replace("\\", "\\\\").replace("'", "\\'") + "'" for n in names]
-    out = [f"ORG READ, in the same message as the first call, read only, in {org}. One query each (Headless 360: dispatch_readonly, GET, {QUERY}, the query as `q`):",
-           # One row a name, however many forms have it, so no name is crowded out; a long list goes in several reads
-           *(f"  SELECT Name, COUNT(Id) FROM FlowToolKit__Form_Template__c WHERE Name IN ({', '.join(quoted[n:n + 40])}) GROUP BY Name" for n in range(0, len(quoted), 40)),
-           '    Each row: the reply says "' + buildlist.SAME_NAME.format(form="<Name>") + '"']
-    if any((p.get("intake") or {}).get("org_unresolved") or not (p.get("intake") or {}).get("org_kind") for p in fresh):
-        out += ["  SELECT Name, IsSandbox FROM Organization",
-                f'    The reply says "<Name> is a sandbox." or "<Name> is production, not a sandbox.", in place of the line that says it is not checked.']
-    return out + [f"  These lines go where the reply says {ORG_LINES} No row, no line. No connector here, or a read that fails: \"I could not check your org for a form "
-                  "with this name.\", and nothing waits for it."]
 
 
 def tables(plan: dict) -> list[str]:
