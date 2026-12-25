@@ -6,6 +6,7 @@ checks would refuse with one right answer is put right first (issue 741). Python
 from __future__ import annotations
 
 import copy
+import html
 import re
 
 from . import askedfor, controller, planrules
@@ -108,15 +109,67 @@ def split_off(plan: dict, page: dict, section: dict, comp: dict, obj: str) -> di
 OWN_BOX = re.compile(r" sits? in (?:its|their) own box right under ")
 
 
+GOES_ON = re.compile(r"(.+), continued(?: \d+)?")
+OF_A_TITLE = ("Header_Title__c", "Header_Style__c", "Header_Icon_Name__c", "Header_Subtitle__c", "subtitle_by_run")
+
+
+def _untitled(plan: dict, section: dict) -> bool:
+    """Takes "About You, continued" off a box the run made (`continues`, or `goes_on`, a title specrepair.py gave): how a section was cut is nothing a visitor reads (issue 769). The section's own title stands once,
+    over its first part, and the box has no header (design-system/components/Section/README.md: "`showHeader={false}` drops the header"; patterns/common-sections.json,
+    second_address: "an untitled section of its own"). Its name for the admin (Title__c) stays. A section the source or the person named so is theirs, title, line and
+    all, and so is a line somebody wrote under a box's title: it stays as the box's text."""
+    if not (section.get("continues") or section.get("goes_on")) or not GOES_ON.fullmatch(str(section.get("Header_Title__c") or "")) or askedfor.holds(plan, "section", askedfor.section_id(section), "Header_Title__c"):
+        return False
+    section.setdefault("Title__c", section["Header_Title__c"])
+    theirs = askedfor.holds(plan, "section", askedfor.section_id(section), "Header_Subtitle__c")  # the person's own line: asked_headers draws it
+    line = "" if theirs else str(section.get("Header_Subtitle__c") or "").strip()
+    if line and line != str(section.get("subtitle_by_run") or "").strip():
+        section["rich_text"] = f"<p>{html.escape(line, quote=False)}</p>{section.get('rich_text') or ''}"
+    for key in OF_A_TITLE:
+        if not (theirs and key == "Header_Subtitle__c"):
+            section.pop(key, None)
+    section["Show_Header__c"] = False
+    return True
+
+
+def asked_headers(plan: dict) -> list[str]:
+    """A title or a subtitle the person asks for on a box the run made is drawn (issue 769: the box has its header off, so the ask was kept and never seen). A title
+    turns the header on; a subtitle with no title to stand under is the box's text, and goes back under the title once there is one. Only their own "hide the header" keeps both away."""
+    lines = []
+    for section in (s for p in planrules.pages(plan) for s in p.get("sections") or [] if not planrules.is_built(plan) and (s.get("continues") or s.get("goes_on"))):
+        title, line, show = (askedfor.row(plan, "section", askedfor.section_id(section), k) for k in ("Header_Title__c", "Header_Subtitle__c", "Show_Header__c"))
+        off = show is not None and show["value"] is False
+        before, was = (section.get("rich_text"), bool(title and title.get("hidden")), bool(line and line.get("hidden"))), section.pop("subtitle_as_text", None)
+        if was and str(section.get("rich_text") or "").startswith(was):
+            section["rich_text"] = section["rich_text"][len(was):]
+            if not section["rich_text"]:
+                section.pop("rich_text")
+        if title and title["value"] and not off and (section.get("Show_Header__c") is False or not section.get("Header_Title__c")):
+            section.update(Header_Title__c=title["value"], Show_Header__c=True)
+            lines.append(f"{title['value']}: its header shows, as the person asked for this title")
+        titled = section.get("Header_Title__c") and section.get("Show_Header__c") is not False
+        if line and line["value"] and not off and not titled:
+            section["subtitle_as_text"] = f"<p>{html.escape(str(line['value']), quote=False)}</p>"
+            section["rich_text"] = section["subtitle_as_text"] + str(section.get("rich_text") or "")
+        for row in (title, line):
+            if row and not off:
+                row.pop("hidden", None)
+        if before != (section.get("rich_text"), bool(title and title.get("hidden")), bool(line and line.get("hidden"))):
+            lines.append(f"{askedfor.title_of(section)}: the title or subtitle the person asked for shows")
+    return lines
+
+
 def boxes(plan: dict) -> list[str]:
-    """Every box that goes on with the section above it, as it is on this draw: titled for that section, for an untitled one read as a stray block, and said once
-    with the questions it holds now (issue 754: a note went on saying where a question was before it was moved)."""
+    """Every box that goes on with the section above it, as it is on this draw: with no title of its own (`_untitled`), and said once with the questions it holds now
+    (issue 754: a note went on saying where a question was before it was moved)."""
     if planrules.is_built(plan):
         return []
     components, homes, now = {c.get("key"): c for c in plan.get("components") or []}, {}, []
-    lines, count = [], {}
+    lines = []
     for page in planrules.pages(plan):
         for section in page.get("sections") or []:
+            if not planrules.is_original(plan) and _untitled(plan, section):
+                lines.append(f"{section['Title__c']}: no title, for the section's own stands once")
             homes[section.get("component")] = section
             home = homes.get(section["continues"]) if section.get("continues") else None
             if home is None or not section.get("fields"):
@@ -124,17 +177,11 @@ def boxes(plan: dict) -> list[str]:
             while home.get("continues") in homes and home.get("continues") != home.get("component"):
                 home = homes[home["continues"]]  # a third box goes on with the first
             title = str(home.get("Header_Title__c") or home.get("Title__c") or "this section").rstrip(" :*")
-            count[title] = count.get(title, 0) + 1
-            words = f"{title}, continued" + (f" {count[title]}" if count[title] > 1 else "")
-            key = askedfor.section_id(section)
-            if not planrules.is_original(plan) and home.get("Header_Title__c") and home.get("Show_Header__c") is not False and section.get("Header_Title__c") != words \
-                    and not any(askedfor.holds(plan, "section", key, k) for k in ("Header_Title__c", "Show_Header__c")):
-                section.pop("Show_Header__c", None)
-                section["Header_Title__c"] = section["Title__c"] = words
-                for k in ("Header_Style__c", "Header_Icon_Name__c"):
-                    if home.get(k):
-                        section.setdefault(k, home[k])
-                lines.append(f"{words}: a title for the box right under {title}")
+            if not planrules.is_original(plan) and section.get("Section_Frame__c") in (None, "clean") and home.get("Section_Frame__c") not in (None, "clean") \
+                    and not askedfor.holds(plan, "section", askedfor.section_id(section), "Section_Frame__c"):
+                section["Section_Frame__c"] = home["Section_Frame__c"]  # one section in two frames of the same kind, never questions that stand outside
+                section.pop("outside_frame", None)
+                lines.append(f"{section.get('Title__c') or title}: in a frame like {title}'s")
             names = [str(f.get("label") or f.get("field")).rstrip(" :*") for f in section["fields"] if not addressparts.plan_variant(f) or addressparts.plan_variant(f) == "Address"]
             one, obj = len(names) == 1, _name((components.get(home.get("component")) or {}).get("object"))
             said = f"{names[0]} sits in its" if one else f"{', '.join(names[:-1])} and {names[-1]} sit in their"

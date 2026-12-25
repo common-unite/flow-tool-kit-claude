@@ -51,6 +51,8 @@ VERSION = f"The reply's second line, right under the opening, {IN_VIEW}"
 READ = f"Then the read's own line, {IN_VIEW}"
 CREATES = "What the build creates, said in this reply as printed, a statement. The build compares its own list with this one, and asks again only for what is not here"
 ORG_READ = "Once your org's component library is made, a field there with these exact choices is used if there is one."
+PAST = ("What the person asked for past what the design system recommends, said in this reply as printed, a statement. It is this question's alone: never offer another "
+        "question the same, whatever is left as it was")
 HANDED = "What Claude Code makes from this canvas, said in this reply as printed, a statement: a chat cannot put it in the org"
 FOR_THEM = re.compile(r"\b(?:say|ask|tell)(?: so| it| them)? (?:with the draft|once)\b", re.I)  # a script's mark on a line for the person
 SKILL = pathlib.Path(__file__).resolve().parents[2]
@@ -121,7 +123,7 @@ def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", 
     return out
 
 
-LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, KEPT, PAYMENT, FLOWS, PICTURES, TABLE, CREATES, VERSION, READ, ORG, HANDED, RULES, OPEN_RULE, SECOND)
+LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, KEPT, PAYMENT, FLOWS, PICTURES, TABLE, PAST, CREATES, VERSION, READ, ORG, HANDED, RULES, OPEN_RULE, SECOND)
 REPLY = "THE REPLY, said as printed. Your assumptions and any difference left go after its look line, one short line each:"
 SAID = "What to know before you answer ({n}):"
 
@@ -178,10 +180,11 @@ def kept(plan: dict, ir: dict | None) -> str:
     here, held = planrules.on_form(plan), {str(d.get("source_id")): d for d in plan.get("dropped") or [] if isinstance(d, dict)}
     of_card, inside = planrules.card_ids(ir), planrules.asked_inside(plan, ir)
     asks = {str(f.get("id")) for f in planrules.not_carried(plan, ir)}
-    names = {"card": [], "ask": [], "row": [], "inside": [], "out": []}
+    later = {str(f.get("source_id")) for box in plan.get("left_off") or [] if box.get("why") == "billing" for f in box["section"].get("fields") or []}
+    names = {"card": [], "later": [], "ask": [], "row": [], "inside": [], "out": []}
     for f in (f for f in asked if f.get("id") not in here):
         drop = held.get(str(f.get("id"))) or {}
-        kind = ("ask" if str(f.get("id")) in asks else "card" if str(f.get("id")) in of_card and not drop.get("row_of") else "row" if drop.get("row_of")
+        kind = ("later" if str(f.get("id")) in later else "ask" if str(f.get("id")) in asks else "card" if str(f.get("id")) in of_card and not drop.get("row_of") else "row" if drop.get("row_of")
                 else "inside" if planrules.held_by(plan, drop, inside) else "out")
         names[kind].append(re.sub(r"[\s:*]+$", "", str(f["label"])))
     count = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"  # noqa: E731
@@ -190,11 +193,12 @@ def kept(plan: dict, ir: dict | None) -> str:
     if not any(names.values()):  # said too: the count is what shows that nothing was dropped (issue 748)
         return f"Your original asks {count(len(asked), 'question')}, and {'it is' if len(asked) == 1 else 'every one is'} on this form." + unseen
     said = {"card": lambda n: f"{count(n, 'card question')} ({{}}) {'is' if n == 1 else 'are'} replaced by the payment step",
+            "later": lambda n: f"{n} {'waits' if n == 1 else 'wait'} with the payment, as you said ({{}})",
             "ask": lambda n: f"{n} of the payment section {'was' if n == 1 else 'were'} not carried ({{}})",
             "row": lambda n: f"{n} {'is' if n == 1 else 'are'} asked as another row of the same questions ({{}})",
             "inside": lambda n: f"{n} {'is' if n == 1 else 'are'} asked inside another question ({{}})",
             "out": lambda n: f"{n} {'is' if n == 1 else 'are'} left out ({{}})"}
-    left = [say(len(names[kind])).format(reusedcomponent.named(names[kind]) if kind in ("card", "ask", "out") else _some(names[kind])) for kind, say in said.items() if names[kind]]
+    left = [say(len(names[kind])).format(reusedcomponent.named(names[kind]) if kind in ("card", "later", "ask", "out") else _some(names[kind])) for kind, say in said.items() if names[kind]]
     whole = len(asked) - sum(map(len, names.values()))
     return f"Your original asks {count(len(asked), 'question')}: {whole} {'is' if whole == 1 else 'are'} on this form, and {reusedcomponent.named(left)}." + unseen
 
@@ -261,17 +265,18 @@ def told(plan: dict) -> list[str]:
 def facts(plan: dict, ir: dict | None, chat: bool = True, images: dict | None = None) -> list[str]:
     """The statements about this form a person acts on, each with how it is said (issue 712): the payment that waits for a flow, a picture nobody
     found in the org, a limit in the source's own table that goes the wrong way."""
-    from . import askedfor, consistency, emptybox, pagesplit  # here: planrules reads this module's neighbours
+    from . import askedfor, consistency, emptybox, pagesplit, pastlimit  # here: planrules reads this module's neighbours
     waits = paymentstep.waits_for(plan)
     out = [f'{KEPT}: "{line}"' for line in [kept(plan, ir)] if line and not in_org(plan)]
     out += [f'{PAYMENT}: "{paymentstep.waiting(waits)}."'] if waits and not in_org(plan) else []
-    out += [f'{PAYMENT}: "{line}."' for line in [not_carried(plan, ir)] if line and not in_org(plan)]
+    out += [f'{PAYMENT}: "{line}."' for line in [not_carried(plan, ir), emptybox.doubt(plan, ir)] if line and not in_org(plan)]
     out += [f'{FLOWS}: "{line}."'.replace('.."', '."') for line in partwords.design(plan)] if not in_org(plan) else []
     out += [f'{CREATES}: "{creates(plan, chat)}"'] if not in_org(plan) else []
     out += [] if built.missing() else [f'{PICTURES}: "{note}"' for note in built.picture_notes(plan, images)]
     out += [f'{OPEN_RULE}: "{line}"' for line in open_rules(plan)] + [f'{SECOND}: "{line}"' for line in second_contact(plan) if not in_org(plan)]
-    drawn = [*emptybox.said(plan), pagesplit.line(plan), *consistency.outside_lines(plan), *askedfor.new_lines(plan)]
+    drawn = [pastlimit.swaps(plan), *emptybox.said(plan), pagesplit.line(plan), *consistency.outside_lines(plan), *askedfor.new_lines(plan)]
     out += [f'{STATED}: "{line}"' for line in [*drawn, *follows(plan), *stored(plan), *tables(plan), *told(plan)] if line and not in_org(plan)]
+    out += [f'{PAST}: "{line}"' for line in pastlimit.lines(plan)]
     out += [f'{STATED}: "{c["change"]}."' for c in plan.get("changes_from_source") or [] if isinstance(c, dict) and c.get("always_shown")]
     return out + [f'{TABLE}: "{line}"' for line in steptables.lines(ir)]
 
@@ -344,11 +349,12 @@ def placeholder_ask(plan: dict) -> tuple | None:
     found = list(shown)
     if not found or in_org(plan):  # a form that is built: the build's question and its reply say it, and nothing asks about it again (issue 740)
         return None
-    names = ", ".join(plain(p) for p in found)
+    blank = lambda p: re.sub(r"^the\s+", "", plain(p), flags=re.I)  # noqa: E731  each is said after "the"
+    names = reusedcomponent.named(blank(p) for p in found)
     asked = next((str(q.get("ask")) for q in plan.get("questions") or []
                   if q.get("placeholder") in found or any(p in str(q.get("ask") or "") for p in found)), None)
     if not all(set(places) & ON_THE_BOARD for places in shown.values()):
-        named = "; ".join(f"the {plain(p)}, in {' and in '.join(places[:3])}" for p, places in shown.items())
+        named = "; ".join(f"the {blank(p)}, in {' and in '.join(places[:3])}" for p, places in shown.items())
         return (f"The design still has a blank the source did not fill: {named}.",
                 asked if asked and len(found) == 1 and not PLACEHOLDER.search(asked) else f"What should the form say for the {names}?",
                 f"The form leaves a blank for now: {named}.")

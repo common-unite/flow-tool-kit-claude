@@ -26,7 +26,7 @@ from .nodes import BRAND, Vals, kebab, to_dc
 
 FILE = "asked.json"
 NAMES = {"widths": "its width", "control": "its control", "variant": "how its answer is drawn", "required": "whether it is required", "label": "its wording",
-         "help": "its help text", "options": "its choices", "order": "the order asked", "Header_Title__c": "its title", "Header_Subtitle__c": "its subtitle",
+         "help": "its help text", "attestation_text": "its statement", "options": "its choices", "order": "the order asked", "Header_Title__c": "its title", "Header_Subtitle__c": "its subtitle",
          "rich_text": "its text", "Section_Frame__c": "its frame", "Show_Header__c": "whether its header shows", "Page_Label__c": "its name",
          "Header_Style__c": "its header's look", "Header_Icon_Name__c": "its icon", "Button_Label__c": "its button", "Description__c": "its description",
          "Details__c": "its text", "placeholder": "its placeholder", "columns": "its columns", "read_only": "whether it is locked", "label_hidden": "whether its label shows",
@@ -161,7 +161,7 @@ def expected(plan: dict, boards: list, whole: bool = True) -> list[dict]:
     """Each asked row with its place: `at` is [place] of the question, or of each question of a section or section of a page in the order asked. `boards` are this
     form's own. A row with no place, or with two, says why in `lost`: it is a fault, never passed over. `whole`: every section is drawn (a canvas drawn a few
     sections at a time is checked for those it shows)."""
-    drawn = [b for b in boards if b.get("page") is not None]
+    drawn = [b for b in boards if b.get("page") is not None or b.get("builder")]  # a question only a Table's window asks, or none can, is on the notes' board
     fields, sections = _places(drawn)
     marked = {b["name"]: _marked(b) for b in drawn}
     pages, away, out = planrules.pages(plan), askedfor.off(plan), []
@@ -198,7 +198,7 @@ def expected(plan: dict, boards: list, whole: bool = True) -> list[dict]:
             entry.update(at=[at[0] for at, _ in found if at], lost=next((why for (at, why), gap in zip(found, gaps) if why and not gap), ""), boards=[b["name"] for b in drawn],
                          in_order=[str((askedfor.find(plan, "field", i) or {}).get("label") or i) for i in ids] if row["what"] == "section" else [])
             home = next(i for i, p in enumerate(pages) if p is part) if row["what"] == "page" else None
-            if home is not None and any(b["page"] != home for b in drawn for at in entry["at"] if at[0] == b["name"]):
+            if home is not None and any(b.get("page", home) != home for b in drawn for at in entry["at"] if at[0] == b["name"]):
                 entry["lost"] = "a section of it is drawn on another page"
         elif row["what"] == "page":
             n = next(i for i, p in enumerate(pages) if p is part)
@@ -280,6 +280,8 @@ def _section_shows(key: str, value, nodes: list, n: int, _, said: dict) -> bool 
     if key in ("Header_Title__c", "Header_Subtitle__c"):
         if said["hidden"]:
             return True  # asked before the header was hidden: it is kept, and shows with it
+        if key == "Header_Subtitle__c" and value and not said["titled"]:  # a box with no title: its subtitle is its text (placing.asked_headers)
+            return any(_says(value, x["p"].get("html"), whole=False) for x in inside if x["tag"] == "FTK.RichText")
         return _says(value, shown.get(key.split("_")[1].lower()))
     if key == "Show_Header__c":
         return bool(shown.get("title")) == (value is not False) if said["titled"] else None
@@ -316,6 +318,8 @@ def _field_shows(key: str, value, nodes: list, n: int, sub, said: dict) -> bool 
         return bool(shown.get(key.replace("_", "-"))) == bool(value)
     if key == "label":
         return _plain(shown.get("label")) == _plain(value)
+    if key == "attestation_text":
+        return _plain(shown.get("attestation-text")) == _plain(boards_of.statement_words(value)) if value else None
     if key == "label_hidden":
         forced = said["hides"] or control == "Address" or shown.get("variant") == "attestation"
         return bool(shown.get("label-hidden")) if value else None if forced else not shown.get("label-hidden")

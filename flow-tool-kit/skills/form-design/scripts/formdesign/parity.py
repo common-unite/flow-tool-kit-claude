@@ -11,7 +11,8 @@ that the plan does not hold is an error. Run by draw_plan.py, with and without -
 """
 from __future__ import annotations
 
-from . import boards, built, conditions, planrules, sensitive, suggestions
+from . import askedfor, boards, built, conditions, planrules, sensitive, suggestions
+import reusedcomponent  # noqa: E402  the shared lib, on the path through built
 
 FALSE_CHOICES = {"True", "False"}
 # Every component that asks one question. Outside a suggestion's card each one is a question of the plan, and says which.
@@ -97,8 +98,8 @@ PICTURES = {"logo": "the logo", "banner": "the banner picture", "package-banner"
 
 
 def _picture_problems(plan: dict, where: str, tree) -> list[str]:
-    """One board's banner against what the form shows: the logo, its marked place, the picture, and what is said of each."""
-    shown, said = built.pictures(plan), text_of(tree)
+    """One board's banner against what the form shows: the logo, its marked place and the picture."""
+    shown = built.pictures(plan)
     tops = [n for n in nodes_of(tree) if n.get("t") == "FTK.Banner" or (n.get("p") or {}).get("class", "").startswith("ftk-banner-host")]
     out = []
     for top in tops:
@@ -116,8 +117,6 @@ def _picture_problems(plan: dict, where: str, tree) -> list[str]:
             wanted = PICTURES["banner"] if built.banner_drawn(plan) else None
         if picture != wanted:
             out.append(f"{where}: the banner draws {picture or 'no picture'} and the form shows {wanted or 'none that can be drawn'}")
-    if tops:
-        out += [f"{where}: the canvas does not say what it has to about a picture ({note})" for note in built.picture_notes(plan) if plain(note) not in said]
     return out
 
 
@@ -160,22 +159,18 @@ def _suggestion_problems(plan: dict, drawn: list) -> list[str]:
     out += [f"suggestions: a question of the form is drawn inside the {suggestions.name(card['suggestion'])} suggestion"
             for _, card in cards if any(n.get("field") for n in nodes_of(card))]
     for n, page in enumerate(planrules.pages(plan)):
-        boxed = {k for b in drawn if b.get("page") == n for node in nodes_of(b["tree"]) for k in node.get("early") or []}
+        boxed = {k for tree in boards.buildernotes.of_page(drawn, n) for node in nodes_of(tree) for k in node.get("early") or []}
         out += [f"suggestions: {kind} is not answered and is drawn on page {n + 1} as part of the form"
                 for s in page.get("sections") or [] for kind in suggestions.early(plan, s) if kind not in boxed]
     return out
 
 
 def _mark_drawn(f: dict, section: dict, trees: list) -> bool:
-    """True when a sensitive question's mark is beside it, or names it above the one component that draws several."""
+    """True when a sensitive question's mark is among its page's notes, by its name."""
     if section.get("Component_Type__c") in ("Flow", "Lightning Web Component"):
-        return True  # a placeholder: its questions are not drawn
-    together = section.get("component_type") in planrules.REPEATING or section.get("inner_type") == "likertSection"
-    columns, named = list(nodes_of(trees, "FTK.Column")), boards.sensitive_tag(f, named=True)
-    if together or f not in (section.get("fields") or []):
-        return any(named in n["c"] for n in columns)
-    alone, key = boards.sensitive_tag(f), boards.field_key(f)
-    return any(alone in n["c"] for n in columns if any(isinstance(c, dict) and c.get("field") == key for c in n["c"]))
+        return True  # its questions are asked by the flow
+    mark = boards.sensitive_note(f)
+    return any(n.get("text") == mark["note"] and boards.buildernotes.lead_of(mark["about"]) in str(n.get("raw")) for n in trees)
 
 
 def _heading_problem(where: str, look: dict, nodes: list, plan: dict) -> list[str]:
@@ -281,6 +276,33 @@ def _size_problems(plan: dict, where: str, trees: list) -> list[str]:
             for n in nodes_of(trees) if n.get("words") and n["p"].get("style") != scale]
 
 
+def _reuse_problems(plan: dict) -> list[str]:
+    """What the reply says a reused component does to who must answer, against the board that draws it, both ways (issue 769: names and a phone were said to be optional
+    under a board that drew them required). Each question the component marks is drawn with that mark, and the line names exactly the ones it changes."""
+    held = {c.get("key"): c["library_match"] for c in plan.get("components") or [] if isinstance(c, dict) and isinstance(c.get("library_match"), dict) and c["library_match"].get("holds")
+            and c["library_match"].get("answer") != "new" and (c.get("decision") == "reuse" or reusedcomponent.by_default(c["library_match"]))}
+    if not held or planrules.is_built(plan):
+        return []
+    now, out = reusedcomponent.as_reused(plan), []
+    boxes = {s.get("component"): s for p in planrules.pages(plan) for s in p.get("sections") or []}
+    drawn = {n["field"]: n for b in boards.form_boards(boards.Ctx(now, PICTURES, now.get("slug") or "form")) if b.get("page") is not None for n in nodes_of(b["tree"])
+             if n.get("field") and n.get("t") in INPUTS}
+    for section in (s for p in planrules.pages(now) for s in p.get("sections") or [] if s.get("component") in held):
+        match, home = held[section["component"]], boxes[section["component"]]
+        said, marks, title = reusedcomponent.changes(home, match), [], askedfor.title_of(section)
+        for flag in reusedcomponent.flags(home, match):
+            f = next((f for f in section.get("fields") or [] if planrules._bare(f.get("field")) == flag["field"] and f.get("control") != "Address"), None)
+            node = drawn.get(boards.field_key(f)) if f else None
+            if node is not None and bool(node["p"].get("required")) != flag["required"]:
+                out.append(f"{title}: {flag['label']!r} is drawn {'optional' if flag['required'] else 'required'}, and the component it reuses has it the other way")
+            marks += [flag] if flag["before"] != flag["required"] else []
+        for mark in (False, True):
+            names = [x["label"] for x in marks if x["required"] == mark]
+            if names and reusedcomponent.required_words(names, mark) not in said:
+                out.append(f"{title}: the reply does not say that {', '.join(names)} {'is' if len(names) == 1 else 'are'} {'required' if mark else 'optional'} in the component it reuses")
+    return out
+
+
 def problems(plan: dict, base=None) -> tuple[list[str], list[str]]:
     """(errors, warnings): every board against the values build-template writes."""
     gone = built.missing()
@@ -298,15 +320,21 @@ def problems(plan: dict, base=None) -> tuple[list[str], list[str]]:
     steps = labels + ([written["Review_Page_Label__c"]] if review else [])
     kind = built.indicator(written, len(pages))
     submit = (plan.get("template") or {}).get("Submit_Button_Label__c") or planrules.submit_default(plan)
-    errors: list[str] = _suggestion_problems(plan, drawn)
+    errors: list[str] = _suggestion_problems(plan, drawn) + _reuse_problems(plan)
     drawn = [{**b, "tree": suggestions.without(b["tree"])} for b in drawn]  # what is left is the form
 
     for b in drawn:
         errors += _picture_problems(plan, b["title"], b["tree"]) + _weight_problems(plan, b["title"], b["tree"])
+    if any(True for b in drawn for _ in nodes_of(b["tree"], "FTK.Banner")) or any("ftk-banner-host" in str(b["tree"]) for b in drawn):
+        noted = text_of([b["tree"] for b in drawn if b.get("builder")])
+        errors += [f"{boards.buildernotes.TITLE}: the canvas does not say what it has to about a picture ({note})" for note in built.picture_notes(plan) if plain(note) not in noted]
 
     for n, page in enumerate(pages):
         where = f"page {n + 1} ({labels[n]})"
-        trees = [b["tree"] for b in drawn if b.get("page") == n]
+        on_page = [b for b in drawn if b.get("page") == n]
+        errors += [f"{where}: its board shows a note a visitor would not see, which belongs on the {boards.buildernotes.TITLE} board: {stray}"
+                   for b in on_page for stray in boards.buildernotes.strays(b)]
+        trees = [b["tree"] for b in on_page] + boards.buildernotes.of_page(drawn, n)  # the page, and what the notes' board says of it
         text = text_of(trees)
         shown = lambda rule, level="section": plain(conditions.describe(rule, ctx.index, level)) in text
         if page.get("condition") and not shown(page["condition"]):

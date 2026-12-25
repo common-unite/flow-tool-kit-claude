@@ -55,7 +55,8 @@ Capture shape (JSON)::
     }
 
 ``id`` is optional on a field and is derived from the label when omitted.
-``help`` on a field carries its help text. ``unknown`` on a field lists the parts
+``help`` on a field carries its help text. ``statement`` on a consent holds what the person agrees to,
+where the source or the brief gives those words ("a waiver that says: ..."). ``unknown`` on a field lists the parts
 of that question the source did not show clearly (``label``, ``type``,
 ``required``, ``options``, ``help``, ``show_when``): a photo with a cut-off
 edge, a smudged tick box, a screenshot that hides the choices. Each becomes a
@@ -111,6 +112,8 @@ _TYPE_ALIASES = {
     "checkbox": "choice-group", "checkboxes": "choice-group",
     "multiselect": "choice-group", "multi_select": "choice-group",
     "select": "select", "dropdown": "select",
+    # The words a form spec uses for the same controls (form-design, spec.md), so one word works in both (issue 769)
+    "multi": "choice-group", "buttons": "choice-group", "image": "file", "consent": "checkbox",
     "short_text": "text", "single_line": "text", "long_text": "textarea",
     "long_answer": "textarea", "multi_line": "textarea", "multiline": "textarea",
     "single_choice": "choice-group", "choice": "choice-group",
@@ -128,7 +131,7 @@ _TYPE_ALIASES = {
 # MultiselectPicklist rather than a Picklist.
 _MULTI_TYPES = {
     "checkbox", "checkboxes", "multiselect", "multi_select", "multiple_select",
-    "multi_choice", "select_all", "check_all",
+    "multi_choice", "select_all", "check_all", "multi",
 }
 
 # A yes/no question written without its choices gets them, so it never reaches
@@ -356,7 +359,7 @@ def build(capture: dict) -> dict:
         if declared_type == "signature":
             fields[-1]["source_kind"] = "signature"
 
-        for key, ir_key in (("row", "row"), ("label_as_printed", "label_as_printed"), ("pdf_field_name", "pdf_field_name")):
+        for key, ir_key in (("statement", "statement"), ("row", "row"), ("label_as_printed", "label_as_printed"), ("pdf_field_name", "pdf_field_name")):
             # The line the source prints the question on, and its label word for word: form-design keeps both with the
             # original look (source_row, the label "(optional)" and all)
             if raw_field.get(key) not in (None, ""):

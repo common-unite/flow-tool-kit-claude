@@ -193,23 +193,43 @@ def as_reused(plan: dict) -> dict:
     return out
 
 
+def required_words(names: list, required: bool) -> str:
+    """What reusing it does to who must answer. The canvas draws the component's own marks (`as_reused`), so the line says what the board shows, and what it would be without
+    the component: "optional in your design" was said of questions the board drew as required (issue 769)."""
+    here, there = ("required", "optional") if required else ("optional", "required")
+    one = len(names) == 1
+    return f"{named(names)} {'is' if one else 'are'} {here} in it, and drawn so; built new, {'it' if one else 'they'} would be {there}."
+
+
+def flags(section: dict, match: dict) -> list[dict]:
+    """Each question the component marks required or optional: {"field", "label", "required" there, "before": as the design had it}."""
+    fields, out = section.get("fields") or [], []
+    for q in (match.get("holds") or {}).get("questions") or []:
+        entry = _entry(fields, q)
+        out += [{"field": bare(o.get("field")), "label": str(o.get("label") or bare(o.get("field")).removesuffix("__c").replace("_", " ")), "required": bool(o["required"]), "before": _before(entry)}
+                for o in q.get("to") or [] if entry and "required" in o]
+    return out
+
+
+def _entry(fields: list, q: dict) -> dict | None:
+    sid = q.get("source_id")
+    return next((f for f in fields if (f.get("source_id") == sid if sid else bare(f.get("field")) in {bare(q.get("field")), *(bare(o.get("field")) for o in q.get("to") or [])})), None)
+
+
 def changes(section: dict, match: dict) -> str:
     """What the reuse changes on this section, in sentences for the reply before the yes (issue 743: an address the original requires became
     optional, and the person read it after the build). What the org itself says of the component is in match["holds"]."""
     holds, fields = match.get("holds") or {}, section.get("fields") or []
-    harder, softer, words = [], [], []
+    softer, harder = ([x["label"] for x in flags(section, match) if x["required"] == to != x["before"]] for to in (False, True))
+    words = []
     for q in holds.get("questions") or []:
-        sid = q.get("source_id")
-        entry = next((f for f in fields if (f.get("source_id") == sid if sid else bare(f.get("field")) in {bare(q.get("field")), *(bare(o.get("field")) for o in q.get("to") or [])})), None)
+        entry = _entry(fields, q)
         theirs = [str(o.get("label") or "") for o in q.get("to") or []]
         mine = str((entry or {}).get("label") or "").strip(" :*")
         if entry and all(theirs) and " ".join(mine.split()).casefold() not in {" ".join(x.strip(" :*").split()).casefold() for x in theirs}:
             words.append(f"“{mine}” as {' and '.join(f'“{x}”' for x in theirs)}")
-        for own in q.get("to") or [] if entry else []:
-            if "required" in own and bool(own["required"]) != _before(entry):
-                (harder if own["required"] else softer).append(str(own.get("label") or bare(own.get("field")).removesuffix("__c").replace("_", " ")))
-    out = [f"It leaves {named(softer)} optional, which {'is' if len(softer) == 1 else 'are'} required in your design."] if softer else []
-    out += [f"It makes {named(harder)} required, which {'is' if len(harder) == 1 else 'are'} optional in your design."] if harder else []
+    out = [required_words(softer, False)] if softer else []
+    out += [required_words(harder, True)] if harder else []
     out += [f"It words {named(words)}."] if words else []
     adds = adds_words(holds.get("adds"))
     return " ".join(out + ([f"It also asks {adds}."] if adds else []))

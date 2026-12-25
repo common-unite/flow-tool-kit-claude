@@ -45,6 +45,7 @@ NEXT = ("Next, in chat: read one page, references/spec.md (no rule page: those a
         "Never write plan.json by hand: the spec is expanded into it.")
 # Characters a command prints before chat cuts its output and keeps it in a file (tests/skills/ftk-start/test_which_surface.py)
 ROOM = 24000
+SAID: list = []  # what this read has to say to the chat, after the source
 
 
 def take(argv: list, name: str) -> tuple[str | None, list]:
@@ -96,14 +97,14 @@ def common_pages(capture: dict) -> int:
             continue
         differs = {k: page.pop(k) for k in ("without", "labels") if page.get(k)}
         kinds = patterns.consent_kinds(words)
-        whole = patterns.consent_block(kinds, differs.get("labels")) if kinds else patterns.expand({"common_section": words[0], **({"common_variant": " ".join(words[1:])} if words[1:] else {}),
+        whole = patterns.consent_block(kinds, differs.get("labels"), capture.get("description")) if kinds else patterns.expand({"common_section": words[0], **({"common_variant": " ".join(words[1:])} if words[1:] else {}),
                                  **({"differences": differs} if differs else {})}, packaged=fieldfit.packaged())
         fields = []
         for f in whole["fields"]:
             if f["field"] == "Id":
                 continue  # the block itself: its parts are its questions
             kind = TYPES.get(f["control"], "text") or {"email": "email", "phone": "phone", "url": "url"}.get(f["variant"], "text")
-            fields.append({"label": f["label"], "type": kind, "required": bool(f.get("required")),
+            fields.append({"label": f["label"] if differs.get("labels") else patterns.as_asked(f["label"], capture.get("description")), "type": kind, "required": bool(f.get("required")),
                            **({"options": [o["label"] for o in f["options"]]} if f.get("options") else {})})
         page["name"] = page.get("name") or whole["Header_Title__c"]
         if whole.get("component_type") == "Repeater":
@@ -111,6 +112,23 @@ def common_pages(capture: dict) -> int:
         page["fields"] = fields + list(page.get("fields") or [])
         count += 1
     return count
+
+
+def consent_statements(capture: dict) -> list[str]:
+    """Puts the words a brief gives for a consent ("a liability waiver that says: ...") in that question's ``statement`` (issue 769). Returns a line for the chat, which
+    has the brief, on each it could not place: the person already said the words, so nobody asks them again."""
+    if not isinstance(capture, dict) or str(capture.get("platform") or "").lower() != "brief":
+        return []
+    asked = [f for page in capture.get("pages") or [] if isinstance(page, dict) for f in page.get("fields") or []
+             if isinstance(f, dict) and not f.get("options") and str(f.get("type") or "").lower() in ("checkbox", "consent", "boolean")]
+    open_ = {str(f.get("label") or "").strip(): f for f in asked if not f.get("statement") and patterns.consent_named(f.get("label"))}
+    for f in open_.values():
+        f["type"] = "consent"  # one box to tick, which a "checkbox" with no choices is not read as
+    sure, unsure = patterns.consent_said(list(open_), capture.get("description"))
+    for label, words in sure.items():
+        open_[label]["statement"] = words
+    return [f"FOR THE CHAT: the request may give the words of {repr(label) if label else 'a consent'}: {words!r}. When they are its statement, put them on its line in the spec "
+            "(statement <their words>); never ask the person for words they gave." for label, words in unsure if label not in sure]
 
 
 def read_capture(folder: pathlib.Path, capture: str) -> int:
@@ -125,7 +143,10 @@ def read_capture(folder: pathlib.Path, capture: str) -> int:
         print(f"STOP: the capture is not JSON ({e}): fix it and run the same command again.")
         return 2
     try:
-        if common_pages(said):
+        given = json.dumps(said, sort_keys=True)
+        common_pages(said)
+        SAID[:] = consent_statements(said)
+        if json.dumps(said, sort_keys=True) != given:
             text = json.dumps(said, indent=1, ensure_ascii=False)
     except ValueError as e:
         print(f"STOP: the capture names a common section that does not fit: {e}")
@@ -187,7 +208,7 @@ def main(argv=None) -> int:
         if code:
             return code
     print(printout(folder, len(said.getvalue())))
-    print("".join(line + "\n" for line in firstdraw.loaded(folder)), end="")
+    print("".join(line + "\n" for line in [*SAID, *firstdraw.loaded(folder)]), end="")
     print(f"Read done: {source}" + ("" if brief else f" and {folder / 'mappings.json'}") + ". " + NEXT.format(here=HERE, folder=folder))
     return 0
 

@@ -8,12 +8,15 @@
 Prints READY, or NOT READY with each line left out or changed, to be put in as printed, and that reply is not sent (issue 748, where one went out without
 the two lines this had just named). The same check on the whole reply says READY before it goes. Both are answers, so both exit 0: the person saw "Failed" on a check that worked
 (issue 753). Exit 2: it could not check, and says why.
+The words alone, with no `-`, are checked the same way; with none at all it lists the lines a reply has to carry and exits 0 (issue 769: asked that, it failed, and the reply was
+sent unchecked with no version in it).
 A reply that says a form is built is not sent either while what the build made is not in the org's component library yet: the publish calls are named again (issue 753).
 Python 3 standard library only.
 """
 from __future__ import annotations
 
 import pathlib
+import select
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -26,9 +29,20 @@ import libraryupdates  # noqa: E402
 import savedlibrary  # noqa: E402
 
 
+def given() -> str:
+    """The words handed to it, "" when nobody hands any: never a wait for them."""
+    if sys.stdin is None or sys.stdin.closed or sys.stdin.isatty():
+        return ""
+    try:
+        ready = select.select([sys.stdin], [], [], 1)[0]
+    except (OSError, ValueError):  # no real file behind it
+        ready = True
+    return sys.stdin.read() if ready else ""
+
+
 def main(argv=None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if len(args) != 2:
+    if len(args) not in (1, 2) or args[0].startswith("-"):
         print(__doc__)
         return 2
     out = pathlib.Path(args[0])
@@ -46,7 +60,12 @@ def main(argv=None) -> int:
         print("NOT READY: the board does not show what the person asked for, so no reply says it is done. Draw it again, or say what the form does instead:")
         print("\n".join(f"- {x}" for x in unshown))
         return 0  # as below: an answer, and no failed check
-    left = replycheck.missing(out, sys.stdin.read() if args[1] == "-" else pathlib.Path(args[1]).read_text(encoding="utf-8"))
+    said = given() if len(args) == 1 else sys.stdin.read() if args[1] == "-" else pathlib.Path(args[1]).read_text(encoding="utf-8")
+    if len(args) == 1 and not said.strip():
+        print("The lines the reply has to carry, as printed. Write it with them, then check the whole reply before it is sent:\n" + replycheck.HOW.format(command=f"python3 scripts/reply_check.py {args[0]}"))
+        print("\n".join(f"- {x}" for x in replycheck.missing(out, "")))
+        return 0
+    left = replycheck.missing(out, said)
     if not left:
         print("READY: every line is in it. Send it as it is.")
         return 0

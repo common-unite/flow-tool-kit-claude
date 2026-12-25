@@ -52,10 +52,10 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import asboard, askedfor, boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
+from formdesign import acrossboxes, asboard, askedfor, boards, checks, colors, consistency, edits, kittypes, ladder, parity, planrules, progress, publish, sentstate, suggestions  # noqa: E402
 import builtrecord  # noqa: E402  the rows a decision says are the section's
 import canvas_state  # noqa: E402  the plan and the org's settings, kept in the canvas
-from formdesign import built, closing, conditions, correcting, editfix, emptybox, fieldfit, firstdraw, grouprules, hiddenrules, keptasked, original, orgread, pagesplit, placing, replycheck, rowcheck, rulecount, sourcecheck, sourcetext, tocreate, usefield  # noqa: E402  the plan against the source the person gave
+from formdesign import built, closing, conditions, correcting, editfix, emptybox, fieldfit, firstdraw, grouprules, hiddenrules, keptasked, original, orgread, pagesplit, pastlimit, placing, replycheck, rowcheck, rulecount, sourcecheck, sourcetext, tocreate, usefield  # noqa: E402  the plan against the source the person gave
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -167,11 +167,14 @@ def apply_edits(plan: dict, given: list, base: pathlib.Path) -> tuple[dict, list
 
 def settle(trial: dict, base: pathlib.Path, settings: dict, *, keep_fields: bool = False, check: bool = False, edited: bool = False) -> tuple[list, list]:
     """Every rule of the design on a plan, in their one order: (what they changed, the rules' names made shorter)."""
-    intros = consistency.intros_back(trial)
+    intros, ir = consistency.intros_back(trial), planrules.load_ir(trial, base)
+    first = not keep_fields and not askedfor.seen(trial, (base / "design" / "project" / "canvas.json").exists())  # nobody has seen it yet
     before = [] if keep_fields else emptybox.restore(trial)  # every rule reads the whole form, whatever was left off it on the last draw (issue 754)
+    headers = [] if keep_fields else placing.asked_headers(trial)
     # The house defaults first, the same on every draw (consistency.py), then the field ladder and the form-type rules
-    changes = (brandlook.keep_before(trial) + consistency.apply(trial, planrules.load_ir(trial, base), fields=not keep_fields)
+    changes = (headers + (consistency.named_consents(trial) if first and not planrules.is_built(trial) else []) + brandlook.keep_before(trial) + consistency.apply(trial, planrules.load_ir(trial, base), fields=not keep_fields)
                + ([] if keep_fields else ladder.place(trial) + consistency.follow_principles(trial))  # again: on the fields the ladder placed
+               + pastlimit.at_first(trial, first)  # and on the first canvas no control past the design system's limit (issue 769)
                + ([] if keep_fields else pagesplit.apply(trial))  # a page longer than the design system's own (issue 754)
                + planrules.normalize(trial, base) + suggestions.propose_beside(trial, base)
                # issue 542: a brief's suggested sections, as plan suggestions drawn on the For you to decide board
@@ -181,7 +184,18 @@ def settle(trial: dict, base: pathlib.Path, settings: dict, *, keep_fields: bool
     changes += builtrecord.rows(trial)
     changes += grouprules.apply(trial, planrules.load_ir(trial, base))  # and carries the rules the original puts on a group (issue 726)
     changes += [] if keep_fields else placing.repair(trial)  # a respondent's question on the record it is about, never refused for it (issue 741)
-    changes += [] if keep_fields else emptybox.apply(trial, before) + placing.boxes(trial) + consistency.box_lines(trial) + emptybox.match_words(trial) + consistency.said_twice(trial, intros)  # (issue 754)
+    changes += [] if keep_fields else emptybox.apply(trial, before, planrules.load_ir(trial, base)) + placing.boxes(trial) + consistency.box_lines(trial) + emptybox.match_words(trial) + consistency.said_twice(trial, intros)  # (issue 754)
+    # On a canvas the person has seen, a page is joined only for a section that an edit of this draw takes off it
+    seen_off = [] if first else [row[1] for row in before if row[0] == "off"] if edited else [b["section"].get("component") for b in trial.get("left_off") or []]
+    for again in range(0 if keep_fields else 3):  # once every section is as it is drawn: no page too tall, and none with one section left (issue 769)
+        pages = ([] if again else pagesplit.join(trial, ir, seen_off)) + pagesplit.tall(trial, ir)
+        if pages:
+            emptybox.renumber(trial)  # a joined section may stand before the one that closes its page
+        changes += pages + planrules.normalize(trial, base) if pages else []
+        if not pages:
+            # What the rules wrote on the new pages made none of them too tall. Each page's time counts what is on it, on this draw as on the next, where every box is back first
+            changes += planrules.normalize(trial, base) if trial.get("left_off") and not again else []
+            break
     changes += sourcetext.apply(trial, planrules.load_ir(trial, base))  # each text the form no longer shows is named (issue 656), a box left off just above included
     changes += fieldnames.apply(trial, base)  # a package field an edit named without its prefix (issue 729)
     changes += hiddenrules.apply(trial, planrules.load_ir(trial, base))  # and each rule that reads another answer than the original's (issue 712)
@@ -192,13 +206,17 @@ def settle(trial: dict, base: pathlib.Path, settings: dict, *, keep_fields: bool
     changes += tocreate.name(trial) + tocreate.mark(trial)  # what the org does not have, in words the canvas shows (issue 753)
     changes += rowcheck.apply(trial)  # last: what the build checks of repeating rows, on the section as it is drawn (issue 726)
     if askedfor.rows(trial):  # and what the person asked for on the drawn design, over every rule above (issue 754)
-        changes += askedfor.restore(trial) + askedfor.build_new(trial)
+        changes += askedfor.restore(trial) + askedfor.build_new(trial) + placing.asked_headers(trial)
+    changes += pastlimit.settle(trial)  # what was asked for past the design system's limits, for the reply and the notes' board (issue 769)
+    changes += pastlimit.said_first(trial, ir, first, edited)
+    changes += [] if keep_fields else pagesplit.measured(trial, ir)  # last of all: each figure the reply gives is the drawn page's
     return changes, shorter
 
 
 def faults(trial: dict, base: pathlib.Path, settings: dict, types, kit) -> tuple[list, list, list, list]:
     """What the checks refuse on a settled plan, and what they warn of: (errors, warnings, what stops any draw at all, its warnings)."""
     errors, warnings = checks.check(trial, base, settings, types)
+    errors += emptybox.problems(trial, planrules.load_ir(trial, base))
     for more in (colors.problems(trial), kittypes.problems(trial, base, types) if types else ([], []), parity.problems(trial, base)):
         errors += more[0]
         warnings += more[1]
@@ -206,6 +224,27 @@ def faults(trial: dict, base: pathlib.Path, settings: dict, types, kit) -> tuple
     brand, more = brandlook.problems(trial, kit)
     brand = brand + fieldnames.problems(trial, base) + firstdraw.problems(trial)  # nor a first draw without what was asked for or loaded (issue 717)
     return errors, warnings, brand, more
+
+
+def listed(plan: dict) -> list[str]:
+    """The plan as an edit names it: a chat that wrote a script of its own to see it guessed the keys and failed (issue 769)."""
+    out, components = [], {c.get("key"): c for c in plan.get("components") or []}
+    for n, page in enumerate(planrules.pages(plan)):
+        out.append(f"pages[{n}]: {page.get('Page_Label__c') or 'no name'}{ruled(page)}")
+        for m, section in enumerate(page.get("sections") or []):
+            decision = (components.get(section.get("component")) or {}).get("decision")
+            out.append(f"  pages[{n}].sections[{m}]: {section.get('Header_Title__c') or f'no title of its own ({askedfor.title_of(section)})'}{f', {decision}' if decision else ''}{ruled(section)}")
+            for k, f in enumerate(section.get("fields") or []):
+                at = f"field[{f['source_id']}]" if f.get("source_id") else f"pages[{n}].sections[{m}].fields[{k}]"
+                out.append(f"    {at}: {f.get('label') or 'no label'} | {f.get('control')} {f.get('variant') or ''} | {f.get('field') or 'no field'} | widths {f.get('widths')}"
+                           + (" | required" if f.get("required") else "") + ruled(f))
+    out += [f"  left off: {askedfor.title_of(box['section'])}: {box.get('why')}" for box in plan.get("left_off") or [] if isinstance(box.get("section"), dict)]
+    return out + [f"  dropped: {d.get('source_id')}: {d.get('reason') or ''}" for d in plan.get("dropped") or []]
+
+
+def ruled(part: dict) -> str:
+    rule = part.get("condition") or {}
+    return f" | {rule.get('mode') or 'showWhen'}: {rule.get('label') or rule.get('show_when') or 'a rule'}" if rule else ""
 
 
 def main(argv=None) -> int:
@@ -226,6 +265,7 @@ def run(argv, accepted: publish.Accepted) -> int:
     ap.add_argument("--config", help=f"the project config (default: {CONFIG_NAME} next to the first plan or above it)")
     ap.add_argument("--kit", help="the FlowToolKit Forms design system folder (default: the plugin's design-system/ folder)")
     ap.add_argument("--check", action="store_true", help="change nothing; exit 1 when a plan is out of step or fails a check")
+    ap.add_argument("--list", action="store_true", help="change nothing; print each page, section and question with the path an edit takes")
     ap.add_argument("--title", help="the canvas title (default: the first form's name)")
     ap.add_argument("--edits", metavar="FILE", help="JSON fixes for the plan, applied before the checks, all or none; - reads them from the command's input")
     ap.add_argument("--use-field", metavar="QUESTION=FIELD", action="append", default=[],
@@ -250,6 +290,9 @@ def run(argv, accepted: publish.Accepted) -> int:
 
     paths = [pathlib.Path(p).resolve() for p in args.plans]
     plans = [(p, json.loads(p.read_text())) for p in paths]
+    if args.list:
+        print("\n".join(line for _, plan in plans for line in listed(plan)))
+        return 0
     # A plan is changed in memory and written once, when the form is drawn: a command that is refused leaves the file as it was (issue 741). A form not
     # drawn yet, run with no change of its own, keeps the rules' values on its plan, which is where its errors are then fixed.
     unwritten: list = []
@@ -294,6 +337,9 @@ def run(argv, accepted: publish.Accepted) -> int:
                 old.unlink(missing_ok=True)  # an earlier run's: the only one there is this run's
             before_edits = copy.deepcopy(plans[0][1])
             edited, lines, together = apply_edits(before_edits, given, paths[0].parent)
+            if asks := acrossboxes.question(before_edits, edited):  # a question for the person, no error to work around (issue 769)
+                print(acrossboxes.stop(asks))
+                return 0
             for line in together:
                 print(f"KEPT TOGETHER: {line}")
         except edits.EditError as exc:
@@ -430,6 +476,8 @@ def run(argv, accepted: publish.Accepted) -> int:
                              org_style=boards.org_style_line(plan, base) if after_first else None)
             ctxs.append(ctx)
             form_boards = boards.form_boards(ctx, images.get(f"source-{slug}"), publish.pixel_size(shot) if shot else (0, 0))
+            if not talk:  # a step of a canvas that is still being drawn: the notes come once, with its last sections
+                form_boards = [b for b in form_boards if not b.get("builder")]
             groups.append({"kind": "multi" if ctx.multipage else "single", "slug": slug, "title": ctx.title, "boards": form_boards,
                            "notes_board": boards.notes_board(ctx)})
             rows.append((base, boards.audit_rows(ctx)))
@@ -537,7 +585,7 @@ def run(argv, accepted: publish.Accepted) -> int:
         closing_out += [f'    {closing.STATED}: "{line}"' for line in fieldnames.unchecked(plan, base)]
         closing_out += [f"    {line}" for line in closing.facts(plan, planrules.load_ir(plan, base), args.mode == "chat", urls)]
         closing_out += [f'    {closing.ORG}: "{line}"' for line in orgread.lines(plan, base)]
-        for line in [*usefield.offers(plan, base / "plan.json"), *(orgread.sync(plan, base / "plan.json") if args.mode == "chat" else [])] if not closing.in_org(plan) else []:
+        for line in [*emptybox.doubt_command(plan, planrules.load_ir(plan, base)), *usefield.offers(plan, base / "plan.json"), *(orgread.sync(plan, base / "plan.json") if args.mode == "chat" else [])] if not closing.in_org(plan) else []:
             print(line)
         make = orgread.first(plan, base) if args.mode == "chat" else None  # the last of the asks: the library a build is made from
         asks += [(f"{make[0]} Its yes makes the library:", *make[1:])] if make else []

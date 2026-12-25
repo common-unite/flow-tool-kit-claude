@@ -736,15 +736,86 @@ def consent_kinds(words: list) -> list[str]:
     return said if said and all(w in CONSENT_FIELDS for w in said) else []
 
 
-def consent_block(kinds: list, labels: dict | None = None) -> dict:
-    """The named consents alone, one packaged field each, titled for them (issue 729: each was typed out in full)."""
+# What a picture consent is for, by the words right beside the consent: "photo and film consent", "permission to use photos of my child". Nothing further away in the
+# sentence names it ("social media handle, and the usual consents")
+_KIND_WORDS = {"Photo": r"photo\w*|pictures?|images?|imagery", "Video": r"videos?|videotap\w*|film\w*|footage|recordings?|recorded", "Media": r"media"}
+_ONE_KIND = "(?:" + "|".join(_KIND_WORDS.values()) + ")"
+_KINDS_IN_A_ROW = rf"{_ONE_KIND}(?:\s*(?:,\s*(?:and|or)|,|/|&|\band\b|\bor\b)\s*{_ONE_KIND})*"
+_BESIDE_CONSENT = (re.compile(rf"\b({_KINDS_IN_A_ROW})[\s-]+(?:consents?|releases?|permissions?|waivers?|authori[sz]ations?)\b", re.I),
+                   re.compile(r"\b(?:consent\w*|releases?(?=\s+(?:for|to|of)\b)|permissions?|waivers?|agree\w*|authori[sz]\w*)\s+(?:(?:to|for|the|that|use|using|of|take|taking|be|being|my|our|"
+                              r"their|your|his|her|a|an|any|in|share|sharing|publish|publishing|appear|appearing|staff|child(?:ren)?(?:'s)?|camper(?:s|'s)?)\s+)*"
+                              rf"({_KINDS_IN_A_ROW})\b", re.I))
+
+
+def as_asked(label: str, said: str | None) -> str:
+    """A consent to be in pictures, by what the person asked: "Photo and video consent" is the common section's, and somebody who asked for a photo consent got "video" on
+    their form (issue 769). Only the words beside "consent", "release" or "permission" name its kind, "media" is no video, and with none there the label stays."""
+    near = " ".join(m[1] for beside in _BESIDE_CONSENT for m in beside.finditer(str(said or "")))
+    kinds = [kind for kind, words in _KIND_WORDS.items() if re.search(rf"\b(?:{words})\b", near, re.I)]
+    if not kinds or {"Photo", "Video"} <= set(kinds) or not re.search(r"\bphoto and video\b", label, re.I):
+        return label
+    return re.sub(r"\bphoto and video\b", " and ".join(kinds), label, flags=re.I).capitalize()
+
+
+_CONSENT_NAME = re.compile(r"\b(?:waivers?|releases?|consents?|permissions?|authori[sz]ations?|agreements?|polic(?:y|ies)|terms|conditions|acknowledge?ments?|assumption|disclaimers?|"
+                           r"indemnity|indemnification|(?:rules|code) of conduct|guidelines|rules)\b", re.I)
+# A pronoun, or a verb somebody states something with. "Your" and "our" stand in a name too ("Our privacy policy"), and so do "hold harmless" and "consent to"
+_STATES = re.compile(r"\b(?:i|i'm|i’m|we|you|he|she|they|it|me|my|us|their|his|her|agree[sd]?|accept(?:s|ed)?|understand|understood|acknowledge[sd]?|certif(?:y|ies|ied)|confirm(?:s|ed)?|give[sn]?|grants?|"
+                     r"granted|authori[sz]es?|allow(?:s|ed)?|may|can|will|shall|must|have|has|had|is|are|was|were|am|be|do|does|read|promise[sd]?|declare[sd]?|attest(?:s|ed)?|permits?|yes|no|not)\b", re.I)
+_BINDS = re.compile(r"\b(?:i|we|my)\b|\byou (?:agree|accept|understand|consent|release|waive|acknowledge|give|will|may|must not)\b|\bby (?:signing|sending|checking|submitting)\b", re.I)
+
+
+def consent_named(label) -> bool:
+    """Whether these words are only what a consent is called ("Release of liability", "Terms & Conditions (required)"), and say nothing a person could agree to: a
+    consent's noun, and no pronoun or verb of a statement (issue 769). Taking a bare name for a statement ships it; asking once too often costs a line."""
+    words = str(label or "").strip(" :*")
+    return bool(_CONSENT_NAME.search(words)) and not _STATES.search(re.sub(r"\([^)]*\)", " ", words))
+
+
+def consent_words(text) -> bool:
+    """Whether a help text or a section's own text says what is agreed to, never only that it is needed ("Required to attend.")."""
+    words = re.sub(r"<[^>]+>", " ", str(text or ""))
+    return bool(_BINDS.search(words)) or len(words.split()) > 15
+
+
+_SAYS = re.compile(r"(?:,?\s*(?:that|which|to)\s+(?:says?|reads?|states?)|\s+(?:saying|reading|stating|worded(?: as)?)|\s*:)\s*:?\s*|\s+\(?(?=[\"“])", re.I)
+_QUOTED = re.compile(r"[\"“]([^\"”]+)[\"”]")
+
+
+def consent_said(labels: list, said: str | None) -> tuple[dict, list]:
+    """({a consent's label: the words the person gave for it}, [(the label or "", what follows it)] of those this cannot settle), from a description: what comes after "that says",
+    "reads" or a colon where they follow the consent's name. Settled only in quotes, or where the sentence holds nothing else (issue 769: a waiver's words were in the request,
+    and the form asked for them)."""
+    text, sure, unsure = str(said or ""), {}, []
+    key = lambda words: {re.sub(r"s$", "", w) for w in re.findall(r"[a-z]+", str(words).lower())} - {"of", "the", "a", "an", "to", "and", "your", "our", "for"}  # noqa: E731
+    for name in _CONSENT_NAME.finditer(text):
+        says = _SAYS.match(text, name.end())
+        if not says:
+            continue
+        near = key(" ".join(re.split(r"[.;,]| and | with ", text[:name.end()])[-1].split()[-6:]))
+        ranked = sorted(((len(key(x) & near) - len(key(x) - near) / 10, x) for x in labels if key(x) & near), reverse=True)
+        label = ranked[0][1] if ranked and (len(ranked) == 1 or ranked[0][0] > ranked[1][0]) else ""
+        rest = text[says.end():]
+        quoted, plain = _QUOTED.match(rest), re.match(r"[^.!?;\n]+", rest)
+        words = (quoted[1] if quoted else plain[0] if plain else "").strip()
+        if not words:
+            continue
+        if label and label not in sure and (quoted or not re.search(r",|\band (?:an?|the|then|also|their|with)\b|\bwith an?\b|\bplus\b|:", words)) and (_STATES.search(words) or quoted):
+            sure[label] = words
+        elif _STATES.search(words):
+            unsure.append((label, words))
+    return sure, unsure
+
+
+def consent_block(kinds: list, labels: dict | None = None, said: str | None = None) -> dict:
+    """The named consents alone, one packaged field each, titled for them (issue 729: each was typed out in full). `said`: the person's own description."""
     own = {p["field"]: p for p in [*whole_parts("consents"), WAIVER_PART]}
     fields = [dict(own[CONSENT_FIELDS[kind]]) for kind in kinds]
     unknown = set(labels or {}) - {f["label"] for f in fields}
     if unknown:
         raise ValueError(f"consents {' '.join(kinds)} has no part {', '.join(sorted(unknown))}; its parts: {', '.join(f['label'] for f in fields)}")
     for f in fields:
-        f["label"] = (labels or {}).get(f["label"], f["label"])
+        f["label"] = (labels or {}).get(f["label"], as_asked(f["label"], said))
     return {"common_section": "consents", "Header_Title__c": CONSENT_TITLES[kinds[0]] if len(kinds) == 1 else CONSENT_TITLES["agree"], "fields": fields}
 
 

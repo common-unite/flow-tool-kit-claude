@@ -7,7 +7,7 @@ the plan never asks whether to keep one, never offers a safer substitute (an age
 four digits) and never drops one for being sensitive. Guest security is handled quietly in the build (guests can
 submit but never read records back) and gets at most one line in the plan.
 
-``mark(field)`` and ``listed(pages)`` word the mark for the canvas, in plain words: the person reviewing sees which
+``mark(field)`` words the mark for the canvas, in plain words: the person reviewing sees which
 questions are sensitive. The mark is drawn for the review only, never on the form that gets built.
 
 ``problems(plan, ir)`` returns (errors, warnings): an error for each question in ``questions`` that names a marked
@@ -48,12 +48,6 @@ def marked(section: dict) -> list[dict]:
     ids = {str(f.get("source_id") or f.get("field") or f.get("label")) for f in out}
     columns = ((section.get("repeater_design") or {}).get("repeater") or {}).get("columns") or []
     return out + [c for c in columns if mark(c) and str(c.get("source_id") or c.get("field") or c.get("label")) not in ids]
-
-
-def listed(pages: list) -> list[tuple[str, str]]:
-    """Every marked question of the form in order, as (its label, what makes it sensitive)."""
-    return [(str(f.get("label") or "Untitled question"), mark(f)) for page in pages for section in page.get("sections") or []
-            for f in marked(section)]
 
 
 def shown(source: dict) -> str:

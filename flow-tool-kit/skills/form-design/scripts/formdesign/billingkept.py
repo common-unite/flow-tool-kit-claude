@@ -1,7 +1,7 @@
 """A billing address, or a total due, the spec dropped for the payment step, put back on the form (issues 734, 743).
 
 The payment step takes a card's own fields only. A spec that dropped the street, city and state with them, or the whole payment page because the
-person leaves the payment for later, was refused, a failed step in the person's chat for what has one right answer: they stay, asked where the
+person leaves the payment for later, was refused, a failed step in the person's chat for what has one right answer: they stay on the plan, asked where the
 original asks them, and the run says so. Only what is surely an ordinary question comes back (planrules.surely_ordinary, a closed list): anything
 else stays out, and the reply names it for the person to decide (planrules.not_carried). Python 3 standard library only.
 """
@@ -65,7 +65,6 @@ def keep(spec, asked: list, dates: dict, resolve, place, title_of, nodes: dict |
             spec.drops.remove(drop)
             section["questions"].append({"ref": str(field.get("id")), "opts": [], "line": drop[2]})
             listed[field.get("id")] = section
-        names = [str(f.get("label") or "").strip(" :*") for _, f in mine]
-        out.append(SAID.format(names=", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1], s="" if len(names) > 1 else "s",
-                               title=section["title"] or "its section"))
+        names, many = [str(f.get("label") or "").strip(" :*") for _, f in mine], len(mine) > 1
+        out.append(SAID.format(names=", ".join(names[:-1]) + (" and " if many else "") + names[-1], s="" if many else "s", title=section["title"] or "its section"))
     return out

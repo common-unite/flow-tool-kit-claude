@@ -121,19 +121,12 @@ def adds_nothing(plan: dict) -> bool:
 
 def may_add(plan: dict, name: str) -> bool:
     """The one question every adder asks. Yes with the optimised look or a brief; with the original look only for an
-    addition the person asked for by name."""
+    addition the person asked for by name. Section numbers are nobody's but the source's, in any look, until the person asks for them (issues 461 and 769)."""
     if name not in ADDITIONS:
         raise KeyError(f"{name!r} is not an addition the original look knows: one of {', '.join(ADDITIONS)}")
-    if name == "section_numbers" and _is_brief(plan):
-        # A plain description asks for no numbers: "1 About You ... 7 Signature" was printed on a brief's headings that
-        # nobody asked for (issue 461). Numbers on a brief only when the person names them
+    if name == "section_numbers":
         return name in additions(plan)
     return not adds_nothing(plan) or name in additions(plan)
-
-
-def _is_brief(plan: dict) -> bool:
-    """A form drawn from a plain description, not from a source form."""
-    return str((plan.get("source") or {}).get("platform") or "").lower() == "brief"
 
 
 def adds(look: str | None, platform: str | None, asked: list | None = None):
