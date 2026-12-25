@@ -200,6 +200,10 @@ def notes(plan: dict, edited: bool = False) -> list[str]:
     """A question's placement note in the form every reader takes: which record its field is on, then the reason as it was written.
     An edit that gave a question another field was refused for that word alone, a run after the person had answered (issue 741)."""
     out = []
+    for note in plan.get("changes_from_source") or [] if edited else []:  # its kind left out: what a person asks of a drawn design is a choice of the design, never forced by the web (issue 769)
+        if isinstance(note, dict) and not str(note.get("kind") or "").strip() and str(note.get("change") or "").strip():
+            note["kind"] = "design"
+            out.append(f"changes_from_source: {note['change']!r} is a design change")
     for _, section, field in conditions.iter_fields(plan):
         said = str(field.get("placement") or "").strip()
         if said.startswith(PLACED) or not field.get("field") or field.get("status") == "gap" or not said and not edited:

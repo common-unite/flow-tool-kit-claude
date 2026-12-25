@@ -29,7 +29,7 @@ def required(payment: dict) -> bool:
 
 def later(payment: dict) -> bool:
     """``{"required": false, "later": true}``: "leave the payment for later" (issue 743). The step keeps its place, so its card questions go to it and every other question
-    of the payment page stays, and nothing is switched off after the yes."""
+    of the payment page stays, and nothing is switched off after the yes. A billing address the person leaves out with it comes back with it (`waits_with`)."""
     return payment.get("later") is True and not required(payment)
 
 
@@ -40,6 +40,19 @@ def step(plan: dict) -> dict | None:
     if not isinstance(payment, dict) or not payment or not (required(payment) or later(payment)):
         return None
     return payment
+
+
+def waits_with(plan: dict) -> list[str]:
+    """What the design left off the form with a payment that is left for later, on the person's word (issue 769): a whole section by its title,
+    else its questions by their own words."""
+    out = []
+    for box in plan.get("left_off") or []:
+        if isinstance(box, dict) and box.get("why") == "billing":
+            section = box.get("section") or {}
+            title = str(section.get("Header_Title__c") or section.get("Title__c") or "").strip(" :*")
+            names = [str(f.get("label") or "").strip(" :*") for f in section.get("fields") or [] if f.get("source_id")]
+            out += names if box.get("places") or not title else [title]
+    return list(dict.fromkeys(x for x in out if x))
 
 
 FILLS = ("To turn it on: choices with their prices or a flow that works the amount out go into the design first, then this build runs again with that in place "
@@ -78,7 +91,7 @@ def waits_for(plan: dict) -> dict | None:
     if payment is None:
         return None
     if later(payment):
-        return {"place": "", "kind": "later", "name": "", "title": "", "label": "payment"}
+        return {"place": "", "kind": "later", "name": "", "title": "", "label": "payment", "with": waits_with(plan)}
     amount = payment.get("amount") if isinstance(payment.get("amount"), dict) else {}
     sid, field, shown = amount.get("source_id"), _bare(amount.get("field") or AMOUNT), None
     for p, page in enumerate(plan.get("pages") or [], 1):
@@ -129,7 +142,11 @@ def _named_prefill(waits: dict, names: bool = False) -> str:
 def waiting(waits: dict) -> str:
     """The rule, true before anybody knows what is in the org: what the canvas says."""
     if waits["kind"] == "later":
-        return ("The payment is left for later, as you asked, so the build leaves it off, and every question of the payment page but the card's own stays on the form. "
+        with_it, one = waits.get("with") or [], len(waits.get("with") or []) == 1
+        named = with_it[0] if one else f"{', '.join(with_it[:-1])} and {with_it[-1]}" if with_it else ""
+        rest = (f". {named} {'is' if one else 'are'} left out with it, as you said, and {'comes' if one else 'come'} back when it is turned on. Every other question of the "
+                "payment page but the card's own stays on the form. ") if with_it else ", and every question of the payment page but the card's own stays on the form. "
+        return (f"The payment is left for later, as you asked, so the build leaves it off{rest}"
                 "Until it is turned on people can send the form without paying, so do not share it yet")
     if waits["kind"] == "nothing":
         return (f"Nothing on this form fills in “{waits['label']}”, the amount to charge, and people cannot type it, so the build leaves the payment off. {FILLS}{_named_prefill(waits)} "

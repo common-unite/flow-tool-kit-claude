@@ -4,7 +4,7 @@ starter_plan.py calls `finish` on the pages it built from the source, before the
 
 - **Page names** are the source's own page labels; a source with none (or one that is only the form's title or a number)
   gets a name from its sections ("Application", "Experience and Agreement"), never the form's title and never "continued".
-- **Sections** are numbered once across the form ("1 About You"; a title that already carries a number keeps it) and get a
+- **Sections** keep the source's own numbers and get none of the run's ("1 About You" only when the person asks for numbers), and get a
   `utility:` icon by what they ask (form-type-rules: icons are always utility icons, never the same on neighboring sections).
 - **Choices:** a short set (planrules.short_set: six or fewer options of a few words) sits side by side (`columns` `auto`); a single box whose
   words agree, confirm or name a consent, policy, waiver or terms ("I agree", "Background Check Consent", "Read Child Safety
@@ -300,7 +300,7 @@ def source_page_name(index: int, source_label, form_name: str) -> str:
 
 
 def finish(pages: list, page_labels: list, form_name: str, kind: str, original: bool = False, may_add=None) -> None:
-    """Page names, numbered sections with icons, choice layout and the address section, in place. With the original look
+    """Page names, section icons, choice layout and the address section, in place. With the original look
     no section the source lacks is made and no words are put beside a title: no number the source does not print and no
     page name of the run's own (#419, issue 452). The icon stays: it is the design system's section header
     (Section, House default for form conversions), a look and not a word of the form. `may_add` is the one switch

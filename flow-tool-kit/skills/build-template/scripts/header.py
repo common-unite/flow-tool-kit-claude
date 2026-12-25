@@ -162,7 +162,7 @@ def picture_note(role: str, state: str, not_found: str | None = None) -> str | N
                 + (", and until then the form shows Flow Tool Kit's photo." if role == "banner" else ". The steps to load it come with the build."))
     if state == "not built":
         return (f"Your {word} is not on the form until it is loaded into your Salesforce org" +
-                (", so the form shows Flow Tool Kit's photo." if role == "banner" else ". The banner is drawn with it here; the "
+                (", so the form shows Flow Tool Kit's photo." if role == "banner" else ". The canvas shows the banner with it; the "
                  "steps to load it come with the build."))
     if state == "no copy":
         return f"The form shows the {word} from your Salesforce org. It is not drawn here, because this design has no copy of it."

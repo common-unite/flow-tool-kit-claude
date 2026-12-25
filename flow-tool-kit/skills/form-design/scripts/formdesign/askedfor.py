@@ -21,11 +21,12 @@ import json
 from . import edits as editing
 from . import planrules
 
-FIELD_KEYS = ("label", "label_hidden", "help", "helpTextDisplay", "placeholder", "control", "variant", "columns", "widths", "required", "read_only", "options")
+FIELD_KEYS = ("label", "label_hidden", "help", "helpTextDisplay", "placeholder", "control", "variant", "columns", "widths", "required", "read_only", "options",
+              "attestation_text")
 SECTION_KEYS = ("Header_Title__c", "Header_Subtitle__c", "Header_Style__c", "Header_Icon_Name__c", "Show_Header__c", "Section_Frame__c", "rich_text",
                 "rich_text_collapsed", "columns")
 PAGE_KEYS = ("Page_Label__c", "Description__c", "Details__c", "Button_Label__c")
-LAID_OUT = ("widths", "control", "variant", "columns", "help", "options")  # what a reused component decides beside its words
+LAID_OUT = ("widths", "control", "variant", "columns", "help", "options", "attestation_text")  # what a reused component decides beside its words
 KEYS = {"field": FIELD_KEYS, "section": SECTION_KEYS, "page": PAGE_KEYS}
 # Taken away, these stay away; any other key taken out goes back to what the run writes there
 STAYS_OUT = {"help", "placeholder", "Header_Title__c", "Header_Subtitle__c", "Header_Icon_Name__c", "rich_text", "rich_text_collapsed", "Description__c", "Details__c"}
@@ -84,6 +85,28 @@ def stamped(plan: dict) -> dict:
         if what == "page" or ident != own or own != str(part.get("source_id" if what == "field" else "component") or ""):
             part["asked_id"] = ident
     return out
+
+
+def _restamp(before: dict, plan: dict) -> dict:
+    """`plan` with the ids an edit left behind: a page or a section sent whole comes back without them, so two text blocks with no title were one, and the order
+    the person asked for could not be found on the board (issue 769). Each takes the id of the part it was, by what it holds."""
+    bare = lambda part: json.dumps({k: v for k, v in part.items() if k != "asked_id"}, sort_keys=True)  # noqa: E731
+    was: dict = {}
+    for what, _, part in parts(before):
+        if part.get("asked_id") and what != "page":
+            was.setdefault((what, bare(part)), []).append(part["asked_id"])
+    every = [(what, part, _own(what, part)) for what, _, part in parts(plan) if what != "page"]
+    taken = {(what, part["asked_id"]) for what, part, _ in every if part.get("asked_id")}
+    for what, part, own in every:
+        if part.get("asked_id") or not own:
+            continue
+        ident = next((i for i in was.get((what, bare(part)), []) if (what, i) not in taken), None)
+        if ident is None and sum((w, o) == (what, own) for w, _, o in every) > 1 and own != str(part.get("component") or part.get("source_id") or ""):
+            ident = next(i for i in (own, *(f"{own}#{n}" for n in range(2, len(every) + 2))) if (what, i) not in taken)
+        if ident:
+            part["asked_id"] = ident
+            taken.add((what, ident))
+    return plan
 
 
 def _unstamp(plan: dict) -> None:
@@ -204,9 +227,10 @@ def seen(plan: dict, drawn: bool) -> bool:
 def record(before: dict, given: list, plan: dict, ir: dict | None = None) -> None:
     """Write on the edited `plan` what its edits asked for. `before` is the design as it was drawn, `stamped`, and `plan` was edited from that."""
     now, made = before, []
+    _restamp(before, plan)
     for edit in given:
         direct = _direct(now, edit)
-        then = editing.apply(now, [edit])[0]
+        then = _restamp(before, editing.apply(now, [edit])[0])
         made += _changed(now, then, direct, before)
         now = then
     held = {(r["what"], r["id"], r["key"]): r for r in rows(plan)}
@@ -311,6 +335,8 @@ def _put(part: dict, row: dict) -> bool:
     value, key = row["value"], row["key"]
     if key == "label" and value and _plain(value) == _plain(part.get(key)):
         return False  # a required mark typed into the words is drawn as the mark
+    if key == "attestation_text" and value and _plain(value) == _plain(part.get(key)):
+        return False  # and so is a required statement's, which ends with it
     if key == "options" and labels(value) == labels(part.get(key)):
         return False  # the values a choice is saved as are the field's own
     if value is None:
@@ -383,5 +409,5 @@ def new_lines(plan: dict) -> list[str]:
 def lost(plan: dict, asked: dict) -> bool:
     """The design itself no longer holds what this row asked: a rule wrote over it."""
     now = find(plan, asked["what"], asked["id"]).get(asked["key"])
-    same = asked["key"] == "label" and _plain(now) == _plain(asked["value"]) or asked["key"] == "options" and labels(now) == labels(asked["value"])
+    same = asked["key"] in ("label", "attestation_text") and _plain(now) == _plain(asked["value"]) or asked["key"] == "options" and labels(now) == labels(asked["value"])
     return not same and json.dumps(now) != json.dumps(asked["value"]) and not (asked["value"] in (None, "", False) and now in (None, "", False))

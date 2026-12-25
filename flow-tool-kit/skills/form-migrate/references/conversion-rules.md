@@ -20,7 +20,7 @@ Section type `formComponent` is not a rung: it embeds another Form Builder form,
 
 **A component's contract is its Form Submission fields.** The rung changes who writes the fields, not whether they exist: stage the inputs the logic reads and the outputs it computes. Only card data and billing addresses are exempt.
 
-**Payments use Flow Tool Kit's own payment step** on the Form Template. Never rebuild a legacy gateway, never stage card data. Card details leave the plan only with that step in their place (`payment` in the plan). Left for later (`payment: later`), only the card's own fields leave: a total due and a billing address stay.
+**Payments use Flow Tool Kit's own payment step** on the Form Template. Never rebuild a legacy gateway, never stage card data. Card details leave the plan only with that step in their place (`payment` in the plan). Left for later (`payment: later`), only the card's own fields leave: a total due stays, and so does a billing address, which the reply asks about once.
 
 A question dropped for the payment comes back by itself only when it is surely ordinary, and this list is all of it (`carddetails.py`, `planrules.billing_part`):
 

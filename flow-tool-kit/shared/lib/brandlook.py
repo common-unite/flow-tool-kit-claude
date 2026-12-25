@@ -503,10 +503,10 @@ def logo_line(plan: dict) -> str:
 
 
 def logo_place(plan: dict, where: str) -> str:
-    """The canvas's line below a banner."""
+    """The line for the builder about the logo in the banner."""
     if _has_logo(plan):  # the banner above is drawn with this form's own (issue 754)
         return f"The built form shows your org's default logo {where} of its banner, when your org has one, until this form's logo is loaded into your org"
-    return f"Your org's default logo shows {where} of the banner above, when your org has one"
+    return f"Your org's default logo shows {where} of the banner, when your org has one"
 
 
 # ---------------------------------------------------------------- the question before a build

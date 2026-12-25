@@ -527,8 +527,53 @@ def row_choices(plan: dict) -> list[str]:
 REQUIRED_MARK = " *"
 
 
-def consents(plan: dict) -> list[str]:
+AGREES = re.compile(r"(?:i|we) agree", re.I)
+OURS = re.compile(r"\[(?:the wording of your .+|(?:the words|what) people agree to)\](?: \*)?")
+
+
+def no_statement(f: dict, said: str = "") -> str | None:
+    """The placeholder for a consent that only has a name ("Liability waiver"): what people agree to is nobody's to make up, and the name alone read as if it were the
+    statement (issue 769). The label is never touched: it is the card's title, and this stands under it. None when words are there: a statement, a help text that binds, or a
+    label that states something itself (patterns.consent_named). `said` is what the person wrote, so an "I agree" of their own stays."""
+    label = " ".join(str(f.get("label") or "").strip(" :*").split())
+    text = "" if OURS.fullmatch(str(f.get("attestation_text") or "").strip()) else str(f.get("attestation_text") or "").strip(" :*")
+    if not label or text not in ("", str(f.get("label") or "").strip(" :*")) or patterns.consent_words(f.get("help")):
+        return None
+    if AGREES.fullmatch(label):
+        return None if re.search(rf"\b{re.escape(label)}\b", str(said), re.I) else "[the words people agree to]"
+    if not patterns.consent_named(label):
+        return None
+    name = re.sub(r"^(?:the|a|an|your|our)\s+|\s*\([^)]*\)", "", label, flags=re.I).strip()
+    return f"[the wording of your {' '.join(w if any(c.isupper() for c in w[1:]) else w.lower() for w in name.split())}]"
+
+
+def _statement(plan: dict, section: dict, f: dict) -> str | None:
+    """The placeholder this consent is drawn with, None when words exist: its own, those of its section, or the ones the person gave, which stay as they gave them. A
+    placeholder of an earlier draw makes room for the words that came since."""
+    said = str((plan.get("source") or {}).get("description") or "")
+    theirs = _asked(plan, f, "attestation_text") or _asked(plan, f, "variant") or patterns.consent_words(re.sub(r"\[[^\]]*\]", " ", str(section.get("rich_text") or "")))
+    blank = None if theirs else no_statement(f, said)
+    if blank is None and OURS.fullmatch(str(f.get("attestation_text") or "")) and not _asked(plan, f, "attestation_text"):
+        f["attestation_text"] = f.get("label")
+    return blank
+
+
+def named_consents(plan: dict) -> list[str]:
+    """On a design nobody has seen, a box that only names a consent ("Release of liability") is the consent card, so what people agree to has its place under the name."""
     lines = []
+    for _, _, _, section, where in planrules._sections(plan):
+        for i, f in enumerate(section.get("fields") or []):
+            if f.get("control") == "Checkbox" and f.get("variant") in (None, "standard") and patterns.consent_named(f.get("label")) and not _asked(plan, f, "variant"):
+                f["variant"] = "attestation"
+                f.setdefault("attestation_text", f.get("label"))
+                lines.append(f"{where}.fields[{i}]: {f.get('label')!r} names a consent, so it is the consent checkbox")
+    return lines
+
+
+def consents(plan: dict) -> list[str]:
+    lines, said = [], str((plan.get("source") or {}).get("description") or "")
+    boxes = [f for p in planrules.pages(plan) for s in p.get("sections") or [] for f in s.get("fields") or [] if f.get("control") == "Checkbox" and patterns.consent_named(f.get("label"))]
+    given = patterns.consent_said([str(f["label"]) for f in boxes], said)[0] if boxes and said else {}  # the words the request gives for one of them
     for _, _, _, section, where in planrules._sections(plan):
         for i, f in enumerate(section.get("fields") or []):
             if f.get("required") and (words := typed_mark(str(f.get("label") or ""))):
@@ -540,6 +585,12 @@ def consents(plan: dict) -> list[str]:
                 f["variant"] = "attestation"
                 f.setdefault("attestation_text", f.get("label"))
                 lines.append(f"{where}.fields[{i}]: {f.get('label')!r} is the consent checkbox (attestation), never the toggle")
+            if f.get("variant") == "attestation" and str(f.get("label")) in given and _statement(plan, section, f):
+                f["attestation_text"] = given[str(f["label"])]
+                lines.append(f"{where}.fields[{i}]: {f.get('label')!r} has the words the request gives for it")
+            if f.get("control") == "Checkbox" and f.get("variant") == "attestation" and (blank := _statement(plan, section, f)) and f.get("attestation_text") not in (blank, blank + REQUIRED_MARK):
+                f["attestation_text"] = blank
+                lines.append(f"{where}.fields[{i}]: nobody gave the words of {f.get('label')!r}, so its statement is a placeholder and the reply asks for them")
             if f.get("control") == "Checkbox" and f.get("variant") == "attestation" and required_mark(f):
                 lines.append(f"{where}.fields[{i}]: {f.get('label')!r} is required, so its statement ends with the required mark")
     return lines
@@ -559,7 +610,7 @@ def required_mark(f: dict) -> bool:
     statement changed."""
     text, label = str(f.get("attestation_text") or ""), str(f.get("label") or "").strip()
     bare = text.removesuffix(REQUIRED_MARK)
-    if not label or html.unescape(re.sub(r"<[^>]+>", "", bare)).strip() != label:  # its words, a kept link's tags aside (issue 656)
+    if not label or html.unescape(re.sub(r"<[^>]+>", "", bare)).strip() != label and not OURS.fullmatch(bare):  # its words, a kept link's tags aside (issue 656)
         return False
     wanted = bare + REQUIRED_MARK if f.get("required") else bare
     if wanted == text:
@@ -1172,9 +1223,11 @@ def follow_principles(plan: dict) -> list[str]:
 
 
 def _long_lists(rows: list) -> str:
-    wanted, many = dslimits.PICKLIST_WORDS.get(rows[0]["wanted"], rows[0]["wanted"]), [f"{_said_label(r)} ({r['choices']})" for r in rows]
-    return f"Your forms use {wanted} for choices; " + (f"{_said_label(rows[0])} has {rows[0]['choices']} choices, so it is a dropdown." if len(rows) == 1
-                                                       else f"these lists are too long for that, so each is a dropdown: {', '.join(many)}.")
+    """What the design system says, never the org's way as something a list was kept from: read so, a chat offered to take one past the limit (issue 769)."""
+    wanted, most = dslimits.PICKLIST_WORDS.get(rows[0]["wanted"], rows[0]["wanted"]), dslimits.PICKLIST_MOST.get(rows[0]["wanted"])
+    many = [f"{_said_label(r)} ({r['choices']} choices)" for r in rows]
+    listed = f"{', '.join(many[:-1])} and {many[-1]}" if len(many) > 1 else many[0]
+    return f"{listed} {'are dropdowns' if len(many) > 1 else 'is a dropdown'}: the design system keeps {wanted} for lists of up to {most}."
 
 
 def _staff_only(rows: list) -> str:

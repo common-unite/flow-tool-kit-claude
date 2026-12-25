@@ -11,7 +11,7 @@ import pathlib
 import re
 
 FILE = "reply.json"
-HOW = "Before you send the reply below, once: {command} - <<'REPLY' ... your whole reply ... REPLY. It prints READY, or each line that is left out: only a reply it calls READY is sent."
+HOW = "Before you send the reply below, once: {command} - <<'REPLY' ... your whole reply ... REPLY. It prints READY, or each line that is left out: only a reply it calls READY is sent, with the plugin's version as its second line; a shorter one of your own leaves out what the person has to know."
 LINK = "Your canvas: "
 COUNTED = re.compile(r"^(\d+)\. ")
 

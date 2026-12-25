@@ -1322,7 +1322,7 @@ def not_carried(plan: dict, ir: dict | None) -> list[dict]:
     out = []
     for drop in plan.get("dropped") or [] if payment_stands_in(plan) else []:
         i = str(drop.get("source_id")) if isinstance(drop, dict) else ""
-        if i not in by_id or i in of_card or i in here or drop.get("row_of") or not PAY.search(str(drop.get("reason") or "")):
+        if i not in by_id or i in of_card or i in here or drop.get("row_of") or drop.get("left_off") or not PAY.search(str(drop.get("reason") or "")):
             continue
         paying = in_payment(ir) if paying is None else paying
         if i in paying and seen_in_source(by_id[i]) and not surely_ordinary(by_id[i]) and by_id[i] not in out:
@@ -1427,8 +1427,8 @@ def dropped_visible_problems(plan: dict, ir: dict | None) -> list[str]:
                         "A payment left for later takes no question off the form but the card's own: \"payment: later\" in the spec, payment {\"required\": false, \"later\": true} in the plan")
     if cards and not payment_stands_in(plan):
         problems.append(f"dropped {', '.join(repr(f.get('label')) for f in cards)} for the payment step, and the plan has no payment step: "
-                        "add it (\"payment: always\", \"payment: when <question> = <value>\", or \"payment: later\" when the person leaves it for later), drawn as a marked placeholder after the "
-                        "last page")
+                        "add it (\"payment: always\", \"payment: when <question> = <value>\", or \"payment: later\" when the person leaves it for later), said on "
+                        "the notes board and on no page")
     return problems
 
 

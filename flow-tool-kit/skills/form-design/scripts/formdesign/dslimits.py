@@ -34,11 +34,19 @@ FULL = 12
 # patterns/common-forms.json: no page of a form of two or more pages holds more titled sections than this
 # (one signature that closes a page is not counted, pagesplit._at)
 PAGE_SECTIONS = 5
+# The same file, each page as the canvas measures it (boards.page_height): the tallest page of a form of two or more (Member details, 2,706 px), and
+# the tallest form of one page (Your request, 3,393 px). A page over it is broken in two (pagesplit.tall)
+PAGE_HEIGHT, ONE_PAGE_HEIGHT = 2720, 3400
 # form-type-rules.md, row 4: "Two pages (details, then a release or a second task)". "A page break needs a stated reason", so a split is said
 CLOSING = "Agreement and Signature"
 
 PICKLIST_WORDS = {"radio": "radio buttons", "radiobuttons": "a button group", "iconbuttons": "icon buttons", "surveybuttons": "survey buttons",
                   "visualpicker": "a visual picker"}
+
+
+def page_height(pages: int) -> int:
+    """The most px a page of a form with this many pages is tall."""
+    return PAGE_HEIGHT if pages > 1 else ONE_PAGE_HEIGHT
 
 
 def fits(control: str, variant: str, choices: int, public: bool = False) -> bool:
@@ -47,6 +55,11 @@ def fits(control: str, variant: str, choices: int, public: bool = False) -> bool
         most = PICKLIST_MOST.get(variant)
         return most is None or choices <= most
     return not (control == "MultiPicklist" and public and variant in MULTI_STAFF_ONLY)
+
+
+def instead(control: str) -> str:
+    """The treatment the component's own page gives a question its asked one is past the limit for."""
+    return LONG_LIST if control == "Picklist" else "multiselectcheckbox"
 
 
 def part(field: dict) -> str | None:

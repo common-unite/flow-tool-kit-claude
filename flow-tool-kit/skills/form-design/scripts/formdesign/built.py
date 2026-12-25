@@ -208,7 +208,7 @@ def banner_drawn(plan: dict, state: str | None = None) -> str:
     return {"shown": "own", "none": "package", "not built": "package"}.get(state, "")
 
 
-KIT_BANNER = ("Your brand kit's banner picture is drawn here. The built form shows Flow Tool Kit's own photo in its place until the picture is loaded into "
+KIT_BANNER = ("Your brand kit's banner picture is drawn on the canvas. The built form shows Flow Tool Kit's own photo in its place until the picture is loaded into "
               "your Salesforce org; the steps to load it come with the build.")
 NO_KIT_BANNER = ("Your brand kit has no banner picture, so the banner is drawn with no photo. The built form shows Flow Tool Kit's own photo there until "
                  "a picture of yours is loaded into your Salesforce org.")

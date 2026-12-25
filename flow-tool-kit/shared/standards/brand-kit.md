@@ -103,7 +103,7 @@ A new design that On the first draw does not cover looks for the kit in the Clau
 
 **A found kit is never asked beside the look question,** the first reply's one question: as long as no answer is recorded, the drawing prints the line and the question for a form that is optimised or has no source, colors or not, and they go under the draft. With the original look the draft has the line alone, and the offer when none was found, except when the request named the organization a kit is titled for: that kit is asked about under it. When nobody looked at all, the line says so and the drawing warns.
 
-**The org's default logo** shows on a form with no logo of its own. The line under the draft says it, the canvas says it right below the banner, on the side the logo stands, and the build's question says it again. Nothing is read from the org for it.
+**The org's default logo** shows on a form with no logo of its own. The line under the draft says it, the canvas says it with its notes for the builder, and the build's question says it again. Nothing is read from the org for it.
 
 Nothing else waits for it: with no answer the draft, the review and the build go on with the look that was drawn, and the build's question says whose it is.
 

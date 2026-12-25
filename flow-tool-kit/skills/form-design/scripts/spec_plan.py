@@ -43,7 +43,7 @@ sys.path.insert(0, str(HERE))
 import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
-from formdesign import billingkept, checks, conditions, controller, corrected, fieldfit, fieldnames, firstdraw, ladder, nearfield, payamount, planrules, samechoice, sourceref, specrepair, subject  # noqa: E402
+from formdesign import billingkept, checks, conditions, controller, corrected, fieldfit, fieldnames, firstdraw, ladder, nearfield, pastlimit, payamount, planrules, samechoice, sourceref, specrepair, subject  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
 from formdesign.corrected import ask, cut, near, refuse, word  # noqa: E402  each refusal with the lines that put it right (issue 741)
 from formdesign.placing import place_on_objects, respread, split_off  # noqa: E402,F401  one section saves to one record
@@ -360,6 +360,10 @@ def question_opts(q: dict, errors: list) -> dict:
             out["when"] = "always"
         elif low.startswith("label "):
             out["label"] = word[6:].strip()
+        elif low == "asked" or low.startswith("asked "):
+            out["asked_for"] = True  # the person asked for this control (pastlimit.py)
+        elif low.startswith("statement "):
+            out["statement"] = word[10:].strip().strip("\"“”").strip()  # what a consent says, in the words the person gave
         elif low.startswith("options "):
             out["options"] = [o.strip() for o in word[8:].split(";") if o.strip()]
         elif low.startswith("filter "):
@@ -373,7 +377,7 @@ def question_opts(q: dict, errors: list) -> dict:
                 out["filter"] = pairs
         else:
             errors.append(refuse(f"line {q['line']}: {word!r} is not a question setting (see references/spec.md and spec-more.md)", corrected.setting(
-                q["line"], word, [*CONTROL_WORDS, "required", "optional", "always", "new"], ("label", "options", "field", "filter", "lookup", "picker", "new"))))
+                q["line"], word, [*CONTROL_WORDS, "required", "optional", "always", "new"], ("label", "options", "field", "filter", "lookup", "picker", "new", "asked", "statement"))))
     return out
 
 
@@ -510,6 +514,8 @@ def section_opts(section: dict, errors: list) -> dict:
             out["when"] = parse_when(word, section["line"], errors)
         elif low.startswith("reuse "):
             out["reuse"] = word[6:].strip()
+        elif low == "always":
+            out["always"] = True  # as on a question: no rule for the section, or for a question in it that has none of its own here (issue 769)
         elif low == "new":
             out["new"] = True  # never matched to a library component: the person undid the match, or wants it new
         elif first in ("likert", "matrix"):
@@ -521,7 +527,7 @@ def section_opts(section: dict, errors: list) -> dict:
         elif first in ("does", "looks", "updates") and len(word.split()) > 1:
             out[first] = word.split(None, 1)[1].strip()
         else:
-            errors.append(refuse(f"line {section['line']}: {word!r} is not a section setting (repeater, table, once, show when, reuse, new, "
+            errors.append(refuse(f"line {section['line']}: {word!r} is not a section setting (repeater, table, once, show when, always, reuse, new, "
                                  "likert, flow <what it does, or its name>, lwc <the same>, does, looks, updates)", corrected.setting(section["line"], word, ("repeater", "table", "once", "new", "likert"), ("reuse", "common", "flow", "lwc", "does", "looks", "updates"))))
     return out
 
@@ -719,8 +725,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
              and (planrules.is_card_detail(by_id[i]) or left_to_person(by_id[i], dropped[i]["reason"]))]
     if cards and not payment:
         errors.append(refuse(f"drop: {', '.join(str(f.get('id')) for f in cards)}: card details leave the form only for the payment step, and the "
-                      "spec has none: add \"payment: always\", \"payment: when <q> = <value>\", or \"payment: later\" when the person leaves it for later (drawn as a marked placeholder after "
-                      "the last page)", [corrected.head("payment", "always")], *([[corrected.head("payment", their_rule)]] if (their_rule := card_rule(ir, cards, nodes)) else []),
+                      "spec has none: add \"payment: always\", \"payment: when <q> = <value>\", or \"payment: later\" when the person leaves it for later (said on "
+                      "the notes board, on no page)", [corrected.head("payment", "always")], *([[corrected.head("payment", their_rule)]] if (their_rule := card_rule(ir, cards, nodes)) else []),
                              [corrected.head("payment", "later")]))
     for param, ref in prefill:
         field, why = resolve(ref, asked, dates)
@@ -1240,9 +1246,9 @@ def extras(row: dict, fit: dict, candidate: dict, asked: list) -> str:
         harder = [c for p in fit["pairs"] if not here.get(str(p["design"])) for c in p["component"] if c in must]
         softer = [c for p in fit["pairs"] if here.get(str(p["design"])) for c in p["component"] if c not in must]
         if harder:
-            says.append(f"It makes {named(harder)} required, which {'is' if len(harder) == 1 else 'are'} optional on this form.")
+            says.append(f"It makes {named(harder)} required; built new, {'it' if len(harder) == 1 else 'they'} would be optional.")
         if softer:
-            says.append(f"It leaves {named(softer)} optional, which {'is' if len(softer) == 1 else 'are'} required on this form.")
+            says.append(f"It leaves {named(softer)} optional; built new, {'it' if len(softer) == 1 else 'they'} would be required.")
     else:
         says.append("Your library does not say which of its questions are required.")
     if extra:
@@ -1491,6 +1497,7 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     """The spec's choices the source cannot make, on the derived plan: controls, fields, show rules, Table, reuse, the
     objects, the buttons and the contact. A rule the source gives only in words is refused unless the spec says it."""
     errors: list = []
+    brief = str((plan.get("source") or {}).get("platform") or "").lower() == "brief"
     entries = {f.get("source_id"): (s, f) for page in plan["pages"] for s in page["sections"] for f in s["fields"] if f.get("source_id")}
     for i, drop in dropped.items():
         plan["dropped"].append({"source_id": i, **drop})
@@ -1517,6 +1524,12 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
                 entry.pop("options", None)
             if (control, variant) == ("Checkbox", "attestation") and not entry.get("attestation_text"):
                 entry["attestation_text"] = starter_plan.linked(str(entry["label"]), (by_id.get(i) or {}).get("links"))
+            line = pastlimit.mark(plan, entry, bool(settings.get("asked_for")))
+            if line:
+                (said if said is not None else []).append(f"line {q['line']}: {line}")
+        if settings.get("statement"):
+            entry.update(control="Checkbox", variant="attestation", attestation_text=settings["statement"], widths=list(starter_plan.WIDTHS.get("Checkbox", [12, 12, 12])))
+            entry.pop("options", None)
         if settings.get("field"):
             for key in ("new_field", "meaning_check"):
                 entry.pop(key, None)
@@ -1562,7 +1575,12 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
             else:  # the standard record picker's shape, which build-template writes as the field's recordPickerConfig__c
                 criteria = [{"fieldPath": name, "operator": "eq", "value": value} for name, value in settings["filter"]]
                 entry.setdefault("config", {})["recordPickerConfig__c"] = json.dumps({"filter": {"criteria": criteria}}, separators=(",", ":"))
-        when = settings.get("when")
+        if brief and settings.get("required") is not None and settings["required"] != bool((by_id.get(i) or {}).get("required")) and not str(entry.get("required_change") or "").strip():
+            # A description gives no flag: the read's own came from the common section, so the spec's is the design's choice, and no original is contradicted (issue 769)
+            entry["required_change"] = "the description does not say, so this is the design's own choice"
+            (said if said is not None else []).append(f"line {q['line']}: {_said_name(by_id.get(i) or entry)} is {'required' if settings['required'] else 'optional'}, which the description does not say: name it with your assumptions")
+        in_words_only = entry.get("condition") and "conditions" not in entry["condition"]
+        when = settings.get("when") or ("always" if section["settings"].get("always") and in_words_only else None)  # a rule the run can carry stays
         if i in put_back and not when and entry.get("condition") and "conditions" not in entry["condition"]:
             # Put back by the run, its rule only in the source's words: asked of everyone until the person says, never as if the spec chose it
             unsettled(plan, "question", i, entry.get("label"), entry.pop("condition").get("show_when"))
@@ -1592,10 +1610,14 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
         built = entries.get(first, (None, None))[0]
         if built is None:
             continue
+        if section.get("goes_on"):
+            built["goes_on"] = True
         if settings.get("when"):
             rule = condition(settings["when"], entries, section["line"], errors)
             if rule:
                 built["condition"] = rule
+        elif settings.get("always"):
+            built.pop("condition", None)
         if built.get("common_section") == "references" and settings.get("repeat") in ("table", "once"):
             # The common section's control is final in both looks (Q52): a Table drew "0 of 0" in its place (issue 477). The spec asked for
             # another in words, so it is told, never overruled in silence (issue 741)

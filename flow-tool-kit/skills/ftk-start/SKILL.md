@@ -33,7 +33,7 @@ A person asks in their own words: this page sorts the request, names the one pag
 
 ### 1. Read the project config
 
-Read `flow-tool-kit.json` at the project root (format: `../../shared/standards/project-config.md`): each org's edition, audiences, brand kit choice and link. In chat: from a canvas link (form-design's chat.md), the attached files or the claude.ai Project. Anything already answered is used, not asked again. `scripts/ftk_config.py` reads and writes it: `missing`, `set-org`, `set-design-system`, `validate`.
+Read `flow-tool-kit.json` at the project root (format: `../../shared/standards/project-config.md`): each org's edition, audiences, brand kit choice and link. In chat it is never on disk: use a canvas link (form-design's chat.md), attached files or the claude.ai Project. What is answered is not asked again. `scripts/ftk_config.py` reads and writes it: `missing`, `set-org`, `set-design-system`, `validate`.
 
 **Memory and earlier conversations are hints, not facts.** Say the key choices taken from one first in the assumptions, for the person to correct: which org and connector, which form or project, a standalone form or a step in a flow, and who fills it in. On an open request the remembered answer is the best guess of step 2's one question, which is still asked. This form's audience and whether it stands alone come from this request or that one confirming line.
 

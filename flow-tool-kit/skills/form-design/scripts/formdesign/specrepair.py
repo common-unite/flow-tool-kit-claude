@@ -487,6 +487,7 @@ class _Repair:
                     section["title"] = own[0]
                 elif section["questions"]:
                     section["title"] = self.continued(page, section)
+                    section["goes_on"] = ", continued" in section["title"]  # a name for the admin, no heading (placing.py)
                     self.said.append(f"line {section['line']}: a section the source gives no title, so it is titled {section['title']!r}")
             if not page["title"]:
                 mine = [self.page_of(f.get("id")) for s in page["sections"] for f in self.of(s)]

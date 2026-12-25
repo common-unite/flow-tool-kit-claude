@@ -545,6 +545,9 @@ def box_words(field: dict, entry: dict, original: bool) -> None:
     """The words a source prints beside a single box, kept (issue 656: "Check to copy address" and "I certify that ..." were
     lost, a yes or no question having no choice list). A statement the person agrees to is the consent's statement; other
     words are the question's help. A link in the question's own words stays a link in a consent's statement."""
+    if field.get("statement"):  # the words the person gave for a consent in their description (first_pass.py)
+        entry.update(control="Checkbox", variant="attestation", attestation_text=str(field["statement"]), widths=list(WIDTHS["Checkbox"]))
+        return
     if entry.get("control") != "Checkbox":
         return
     words = (option_labels(field) or [""])[0]
