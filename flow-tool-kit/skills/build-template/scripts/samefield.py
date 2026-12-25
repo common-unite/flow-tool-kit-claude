@@ -113,7 +113,7 @@ def about(text: str) -> set[str]:
 
 def one_turn(plan: dict, field: dict, info: dict | None) -> bool:
     """Whether a field that has the very name picked for this question can be its own: its label, where that was read, is about the same turn."""
-    return not info or not info.get("label") or all(fieldmeaning.turns(info["label"]) == fieldmeaning.turns(w) for w in _asked(plan, field))
+    return not info or not info.get("label") or all(fieldmeaning.one_turn(w, info["label"]) for w in _asked(plan, field))
 
 
 def _same_label(words: list[str], label: str) -> bool:
@@ -140,7 +140,7 @@ def find(plan: dict, field: dict, obj: str, facts, kinds: dict, same, party: str
             continue
         if party and not otherparty.same(party, words[0], f"{info['label']} {name.replace('_', ' ')}"):
             continue  # another person's answer goes in a field that names them, never in one that names nobody (issue 666)
-        twin = all(fieldmeaning.turns(info["label"]) == fieldmeaning.turns(w) for w in words)  # row 2 is not row 1, and a label cut to 40 characters can hide which
+        twin = all(fieldmeaning.one_turn(w, info["label"]) for w in words)  # row 2 is not row 1, and a label cut to 40 characters can hide which
         if not choice:
             if alike:
                 (take if twin and len(_plain(info["label"]).split()) > 1 else offer).append((0, 0, _developer(name) not in ours, name, {"why": "asks the same"}))

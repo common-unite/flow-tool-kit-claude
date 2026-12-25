@@ -27,6 +27,7 @@ import newfields
 import orgdesign
 import siblings
 import yesgives
+import whichorg
 
 MADE = {cb.TEMPLATE, cb.PAGE, cb.SECTION}
 
@@ -121,7 +122,7 @@ def _told_before(state: dict, drawn: dict | None) -> tuple:
         return ()
     read = drawn["intake"]["org_read"]
     then, now = (read.get("guests") or {}).get("facts"), state.get("guest_facts")
-    return (*(["Signed out on "] if then and then == now else []),
+    return (*([whichorg.SIGNS_IN, whichorg.NOT_SAID] if read.get("signs_in") else []), *(["Signed out on "] if then and then == now else []),
             *(["For every style not asked for here, this form takes your org's own Form Style"] if read.get("styles_shut") else []))
 
 

@@ -159,7 +159,7 @@ def _same_question(plan: dict, field: dict, of: str, obj: str, facts, kind: str,
     source = {"object": guestread.object_of(of, None), "source_id": field["source_id"]} if alone(plan, field) else {}
     if way == "offer":
         yours = [x or v for v, x in picklists.planned(field)]
-        found["renamed"].append([_label(field), name, new, {"why": info["why"] or ("has other choices" if info.get("has") else ""), **({"has": info["has"], "yours": yours} if info.get("has") else {}), **source}])
+        found["renamed"].append([_label(field), name, new, {"asks": facts.own(obj)[name]["label"], "why": info["why"] or ("has other choices" if info.get("has") else ""), **({"has": info["has"], "yours": yours} if info.get("has") else {}), **source}])
         return "offer"
     field.pop("new_field"), field.pop("meaning_check", None)
     field.update(field=name, status="supported", placement=f"{'submission' if obj == cb.SUBMISSION else 'source-object'}: the org's own field, which {info['why']}")
@@ -189,6 +189,36 @@ def _one_taker(plan: dict, namespace: str | None, found: dict) -> None:
             if key in given or _saved_on(plan, on.get(offer["source_id"]), offer["object"], row[1], namespace):
                 offer.pop("source_id"), offer.pop("object")
             given.add(key)
+
+
+def numbered(plan: dict, library, found: dict) -> None:
+    """A new field named as one of the org's with a number behind it is never made without a word: the one that is there is offered, with what each of the two asks (issue 770: a second
+    Row_Crop was drawn because the first one's label is cut short, and nobody was told). `found`: what `settle` left."""
+    namespace, said = library.organization().get("NamespacePrefix"), {(r[0], r[2]) for r in found["renamed"]}
+    for field, of in _fields(plan):
+        new = str(field["field"]).replace("*__", "")
+        count = re.fullmatch(r"(.*[^\W\d_])_?(\d+)__c", new)  # Row_Crop_2__c, and Row_Crop2__c
+        if not field.get("new_field") or not count or (_label(field), new) in said or samefield.said_new(plan, field):
+            continue
+        obj = guestread.object_of(of, namespace)
+        known = ((library.fields.get("objects") or {}).get(obj) or {}).get("fields") or {}
+        base = count[1].casefold()
+        there = next((n for n in known if (bare := orgfacts.developer(n).casefold()) == base or len(new) == 43 and len(bare) > len(base) and bare.startswith(base)), None)
+        if there is None:
+            continue
+        info, kind = known[there], newfields.field_type(field)[0] if newfields.chat_creates(field) else ""
+        if _saved_on(plan, field, obj, there, namespace):
+            if count[2] in samefield.fieldmeaning.turns(_label(field)):
+                continue  # row 2 beside row 1, each on its own field: nothing to say
+            found["renamed"].append([_label(field), there, new, {"asks": info.get("label") or there, "why": "saves here already"}])
+        elif str(info.get("type") or "").lower() not in HOLDS.get(kind, ()):
+            found["renamed"].append([_label(field), there, new, {}])
+        else:
+            has = [v if isinstance(v, str) else v.get("label") or v.get("value") for v in info.get("values") or []]
+            lists = {"has": has, "yours": [x or v for v, x in picklists.planned(field)]} if has and picklists.is_choice(field) else {}
+            source = {"object": guestread.object_of(of, None), "source_id": field["source_id"]} if alone(plan, field) else {}
+            found["renamed"].append([_label(field), there, new, {"asks": info.get("label") or there, "why": "has other choices" if lists else "seems to ask the same", **lists, **source}])
+    _one_taker(plan, namespace, found)
 
 
 def _near_again(plan: dict, facts, namespace: str | None, found: dict) -> None:
@@ -356,6 +386,28 @@ def _by_set(rows: list, shown: dict) -> tuple[list, list]:
     return out, [shown.get(q, q) for q in left]
 
 
+def _not_held(plan: dict, facts, namespace: str | None, found: dict) -> set[str]:
+    """The questions on an object the library does not hold, named for the reply: whatever else it holds is used (issue 770). Their names are returned as `_shown` has them."""
+    rows, names, shut, here = {obj: [obj, [], []] for obj in sorted(facts.lacks)}, set(), [], set()
+    for field, of in _fields(plan):
+        obj = guestread.object_of(of, namespace)
+        if obj in rows and facts.particles(obj, sorted(cb.spellings(str(field["field"]), namespace))):  # one of the few the library holds there
+            here.add(obj)
+            continue
+        if obj in rows:
+            rows[obj][1 if field.get("new_field") else 2].append(_label(field))
+        if obj in rows or obj in facts.shut:
+            names.add(_key(obj, field["field"], namespace))
+            shut += [_label(field)] if obj not in rows and _label(field) not in shut else []
+    if shut and facts.holds("sets"):
+        found["access_shut"] = shut
+    if left := [r for obj, r in rows.items() if r[1] or r[2] or obj not in here]:
+        found["not_held"] = left
+    if not facts.holds("forms") and (plan.get("template") or {}).get("Name"):
+        found["forms_unread"] = True
+    return names
+
+
 def _free_name(plan: dict, facts, found: dict) -> None:
     """A name another form in the org has: this one takes the next number, said in a line of its own, and nothing is asked (issue 748: the org held pairs of one name)."""
     form, there = str((plan.get("template") or {}).get("Name") or ""), {n.casefold() for n in facts.forms()}
@@ -388,8 +440,13 @@ def _other_choices(offer: dict) -> str:
 def _own_field(label: str, was: str, now: str, offer: dict) -> str:
     """Why a question gets a field of its own, though the org has one of that name."""
     if "why" in offer:  # found by its label or its choices, under another name (issue 753)
-        choices = " " + (f"has {_other_choices(offer)}" if offer["why"] == "has other choices" else offer["why"]) if offer["why"] else ""
-        return f"Your org already has a field for \"{label}\": {was}{',' if choices else ''}{' which' + choices if choices else ''}. This form makes a new one, {now}." + (
+        other = offer.get("asks") and samefield._plain(offer["asks"]) != samefield._plain(label)  # both questions' words, side by side (issue 770)
+        there = f"Your org already has a field for \"{label}\"" + (f", labelled \"{offer['asks']}\"" if other else "") + f": {was}"
+        if offer["why"] == "saves here already":
+            return f"{there}, and another question of this form saves there, so this form makes a new one, {now}."
+        why = "seems to ask the same" if other and offer["why"] == "asks the same" else offer["why"]
+        choices = " " + (f"has {_other_choices(offer)}" if why == "has other choices" else why) if why else ""
+        return f"{there}{',' if choices else ''}{' which' + choices if choices else ''}. This form makes a new one, {now}." + (
             f" A yes that says to reuse {was} takes that field instead." if offer.get("source_id") else "")
     if not offer:
         return f"Your org's field {was} holds another kind of answer, so {label} gets its own new field, {now}."
@@ -430,6 +487,7 @@ def settle(plan: dict, facts, audiences=None, same_org: bool = False) -> dict:
     shown, reader = reusedcomponent.as_reused(plan), cb.RowsOrg()
     reader.facts = facts
     unread = {_key(guestread.object_of(o, check["namespace"]), n, check["namespace"]) for _, where in found["access_unread"] for o, n in [where.rsplit(".", 1)]}
+    unread |= _not_held(shown, facts, check["namespace"], found)
     if unread:  # who opens these was not read: the others are said, and these are named (issue 753)
         shown = json.loads(json.dumps(shown))
         for page in shown.get("pages") or []:
@@ -445,6 +503,8 @@ def settle(plan: dict, facts, audiences=None, same_org: bool = False) -> dict:
     made = [called.get(name, label) for name, label in new.items()]
     if guests is None:
         found["guests"] = None
+        if not facts.holds("sets"):
+            found["access_not_held"] = True
     elif guests["sites"]:
         on: dict = {}
         for h in guests["hidden"]:  # the questions one group of sites hides, together: a site is never told of what another one hides
@@ -495,6 +555,14 @@ def _guest_line(group: dict) -> str:
     return line + (f" The set this build makes opens {_named(new)}." if new else "")
 
 
+def _lacking(obj: str, new: list, others: list) -> str:
+    """"The library does not hold your org's Contact fields yet, so ...": what it lacks, and which questions of this form that touches."""
+    name = re.sub(r"__c$", "", obj).split("__")[-1].replace("_", " ")
+    parts = [f"{f'{len(new)} questions there ({_named(new)}) are' if len(new) > 1 else f'the question {_named(new)} there is'} drawn as new until a resync"] if new else []
+    parts += [f"{f'{len(others)} questions there ({_named(others)}) are' if len(others) > 1 else f'the question {_named(others)} there is'} not checked against your org until a resync"] if others else []
+    return f"The library does not hold your org's {name} fields yet, so " + (", and ".join(parts) or "what this form uses there is not checked against your org until a resync") + "."
+
+
 def said(plan: dict, asked_for: str = "") -> list[str]:
     """The reply's lines about the org, in the order the reply says them. [] when it was not read. asked_for: the org, in the request's words."""
     read = (plan.get("intake") or {}).get("org_read") or {}
@@ -514,7 +582,12 @@ def said(plan: dict, asked_for: str = "") -> list[str]:
                    + "; ".join(f"{label} ({name})" for label, name in read["there"]) + ".")
     out += [f"Your org already has a field for \"{label}\": {name}, which {offer['why']}. The answers save there and no new field is made. Say to make a new field for it and I change the design first."
             for label, name, _, offer in read.get("took") or []]
-    if read.get("access_unread"):
+    out += [_lacking(*row) for row in read.get("not_held") or []]
+    if read.get("forms_unread"):
+        out.append("The library does not list your org's forms yet, so I could not check whether one is already named " + (form or "as this one") + ".")
+    if read.get("access_shut"):
+        out.append(f"The library does not hold who can see {_named(read['access_shut'])} yet, so that is not checked until a resync.")
+    if read.get("access_unread") and not read.get("access_not_held"):
         out.append("Who can see these was not read, and the build checks it before its first change: " + "; ".join(f"{label} ({name.rsplit('.', 1)[1]})" for label, name in read["access_unread"]) + ".")
     if read.get("unlooked"):
         out.append("The library does not hold every object this form saves to, so I could not look for a field your org may already have for each new question: check the new fields named here before you say yes.")
@@ -530,7 +603,9 @@ def said(plan: dict, asked_for: str = "") -> list[str]:
     out += [f"{label}: the component's own field ({name}) does not offer {', '.join(map(str, missing))}, so the form cannot show {'it' if len(missing) == 1 else 'them'}. Say to build that section new to keep every choice."
             for label, name, missing in read.get("reuse_lacks") or []]
     guests = read.get("guests", {})
-    if guests is None:
+    if guests is None and read.get("access_not_held"):
+        out.append("The library does not hold who can see which field yet, so I could not check whether people who are not signed in will see each question.")
+    elif guests is None:
         out.append("Whether people who are not signed in can see each question was not checked: this connection cannot read who sees which field (it needs View Setup and Configuration).")
     elif guests.get("sites"):
         groups = [{**g, "new": guests["new"] if g["sites"] == guests["sites"] else []} for g in guests["groups"]]

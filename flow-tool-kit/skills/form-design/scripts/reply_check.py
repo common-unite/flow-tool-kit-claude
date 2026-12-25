@@ -67,6 +67,7 @@ def main(argv=None) -> int:
         return 0
     left = replycheck.missing(out, said)
     if not left:
+        replycheck.sent(out)
         print("READY: every line is in it. Send it as it is.")
         return 0
     print(f"NOT READY: {len(left)} line{'s are' if len(left) != 1 else ' is'} left out or changed, so this reply is not sent yet. "

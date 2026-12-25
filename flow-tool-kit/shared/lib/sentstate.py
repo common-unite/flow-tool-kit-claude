@@ -25,6 +25,8 @@ import pathlib
 import re
 import time
 
+import workplace
+
 PENDING = "publish-pending.json"
 STATE = "publish-state.json"
 CANVAS = "project/canvas.json"
@@ -164,6 +166,7 @@ def call_lines(batches: list, kept: list, canvas_url: str | None, root: str, pre
     published at the path it has below the root. `redraw` names the next run in the --published line."""
     if not batches:
         return [f"Nothing changed since the last publish ({len(kept)} file(s) already on the canvas): make no publish call."]
+    root = workplace.attachable(root, [source if isinstance(source, str) else path for files in batches for path, source in files.items() if source is not None])
     lines = ([preface] if preface else []) + [f"Publish to {canvas_url or 'the canvas (create it from the Design type first)'}, root {root}. "
                                               "Each call is one publish tool call whose files list is printed under it, as it is: "
                                               "no script, helper or loop of your own (issue 481)" + (". In this order: when one fails, stop there, because the last says that all of them are on the canvas" if len(batches) > 1 else "")]

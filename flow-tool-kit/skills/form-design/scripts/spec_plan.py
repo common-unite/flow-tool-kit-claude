@@ -53,18 +53,23 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  which rows are one address, one copy for every skill
 import fieldmeaning  # noqa: E402  an object's name as it is compared
+import askedbefore  # noqa: E402  what the forms built here ask, and where each answer saves
 import brandlook  # noqa: E402  whose look a form has
 import chatcreates  # noqa: E402  a field that lacks some of a question's choices
 import availability  # noqa: E402  the window's rules (issue 544), one copy shared with build-template
 import orgprinciples  # noqa: E402
 import reusedcomponent  # noqa: E402  a reused component as the form really shows it (issue 674)
+import orgrows  # noqa: E402
 import savedlibrary  # noqa: E402  the saved component library, and whether a plan was matched against an older one
 import otherparty  # noqa: E402  whose answer a question asks for (issue 666)
 import patterns  # noqa: E402  a numbered copy's question as one row asks it (row_label)
 
 SPEC_FILE = "spec.txt"
 HEAD = ("form", "kind", "look", "objects", "signers", "submit", "contact", "library", "brand", "organization", "add", "payment", "prefill", "open",
-        "branding", "principles", "org", "site")
+        "branding", "principles", "org", "site", "build")
+# The build line of a person who wants the design alone, matched whole: "yes, design then build" and "now, in the sandbox, not production" want the build, and were read as no (issue 770)
+DESIGN_ONLY = re.compile(r"^\s*(?:(?:no|none|not|not (?:yet|now|today|here)|later|maybe later|design|(?:just |only )?(?:the |a )?(?:design|canvas|draft)(?: only| alone| first)?|(?:do not|don.t|no) build(?: it)?(?: yet| now)?|"
+                         r"nothing(?: yet)?)[\s,;:.]*)+$", re.I)
 # What the one look at this Claude account's artifacts found, for the brand kit question or offer the draw prints
 NO_KIT = ("none", "none found", "no kit")
 NOT_LISTED = ("unlisted", "not listed", "not possible", "cannot list")
@@ -499,8 +504,13 @@ def section_opts(section: dict, errors: list) -> dict:
     for word in section["opts"]:
         low = word.lower()
         first = low.split()[0] if low.split() else ""
-        if first in ("repeater", "table"):
-            out["repeat"] = first
+        # "repeater | min 2 | add Another dose" is "repeater min 2 add Another dose": how a chat wrote it the first time, twice (issue 770)
+        apart = first in ("min", "max") and re.fullmatch(r"(?:(?:min|max)\s+\d+[\s,]*)+(?:add\s+.+)?", low) or first == "add" and len(word.split()) > 1
+        if first in ("repeater", "table") or apart:
+            if not apart:
+                out["repeat"] = first
+            elif not any(w.lower().split()[:1] == ["common"] for w in section["opts"]):
+                out.setdefault("repeat", "repeater")
             for m in re.finditer(r"\b(min|max)\s+(\d+)", word, re.I):
                 out[m.group(1).lower()] = int(m.group(2))
             add = re.search(r"\badd\s+(.+)$", word, re.I)
@@ -837,7 +847,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
         errors.append(refuse("reuse needs the linked component library: add \"library: <its folder>\"" + ("" if here else "; none is loaded here, so without one the section is built new"),
                              [corrected.head("library", firstdraw.LIBRARY)] if here else [word(line, o) for line, o in reused]))
     elif head["library"]:
-        library = read_library(head.get("library"), folder, errors)
+        library = read_library(head.get("library"), folder, errors, org_id)
         if library is not None and (why := firstdraw.not_theirs(library["index"], [head.get("organization"), head.get("org")], config, org_id)):
             errors.append(refuse(f"library: {why}", [corrected.head("library", "none")]))
         known = {c.get("name"): c for c in library_rows(library)}
@@ -973,7 +983,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     return done
 
 
-def read_library(path, folder: pathlib.Path, errors: list) -> dict | None:
+def read_library(path, folder: pathlib.Path, errors: list, org_id: str | None = None) -> dict | None:
     """The org component library from the spec's library line: {index: org-components.json, fields: fields.json or {}}.
     A relative folder is the form's own, else the current folder's, else the one that holds _forms/. A library from before the mapped mark loads the same."""
     places = [pathlib.Path(path)] if pathlib.Path(path).is_absolute() else [folder / path, pathlib.Path(path), savedlibrary.home(folder / "plan.json") / path]
@@ -982,7 +992,8 @@ def read_library(path, folder: pathlib.Path, errors: list) -> dict | None:
         if found is None:
             continue
         principles = next((p for p in map(orgprinciples.load, found["folders"]) if p), None)
-        return {"index": found["index"], "fields": found["fields"], "principles": principles,
+        other = savedlibrary.elsewhere(found["index"], org_id)  # what another org's forms ask says nothing of this one's
+        return {"index": found["index"], "fields": found["fields"], "principles": principles, "asked": {} if other else askedbefore.asked_as(askedbefore.load(found["folders"])),
                 "folder": savedlibrary.called(folder / "plan.json", base)}
     errors.append(refuse(f"library {path!r}: no project/org-components.json there", [corrected.head("library", firstdraw.LIBRARY if firstdraw.savedlibrary.read(
         firstdraw.place(folder, firstdraw.LIBRARY)) else "none")]))
@@ -1033,9 +1044,22 @@ def _same_question(entry: dict, settings: dict, info: dict, name: str) -> str | 
     return "the same question, its label cut short" if any(_plain(_short_label(w.strip(" :*"))) == label for w in asked) else None
 
 
+def _about(entry: dict, settings: dict, info: dict) -> bool:
+    """Whether the field's own label is about this question: each of its words that carry a meaning is in it, and it has one."""
+    label = fieldmeaning.label_words(info.get("label")) - fieldmeaning.FILLER
+    return bool(label) and any(label <= fieldmeaning.label_words(w) for w in (entry.get("label"), settings.get("asked")) if w)
+
+
+def _asked_before(entry: dict, settings: dict, words: list | None) -> str | None:
+    """Why a field may ask this question: another form of the org asked it there in these very words, whole. "If yes, please explain" is asked of anything, so the field is taken only when its label
+    is about the question too (`_about`), and is offered otherwise: another form's allergy details were taken for an answer about something else (issue 770)."""
+    mine = {_plain(w) for w in (entry.get("label"), settings.get("asked")) if w and len(_plain(w).split()) > 2}
+    return "another form asks the same question there" if not settings.get("other_party") and mine & {_plain(w) for w in words or []} else None
+
+
 def _one_turn(entry: dict, settings: dict, info: dict) -> bool:
     """Whether nothing in the field's label makes it another question's: "Row 1" is not where "Row 2" saves (issue 753)."""
-    return not info.get("label") or all(fieldmeaning.turns(info["label"]) == fieldmeaning.turns(w) for w in (entry.get("label"), settings.get("asked")) if w)
+    return not info.get("label") or all(fieldmeaning.one_turn(w, info["label"]) for w in (entry.get("label"), settings.get("asked")) if w)
 
 
 # A value the form shows and nobody types takes the control of the field it reads
@@ -1091,14 +1115,16 @@ def _fits(entry: dict, info: dict) -> bool:
     return True
 
 
-def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
+def existing_fields(plan: dict, placed: dict, fields_doc: dict, asked: dict | None = None) -> list:
     """A new field the plan proposes that the library's fields.json already has on that object (the same API name, else
     the same label of two words or more, one field only), and that fits the question, is used instead of a new one. A field
     the plan adds itself (a signature's printed name) has no source question and is found by its API name alone. This is the
     check the build makes, made before the canvas, so no canvas calls a field new that the build finds (issue 652).
     `new <Name>` on the question line is checked too, its name and its question: the org had 15 of the 18 fields a chat
     named that way (issue 656). A packaged field that lacks some of the question's choices gives way to the org's own field with the
-    same label and every choice, so nobody is asked about a gap the library already answers (issue 717). A bare `new` is the person's own no to a match, so only a name the org has is used then."""
+    same label and every choice, so nobody is asked about a gap the library already answers (issue 717). A bare `new` is the person's own no to a match, so only a name the org has is used then.
+    asked: {object: {field: [the words forms built here asked it in]}}: the same question in another form saves in the same field, whatever that field's label says (issue 770)."""
+    words_of = {(_object(o), n): said for o, fs in (asked or {}).items() for n, said in fs.items()}
     objects = {_object(o): d.get("fields") or {} for o, d in (fields_doc.get("objects") or {}).items()}
     used = {(_object(f.get("object")), str(f.get("field") or "").lower()) for _, s in plan_sections(plan) for f in s["fields"]
             if not f.get("new_field")}
@@ -1117,21 +1143,23 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
             obj = _object(entry.get("object"))
             known = objects.get(obj) or {}
             name = next((n for n in known if n.lower() == str(entry.get("field") or "").lower()), None)
-            why = "the same API name"
+            why, offer = "the same API name", None
             held = name
             other = bool(name) and not _one_turn(entry, settings, known[name])
             if name and (other or (obj, name.lower()) in used or not _fits(entry, known[name]) or samechoice.unsure(plan, entry, known[name].get("values") or [])):
                 name = None
             if name is None and sid and not refused:
-                hits = {n: said for n, info in known.items() if (said := _same_question(entry, settings, info, n)) and _fits(entry, info) and not samechoice.unsure(plan, entry, info.get("values") or [])}
+                hits = {n: said for n, info in known.items() if (said := _same_question(entry, settings, info, n) or _asked_before(entry, settings, words_of.get((obj, n)))) and _fits(entry, info) and not samechoice.unsure(plan, entry, info.get("values") or [])}
                 name, why = next(iter(hits.items())) if len(hits) == 1 else (None, "")
+                if name and not _same_question(entry, settings, known[name], name) and not _about(entry, settings, known[name]):
+                    name, offer = None, name
             if name is None or (obj, name.lower()) in used:
                 if held and (obj, held.lower()) in used:
                     out.append(_own_name(plan, entry, held, known, used, obj, sid))
                 elif held and other:
                     out.append(_own_name(plan, entry, held, known, used, obj, sid, f"it is labelled {known[held]['label']!r}, which is another question"))
                 elif not refused:
-                    near.append((entry, obj, known, sid))
+                    near.append((entry, obj, known, sid, offer))
                 continue
             used.add((obj, name.lower()))
             _follow_type(entry, known[name])
@@ -1147,8 +1175,8 @@ def existing_fields(plan: dict, placed: dict, fields_doc: dict) -> list:
             line = (f"LIBRARY: {sid or 'the added line'} {entry.get('label')!r} uses the org's existing field {entry.get('object') or 'Form_Submission__c'}."
                     f"{name} ({why}), no new field" + (f"; {samechoice.said(words)}" if words else ""))
             out.append({"kind": "field", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": why, "line": line, **({"planned": planned} if planned else {})})
-    for entry, obj, known, sid in near:  # once every question has its field: one that holds another answer is never offered
-        said = nearfield.said(entry, {n: i for n, i in known.items() if (obj, n.lower()) not in used}, sid, _fits)
+    for entry, obj, known, sid, offer in near:  # once every question has its field: one that holds another answer is never offered
+        said = nearfield.asked_there(entry, offer, sid) if offer and (obj, offer.lower()) not in used else nearfield.said(entry, {n: i for n, i in known.items() if (obj, n.lower()) not in used}, sid, _fits)
         used |= {(obj, m["field"].lower()) for m in said}
         out += said
     return out
@@ -1191,8 +1219,8 @@ def missing_lookup(entry: dict, library) -> dict | None:
     objects = {_object(o): d.get("fields") for o, d in (((library or {}).get("fields") or {}).get("objects") or {}).items()}
     known = objects.get(_object(entry.get("object")))
     name = str(entry.get("field") or "")
-    if not isinstance(known, dict) or {_object(n) for n in known} & {_object(name)}:
-        return None
+    if not isinstance(known, dict) or {_object(n) for n in known} & {_object(name)} or any(orgrows.in_part(d) for o, d in library["fields"]["objects"].items() if _object(o) == _object(entry.get("object"))):
+        return None  # never read, read and there, or an object of which the library holds only what was built
     # In words: the board leaves out a line holding an API name (boards.WORKINGS)
     def plain(api):
         return re.sub(r"__c$", "", str(api).removeprefix("FlowToolKit__")).replace("_", " ")
@@ -1482,7 +1510,7 @@ def match_library(plan: dict, placed: dict, library: dict, ocmatch=None) -> bool
     """Before drawing, with no line from chat: the library's existing fields for new ones, then its components for whole
     sections, as suggestions. Every match is one LIBRARY line and one entry of plan.library_matches; nothing is reused silently.
     True when the components were compared (org-catalog's matcher was found); False leaves every section unchecked."""
-    matches = existing_fields(plan, placed, library.get("fields") or {})
+    matches = existing_fields(plan, placed, library.get("fields") or {}, library.get("asked"))
     ocmatch = matcher() if ocmatch is None else ocmatch
     if ocmatch:
         matches += show_reused(plan, library, ocmatch) + library_sections(plan, placed, library, ocmatch)
@@ -1677,6 +1705,8 @@ def finish(plan: dict, spec: Spec, placed: dict, dropped: dict, repeat_of: dict,
     for i, (_, entry) in entries.items():  # a rule names its question's field as the spec left it
         for rule in controller.reading(plan["pages"], i, [], frozenset()):
             rule["field"] = entry.get("field")
+    if DESIGN_ONLY.match(spec.head.get("build") or ""):  # they want the design alone, so no reply asks to build it (issue 770)
+        plan["intake"]["design_only"] = True
     if spec.head.get("site"):  # where the form goes, which only Claude Code puts it on (tocreate.handed)
         plan["intake"]["site"] = spec.head["site"].strip()
     if spec.payment:
@@ -2016,7 +2046,7 @@ def match_again(path: pathlib.Path, folder: str) -> int:
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    library = read_library(folder, path.parent, errors)
+    library = read_library(folder, path.parent, errors, (plan.get("intake") or {}).get("org_id"))
     if library is None:
         print(f"Stopped: {errors[0]}. Nothing was written.", file=sys.stderr)
         return 1

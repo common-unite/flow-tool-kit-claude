@@ -35,6 +35,7 @@ import time
 from . import planrules  # noqa: F401  it puts the shared lib on the path
 import brandlook  # noqa: E402
 import buildlist  # noqa: E402
+import askedbefore  # noqa: E402
 import builtrecord  # noqa: E402
 import orgprinciples  # noqa: E402
 import savedlibrary  # noqa: E402
@@ -274,6 +275,11 @@ def loaded(folder: pathlib.Path) -> list[str]:
         out.append(f"LOADED: {library['index'].get('title') or 'the component library'}, {len(library['index'].get('components') or [])} component(s)"
                    + (f". Not here: {', '.join(missing)}: read from the same artifact into {LIBRARY}/project/ before the spec" if missing
                       else ", with its fields and design principles"))
+        source, index = _json(folder / "ir.json") or {}, library["index"]
+        if other := savedlibrary.elsewhere(index, resolve(org_line(folder), None, index)[0]):
+            out.append(f"NOTE: {other}. What it says of that org's fields and forms may not hold for this one")
+        else:
+            out += askedbefore.related(askedbefore.load(library["folders"]), " ".join(str(x or "") for x in ((source.get("form") or {}).get("name"), (source.get("source") or {}).get("description"))))
     kit = _json(place(folder, KIT) / "project" / "brand-kit.json")
     if kit:
         out.append(f"LOADED: the brand kit of {str(kit.get('brandName') or 'no name')[:80]!r}")

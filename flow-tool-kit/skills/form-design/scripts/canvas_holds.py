@@ -17,7 +17,7 @@ import json
 import pathlib
 import sys
 
-from formdesign import closing, suggestions  # first: the package puts the plugin's shared folder on the path
+from formdesign import closing, nearfield, suggestions  # first: the package puts the plugin's shared folder on the path
 import checked
 import fieldmeaning
 import partwords
@@ -106,7 +106,7 @@ def near(plan: dict) -> tuple[list[tuple[str, str]], list[str]]:
         if "Ask with the draft" not in str(match.get("line")):
             know.append(f"{label} saves in {mine}. The org also has {name}, which cannot hold this answer (other choices, or one choice where this asks several).")
         elif field.get("new_field"):
-            ask.append((f"{label} gets a new field, {mine}, and the org already has {name}, which offers every choice here. Save on {name} instead of a new field?",
+            ask.append((f"{label} gets a new field, {mine}, and the org already has {name}, {'where another form asks the same question' if match.get('why') == nearfield.ASKED else 'which offers every choice here'}. Save on {name} instead of a new field?",
                         f"{match['source_id']}={name}"))
     return ask, know
 

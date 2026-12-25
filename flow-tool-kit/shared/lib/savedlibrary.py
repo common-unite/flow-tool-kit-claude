@@ -11,6 +11,7 @@ build question said a component did not fit that did. So:
     compare   newer finds the saved library of the same title around a plan and says whether it is newer than that stamp;
               match_again runs spec_plan.py --rematch on that very plan file
 
+    of_org    whether what it says is of one org, the one every path that reads or writes it is about: a change made in a sandbox went into the picture of production (issue 761)
     whose     known, same and verified say whether a library is the one a plan is for: a working folder can hold another customer's, and a
               title can be shared by two (issue 753)
     whole     a folder of changed files gets the rest of the library beside them, so nothing older is read in its place
@@ -25,6 +26,7 @@ import pathlib
 import subprocess
 import sys
 
+import orgrows
 import siblings
 
 INDEX, FIELDS, NOTE = "project/org-components.json", "project/fields.json", "refreshed.json"
@@ -62,7 +64,12 @@ def read(folder) -> dict | None:
         if found is None or newer in folders or found.get("title") != index.get("title") or changed(found) < changed(index):
             break  # none noted, a folder since emptied, or a library read again after that refresh
         index, fields, folders = found, _load(newer / FIELDS) or fields, [newer, *folders]
-    return {"index": index, "fields": fields or {}, "folders": folders}
+    return {"index": index, "fields": orgrows.marked(fields or {}, _objects(folders)), "folders": folders}
+
+
+def _objects(folders) -> list | None:
+    """The objects the last sync read, by the library's own list."""
+    return next((doc["objects"] for f in folders for part in orgrows.FILES if isinstance((doc := _load(f / part) or {}).get("objects"), list)), None)
 
 
 def parts(folder) -> set[str]:
@@ -127,6 +134,23 @@ def known(index: dict | None) -> set[str]:
     index = index or {}
     ids = [(index.get("org") or {}).get("id"), (index.get("customer") or {}).get("production_org_id"), *(e.get("org_id") for e in index.get("environments") or [])]
     return {str(x)[:15] for x in ids if x}
+
+
+def of_org(index: dict | None, org_id) -> bool:
+    """Whether what a library says is said of this org: its last sync read it. One library serves production and every sandbox, and what it holds is what the last of them had, so each path that takes
+    an org's fields from it, or puts something made in an org into it, asks this first. A library that says no org, or an org nobody named, is no."""
+    last = str(((index or {}).get("org") or {}).get("id") or "")[:15]
+    return bool(last) and last == str(org_id or "")[:15]
+
+
+def of_another(index: dict | None) -> str:
+    """What is said when it is not."""
+    return f"Your org's component library was last synced with {str(((index or {}).get('org') or {}).get('name') or 'another org')[:120]}, not with this org"
+
+
+def elsewhere(index: dict | None, org_id) -> str:
+    """That sentence, for a reader that may know which org a form is for (org_id). "" when it is that org, and when nobody named one: what is said is then of the org that was read last, by its name."""
+    return "" if not org_id or of_org(index, org_id) else of_another(index)
 
 
 def same(plan: dict, index: dict | None) -> bool:

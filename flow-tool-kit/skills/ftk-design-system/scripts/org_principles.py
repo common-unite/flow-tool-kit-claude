@@ -47,6 +47,7 @@ READS = [
              f"{NS}Section_Frame__c, {NS}Component_Type__c, {NS}FormQualifiedApiName__c, {NS}FormConfigJSON__c "
              f"FROM {NS}Form_Template_Page_Section__c WHERE {NS}Form_Template_Page__r.{NS}Form_Template__r.{NS}IsActive__c = true"},
 ]
+SECTION_IDS, IDS_MOST = "template_section_ids", 2000
 TYPED_WORDS = re.compile(r"\be-?mail\b|\b(phone|mobile|cell)\b|\bdate\b|\bbirth ?date\b|\bdate of birth\b|\bDOB\b", re.I)
 INPUT_SECTIONS = ("inputSection", "addressSection", "likertSection")
 KIND_SECTIONS = {"richTextSection": "rich text", "accordionSection": "accordion", "carouselSection": "carousel", "dividerSection": "divider",
@@ -73,6 +74,40 @@ def rows(raw: dict, base: str) -> list:
         seen.add(rid)
         out.append(row)
     return out
+
+
+LISTED = {SECTION_CONFIG: "sections_mdt", FIELD_CONFIG: "fields_mdt"}  # the rows whose settings each of these reads
+
+
+def held(raw: dict, key: str) -> bool:
+    """Whether this read's answers are in another one's rows, or will be: the list of a metadata component's sections and fields brings their settings.
+    A file read before that did not, and is still completed by this read."""
+    base = LISTED.get(key)
+    return bool(base) and not (listed := rows(raw, base)) or bool(base) and any(str(k).endswith("config__c") for k in listed[0])
+
+
+def settings(raw: dict, key: str) -> list:
+    """Each section's or field's settings row, from whichever read brought it."""
+    own = [r for r in rows(raw, LISTED[key]) if any(str(k).endswith("config__c") for k in r)]
+    return own or rows(raw, key)
+
+
+def at_once(raw: dict, q: dict, pages) -> list:
+    """The pages of the active forms' sections, all in one round: their Ids first, in one small read. Each page waited for the one before it, a round a page, and a chat made
+    two reads of its own to go round that (issue 770). Any other read, or a file whose pages were begun the old way, goes on by `pages`."""
+    if q["key"] != TEMPLATE_SECTIONS or any(k.split("@")[0] == TEMPLATE_SECTIONS for k in raw.get("queries") or {}) and SECTION_IDS not in raw["queries"]:
+        return pages(raw, q)
+    queries = raw.get("queries") or {}
+    if SECTION_IDS not in queries:
+        return [{"key": SECTION_IDS, "optional": True, "why": "the Ids of the active forms' sections, so that all their pages can go in one round",
+                 "soql": f"SELECT Id {q['soql'][q['soql'].index('FROM '):]} ORDER BY Id LIMIT {IDS_MOST}"}]
+    ids = [str(r.get("Id")) for r in queries[SECTION_IDS].get("records") or []]
+    if "error" in queries[SECTION_IDS]:
+        return pages(raw, q)
+    first = q["soql"] + (" AND " if " WHERE " in q["soql"] else " WHERE ")
+    todo = [{"key": f"{TEMPLATE_SECTIONS}@{n}", "optional": True, "why": q["why"], "soql": first + f"Id IN ({', '.join(chr(39) + i + chr(39) for i in ids[at:at + q['size']])}) ORDER BY Id LIMIT {q['size']}"}
+            for n, at in enumerate(range(0, len(ids), q["size"]), 1) if f"{TEMPLATE_SECTIONS}@{n}" not in queries]
+    return todo or (pages(raw, q) if len(ids) == IDS_MOST else [])  # past that many, page by page as before
 
 
 def bare_keys(node):
@@ -225,8 +260,8 @@ def template_facts(sections: list, fields_doc: dict, t: Tally) -> None:
 def metadata_roots(raw: dict) -> list:
     """Each of the org's own metadata components as a component JSON, from its inventory rows and its settings (config__c,
     on the row or from the principles' config reads). A field whose settings were not read is left out."""
-    sec_cfg = {val(r, "QualifiedApiName"): val(r, f"{NS}config__c") for r in rows(raw, SECTION_CONFIG)}
-    fld_cfg = {val(r, "QualifiedApiName"): val(r, f"{NS}config__c") for r in rows(raw, FIELD_CONFIG)}
+    sec_cfg = {val(r, "QualifiedApiName"): val(r, f"{NS}config__c") for r in settings(raw, SECTION_CONFIG)}
+    fld_cfg = {val(r, "QualifiedApiName"): val(r, f"{NS}config__c") for r in settings(raw, FIELD_CONFIG)}
     forms = {val(r, "QualifiedApiName"): r for r in rows(raw, "forms_mdt") if val(r, "QualifiedApiName") and val(r, "NamespacePrefix") != "FlowToolKit"}
     sections, fields = {}, {}
     for r in rows(raw, "sections_mdt"):
@@ -385,7 +420,7 @@ def not_read(raw: dict) -> list:
     """What the principles could not read, in plain words."""
     queries = raw.get("queries") or {}
     out = []
-    if not any(k.split("@")[0].split("~")[0] in (FIELD_CONFIG, SECTION_CONFIG) for k in queries) and rows(raw, "forms_mdt"):
+    if not settings(raw, SECTION_CONFIG) and not settings(raw, FIELD_CONFIG) and not any(k.split("@")[0].split("~")[0] in (FIELD_CONFIG, SECTION_CONFIG) for k in queries) and rows(raw, "forms_mdt"):
         out.append("Metadata components' settings (config): not in this read, so metadata components count only once read again")
     if not rows(raw, TEMPLATE_SECTIONS) and not any(k.startswith("tpl_sections:") for k in queries):
         out.append("Form Templates' own sections: not in this read")

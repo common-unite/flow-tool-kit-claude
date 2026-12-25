@@ -38,6 +38,8 @@ import pathlib
 import re
 import sys
 
+import workplace
+
 MAX_BYTES = 1_000_000  # 1 MB, decimal, so the cap holds however a megabyte is counted (issue 492, Q63)
 UPLOADS_PER_CALL = 25  # upload_asset, and chat's Artifact publish with asset: true and file_paths
 COPIES_PER_CALL = 10  # copy_asset ids
@@ -267,7 +269,7 @@ def calls(result: dict, canvas: str | None, mode: str, record_command: str) -> l
     slug and from are artifact slugs (UUIDs), never a claude.ai link: a link or no slug is first turned into its slug with a
     get_artifact call, and the calls name it by a placeholder until then."""
     lines = []
-    ups, copies = result.get("upload") or [], result.get("copy") or []
+    ups, copies = [{**u, "file": workplace.attachable_file(u["file"])} for u in result.get("upload") or []], result.get("copy") or []
     if not ups and not copies:
         return lines
     if mode == "chat":

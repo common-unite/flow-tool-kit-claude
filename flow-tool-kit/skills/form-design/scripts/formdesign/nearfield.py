@@ -32,3 +32,13 @@ def said(entry: dict, known: dict, sid: str | None, fits) -> list:
                else f"which offers every choice here. Ask with the draft: save on {name} instead of a new field?"))
     return [{"kind": "near", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"),
              "why": "a near name that cannot hold the answer" if other else "a near name with every choice", "line": line}]
+
+
+ASKED = "another form asks the same question there"
+
+
+def asked_there(entry: dict, name: str, sid: str | None) -> list:
+    """The offer of a field that another form asks this very question in, under a label that is not about it (issue 770)."""
+    return [{"kind": "near", "auto": True, "source_id": sid, "field": name, "object": entry.get("object"), "why": ASKED,
+             "line": f"LIBRARY: {sid or 'the added line'} {entry.get('label')!r} gets a new field, {entry['field']}. The org also has {name}, where another form asks the same question. "
+                     f"Ask with the draft: save on {name} instead of a new field?"}]

@@ -105,19 +105,21 @@ def stored(plan: dict) -> list[str]:
     return out
 
 
-def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", forms: int = 1) -> list[str]:
+def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", forms: int = 1, build: bool | None = None) -> list[str]:
     """`asks`: (how the ask is introduced, the ask's own words, the same thing as a statement), most pressing first.
     The first is asked; the rest are stated. Printed in the order the reply says them: the statements, then the build
     line while the form is in no org yet (`built` false), then the one ask, last before the canvas link (issue 528)."""
-    kept = [a for a in asks if a and a[1]]
-    out = [f"{indent}{STATED}: {statement}" for _, _, statement in kept[1:] if statement]
+    # build: True when this chat can build it on a yes, so the build question is the ask and every other one is stated (issue 770); False when they want the design alone.
+    kept, ends = [a for a in asks if a and a[1]], bool(build and org and not built)
+    out = [f"{indent}{STATED}: {statement}" for _, _, statement in kept[not ends:] if statement]
     if not built:
         out.append(f'{indent}{BUILD_SAID}: "{BUILD}"')
-    if kept:
+    if kept and not ends:
         how, ask, _ = kept[0]
         out.append(f"{indent}{ONE}. {how}\n{indent}" + ask.replace("\n", "\n" + indent))
-    elif org and not built:  # nothing else to decide and the org is known: its yes is the build's (issue 717)
-        out.append(f"{indent}{ONE}. Its yes is the build's:\n{indent}Shall I build {'it' if forms == 1 else 'them'} in {org}?")
+    elif org and not built and build is not False:  # nothing else to decide and the org is known: its yes is the build's (issue 717)
+        left = "The differences that are left, each in plain words, first. " if any(how.startswith("The differences that are left") for how, *_ in kept) else ""
+        out.append(f"{indent}{ONE}. {left}Its yes is the build's:\n{indent}Shall I build {'it' if forms == 1 else 'them'} in {org}?")
     else:
         out.append(f"{indent}This reply asks nothing: it ends on the canvas link and the next step as one statement.")
     return out

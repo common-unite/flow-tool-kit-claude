@@ -40,6 +40,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import canvasimages  # noqa: E402
 import sentstate  # noqa: E402
+import workplace  # noqa: E402
 import siblings  # noqa: E402  the plugin's version, for the first reply
 
 STATE = "ftk-settings.json"
@@ -462,7 +463,7 @@ def main(argv=None) -> int:
     send = [p for p, s in entries.items() if s]
     gone = [p for p, s in entries.items() if s is None]
     url = plans[0].get("canvas_url")
-    print(f"Publish to {url or 'the canvas (none recorded in the plan: draw it first)'}, root {design}:")
+    print(f"Publish to {url or 'the canvas (none recorded in the plan: draw it first)'}, root {workplace.attachable(design, send)}:")
     print(f"  call 1: {' '.join(send)}" + (f" ; remove: {' '.join(gone)}" if gone else ""))
     for path in big_plans(design / "project", entries):
         print(f"warning: {path} is over 1 MB; it still fits in the canvas")

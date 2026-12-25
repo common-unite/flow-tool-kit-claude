@@ -221,6 +221,17 @@ def turns(text: str | None) -> tuple:
     return tuple(out)
 
 
+WHO_ANSWERS = re.compile(r"\s*\((?:only |required |needed )?(?:if|when)\b[^()]*\b(?:under|over|below|above|younger|older|minor|adult)\b[^()]*\)", re.I)
+
+
+def one_turn(question: str | None, label: str | None) -> bool:
+    """Whether a field's label is about the same turn as a question. Who has to answer ("Guardian signature (if under 18)") is no turn beside a label that does not say it: the org's own
+    "Guardian Signature" was called another question, and a second one proposed (issue 770). Two labels that both say it have to say the same."""
+    if WHO_ANSWERS.search(str(question or "")) and not WHO_ANSWERS.search(str(label or "")):
+        question = WHO_ANSWERS.sub("", str(question))
+    return turns(question) == turns(label)
+
+
 def name_words(name: str) -> set[str]:
     core = re.sub(r"__c$", "", PERSON.sub("", bare(name)))
     return label_words(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", core.replace("_", " ")))
