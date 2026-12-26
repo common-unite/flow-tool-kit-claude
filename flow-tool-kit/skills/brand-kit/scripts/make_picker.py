@@ -407,7 +407,7 @@ PICK_LINE = ("Pick your logos, colors, fonts, corners, photos and tone in the pi
              "change only what you want and tell me when you are done.")
 
 
-def chat_steps(candidates, folder="_brand/<slug>"):
+def chat_steps(candidates, folder="_brand/<slug>", answers=()):
     """What the conversation does with the picker, in chat and in Claude Code: publish, declare the database, say one line, read
     the picks back, then the confirm command. Never a numbered list, and never a request for numbers."""
     command = lambda name, *parts: " ".join(["python3", shlex.quote(str(HERE / name)), *(shlex.quote(str(p)) for p in parts)])
@@ -415,15 +415,16 @@ def chat_steps(candidates, folder="_brand/<slug>"):
     title, path = f"{candidates.get('brandName') or 'Brand'} brand picker", picks_path(candidates.get("slug"))
     line = PICK_LINE if (candidates.get("defaults") or {}).get("primary") else f"{PICK_LINE} I could not tell your brand color from the site, so please pick that one."
     return ("NEXT, before you show or ask anything else: the person picks in the picker. The confirm step refuses until they had its link.\n"
-            f"The first reply in this chat says this line too, once: {siblings.version_line()}\n"
+            f"Your first reply in this chat opens with this line, by itself, unless one has it already: {siblings.version_line()}\n"
             f"Publish brand-picker.html as an artifact titled \"{title}\", then declare its capabilities as exactly "
             f"{json.dumps(CAPABILITIES)} (after the first publish), so the picks save themselves. Give its link with this one line, "
             f"and end the turn:\n  {line}\nWhen the person is done, read the document {path} from that artifact's database "
             "(read_db, or db_get with its slug) into picks.json before saying they are saved. \"Go with your recommendations\", or "
             "no document: brandkit.py picks <candidates.json> --numbers \"\" --out picks.json, which is\n  "
             + command("brandkit.py", "picks", found, "--numbers", "", "--out", picked)
-            + "\nThen the draft, which prints what to show and ask:\n  " + command("brandkit.py", "confirm", found, picked) + " --picker=<the picker's link>"
-            "\nOnly when the person said to use the pictures as found, with no picker, in place of all that:\n  " + command("brandkit.py", "confirm", found, picked, "--as-found"))
+            + f"\nPublishing over an earlier picker is safe: this page takes only picks marked \"of\": \"{brandkit.candidates_mark(candidates)}\", so a document with another mark is an earlier picker's: no document."
+            + "\nThen the draft, which prints what to show and ask:\n  " + command("brandkit.py", "confirm", found, picked, *answers) + " --picker=<the picker's link>"
+            "\nOnly when the person said to use the pictures as found, with no picker, in place of all that:\n  " + command("brandkit.py", "confirm", found, picked, *answers, "--as-found"))
 
 
 def picker_page(candidates, thumbs, chat=False):
@@ -476,7 +477,7 @@ def review_list(candidates):
 
 
 # What a wrongly named folder keeps: whose it is, and what was made from its files
-NOT_MOVED = ("organization.json", "saved-kit.json", "brand-kit.json", "confirmed.json", "picked-files.json", "candidates.json", "picks.json", "picker-shown.json", "brand-picker.html",
+NOT_MOVED = ("organization.json", "saved-kit.json", "brand-kit.json", "confirmed.json", "picked-files.json", "candidates.json", "picks.json", "picker-shown.json", "draft-shown.json", "saved-confirmed.json", "older-kit.json", "answered.json", "brand-picker.html",
              "brand-review.md", "assets", "canvas", "brand")
 
 
@@ -496,13 +497,23 @@ def main(argv=None):
                                            "Chrome rendered it (site-scan.js __thumb); their thumbnails come from these")
     parser.add_argument("--chat", action="store_true", help="the page is a chat artifact: pictures only from embedded thumbnails, "
                                                             "picks saved in the artifact's database; each image without a thumbnail is named")
+    parser.add_argument("--no-page", action="store_true", help="no picker: only for a change of the saved kit (--previous) that the person named in this chat")
     a = parser.parse_args(argv)
+    if a.no_page and not a.previous:
+        print("--no-page is for a change of a saved kit: give it as --previous. A new kit's pictures are picked in the picker: run this without --no-page.", file=sys.stderr)
+        return 1
     folder = pathlib.Path(a.folder)
     folder.mkdir(parents=True, exist_ok=True)
     resolve = lambda name: str(folder / name) if (folder / name).exists() else name
     captured = load(resolve(a.captured)) if a.captured else {}
     if not isinstance(captured, dict):
         print(f"--captured: {a.captured} is not a JSON object of image address to file", file=sys.stderr)
+        return 1
+    if a.no_page and not kitroute.in_a_system(a.previous):
+        print(f"--no-page changes a brand design system that exists, and {a.previous} is in none: a kit from a file of its own would be a new one, and its pictures are picked in the picker.\n"
+              "It was read from a design system: read that one's design-system.json, tokens.json, README.md, brand.json and brand-kit.json into current/project/, and run this with --previous=current/project/brand-kit.json:\n  "
+              + kitroute.script("make_picker.py", a.folder, "--no-page", "--previous=current/project/brand-kit.json") + "\nIt was not: make the picker, from the website or from this kit alone. This prints the commands:\n  "
+              + kitroute.script("brandkit.py", "start", f"--previous={a.previous}"), file=sys.stderr)
         return 1
     crawl, styles = load(resolve(a.crawl)), load(resolve(a.styles))
     rendered = [load(resolve(r)) for r in a.rendered]
@@ -527,9 +538,11 @@ def main(argv=None):
               + f"  mkdir -p {shlex.quote(str(right))}" + (" && cp -R " + " ".join(shlex.quote(str(p)) for p in [*read, right]) + "/" if read else "") + "\n"
               + "  " + kitroute.script("make_picker.py", *argv), file=sys.stderr)
         return 1
-    if not crawl and not styles and not a.edited:
+    if not crawl and not styles and not a.edited and not a.no_page and previous:
+        print("The website was not read, so this picker has the saved kit alone. Say that in one line with its link: what they want to change goes in as a value they name or a picture they give.")
+    elif not crawl and not styles and not a.edited and not a.no_page:
         started = kitroute.read_json(folder / kitroute.STARTED)
-        again = [f"--previous={a.previous}"] if a.previous else [f"--org={started['name']}", f"--site={started['site']}"] if started.get("site") else ["--org=<name>", "--site=<website>"]
+        again = [f"--org={started['name']}", f"--site={started['site']}"] if started.get("site") else ["--org=<name>", "--site=<website>"]
         print(f"nothing to review: no {a.crawl} or {a.styles} in {folder}: the website was not read into it. This prints the commands that do:\n  "
               + kitroute.script("brandkit.py", "start", *again), file=sys.stderr)
         return 1
@@ -548,10 +561,20 @@ def main(argv=None):
     candidates["chatPicks"] = [entry for _, entries in groups for entry in entries]
     old = folder / "picks.json"
     if old.is_file() and kitroute.read_json(old).get("of") != brandkit.candidates_mark(candidates):  # its numbers mean another scan's pictures
-        number = next(n for n in range(1, 10_000) if not (folder / f"picks-older-{n}.json").exists())
-        old.rename(folder / f"picks-older-{number}.json")
-        print(f"The picks that were here are another scan's: set aside as picks-older-{number}.json, and not used.")
+        print(f"The picks that were here are another scan's: set aside as {kitroute.set_aside(old)}, and not used.")
     (folder / "candidates.json").write_text(json.dumps(candidates, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    answers = kitroute.answered(folder)  # whose it is, said before this run
+    if a.no_page:
+        by = "the person's from the picker" if kitroute.read_json(old).get("from") == "picker" else "an earlier draft's"
+        aside = kitroute.set_aside(old)
+        if aside:
+            print(f"The picks that were here, {by}, are set aside as {aside}, and are not in the next draft. Say so when the person still wants them.")
+        for made in ("brand-picker.html", "picker-shown.json"):  # no page of an earlier kit stays to be shown
+            (folder / made).unlink(missing_ok=True)
+        files = [kitroute.near(folder / name) for name in ("candidates.json", "picks.json")]
+        print(f"{folder / 'candidates.json'}: the saved kit as it is now, with no picker. Put the change the person named in the picks, then show the draft the second one prints:\n  "
+              + kitroute.script("brandkit.py", "picks", files[0], "--out", files[1], "--numbers=") + " --set=<key>=<value>\n  " + kitroute.script("brandkit.py", "confirm", *files, *answers))
+        return 0
     thumbs = {}
     if not a.no_thumbs and candidates["images"]:
         if not pillow_available():
@@ -579,7 +602,7 @@ def main(argv=None):
                       + (f" (in the design system: read project/{image['file']} into {pathlib.Path(candidates.get('previousFile') or '').parent}/ and run this again)" if image.get("saved") and image.get("file") else ""))
     print(f"{folder / 'brand-review.md'}: everything found, for your reference only")
     (folder / "brand-picks.md").unlink(missing_ok=True)  # an older run's numbered list: never shown
-    print(chat_steps(candidates, folder))
+    print(chat_steps(candidates, folder, answers))
     return 0
 
 

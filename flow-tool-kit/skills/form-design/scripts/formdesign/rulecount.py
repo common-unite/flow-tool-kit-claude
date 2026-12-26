@@ -50,7 +50,7 @@ def added(plan: dict, ir: dict, check) -> list[str]:
             rule, here = part.get("condition"), asks(part)
             if not isinstance(rule, dict) or part.get("added"):
                 continue
-            reads = {str(c.get("source_id") or owner.get(checked.bare(c.get("field"))) or "") for c in rule.get("conditions") or [] if isinstance(c, dict)}
+            reads = {str(c.get("source_id") or c.get("age_of") or owner.get(checked.bare(c.get("field"))) or "") for c in rule.get("conditions") or [] if isinstance(c, dict)}
             known = [i for i in here if i in asked]
             new = [i for i in known if i not in unread and not here[i].get("added") and not reads <= set().union(*(r for on, r in theirs if i in on))]
             if known and len(new) < len(known):  # the part holds what the original shows by it, and more

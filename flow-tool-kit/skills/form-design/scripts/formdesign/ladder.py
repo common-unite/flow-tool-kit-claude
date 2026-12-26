@@ -35,7 +35,7 @@ import pathlib
 import re
 import sys
 
-from . import controller, fieldfit, planrules, samechoice
+from . import controller, fieldfit, peoplerows, planrules, samechoice
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[4] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -217,20 +217,23 @@ def other_field(field: dict, about: str | None, cat: dict, fits) -> tuple[str, s
     return None
 
 
-def named(field: dict, cat: dict, used: set, refused: set, before: list = (), title: str = "", drafted: bool = False) -> tuple[str, str] | None:
+def named(field: dict, cat: dict, used: set, refused: set, before: list = (), title: str = "", drafted: bool = False, row: bool | None = None) -> tuple[str, str] | None:
     """Rung 1: (packaged field, why) for a packaged named field that holds this question, or None. `before` is the questions
     above it in its section, which a bare "Other" box belongs to. `title` is its section's: a plain "Phone" under
     "Emergency Contact" is the second contact's (the Contact 2 block, form-type-rules), never the respondent's (#382).
+    `row`: the section lists people, a row each, and each is their row's Contact 2; False when its rows are nobody's, None with no rows (issue 799).
     `drafted`: no source form asks this, so a long box the draft chose may be the short text its own field holds (issue 674)."""
     label, kind = str(field.get("label") or ""), fm.plan_kind(field)
     third = bool(THIRD_PARTY.search(label) or (THIRD_PARTY.search(title) and not fm.PERSON_TWO.search(label)))
-    person = "2" if fm.PERSON_TWO.search(label) or (not third and fm.PERSON_TWO.search(title)) else None
+    person = "2" if row or fm.PERSON_TWO.search(label) or (not third and fm.PERSON_TWO.search(title)) else None
     asked = options(field)
     fields = cat["fields_index"][fm.SUBMISSION]["fields"]
     values = {r["name"]: [str(v) for v in r.get("picklistValues") or []] for r in fieldfit.packaged_rows()}
 
     def fits(name: str) -> bool:
-        if fm.bare(name) in used or fm.bare(name) in refused or (third and fm.PERSON.match(fm.bare(name))):
+        if planrules.AGE.search(name):  # a formula on the birthdate: nobody can answer on it (issue 799)
+            return False
+        if fm.bare(name) in used or fm.bare(name) in refused or ((third or row is False) and fm.PERSON.match(fm.bare(name))):
             return False
         return not asked or samechoice.takes(field, values.get(name) or [])
 
@@ -242,7 +245,7 @@ def named(field: dict, cat: dict, used: set, refused: set, before: list = (), ti
         if choice_:
             return choice_["field"], f"the packaged {choice_['label']} field means the same"
     if drafted and kind == "longtext" and field.get("control") == "TextArea":  # the one control change: a Text field holds 255 characters
-        short = named({**field, "control": "TextInput", "variant": "standard"}, cat, used, refused, before, title)
+        short = named({**field, "control": "TextInput", "variant": "standard"}, cat, used, refused, before, title, row=row)
         if short:
             return short[0], f"{short[1]}, in one line of up to 255 characters"
     wanted = CHOICE_TYPES.get(field.get("control"))
@@ -269,7 +272,7 @@ LISTS_PEOPLE = ("household_members", "optional_identity")  # settled last: their
 
 
 def catalog_parts(plan: dict, components: dict, used: set, kept: dict | None = None) -> tuple[dict, dict]:
-    """({question: (packaged field, why)}, {packaged field: the question it is held for}) over every common section of the plan:
+    """({question: (packaged field, why)}, {packaged field, with its section for a row's person: the question it is held for}) over every common section of the plan:
     each part goes to the question whose own words say it is that part (patterns.claims), and is held for it even when that
     question is saved elsewhere or its type does not fit, so a look-alike never takes it."""
     rows = {fm.bare(r["name"]): r for r in fieldfit.packaged_rows()}
@@ -280,16 +283,19 @@ def catalog_parts(plan: dict, components: dict, used: set, kept: dict | None = N
         pattern, title = section["common_section"], str(section.get("Header_Title__c") or "")
         fields = section.get("fields") or []
         theirs = {n for n, keys in (kept or {}).items() if section.get("component") not in keys}
-        theirs |= second if section.get("common_variant") != "participant" else set()
+        row, busy = peoplerows.asks_people(plan, section), peoplerows.taken(plan, section, used)
+        theirs |= second if section.get("common_variant") != "participant" and not row else set()
+        spot = lambda n: (id(section), n) if row and peoplerows.person(n) else n  # noqa: E731, B023  a row's person is that row's own
         for i, names in patterns.claims(pattern, fields, title, section.get("common_variant")).items():
             field = fields[i]
             if not on_submission(field, section, components):
                 continue
             # A reference's phone is never the main submission's second contact: only its row's (commonshape.ROW_PLACEMENT)
-            free = [n for n in names if n not in used and n not in theirs and n not in held and n in rows and not (pattern == "references" and fm.PERSON.match(n))]
+            names = list(dict.fromkeys(map(peoplerows.theirs, names))) if row else names
+            free = [n for n in names if n not in busy and n not in theirs and spot(n) not in held and n in rows and not (pattern == "references" and fm.PERSON.match(n))]
             fit = next((n for n in free if n not in rejected(field) and fits_part(field, rows[n])), None)
             if fit or free:
-                held[fit or free[0]] = id(field)
+                held[spot(fit or free[0])] = id(field)
             if fit:
                 own[id(field)] = (N + fit, f"the {(patterns.section(pattern) or {}).get('title')} common section's own field")
     return own, held
@@ -402,16 +408,18 @@ def place(plan: dict) -> list[str]:
     own, held = catalog_parts(plan, components, used, kept)
     for p, page in enumerate(plan.get("pages") or []):
         for s, section in enumerate(page.get("sections") or []):
+            row = peoplerows.asks_people(plan, section) if peoplerows.repeats(section) else None
             for i, field in enumerate(section.get("fields") or []):
                 if not field.get("new_field") or not field.get("field") or not on_submission(field, section, components):
                     continue
                 if fm.bare(field["field"]) in planrules.ROLE_FIELDS:  # the guardian's own field, named for the role: never moved
                     continue
                 refused = rejected(field)
-                taken = used | {name for name, who in held.items() if who != id(field)} | {n for n, keys in kept.items() if section.get("component") not in keys}  # another question's part
-                if section.get("common_variant") != "participant":
+                spots = {n: who for n, who in held.items() if not (row and peoplerows.person(n))} | {n[1]: who for n, who in held.items() if n[0] == id(section)}
+                taken = peoplerows.taken(plan, section, used) | {n for n, who in spots.items() if isinstance(n, str) and who != id(field)} | {n for n, keys in kept.items() if section.get("component") not in keys}  # another question's part
+                if section.get("common_variant") != "participant" and not row:
                     taken |= theirs
-                meant = named(field, cat, taken, refused, section["fields"][:i], str(section.get("Header_Title__c") or ""), drafted)
+                meant = named(field, cat, taken, refused, section["fields"][:i], str(section.get("Header_Title__c") or ""), drafted, row)
                 mine = own.get(id(field))
                 # A consent's packaged field of its own (the liability waiver's) says more than "I agree" does
                 found = (meant or mine if section.get("common_section") == "consents" else mine or meant) or slot(field, taken, refused)

@@ -17,7 +17,7 @@ import copy
 import itertools
 import re
 
-from . import conditions as rulewords, planrules
+from . import agerule, conditions as rulewords, planrules
 import checked  # noqa: E402  the shared lib, on the path through planrules
 
 
@@ -207,7 +207,7 @@ def coded(rule: dict, check) -> dict | None:
     by_option = starter_plan.option_owners(ir)
     tree = settled(tree, by_option, _hidden(ir))
     asked = {i: f for i, (_, f) in check.form.placed.items() if f.get("field")}
-    return starter_plan.page_condition({"tree": tree}, by_option, asked) if isinstance(tree, dict) else None
+    return agerule.kept(check.form.plan, starter_plan.page_condition({"tree": tree}, by_option, asked), check.source.governed(rule.get("element_id"))) if isinstance(tree, dict) else None
 
 
 def owners(check) -> dict:
@@ -235,7 +235,7 @@ def waiting(rule: dict, check) -> list[str]:
             return [i for i in ids if not held(check, i)]
         return [i for i in ids if i not in reads]
     owner = owners(check)
-    reads = {str(c.get("source_id") or owner.get(checked.bare(c.get("field")))) for c in written["conditions"]}
+    reads = {str(c.get("source_id") or c.get("age_of") or owner.get(checked.bare(c.get("field")))) for c in written["conditions"]}
     return [i for i in ids if i not in reads and not implies(held(check, i), written, owner)]
 
 
@@ -244,7 +244,7 @@ def _joined(own: dict | None, group: dict, owner: dict) -> dict:
 
 
 def apply(plan: dict, ir: dict | None) -> list[str]:
-    if not planrules.has_source_form(plan) or not ir or not ir.get("conditions"):
+    if not ir or not ir.get("conditions") or not planrules.has_source_form(plan) and planrules.is_built(plan):  # a description's too: its rules were dropped with a warning alone (issue 796)
         return []
     from . import sourcecheck
 

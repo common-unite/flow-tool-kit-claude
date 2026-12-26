@@ -112,7 +112,12 @@ Identity: `fieldName__c` (the plain API name), `Object__c`, `QualifiedApiName__c
 
 ### Bounds and formats
 
-`min__c` / `max__c` / `step__c` (Text 40: quote them; step only sets the increment). `minDateType__c` / `maxDateType__c` (`specificDate`, `specific`, `today`, `fieldValue`; also used for numbers). `minDateFieldName__c` / `maxDateFieldName__c` (the field a `fieldValue` bound reads). `minBeforeAfter__c` / `maxBeforeAfter__c` (`before`*, `after`). `minDays__c` / `maxDays__c` (numbers). `minimumIntegerDigits__c`, `minimum/maximumFractionDigits__c`, `minimum/maximumSignificantDigits__c`. `currencyCode__c` (ISO 4217, `USD` default), `currencyDisplayAs__c` (`symbol`*, `code`, `name`). Date and time display: `year__c`, `month__c`, `day__c`, `weekday__c`, `era__c`, `hour__c`, `minute__c`, `second__c`, `time_zone__c`, `time_zone_name__c`.
+- `min__c` / `max__c` / `step__c` (Text 40: quote them; step only sets the increment).
+- `minDateType__c` / `maxDateType__c` (`specificDate`, `specific`, `today`, `fieldValue`; also used for numbers).
+- `minDateFieldName__c` / `maxDateFieldName__c` (the field a `fieldValue` bound reads). `minBeforeAfter__c` / `maxBeforeAfter__c` (`before`*, `after`). `minDays__c` / `maxDays__c` (numbers).
+- `minimumIntegerDigits__c`, `minimum/maximumFractionDigits__c`, `minimum/maximumSignificantDigits__c`.
+- `currencyCode__c` (ISO 4217, `USD` default), `currencyDisplayAs__c` (`symbol`*, `code`, `name`).
+- Date and time display: `year__c`, `month__c`, `day__c`, `weekday__c`, `era__c`, `hour__c`, `minute__c`, `second__c`, `time_zone__c`, `time_zone_name__c`.
 
 ### Validation
 

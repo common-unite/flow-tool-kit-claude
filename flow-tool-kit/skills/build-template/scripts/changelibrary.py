@@ -33,6 +33,8 @@ LISTED = "library_form"  # in the requests file
 WRITTEN = (orgrows.INDEX, orgrows.FIELDS, "project/design-system.json", orgrows.FORMS)  # what an update writes: each is read first, or the artifact would lose what it holds
 BEHIND = "Your org's component library does not have this change yet, because it could not be read or saved from here: until it does, a new design does not know of it."
 
+UNREAD = "Your org's component library does not have this change yet, because this chat has not read it: until it does, a new design does not know of it."
+
 
 def title(plan: dict) -> str:
     return str(((plan.get("intake") or {}).get("library") or {}).get("title") or "")
@@ -116,6 +118,13 @@ def made(plan: dict, state: dict, held) -> dict:
     return out
 
 
+def _tried(path) -> bool:
+    """Whether a read of it was asked for and its answer is in, a failure included: only then could it not be read."""
+    held = changeanswers.state(pathlib.Path(path))
+    asked = [n for n in held.get("files") or {} if of_library(n)]
+    return bool(asked) and all(n in (held.get("saved") or {}) or n in (held.get("without") or []) for n in asked)
+
+
 def _state(path) -> pathlib.Path:
     return pathlib.Path(path).resolve().parent / KEPT
 
@@ -131,7 +140,7 @@ def update(plan: dict, path, state: dict) -> tuple[list[str], str | None]:
     held = orgrows.load((savedlibrary.read(at) or {}).get("folders") or [at]) if at else None
     read_here = at is not None and at.name == HERE and at.parent == pathlib.Path(path).resolve().parent
     if held is None or N + "Form_Template__c" not in (held.held.get("tables") or {}) or not held.fields or read_here and not all((at / f).is_file() for f in WRITTEN):
-        return [], BEHIND if title(plan) else None
+        return [], (BEHIND if _tried(path) else UNREAD) if title(plan) else None
     was, index = _load(path), held.index
     done = sorted([*state["done"], str((state.get("question") or {}).get("id"))])
     of = {"title": index.get("title"), "folder": str(at), "orgs": sorted(savedlibrary.known(index)), **{k: v for k, v in was.items() if k not in ("title", "folder", "orgs")}}

@@ -17,7 +17,7 @@ If code execution is on, prefer the scripts: get the page into a file from Claud
 
 | Source | How |
 |---|---|
-| FormAssembly link (`tfaforms.com/<id>`, or an instance's `tfaforms.net` address) | With code execution on and a `www.tfaforms.com/<id>` link, fetch it first with the chat's own code: `python3 -I scripts/capture_public.py <id> _forms/formassembly-<id> "<Form name>"`. It only reads the public page (nothing is typed or sent to the form) and writes `ir.json` with every question, rule, formula and hidden field, and each custom script's code in `custom_scripts`: write what a script calculates into the plan, its numbers included (a table of income limits by household size, a fee per level). When `tfaforms.com` is not among the domains Claude may reach, it prints a STOP line: read it in Claude in Chrome instead, and say so in one line, with the reminder ([../../shared/standards/which-surface.md](../../../shared/standards/which-surface.md), Websites Claude may reach), after the read line the Chrome read's run prints, never before it. An instance's address, or code execution off: open it in Claude in Chrome, checked first, and read it there, read only (Reading a link in Claude in Chrome, below). Never ask for a saved page. With code execution on, this skill's runner script gives the whole form to the fetch's own reader; with it off, read the page text in Chrome as below |
+| FormAssembly link (`tfaforms.com/<id>`, or an instance's `tfaforms.net` address) | With code execution on and a `www.tfaforms.com/<id>` link, the chat's own code fetches it first: A FormAssembly link, fetched, below. An instance's address, or code execution off: open it in Claude in Chrome, checked first, and read it there, read only (Reading a link in Claude in Chrome, below). Never ask for a saved page |
 | Google Form link (`docs.google.com/forms/...`) | The same, in Claude in Chrome: its page holds the whole form as data (`FB_PUBLIC_LOAD_DATA_`, positions below). Chrome cannot be turned on: the person pastes the questions and choices |
 | PDF | Read the uploaded PDF directly, and say first whether it has fillable boxes (boxes you can type in) or none ("This PDF has no fillable boxes, so I'm reading the printed text."). Reading a fillable PDF directly shows the printed text, not the boxes' own types, choices and required flags: say so, and offer to read them with code execution on (`pdf_text.py --check`, then pypdf, [sources/pdf.md](sources/pdf.md)); go on from the printed text only on the person's word |
 | Word document | Read the uploaded document directly; tick boxes, drop-downs and text boxes in it are questions |
@@ -25,6 +25,13 @@ If code execution is on, prefer the scripts: get the page into a file from Claud
 | Any other builder (Microsoft Forms, Jotform, Typeform, Wufoo, Cognito Forms and so on) | Its link in Claude in Chrome: Chrome shows the page as drawn, questions included, which a fetch never gets because the form is drawn by script. Otherwise the pasted questions and choices |
 
 Never ask anyone to download, save or attach a form's page. With Claude in Chrome off, say how to turn it on and to allow the form's site ([../../shared/standards/which-surface.md](../../../shared/standards/which-surface.md), Websites Claude may reach); the only other way is a pasted copy of the questions and choices.
+
+### A FormAssembly link, fetched
+
+`python3 -I scripts/capture_public.py <id> _forms/formassembly-<id> "<Form name>"` only reads the public page (nothing is typed or sent to the form) and writes `ir.json` with every question, rule, formula and hidden field, and each custom script's code in `custom_scripts`.
+
+- Write what a script calculates into the plan, its numbers included (a table of income limits by household size, a fee per level).
+- `tfaforms.com` is not among the domains Claude may reach: it prints a STOP line. Read it in Claude in Chrome instead, and say so in one line, with the reminder ([../../shared/standards/which-surface.md](../../../shared/standards/which-surface.md), Websites Claude may reach), after the read line the Chrome read's run prints, never before it.
 
 ### Reading a link in Claude in Chrome
 
@@ -35,11 +42,22 @@ Open the pasted link in Claude in Chrome, in one new tab, read it there and clos
 
 | Builder | Read in the tab | The file, then the script |
 |---|---|---|
-| FormAssembly | No page text, screenshot or find: `capture_public.py`'s STOP line prints the whole read as one `browser_batch`: `navigate` to the form in the new tab, this skill's `scripts/read_formassembly_rules.js` (it writes nothing on the page and keeps only what the reader needs, in a short form: pages, sections, repeats, questions, choices, labels, text blocks, rules, formulas, hidden fields; no script code or link), its result in parts (`window.__ftkRules.slice(0, 900)` and on, since a result over about 1,000 characters is cut), and the tab closed. Three Chrome calls, no line between them: `tabs_context_mcp`, `tabs_create_mcp`, that batch with the new tab's id. No `browser_batch` tool: the same actions one call each | The batch's result as returned, in one command: `capture_public.py <id> _forms/formassembly-<id> "<Form name>" --chrome - <<'FTK_READ'`, the result, `FTK_READ`. It drops the tool's markers, checks the parts against the length the runner returned and saves them as `chrome.txt`; in the first reply the fetch's own reader writes `ir.json` and prints the read line. No count is said before it, and no capture is written by hand. A STOP is never edited past: say in one plain line that the form could not be read exactly, offer the paste or the allowed-domain route, and never mention a bug |
+| FormAssembly | The STOP line's one `browser_batch` (A FormAssembly form in Chrome, below) | `capture_public.py <id> _forms/formassembly-<id> "<Form name>" --chrome - <<'FTK_READ'`, the batch's result as returned, `FTK_READ` |
 | Google Forms | `JSON.stringify(FB_PUBLIC_LOAD_DATA_)`, in parts of 20,000 characters (`.slice(0, 20000)`, then `.slice(20000, 40000)` and on), written together into one file, unchanged | `_forms/google-<slug>/page.html` holding `var FB_PUBLIC_LOAD_DATA_ = <the text>;`, then `capture_google_form.py "<the link>" _forms/google-<slug> --html _forms/google-<slug>/page.html` |
 | Any other | `document.querySelector('form')?.outerHTML \|\| document.body.outerHTML`, in parts of 20,000 characters, written together into one file, unchanged | `_forms/html-<slug>/page.html`, then `capture_html.py _forms/html-<slug>/page.html _forms/html-<slug> "<Form name>"` |
 
-A FormAssembly read's `<!-- S ... -->` note is a custom script, printed with the questions it names. Its code is not read in chat: Chrome withholds script code as cookie or query string data, and it is never reshaped to get past that filter. So a calculation the form shows (a total, a level, a fee) that no formula explains is `not_captured`, said in one line with the ways to get it: an Owner adds `tfaforms.com` to the domains Claude may reach and the form is fetched again in a new chat, the person pastes it from the FormAssembly builder, or runs formassembly-capture in Claude Code. A form of several pages that shows one page at a time: read each page the same way and keep the parts in order. With code execution off, read the same text yourself as below.
+**A FormAssembly form in Chrome.** No page text, screenshot or find: `capture_public.py`'s STOP line prints the whole read as one `browser_batch`. It runs this skill's `scripts/read_formassembly_rules.js`, which writes nothing on the page and keeps no script code or link.
+
+- Three Chrome calls, no line between them: `tabs_context_mcp`, `tabs_create_mcp`, that batch with the new tab's id. No `browser_batch` tool: the same actions one call each.
+- The result goes in with the one command in the table. It checks that every part arrived and saves them as `chrome.txt`; in the first reply the fetch's own reader writes `ir.json` and prints the read line. No count is said before it, and no capture is written by hand.
+- A STOP is never edited past: say in one plain line that the form could not be read exactly, offer the paste or the allowed-domain route, and never mention a bug.
+
+**What a custom script calculates.** A FormAssembly read's `<!-- S ... -->` note is a custom script, printed with the questions it names. Its code is not read in chat: Chrome withholds script code as cookie or query string data, and it is never reshaped to get past that filter. So a calculation the form shows (a total, a level, a fee) that no formula explains is `not_captured`, said in one line with the ways to get it:
+
+- an Owner adds `tfaforms.com` to the domains Claude may reach and the form is fetched again in a new chat;
+- the person pastes it from the FormAssembly builder, or runs formassembly-capture in Claude Code.
+
+A form of several pages that shows one page at a time: read each page the same way and keep the parts in order. With code execution off, read the same text yourself as below.
 
 **A tab that will not close** (a "Leave site?" prompt): leave it open, never choose Leave for the person, and say it in one line: "The form's tab is still open in Chrome: close it and choose Leave. Nothing was sent."
 
@@ -82,30 +100,48 @@ It is a JSON array. Read only these positions:
 
 Type codes: 0 short answer, 1 paragraph, 2 multiple choice, 3 dropdown, 4 checkboxes, 5 linear scale (end labels in `entry[3]`), 6 title and description (a text block), 7 grid, 8 section (a new page; its `item[0]` is what choices jump to), 9 date, 10 time, 11 image, 12 video, 13 file upload, 18 rating. Any other code: list it as unknown and confirm it on the live form.
 
-Branching is navigation: a section is reached by a choice that jumps to it, by continuing from the section before it, or by a section's own "go to" end (`item[5]` of the next section). **List every path to each section and write one rule that ORs them all**: "shown when 18 or older is Yes, or parent agreed is Yes", where a path from a section stands for whatever leads to that section. A rule from the jumps alone hides the section from everyone who arrives another way. A section everyone reaches has no rule. When the paths cannot be one rule, write none, set conditions to `not_captured`, and name every path in the confirmation.
+Branching is navigation: a section is reached by a choice that jumps to it, by continuing from the section before it, or by a section's own "go to" end (`item[5]` of the next section). **List every path to each section and write one rule that ORs them all**: "shown when 18 or older is Yes, or parent agreed is Yes", where a path from a section stands for whatever leads to that section.
+
+A rule from the jumps alone hides the section from everyone who arrives another way. A section everyone reaches has no rule.
+
+When the paths cannot be one rule, write none, set conditions to `not_captured`, and name every path in the confirmation.
 
 ### PDF
 
-Use the markers in [sources/pdf.md](sources/pdf.md) ("What the parser reads as a question"): a label with a blank line is a text answer; drawn tick boxes under a question are its choices; "If yes" or "(If X is selected)" makes the next answer conditional; "Upload" or "Attach" is a file; a table with labelled rows and empty cells is one answer per row and column. A PDF never says whether a choice list allows one answer or several unless the wording does ("select all that apply"); list it as an unknown with the draft. A fillable PDF's boxes have names: list them beside the questions they belong to.
+Use the markers in [sources/pdf.md](sources/pdf.md) ("What the parser reads as a question"): a label with a blank line is a text answer; drawn tick boxes under a question are its choices; "If yes" or "(If X is selected)" makes the next answer conditional; "Upload" or "Attach" is a file; a table with labelled rows and empty cells is one answer per row and column.
+
+A PDF never says whether a choice list allows one answer or several unless the wording does ("select all that apply"); list it as an unknown with the draft.
+
+A fillable PDF's boxes have names: list them beside the questions they belong to.
 
 ### Reading from images
 
 Screenshots, phone photos of a paper form, a scan, a picture of a whiteboard sketch: Claude reads each image with its own vision. Nothing is installed and no text recognition tool is run.
 
 1. **Put the images in order** and say how many there are. If a page looks missing (a jump in question numbers, "continued" with nothing before it, a section heading with no questions), list it as an unknown and read on.
-2. **Read every image in full, top to bottom**, and list for each one: section headings (a number in a badge beside words that already say it, as in "1" beside "Section 1: Driving", is left out; a badge that is the only number stays; when the image does not show which it is, it is an unknown), every question in the source's own words, its answer shape (a line, a box, a row of circles, a grid, a signature line), every choice, every required mark (an asterisk, "required", bold), help text under a question, and instructions that act as rules ("If you answered yes, go to section 3", "Office use only").
+2. **Read every image in full, top to bottom**, and list for each one:
+   - section headings (a number in a badge beside words that already say it, as in "1" beside "Section 1: Driving", is left out; a badge that is the only number stays; when the image does not show which it is, it is an unknown);
+   - every question in the source's own words, its answer shape (a line, a box, a row of circles, a grid, a signature line), and every choice;
+   - every required mark (an asterisk, "required", bold) and help text under a question;
+   - instructions that act as rules ("If you answered yes, go to section 3", "Office use only").
 3. **Read the answer shape, not just the words.** Circles mean one answer; squares usually mean several, but say "select all that apply" only when the form says it. A long box is a long answer. A row of lines under "Address" is an address block, one answer per line label.
 4. **Mark what you cannot read as unknown, never guess it.** Cut off at the edge, blurred, covered by a thumb, a drop-down shown closed, handwriting over the printed text: write what you can see and list the part you could not read in the field's `unknown` (`label`, `type`, `required`, `options`, `help`, `show_when`). A closed drop-down's choices are `"unknown": ["options"]`, not an empty list.
 5. **Ignore what a respondent wrote.** A photo of a filled-in form shows answers; they are not part of the form. Never copy them into the capture, and do not repeat personal details from them in the reply.
 6. **A signature line is a question**, even inside a block the rebuild drops (card details): type `signature`, with its date and printed name. Say who signs. It stays a signature whoever keys the form in; never swap it for a "signed paper form received" box.
-7. **Note the form's own look**, here and for a PDF: its layout (columns, which questions sit side by side, section order; give each question its line on the page as `row`, 1, 2, 3, and write its label exactly as printed, "(optional)" included, in `label_as_printed` when your `label` differs; a block printed as a grid with a header row and blank rows is a table), its main colors as hex (header bands, rules, the logo), its logo and its typefaces, so the first draft can look like the original. Keep them in `form.branding` (`colors`, `logo`, `fonts`) and name them in one line of the step 3 reply. The heading printed at the top goes in `source.header`, word for word: `organization`, `tagline`, `label` (its title line), `logo` (true when shown) and `time` ("About 10 minutes", only when printed); form-design puts it in the banner. With no brand kit, form-design draws the first draft in them without asking.
+7. **Note the form's own look**, here and for a PDF, so the first draft can look like the original. With no brand kit, form-design draws in it without asking.
+   - **Layout:** columns, which questions sit side by side, section order. Give each question its line on the page as `row` (1, 2, 3), and write its label exactly as printed, "(optional)" included, in `label_as_printed` when your `label` differs. A block printed as a grid with a header row and blank rows is a table.
+   - **Colors, logo and typefaces** go in `form.branding` (`colors` as hex, `logo`, `fonts`), named in one line of the step 3 reply.
+   - **The heading printed at the top** goes in `source.header`, word for word: `organization`, `tagline`, `label` (its title line), `logo` (true when shown) and `time` ("About 10 minutes", only when printed). form-design puts it in the banner.
 8. **List the unknowns with the draft**, under the step 3 table and again under the draft: "Unknown: the choices under Tools after the third; the photo is cut off." What an image does not show is never a question and never stops the draft; the person adds it in a line.
 
 Coverage for an image read: sections, questions and choices `hand_authored`; validation `hand_authored` when every required mark was legible, otherwise `unknown`; conditions `hand_authored` when written rules were found, `unknown` when none were and nobody has said the form has none; connector `none_exist` for paper, `not_captured` for an online builder (it sends answers somewhere nobody has read).
 
 ## 3. Show the extraction
 
-This comes before any plan or canvas, in every chat, code execution on or off. **A fillable PDF:** its first line is the boxes' count and split ("2 pages, 43 fillable fields (26 text, 15 choices, 2 signatures), 9 required"). When the look is not said, the look question is the message's one question ("If a count is off, say which with your answer.") and the reply ends there; while it is out, load the canvas tools (ToolSearch for the artifacts tools). The look already said, nothing is asked: go on, and the first canvas is the check of the read. **Any other source:** show it for correction and go on.
+This comes before any plan or canvas, in every chat, code execution on or off.
+
+- **A fillable PDF:** its first line is the boxes' count and split ("2 pages, 43 fillable fields (26 text, 15 choices, 2 signatures), 9 required"). When the look is not said, the look question is the message's one question ("If a count is off, say which with your answer.") and the reply ends there; while it is out, load the canvas tools (ToolSearch for the artifacts tools). The look already said, nothing is asked: go on, and the first canvas is the check of the read.
+- **Any other source:** show it for correction and go on.
 
 Show one table, then the counts, then what could not be read. A section has the title the form will have, its number once. Keep it short enough to read on a phone.
 
@@ -136,7 +172,13 @@ Never write `none_exist` for something that was not read. Name every `not_captur
 
 ## 5. Write capture.json
 
-Show the list for correction, then write the capture in the manual adapter's format ([sources/google-forms.md](sources/google-forms.md), "The capture format"). Set `platform` to the source (`formassembly`, `google-forms`, `pdf`, `word`, `microsoft-forms`, `jotform`, `photo`, `screenshot` and so on), keep the source's ids in each field's `id`, put rules in `show_when`, formulas in a field `note`, `"save_and_resume": true` at the top when the form lets people save and come back (a FormAssembly `P` line, a "Save and resume later" link), so the rebuilt form keeps Save Progress, unreadable parts in a field's `unknown`, and the states from step 4 in `coverage`. Once the read is confirmed and the look answered, form-design's `first_pass.py` is the next command (a fillable PDF's answer in its `--read-confirmed`; it runs `plan_form.py` itself): no org read, field review or mapping comes before the first canvas. Then go back to **ftk-start**'s after-first-canvas.md, Draft first (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md): the draft then takes a recommendation for whatever is missing and lists it as an assumption. Write it to a file when the session can (the outputs folder in chat), otherwise in the reply as a JSON block the person saves as `capture.json`.
+Show the list for correction, then write the capture in the manual adapter's format ([sources/google-forms.md](sources/google-forms.md), "The capture format"), to a file when the session can (the outputs folder in chat), otherwise in the reply as a JSON block the person saves as `capture.json`.
+
+- `platform`: the source (`formassembly`, `google-forms`, `pdf`, `word`, `microsoft-forms`, `jotform`, `photo`, `screenshot` and so on). Keep the source's ids in each field's `id`.
+- Rules go in `show_when`, formulas in a field `note`, unreadable parts in a field's `unknown`, and the states from step 4 in `coverage`.
+- `"save_and_resume": true` at the top when the form lets people save and come back (a FormAssembly `P` line, a "Save and resume later" link), so the rebuilt form keeps Save Progress.
+
+Once the read is confirmed and the look answered, form-design's `first_pass.py` is the next command (it runs `plan_form.py` itself): no org read, field review or mapping comes before the first canvas. Then go back to **ftk-start**'s after-first-canvas.md, Draft first (load `flow-tool-kit:ftk-start` with the Skill tool; in chat, read its SKILL.md).
 
 ## 6. Plan without scripts
 

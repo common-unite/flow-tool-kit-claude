@@ -1412,9 +1412,12 @@ def chat_main(args, plan: dict, only) -> int:
             if args.chat != "fields" and not cb.route_on(ROUTE[args.chat]) or args.chat == "fields" and not any(chat_creates(f) for _, f in chosen(plan, only)):
                 raise NotYet(NOT_YET[args.chat])
             keeps_its_inputs(args.out, answered=args.answered, **{"from": args.made}, rows=args.rows, plan=args.plan)
-            made, reader = saved_rows(args.made), cb.RowsOrg(org_rows(rows_there(args.rows)))
+            import wholebuild
+            made, reader = saved_rows(args.made), cb.RowsOrg({**(wholebuild.still_stands(args.answered, args.chat == "fields") if args.answered else {}), **org_rows(rows_there(args.rows))})
             import orgfacts
             reader.facts = orgfacts.load(pathlib.Path(args.plan).parent, args.answered)
+            if args.answered:  # said before what the unfinished step lacks is met as something else
+                wholebuild.past(saved_rows(args.answered), args.chat, None)
             row = cb.organization(reader)
             if row is None:
                 print(json.dumps({"reads": reader.needs, "next": "run it through the connector, save what came back under its key in one JSON file, and run this "
@@ -1438,7 +1441,6 @@ def chat_main(args, plan: dict, only) -> int:
                 return 0
             state["plan"] = str(args.plan)
             if args.answered:  # the yes to the whole build (issue 676), held to what that question named
-                import wholebuild
                 whole = saved_rows(args.answered)
                 cb.intact(whole)
                 if cb.another_design(whole, plan):  # nothing of a yes is written for a design it was not about, the field and its access included (issue 784)

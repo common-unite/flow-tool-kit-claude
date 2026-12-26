@@ -12,6 +12,8 @@ section record. flow-screen writes the <fields> element for a screen. Both refus
 Exit codes: 0 clean (warnings allowed), 1 errors found, 2 a malformed spec or argument.
 Python 3 standard library only. Works the same in claude.ai chat (code execution) and Claude Code.
 """
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -150,8 +152,25 @@ FLOW_PROPERTIES = {
 SPACING_PROPS = ("recordSpacing", "recordSpacingBottom", "recordSpacingHorizontal")
 
 
+def check_row_person(spec):
+    """Rows of people on a page section ask no Contact1 field, whatever the conversion rule: a drawn plan's rows have none yet. Under a Contact2 rule the shared check says it (issue 799)."""
+    if spec.get("row_is") != "person" or spec.get("where") != "section" or str((spec.get("conversion") or {}).get("rule")).startswith("Contact2"):
+        return []
+    wrong = sorted(set(re.findall(r"(?<![A-Za-z0-9_])(?:[A-Za-z*]\w*?__)?(Contact1_[A-Za-z]\w*)", json.dumps(spec.get("component_json") or {}))))
+    return [rp.error("conversion", "each row is a submission of its own, and the person it lists is its Contact 2, never the form's main person: the row asks %s. Move each to its Contact 2 field"
+                     % ", ".join(wrong))] if wrong else []
+
+
+def check_named_row(spec):
+    """Rows of people on a Contact2 rule, from a component given by name: its questions are not in the spec, so nothing here has read whose fields they are on (issue 799)."""
+    if spec.get("row_is") != "person" or not spec.get("component") or not str((spec.get("conversion") or {}).get("rule")).startswith("Contact2"):
+        return []
+    return [rp.warning("conversion", "%s is given by name, so its questions were not read here: open it, and where one saves on a Contact1 field, the main person's, move it to its Contact 2 field, "
+                       "or each row converts without that answer" % spec["component"])]
+
+
 def check(spec, org_tags=None):
-    out = rp.check_common(spec, org_tags)
+    out = rp.check_common(spec, org_tags) + check_row_person(spec) + check_named_row(spec)
     rep = spec.get("repeater") or {}
     edit_on = rp.action(spec, "edit")[0]
     if rep.get("record_spacing") is not None and rep["record_spacing"] not in rp.SPACING:

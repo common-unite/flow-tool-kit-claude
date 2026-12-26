@@ -1,6 +1,16 @@
 # Repeater properties
 
-Every property a Repeater uses, read from the Flow Tool Kit package source: the Form Template Page Section fields, the form's section renderer that hands them to the repeater, and the **Form (Repeater)** flow screen component's metadata and code. Names are written without the `FlowToolKit__` prefix; add it in an org (`FlowToolKit__Min__c`, extension `FlowToolKit:flowFormRepeat`). Before a build, read the org's own list once (a describe of `FlowToolKit__Form_Template_Page_Section__c` through the connector, or `sf sobject describe`) and compare: an org on an older Flow Tool Kit can lack a field, and a newer one can add one. `scripts/repeater.py` checks a spec against the lists below. The shared rules (minimum and maximum, labels, prefill, deleting rows, conversion) are in [../../shared/standards/repeating-rows.md](../../../shared/standards/repeating-rows.md).
+Every property a Repeater uses, read from the Flow Tool Kit package source: the Form Template Page Section fields, the form's section renderer that hands them to the repeater, and the **Form (Repeater)** flow screen component's metadata and code.
+
+Names are written without the `FlowToolKit__` prefix; add it in an org (`FlowToolKit__Min__c`, extension `FlowToolKit:flowFormRepeat`).
+
+Before a build, read the org's own list once (a describe of `FlowToolKit__Form_Template_Page_Section__c` through the connector, or `sf sobject describe`) and compare: an org on an older Flow Tool Kit can lack a field, and a newer one can add one. `scripts/repeater.py` checks a spec against the lists below. The shared rules (minimum and maximum, labels, prefill, deleting rows, conversion) are in [../../shared/standards/repeating-rows.md](../../../shared/standards/repeating-rows.md).
+
+**Contents**
+
+- Page section fields
+- Flow screen properties
+- Rows that are people
 
 ## Page section fields
 
@@ -251,4 +261,10 @@ The **Form (Repeater)** component on a screen. Every input is optional unless th
 
 ## Rows that are people
 
-What Add to Account does depends on the org type ([../../shared/standards/org-types-and-households.md](../../../shared/standards/org-types-and-households.md)). Sales Cloud or a custom org: it sets `Contact.AccountId` to the converted Account, and nothing makes a household. NPSP or Nonprofit Cloud with the Flow Tool Kit extension: the rows convert through the Contact 2 fields, so the section's Conversion Rule is `Contact2` and Add to Account is on; the extension then joins each row to the household (NPSP: the Household Account, or an affiliation for an Organization; Nonprofit Cloud: an Account Contact Relation). Never set an Organization as a person's `AccountId` in an NPSP org. new-mapping-flow's `--apply-conversion` writes these values.
+What Add to Account does depends on the org type ([../../shared/standards/org-types-and-households.md](../../../shared/standards/org-types-and-households.md)):
+
+- **Sales Cloud or a custom org:** it sets `Contact.AccountId` to the converted Account, and nothing makes a household.
+- **NPSP or Nonprofit Cloud with the Flow Tool Kit extension:** the rows convert through the Contact 2 fields, so the section's Conversion Rule is `Contact2` and Add to Account is on. The extension then joins each row to the household (NPSP: the Household Account, or an affiliation for an Organization; Nonprofit Cloud: an Account Contact Relation).
+- **NPSP:** never set an Organization as a person's `AccountId`.
+
+new-mapping-flow's `--apply-conversion` writes these values.

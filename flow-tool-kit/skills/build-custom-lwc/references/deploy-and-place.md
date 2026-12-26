@@ -2,6 +2,19 @@
 
 Deploying needs **Claude Code** (local or on the web) with the Salesforce CLI and a project folder. claude.ai chat can design the component, write every file and run `scripts/check_lwc.py` in its sandbox, but it cannot deploy a Lightning web component: hand the person the files and say that the deploy step needs Claude Code.
 
+## What a build delivers
+
+| Output | When |
+|---|---|
+| The component bundle: JavaScript, template, CSS, metadata, custom labels | Always |
+| Its Jest tests | Always |
+| The section's form, built by build-form-component and stored on the section | A page section whose questions the component wraps |
+| New Form Submission fields, each with its description | Fields the plan proposes that the org lacks and the meaning check found no match for |
+| An Apex controller (`with sharing`, user-mode queries) and its test class | Data the browser cannot read: a roster, a rate table in custom metadata |
+| **Access grants for every audience**: read and edit on every field the component touches, Apex class access for its controller, custom metadata type access for any type it reads | Always, added to the permission sets the person names: ask which existing sets get them, and create a new one only when told to |
+| The LWR support component's import line | Any LWR site that shows the form |
+| The section pointed at the component by its full name | Always |
+
 ## 1. Before the first deploy
 
 - **Lightning Web Security** is on in the org (Setup, Session Settings, "Use Lightning Web Security for Lightning web components"). Turning it on affects every component in the org: when it is off, ask the person before changing it.
@@ -60,7 +73,9 @@ A component is not done until each of these is seen, not assumed:
 
 1. **The template's Preview Form**, desktop and phone width: the section renders, the admin's form inside it is styled like the other sections, and the card follows a change to the Brand color and the section corner radius in the template's Style Overrides.
 2. **Each surface it is placed on**, and each audience: a guest on the site page, a portal user, an internal user.
-3. **The data, never by an unasked submit.** The default is to fill the form in and stop before Submit, and to offer that first: a submission is a real record, it runs the form's conversion and it sends the form's emails, staff notices included. Submitting needs the person's yes for that form. Then obviously fake answers only: text starts `BT_` wherever it can (`BT_Fee Check`), and the one email address is `ftk.test.recipient@example.org`, where no one receives mail. Submit once and read the Form Submission back: every field the component writes holds the value shown. Name the submission and every record its conversion made, and delete them only on the person's own yes. Without the yes, the person submits it themselves, or the data is reported as not checked.
+3. **The data, never by an unasked submit.** The default is to fill the form in and stop before Submit, and to offer that first: a submission is a real record, it runs the form's conversion and it sends the form's emails, staff notices included. Submitting needs the person's yes for that form. Then obviously fake answers only: text starts `BT_` wherever it can (`BT_Fee Check`), and the one email address is `ftk.test.recipient@example.org`, where no one receives mail.
+
+   Submit once and read the Form Submission back: every field the component writes holds the value shown. Name the submission and every record its conversion made, and delete them only on the person's own yes. Without the yes, the person submits it themselves, or the data is reported as not checked.
 4. **Review and read-only:** the review page shows the values and writes nothing.
 5. **Validation:** a case `validate()` refuses blocks the page and shows its line in the validation summary.
 

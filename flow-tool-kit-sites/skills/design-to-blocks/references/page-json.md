@@ -2,6 +2,13 @@
 
 `page.json` is the design as data, one file per page at `_site/<slug>/pages/<urlName>.json`. Every draw saves it in the canvas too ([canvas.md](canvas.md)), and it is what build-site-pages builds the page from, plus optional `_design` keys for the review canvas, which the build ignores. Add nothing else: a key the build does not know is a key the build drops.
 
+**Contents**
+
+- A page
+- site.json
+- Flow Tool Kit 5.10
+- Forms and Sites side by side
+
 ## A page
 
 | Key | What |
@@ -30,7 +37,9 @@ A section's `_design`: `id` (stable; names the section on its tag and in comment
 
 A record page's `_design.sampleRecord`: field values the canvas fills into its blocks' `{{Field}}` text, such as `{"Name": "[SAMPLE] Community Resilience Fund"}`. The canvas has no record and the package blanks every token without one, so without it a heading reads "The story of" with the name missing. Mark text values `[SAMPLE]` so nobody reads them as live data, and leave photo fields out (they get stand-ins). Repeater cards use their own `sampleRecords`, never this. The build ignores it: the live page fills from the record.
 
-A `visibility` on a `repeater`, `formSlot` or `divider` is the package's Visibility rule, as its Builder editor saves it: `{"ruleMode": "showWhen", "conditionType": "AND", "customLogic": null, "conditions": [{"fieldApiName": "Status__c", "operator": "eq", "value": "Open"}]}` (`ruleMode` `showWhen` or `hideWhen`; `conditionType` `AND`, `OR` or `CUSTOM` with `customLogic` such as `"1 AND (2 OR 3)"`). A field condition reads the page's record. The canvas draws the component whatever the rule says. A value outside these lists stops the build (build-site-pages), naming the item and the values it takes.
+A `visibility` on a `repeater`, `formSlot` or `divider` is the package's Visibility rule, as its Builder editor saves it: `{"ruleMode": "showWhen", "conditionType": "AND", "customLogic": null, "conditions": [{"fieldApiName": "Status__c", "operator": "eq", "value": "Open"}]}` (`ruleMode` `showWhen` or `hideWhen`; `conditionType` `AND`, `OR` or `CUSTOM` with `customLogic` such as `"1 AND (2 OR 3)"`).
+
+A field condition reads the page's record. The canvas draws the component whatever the rule says. A value outside these lists stops the build (build-site-pages), naming the item and the values it takes.
 
 Copy the organization has not yet confirmed is written in place as `[CONFIRM: ...]`; the canvas counts and lists every one.
 

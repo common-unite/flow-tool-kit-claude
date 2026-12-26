@@ -8,8 +8,9 @@ python3 scripts/orgsave.py plan _brand/<slug> --state _brand/<slug>/org-state.js
 python3 scripts/orgsave.py apply _brand/<slug> --org <org-alias> --state _brand/<slug>/org-state.json
 ```
 
-1. **Collect and plan.** Add `--org-wide` to `plan` and `apply` only when the person answered org-wide for this save (step 3).
-2. **Show the plan before applying**: which images are new, which the org already has and, org-wide, which Form Style fields get the brand and which keep the org's own value. Apply when the person says go ahead.
+1. **Collect and plan.** Add `--org-wide` to `plan` and `apply` only when the person answered org-wide for this save (asked after step 5).
+2. **Ask, then apply.** The first `apply` writes nothing: it lists what it would write, with one question that names the org and says whether it is production. Show it with the plan's own points (which images the org already has and, org-wide, which Form Style fields keep the org's own value), ask the question and end the turn. Then run the printed command with their reply (`--draft=<id> --their-words="<reply>"`): only a plain yes writes.
+   It reads which org the alias reaches and who is signed in before the question, and again before it writes. When either is another than was asked about, or than the state file is of, it writes nothing and prints the commands to read and ask again.
 3. **Record the names**: `python3 <ftk-start folder>/scripts/ftk_config.py set-brand-kit <org Id> --images _brand/<slug>/org-save.json --slug <slug>`, and `set-org <org Id> --brand-kit use`.
 4. **Check it as the image picker does.** This lists every new asset: `SELECT ContentAsset.DeveloperName FROM ContentDocument WHERE Id IN (SELECT ContentDocumentId FROM ContentWorkspaceDoc WHERE ContentWorkspace.Name = 'Asset Library') AND ContentAsset.IsVisibleByExternalUsers = TRUE AND FileType IN ('PNG','JPG','JPEG','SVG') AND Owner.UserType = 'Standard'`. Then open a guest form or a site page that shows the logo, to see that guests can load it.
 

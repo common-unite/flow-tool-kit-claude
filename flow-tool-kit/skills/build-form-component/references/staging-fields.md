@@ -8,7 +8,15 @@ A Form Submission field holds an answer until the conversion copies it to its re
 
 **Before creating any field, walk this ladder and stop at the first step that fits:**
 
-1. **A packaged field for this exact concept.** Reuse it with its companion fields, adding picklist values only if they are really missing. This is almost always the case for people and organizations: name, email and phone (`Contact1_...`, `Contact2_...`); gender (`Contact1_Gender__c` with `Contact1_Gender_Other__c`); race and ethnicity (`Contact1_Race_Ethnicity_Multiselect__c`, a multi-select because people are multiracial, with `Contact1_Hispanic__c` and `Contact1_Other_Race__c`); pronouns, preferred language, birthdate, age range (`Age_Range__c`), income (`Income_Range__c`, `Household_Income__c`), occupation, organization (`Company__c`, `Company_Phone__c`, `Company_Email__c`, `Website__c`), mailing address (`Mailing_Street__c` and the rest), email opt-out, newsletter opt-in, consent (`Agree_Consent__c`, `Liability_Waiver_Agreement__c`), signature (`Electronic_Signature__c`, `Electronic_Signature_Print__c`, `Electronic_Signature_Date__c`), a person's photo (`Contact1_Profile_Photo__c`).
+1. **A packaged field for this exact concept.** Reuse it with its companion fields, adding picklist values only if they are really missing. This is almost always the case for people and organizations:
+   - **Name, email and phone:** `Contact1_...`, `Contact2_...`.
+   - **Gender:** `Contact1_Gender__c` with `Contact1_Gender_Other__c`.
+   - **Race and ethnicity:** `Contact1_Race_Ethnicity_Multiselect__c`, a multi-select because people are multiracial, with `Contact1_Hispanic__c` and `Contact1_Other_Race__c`.
+   - **About the person:** pronouns, preferred language, birthdate, age range (`Age_Range__c`), income (`Income_Range__c`, `Household_Income__c`), occupation, photo (`Contact1_Profile_Photo__c`).
+   - **Organization:** `Company__c`, `Company_Phone__c`, `Company_Email__c`, `Website__c`.
+   - **Mailing address:** `Mailing_Street__c` and the rest.
+   - **Choices and consent:** email opt-out, newsletter opt-in, `Agree_Consent__c`, `Liability_Waiver_Agreement__c`.
+   - **Signature:** `Electronic_Signature__c`, `Electronic_Signature_Print__c`, `Electronic_Signature_Date__c`.
 2. **A generic slot of the right type.** Put the real wording on the component.
    - Short text and "Other, please say" companions: `Text_Question_1__c` to `Text_Question_10__c`.
    - Paragraphs: `Long_Text_Question_1__c` to `_5__c`.

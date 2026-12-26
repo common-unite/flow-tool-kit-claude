@@ -2,6 +2,13 @@
 
 The full, tested example is the fee calculator in [../assets/fee-summary-card/](../assets/fee-summary-card/README.md). The examples below are shorter: each shows the one thing it adds, for an invented organization. Copy the fee summary card's shape (inputs, events, read-only modes, the resend guard, tests) and take only the new part from here. Every field name here is invented; in a real org, import each one from `@salesforce/schema` as the card does.
 
+**Contents**
+
+- 1. Fee calculator with the rates in custom metadata
+- 2. Roster-driven picker (options from org data)
+- 3. Volunteer shift selector (child rows)
+- 4. The full contract in one skeleton
+
 ## 1. Fee calculator with the rates in custom metadata
 
 The card keeps its rates in JavaScript, so a rate change needs a deploy. When the garden office changes rates every season, keep them in a custom metadata type an admin edits (`Plot_Rate__mdt`: `Plot_Size__c`, `Annual_Rate__c`) and read them through Apex.

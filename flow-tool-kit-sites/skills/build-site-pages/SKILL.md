@@ -11,14 +11,20 @@ A page design in, a published site page that a visitor can load out. The design 
 
 **The skills written `flow-tool-kit:<skill>` belong to Flow Tool Kit (Forms)**, the other plugin of the same marketplace. Load each by that full name with the Skill tool; a bare name finds nothing, because this plugin holds only the three site skills. When the session lists none of them, Flow Tool Kit (Forms) is not installed: say so in one line, build what needs none of them, name each step left waiting for it in the report, and never do that skill's work from memory ([references/files.md](references/files.md), The Forms plugin's skills).
 
-Four facts decide most of what goes wrong with an LWR site. Hold them through every step:
+## Rules for every run
+
+Four facts decide most of what goes wrong with an LWR site:
 
 1. **An LWR site serves what it had at its last publish.** A deploy, a component change or a Flow Tool Kit upgrade is not on the site until the site is published again. Every change ends with a publish.
 2. **Builder's preview is not proof.** It renders from the draft, signed in, inside a frame. The proof is the published page, loaded logged out (Step 7).
-3. **FlowToolKit LWR Support goes in the Theme Footer of every LWR site that shows a form, then publish.** Without it a form fails to load ("could not be loaded", LWR3008), since Flow Tool Kit loads its forms, modals and repeaters by name (`references/lwr-and-aura.md`, Why LWR needs the support components).
-4. **Your own components that a form loads by name need their own support component beside it:** a small component that imports each custom section component (`flow-tool-kit:build-custom-lwc`) goes in the Theme Footer next to LWR Support.
+3. **FlowToolKit LWR Support goes in the Theme Footer of every LWR site that shows a form, then publish.** Without it a form fails to load ("could not be loaded", LWR3008).
+4. **Your own components that a form loads by name need their own support component beside it.** Why, for both: [references/lwr-and-aura.md](references/lwr-and-aura.md), Why LWR needs the support components.
 
-**Changes in the org wait for a yes.** Each is asked in its own message, and the turn ends there. **A page's deploy and publish are one question, one yes** (Step 4); what changes who can see data (public or guest access, photos) is always its own. A refused or failed change is a stop, never retried another way ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
+And three for every change:
+
+- **Changes in the org wait for a yes.** Each is asked in its own message, and the turn ends there. **A page's deploy and publish are one question, one yes** (Step 4); what changes who can see data (public or guest access, photos) is always its own. A refused or failed change is a stop, never retried another way ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
+- **No photo reaches the org before its own yes,** and no site is made public before its own yes (Step 4). A photo in the org is public to anyone who has its address.
+- **The design is never filled in from a picture.** A missing or incomplete `page.json` stops the build and names what is missing: take it back to the design.
 
 ## Where it runs
 
@@ -30,11 +36,11 @@ On Claude Code on the web, install what is missing first ([references/render-che
 
 ## Before you start
 
-- **The design, never rebuilt by hand.** `_site/<slug>/site.json` and one `pages/<urlName>.json` per page, from design-to-blocks. For a canvas made in chat, read them from the canvas (the format, and From the review canvas: [references/inputs.md](references/inputs.md)). A missing or incomplete page.json stops the build and names what is missing: take it back to the design, never fill it in from the picture.
-- **The project config.** Read `flow-tool-kit.json` at the project root (`../../shared/standards/project-config.md`): the org's edition and its audiences. A page for guests needs Step 5; a page only for signed-in members does not. Ask only what it lacks and save it there.
-- **The brand.** `site.json` carries the palette and theme design-to-blocks drew with. When it does not, pass the brand kit's `brand-kit.json`, read from its `<Organization> brand` design system artifact into `_brand/<slug>/` (`../../shared/standards/brand-kit.md`, never from the org).
-- **The site exists** in the org (Setup, All Sites), Flow Tool Kit is installed, and the person has named the org to build in. The skill builds in that org; it never chooses one (creating a site: `references/lwr-and-aura.md`).
-- **Forms on the page.** A Form Slot builds only once its Form Template exists (`flow-tool-kit:form-design`, then `flow-tool-kit:build-template`); until then the generator leaves it out and says so. A simple form or a record display needs no Form Template: `flow-tool-kit:new-record-page-form`'s pattern (`references/inputs.md`, A simple form or a record display).
+- **The design, never rebuilt by hand.** `_site/<slug>/site.json` and one `pages/<urlName>.json` per page, from design-to-blocks. For a canvas made in chat, read them from the canvas ([references/inputs.md](references/inputs.md), From the review canvas).
+- **The project config,** `flow-tool-kit.json` at the project root ([project-config.md](../../shared/standards/project-config.md)): the org's edition and its audiences. A page for guests needs Step 5; a page only for signed-in members does not. Ask only what it lacks and save it there.
+- **The brand.** `site.json` carries the palette and theme design-to-blocks drew with. When it does not, pass the brand kit's `brand-kit.json` (`../../shared/standards/brand-kit.md`, read from its artifact, never from the org).
+- **The site exists** in the org (Setup, All Sites), Flow Tool Kit is installed, and the person has named the org to build in. The skill builds in that org; it never chooses one (creating a site: [references/lwr-and-aura.md](references/lwr-and-aura.md), Creating a site).
+- **Forms on the page.** A Form Slot builds only once its Form Template exists (`flow-tool-kit:form-design`, then `flow-tool-kit:build-template`); until then the generator leaves it out and says so. A simple form or a record display needs none: `flow-tool-kit:new-record-page-form`'s pattern ([references/inputs.md](references/inputs.md), A simple form or a record display).
 
 ## Step 1: Pull the site and keep a copy
 
@@ -43,7 +49,7 @@ sf project retrieve start --metadata "DigitalExperienceBundle:site/<Site1>" --ta
 cp -R force-app/main/default/digitalExperiences _site/<slug>/backups/<yyyy-mm-dd>/
 ```
 
-`<Site1>` is the bundle's folder name (the site's API name, usually the name with a `1`). First set `sourceApiVersion` to the org's API version (`references/lwr-and-aura.md`). People edit sites in Builder, so the org is the only copy of their work: pull again right before the deploy and compare (`diff -rq`) the two pulls. For an Aura site the type is `ExperienceBundle:<Site1>`.
+`<Site1>` is the bundle's folder name (the site's API name, usually the name with a `1`). First set `sourceApiVersion` to the org's API version ([references/lwr-and-aura.md](references/lwr-and-aura.md), The org's API version). People edit sites in Builder, so the org is the only copy of their work: pull again right before the deploy and compare (`diff -rq`) the two pulls. For an Aura site the type is `ExperienceBundle:<Site1>`.
 
 ## Step 2: Generate
 
@@ -55,46 +61,47 @@ python3 <skill>/scripts/design_to_site.py _site/<slug>/pages/<urlName>.json \
   --site-config _site/<slug>/site.json [--brand-kit _brand/<brand>/brand-kit.json] [--page-brand] --target-org <org-alias>
 ```
 
-**`--page-brand`** (LWR) puts the brand's fonts and corners on this page alone: pass it for a page in their brand when no `--entire-site` run is agreed.
+- **`--page-brand`** (LWR) puts the brand's fonts and corners on this page alone: pass it for a page in their brand when no `--entire-site` run is agreed.
+- **`--entire-site`** on one run (usually the home page) adds the header and footer, FlowToolKit LWR Support in the Theme Footer, the branding set, the head tokens and web font, the site's access (public only with `--public-yes`, after the yes in Step 4) and the navigation menu. Add `--footer-support c:<component>` for each support component of your own (fact 4).
+- **`--target-org`** (reads only) also checks every Repeater's fields and filter values.
 
-Add `--entire-site` on one run (usually the home page) for the header and footer, FlowToolKit LWR Support in the Theme Footer, the branding set, the head tokens and web font, the site's access (public only with `--public-yes`, after the yes in Step 4) and the navigation menu. Add `--footer-support c:<component>` for each support component of your own (fact 4).
+It builds the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field; its props check refuses them on an org below Flow Tool Kit 5.10. **A shared record card is made a Form Component first, as its own question** ([references/listings-and-record-pages.md](references/listings-and-record-pages.md), A shared card).
 
-It builds the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field; its props check refuses them on an org below Flow Tool Kit 5.10. `--target-org` (reads only) also checks every Repeater's fields and filter values. **A shared record card is made a Form Component first, as its own question** (`references/listings-and-record-pages.md`, A shared card).
-
-What it writes and refuses: [references/what-it-writes.md](references/what-it-writes.md); record pages: `references/listings-and-record-pages.md`. It prints Step 7's component count, the lines every report carries (Step 8) and each **Deviation**.
+What it writes, refuses and prints: [references/what-it-writes.md](references/what-it-writes.md). Keep Step 7's component count, the lines every report carries (Step 8) and each **Deviation**.
 
 ## Step 3: Photos the page needs
 
-Photos a guest loads must be public Asset Files in this org. A brand kit's pictures are in an org only once someone put them there (`references/inputs.md`, Images): in Claude Code, `flow-tool-kit:brand-kit` loads them on the person's yes; in chat nothing uploads a picture, so the person uploads each one to the Asset Library themselves, under the name that skill gives. A site page uses a picture by that name and nothing else: the Form Images tab that skill's chat steps end with belongs to a Form Template, and is no step for a site photo.
+Photos a guest loads must be public Asset Files in this org, under the names the pages use. A brand kit's pictures are loaded in one of two ways: in Claude Code, `flow-tool-kit:brand-kit` does it on the person's yes; in chat nothing uploads a picture, so the person uploads each one to the Asset Library themselves, under the name that skill gives. A site page uses a picture by that name and nothing else: the Form Images tab that skill's chat steps end with belongs to a Form Template, and is no step for a site photo.
 
-A name only another org has, or never uploaded, shows guests a broken picture, so the organization's own names the generator listed (Step 2, **Images**) are checked in the org before the deploy (Step 4, step 1). For new photos:
+The organization's own names the generator listed (Step 2, **Images**) are checked in the org before the deploy (Step 4, step 1). For new photos:
 
 ```bash
 python3 <skill>/scripts/asset_files.py --manifest _site/<slug>/photos.json --assets-dir force-app/main/default/contentassets convert <photo folder>
 ```
 
-The manifest's shape, and what each photo becomes: `references/inputs.md`, The photo manifest. `convert` writes files in the project only: nothing is in the org, and nothing is public, until Step 4.
-
-**No photo reaches the org before its own yes.** A deployed or uploaded photo is public: anyone on the internet who has its address can load it, signed in or not. So the photos are their own question in Step 4, and no deploy, `upload` or `finish` runs before the person's yes to it.
+**No photo reaches the org before its own yes.** `convert` writes files in the project only: nothing is in the org, and nothing is public, until Step 4. The manifest's shape: [references/inputs.md](references/inputs.md), The photo manifest.
 
 ## Step 4: Deploy
 
-0. **The photos first, when Step 3 made any, as their own question.** Show the photo folder: each photo's name and label, and the Asset Library folder they are filed in. Name the org, and say in these words that the photos become public: anyone who has a photo's address can load it without signing in. Ask whether to put them in that org, and end the turn there; a request to build the page is not that yes, and a yes to the page in step 2 is not one either. On the yes, once: `sf project deploy start --source-dir force-app/main/default/contentassets --target-org <org-alias>`, then `asset_files.py ... finish --target-org <org-alias>`. For an org you do not deploy source to, `asset_files.py ... upload --target-org <org-alias> --public-yes` does both (the flag only after that yes). On a no, no photo goes in, and the pages that name them show a broken picture until one does: say so.
+**Two questions come first when they apply, each alone in its message, with the turn ended there.** A request to build the page is not either yes, and neither is a yes to the page. The words to say, what the yes runs and what a no leaves: [references/questions-before-the-deploy.md](references/questions-before-the-deploy.md).
 
-**The site's public access is its own question too, asked before step 1 when the generator's Site access line says the site is not public.** Name the site and the org, and say in these words what the yes does: once the site is public, anyone on the internet can open every page that follows the site's default access, without signing in. Ask whether to make the site public, and end the turn there; a request to build a guest page is not that yes. On the yes, run the `--entire-site` run again with `--public-yes`. On a no, nothing is written: a guest lands on the login page, and the report says so. A pulled folder without the setting: [references/guest-access.md](references/guest-access.md), The site and the guest user.
+- **The photos,** when Step 3 made any: no deploy of them, `upload` or `finish` before the yes.
+- **The site's public access,** when the generator's Site access line says the site is not public.
+
+Then the page:
 
 1. Compare the fresh pull with your copy (Step 1); merge a change someone made in between into the bundle before going on. Then read which of the organization's own pictures the pages name are in this org, visible to external users (the query: `references/inputs.md`, Images): say which are not, and what puts them there (Step 3), with step 2's question.
 2. Show the person what changes: `diff -rq _site/<slug>/backups/<date>/digitalExperiences force-app/main/default/digitalExperiences`. Say every **Deviation** (a font left off, a form button that does nothing for guests) and every open design check, then ask once for both: "Deploy /<page> to <site> in <org> and publish the site?" End the turn there: asking for the page is not the yes. A publish also puts live every other change saved on the site: say so.
-3. Deploy with the command the generator printed, once, after the person's yes to step 2. It never carries the photo folder (step 0). No validate-only deploy first. If the deploy is refused or fails, report its exact message, list the deploy as a follow-up and stop; never try another command or tool. A deploy that stops on "conflicts detected" in an org with source tracking: [references/lwr-and-aura.md](references/lwr-and-aura.md), Conflicts detected.
+3. Deploy with the command the generator printed, once, after the person's yes to step 2. It never carries the photo folder. No validate-only deploy first. If the deploy is refused or fails, report its exact message, list the deploy as a follow-up and stop; never try another command or tool.
 
-On LWR a page deploys on its own. Never deploy an incomplete whole-site folder (`DigitalExperienceBundle:site/<Site1>` or the site folder as a source dir): that sends every file, so every file must be there. Aura, and the navigation menu: `references/lwr-and-aura.md`, What a deploy sends.
+**Never deploy an incomplete whole-site folder:** that sends every file. What a deploy sends, Aura, the navigation menu, and "conflicts detected": [references/lwr-and-aura.md](references/lwr-and-aura.md), Conflicts detected and What a deploy sends.
 
 ## Step 5: Guest access (pages a guest sees)
 
-Skip for a site only signed-in members use. Otherwise, in order:
+Skip for a site only signed-in members use. Otherwise read [references/guest-access.md](references/guest-access.md) and go in order:
 
-1. Field and object access for the guest profile, a guest sharing rule on each object a page shows, and the Network's guest file access. `references/guest-access.md` has each change; `flow-tool-kit:flow-access-fix` checks a form's guest access end to end, and `flow-tool-kit:sf-guest-audit` what the published pages expose to a guest.
-2. Public access on the site: asked and written in Step 4. While the generator's Site access line says the site is not public, a guest lands on the login page whatever else is granted: go back to that question first. A members-only page on a public site is a deviation: it needs Requires Login in its page properties (that page, The site and the guest user).
+1. Field and object access for the guest profile, a guest sharing rule on each object a page shows, and the Network's guest file access. `flow-tool-kit:flow-access-fix` checks a form's guest access end to end, and `flow-tool-kit:sf-guest-audit` what the published pages expose to a guest.
+2. Public access on the site, asked in Step 4: without it a guest lands on the login page whatever else is granted. A members-only page on a public site is a deviation: it needs Requires Login in its page properties.
 3. The guest user's permission sets, the guest sharing rules and the publish, in one helper:
 
 ```bash
@@ -126,8 +133,6 @@ Then look at every screenshot, top to bottom (that page, After the table). A FAI
 - Each deviation the generator printed, and each FAIL left open with its reason.
 - **The lines the generator prints under "Say in the report and in every follow-up list"**, word for word. They are in every report and every list of next steps, whether the site was deployed, declined or only generated, and whether or not the page has a form. What each line says: `references/what-it-writes.md`, The lines every report carries.
 - What the person still owns: content to collect (photos, copy marked `[CONFIRM: ...]`), a Trusted URL only when Step 7 shows the web font did not load, and that every later change needs a publish.
-- Anything new learned about the site (a value a block refused, a step done by hand twice) in `_site/<slug>/notes.md`, so the next build does not rediscover it.
+- Anything new learned about the site in `_site/<slug>/notes.md`, so the next build does not rediscover it.
 
-## LWR, Aura and the files
-
-An Aura site takes the same blocks, with no publish freeze and no LWR Support: `references/lwr-and-aura.md`. The scripts: `references/files.md`.
+An Aura site takes the same blocks, with no publish freeze and no LWR Support: [references/lwr-and-aura.md](references/lwr-and-aura.md).

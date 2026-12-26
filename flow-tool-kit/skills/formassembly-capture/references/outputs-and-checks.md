@@ -37,7 +37,7 @@ A form page with no fields; show/hide rule counts that changed on disk; a Salesf
 
 ## The statuses
 
-SKILL.md, Status and the keep list
+A form's status uses a 12-month window ending on `--today` (default: the day of the run), so the same capture always gives the same list.
 
 | Status | Meaning |
 |---|---|
@@ -46,6 +46,12 @@ SKILL.md, Status and the keep list
 | never used | No responses at all (from the response counts, which carry no answers) |
 | check | Has responses, and when it was last used is not known. Through the API this is the default for every used form |
 
-## Why the connector pages
+## Why no answers are read
 
-SKILL.md, Filling the connector gaps (step 4). The API lists every connector but returns its mapping as one stored definition that no one has shown to carry the objects, matching rules and field mappings in readable form, so the mapping is taken only from the connector's **read-only view page**. Offer, in this order:
+A response in an organization's FormAssembly account is its respondents' personal data. The API gives each form's response counts without answers, but no last-response date; the only dated call, the response export, returns whole responses, and FormAssembly documents no count-only or date-only version of it. So by default `collect.py api` reads counts only: a form with no responses is "never used" and every other form is "check".
+
+## How many flows a rebuild takes
+
+FormAssembly runs one prefill and one submit connector per form; Flow Tool Kit shares conversion flows per object and prefill flows per entry record. The flow plan is where that translation happens: twenty-odd submit connectors with almost as many different object sequences typically become a few dozen shared rules, several of them packaged, and the prefill connectors collapse to a handful of prefill flows.
+
+The packaged rules take their answers through Form Template Mapping on a paid org and through the flow's Transform on a free one ([../../shared/standards/mapping-preference.md](../../../shared/standards/mapping-preference.md)).

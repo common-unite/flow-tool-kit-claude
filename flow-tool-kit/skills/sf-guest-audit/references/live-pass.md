@@ -2,6 +2,15 @@
 
 Open each form the way an anonymous visitor does, fill it in with fake data, and record what the browser **received**, not only what the page shows. A Flow Tool Kit form, table or repeater can be handed a whole record; every field of it then travels to the browser and can be read in the developer console, shown on screen or not. The pass lists each field the browser received and marks which were shown.
 
+**Contents**
+
+- Safety rules
+- Claude Code: the headless pass
+- In chat: capture it with the browser's developer tools
+- Reading the result
+- What the headless pass does
+- The chat path, in short
+
 ## Safety rules
 
 The safety rules in [SKILL.md](../SKILL.md) apply to every pass, headless or by hand. In short: only a site you are authorized to test for your client, a sandbox first, fake data, no submit without a yes, never past a sign-in or a CAPTCHA, read only what the browser receives, and captures stay in the project folder while the report is redacted.
@@ -40,7 +49,9 @@ What it records, per form, in a fresh logged-out browser (no cookies, service wo
 - **The console:** messages and page errors.
 - **Where it stopped:** the last page, a sign-in page, bot protection, or a page that would not open.
 
-**What it fills in.** Each field gets a fake value of its own type and format, read from the field's label, help text, sample ("Format: Dec 31, 2024"), mask (`(xxx) xxx-xxxx`), limits and the page's language: a date in that format and inside its limits, a phone in its mask, `ftk.test.recipient@example.org`, a number inside its minimum and maximum, the first real option of a picklist, radio group or checkbox group, and text that starts `BT_` wherever the field allows it. When a field rejects a value the next one is tried. Questions an answer reveals are filled too. Payment, card, password, file and search fields are never filled.
+**What it fills in.** Each field gets a fake value of its own type and format, read from the field's label, help text, sample ("Format: Dec 31, 2024"), mask (`(xxx) xxx-xxxx`), limits and the page's language: a date in that format and inside its limits, a phone in its mask, `ftk.test.recipient@example.org`, a number inside its minimum and maximum, the first real option of a picklist, radio group or checkbox group, and text that starts `BT_` wherever the field allows it.
+
+When a field rejects a value the next one is tried. Questions an answer reveals are filled too. Payment, card, password, file and search fields are never filled.
 
 **A page it cannot leave** is reported with the fields that blocked it and their messages, and the run exits 3. The pages after it were not seen: fill that form by hand (the steps below), or fix the field's cause, and run it again.
 
@@ -79,19 +90,21 @@ The same parser reads a HAR and the headless capture, so both paths produce the 
 
 "Looks sensitive" is by field name and by value shape (a Social Security number or card number pattern, an email address). A name alone is never HIGH: the value must be a real record's own, and not one the Pre-fill Template or the new-record defaults also carry. A Social Security or card number pattern stays HIGH wherever it sits, in a Pre-fill Template too. Read the table for each form: a field named for the client's own business (a case worker's assessment, a household's income band) may need a human eye.
 
+A guest-readable record can be fetched by anyone through the site's own data services, not only seen on its pages. So the audit counts what the guest *can* read, and the pass lists what the browser *did* receive.
+
+`exposure.md` lists per form every record and field the browser received, shown or not, what each looks like (date of birth, government id, financial, health, protected characteristic, internal note, secret or token, personal contact, owner or audit), and whether another person's record arrived.
+
 The fixes are in the report, in this order: pass the record through the **FLS Record(s) Sanitizer** action before the form, narrow the guest's field Read, query only the needed fields, avoid system context, scope prefill templates. The flow review ([flow-review.md](flow-review.md)) names the flow and element to change.
 
 ## What the headless pass does
 
-SKILL.md, section 2, Claude Code
+Each form opens in a fresh logged-out browser. The script records every data response from the site (Aura and LWR endpoints, UI API, Apex REST, GraphQL, the page document), the names of the flow or Apex actions behind them, the console, and the text and input values each page showed, through shadow roots.
 
-Each form opens in a fresh logged-out browser. The script records every data response from the site (Aura and LWR endpoints, UI API, Apex REST, GraphQL, the page document), the names of the flow or Apex actions behind them, the console, and the text and input values each page showed, through shadow roots. Each field is filled with a fake value of its own type and format, and Next is pressed up to `advance` times; it stops at the last page without submitting, a sign-in page or bot protection. A page it cannot leave is reported with the field that blocked it ("could not leave page 1: blocked by Date of birth (...)", exit 3): the later pages were not seen, so say so, and never call that form checked.
+Each field is filled with a fake value of its own type and format, and Next is pressed up to `advance` times; it stops at the last page without submitting, a sign-in page or bot protection. A page it cannot leave is reported with the field that blocked it ("could not leave page 1: blocked by Date of birth (...)", exit 3): the later pages were not seen, so say so, and never call that form checked.
 
 ## The chat path, in short
 
-SKILL.md, section 2.
-
-**Chat:** give the person the developer tools steps in [references/live-pass.md](live-pass.md) (private window, Network tab, Preserve log, fill and step through, stop before submit, export the HAR, copy each page's text into `shown.txt`), then:
+**Chat:** give the person the steps under "In chat: capture it with the browser's developer tools", above (private window, Network tab, Preserve log, fill and step through, stop before submit, export the HAR, copy each page's text into `shown.txt`), then:
 
 ```bash
 python3 scripts/exposure.py analyze form.har --shown shown.txt --form "<form name>" --out <outputs folder>

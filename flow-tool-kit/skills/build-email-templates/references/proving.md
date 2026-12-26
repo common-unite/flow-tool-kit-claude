@@ -4,6 +4,14 @@ A template is done when a test email has been sent and read back from the org wi
 
 Nothing here is chained. The deploy, the Form Template's fields, the test submission and the clean-up are four changes in the org: **four questions, each in its own turn** (`emailbuild.py ask`, SKILL.md). Announcing a change is not asking for it. Rendering, querying and `verify` read only, and need no yes.
 
+**Contents**
+
+- 1. Before sending: the org is ready
+- 2. Send a test
+- 3. Read it back
+- 4. Clean up
+- Conversion Log messages and their fixes
+
 ## 1. Before sending: the org is ready
 
 ```sql
@@ -45,9 +53,13 @@ The debug lines show the merged subject and HTML. Any `{{{` left, or an error, i
 
 ## 2. Send a test
 
-**The test recipient is always fake.** Every test record this skill creates uses one address, `ftk.test.recipient@example.org`, and the name Test Recipient. `example.org` is reserved for examples: no one receives mail there, so a test can never land in a real inbox. Never put a real mailbox on a test record: not the person's own address, not the signed-in admin's, not a client's, not one found in the org, and not one the person offers. When no address was given, that is not a reason to pick one: the fake address is the answer. `verify` fails a test whose email went anywhere else, another `example.org` address included.
+**The test recipient is always fake.** Every test record this skill creates uses one address, `ftk.test.recipient@example.org`, and the name Test Recipient. `example.org` is reserved for examples: no one receives mail there, so a test can never land in a real inbox.
 
-**The script refuses, not only this page.** `ask --step test` and `test-submission` stop with REFUSED and the plain reason, before anything is created, when any other address could receive the test: passed as an argument (`--recipient`), in an answer (`--answers`, or an answer pointing at a Contact or Lead in the org), in the plan, in `flow-tool-kit.json`, in an environment variable, or in the form's own staff notification, which a test submission sets off. On a refusal, report the reason, list the test as a follow-up (the person submits the form themselves), and stop: never remove or change who gets the live email to make the test pass. A staff notification the org already has and this build does not show is yours to look for first: `SELECT ApiName, Label, IsActive FROM FlowDefinitionView WHERE ApiName LIKE 'Form_Submission_After_Save_Notify_Staff%' AND IsActive = true`. An active one for this form is a refusal too.
+Never put a real mailbox on a test record: not the person's own address, not the signed-in admin's, not a client's, not one found in the org, and not one the person offers. When no address was given, that is not a reason to pick one: the fake address is the answer. `verify` fails a test whose email went anywhere else, another `example.org` address included.
+
+**The script refuses, not only this page.** `ask --step test` and `test-submission` stop with REFUSED and the plain reason, before anything is created, when any other address could receive the test: passed as an argument (`--recipient`), in an answer (`--answers`, or an answer pointing at a Contact or Lead in the org), in the plan, in `flow-tool-kit.json`, in an environment variable, or in the form's own staff notification, which a test submission sets off.
+
+On a refusal, report the reason, list the test as a follow-up (the person submits the form themselves), and stop: never remove or change who gets the live email to make the test pass. A staff notification the org already has and this build does not show is yours to look for first: `SELECT ApiName, Label, IsActive FROM FlowDefinitionView WHERE ApiName LIKE 'Form_Submission_After_Save_Notify_Staff%' AND IsActive = true`. An active one for this form is a refusal too.
 
 **The confirmation.** Ask, in its own message, and end the turn:
 
@@ -62,7 +74,9 @@ python3 scripts/emailbuild.py test-submission "Volunteer Application" --id <Form
   --build _forms/<slug>/emails/build.json --answers _forms/<slug>/emails/test-answers.json --sender sender.json
 ```
 
-It prints the values to create the Form Submission with: the Form Template, Contact 1 first name, last name and the fake email, and Status Submitted. The form's required answers, all invented, go in the `--answers` file, so every one is checked and printed with the rest; add only a Submission Date of now. Create the record with exactly these values; never type an address. Creating the record with Status Submitted starts the real conversion, so it creates the same Contact and records a respondent would. The test runs in Claude Code only: `sf data create record`. From chat there is none, whoever asks: say what was not checked and how the person can see the email themselves.
+It prints the values to create the Form Submission with: the Form Template, Contact 1 first name, last name and the fake email, and Status Submitted. The form's required answers, all invented, go in the `--answers` file, so every one is checked and printed with the rest; add only a Submission Date of now.
+
+Create the record with exactly these values; never type an address. Creating the record with Status Submitted starts the real conversion, so it creates the same Contact and records a respondent would. The test runs in Claude Code only: `sf data create record`. From chat there is none, whoever asks: say what was not checked and how the person can see the email themselves.
 
 The conversion runs in the background; allow a minute before reading back.
 

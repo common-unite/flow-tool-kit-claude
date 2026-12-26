@@ -1,6 +1,20 @@
-# Build Table: traps
+# Build Table: the walk and the traps
 
 Read this when a Table does not behave as planned, and before reporting one done. Each row is a trap seen on a real build and what to do.
+
+## Walk it
+
+In the template's **Preview Form** (Reset Form Cache first if any metadata changed), at desktop and phone width:
+
+1. The table shows the key columns only, readable at phone width.
+2. New opens the row form with its title; every question is there, required ones enforced. Edit opens it with the row's answers. Clone copies a row.
+3. Delete asks first, then the row disappears; save, and its submission is deleted.
+4. With prefill, open the form from a record with related records: one line per record.
+5. Open the record page's Page Section Preview too if people configure there, and compare.
+6. For a public form, open it as a guest: the table component and the row form must both load, with no message that default answers were not loaded.
+7. For signed-in families or members, walk it as a real member: prefilled rows show, and save, remove and save again work.
+
+## Traps
 
 | Trap | What to do |
 |---|---|

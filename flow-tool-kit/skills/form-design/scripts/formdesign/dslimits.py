@@ -41,7 +41,22 @@ PAGE_HEIGHT, ONE_PAGE_HEIGHT = 2720, 3400
 CLOSING = "Agreement and Signature"
 
 PICKLIST_WORDS = {"radio": "radio buttons", "radiobuttons": "a button group", "iconbuttons": "icon buttons", "surveybuttons": "survey buttons",
-                  "visualpicker": "a visual picker"}
+                  "visualpicker": "a visual picker", "separatedbuttons": "separate buttons", "pathbuttons": "path buttons", "standard": "a dropdown"}
+MULTI_WORDS = {"standard": "the two-list picker", "multiselectcheckbox": "check boxes", "selectallmultiselectcheckbox": "check boxes with Select all"}
+
+
+def words(control: str, variant: str) -> str:
+    """What a choice question's control is called in a reply."""
+    return (PICKLIST_WORDS if control == "Picklist" else MULTI_WORDS).get(variant, variant)
+
+
+def limits() -> list[str]:
+    """One line for each control of a choice question with the most choices its page gives it, for a design before its first draw (issue 798: a chat read three scripts for
+    them). From the table the draw's own check reads, by the name a spec writes."""
+    said = lambda name, called: name if called in (name, f"a {name}") else f"{name} ({called})"  # noqa: E731
+    return ["How many choices each control takes, by the design system (a draw holds one past it until the person asks for it by name):",
+            *(f"  Picklist {said(name, PICKLIST_WORDS[name])}: {'any number' if most is None else f'up to {most}'}" for name, most in PICKLIST_MOST.items()),
+            *(f"  MultiPicklist {said(name, called)}: any number{', on a form your staff fill in, never a public one' if name in MULTI_STAFF_ONLY else ''}" for name, called in MULTI_WORDS.items())]
 
 
 def page_height(pages: int) -> int:

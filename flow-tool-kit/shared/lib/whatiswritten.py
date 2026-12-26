@@ -19,7 +19,7 @@ import pathlib
 import re
 
 SENT = ("step", "kind", "object", "method", "path", "body", "params")  # of a request: what reaches the org
-CHANGED = "This draft changed since I last asked. Look at the "
+CHANGED = "If you saw an earlier draft of this, it has changed: look at the "  # no script knows whether a question was sent: true on a first one too (issue 803)
 LINES = {True: f"{CHANGED}preview before you answer.", False: f"{CHANGED}canvas before you answer."}  # of an email, and of anything else
 OWN_MARK = re.compile(r"(Made from chat), [0-9a-f]{8}\.")  # on a permission set (chatbuild): which run wrote it down, another one each time the same design is made ready
 NOT_DESIGN = ("build", "canvas_url", "ledger")  # of a plan: what the scripts note in it, which changes nothing on the form

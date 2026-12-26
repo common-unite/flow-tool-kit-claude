@@ -2,7 +2,19 @@
 
 **Flow Tool Kit 5.10 or later:** Claude Code, and chat after its own yes (Chat's routes), deploy through Builder Request's deployMetadataForm (section 4). Below 5.10 a metadata component is a set of custom metadata records deployed with the Salesforce CLI from a project folder, never from chat. In chat below 5.10, say that plainly and ask whether to build the form now with the questions on their section, reusable afterwards through Import ([record-path.md](record-path.md)), or wait for Claude Code. The version is the one org-catalog reads (`ftkversion.py`), then `builderrequest.available`.
 
-Metadata (the component shapes standard, [../../shared/standards/component-shapes.md](../../../shared/standards/component-shapes.md)) is for a shared component that is final: one update reaches every Form Template, flow and Lightning record page form that uses it, it deploys to every org, moves with the rest of a release, and lives in version control. The price is that every change is a deploy and a **Reset Form Cache**. New work does not start here: it reaches metadata through convert-to-metadata once it is final, or is built as metadata from the start when the person asks for it. An extended metadata component stays metadata.
+Metadata (the component shapes standard, [../../shared/standards/component-shapes.md](../../../shared/standards/component-shapes.md)) is for a shared component that is final: one update reaches every Form Template, flow and Lightning record page form that uses it, it deploys to every org, moves with the rest of a release, and lives in version control. The price is that every change is a deploy and a **Reset Form Cache**.
+
+New work does not start here: it reaches metadata through convert-to-metadata once it is final, or is built as metadata from the start when the person asks for it. An extended metadata component stays metadata.
+
+**Contents**
+
+- 1. Before the first deploy
+- 2. Namespacing: the first deploy fails without it
+- 3. Each record holds a flat `config__c`
+- 4. Deploy it
+- 5. The platform cache: a redeploy does not refresh the form
+- 6. Picklist values: decide before creating fields
+- 7. Checking it
 
 ## 1. Before the first deploy
 
@@ -60,7 +72,11 @@ Build the component JSON once from choices (`component.py build`, the same JSON 
 
 **One Form Component record appears by itself.** After a form deploy that succeeds, Flow Tool Kit saves the form's new version as a `Form_Component__c` record (record type Metadata_Component), as after every save in Form Builder; an inactive form gets none. The question says so before the yes, and the reply counts it (`say_with_it`). It is a version, never a second component. The files route below (`sf project deploy start`) makes none.
 
-**A new form never keeps the name it was sent under**: the org names it and every piece, the way Form Builder names a clone, and `<Name>.deployed.json` keeps each sent name with the org's. Whatever names it later (build-template's binding, through `components[].deployed_name`; a repoint; the next deploy) uses the org's name. **The next deploy of the same JSON is an update**: `deploy-form` and `chatform.py form` read `<Name>.deployed.json` and send the design under the org's names, so the save overwrites that form. A piece left out of the JSON stays on the form; a piece added gets its own name. Delete the record file only to deploy a second, separate form.
+**A new form never keeps the name it was sent under**: the org names it and every piece, the way Form Builder names a clone, and `<Name>.deployed.json` keeps each sent name with the org's. Whatever names it later (build-template's binding, through `components[].deployed_name`; a repoint; the next deploy) uses the org's name.
+
+**The next deploy of the same JSON is an update**: `deploy-form` and `chatform.py form` read `<Name>.deployed.json` and send the design under the org's names, so the save overwrites that form. A piece left out of the JSON stays on the form; a piece added gets its own name.
+
+Delete the record file only to deploy a second, separate form.
 
 To keep a deployed form in source control, pull it afterwards with pull-form, under the org's names.
 

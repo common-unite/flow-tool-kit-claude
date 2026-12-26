@@ -1,6 +1,10 @@
 # Design systems: none for a canvas, one copy per account, updated in place
 
-form-design draws with **FlowToolKit Forms**, this plugin's one design system; Flow Tool Kit (Sites)' design-to-blocks with **FlowToolKit Site Blocks**, that plugin's one. Each ships inside its plugin, in the plugin's own `design-system/` folder, at the version that matches the plugin: the bundles, stylesheets, tokens, cards and packaged photos. Beside it, one skill holds `kits.json`: **ftk-design-system** here, **sites-start** in Flow Tool Kit (Sites). There is nothing to download or attach. `ds_install.py` finds ftk-design-system beside this one in every install layout (`ftk-design-system/`, or `<plugin>:ftk-design-system/` where claude.ai mounts each skill on its own); for Site Blocks, pass `--kits-dir <the sites-start folder>` on every command below. The folders may be read-only: `prepare` copies the files out before it changes anything.
+form-design draws with **FlowToolKit Forms**, this plugin's one design system; Flow Tool Kit (Sites)' design-to-blocks with **FlowToolKit Site Blocks**, that plugin's one. Each ships inside its plugin, in the plugin's own `design-system/` folder, at the version that matches the plugin, so there is nothing to download or attach.
+
+- Beside it, one skill holds `kits.json`: **ftk-design-system** here, **sites-start** in Flow Tool Kit (Sites).
+- `ds_install.py` finds ftk-design-system beside this one in every install layout. For Site Blocks, pass `--kits-dir <the sites-start folder>` on every command below.
+- The folders may be read-only: `prepare` copies the files out before it changes anything.
 
 **A canvas never needs an installed design system.** The canvas run writes the design system files from the plugin's own kit into the canvas, once: a form canvas in chat and in Claude Code when the project config has no link, a site canvas in chat. So drawing never installs, updates or looks for a copy.
 

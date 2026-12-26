@@ -15,6 +15,8 @@ Step 8. Walk the section in the form, as each audience:
 7. **Review**: on the review page, the section shows read-only.
 8. **Another section invalid**: leave a required field empty elsewhere on the page and continue; the page stays and the section comes back filled in.
 
+A guest walk that prefills a record shows only the fields the guest's profile and permission sets can read.
+
 ## What the check reads
 
 Step 5:
@@ -23,4 +25,17 @@ Step 5:
 python3 scripts/flowsection.py check force-app/main/default/flows/<api_name>.flow-meta.xml --audiences guest,portal
 ```
 
-Errors stop the work; fix every one. It checks the contract (names, types, input and output), the three outputs the page section picklist needs, a write onto `record.<Field>` (a warning: safe from 5.3), the review route, buttons that listen to the page (one listener per screen), the button handoff (the clicked label returned on finish, the first screen's Back left as a Next with the Back label and routed by a Switch, a required native input on the first screen, a Finish button bound to `buttonLabel_Finish`, typed Back or Save Progress labels, a Save Progress Switch on several screens), rows handed back in a way that can drop saved rows without `IsDeleted`, a System Mode read that reaches a screen without the FLS Record(s) Sanitizer, the template's sample forms left in place, decision labels, descriptions, em-dashes and issue numbers, every reference resolving (a rename that missed a formula), names that differ only in case (Flow rejects them), records written from the section, and, for guest or portal audiences, that the flow requires permission to run. Read every warning.
+Errors stop the work; fix every one. It checks:
+
+- the contract (names, types, input and output), the three outputs the page section picklist needs;
+- a write onto `record.<Field>` (a warning: safe from 5.3);
+- the review route, and buttons that listen to the page (one listener per screen);
+- the button handoff (the clicked label returned on finish, the first screen's Back left as a Next with the Back label and routed by a Switch, a required native input on the first screen, a Finish button bound to `buttonLabel_Finish`, typed Back or Save Progress labels, a Save Progress Switch on several screens);
+- rows handed back in a way that can drop saved rows without `IsDeleted`;
+- a System Mode read that reaches a screen without the FLS Record(s) Sanitizer;
+- the template's sample forms left in place, decision labels, descriptions, em-dashes and issue numbers;
+- every reference resolving (a rename that missed a formula), names that differ only in case (Flow rejects them);
+- records written from the section;
+- for guest or portal audiences, that the flow requires permission to run.
+
+Read every warning.

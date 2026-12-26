@@ -2,9 +2,17 @@
 
 The rest of [contract.md](contract.md), on a page of its own so each prints whole in one command.
 
+## Where a Flow Section lives
+
+- A **Form Template Page Section** whose **Component Type** is **Flow** (`FlowToolKit__Component_Type__c` = `Flow`) and whose **Flow API Name** (`FlowToolKit__FlowApiName__c`) names the flow. The section's header, frame and visibility rule work as on any section; on the review page a Flow section draws no header (the section, `showContentHeader`).
+- The section editor's **Flow** picklist lists active screen flows (not templates) whose active version has the three outputs `isValid`, `buttonClickedLabel` and `record`, each available for output, spelled exactly so: the query matches names case for case (the input probe, `Form_Flow_Utility.queryActiveFlowSectionFlows`). A flow without them is not listed (a value saved earlier still shows, marked as not listed). A flow activated a moment ago appears after the page reloads.
+- A flow name without a namespace matches your own flow first (`Form_Flow_Utility.queryActiveFlowVersion`, unmanaged before managed), so `Form_Section_Shift_Picker` finds the flow in your org.
+
 ## The second host: a flow inside a form component
 
-A form component (Form Builder) section of type flow screen runs a flow named in its `flowApiName__c`. There the form passes only `record` (on the component's own object) and `SectionQualifiedApiName`, reads back only `isValid` (false holds the form), and hands no record back; it gets no labels and no trigger name, and its finish restarts the interview (`lwc/flowForm/flowForm.html`, `c-flow-form-screen-flow`; the host, `flowFinishBehavior`). Inside a repeater's row form it runs once per row with that row's record. Use it only for a self-contained check. Everything else on this page is about page sections, which is what this skill builds.
+A form component (Form Builder) section of type flow screen runs a flow named in its `flowApiName__c`. There the form passes only `record` (on the component's own object) and `SectionQualifiedApiName`, reads back only `isValid` (false holds the form), and hands no record back; it gets no labels and no trigger name, and its finish restarts the interview (`lwc/flowForm/flowForm.html`, `c-flow-form-screen-flow`; the host, `flowFinishBehavior`).
+
+Inside a repeater's row form it runs once per row with that row's record. Use it only for a self-contained check. Everything else on this page is about page sections, which is what this skill builds.
 
 ## What the packaged template carries
 

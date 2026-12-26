@@ -1,5 +1,9 @@
 # The review canvas: create, upload, publish, check
 
+## What start_site.py writes
+
+It writes `_site/<slug>/site.json`: the site type (LWR or Aura, from the org or the person's answer: every page is drawn with that type's own stylesheet), palette, fonts, logo and photos from the brand kit (the images listed in `assets` for upload), the edition, the audiences per page, and the navigation. It prints what it took from where and what is still open, including the pages the org's platforms suggest.
+
 ## What a run writes
 
 | File | What it is |
@@ -16,7 +20,9 @@ Keep the whole `design/` folder in the project beside `site.json`, never in a te
 
 ## How the canvas mounts the real components
 
-Each page artboard loads the design system (`ds/sb/components/bundle.js` and its stylesheet, icons and illustrations) and mounts `<x-import component-from-global-scope="SB.Page">` > `SB.Section` > `SB.Column` > `SB.Block` (and `SB.Tabs`, `SB.RichContent`, `SB.HtmlEditor`, `SB.Repeater`, `SB.FormSlot`, `SB.Divider`), each one's props from `renderVals()` through `dc-props`. `sb-1280.js` and `sb-390.js` call `SB.previewAt(width)`, which settles the bundle's width media queries in JavaScript, so the phone artboard is a real 390px layout. An LWR site loads `bundle-lwr.css` and an Aura site `bundle.css`, never both, and `sb-site.js` draws the LWR page structure for an LWR site. Three details the generator handles: no whitespace between nested `x-import` tags (a text child makes `SB.Page` throw); the canvas wraps each mounted component in a `display: contents` element, so `sb-site.js` hands `SB.Section` its Columns directly; and `SB.assetBase` is absolute.
+Each page artboard loads the design system (`ds/sb/components/bundle.js` and its stylesheet, icons and illustrations) and mounts `<x-import component-from-global-scope="SB.Page">` > `SB.Section` > `SB.Column` > `SB.Block` (and `SB.Tabs`, `SB.RichContent`, `SB.HtmlEditor`, `SB.Repeater`, `SB.FormSlot`, `SB.Divider`), each one's props from `renderVals()` through `dc-props`. `sb-1280.js` and `sb-390.js` call `SB.previewAt(width)`, which settles the bundle's width media queries in JavaScript, so the phone artboard is a real 390px layout.
+
+An LWR site loads `bundle-lwr.css` and an Aura site `bundle.css`, never both, and `sb-site.js` draws the LWR page structure for an LWR site. Three details the generator handles: no whitespace between nested `x-import` tags (a text child makes `SB.Page` throw); the canvas wraps each mounted component in a `display: contents` element, so `sb-site.js` hands `SB.Section` its Columns directly; and `SB.assetBase` is absolute.
 
 ## Create the canvas, once per site
 
@@ -58,8 +64,12 @@ Before every later publish, read the canvas first (`read`, `project/canvas.json`
 
 **In Claude Code**, two headless checks (Node and Playwright):
 
-- `node scripts/site_review.cjs check _site/<slug>/design` draws each artboard of `review.html` alone in a window of its own width, so the phone artboard gets a real 390px viewport, and measures it. It fails, naming the artboard, the width, the section and the element, on: anything past the right or left edge; text cut off by a box that hides its overflow; cards more than one across on a phone (a Repeater, or a Cards, Pricing or Record Card grid); a heading, a button, a card's title, value or button, or a Repeater's empty message that was given and is not drawn; console errors, unknown components and broken images. "0 problem(s)" means every artboard passed all of them. It screenshots each one into `design/render/` and needs nothing from the canvas.
-- After publishing, read the canvas's own runtime once (Artifact `read`, `path` `artifact-type/dc-runtime.js`), then `node scripts/site_review.cjs site _site/<slug>/design <dc-runtime.js> <screenshot folder>`. It plays every artboard at its frame size, serving uploads from `site.json` as the canvas serves `/_blob/` urls, and prints one line each: console errors, missing files, broken images, any image that is not an upload, unresolved components, clipped content, whether each section's height matches the measured render, and the edge, cut-off text and card measurements above. Every line must say `ok`.
+- `node scripts/site_review.cjs check _site/<slug>/design` draws each artboard of `review.html` alone in a window of its own width, so the phone artboard gets a real 390px viewport, and measures it.
+
+  It fails, naming the artboard, the width, the section and the element, on: anything past the right or left edge; text cut off by a box that hides its overflow; cards more than one across on a phone (a Repeater, or a Cards, Pricing or Record Card grid); a heading, a button, a card's title, value or button, or a Repeater's empty message that was given and is not drawn; console errors, unknown components and broken images. "0 problem(s)" means every artboard passed all of them. It screenshots each one into `design/render/` and needs nothing from the canvas.
+- After publishing, read the canvas's own runtime once (Artifact `read`, `path` `artifact-type/dc-runtime.js`), then `node scripts/site_review.cjs site _site/<slug>/design <dc-runtime.js> <screenshot folder>`.
+
+  It plays every artboard at its frame size, serving uploads from `site.json` as the canvas serves `/_blob/` urls, and prints one line each: console errors, missing files, broken images, any image that is not an upload, unresolved components, clipped content, whether each section's height matches the measured render, and the edge, cut-off text and card measurements above. Every line must say `ok`.
 
 Then open every screenshot and look. **In chat**, open the published canvas and look at every artboard at both widths, top to bottom. A canvas swapped while open can show a stale render; reload before judging. Look once, at the end of a round of changes (after its last publish), never after each publish in between.
 
@@ -67,13 +77,17 @@ Then open every screenshot and look. **In chat**, open the published canvas and 
 
 Some organizations turn the Design and Design System types off. The run still writes `design/review.html`: the brand board, every page at the chosen width (a Desktop 1280 and Phone 390 switch at the top), the states, the Section jobs checklist and Content to collect, with React, the bundle, the styles, only the icons used and the images drawn inlined. Publish it as an ordinary artifact or hand it over as a file; the review then happens in comments on that artifact or in the conversation, and every change still goes into `page.json` first.
 
+## What the generator refuses
+
+It refuses, naming the section, a block key or value the package does not take, a 5.10 block in an older org, an unknown type, a column set that is not one to four adding to 12, a Repeater without its object and card or with a field or filter the org would refuse, and HTML Editor or Rich Content markup that runs code or loads another document. Exit 3 means only that the Site Blocks kit itself is missing (install the whole plugin, or pass `--kit`).
+
 ## What the generator draws
 
 SKILL.md, step 2, item 3: `python3 -I scripts/build_site_review.py --site _site/<slug> [--mode chat]`. It draws a Brand artboard, each page at 1280 and beside it at 390, each `_design.states` entry, the page under each Form Slot that opens as a pop-up on load (`<page>-popup-<form>`, the pop-up drawn open over the whole page), a Section jobs artboard with the handoff checklist, and a Content to collect artboard; it writes `design/publish-batches.json`, `design/uploads.json` and `design/review.html`.
 
 ## Where it runs
 
-SKILL.md, Where it runs.
+**Is Design on?** On any Claude plan, the review canvas is a Design artifact, so the person needs Design turned on for their claude.ai account (in an organization, an admin may enable it) to see and comment on it. Check it then: a session with no Artifact tool, or whose tool lists no Design type, cannot publish the canvas, so say which of the two in one line, with where the canvas works (claude.ai chat, or Claude Code signed in to claude.ai), and never offer to publish it. With both, publish, and report a refusal in its own words before handing over the page.
 
 Node and Playwright (`npx -y playwright@1.47.2 install chromium` once; on Claude Code on the web, allow the npm registry in the environment's network settings) run the measure and render checks; without them the generator estimates heights and says so.
 

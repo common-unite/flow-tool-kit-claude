@@ -1,9 +1,10 @@
 """The way to a confirmed kit, one step after another: `brandkit.py start` and `brandkit.py confirm` (issue 788).
 
 Every run prints the next command with everything in it, and every refusal says what is missing and prints the command that goes on.
-Nothing is saved before the last one: `confirm` shows the draft and asks whose the kit is; with that answer it asks where it goes;
-with that one, `--confirmed` and the draft's id write it. The id is made from every value the save writes, so a draft that changed is
-shown again. What no script here can see is whether the chat showed the draft or the picker to the person.
+`confirm` asks whose a new kit is (a saved one says it), shows the draft with one question, and saves only when the person's reply to it is
+a plain yes: `--their-words`, with the draft's id, read by the plugin's one rule (plainyes.py). The id is made from every value the save
+writes, so a draft that changed is shown again. What no script here can see is whether the chat showed the draft, or whether the
+person typed those words.
 """
 import hashlib
 import json
@@ -17,10 +18,14 @@ sys.path.insert(0, str(HERE))  # found under python3 -I too
 import brandkit  # noqa: E402
 import brandvalues  # noqa: E402
 import kitupdate  # noqa: E402
+import plainyes  # noqa: E402  shared: the one rule for a yes
 import siblings  # noqa: E402
+import theirreply  # noqa: E402
 SHOWN = "picker-shown.json"  # the link of the picker the person was given, beside it; a new picker takes it away
+ASKED = "draft-shown.json"  # the id of the draft whose question is open, and each reply to it that was no plain yes
 STARTED = "organization.json"  # whose folder it is, written by start
-SAVED_COPY = "saved-kit.json"
+SAVED_COPY, SAVED_RECEIPT = "saved-kit.json", "saved-confirmed.json"
+ANSWERED = "answered.json"  # whose it is, said before the picks are made again: the next run of make_picker.py prints it back, once
 PICKED = ("picker", "recommendations", "numbers")  # picks.json's `from`: the picker page, or `brandkit.py picks`
 NAME_OPTIONS = ("--org", "--design", "--name")
 SYSTEM_FILES = ("design-system.json", "tokens.json", "README.md", "brand.json")
@@ -133,23 +138,31 @@ def start(org, site=None, program=None, previous_file=None, brands="_brand"):
                    + f"\n{org} is another organization, with a kit of its own:\n  " + script("brandkit.py", "start", f"--org={org}", *(options or ["--site=<its main website>"])))
     org = (org or (previous or {}).get("brandName") or "").strip()
     site = site or (previous or {}).get("source")
-    if not org or not site:
+    if not org or not site and not previous:
         raise Stop("Ask the person for " + " and ".join(x for x, there in (("the organization's name", org), ("its main website", site)) if not there)
-                   + f". That reply says this line: {siblings.version_line()}\nThen run:\n  "
+                   + f". That reply opens with this line, by itself: {siblings.version_line()}\nThen run:\n  "
                    + script("brandkit.py", "start", f"--org={org or '<name>'}", f"--site={site or '<website>'}", *([f"--program={program}"] if program else []), *kept))
     folder = pathlib.Path(brands) / folder_name(brands, org, (previous or {}).get("design"), previous)
     folder.mkdir(parents=True, exist_ok=True)
+    (folder / ANSWERED).unlink(missing_ok=True)  # said of an earlier draft, which was left
     (folder / STARTED).write_text(json.dumps({"name": org, **({"design": previous["design"]} if (previous or {}).get("design") else {}), "site": site}, ensure_ascii=False) + "\n", encoding="utf-8")
     crawl = folder / "site-crawl.json"
-    lines = [f"The first reply in this chat says this line, once, whatever else it says: {siblings.version_line()}",
+    lines = [f"Your first reply in this chat opens with this line, by itself, before anything else you say: {siblings.version_line()}",
              f"The brand's folder, for every command: {folder}"]
     if previous:
         lines.append(f"An update of version {previous.get('version')}: what the kit has stays, unless the person changes it.")
+        if in_a_system(previous_file):
+            lines += ["They named what to change (a color, the corners, a font): no website and no picker. Run this, and go on with what it prints:",
+                      "  " + script("make_picker.py", folder, "--no-page", *kept), "They want to look at the website or choose again:"]
     else:
         lines += ["1. Look for the kit that exists: its link in flow-tool-kit.json, else list the account's artifacts, save the list as list.json and run",
                   "  " + script("brand_system.py", "find", "--artifacts", "list.json", f"--org={org}"),
                   "  Found: read its files into current/project/ and run this, which updates it. None: go on.",
                   "  " + script("brandkit.py", "start", *options, "--previous=current/project/brand-kit.json")]
+    if previous:
+        lines.append(f"The website {'cannot be reached, or they do not want it read' if site else 'is not in the kit, and nobody knows it'}: go to {2 if site else 'the picker'}, which is then made from the saved kit alone.")
+    if not site:
+        return [*lines, "Make the picker. It prints how to show it:", "  " + script("make_picker.py", folder, "--chat", *kept), "They know the website, and want it read:", "  " + script("brandkit.py", "start", "--site=<website>", *kept)]
     lines += [f"{'1' if previous else '2'}. Read the website. In chat with Claude in Chrome: references/site-scan-chat.md. In Claude Code, and in chat when the person chose to go without Chrome:",
               "  " + script("site_crawl.py", site, *([f"--program={program}"] if program else []), f"--name={org}", f"--out={crawl}"),
               "  " + script("site_styles.py", f"--crawl={crawl}", f"--out={folder / 'site-styles.json'}"),
@@ -173,12 +186,32 @@ def system_folder(previous_file):
     return folder.parent if folder and folder.name == "project" else None
 
 
+def in_a_system(previous_file):
+    """The saved kit was read from its design system: what an update goes onto."""
+    system = system_folder(previous_file)
+    return bool(system and (system / "project" / "design-system.json").is_file())
+
+
+def not_vouched_for(previous_file):
+    """Why nothing here shows that a person said yes to this kit's values, as one sentence; None when its publish or its confirm step does."""
+    file = pathlib.Path(previous_file).resolve()
+    kit, receipt = read_json(file), read_json(file.with_name(SAVED_RECEIPT if file.name == SAVED_COPY else brandkit.RECEIPT))
+    if kit.get("digest") and kit["digest"] == brandkit.digest_of(kit):
+        return None
+    if receipt.get("from") in ("picks", "artifact") and receipt.get("mark") == brandkit.confirmation_mark(kit):
+        return None
+    return ("The kit's file was changed after it was published, and not on its page, so this lists the whole kit and not only what changes." if kit.get("digest") else
+            "The kit's file does not show that anyone said yes to it (an older version of this plugin made it, or it was written by hand), so this lists the whole kit and not only what changes.")
+
+
 def saved_copy(folder, previous_file):
     """The saved kit's file, absolute. One in this brand's own folder (kit_artifact.py read) is where the new kit is written, so it is
     kept beside it under another name first."""
     file, copy = pathlib.Path(previous_file).resolve(), pathlib.Path(folder).resolve() / SAVED_COPY
     if file == copy.with_name("brand-kit.json"):
         copy.write_bytes(file.read_bytes())
+        receipt = copy.with_name(brandkit.RECEIPT)
+        copy.with_name(SAVED_RECEIPT).write_bytes(receipt.read_bytes() if receipt.is_file() else b"{}")  # the new kit's takes its place
         return copy
     return file
 
@@ -197,6 +230,26 @@ def kit_mark(kit):
     return hashlib.sha256(json.dumps(kit, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
 
 
+def answered(folder):
+    """Whose it is, as `confirm` was told before it had the picks made again. Good for one run."""
+    file = pathlib.Path(folder) / ANSWERED
+    try:
+        said = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    file.unlink()
+    return [x for x in said if isinstance(x, str) and x.startswith(("--whose=", "--design="))] if isinstance(said, list) else []
+
+
+def set_aside(picks_file):
+    """The picks under another name, so no later draft carries them. The name, or None when there were none."""
+    file = pathlib.Path(picks_file)
+    if not file.is_file():
+        return None
+    number = next(n for n in range(1, 10_000) if not file.with_name(f"picks-older-{n}.json").exists())
+    return file.rename(file.with_name(f"picks-older-{number}.json")).name
+
+
 def md5(path):
     return hashlib.md5(pathlib.Path(path).read_bytes()).hexdigest() if path and pathlib.Path(path).is_file() else None
 
@@ -207,23 +260,30 @@ class Route:
     def __init__(self, a):
         self.a, self.candidates_file, self.picks_file = a, pathlib.Path(a.candidates), pathlib.Path(a.picks)
         self.gathered = self.candidates_file.resolve().parent
-        self.notes = []
+        self.notes, self.picks = [], {}
 
     def command(self, *more, picker=False, as_found=True):
-        """`confirm` again, with what every run needs."""
+        """`confirm` again, with what every run needs, whose it is among it once the person said so."""
         a = self.a
+        more = more if any(x.startswith("--whose=") for x in more) else (*self.answers(), *more)
         return "  " + script("brandkit.py", "confirm", near(self.candidates_file), near(self.picks_file), *([f"--previous={near(self.previous_file)}"] if self.previous_file else []),
                              *(["--as-found"] if a.as_found and as_found else []), *([f"--picker={a.picker}"] if picker and a.picker else []), *more)
 
     def picks_command(self, *more):
         return "  " + script("brandkit.py", "picks", near(self.candidates_file), "--out", near(self.picks_file), *more)
 
+    def remake(self, *options):
+        """The command that makes the picks again. It prints a `confirm` of its own, which must carry whose it is too."""
+        if self.a.whose and self.gathered.is_dir():
+            (self.gathered / ANSWERED).write_text(json.dumps(self.answers(), ensure_ascii=False) + "\n", encoding="utf-8")
+        return script("make_picker.py", near(self.gathered), *options)
+
     def read(self):
         a = self.a
         self.previous_file = a.previous
         if not self.candidates_file.is_file():
-            raise Stop(f"{self.candidates_file} is not there: the picker was not made. Run:\n  " + script("make_picker.py", near(self.gathered), "--chat", *([f"--previous={a.previous}"] if a.previous else [])))
-        self.candidates = self.json(self.candidates_file, "Make the picker again:\n  " + script("make_picker.py", near(self.gathered), "--chat", *([f"--previous={a.previous}"] if a.previous else [])))
+            raise Stop(f"{self.candidates_file} is not there: the picker was not made. Run:\n  " + self.remake("--chat", *([f"--previous={a.previous}"] if a.previous else [])))
+        self.candidates = self.json(self.candidates_file, "Make the picker again:\n  " + self.remake("--chat", *([f"--previous={a.previous}"] if a.previous else [])))
         made_with = self.candidates.get("previousFile")
         if a.previous and made_with and pathlib.Path(made_with).name == SAVED_COPY and pathlib.Path(a.previous).resolve() == self.gathered / "brand-kit.json":
             a.previous = made_with  # that file may be the new kit by now
@@ -231,8 +291,11 @@ class Route:
         self.previous, self.edits = saved_now(self.previous_file, self.command().strip()) if self.previous_file else (None, {})
         self.whole_system()
         if self.previous and (self.candidates.get("defaults") or {}) and self.candidates.get("kitMark") != kit_mark(self.previous):
-            raise Stop("The picker was not made from this saved kit as it is now, so it does not show what the kit has. Make it again, and show it:\n  "
-                       + script("make_picker.py", near(self.gathered), "--chat", f"--previous={near(self.previous_file)}"))
+            again = f"--previous={near(self.previous_file)}"
+            raise Stop("The picker was not made from this saved kit as it is now, so it does not show what the kit has.\n"
+                       + ("" if not in_a_system(self.previous_file) else "They named the change in this chat: they need no picker, and none is published. Run these three, with the change in the second, and show the draft the last one prints:\n  "
+                       + self.remake("--no-page", again) + "\n" + self.picks_command("--numbers=") + " --set=<key>=<value>\n" + self.command() + "\n")
+                       + "They choose in the picker: make it again, publish it and give its link before any draft:\n  " + self.remake("--chat", again))
         self.see_picker()
         self.picks = self.json(self.picks_file, "Read the document the picker saved into it again, as it came. On \"go with your recommendations\" run:\n" + self.picks_command("--numbers=")
                                + "\nThen run:\n" + self.command())
@@ -240,7 +303,7 @@ class Route:
         if self.picks.get("of") != brandkit.candidates_mark(self.candidates) and (self.picks.get("of") or by_page or (self.gathered / "brand-picker.html").is_file() and self.picks.get("from") in PICKED):
             raise Stop("picks.json was made from another scan's pictures, and its numbers mean others here. Show the person the picker that is here now, and read its document. "
                        "On \"go with your recommendations\", or when the picker saved nothing, run:\n" + self.picks_command("--numbers=") + "\nThen run:\n" + self.command()
-                       + "\nThe picker and how to show it:\n  " + script("make_picker.py", near(self.gathered), "--chat", *([f"--previous={near(self.previous_file)}"] if self.previous_file else [])))
+                       + "\nThe picker and how to show it:\n  " + self.remake("--chat", *([f"--previous={near(self.previous_file)}"] if self.previous_file else [])))
         if a.as_found and by_page:
             shown = (self.gathered / SHOWN).is_file()
             raise Stop("The person chose these in the picker, so they are not \"as found\". Go on with their picks:\n" + self.command(as_found=False) + ("" if shown else " --picker=<its link>"))
@@ -259,7 +322,7 @@ class Route:
                        + self.command(picker=True)
                        + ("\nOnly when it was read from an older \"<Organization> brand kit\" page, which has none of them and is never updated: its kit goes into a new design system. Run both:\n"
                           f"  cp -R {shlex.quote(str(near(system / 'project')))} {shlex.quote(str(page))}\n  "
-                          + script("make_picker.py", near(self.gathered), "--chat", f"--previous={page / 'brand-kit.json'}") if len(missing) == len(SYSTEM_FILES) else ""))
+                          + self.remake("--chat", f"--previous={page / 'brand-kit.json'}") if len(missing) == len(SYSTEM_FILES) else ""))
 
     def json(self, path, way_on):
         try:
@@ -298,18 +361,34 @@ class Route:
 
     def answer(self):
         """Whose kit it is: `design` for one form's, none for the organization's."""
-        a, picks = self.a, self.picks
+        a, picks, saved = self.a, self.picks, (self.previous or {}).get("design")
         self.org = picks.get("brandName") or (self.previous or {}).get("brandName") or self.candidates.get("brandName") or "<Organization>"
+        self.known = bool(a.whose or self.previous)  # a saved kit says whose it is, so it is not asked again
+        self.unvouched = not_vouched_for(self.previous_file) if self.previous else None
+        self.titled = self.title_now()
         if a.whose == "form":
-            design = a.design or picks.get("design") or (self.previous or {}).get("design")
+            design = a.design or picks.get("design") or saved
             if not design:
-                raise Stop("Just this form: the kit is named after the form or the program. Run:\n" + self.command("--whose=form") + f' --design="<its name>" --draft={a.draft}')
-            saved = (self.previous or {}).get("design")
-            self.picks = {**picks, "design": saved if saved and same_name(saved, design) else design}
-        elif a.whose == "organization":
-            self.picks = {k: v for k, v in picks.items() if k != "design"}
-        else:  # not asked yet: the values are shown as the kit they come from
-            self.picks = {**{k: v for k, v in picks.items() if k != "design"}, **({"design": self.previous["design"]} if (self.previous or {}).get("design") else {})}
+                raise Stop("Just this form: the kit is named after the form or the program. Run:\n" + self.command("--whose=form") + ' --design="<its name>"')
+        else:
+            design = None if a.whose else saved
+        if self.titled and design and same_name(self.titled, f"{self.previous['brandName']} {design} design"):
+            self.previous["design"] = saved = design  # the design system's own title, and the person, say so: the file had lost it
+        design = saved if saved and design and same_name(saved, design) else design
+        self.picks = {**{k: v for k, v in picks.items() if k != "design"}, **({"design": design} if design else {})}
+
+    def title_now(self):
+        """The design system's title, when it is not the one this kit has: whose the kit is, is then the person's to say."""
+        system = system_folder(self.previous_file)
+        title = read_json(system / "project" / "design-system.json").get("title") if self.previous and system else None
+        if not title or same_name(title, brandkit.title(self.previous)):
+            return None
+        found = re.fullmatch(rf"{re.escape(str(self.previous.get('brandName')))} (.+) design", str(title), re.I)
+        if not self.a.whose:
+            raise Stop(f"Nothing is saved: the design system is titled \"{title}\", and the kit in it is \"{brandkit.title(self.previous)}\". Ask the person whose it is, and end the turn: the whole organization's, or one form's.\n"
+                       "The organization's. Run:\n" + self.command("--whose=organization") + "\nOne form's or program's. Run:\n"
+                       + self.command("--whose=form", *([f"--design={found[1]}"] if found else [])) + ("" if found else ' --design="<its name>"'))
+        return title
 
     def build(self):
         """The kit as it would be saved, its new pictures, and where every picture comes from."""
@@ -317,6 +396,7 @@ class Route:
         name = folder_name(self.gathered.parent, self.org, design, self.previous, self.gathered)
         self.folder = self.gathered if self.gathered.name == name else self.gathered.parent / name
         self.kit, self.new, self.notes = brandkit.confirm(self.candidates, self.picks, self.previous, self.a.today, False, name)
+        self.notes = [*(self.candidates.get("leftOut") or []), *self.notes]
         self.too_light = [k for k in brandkit.too_light(self.kit) if self.kit["colors"][k] == ((self.previous or {}).get("colors") or {}).get(k)]
         problems = brandkit.validate(self.kit, self.too_light)
         if problems:
@@ -332,6 +412,8 @@ class Route:
                 self.from_saved(role, address.removeprefix("saved kit: "))
             elif "://" not in address:  # a file the person gave
                 self.sums[role] = md5(address)
+        if self.same and self.previous.get("bannerFocal") != self.kit.get("bannerFocal") and "banner" in self.kit["images"] and "banner" not in self.new:
+            self.from_saved("banner", "banner")  # the header is cut from it again
         for role in self.kept:  # a design system of its own: the saved pictures go in as new
             self.from_saved(role, role)
             for key in ("file", "md5"):
@@ -351,13 +433,9 @@ class Route:
         found = brand_system.kit_file(beside, self.previous, role)
         return str(found or beside / ((self.previous["images"].get(role) or {}).get("file") or f"{role.replace('/', '-')}.png"))
 
-    def id(self, *answers):
-        """The mark of everything a save writes. Before the answers: every value and picture, whoever's it is."""
-        own = () if answers else ("version", "slug", "design")
-        content = {"kit": {k: v for k, v in self.kit.items() if k not in ("confirmedOn", *own)}, "files": self.files if answers else self.new, "how": self.how(), "answers": answers,
-                   "system": self.home(), "sums": self.sums if answers else {}, "bytes": self.bytes if answers else {}}
-        if not answers:
-            content["kit"]["images"] = {r: {k: v for k, v in e.items() if k not in ("file", "md5")} for r, e in self.kit["images"].items()}
+    def id(self):
+        """The mark of everything a save writes, and of where it goes."""
+        content = {"kit": {k: v for k, v in self.kit.items() if k != "confirmedOn"}, "files": self.files, "how": self.how(), "system": self.home(), "sums": self.sums, "bytes": self.bytes}
         return hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
 
     def home(self):
@@ -378,15 +456,44 @@ class Route:
     def how(self):
         """How the pictures were taken: what the receipt keeps, and what the draft says."""
         came = "picker" if self.picks.get("savedAt") else "by-hand"  # a page published before the mark, or no picker at all
+        if self.previous and not self.a.as_found and came != "picker" and self.picks.get("from") in PICKED[1:] and not (self.gathered / "brand-picker.html").is_file():
+            return "asked"  # make_picker.py --no-page: a change the person named in the chat
         return "as-found" if self.a.as_found else self.picks["from"] if self.picks.get("from") in PICKED else came
 
-    def whose(self, answer, design=None):
-        return self.command(f"--whose={answer}", *([f"--design={design}"] if design else []), f"--draft={self.id()}")
+    def answers(self):
+        """The answer to whose it is, as the next command has it; a saved kit's own needs none."""
+        design = self.a.design or self.picks.get("design")
+        return [f"--whose={self.a.whose}", *([f"--design={design}"] if design and self.a.whose == "form" else [])] if self.a.whose else []
 
     # -- what is printed
 
+    def whose(self):
+        """A new kit's first run: whose it is. Its answer saves nothing."""
+        return [*self.nameless(), "Nothing is saved, and there is no draft yet: a new kit has to say whose it is. Ask this one question by itself, in no other question, and end the turn.",
+                "When the person already said whose it is, ask nothing and run that answer's command now:", question("First: whose it is", self.org),
+                "On A run:", self.command("--whose=organization"), "On B run:", self.command("--whose=form") + ' --design="<the form or program>"',
+                "Neither saves: it prints the draft, and the question whose yes does."]
+
+    def nameless(self):
+        if not self.kit.get("placeholder"):
+            return []
+        raise Stop("\n".join([*(f"note: {note}" for note in self.notes), f"Nothing is saved, and nothing can be: {self.kit['brandName']} is a placeholder, not the organization's name. "
+                              "Ask for the real one first, and end the turn. Then run both:", *self.name_commands()]))
+
+    def others(self):
+        """The saved kit's values for somebody else: only on the person's own words."""
+        if not self.same:
+            return []
+        return [*(["Only when the person asked for it as the organization's kit, a design system of its own:", self.command("--whose=organization")] if self.previous.get("design") else []),
+                "Only when the person asked for it for one form or program, as a design of its own:", self.command("--whose=form") + ' --design="<its name>"']
+
+    def changes(self):
+        return kitupdate.changes(self.previous, self.kit, self.new)
+
     def draft(self):
-        """The first run, and what a refused id shows again: the values, then whose the kit is."""
+        """The values, and the one question whose plain yes saves them."""
+        self.nameless()
+        title = brandkit.title(self.kit)
         lines = [f"note: {note}" for note in self.notes]
         if self.edits:
             lines.append("note: changed on the kit's page since it was saved, and kept unless it is listed below: " + "; ".join(
@@ -394,53 +501,101 @@ class Route:
                 + (f" {self.previous[k.split('.')[0]][k.split('.')[1]]}" if not k.startswith("images.") else ", picture deleted" if v == "gone" else ", picture replaced")
                 for k, v in self.edits.items() if not k.endswith("Stack")))
         for key in ("source", "programPage"):
-            if self.previous and key not in self.picks and self.candidates.get(key) and self.candidates[key] != self.previous.get(key):
-                lines += [f"Only when the person wants this scan's address for the {kitupdate.LABELS[key].lower()}:", self.picks_command(f"--set={key}={self.candidates[key]}"), self.command()]
-        if self.previous:
-            changed = kitupdate.changes(self.previous, self.kit, self.new)
+            if self.previous and not self.unvouched and key not in self.picks and self.candidates.get(key) and self.candidates[key] != self.previous.get(key):
+                lines += [f"Only when the person wants this scan's address for the {kitupdate.LABELS[key].lower()}:", self.picks_command(f"--set={key}={self.candidates[key]}"), self.command(*self.answers())]
+        written = [f"{key}: {text}" for key, text in (self.picks.get("notes") or {}).items()] if isinstance(self.picks.get("notes"), dict) else []
+        written += [str(self.picks["extra"])] if self.picks.get("extra") else []
+        if written:
+            lines.append("note: written in the picker, and no value by itself: " + "; ".join(written) + ". What it asks of a kit is a change of the picks, made before this is shown. Tell them what a kit cannot hold.")
+        if self.titled and self.same:
+            lines.append(f"note: the design system is titled \"{self.titled}\" now, and gets the title \"{title}\"." if not same_name(self.titled, title) else f"note: the kit's file did not say it is for {self.kit.get('design')}, as the design system's title does. It says so again.")
+        if self.previous and self.unvouched:
+            changed = self.changes()
+            lines += [f"DRAFT, nothing is saved yet: {title}. {self.unvouched} Show the person every line:", *(f"  {x}" for x in kitupdate.everything(self.kit, self.where_from()))]
+            lines += ["What is different in it from that file:", *(f"  {x}" for x in changed)] if changed else []
+        elif self.previous:
+            changed = self.changes()
             if not changed:
-                return [*lines, "Nothing changes in the saved kit: say so, and publish nothing.",
-                        *(["Only when the person wants it as the organization's kit, a design system of its own:", self.whose("organization")] if self.previous.get("design") else []),
-                        "Only when the person wants it for one form or program, as a design of its own:", self.whose("form") + ' --design="<its name>"']
-            lines += [f"DRAFT, nothing is saved yet. What this changes in the saved kit, version {self.previous.get('version')}:", *(f"  {x}" for x in changed),
-                      "Everything else stays as it is: show the person these changes and nothing else of the kit."]
+                return [*lines, "Nothing changes in the saved kit: say so, and publish nothing.", *self.others()]
+            lines += [f"DRAFT, nothing is saved yet. What this changes in the saved kit, version {self.previous.get('version')}:" if self.same else
+                      f"DRAFT, nothing is saved yet. {title}, a design system of its own: the saved kit it starts from is not touched. What is different from it:",
+                      *(f"  {x}" for x in changed), "Everything else stays as it is: show the person these changes and nothing else of the kit."]
         else:
-            lines += ["DRAFT, nothing is saved yet. Show the person:", *(f"  {x}" for x in kitupdate.everything(self.kit, self.files))]
-        if self.kit.get("placeholder"):
-            return [*lines, "Nothing can be saved under a placeholder name. Ask for the organization's real name first, and end the turn. Then run both:", *self.name_commands()]
+            lines += [f"DRAFT, nothing is saved yet: {title}. Show the person:", *(f"  {x}" for x in kitupdate.everything(self.kit, self.files))]
         if not self.same:
-            lines += self.twin(brandkit.title({**self.kit, "design": None}) if not self.previous else "")
+            lines += self.twin(title)
+        (self.gathered / ASKED).write_text(json.dumps({"id": self.id(), "replies": self.replies()}, ensure_ascii=False) + "\n", encoding="utf-8")
+        named = ", ".join(self.picks.get("set") or [])
         lines += ["Pictures and values: " + {"as-found": "as found, with no picker: the person did not choose them one by one", "picker": "as saved by the picker",
                                              "recommendations": "the recommended ones, taken as they are", "numbers": "the recommended ones, with the changes the person named",
+                                             "asked": "as the file has them, with no picker" if self.unvouched else "the saved kit's, with no picker: only what the person named in this chat is changed",
                                              "by-hand": "written in the picks file, with no picker: the person did not choose them there"}[self.how()]
-                  + (f"; changed after that: {', '.join(self.picks['set'])}" if self.picks.get("set") else "") + ".",
-                  "In the same reply ask this one question, and end the turn:", question("First: whose it is", self.org),
-                  "On A run:", self.whose("organization"), "On B run:"]
-        design = (self.previous or {}).get("design")
-        return [*lines, self.whose("form", design) + ("" if design else ' --design="<the form or program>"')]
+                  + (f"; changed after that: {named}" if named and self.how() != "asked" else "") + ".",
+                  "Show the draft and ask this one question in the same reply, word for word, and end the turn. The person answers it, never you:",
+                  plainyes.with_reply(question("Then: the draft and its yes", self.org).replace("<Title>", title)),
+                  "On their reply, whatever it says, run this with it word for word. Only a plain yes saves. " + theirreply.FILE_NOTE + ":", self.yes()]
+        return [*lines, *self.others()]
+
+    def where_from(self):
+        """{role: where its picture comes from}, in words for the person."""
+        orgs = self.candidates.get("orgNames") or {}
+        out = {}
+        for role in self.kit["images"]:
+            source = self.files.get(role) or self.saved_file(role)
+            out[role] = source if "://" in source else "the one the kit has" if role not in self.new and pathlib.Path(source).is_file() else source if pathlib.Path(source).is_file() else (
+                "its file is not here, and is asked for after the yes" + (f"; that org calls it {orgs[role]}" if role in orgs else ""))
+        return out
+
+    def yes(self):
+        return self.command(*self.answers(), f"--draft={self.id()}") + ' --their-words="<their reply>"'
+
+    def replies(self):
+        """What was said to the draft that is open, when it is this one, and was no plain yes."""
+        asked = read_json(self.gathered / ASKED)
+        return [x for x in asked.get("replies") or [] if isinstance(x, str)] if asked.get("id") == self.id() else []
+
+    def reply(self):
+        """(exit code, what is printed) for the person's reply to a draft."""
+        words, asked = self.words, self.gathered / ASKED
+        if plainyes.is_plain_no(words):
+            asked.unlink(missing_ok=True)
+            set_aside(self.picks_file)
+            return 0, ["Nothing is saved: they said no, and the draft is dropped with its picks. Say so in one line, and end the turn. What they ask for next starts from the "
+                       + ("saved kit." if self.previous else "picker's document, or from new picks.")]
+        why = None
+        if self.no_words:
+            why = self.no_words
+        elif not self.a.draft:
+            why = "there is no draft id"
+        elif self.a.draft != self.id():
+            why = "the id is not this draft's: a value, a picture or an answer is not what it was when it was shown"
+        elif read_json(asked).get("id") != self.a.draft:
+            why = "that draft's question is not open: it was not shown here, or it was dropped"
+        if why or not self.changed:
+            return 1, [f"Nothing is saved: {why if self.changed else 'nothing changes'}. The draft as it is now, for the person to see before their yes:", *self.draft()]
+        if plainyes.is_plain(words):
+            return 0, self.save()
+        said = [*dict.fromkeys([*self.replies(), words])]
+        asked.write_text(json.dumps({"id": self.id(), "replies": said}, ensure_ascii=False) + "\n", encoding="utf-8")
+        does = f"save \"{brandkit.title(self.kit)}\" with " + (f"what the draft lists: {'; '.join(self.changes())}" if self.previous and not self.unvouched else "the values the draft lists")
+        return 1, [f"Nothing is saved: \"{plainyes.quoted(words)}\" is not a plain yes.",
+                   "It asks for a value a kit holds: that is a new draft. Put it in the picks, and show the draft and the question the second one prints:",
+                   self.picks_command() + " --set=<key>=<value>", self.command(*self.answers()),
+                   "It asks for nothing a kit holds, or you cannot tell what: say this, word for word, and end the turn:", "  " + plainyes.one_line(words, does),
+                   "On their next reply run:", self.yes()]
 
     def name_commands(self):
         return [self.picks_command() + ' --name="<the real name>"', self.command()]
 
-    def where(self):
-        """The second run: where it goes, each answer with the command that saves it."""
-        a, design = self.a, self.picks.get("design")
-        run = lambda where: self.command(f"--whose={a.whose}", *([f"--design={design}"] if design else []), f"--where={where}", f"--draft={self.id(a.whose, design, where)}", "--confirmed")
-        return [f"DRAFT, nothing is saved yet: {brandkit.title(self.kit)}.", *([] if self.same else self.twin(brandkit.title(self.kit))),
-                "No org connected: ask nothing more. Their answer was the yes to the values they were shown. Run:", run("claude"),
-                "An org connected: ask this one question in your next reply, and end the turn:", question("Then, with an org connected: where it goes", self.org),
-                "On A run:", run("this-form"), "On B, only when their words say org-wide, run:", run("org-wide"), "On C run:", run("claude"),
-                "On D put the change in the picks, then show the draft again:", self.picks_command() + " --set=<key>=<value>", self.command()]
-
     def save(self):
         a, kit, folder = self.a, self.kit, self.folder
-        if kit.get("placeholder"):
-            raise Stop(f"Nothing is saved: {kit['brandName']} is a placeholder, not the organization's name. Ask for the real one, then run both:\n" + "\n".join(self.name_commands()))
         kit["confirmedOn"] = a.today or brandkit.datetime.date.today().isoformat()
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "brand-kit.json").write_text(json.dumps(kit, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         (folder / "picked-files.json").write_text(json.dumps(self.files, indent=1) + "\n", encoding="utf-8")
-        brandkit.write_receipt(folder, kit, "picks", pictures=self.how(), whose=a.whose, where=a.where, draft=a.draft, sums=self.sums, tooLight=self.too_light,
+        before = read_json(folder / brandkit.RECEIPT)  # a picture picked again from the same place is read once
+        same = [r for r, source in self.files.items() if (before.get("files") or {}).get(r) == source and (before.get("sums") or {}).get(r) == self.sums.get(r)]
+        brandkit.write_receipt(folder, kit, "picks", got={r: x for r, x in (before.get("got") or {}).items() if r in same}, pictures=self.how(), whose="form" if kit.get("design") else "organization", draft=a.draft, words=self.words, answers=self.answers(), files=self.files, sums=self.sums, tooLight=self.too_light,
                                route=[str(self.candidates_file.resolve()), str(self.picks_file.resolve())],
                                system=str(self.system) if self.system else None, page=self.home()[1] if self.system else None)
         out = near(folder)
@@ -452,8 +607,10 @@ class Route:
                         if not kit.get("design") else [])]
         lines += ["Next, in this order:", "  " + script("brand_assets.py", out),
                   "  " + script("brand_system.py", "build", out, "--out", out / "brand", *([f"--system={near(self.system)}"] if self.system else []))]
-        if a.where != "claude":
-            lines.append("Then the pictures into the org (step 6), " + ("with --org-wide." if a.where == "org-wide" else "without --org-wide."))
+        lines += [x for x in [plainyes.not_acted_on(self.replies())] if x]
+        lines += ["No org connected: when it is published, say so and ask nothing more. An org connected: in the reply that says it is published, ask this one question, and end the turn:",
+                  question("With an org connected: where it goes", self.org), "Only A or B leads to the org: A is step 6 without --org-wide; B, only when their words say org-wide, is step 6 with --org-wide. Step 6 asks for its own yes before it writes. "
+                  "C: nothing more. D: a change of the saved kit, with a draft of its own. Anything else (a thank you, another subject) is none of them: nothing goes into the org, and you ask again when it comes up."]
         return lines
 
 
@@ -461,9 +618,8 @@ def confirm(a):
     """`brandkit.py confirm`. Exit code 1, with nothing saved, whenever it stops."""
     route = Route(a)
     route.read()
-    answered = bool(a.confirmed or a.whose or a.draft)
-    if not a.draft:
-        a.whose = None  # an answer to a draft nobody was shown: the draft comes first
+    route.words, route.no_words = theirreply.given(a)
+    answered = bool(a.confirmed or a.draft or a.their_words is not None or a.their_words_file is not None)
     try:
         route.answer()
         route.build()
@@ -472,18 +628,10 @@ def confirm(a):
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise Stop(f"{str(error)[:1500]}\nPut it right in the picks, asking the person for what is missing, and run both:\n" + route.picks_command() + " --set=<key>=<value>\n"
                    + route.command(picker=True)) from error
-    changed = not route.previous or kitupdate.changes(route.previous, route.kit, route.new)
-    if changed and a.whose and not a.confirmed and a.draft == route.id():
-        print("\n".join(route.where()))
-        return 0
-    if changed and a.confirmed and a.whose and a.where and a.draft == route.id(a.whose, route.picks.get("design"), a.where):
-        print("\n".join(route.save()))
-        return 0
-    if answered:
-        why = "there is no draft id" if not a.draft else "the id is not this draft's: a value, a picture or an answer is not what it was when it was shown"
-        print(f"Nothing is saved: {why if changed else 'nothing changes'}. The draft as it is now, for the person to see before their yes:")
-        a.whose = None
-        route.answer()
-        route.build()
-    print("\n".join(route.draft()))
+    route.changed = not route.previous or bool(route.unvouched or route.changes())
+    if answered and (route.known or plainyes.is_plain_no(route.words)):
+        code, lines = route.reply()
+        print("\n".join(lines))
+        return code
+    print("\n".join(route.draft() if route.known else route.whose()))
     return 1 if answered else 0

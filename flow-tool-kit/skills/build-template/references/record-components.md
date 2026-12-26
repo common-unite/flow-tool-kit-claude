@@ -34,7 +34,11 @@ The original is never changed, so every template using it keeps it. A rule on a 
 
 ## Shared components
 
-A plan component becomes a record component when its shape is `record` (or, in a plan from before shapes, when it is `shared-new`, `shared-record` or `extend`). A metadata-shaped one is never created here: build-form-component writes and deploys it, and the build binds it by name. In records mode (`intake.build_mode: "records"`) a metadata-shaped component this plan builds is created as a record component instead, under the same name, and marked `built_shape: "record"` for convert-to-metadata. A reused component is never created or copied in either mode, only referenced. A `form-only` component in the record shape is a one-off record component named like the section's own form, filed with the template's components, carrying its field rules; a rebuild updates it in place.
+A plan component becomes a record component when its shape is `record` (or, in a plan from before shapes, when it is `shared-new`, `shared-record` or `extend`).
+
+- **A metadata-shaped one** is never created here: build-form-component writes and deploys it, and the build binds it by name. In records mode it is a record component instead (build-modes.md, In records mode).
+- **A reused component** is never created or copied in either mode, only referenced.
+- **A `form-only` component in the record shape** is a one-off record component named like the section's own form, filed with the template's components, carrying its field rules; a rebuild updates it in place.
 
 `shared-new` (form-design: a new shared component) and `shared-record` (consolidate-sections' plan route: a promoted section) become one record component built from the section's design, filed in `<folder>/Shared` with the category Component(s), a description, and tags for what it holds. `shared-new` is created only when the org has no component by that name; otherwise the section points at the existing one.
 

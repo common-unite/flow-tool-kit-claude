@@ -1829,7 +1829,7 @@ def record_questions(plan: dict) -> tuple[list, list, list]:
               for t in ((c.get("form_template_mapping") or {}).get("fields") or {}).values()}
     found, others, elsewhere, others_asked = [], [], [], otherparty.of_plan(plan)
     for _, _, _, section, where in _sections(plan):
-        if section.get("Component_Type__c") in ("Repeater", "Table"):
+        if section.get("Component_Type__c") in REPEATING or section.get("component_type") in REPEATING:
             continue  # each row is a record of its own (household members convert as Contact 2), not the respondent
         for obj in eligible_objects(plan):
             # A packaged block field is a Form Submission field whatever object the row names: Contact has no
@@ -2242,6 +2242,8 @@ def wiring_problems(plan: dict) -> list[str]:
             obj = str(field.get("object") or section.get("object") or "Form_Submission__c").removeprefix("FlowToolKit__")
             if name and name not in ONE_SIGNER:
                 asked.setdefault((id(section) if rows else None, obj, name), []).append(f"{where} {field.get('label')!r}")
+    from . import peoplerows  # noqa: E402  the Contact 1 fields are the main person's, never a row's (issue 799)
+    problems += peoplerows.problems(plan) if not is_built(plan) else []
     for (_, _, name), places in asked.items():
         if len(places) > 1:
             problems.append(f"{name} is written by {len(places)} questions ({'; '.join(places)}): the last answer replaces the others. Give "

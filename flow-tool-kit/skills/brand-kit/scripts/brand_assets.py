@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """Download the picked images, ready to load into the org, and write review copies for a design canvas.
 
-    python3 brand_assets.py _brand/<slug> [--file logo=path/to/logo.png ...] [--focal 0.5,0.4]
+    python3 brand_assets.py _brand/<slug> [--file logo=path/to/logo.png ...]
 
 Reads brand-kit.json (what each picture is for) and picked-files.json (each role's address on the site), both written
 by brandkit.py confirm, and writes into the brand folder:
 
 - assets/<role>.<ext>: the file to load into the org. A WebP or GIF becomes PNG or JPEG, because the Flow Tool Kit image
   picker lists only PNG, JPG and SVG files; anything wider than 2000px is scaled down to 2000px.
-- canvas/<role>.<ext>: the copy a review canvas uploads. The banner is cropped to 3:1 around its focal point (--focal x,y
-  from the top left, 0 to 1, else the kit's bannerFocal, else a little above the middle), so a cover crop never cuts
+- canvas/<role>.<ext>: the copy a review canvas uploads. The banner is cropped to 3:1 around its focal point (the kit's
+  bannerFocal, x,y from the top left, 0 to 1, else a little above the middle), so a cover crop never cuts
   through the subject. An SVG whose fills are CSS classes gets them written inline, because some viewers strip <style>
   and the logo would draw black.
 - assets/manifest.json: per role the file, its source address, MD5 (the org's file checksum, used to find a copy already
   in the org), size, and the name it would take in an org that does not have it yet.
 
---file role=path uses a file the person supplied (an upload in chat, a file from the organization) instead of downloading.
-A site that refuses downloads (HTTP 403 from bot protection) needs this.
+--file role=path uses a file the person supplied (an upload in chat, a file from the organization) for a picture that cannot be read
+from where the draft said (HTTP 403 from bot protection), and only then: another picture is a change, with a draft of its own. What was
+read for each picture is kept in the receipt, and brand_system.py build publishes that and nothing else.
 
 Pillow (pip install pillow) converts, scales and crops. Without it, PNG, JPEG and SVG files are kept as they are, the
 banner is not cropped, and a WebP or GIF is reported for conversion before it is loaded.
@@ -159,6 +160,28 @@ def store(folder, kit, role, data, source, focal=None):
             "assetName": brandkit.image_name(kit, role), **({"notes": notes} if notes else {})}
 
 
+class GivenInstead(Exception):
+    """The person's file takes this picture's place: it could not be read from where the draft said."""
+
+
+def md5_of(path):
+    try:
+        return hashlib.md5(pathlib.Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def read_as(folder, entry):
+    """The checksums of one picture's two files as they are here."""
+    return {key: md5_of(pathlib.Path(folder) / "assets" / str(entry.get(key))) for key in ("file", "canvas")}
+
+
+def as_it_was_read(folder, entry, got):
+    """The picture's files are here, and are the ones that were read for it."""
+    now = read_as(folder, entry)
+    return bool(now["file"]) and (got is None or all(now[key] == got.get(key) for key in now))
+
+
 def brandkit_receipt(folder):
     return kitroute.read_json(pathlib.Path(folder) / brandkit.RECEIPT)
 
@@ -166,15 +189,15 @@ def brandkit_receipt(folder):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("folder", help="the brand folder, _brand/<slug>")
-    parser.add_argument("--file", action="append", default=[], help="role=path: use this file for the role instead of downloading")
-    parser.add_argument("--focal", help="banner focal point x,y from the top left, 0 to 1")
+    parser.add_argument("--file", action="append", default=[], help="role=path: the person's file for a picture that could not be read")
+    parser.add_argument("--focal", help=argparse.SUPPRESS)  # a focal point is a pick (bannerFocal): another one than the kit's is refused, with the commands
     a = parser.parse_args(argv)
     folder = pathlib.Path(a.folder)
     kit = json.loads((folder / "brand-kit.json").read_text(encoding="utf-8"))
     picked_path = folder / "picked-files.json"
     picked = json.loads(picked_path.read_text(encoding="utf-8")) if picked_path.exists() else {}
     given = dict(item.split("=", 1) for item in a.file)
-    focal = tuple(float(v) for v in a.focal.split(",")) if a.focal else (tuple(kit["bannerFocal"]) if kit.get("bannerFocal") else None)
+    focal = tuple(kit["bannerFocal"]) if kit.get("bannerFocal") else None
     roles = sorted(set(picked) | set(given))
     (folder / "assets").mkdir(exist_ok=True)
     (folder / "canvas").mkdir(exist_ok=True)
@@ -184,14 +207,24 @@ def main(argv=None):
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
+    receipt = brandkit_receipt(folder)
+    route = receipt.get("route") or [str(folder / "candidates.json"), str(folder / "picks.json")]
+    a_change = lambda *sets: ("Pick it, then show the draft again:\n  " + kitroute.script("brandkit.py", "picks", route[0], "--out", route[1], *(f"--set={x}" for x in sets))
+                              + "\n  " + kitroute.script("brandkit.py", "confirm", *route, *(receipt.get("answers") or [])))
+    if a.focal and [float(v) for v in a.focal.split(",")] != list(focal or ()):
+        print("Nothing is written: another focal point is another header than the one the draft listed. " + a_change(f"bannerFocal=[{a.focal}]"), file=sys.stderr)
+        return 1
+    if "files" in receipt and picked != receipt["files"]:
+        print("Nothing is written: picked-files.json is not as the person's yes left it. " + "Show the draft again:\n  " + kitroute.script("brandkit.py", "confirm", *route, *(receipt.get("answers") or [])), file=sys.stderr)
+        return 1
     unknown = [r for r in given if r not in (kit.get("images") or {})]
     if unknown:
-        receipt = brandkit_receipt(folder)
-        route = receipt.get("route") or [str(folder / "candidates.json"), str(folder / "picks.json")]
-        photos = lambda role: "--set=photos=" + json.dumps([*(kitroute.read_json(route[1]).get("photos") or []), given[role]])
-        print(f"{', '.join(unknown)}: not in the kit the person confirmed ({', '.join(kit.get('images') or {}) or 'it has no picture'}). Pick the file, then show the draft again:\n  "
-              + kitroute.script("brandkit.py", "picks", route[0], "--out", route[1], *(f"--set={role}={given[role]}" if role in brandkit.IMAGE_ROLES else photos(role) for role in unknown))
-              + "\n  " + kitroute.script("brandkit.py", "confirm", *route), file=sys.stderr)
+        print(f"{', '.join(unknown)}: not in the kit the person confirmed ({', '.join(kit.get('images') or {}) or 'it has no picture'}). "
+              + a_change(*(f"{role}={given[role]}" for role in unknown)), file=sys.stderr)
+        return 1
+    other = [r for r in given if r not in picked and md5_of(given[r]) != (kit["images"][r] or {}).get("md5")]
+    if other:
+        print(f"{', '.join(other)}: the kit has this picture already, and this file is another one. " + a_change(*(f"{role}={given[role]}" for role in other)), file=sys.stderr)
         return 1
     kept = [r for r, entry in (kit.get("images") or {}).items() if r not in roles and (entry or {}).get("md5")]
     for role in kept:  # an update leaves it in the design system as it is; an older file here is not that picture
@@ -200,8 +233,9 @@ def main(argv=None):
     if kept:
         print(f"kept as they are in the design system, nothing to download: {', '.join(kept)}")
     failed, unreachable = [], {}
-    sums = brandkit_receipt(folder).get("sums") or {}  # the saved pictures' checksums, as the draft had them
-    local = lambda role: role in picked and role not in given and "://" not in str(picked[role])
+    sums = receipt.get("sums") or {}  # the saved pictures' checksums, as the draft had them
+    local = lambda role: role in picked and "://" not in str(picked[role])
+    got, changes = dict(receipt.get("got") or {}), []
     read = {}
     for role in filter(local, roles):  # before anything is written: one saved picture may take another's place
         try:
@@ -209,15 +243,16 @@ def main(argv=None):
         except OSError as error:
             read[role] = error
     for role in roles:
-        source, pick = given.get(role) or picked.get(role), [picked.get(role), sums.get(role)]
+        source, pick = picked.get(role) or given.get(role), [picked.get(role), sums.get(role)]
         there, crop = manifest.get(role) or {}, list(focal) if role == "banner" and focal else None
-        if role not in given and there.get("for") == pick and there.get("focal") == crop and (folder / "assets" / there["file"]).is_file():
+        if role not in given and there.get("for") == pick and there.get("focal") == crop and as_it_was_read(folder, there, got.get(role, {} if "files" in receipt else None)):
             print(f"{role}: assets/{there['file']}, here already")
             continue
         manifest.pop(role, None)  # an earlier file is not this pick's
+        theirs = False
         try:
-            if role in given:
-                data = pathlib.Path(given[role]).read_bytes()
+            if role not in picked:
+                raise GivenInstead
             elif local(role):  # a picture of the saved kit, which kitroute.py gave by its file
                 data = read[role]
                 if isinstance(data, OSError):
@@ -226,7 +261,20 @@ def main(argv=None):
                     raise ValueError("it is not the picture the saved kit has")
             else:
                 data, _ = POLITE.body(picked[role])
-        except Exception as error:
+            if role in given:
+                store(folder, kit, role, data, source, focal)  # raises when it is no picture that can be used
+                changes.append(role)
+        except Exception as problem:
+            error = problem
+            if role in given:
+                theirs, source = True, given[role]
+                try:
+                    data, error = pathlib.Path(source).read_bytes(), None
+                except OSError as unread:
+                    error = unread
+        else:
+            error = None
+        if error is not None:
             failed.append(role)
             why = error.strerror if isinstance(error, OSError) and error.strerror else error
             print(f"{role}: {source} could not be read ({why}). Save the image and pass --file {role}=<path>:\n  " + kitroute.script("brand_assets.py", a.folder, "--file") + f" {role}=<path>")
@@ -239,13 +287,18 @@ def main(argv=None):
             failed.append(role)
             print(f"{error}. With a file:\n  " + kitroute.script("brand_assets.py", a.folder, "--file") + f" {role}=<path>")
             continue
+        got[role] = {**read_as(folder, entry), **({"given": pathlib.Path(source).name} if theirs and role in picked else {})}
         notes = entry.get("notes")
         print(f"{role}: assets/{entry['file']} ({entry['width']}x{entry['height']}){' (' + '; '.join(notes) + ')' if notes else ''}")
     manifest_path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    if receipt:
+        (folder / brandkit.RECEIPT).write_text(json.dumps({**receipt, "got": got}, indent=1) + "\n", encoding="utf-8")
     print(f"{manifest_path}: {len(manifest)} files" + (f"; {len(failed)} could not be read: {', '.join(failed)}" if failed else ""))
     for url in unreachable.values():
         print(egress_steps(url))
-    return 1 if failed else 0
+    if changes:
+        print(f"Not used: the file given for {', '.join(changes)}. That picture was read from where the draft said, and it is the one the person said yes to. " + a_change(*(f"{role}={given[role]}" for role in changes)), file=sys.stderr)
+    return 1 if failed or changes else 0
 
 
 if __name__ == "__main__":

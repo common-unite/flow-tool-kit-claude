@@ -52,6 +52,7 @@ A Form Component section has no section record, so there is no form to render. T
 
 - **Shown to the person:** put the field on the admin's form as read-only and send the value through `transformation-record` (page sections), so it renders where the admin placed it, styled like every other field.
 - **Saved on the submission:** send it with `formfieldchange` too. On a Form Component section that is the only channel.
+- **Where the code goes.** Derive in getters and react in `renderedCallback`, because a Form Component section changes `record` in place. Keep what is genuinely code in its own module (the example's `feeRules.js`), and import every field name from `@salesforce/schema`.
 - **Send only a change.** The form hands every value back down; compare with `record` and with the last value you sent, or the component loops. The worked example's Jest test fails if the guard is removed.
 - **Never derive before your lookup data has loaded** (rates, a roster): an early "no value" overwrites the value already saved.
 - **Hidden fields keep their values.** The form restores a hidden field's value, so clearing one through `transformation-record` does not stick; clear it in the conversion if it must not be saved.

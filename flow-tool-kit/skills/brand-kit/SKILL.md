@@ -5,6 +5,18 @@ description: Collects an organization's brand for Flow Tool Kit (FTK) forms and 
 
 # Brand Kit
 
+## Start here
+
+**Your first command is this one,** before any reply and before any other page is opened. Its output has the line your first reply opens with, the brand's folder, and the next commands with the folder in them:
+
+```bash
+python3 scripts/brandkit.py start --org=@organization.txt --site https://www.example.org/ [--program <the program's page>] [--previous current/project/brand-kit.json]
+```
+
+- **Write the organization's name in `organization.txt` first,** with a file tool, and give any other words you would type the same way (`--design=@<file>`): a quote in them breaks a command. A printed command is already quoted: copy it as it is.
+- **The folder is the printed one** (`_brand/<slug>/`), never one you name. Each script then prints the next step: do that step before anything else.
+- **What a script prints is enough to go on.** Its source is not read, except `site-scan.js`, which is pasted into the page. Open a step's page when you reach the step, one page per command: several printed at once are cut short.
+
 Reads one organization's look and voice from its website, lets a person choose, and keeps the result as the **"<Organization> brand" design system** in the Claude organization of whoever is logged in. That design system is the brand kit: its `project/brand-kit.json` is the file every form, email and site page reads. It is optional: without a kit, forms use their own style. The file's format and how a kit is found: [brand-kit.md](../../shared/standards/brand-kit.md).
 
 **Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is). Claude Code reads a kit only when it is signed in to the same Claude organization the kit was made in. Cowork: not tried.
@@ -13,9 +25,9 @@ Reads one organization's look and voice from its website, lets a person choose, 
 
 ## Rules for every run
 
-- **Nothing is published before the person's yes.** `confirm --confirmed` runs only on their yes to the draft it printed. A `brand-kit.json` written by hand is never a kit.
+- **Nothing is published before the person's yes.** `confirm` saves only on their own reply to the draft it printed, given word for word, and only when it is a plain yes. You never answer for them. A `brand-kit.json` written by hand is never a kit.
 - **An org gets only what the person said yes to**: the pictures and, org-wide, the style values. No kit file is ever written, updated or deleted in a Salesforce org, and a kit is never looked for there.
-- **Org-wide is asked every time**, because it changes other forms. Only words that say org-wide mean org-wide; an earlier answer, silence or "go with your recommendations" means this form only. Never recommend it.
+- **Org-wide is asked every time**, because it changes other forms. Only words that say org-wide mean org-wide; an earlier answer, silence or "go with your recommendations" is never org-wide. Never recommend it.
 - **Pictures in an org are public**: a guest can open them. Ask for the organization's permission before a photo of an identifiable person goes in.
 - **Chat never uploads pictures.** It tells the person how to upload and assign them by hand.
 - **Nothing is deleted or overwritten.** The org's own style values stay, and so does everything the person changed on the design system.
@@ -27,19 +39,8 @@ Reads one organization's look and voice from its website, lets a person choose, 
 
 ## Before step 1
 
-**Start with this command, before the first reply.** It prints the version line that reply says, the brand's folder, and the next commands with the folder in them:
-
-```bash
-python3 scripts/brandkit.py start --org=@organization.txt --site https://www.example.org/ [--program <the program's page>] [--previous current/project/brand-kit.json]
-```
-
-- **Write the organization's name in `organization.txt` first,** with a file tool, and give any other name you would type the same way (`--design=@<file>`): a quote in it breaks a command. A printed command is already quoted: copy it as it is.
-- **The folder is the printed one** (`_brand/<slug>/`), never one you name. Each script then prints the next step: do that step before anything else.
-- **Open a step's page when you reach the step, one page per command.** Several printed at once are cut short, and a step is lost.
-- Run each script by its path in this skill's `scripts/` folder. Under version control keep `brand-kit.json` and `site-copy.md`; the rest is made for one scan, `picks.json` too: its numbers mean other pictures in the next one.
-
 1. **The choice.** `flow-tool-kit.json` may hold it (`orgs.<org Id>.brand_kit.choice`). `use`: find the kit, read it as [brand-kit.md](../../shared/standards/brand-kit.md) says, and stop there. `new` or `update`: go on. A custom design for one form starts at step 2, with the organization's kit as `--previous`.
-2. **A kit that exists.** Look by its link, then by its title, before making one. For an update, read its files into `current/project/` and run `start` again with `--previous`: what the kit has stays unless the person changes it.
+2. **A kit that exists.** Look by its link, then by its title, before making one. For an update, read its files into `current/project/` and run `start` again with `--previous`: what the kit has stays unless the person changes it. A change they named in the chat needs no website and no picker: `start` prints that way too.
 3. **Two addresses:** the main website and the page of the program the form serves. Confirm what you found in one question: "I'll read www.example.org and its Volunteer page at /volunteer/. A. Yes (recommended) B. Use other pages".
 
 ## 1. Read the website
@@ -66,15 +67,15 @@ Write the **voice** first, from `site-copy.md`: a few adjectives (the `--tone`),
 python3 scripts/brandkit.py confirm _brand/<slug>/candidates.json _brand/<slug>/picks.json --picker=<the picker's link>
 ```
 
-It refuses until the person had the picker and their picks are in `picks.json`. It saves nothing: it prints the draft, one question and the command for each answer. Show the draft (for an update, only the changes it lists), ask that question, end the turn, and go on with the command for their answer: [references/confirming.md](references/confirming.md).
+It refuses until the picks are in `picks.json` and, when a picker was made, until the person had it. It saves nothing: a new kit's first run asks whose it is, and the next prints the draft with its one question. An update starts at the draft: the saved kit says whose it is. Show the draft (for an update, only the changes it lists), ask that question, end the turn, and run the printed command with their reply: [references/confirming.md](references/confirming.md).
 
 ## 4. Download the images
 
 ```bash
-python3 scripts/brand_assets.py _brand/<slug> [--file logo=<path>] [--focal 0.5,0.4]
+python3 scripts/brand_assets.py _brand/<slug> [--file logo=<path>]
 ```
 
-It takes only the picked files, converts them to what the Flow Tool Kit image picker lists, and names each one it could not read: ask the person for that file and pass it with `--file role=path`. A picture the kit does not have is a pick, made before step 3 ([references/review-and-picks.md](references/review-and-picks.md)): `--file` refuses it. `--focal` is the point of the banner a crop keeps, from the top left, 0 to 1. A kit read from its design system brings its own pictures.
+It takes only the picked files, converts them to what the Flow Tool Kit image picker lists, and names each one it could not read: ask the person for that file and pass it with `--file role=path`, which is taken only for a picture that could not be read. A picture the kit does not have is a pick, made before step 3 ([references/review-and-picks.md](references/review-and-picks.md)): `--file` refuses it. A kit read from its design system brings its own pictures.
 
 ## 5. Publish the brand design system
 
@@ -84,15 +85,17 @@ python3 scripts/brand_system.py build _brand/<slug> --out _brand/<slug>/brand [-
 python3 scripts/brand_system.py finish _brand/<slug>/brand --blobs blobs.json        # as build printed it
 ```
 
-Publish as soon as the kit is confirmed, with no further question: it waits for no form and no org. Find the system or make it, build, send the files in the order `build` prints, read the title back, then save the link and give it to the person: [references/brand-design-system.md](references/brand-design-system.md), read before the first publish.
+Publish as soon as the kit is confirmed, with no further question: it waits for no form and no org. An org is connected: the reply that says it is published asks where the brand goes. Find the system or make it, build, send the files in the order `build` prints, read the title back, then save the link and give it to the person: [references/brand-design-system.md](references/brand-design-system.md), read before the first publish.
 
 ## 6. Load the pictures into the org
 
-Only when the person said in step 3 that the pictures go in, for this form or org-wide. In Claude Code the pictures are planned, shown and then written: [references/saving-to-the-org.md](references/saving-to-the-org.md). In chat the person uploads them, with the words and names the run prints: [references/saving-from-chat.md](references/saving-from-chat.md).
+Only when the person said, after step 5, that the pictures go in, for this form or org-wide. In Claude Code the pictures are planned, shown and then written: [references/saving-to-the-org.md](references/saving-to-the-org.md). In chat the person uploads them, with the words and names the run prints: [references/saving-from-chat.md](references/saving-from-chat.md).
+
+Run each script by its path in this skill's `scripts/` folder. Under version control keep `brand-kit.json` and `site-copy.md`; the rest is made for one scan, `picks.json` too: its numbers mean other pictures in the next one.
 
 ## 7. Hand off
 
 - **Tell the person**: "Your <Organization> brand kit is saved in your Claude account. Your next forms and sites use it."
-- **Restyle a canvas that is open**, in one pass (form-design's `references/chat.md`, Restyle with the kit). A pick changed later goes the same way: read back, confirmed, published, restyled.
+- **Restyle a canvas that is open**, in one pass (form-design's `references/chat.md`, Restyle with the kit). A value changed later is a new draft with its own yes, then published and restyled: read the design system again, and go on from `start --previous`.
 - **A kit that cannot be made yet** (Claude in Chrome is off, the picks are not in): say so with the reason and the fix. Nothing is drawn with half a kit.
 - **A form that serves one program** takes that program's own voice, with or without a kit: [references/program-voice.md](references/program-voice.md).

@@ -616,6 +616,10 @@ def new_lines(plan: dict) -> list[str]:
         for state, other in ((False, True), (True, False)):
             some = [_quoted([_called(f)]) for f, to in pairs if bool(f.get("required")) is other and all("required" in x and bool(x["required"]) is state for x in to)]
             said += [f"{block} has {_some(some)} {_state(state)}; this design has {'it' if len(some) == 1 else 'them'} {_state(other)}."] if some else []
+        # Said, for the first reply gives what building it new without a change would do to them (issue 798: a chat then called them optional on the canvas that has them required)
+        for state in (True, False):
+            stay = [_quoted([_called(f)]) for f, _ in pairs if f.get("required_change") == KEPT_SHOWN and bool(f.get("required")) is state]
+            said += [f"{_some(stay)} {'stays' if len(stay) == 1 else 'stay'} {_state(state)}, as the canvas had {'it' if len(stay) == 1 else 'them'}."] if stay else []
         words = [(_quoted([str(x.get("label") or "") for x in to]), _quoted([_called(f)])) for f, to in pairs if all(x.get("label") for x in to) and (len(to) > 1 or not _same("label", to[0]["label"], f.get("label")))]
         said += [f"{block} asks {_some([a for a, _ in words])}; this design asks {_some([b for _, b in words])}."] if words else []
         moved = [(f, to) for f, to in pairs if field_id(f) in (c["asked_new"].get("moved") or []) and not _same("field", to[0].get("field"), f.get("field"))]

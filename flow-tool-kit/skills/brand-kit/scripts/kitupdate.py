@@ -164,8 +164,12 @@ def pictures(candidates, picks, previous, kit, has, pick, notes):
         for role in [r for r in saved if r.startswith("photos/") and r not in stay]:
             images.pop(role, None)
         for image in brandkit.new_photos([p for p in chosen if p.get("saved") not in saved or not p["saved"].startswith("photos/")], files):
-            label = brandkit.photo_label(image) or "Photo"
-            role = brandkit.photo_role(label, saved, images)
+            stands_for = (picks.get("photoFor") or {}).get(image["url"])
+            if stands_for in saved and stands_for not in stay and stands_for not in images:
+                role, label = stands_for, (saved[stands_for] or {}).get("label") or stands_for.split("/", 1)[1]
+            else:
+                label = brandkit.photo_label(image) or "Photo"
+                role = brandkit.photo_role(label, saved, images)
             images[role], files[role] = {"label": label}, image["url"]
             taken.append(image)
     for role, key in (("logo", "logoAltText"), ("banner", "bannerAltText")):
@@ -236,7 +240,7 @@ def everything(kit, files):
     fonts = kit.get("fonts") or {}
     out = [f"Name: {kit['brandName']}" + (" (a placeholder)" if kit.get("placeholder") else "")]
     for label, parts in (("Addresses", [f"{LABELS[k].lower()} {kit[k]}" for k in ("source", "programPage") if kit.get(k)]), ("Colors", text("colors", *known["colors"])),
-                         ("Fonts", [f"{word} {fonts[k]}, shown as {fonts.get(k + 'Stack')}" for k, word in (("heading", "headings"), ("body", "text")) if fonts.get(k)] + text("fonts", "href")),
+                         ("Fonts", [f"{word} {fonts[k]}" + (f", shown as {fonts[k + 'Stack']}" if fonts.get(k + "Stack") else "") for k, word in (("heading", "headings"), ("body", "text")) if fonts.get(k)] + text("fonts", "href")),
                          ("Shape", text("style", *STYLES))):
         out += [f"{label}: {'; '.join(parts)}"] if parts else []
     pictures = kit.get("images") or {}

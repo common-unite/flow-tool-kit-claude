@@ -83,6 +83,13 @@ def iter_rules(plan: dict):
                         yield f"page {p} section {s} field {field.get('label', '')!r}", field[key]
 
 
+def shared(plan: dict) -> int:
+    """How many sections only carry on the rule of the section right above them: one group of the source's questions under one rule, in as many boxes as it takes (a parent's date and signature)."""
+    test = lambda s: [(c.get("field"), c.get("operator"), str(c.get("value"))) for c in (s.get("condition") or {}).get("conditions") or []]  # noqa: E731
+    pairs = [(a, b) for page in plan.get("pages") or [] for a, b in zip(page.get("sections") or [], (page.get("sections") or [])[1:])]
+    return sum(1 for a, b in pairs if (a.get("condition") or {}).get("conditions") and test(a) == test(b))
+
+
 def iter_required(plan: dict):
     """Every required-when rule: (where, field, rule). Only a question holds one (`required_when`): the package's
     question Display setting has "Require when conditions are met"; a section's and a page's show or hide only."""

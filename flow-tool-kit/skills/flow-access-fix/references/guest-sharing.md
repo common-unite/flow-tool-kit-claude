@@ -1,5 +1,18 @@
 # Guest sharing: what a guest may read
 
+**Contents**
+
+- How guest record access works
+- When to check
+- The package's own guest rules
+- The pre-fill warning
+- Proposing the rule from what the flow reads
+- Checking the org for a rule
+- Writing the rule
+- Worked proposals (invented)
+- When a rule is the wrong answer
+- What the proposal reads
+
 ## How guest record access works
 
 - A site guest sees **no record** of any object until a **guest sharing rule** shares it. The object's sharing model does not change that: Salesforce keeps guest access private.
@@ -76,7 +89,9 @@ python3 scripts/flowaccess.py sharing-rule --object Campaign --site Riverside_Ga
   --out <project-dir>/force-app/main/default --write
 ```
 
-It merges into the retrieved file (other rules kept; the same name replaced), always Read Only, and refuses a rule with no criteria. Values are written as Setup shows them: `True` for a checkbox, the value's API name for a picklist, the record type's name for `RecordTypeId`. Give it a description that names the form it serves ([../../shared/standards/documentation.md](../../../shared/standards/documentation.md)). Deploy it; Salesforce then recalculates sharing, which on a large object can take a while before the guest sees the records. In chat, give the clicks in [setup-clicks.md](setup-clicks.md).
+It merges into the retrieved file (other rules kept; the same name replaced), always Read Only, and refuses a rule with no criteria. Values are written as Setup shows them: `True` for a checkbox, the value's API name for a picklist, the record type's name for `RecordTypeId`.
+
+Give it a description that names the form it serves ([../../shared/standards/documentation.md](../../../shared/standards/documentation.md)). Deploy it; Salesforce then recalculates sharing, which on a large object can take a while before the guest sees the records. In chat, give the clicks in [setup-clicks.md](setup-clicks.md).
 
 ## Worked proposals (invented)
 

@@ -9,7 +9,8 @@ ever written, updated or deleted in an org.
 Claude Code (the Salesforce CLI):
     python3 orgsave.py collect --org <org-alias> --out _brand/<slug>/org-state.json
     python3 orgsave.py plan _brand/<slug> --state _brand/<slug>/org-state.json            # what would happen; changes nothing
-    python3 orgsave.py apply _brand/<slug> --org <org-alias> [--state ...]                # do it; writes org-save.json
+    python3 orgsave.py apply _brand/<slug> --org <org-alias> [--state ...]                # what it would write, and one question; with its
+        # --draft=<id> and the person's reply in --their-words, only a plain yes writes (theirreply.py); then org-save.json
     (add --org-wide to plan and apply when the person said org-wide)
 
 claude.ai chat (a Salesforce connector, no CLI). Chat never uploads pictures:
@@ -17,7 +18,7 @@ claude.ai chat (a Salesforce connector, no CLI). Chat never uploads pictures:
     python3 orgsave.py chat _brand/<slug> --state org-state.json [--org-wide]
         # the words to say: upload each picture as an Asset File by hand, with its exact name, and assign it on the Form
         # Template's Form Images tab; the files to attach; org-save.json with the names they will use; and, org-wide, the one
-        # style write as a REST call. No picture is written from chat.
+        # style write: its question first, and the REST call only on a plain yes (--draft, --their-words). No picture is written from chat.
 
 The rules:
 - An image already in the org (same MD5 as an Asset File's checksum) is reused, never loaded twice. A reused file that
@@ -49,20 +50,25 @@ import pathlib
 import re
 import subprocess
 import sys
+import urllib.parse
+import uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import brandkit  # noqa: E402  (puts ../../shared/lib on the path)
 import brandimages  # noqa: E402  the words to upload and assign pictures chat never uploads: one copy, build-template says them too
+import kitroute  # noqa: E402  how a command is printed
 import headings  # noqa: E402  which org answers for its Form Style (issue 740)
 import picturecheck  # noqa: E402
+import siblings  # noqa: E402
+import theirreply  # noqa: E402  only a plain yes writes in an org
 
 API = "v62.0"
 LIBRARY_DEVELOPER_NAME = "sfdc_asset_company_assets"
 ROLE_WORDS = brandimages.ROLE_WORDS
 
 QUERIES = {
-    "org": "SELECT Id, NamespacePrefix FROM Organization",
+    "org": "SELECT Id, Name, IsSandbox, NamespacePrefix FROM Organization",
     "library": f"SELECT Id, Name, DeveloperName, RootContentFolderId FROM ContentWorkspace WHERE DeveloperName = '{LIBRARY_DEVELOPER_NAME}' OR Name = 'Asset Library'",
     "assets": "SELECT Id, DeveloperName, MasterLabel, NamespacePrefix, IsVisibleByExternalUsers, ContentDocumentId FROM ContentAsset",
     "checksums": "SELECT ContentDocumentId, Checksum, FileExtension FROM ContentVersion WHERE IsLatest = true AND ContentDocumentId IN (SELECT ContentDocumentId FROM ContentAsset)",
@@ -82,6 +88,7 @@ def kind_folder(role):
 
 STATE_SHAPE = {
     "orgId": "00D000000000001AAA", "orgNamespace": None, "namespace": None,
+    "who": "<the whole answer of the `who` read, as it came; when the connector refused that read, the whole answer of the `org` query>",
     "library": {"Id": "058000000000001AAA", "RootContentFolderId": None},
     "assets": [{"Id": "03S000000000001AAA", "DeveloperName": "Riverside_Logo", "NamespacePrefix": None, "IsVisibleByExternalUsers": True,
                 "ContentDocumentId": "069000000000001AAA", "Checksum": "<md5>"}],
@@ -119,7 +126,7 @@ def query(soql, org):
 
 def rest(method, path, org, body=None, workdir=None):
     """One REST call through `sf api request rest`; the parsed response (or None for an empty one)."""
-    args = ["sf", "api", "request", "rest", f"/services/data/{API}{path}", "--method", method, "--target-org", org]
+    args = ["sf", "api", "request", "rest", path if path.startswith("/services/") else f"/services/data/{API}{path}", "--method", method, "--target-org", org]
     if body is not None:
         file = pathlib.Path(workdir or ".") / ".orgsave-body.json"
         file.write_text(json.dumps(body), encoding="utf-8")
@@ -135,10 +142,85 @@ def rest(method, path, org, body=None, workdir=None):
     return parsed
 
 
+# ---- which org, and as whom ----------------------------------------------------------------------------------------------
+
+def builder(name):
+    """A module of build-template: its read of which org it is and who signs in, and its words for them, are the plugin's one copy."""
+    try:
+        folder = siblings.find(str(HERE.parent), "build-template", subdir="scripts", markers=["whichorg.py", "chatbuild.py"])
+    except siblings.NotFound as error:
+        raise OrgError(f"nothing is written, because the org cannot be named. {error}")
+    if folder not in sys.path:
+        sys.path.append(folder)
+    return __import__(name)
+
+
+FIRST = "asked_first"  # the name the first read is asked under; the one after the yes is asked under the question's id
+
+
+def who_ask(name):
+    """The read a connector makes of the org and who is signed in, and the plain one for a connector that refuses it. The answer holds `name`."""
+    chat = builder("chatbuild")
+    return {"method": "GET", **builder("whichorg").ask(name)}, {"method": "GET", **chat.apart(chat.get(chat.ORG_ONCE.format(name=name)))}
+
+
+def identity(answer, name):
+    """The org an answer is about: {"Id", "Name", "IsSandbox", "User"}. Raises OrgError when it is no answer to the read asked under `name`."""
+    chat, row = builder("chatbuild"), builder("whichorg").row(answer, name)
+    if not row:
+        try:
+            rows = chat.answer_rows(answer)
+        except chat.BuildError as error:
+            again = "" if name == FIRST else f"that is not the answer to the read made after their yes, which comes back with {name} in it. Nothing is written: make that read again, save its whole answer and run the same command. "
+            raise OrgError(f"{again}Which org this is could not be read: {error}")
+        row = dict(rows[0]) if len(rows) == 1 else {}
+        if name in row:
+            row = {"Id": row[name], "Name": row.get("org_name"), "IsSandbox": row.get("org_sandbox"), "NamespacePrefix": row.get("org_prefix")}
+        elif name != FIRST:
+            raise OrgError(f"that is not the answer to the read made after their yes, which comes back with {name} in it")
+    sandbox = {"true": True, "false": False}.get(str(row.get("IsSandbox")).lower())
+    if not row.get("Id") or not row.get("Name") or sandbox is None:
+        raise OrgError("which org this is could not be read: its Id, its name and whether it is production have to come back")
+    return {"Id": row["Id"], "Name": " ".join(str(row["Name"]).split()), "IsSandbox": sandbox, "NamespacePrefix": row.get("NamespacePrefix"), "User": row.get("User")}
+
+
+def org_now(org):
+    """Which org this alias reaches now, and who is signed in there."""
+    name = f"asked_{uuid.uuid4().hex[:10]}"
+    how, _ = who_ask(name)
+    try:
+        return identity(rest("GET", how["path"] + "?" + urllib.parse.urlencode(how["params"]), org), name)
+    except (OrgError, ValueError):  # it does not take the read that says the user too
+        rows = query(QUERIES["org"], org)
+        return identity(rows, FIRST)
+
+
+def same_who(one, other):
+    """None when both are the same org, of the same name and kind, as the same user. Else what differs, in words."""
+    one, other = one or {}, other or {}
+    if str(one.get("Id"))[:15] != str(other.get("Id"))[:15] or (one.get("Name"), one.get("IsSandbox")) != (other.get("Name"), other.get("IsSandbox")):
+        return f"it was {org_said(one)}, and now it is {org_said(other)}"
+    user = lambda who: str((who.get("User") or {}).get("Id") or "")[:15]
+    if user(one) != user(other):
+        name = lambda who: builder("whichorg").named(who["User"]) if who.get("User") else "a user I could not check"
+        return f"it was signed in as {name(one)}, and now as {name(other)}"
+    return None
+
+
+def org_said(who):
+    """The org as the person knows it, with what kind it is."""
+    return f"{builder('chatbuild').org_words(who, None)}, {who.get('Id')}" if who.get("Name") else "an org nobody read"
+
+
+def signs_in(who):
+    which = builder("whichorg")
+    return f"Signed in as {which.named(who['User'])}." if who.get("User") else f"{which.UNCHECKED}: {which.COVERS}."
+
+
 def collect(org):
     """The org state a plan needs, read through the CLI."""
-    organization = query(QUERIES["org"], org)[0]
-    org_id = organization["Id"]
+    who = org_now(org)
+    organization, org_id = who, who["Id"]
     libraries = query(QUERIES["library"], org)
     library = next((l for l in libraries if l.get("DeveloperName") == LIBRARY_DEVELOPER_NAME), libraries[0] if libraries else None)
     assets = query(QUERIES["assets"], org)
@@ -154,7 +236,7 @@ def collect(org):
             ids = "','".join(f["Id"] for f in folders)
             folders += [{"Id": r["Id"], "Name": r["Name"], "ParentContentFolderId": r["ParentContentFolderId"]}
                         for r in query(QUERIES["subfolders"].split(" (only")[0].replace("<each Id from folders>", ids), org)]
-    state = {"orgId": org_id, "orgNamespace": organization.get("NamespacePrefix"), "library": {k: library.get(k) for k in ("Id", "Name", "RootContentFolderId")} if library else None,
+    state = {"orgId": org_id, "who": who, "orgNamespace": organization.get("NamespacePrefix"), "library": {k: library.get(k) for k in ("Id", "Name", "RootContentFolderId")} if library else None,
              "assets": assets, "libraryDocs": docs, "folders": folders, "namespace": None, "styleFields": None, "styleRow": None}
     for namespace in ("FlowToolKit__",) if headings.styles_open(state["orgNamespace"]) else ():  # no other org answers for it (issue 740)
         try:
@@ -461,6 +543,45 @@ def chat_save(kit, manifest, state, org_wide=False):
     return report, writes, words, names
 
 
+def said_writes(ops, names=None):
+    """What these ops write, in words for the person."""
+    words = {"upload_asset": "Uploaded as public pictures in the Asset Library, which anyone can open", "make_public": "Pictures the org has, made public: anyone can open them",
+             "file_in_library": "Pictures the org has, filed in the Asset Library"}
+    lines = [f"  {said}: {', '.join(op['asset'] for op in ops if op['op'] == kind)}" for kind, said in words.items() if any(op["op"] == kind for op in ops)]
+    for op in ops:
+        if op["op"] == "brand_folder":
+            new = "" if op.get("folderId") else "new "
+            for where, files in ((op["name"], op["files"]), *((f"{op['name']}/{sub['name']}", sub["files"]) for sub in op.get("subfolders") or [])):
+                called = lambda files: ", ".join((names or {}).get(f["role"]) or f["role"] for f in files)
+                moved, put = [f for f in files if f.get("contentDocumentId")], [f for f in files if not f.get("contentDocumentId")]
+                lines += [f"  Files the org has, moved into the library's {new}folder {where}, out of the folder each is in now: {called(moved)}"] if moved else []
+                lines += [f"  The new pictures, in the library's {new}folder {where}: {called(put)}"] if put else []
+        if op["op"] == "style_defaults":
+            field = lambda name: re.sub(r"^FlowToolKit__|__c$", "", name).replace("_", " ")
+            lines.append("  Org-wide, on every form with no style of its own: " + "; ".join(f"{field(k)} {v}" for k, v in op["fields"].items() if k != "SetupOwnerId"))
+    return lines
+
+
+def waits(a, ops, names, manifest, who, command, through="", then=None):
+    """None when these writes may go: a plain yes to them, or nothing that changes the org. Else (exit code, the lines to print)."""
+    writes = [op for op in ops if op["op"] != "global_styles_import"]  # that one is a file here, which the person imports
+    if not writes:
+        return None
+    where = builder("chatbuild").org_words(who, None)
+    now = theirreply.mark({k: who.get(k) for k in ("Id", "Name", "IsSandbox")}, (who.get("User") or {}).get("Id"), writes, names, manifest)
+    wait = theirreply.waits(a, [f"What this writes in {where}{through}. {signs_in(who)}", *said_writes(writes, names)], f"Shall I write this in {where}?", command, now, f"write in {where} what is listed")
+    return (wait[0], [*wait[1], *then(now)]) if wait and then and any("--draft=" in x for x in wait[1]) else wait
+
+
+def read_again(file):
+    """After the lines of a question in chat: the read of the org its yes waits for."""
+    def lines(now):
+        how, plain = who_ask(f"asked_{now}")
+        return [f"Before you run that, and after their yes, run this read through the connector and save its whole answer as {file}. It says which org the connector reaches then:", "  " + json.dumps(how),
+                "Only when the connector refuses that read, this one in its place:", "  " + json.dumps(plain)]
+    return lines
+
+
 def apply(folder, org, state, org_wide=False):
     kit = json.loads((folder / "brand-kit.json").read_text(encoding="utf-8"))
     manifest_path = folder / "assets" / "manifest.json"
@@ -506,7 +627,7 @@ def main(argv=None):
     try:
         return command(argv)
     except (OrgError, ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError) as error:
-        print(f"refused: {str(error)[:400]}", file=sys.stderr)
+        print(f"refused: {str(error)[:900]}", file=sys.stderr)
         return 1
 
 
@@ -529,14 +650,23 @@ def command(argv=None):
     p.add_argument("folder", help="the brand's folder, _brand/<slug>")
     p.add_argument("--state", required=True, help="the answers to `queries`, saved in its stateShape")
     p.add_argument("--org-wide", action="store_true", help=ORG_WIDE_HELP)
+    p.add_argument("--now", metavar="FILE", help="the answer to the read printed with the question, made after their yes")
+    p.add_argument("--draft", metavar="ID", help="the id printed with the question")
+    p.add_argument("--their-words", metavar="REPLY", help="the person's reply to that question, word for word: only a plain yes writes")
+    p.add_argument("--their-words-file", metavar="FILE", help="a file that holds the reply, in place of --their-words, when a quote in it would break the command")
+    p.add_argument("--confirmed", action="store_true", help=argparse.SUPPRESS)  # no words of the person, so it writes nothing
     p = sub.add_parser("apply")
     p.add_argument("folder")
     p.add_argument("--org", required=True)
     p.add_argument("--org-wide", action="store_true", help=ORG_WIDE_HELP)
     p.add_argument("--state", help="an org-state.json from collect (default: read the org now)")
+    p.add_argument("--draft", metavar="ID", help="the id printed with the question")
+    p.add_argument("--their-words", metavar="REPLY", help="the person's reply to that question, word for word: only a plain yes writes")
+    p.add_argument("--their-words-file", metavar="FILE", help="a file that holds the reply, in place of --their-words, when a quote in it would break the command")
+    p.add_argument("--confirmed", action="store_true", help=argparse.SUPPRESS)  # no words of the person, so it writes nothing
     a = parser.parse_args(argv)
     if a.command == "queries":
-        print(json.dumps({"queries": QUERIES, "stateShape": STATE_SHAPE}, indent=1))
+        print(json.dumps({"who": who_ask(FIRST)[0], "queries": QUERIES, "stateShape": STATE_SHAPE}, indent=1))
         return 0
     if a.command == "older-file":
         try:
@@ -582,18 +712,57 @@ def command(argv=None):
         if report["problems"]:
             print(json.dumps({"report": report, "ops": []}, indent=1, ensure_ascii=False))
             return 1
+        wait = None
+        if any(op["op"] != "global_styles_import" for op in writes):
+            who, now = identity(state.get("who"), FIRST), pathlib.Path(a.now or folder / "org-now.json")
+            if str(who["Id"])[:15] != str(state.get("orgId"))[:15]:
+                raise OrgError(f"{a.state} is not of one org: its `who` is {org_said(who)}, and its orgId is {state.get('orgId')}. Run every read of `orgsave.py queries` again, through one connector")
+            wait = waits(a, writes, names, manifest, who, kitroute.script("orgsave.py", "chat", folder, "--state", a.state, *(["--org-wide"] if a.org_wide else []), f"--now={now}"), then=read_again(now))
+            if wait:
+                now.unlink(missing_ok=True)  # an answer from before the yes is none
+            else:
+                asked = read_again(now)(a.draft)
+                if not now.is_file():
+                    print("\n".join([f"Nothing is written yet: {now} is not there. They said yes, so run the same command again once it is.", *asked]))
+                    return 1
+                changed = same_who(who, identity(json.loads(now.read_text(encoding="utf-8-sig")), f"asked_{a.draft}"))
+                if changed:
+                    raise OrgError(f"nothing is written. Their yes was for another org or user: {changed}. Say so. To go on there, run every read of `orgsave.py queries` again and ask again")
+        if wait and wait[0]:  # a reply that is no plain yes, or none
+            print("\n".join(wait[1]))
+            return wait[0]
+        held = [op for op in writes if op["op"] != "global_styles_import"] if wait else []
+        writes = [op for op in writes if op not in held]
         files = [str(folder / "assets" / p["file"]) for p in report["chat"]["toUpload"] if p.get("file")]
         (folder / "org-save.json").write_text(json.dumps({**report, "images": names}, indent=1) + "\n", encoding="utf-8")
         print(json.dumps({"report": report, "images": names, "ops": [{**op, "calls": rest_calls(op, folder)} for op in writes],
                           "say": words or "Every picture is in the org already, public and in the Asset Library: nothing to upload.",
-                          "attach": files, "next": "say `say` as it is, attach the files in `attach` for them to download, send `ops` in order "
-                          "after the yes, then record `images` with ftk_config.py set-brand-kit --images org-save.json"}, indent=1, ensure_ascii=False))
+                          "attach": files, "ask": wait[1] if wait else [], "next": "say `say` as it is, attach the files in `attach` for them to download, "
+                          "then do what `ask` says, when it says anything. `ops` holds the writes they said a plain yes to: send them in order. Then record `images` with "
+                          "ftk_config.py set-brand-kit --images org-save.json"}, indent=1, ensure_ascii=False))
         return 0
     try:
         state = json.loads(pathlib.Path(a.state).read_text(encoding="utf-8")) if a.state else collect(a.org)
     except OrgError as error:
         print(f"could not read the org: {error}", file=sys.stderr)
         return 1
+    kit = json.loads((folder / "brand-kit.json").read_text(encoding="utf-8"))
+    manifest_path = folder / "assets" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    if not picture_problems(folder, manifest):  # apply says those, and writes nothing
+        who = org_now(a.org)  # as the alias stands now: a state file may be another org's, or older than a change of the alias
+        changed = same_who(state.get("who"), who)
+        if changed:
+            print(f"Nothing is written. What was read of the org is not of the one {a.org} reaches now: {changed}. Say so, and ask which org they mean. For the one it reaches now, read it again and ask again:\n  "
+                  + (kitroute.script("orgsave.py", "collect", "--org", a.org, "--out", a.state) + "\n  " if a.state else "")
+                  + kitroute.script("orgsave.py", "apply", folder, "--org", a.org, *(["--state", a.state] if a.state else []), *(["--org-wide"] if a.org_wide else [])))
+            return 1
+        ops, names, report = plan(kit, manifest, state, a.org_wide)
+        wait = None if report["problems"] else waits(a, ops, names, manifest, who, kitroute.script(
+            "orgsave.py", "apply", folder, "--org", a.org, *(["--state", a.state] if a.state else []), *(["--org-wide"] if a.org_wide else [])), f", through {a.org}")
+        if wait:
+            print("\n".join(wait[1]))
+            return wait[0]
     report, code = apply(folder, a.org, state, a.org_wide)
     (folder / "org-save.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=1))

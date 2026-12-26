@@ -10,7 +10,9 @@ Everything here is read-only: queries and describes through the `sf` CLI in Clau
 
 Describe each object first, then query with the real field list: orgs add their own fields beside the packaged ones (in an installed org packaged names carry `FlowToolKit__`).
 
-**On Flow Tool Kit 5.10 or later** ([Builder Request](../../../shared/standards/builder-request.md)): read item 1 with one `getFormTemplate` (its `settings` hold every filled-in template field), and the fields for items 6 and 7 with one `objectSchema` for every object at once (labels, types, lengths, required, active picklist values and record types; join the pages by object name) instead of a describe each. Pages and sections stay on queries: the action gives a section no Section Tag, Conversion Rule or matching settings. objectSchema, like a describe, leaves out fields the user cannot read, so existence still comes from `FieldDefinition`.
+**On Flow Tool Kit 5.10 or later** ([Builder Request](../../../shared/standards/builder-request.md)): read item 1 with one `getFormTemplate` (its `settings` hold every filled-in template field), and the fields for items 6 and 7 with one `objectSchema` for every object at once (labels, types, lengths, required, active picklist values and record types; join the pages by object name) instead of a describe each.
+
+Pages and sections stay on queries: the action gives a section no Section Tag, Conversion Rule or matching settings. objectSchema, like a describe, leaves out fields the user cannot read, so existence still comes from `FieldDefinition`.
 
 1. **The Form Template.** Capture Conversion Type, Conversion Rules (the enabled rules and their sub-rules are mapping requirements), every Conversion Map Flow and Flow API Name pair (which flows run today), the Account, Contact and Lead matching rules and Update Most Confident settings, the record type fields, Nullable Fields, the prefill template, the source, the prefill flow, URL Parameter Mapping and the email settings.
 2. **Pages and sections.** For each section: label and order, the form behind it, Section Tag, Conversion Rule and Conversion Map Flow (which decide how repeater rows convert), Add to Account, Add to Campaign, section matching rules and record type overrides, Data Conversion Tags.
@@ -22,7 +24,9 @@ Describe each object first, then query with the real field list: orgs add their 
 6. **Form Submission.** Every staging field: API name, label, type, length, picklist values, packaged or added by the org. This is the left column of every map.
 7. **Each target object.** For every target the rules, sections and requirements imply: required createable fields with no default, types and lengths, picklist values, record types.
 
-8. **The count.** Save items 1 to 7 as `_forms/<slug>/template-fields.json` (the keys are at the top of `scripts/mapping_coverage.py`: the template's Conversion Rules, every field with its label, object and API name, each form's map, any Transform rows you read, and the target object's fields) and run `python3 scripts/mapping_coverage.py _forms/<slug>/template-fields.json --object <Object> --automations _forms/<slug>/automations.json` (the report of [what-runs-today.md](what-runs-today.md)). Its line ("10 of 23 fields reach the Contact") and the fields that do not reach it open the reply, a conversion rule already there or not.
+8. **The count.** Save items 1 to 7 as `_forms/<slug>/template-fields.json` (the keys are at the top of `scripts/mapping_coverage.py`: the template's Conversion Rules, every field with its label, object and API name, each form's map, any Transform rows you read, and the target object's fields) and run `python3 scripts/mapping_coverage.py _forms/<slug>/template-fields.json --object <Object> --automations _forms/<slug>/automations.json` (the report of [what-runs-today.md](what-runs-today.md)).
+
+   Its line ("10 of 23 fields reach the Contact") and the fields that do not reach it open the reply, a conversion rule already there or not.
 
 ## Phase B: Educated guesses, in order of precedence
 

@@ -77,8 +77,17 @@ def run(script: str, *args, text: str | None = None) -> list[str]:
 
 
 def draw(plan: pathlib.Path, more: list, text: str | None = None, files: list | None = None) -> list[str]:
-    """files: every plan of the canvas, in its order, where it holds more than this one."""
-    return run("draw_plan.py", *(files or [plan]), *(["--out", plan.parent / "design"] if files else []), "--mode", "chat", "--as-built", *more, text=text)
+    """files: every plan of the canvas, in its order, where it holds more than this one. The reply a draw prints says the canvas has the change: a change of a built form is not on it before
+    their yes and has a reply of its own (`reply`), so this one is owed to nobody. Live it stopped the change, and the reads of the component library were never printed (issue 803)."""
+    kept = plan.parent / "design" / "reply.json"
+    was = kept.read_bytes() if kept.is_file() else None
+    try:
+        return run("draw_plan.py", *(files or [plan]), *(["--out", plan.parent / "design"] if files else []), "--mode", "chat", "--as-built", *more, text=text)
+    finally:
+        if was is not None:
+            kept.write_bytes(was)
+        else:
+            kept.unlink(missing_ok=True)
 
 
 def reply(plan: pathlib.Path, parts: list) -> None:

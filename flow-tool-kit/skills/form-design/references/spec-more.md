@@ -1,6 +1,6 @@
 # The compact spec: the rarer words
 
-Read only when the source or the brief has a matrix, payment, dates the form opens and closes, a link that fills a question, a page rule, a lookup or record picker, or logic a Flow Section or custom component must do. The other lines are in spec.md. Each word keeps what the source has: a matrix, page rule or lookup the source shows is written, never left out.
+Read only when the source or the brief has a matrix, payment, dates the form opens and closes, a link that fills a question, a page rule, a lookup or record picker, logic a Flow Section or custom component must do, a control the request itself asks for, or a library that is not the org's own or has no design principles. The other lines are in spec.md. Each word keeps what the source has: a matrix, page rule or lookup the source shows is written, never left out.
 
 ```text
 payment: when tfa_40 = Member
@@ -14,6 +14,7 @@ section: Pick a shift | flow Form_Section_Shift_Picker
 tfa_60
 section: Your School
 tfa_70 | picker Account | field School__c | filter Type = School
+tfa_80 | radio | asked "show the grade as radio buttons"
 ```
 
 - **`payment: always`** or **`payment: when <q> = <value>`** (head line): the template's Payment Required, and its Payment Conditions when a rule is given. The canvas says the payment step on its board of notes for the builder. **`payment: later`**: the person leaves it for later.
@@ -26,4 +27,8 @@ tfa_70 | picker Account | field School__c | filter Type = School
 - **`| flow <what it does>`** or **`| lwc <name or what it is>`** on a section: a Flow Section or a custom Lightning web component, the page keeps its place and the notes board describes it; Claude Code builds it from the canvas. In plain words: no flow's name is needed, and which flow does what is never asked. `| does <what it does>`, `| looks <what it looks like>` and `| updates <the data it changes>` give the rest. List the question it answers under it.
 - **`build: design only`** at the top: the person said they want the design alone ("this is a design review", "do not build yet"), so no reply asks to build it. Without it every reply with a canvas ends on the build question.
 - **`site: <where>`** at the top: the form goes on a site page. That is a site deploy, so the reply names it for Claude Code.
+- **`| asked "<their words>"`** after a control the request itself asks for: its words, whole and as they wrote them, the question's name and the control's in one sentence.
+  - Past the design system's limit, the first canvas draws it only when that sentence, whole, has this question's full name and this control, no other question's or control, and no word that turns it down.
+  - Anything else is held and offered in the reply.
+- **The library in `_library/`** is used with no line when it is that org's, else the run says so. **`principles: none`**: its artifact holds no `design-principles.json`.
 - **`library: <folder>`** names another component library than the one in `_library/`, or says that one is the connected org's; never another customer's; **`library: none`** leaves it out.

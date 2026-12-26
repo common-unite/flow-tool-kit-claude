@@ -7,105 +7,52 @@ description: Builds or changes a Flow Tool Kit Repeater, which repeats a block o
 
 **Not a front door.** When ftk-start has not run in this conversation, load `flow-tool-kit:ftk-start` with the Skill tool first.
 
-A **Repeater is not a component.** It is a Form Template page section type, and a flow screen component (**Form (Repeater)**), that repeats one form component row by row, with every question of the row on the page. This skill sets the Repeater's own settings and writes them where they belong. The row's questions are a form component, built by **build-form-component**; the rows' prefill and conversion are flows, built by **new-mapping-flow**.
+A **Repeater is not a component.** It is a Form Template page section type, and a flow screen component (**Form (Repeater)**), that repeats one form component row by row, with every question of the row on the page. This skill sets the Repeater's own settings and writes them where they belong.
 
 **Called by** repeating-data (after the person chose a Repeater), build-template's report (a section marked Repeater), and directly. **Hands off** the row component to build-form-component, the prefill flow and any custom row conversion to new-mapping-flow, and a Repeater inside a Flow Section to build-flow-section (load each with the Skill tool, `flow-tool-kit:build-form-component`, `flow-tool-kit:new-mapping-flow`, `flow-tool-kit:build-flow-section`; in chat, read its SKILL.md).
 
-Read first, beside this file:
-- [../../shared/standards/repeating-rows.md](../../shared/standards/repeating-rows.md): the rules both build skills follow (shape of the row component, rows in their own section, minimum and maximum, labels, prefill, deleted rows, conversion) and the spec's common keys.
-- [references/properties.md](references/properties.md): every page section field and every flow screen property a Repeater uses, what it does and when to set it.
-- Plugin standards: [../../shared/standards/documentation.md](../../shared/standards/documentation.md) (section 6 is Naming), [../../shared/standards/component-shapes.md](../../shared/standards/component-shapes.md), [../../shared/standards/project-config.md](../../shared/standards/project-config.md).
+## Rules for every run
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
+
+- **Only what the script wrote goes on a section.** `section` marks its output `checked`, and build-template refuses a section without that mark or with a covered key changed afterwards: change the spec and run `section` again.
+- **Never edit a planned section by hand:** the next rebuild replaces it.
+- **A section guests fill in names no Pre-fill Template.** Guests read a record component only through a guest sharing rule on Form Component (Read, record type Record Component), and never a Pre-fill Template.
+- **The row component's shape is recommended with the reason and asked,** never decided silently; inside a form's draft it is stated as an assumption.
 
 ## Where it runs
 
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
-
-| Runtime | What works |
+| Surface | What works |
 |---|---|
-| claude.ai chat, no connector | Write the spec, run `scripts/repeater.py check`, `section` and `flow-screen` in the code sandbox, and hand over the files |
-| claude.ai chat with a Salesforce connector | The above, plus read the org's section fields (a FieldDefinition query). A section of a planned form reaches the org through build-template's chat build, whose `chatbuild.py` carries the question, the yes and the read back. **Not from chat yet:** updating an existing page section that has no plan, and saving a flow that carries it ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md), Chat's routes: a route is on only when a script carries it, and none carries these). Say so plainly, in one line: Claude Code runs the section update, or the person sets the values in the section's **Customize**; the person builds the flow in Flow Builder, or Claude Code deploys the file |
-| Claude Code, local or on the web | Everything: the org's describe, `sf data update record` for an existing section, build-template's rebuild for a planned one, and deploying a flow that carries the component |
+| claude.ai chat, no connector | Write the spec, run `scripts/repeater.py` `check`, `section` and `flow-screen` in the code sandbox, and hand over the files |
+| claude.ai chat with a Salesforce connector | The above, plus reading the org's section fields, and a section of a planned form, through build-template's chat build, whose `chatbuild.py` carries the question, the yes and the read back |
+| Claude Code, local or on the web | Everything |
 
-## 1. Read before building
+**Not from chat yet:** updating an existing page section that has no plan, and saving a flow that carries it (org-connector.md, Chat's routes: a route is on only when a script carries it). Say so plainly, in one line: Claude Code runs the section update, or the person sets the values ([references/writing-it.md](references/writing-it.md)).
 
-1. **The project config** (`flow-tool-kit.json`): the org, its edition and its audiences. Guests need read on record components (a guest sharing rule on Form Component, record type Record Component), and never on a Pre-fill Template: a section guests fill in names none (the shared standard, Prefill).
-2. **The org's property list, once per org.** Describe `FlowToolKit__Form_Template_Page_Section__c` (connector, or `sf sobject describe --sobject FlowToolKit__Form_Template_Page_Section__c --target-org <org-alias>`) and compare its fields with [references/properties.md](references/properties.md). A field the org lacks (an older Flow Tool Kit) is left out of the spec, and the person is told which setting their version cannot hold. For a flow screen, the component's properties are in the same file.
-3. **The Section Tag values** the org has: the Data Conversion Tag(s) picklist value set. Pass them to the check with `--org-tags` so a tag the org lacks fails before the build, not during it.
-4. **The decision.** From repeating-data, or from the person: the rows, the questions in one row, where it goes, the row component's shape, and whether a prefill flow fills it.
+## Steps
 
-## 2. The row component
+1. **Read the rules both build skills follow:** [repeating-rows.md](../../shared/standards/repeating-rows.md) (the row component, minimum and maximum, labels, prefill, deleted rows, conversion, The build spec: its common keys).
+2. **Take the decision,** from repeating-data or the person: the rows, the questions in one row, where it goes, the row component's shape, and whether a prefill flow fills it. The org, its edition and its audiences come from `flow-tool-kit.json` ([project-config.md](../../shared/standards/project-config.md)).
+3. **Read what the org can hold, once per org.** Describe `FlowToolKit__Form_Template_Page_Section__c` (in chat a FieldDefinition query through the connector; in Claude Code `sf sobject describe --sobject FlowToolKit__Form_Template_Page_Section__c --target-org <org-alias>`) and compare its fields with [references/properties.md](references/properties.md). A field the org lacks is left out of the spec, and the person is told which setting their version cannot hold.
+   - **Its Section Tag values** (Data Conversion Tag(s)): in Claude Code the describe has them; in chat, run the query in repeating-rows.md, Prefill: rows in.
+   - **Rows that are people:** whether Add to Account is on depends on the org type, in the same page's last section, Rows that are people.
+4. **Build the row component first,** with build-form-component: one form component with every question of one row, headerless (the header lives on the section), its required questions and rules inside it. Never split a row across components.
+   - A row that is a person asks the Contact 2 fields, never Contact 1: each row is its own submission.
+   - The packaged ones are `Contact2_First_Name__c`, `Contact2_Last_Name__c`, `Contact2_Birthdate__c` and `Contact2_Relationship_to_Contact1__c`, each with the package's prefix as the org's own read shows it. Any other question goes through build-form-component's meaning check before a field is made.
+5. **Write the spec and check it.** A section the draw made has no tag or conversion yet: write its spec here all the same, with the Min and Max it has unless the person stated others. The keys, a whole example and what the check reads: [references/spec-and-check.md](references/spec-and-check.md). Fix every error; read a warning to the person when it changes what they will see.
 
-The row is one form component with every question of one row; never split a row across components. Its shape follows the rule in the shared standard, and is **recommended with the reason and asked**, never decided silently:
+   ```bash
+   python3 scripts/repeater.py check <spec.json> --org-tags "<the org's own values, comma-separated>"
+   ```
 
-- **JSON on the section** by default (`component_json`, `component_shape: json`).
-- A **record component** (`<Name>_v0`) when reuse is known at design time: "Main support contact" asked once as a Field Set section and again inside the "Additional contacts" Repeater is one Support Contact component both reference.
-- **Metadata** later, through convert-to-metadata.
+   `--org-tags` takes this org's own values from step 3. With prefill planned, a tag the org lacks is refused: the person adds it in Setup first (Picklist Value Sets, Data Conversion Tag(s)), or the prefill waits (`"none"`, with the `reason`).
+6. **Write it where it goes.** `python3 scripts/repeater.py section <spec.json> --out <file>`. Put the output's keys on the section in `plan.json`, `checked` among them, with `component` naming its component's entry, and rebuild with build-template (load `flow-tool-kit:build-template` with the Skill tool; in chat, read its SKILL.md). This, an existing section with no plan, and a screen flow: [references/writing-it.md](references/writing-it.md).
+7. **Hand on the flows.** A prefill flow fills the rows by the section's Section Tag (Prefill From Mapped Record, Related Records mode); a custom conversion flow is built first, then named here. Both are new-mapping-flow's: hand it the tag and the source records.
+8. **Walk it** in the template's Preview Form, against [references/traps.md](references/traps.md), Walk it. A Repeater is built when this walk passes, not when the record saved.
 
-A new or extended component is built by **build-form-component** first, headerless (the header lives on the section), with its required questions and its rules inside it. A Repeater with a header hidden and no rows shows a start bar with New (and Import on a flow screen), so a hidden header is fine.
+## Done when
 
-## 3. The spec
-
-One JSON file per Repeater (`_forms/<slug>/repeating/<section>.json`), with the common keys from the shared standard and these:
-
-| Key | What |
-|---|---|
-| `kind` | `repeater` |
-| `repeater.record_spacing` | Space above every row: none, xxx-small, xx-small, x-small, small, medium, large, x-large, xx-large |
-| `repeater.hide_divider` | true hides the line between rows |
-| `flow.edit_form` | Flow screen only: the edit window's form by name, needed for Edit to show |
-
-Invented example, a garden plot application asking for additional contacts:
-
-```json
-{"kind": "repeater", "where": "section", "title": "Additional contacts",
- "header": {"title": "Additional contacts", "subtitle": "Anyone else we may call about your garden plot."},
- "component": "Support_Contact_v0", "component_shape": "record",
- "row_is": "person", "source_table": false, "rows": {"stated": "up to 4, optional", "min": 0, "expected": 2}, "fields_per_row": 5,
- "actions": {"new": "Add", "delete": "Remove"},
- "prefill": {"planned": true, "section_tag": "Contacts"},
- "conversion": {"rule": "Contact2", "map_flow": "Default", "add_to_account": true},
- "repeater": {"record_spacing": "small"}}
-```
-
-## 4. Check, then write
-
-```bash
-python3 scripts/repeater.py check <spec.json> --org-tags Default,Contacts,Tasks,Cases,Opportunities
-```
-
-Fix every error; read every warning to the person when it changes what they will see. The check enforces the shared rules: the component is named or given as JSON, min and max are whole numbers from 0 to 999 with min never above max (and both set on purpose), every label is one the section editor offers (New, Add, Create, Insert; Clone, Copy, Duplicate; Delete, Remove, Clear), the spec says what a row is (`row_is`) and whether the source prints the rows as a table (`source_table`; in the original look that is a Table, so a Repeater is refused), the prefill is decided (`planned` true, or `"none"` with a `reason`) and the Section Tag named, a planned prefill's tag is one the org has, a maximum is never below a count the request states, rows of people convert on a Contact2 rule with their questions on the Contact 2 fields (Contact1, the main person's, is refused in every org type), a Conversion Map Flow is never set under Bypass, and every extra property is one the package has. It prints the decision with its reason, for the reply. It warns when the limits differ from `rows.stated` (naming both), when the decision rule points to a Table instead, and when Edit is turned on for a page section (it has no effect there: rows are edited in place).
-
-Then write it where it goes:
-
-| Where | Command | Then |
-|---|---|---|
-| A page section in a planned form | `python3 scripts/repeater.py section <spec.json> --out <file>` | Put the keys on the section in `plan.json` (with `component` naming the row component's entry) and rebuild with build-template, which keeps them on every rebuild. The output carries `checked`, the record that the check passed (the script, the keys it covered and a sha256 of their values): put it on the section with the other keys. build-template refuses a Repeater section without it, or with a covered key changed afterwards; change the spec and run `section` again instead. Never edit a planned section by hand: the next rebuild replaces it |
-| An existing page section, no plan | `section --format values` (or `--format record`, the same fields as JSON) | Claude Code, after a yes that names the org and the section: `sf data update record --sobject FlowToolKit__Form_Template_Page_Section__c --record-id <Id> --values "<output>" --target-org <org-alias>`, then read the section back. Chat: not available yet, since no script carries this write. Hand the person the values to set in the section's **Customize**, or the command for Claude Code |
-| A screen flow | `python3 scripts/repeater.py flow-screen <spec.json> --out <file>` | Paste the `<fields>` element into the screen in the flow file, beside a record collection variable named in `flow.rows_variable` (and a record for `flow.new_row_variable`), then deploy. Inside a Flow Section, hand it to build-flow-section (load `flow-tool-kit:build-flow-section` with the Skill tool; in chat, read its SKILL.md), which owns the screen and its contract variables |
-
-On a flow screen: bind **Prefill Collection** to the rows variable so rows survive Back; read **Insert**, **Update** and **Delete Collection** when the flow saves rows of its own object; for Form Submission rows, pass the rows variable to the packaged save flow's `relatedRecords`, which deletes rows flagged `IsDeleted`. Set Edit only with `flow.edit_form`, and never mix **Form (Repeater) Configuration** with individual properties: when it is set it replaces them all.
-
-## 5. Rows in and out
-
-- **Prefill.** A prefill flow fills the rows by the section's Section Tag (Prefill From Mapped Record, Related Records mode). Hand the flow to **new-mapping-flow** with the tag and the source records (load `flow-tool-kit:new-mapping-flow` with the Skill tool; in chat, read its SKILL.md); that skill also hands the flow on to `flow-tool-kit:flow-access-fix`, the same way with the Skill tool. Defaults for new rows come from the Pre-fill Template (`prefill.template`), not from a flow; on a form guests fill in, leave it out.
-- **Saving.** A saved row the person removes goes back flagged `IsDeleted`, and the save deletes it. Anything of your own that removes rows flags them the same way.
-- **Conversion.** Each row converts by the section's Conversion Rule and Conversion Map Flow. Default runs the packaged flow for the rule; a custom flow is built and wired by **new-mapping-flow** first, then named here.
-- Rows live only in their own section. Two sections that need the same people each get their own rows and their own prefill.
-
-## 6. Walk it
-
-In the template's **Preview Form** (Reset Form Cache first if any metadata changed), at desktop and phone width:
-
-1. The section starts with `min` rows (none when min is 0, then a start bar or New in the header).
-2. Add rows up to `max`: New and Clone disappear at the limit. Delete disappears at `min`.
-3. With prefill, open the form from a record that has related records: each one is a row, and more than `max` are paged, not lost.
-4. Save, remove a saved row, save again: the row's submission is deleted, and after conversion the record it made is handled by the conversion rule.
-5. For a public form, open it as a guest: the row component must load, with no message that default answers were not loaded.
-
-A Repeater is built when this walk passes, not when the record saved.
-
-## Traps
-
-Before reporting the Repeater done, check it against [references/traps.md](references/traps.md): each row is a way a Repeater has gone wrong and what to do.
+The check reports no errors and every warning was read, a planned section carries `checked`, prefill and conversion are handed on with the Section Tag, and the walk passed. Line by line, with the ways a Repeater has gone wrong: [references/traps.md](references/traps.md).

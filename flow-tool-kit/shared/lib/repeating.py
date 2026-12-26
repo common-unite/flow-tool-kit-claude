@@ -4,7 +4,7 @@ build-repeater (scripts/repeater.py) and build-table (scripts/table.py) import t
 plugin's shared/lib/ copy and add only what is particular to their kind: the flow screen component's property list and the
 kind's own section fields. The rules it enforces are written out in standards/repeating-rows.md.
 
-A spec is one JSON object (see either build skill's SKILL.md, "The spec"). Two writers:
+A spec is one JSON object (see either build skill's references/spec-and-check.md). Two writers:
 
     section_fields(spec, ...)  the Form Template Page Section fields, bare names for plan.json or
                                namespaced for a record update

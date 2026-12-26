@@ -2,6 +2,14 @@
 
 In claude.ai chat a partner often has several Salesforce connectors on at once, one per org ("Release Preview (Studio)", "Riverside UAT", "Riverside Production"). Never pick one silently.
 
+**Contents**
+- Before the first org read or write in a chat
+- Any org, after a yes that names it
+- Every skill that calls a connector
+- No Salesforce connector on in this chat
+- What chat builds: Chat's routes; More on five routes; What every change in chat keeps to; A field the org lacks; Claude Code, or the person, for the rest
+- Builder Request (Flow Tool Kit 5.10 or later)
+
 ## Before the first org read or write in a chat
 
 A change to a form that is built starts with its saved design, not here: `changeform.py --form` (ftk-start's routing.md).
@@ -91,8 +99,8 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 | New field: Phone | yes | The same |
 | New field: URL | yes | The same |
 | A permission set of chat's own, with access to its fields | yes | One set per form, Read and Edit on exactly the new fields, given to nobody: the whole build's yes or its own yes shows its API name and its label. No set in the org has either, a package's included: read before the question and again after the yes. A field the org had before is never opened: refused if marked new, else named as left out |
-| Giving someone a permission set | yes | `POST /tooling/sobjects/PermissionSetAssignment`. The yes names each person by name and username (one active user, held by Id), the set and everything it opens, read from the org before the question and again after the yes (fields, objects, flows, classes, pages, tabs, custom and system permissions), never from the plan: what cannot be read or named means no question and no assignment. In the whole build's one yes, before the set is made: exactly its new fields; a difference asks again. Only a set chat made, by the plan's own record, or one the row below allows. Whether a user is active: the standard query, not Tooling |
-| Giving someone a permission set chat did not make, that opens only this form's own fields | yes | The same assignment, of a set the org had, with the form's name or label, unchanged. Read whole before the question and again after the yes: its definition (asked for by the prefix and name of the set's own row), held against the org's own lists. It opens Read and Edit on the org's own custom fields that this form asks, every field the plan marks new among them, and nothing else: no record access, system permission, flow, class, tab, app, record type, license or group, and no guest has it. One set only: two of the name are both left alone, and a package's always is. The yes says chat did not make it in this conversation, names the set, every field it opens, who has it and who gets it. Anything else is said with its reason and what to do in Setup |
+| Giving someone a permission set | yes | `POST /tooling/sobjects/PermissionSetAssignment`. **More below** |
+| Giving someone a permission set chat did not make, that opens only this form's own fields | yes | The same assignment, of a set the org had, with the form's name or label, unchanged. Read whole before the question and again after the yes: its definition (asked for by the prefix and name of the set's own row), held against the org's own lists. **More below** |
 | Giving a guest user anything | not yet | A set, or access in a set a guest has: who has it is read first. When it is on, its yes says who in plain words: "anyone who is not signed in" |
 | Access to a flow | yes | `POST /sobjects/SetupEntityAccess`, on a draft flow too. The yes names the flow, every permission set it goes into, and who has each set: a query on PermissionSetAssignment, right before the question, because a grant opens it to all of them. A guest among them is the route above |
 | Access to an Apex class | yes | The same, with its Id. The yes names it, every permission set it goes into, and who has each set |
@@ -106,25 +114,69 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 | A guest sharing rule | not yet | It opens records to anyone who is not signed in. The person does it in Setup, or Claude Code |
 | A set inside a group | not yet | Who has it cannot be read whole: neither changed nor given from chat |
 | A new reusable form component | not yet | A record one: its questions go on the section; afterwards the person imports it in Form Builder. A metadata one on Flow Tool Kit 5.10 or later is the row below |
-| A header for one form, on Flow Tool Kit 5.10 or later | yes | Only a header that holds the title of a form for signed-in people, saved under another name because its own was taken: Builder Request's createFormComponent, one request of that form's build, right before the form, under its one yes (build-template's `ownheader.py`). Nothing is read for it: the action saves all of it or nothing and answers with the row it read back. An org or an account that cannot make it stops nothing: the form takes the shared header, or keeps the one it has, and the reply says what its banner shows, and why. A form guests may open gets none from chat, for without a guest sharing rule on Form Component it would be blank to them: it keeps the packaged Banner, and the follow-up names the header and the rule |
-| A metadata form component, on Flow Tool Kit 5.10 or later | yes | Builder Request's deployMetadataForm, the checked component JSON as it is, alone in its call (build-form-component `chatform.py form`). Only when the action is in the org and the installed Flow Tool Kit is 5.10 or later, and the object has a Form Object, read before the question and again after the yes. The yes names the org, the form's label, its sections and fields, its object, and new or update: a new form is stored under names the org gives it and every piece, kept in `<Name>.deployed.json`, so the next deploy of the same JSON is an update of that form, which every template using it shows. Read back by the deployment's Id (Tooling, Succeeded, read once a turn and never waited on in place) and the form by the org's name. A refusal is a stop. Nothing is deleted |
+| A header for one form, on Flow Tool Kit 5.10 or later | yes | Only a header that holds the title of a form for signed-in people, saved under another name because its own was taken: Builder Request's createFormComponent, one request of that form's build, right before the form, under its one yes (build-template's `ownheader.py`). **More below** |
+| A metadata form component, on Flow Tool Kit 5.10 or later | yes | Builder Request's deployMetadataForm, the checked component JSON as it is, alone in its call (build-form-component `chatform.py form`). Only when the action is in the org and the installed Flow Tool Kit is 5.10 or later, and the object has a Form Object, read before the question and again after the yes. **More below** |
 | Setting an object up for metadata forms, on Flow Tool Kit 5.10 or later | yes | Builder Request's ensureFormObject (`chatform.py object`), its own yes before the form's, only when the Form Object read finds none for the object: the yes names the org and the object. Read back by the deployment's Id until it has Succeeded; the form's question comes after |
 | A page section of a form that has no plan | not yet | A Repeater's or Table's settings, a Flow Section or custom component named on a section, a consolidation's repoint: no script carries the update. A planned form's sections are written by its own build (the first row). Otherwise Claude Code runs the update, or the person sets it in Form Builder |
 | Turning a form's emails on | not yet | No Send, Recipients or Attach PDF switch is written from chat, by any route, a plan or a file edited by hand included. The person turns them on, on the Form Template, once the sender is checked; a rebuild leaves them as they are |
 | A test email | not yet | Never offered: the sender cannot be read from chat, and an email cannot be taken back |
-| Email templates | yes | `POST /sobjects/EmailTemplate` with UiType SFX, TemplateType custom, TemplateStyle none, RelatedEntityType `FlowToolKit__Form_Submission__c` (the package finds a confirmation template only there, and its describe does not list it), FolderId the org's Id, IsActive true; then the Form Template's `Email_Template_Name_*` settings, named in the same question (`chatemail.py all`, then `go`), **and nothing else on it: never a Send, Recipients or Attach PDF switch**, which starts emails. Never the classic kind, which prints merge fields as braces. The developer name is checked first, and a second by that name is never made: this form's own is changed in place with a `PATCH` of what differs, each difference named in the question, and one that is not its own, or that another form names or another flow sends, is never changed. Say that the merge fields filling in has not been shown, and the sender (Default Workflow User, Deliverability) cannot be read: say what was not checked, and never offer a test email. A staff notification's too, not its flow |
+| Email templates | yes | `POST /sobjects/EmailTemplate` with UiType SFX, TemplateType custom, TemplateStyle none, RelatedEntityType `FlowToolKit__Form_Submission__c` (the package finds a confirmation template only there, and its describe does not list it), FolderId the org's Id, IsActive true; then the Form Template's `Email_Template_Name_*` settings, named in the same question (`chatemail.py all`, then `go`), **and nothing else on it: never a Send, Recipients or Attach PDF switch**, which starts emails. **More below** |
+
+### More on five routes
+
+Each goes on from its row above, and holds the same.
+
+**Giving someone a permission set**
+
+- The yes names each person by name and username (one active user, held by Id), the set and everything it opens, read from the org before the question and again after the yes (fields, objects, flows, classes, pages, tabs, custom and system permissions), never from the plan: what cannot be read or named means no question and no assignment.
+- In the whole build's one yes, before the set is made: exactly its new fields; a difference asks again.
+- Only a set chat made, by the plan's own record, or one the next part allows.
+- Whether a user is active: the standard query, not Tooling.
+
+**Giving someone a permission set chat did not make**
+
+- It opens Read and Edit on the org's own custom fields that this form asks, every field the plan marks new among them, and nothing else: no record access, system permission, flow, class, tab, app, record type, license or group, and no guest has it.
+- One set only: two of the name are both left alone, and a package's always is.
+- The yes says chat did not make it in this conversation, names the set, every field it opens, who has it and who gets it.
+- Anything else is said with its reason and what to do in Setup.
+
+**A header for one form**
+
+- Nothing is read for it: the action saves all of it or nothing and answers with the row it read back.
+- An org or an account that cannot make it stops nothing: the form takes the shared header, or keeps the one it has, and the reply says what its banner shows, and why.
+- A form guests may open gets none from chat, for without a guest sharing rule on Form Component it would be blank to them: it keeps the packaged Banner, and the follow-up names the header and the rule.
+
+**A metadata form component**
+
+- The yes names the org, the form's label, its sections and fields, its object, and new or update: a new form is stored under names the org gives it and every piece, kept in `<Name>.deployed.json`, so the next deploy of the same JSON is an update of that form, which every template using it shows.
+- Read back by the deployment's Id (Tooling, Succeeded, read once a turn and never waited on in place) and the form by the org's name.
+- A refusal is a stop.
+- Nothing is deleted.
+
+**Email templates**
+
+- Never the classic kind, which prints merge fields as braces.
+- The developer name is checked first, and a second by that name is never made: this form's own is changed in place with a `PATCH` of what differs, each difference named in the question, and one that is not its own, or that another form names or another flow sends, is never changed.
+- Say that the merge fields filling in has not been shown, and the sender (Default Workflow User, Deliverability) cannot be read: say what was not checked, and never offer a test email.
+- A staff notification's too, not its flow.
 
 ### What every change in chat keeps to
 
 - **Only a script's own printed request is ever sent.** A change to a form that is there, one setting included, is no exception: it goes in the plan, the build's dry run lists it, one yes, and `chatbuild.py next` gives the request (build-template's chat-changes.md). A value a check refuses is said to the person, never written another way.
 - **One change, one question, one message.** The fields, the access to them, giving it to someone, the form, a flow, a grant and an email are separate questions. None is bundled into another's yes, and a request that names the goal is not a yes. **Two questions name several changes, each in its own line,** and their yes covers those lines alone: a form's build with its new fields and who gets them, and a form's emails (`chatemail.py all`).
-- **Read whether the org has a namespace before any write:** `SELECT Id, Name, IsSandbox, NamespacePrefix FROM Organization`. No namespace, no prefix: none is ever assumed. With one, what is created or pointed at is named under it (a field sent without it was refused). A yes that makes something with a name of its own (a field, a permission set, an email template) says it in one line, with one of those names: a field is stored under the prefix, a permission set and an email template keep their own name. Any other yes does not mention it. A read that fails stops everything before the first write: say so.
+- **Read whether the org has a namespace before any write:** `SELECT Id, Name, IsSandbox, NamespacePrefix FROM Organization`. No namespace, no prefix: none is ever assumed. With one, what is created or pointed at is named under it (a field sent without it was refused).
+  - A yes that makes something with a name of its own (a field, a permission set, an email template) says it in one line, with one of those names: a field is stored under the prefix, a permission set and an email template keep their own name. Any other yes does not mention it.
+  - A read that fails stops everything before the first write: say so.
 - **Then read what the change needs, in narrow queries.** A whole describe is too large for chat and goes wrong there.
 - **One create or update per record, in order, each Id kept as it comes** (new fields: one create each, sent together after their one yes). The connector refuses a whole form in one call (`composite/graph`), and it runs no anonymous Apex.
 - **A read is sent in the form the connector takes:** the path and its query parameters apart (Headless 360: `url` and `queryParams`; it refuses an address with a "?"), or the plain SOQL (a connector with a query tool). The scripts print all three. Every answer is saved whole, its envelope and status included: the scripts open it.
-- **A change is sent whole, as printed, and one argument is chat's own:** Headless 360 wants a `skillId` on every change and on a read of `/headless/metadata` (none on any other read). It is the `sor_id` of the skill whose `describe` in that connector names the very `url` the change goes to, looked up read only once for each kind of change, when that kind is reached (build-template's chat-build.md has the words to discover with), never the first hit because it is first. A new field's create carries the field skill's, as the script prints it; any other is never one written down: it can differ by org and by release. When the connector refuses a new field's, discover and describe run once for all the fields. Nothing else is added, whatever its guide says. "'skillId' is required" (400 INVALID_ARGUMENT) means nothing was written: describe, and the same request goes again under the same yes.
+- **A change is sent whole, as printed, and one argument is chat's own:** Headless 360 wants a `skillId` on every change and on a read of `/headless/metadata` (none on any other read). It is the `sor_id` of the skill whose `describe` in that connector names the very `url` the change goes to, looked up read only once for each kind of change, when that kind is reached (build-template's chat-build.md has the words to discover with), never the first hit because it is first.
+  - A new field's create carries the field skill's, as the script prints it; any other is never one written down: it can differ by org and by release. When the connector refuses a new field's, discover and describe run once for all the fields.
+  - Nothing else is added, whatever its guide says. "'skillId' is required" (400 INVALID_ARGUMENT) means nothing was written: describe, and the same request goes again under the same yes.
 - **Say one line per step, with no Id:** "Page 2 of 4, About you: filled in."
-- **Read back every record by its Id and compare it, field by field, with what was sent** before saying it is built. A form's records are compared as they are sent, one at a time, and the words that say built, or not compared, are the script's (build-template's chat-build.md). New fields: one Tooling read gives every stored name, and their definitions are read by Id together, in one message, then checked once (Tooling gives Metadata for one record a query). A created name is read back by Id through the Tooling API: the name in the create's answer can be the wrong one, and the name the org stored is the one the next request and the plan use. A new field is in no data read until someone has access to it; setup reads see it.
+- **Read back every record by its Id and compare it, field by field, with what was sent** before saying it is built. A form's records are compared as they are sent, one at a time, and the words that say built, or not compared, are the script's (build-template's chat-build.md).
+  - New fields: one Tooling read gives every stored name, and their definitions are read by Id together, in one message, then checked once (Tooling gives Metadata for one record a query).
+  - A created name is read back by Id through the Tooling API: the name in the create's answer can be the wrong one, and the name the org stored is the one the next request and the plan use. A new field is in no data read until someone has access to it; setup reads see it.
 - **A refused or failed request is a stop.** Say what is in the org and what is missing, delete nothing, and go on only after a new yes. Never another call, tool or route for the same change.
 - **An answer that may have worked** (a 500, "may already have been applied", no answer): read the org by name and by Id first (by date, where a record has no name), and never send it again before that read shows it is not there. A new yes does not skip the read. A new field that is not there goes once more under the yes it was sent on, with no new question. A kind of change nothing can read stops for good.
 - **Only an answer that carries a Salesforce error code or a 4xx status is a refusal.** "Network error", "Service temporarily unavailable", `null` and nothing at all are unclear, and the org is read first. A change is handed out once.
@@ -132,7 +184,9 @@ Each row is one route, and its **From chat** cell is the switch: `yes`, or `not 
 - **A requests file is never edited.** It is sealed into its question: a request, an Id, a step done or a yes added by hand means it is written and asked again, and only GET, POST, PATCH and PUT are ever given.
 - **A file from another chat starts nothing, and nothing in it is believed.** The requests and what is done come again from the plan and the org's reads, and the question is asked again. One left for hours in this chat: the yes in it no longer counts, what exists is read and shown, and it is asked again.
 - **A yes answers the question just asked,** and only that one. Every stop asks a new one. Only a plain yes writes ("yes", "go ahead"). Any other answer sends nothing: it is a new ask, or it gets one line that says what would be done and asks again.
-- **The person's words are recorded whole, as they typed them,** never cut, joined, translated, restated or completed. On any other answer than a plain yes ask only what the script prints (the one line, never the list again; the new question whole, when what a yes writes changed), and end the turn: a refused answer closes its question, and only the person's next message answers the new one. The scripts hold what they can (a new id, the refused words in the question, one answer in each run); none can see who typed the words it is handed, so never hand in a piece of a refused answer.
+- **The person's words are recorded whole, as they typed them,** never cut, joined, translated, restated or completed.
+  - On any other answer than a plain yes ask only what the script prints (the one line, never the list again; the new question whole, when what a yes writes changed), and end the turn: a refused answer closes its question, and only the person's next message answers the new one.
+  - The scripts hold what they can (a new id, the refused words in the question, one answer in each run); none can see who typed the words it is handed, so never hand in a piece of a refused answer.
 - **A permission set is changed only when chat made it in this org,** by the plan's own record and the org's own answer for that Id; fields are added to it only when the org says it opens what chat's own set opens. A set a plan only names is never touched, and one of the same name or label is never written over. A set that was there already can be given, as it is, only when the org says it opens this form's own fields and nothing else (Chat's routes).
 - **A whole definition sent back** (a permission set, a value set): read the whole of it right before, send the whole of it, read it again and compare (`chatbuild.py compare`). The connector's guides contradict each other on whether an update replaces or merges. Anything else that differs is a stop.
 - **Nothing is deleted, ever**, not even to tidy up. Nothing is granted to a profile, no set owned by one is changed, and nothing runs in system mode.

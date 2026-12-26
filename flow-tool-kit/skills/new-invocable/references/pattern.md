@@ -2,6 +2,18 @@
 
 Every action this skill builds has the same shape, so anyone who opens one knows where to look. The worked example is [../examples/account-giving-summary/](../examples/account-giving-summary/); every snippet here comes from it.
 
+**Contents**
+
+- The shape
+- Bulk first
+- The data-access seam
+- Access: run as the person in the flow
+- Records the flow hands in may be missing fields
+- Failing
+- Callouts
+- House style for the code
+- The scaffold's arguments
+
 ## The shape
 
 ```apex
@@ -156,4 +168,13 @@ An action that calls an outside service sets `callout=true` on `@InvocableMethod
 
 ## The scaffold's arguments
 
-SKILL.md, step 4: `python3 <this skill>/scripts/new_invocable.py scaffold ...`. Each `--input` and `--output` is `name|Type|Label|Description`, from the contract confirmed in step 2; an input may end in `|required`. `--object` is the object whose records the action reads, keyed by the first input of type `Id`; it adds the data-access seam and its mock. `--saves` adds a save to both. Leave both out for an action that reads and saves nothing, such as formatting text. Give at least one of each: Apex refuses to save an action whose request or result class has no `@InvocableVariable`. Types are what Flow can pass: `Id`, `String`, `Integer`, `Decimal`, `Boolean`, `Date`, `Datetime`, an object such as `Account`, or a `List<...>` of one.
+SKILL.md, step 4. The script is Python 3 standard library only. Each `--input` and `--output` is `name|Type|Label|Description`, from the contract confirmed in step 2; an input may end in `|required`.
+
+- `--object` is the object whose records the action reads, keyed by the first input of type `Id`; it adds the data-access seam and its mock.
+- `--saves` adds a save to both. Leave both out for an action that reads and saves nothing, such as formatting text.
+
+Give at least one `--input` and one `--output`: Apex refuses to save an action whose request or result class has no `@InvocableVariable`.
+
+Types are what Flow can pass: `Id`, `String`, `Integer`, `Decimal`, `Boolean`, `Date`, `Datetime`, an object such as `Account`, or a `List<...>` of one.
+
+It writes into the default package's `main/default/classes` folder, at the project's `sourceApiVersion`. In chat with no project, pass `--project` a working folder and `--api-version` (the org's API version, 57.0 or later).

@@ -10,6 +10,7 @@ Two things of one name are asked about, never picked. Python 3 standard library 
 """
 from __future__ import annotations
 
+import copy
 import json
 import pathlib
 import re
@@ -25,6 +26,7 @@ SETS = {"question": {"label": "label", "required": "required", "options": "optio
         "page": {"name": "Page_Label__c", "button": "Button_Label__c", "description": "Description__c"},
         "form": {"button": "Submit_Button_Label__c", "thank_you": "Confirmation_Page_Message__c", "subtitle": "Form_Template_Subtitle__c"}}
 SHAPE = """edit {"question": "<its label>", "label": "<new words>"}     (or "required": true or false, "options": [...], "help": "...")
+edit {"question": "<its label>", "after": "<the question it goes right after>"}     (a move; "after": null puts it first in its section)
 edit {"section": "<its title>", "add": {"label": "Date of birth", "type": "date", "after": "Email", "required": false}}     (a new question: its field, control and place in the submission are worked out here;
      "type": text, textarea, email, tel, date, number, currency, checkbox, or select or radio with "options": [...])
 edit {"section": "<its title>", "title": "..."}     edit {"page": "<its name>", "name": "..."}     edit {"form": true, "button": "..."}"""
@@ -133,9 +135,42 @@ def _closest(there: list, kind: str, name: str) -> str:
     return f". Its {kind}s: " + ", ".join(f'"{x[1]}"' for x in (near or there)[:30] if x[1]) if there else ""
 
 
+def _moved(plan: dict, edits: list) -> tuple[dict, list, list]:
+    """(the plan with each question that moves in its new place, the edits that say so, the edits as they are left). Live, the chat read the scripts to find out how a move is written (issue 803)."""
+    now, rest, touched = copy.deepcopy(plan), [], []
+    for edit in edits:
+        if not (isinstance(edit, dict) and "question" in edit and "after" in edit):
+            rest.append(edit)
+            continue
+        where = []
+        for name in [edit["question"], *([edit["after"]] if edit["after"] else [])]:
+            found = [(p, s, f) for p, page in enumerate(now.get("pages") or []) for s, section in enumerate(page.get("sections") or []) for f, field in enumerate(section.get("fields") or [])
+                     if _same(field.get("label"), name) and (not edit.get("in") or name != edit["question"] or set(changefind.words(edit["in"])) <= set(changefind.words(str(section.get("Header_Title__c") or section.get("Title__c")))))]
+            if len(found) != 1:
+                there = [x for x in _parts(now) if x[0] == "question"]
+                raise ToFix(f"{len(found) or 'No'} question{'' if len(found) == 1 else 's'} called \"{name}\"" + (
+                    ": " + "; ".join(f"one in {x[2]}" for x in there if _same(x[1], name)) + ". Ask which they mean, unless their words say it; then give its fields in their new order, by the section's address below"
+                    if found else _closest(there, "question", str(name))))
+            where.append(found[0])
+        if len(where) == 2 and where[0] == where[1]:
+            raise ToFix(f"\"{edit['question']}\" cannot go after itself: name the question it goes after")
+        (p, s, f), sections = where[0], lambda at: now["pages"][at[0]]["sections"][at[1]]["fields"]  # noqa: E731
+        field = sections(where[0]).pop(f)
+        if edit["after"]:
+            to = sections(where[1])
+            to.insert(next(n for n, x in enumerate(to) if _same(x.get("label"), edit["after"])) + 1, field)
+        else:
+            sections(where[0]).insert(0, field)
+        touched += [(p, s), where[-1][:2]]
+        if left := {k: v for k, v in edit.items() if k != "after"}:
+            rest += [left] if set(left) - {"question", "in"} else []
+    return now, [{"at": f"pages[{p}].sections[{s}].fields", "set": copy.deepcopy(now["pages"][p]["sections"][s]["fields"])} for p, s in dict.fromkeys(touched)], rest
+
+
 def addressed(plan: dict, edits: list) -> list:
     """The same edits, each at its address in the plan. One that names nothing on the form, or two things, is said with what there is."""
-    out, wrong = [], []
+    plan, out, edits = _moved(plan, edits)
+    wrong = []
     for n, edit in enumerate(edits, 1):
         if isinstance(edit, dict) and "at" in edit:
             out.append(edit)

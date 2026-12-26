@@ -461,10 +461,12 @@ def now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
 
-# What a form's own new fields, their permission set and who gets it change in the org, and what has to be the org's own answer every time: which
-# org this is, and whether a form has this name. Every other read of the question still stands when the form is written under its yes (issue 712)
-CHANGES_WITH_THE_FIELDS = re.compile(r"PermissionSet|FieldPermissions|UserPermissionAccess|SetupEntityAccess|PicklistValueInfo|FROM Organization|FROM User\b|"
-                                     rf"FROM {TEMPLATE} |(?:FieldDefinition|EntityParticle)(?! WHERE EntityDefinition\.QualifiedApiName = '(?:{'|'.join(PACKAGE)})')")
+# What a form's own new fields, their permission set and who gets it change in the org, and whether a form has this name. Every other read of the
+# question still stands when the form is written under its yes (issue 712): UNTOUCHED is of guests and of Setup, unmoved.py watches the form, org_ask the org
+UNTOUCHED = re.compile(r"FROM FieldPermissions WHERE PermissionsRead = true AND Parent\.IsOwnedByProfile = true |FROM PermissionSetAssignment WHERE Assignee\.UserType = 'Guest'$|"
+                       r"^SELECT PermissionsViewSetup FROM UserPermissionAccess$")
+CHANGES_WITH_THE_FIELDS = re.compile(r"PermissionSet|FieldPermissions|UserPermissionAccess|SetupEntityAccess|PicklistValueInfo|FROM User\b|"
+                                     rf"FROM {TEMPLATE} WHERE Name|(?:FieldDefinition|EntityParticle)(?! WHERE EntityDefinition\.QualifiedApiName = '(?:{'|'.join(PACKAGE)})')")
 SETTLED_FOR = datetime.timedelta(minutes=30)
 JUST_READ = datetime.timedelta(minutes=5)  # how old an answer may be and still be the read made right before a change (issue 721)
 
@@ -485,7 +487,7 @@ class RowsOrg:
     facts = None  # what was read before the canvas was drawn (orgfacts.Facts)
 
     def __init__(self, saved: dict | None = None, wanted: dict | None = None):
-        self.saved, self.wanted, self.needs, self.settled = saved or {}, wanted or {}, [], {}
+        self.saved, self.wanted, self.needs, self.settled, self.lacked = saved or {}, wanted or {}, [], {}, {}
         self.came = {}  # {object: the fields the package lacked at the last build that the org has now} (asbuilt.upgraded)
         self.package, self.own = {}, {}  # {object: its fields}, read once, or as the last build in this org left them in the plan (asbuilt)
 
@@ -500,8 +502,10 @@ class RowsOrg:
         if "FROM FlowToolKit__Form_Style_Defaults__c" in soql and row_key(name) not in self.saved and not self.styles_open():
             raise BuildError("Flow Tool Kit keeps an org's Form Style to itself (a protected setting), so no read from outside the package answers.")
         if self.facts is not None and row_key(name) not in self.saved and self.facts.of_this(self.saved) and (known := self.facts.answer(soql, tooling)) is not None:
+            if soql.startswith("SELECT QualifiedApiName FROM FieldDefinition "):
+                self.lacked[row_key(name)] = known  # what the first step of a yes asks again (wholebuild.still_stands)
             return known  # read with the design, and still so (orgfacts, issue 734)
-        if not CHANGES_WITH_THE_FIELDS.search(soql) and (key := row_key(name)) in self.saved:
+        if (UNTOUCHED.search(soql) or not CHANGES_WITH_THE_FIELDS.search(soql)) and (key := row_key(name)) in self.saved:
             self.settled[key] = row_digest(self.saved[key])
         return self.look_up(name, {**apart(get(soql, tooling)), "soql": soql, "tooling": tooling})
 
@@ -1125,7 +1129,9 @@ def kept(fn):
 
 
 def org_mark(state: dict) -> str:
-    what = f"{state['question']['id']} {state.get('yes_id')} {state['namespace_check']['org_id']}"
+    """One for each yes, and one for all the steps of a yes that covers several (wholebuild.carried)."""
+    of = state.get("org_yes") if state.get("part_of_a_whole") else None
+    what = f"{of or state['question']['id'] + ' ' + str(state.get('yes_id'))} {state['namespace_check']['org_id']}"
     return hmac.new(session().encode(), what.encode(), "sha256").hexdigest()
 
 
@@ -1134,9 +1140,8 @@ def org_folder() -> pathlib.Path:
 
 
 def org_is_read(state: dict, mark: bool = False) -> bool:
-    """Whether the Organization read was made here for this very file, after its yes and within JUST_READ: what each change waits for (give). A
-    step's file has a yes_id of its own, so no step is let through by the read of the one before: the connector may reach another org since
-    (issue 734). It is kept beside the session, one small file for each yes, never in the requests file. org_read alone marks it (issue 748)."""
+    """Whether the Organization read was made here after this file's yes and within JUST_READ: what each change waits for (give). The steps of one
+    yes share it (issue 803), and before a change is sent again it is read again (issue 734). It is kept beside the session, one small file for each yes, never in the requests file. org_read alone marks it (issue 748)."""
     kept_at = org_folder() / org_mark(state)
     try:
         if mark:
@@ -1153,8 +1158,8 @@ ORG_ONCE = "SELECT Id {name}, Name org_name, IsSandbox org_sandbox, NamespacePre
 
 
 def org_ask(state: dict) -> dict:
-    """The read a step's changes wait for, asked under a name made for it now, for this step alone. The org gives its Id back under that name, so its answer is the answer to this
-    read: one saved before, by the step before or for the design, does not hold it (issue 748, where a chat recorded the last step's answer here)."""
+    """The read a yes's changes wait for, asked under a name made for it now. The org gives its Id back under that name, so its answer is the answer to this read:
+    one saved before does not hold it (issue 748, where a chat recorded the last step's answer here)."""
     kept_at = org_folder() / (org_mark(state) + ".ask")
     try:
         held = json.loads(kept_at.read_text())
@@ -1543,6 +1548,7 @@ def say_yes(state: dict, words: str, question_id: str | None = None, file: str =
     state.update(yes=words, yes_id=uuid.uuid4().hex, session=here(), active=now().isoformat())
     state.pop("refused", None)
     state.pop("not_taken", None)
+    state.pop("org_yes", None)  # this file has a yes of its own now
     if state.get("batch"):  # the fields that were not created go again under this yes, each counted anew
         batch_of(state).update(failed={}, tries={})
     if state.get("together"):  # so do the records of a collection call the org refused
@@ -1926,6 +1932,8 @@ def org_read(state: dict, rows) -> dict:
     someone = whichorg.another_user(state, found[0].get("User")) if whichorg.asks(state) else None
     if someone:
         return asks(state, someone)
+    if "set" not in state["done"] and state["ids"].get("owner") and state.get("signed_in"):
+        state["ids"]["owner"] = state["signed_in"]["Id"]  # who makes the set gets it (wholebuild.given_at_once)
     if not org_is_read(state):  # given a second time it lets nothing out for longer
         org_is_read(state, mark=True)
     return {"say": "It is the org I asked about.", "next": "chatbuild.py next"}
@@ -2875,7 +2883,7 @@ def same_json(a, b) -> bool:
 def check(state: dict, rows: dict) -> dict:
     """What came back against what was sent, field by field. It passes only when every record was sent, read back and equal."""
     unsent = [r["step"] for r in state["requests"] if r["step"] not in state["done"] and not {"compares", "lists"} & set(r)]
-    differ, unread = [], []
+    differ, (unread, stored) = [], __import__("wholebuild").names_read(state, rows) if state.get("names_of") else ([], [])
     for item in read_back(state):
         step = item["step"]
         if step.startswith("count:"):
@@ -2908,7 +2916,7 @@ def check(state: dict, rows: dict) -> dict:
         except BuildError:
             found = []
         if len(found) != 1:
-            unread.append(step)
+            unread += [step] if step not in unread else []
             continue
         if request.get("values"):
             listed = (((found[0].get("Metadata") or {}).get("valueSet") or {}).get("valueSetDefinition") or {}).get("value") or []
@@ -2940,6 +2948,7 @@ def check(state: dict, rows: dict) -> dict:
                                                                                 for d in differ if d["where"].startswith(title(r) + ",")]}
               for r in state["requests"] if r.get("batch") and r["kind"] == "create" for failed in [(state.get("batch") or {}).get("failed") or {}]]
     return {"passed": passed, "not_sent": unsent, "not_read_back": unread, "differences": differ, **({"fields": fields} if fields else {}),
+            **({"stored_as": stored} if stored else {}),
             **({"say_too": who} if (who := __import__("whichorg").told(state)) else {}), "next": "Every record reads back as it was sent." if passed else
                     "Do not say it is built. Say each difference plainly; a change that puts one right is asked for again."}
 

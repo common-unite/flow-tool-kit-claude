@@ -2,6 +2,15 @@
 
 The standard Experience Builder **HTML Editor** component shows markup exactly as written. It is the one way a page in this skill carries content the Site Blocks design system has no block for. It is an escape hatch, not a second design system: blocks first, always.
 
+**Contents**
+
+- What it is, and how a site stores it
+- When to use it
+- The rules the checker enforces
+- Guest, LWR and security constraints
+- Worked example: a stacked bar of a whole budget
+- In short
+
 ## What it is, and how a site stores it
 
 | Site type | Component | Stored as |
@@ -115,4 +124,4 @@ On the canvas it draws with the real `SB.HtmlEditor` at 1280 and 390, tagged HTM
 
 ## In short
 
-SKILL.md, The HTML Editor. The standard **HTML Editor** component (LWR `community_builder:htmlEditor`, Aura `forceCommunity:htmlBlock`, one `richTextValue`) is the escape hatch for content no block covers: a stacked bar, an accessible schedule grid, a custom callout shape, a static embed-free graphic. Blocks come first: a page holds at most two, each names in `_design.reason` why no block does the job, and the markup is static HTML and inline styles only.
+The standard **HTML Editor** component (LWR `community_builder:htmlEditor`, Aura `forceCommunity:htmlBlock`, one `richTextValue`) is the escape hatch for content no block covers: a stacked bar, an accessible schedule grid, a custom callout shape, a static embed-free graphic. Blocks come first: a page holds at most two, each names in `_design.reason` why no block does the job, and the markup is static HTML and inline styles only.

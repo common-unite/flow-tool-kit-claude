@@ -1,6 +1,22 @@
 # How the packaged conversion flows are built
 
-The packaged conversion flows are the pattern to copy. Open them in your own org: Setup, Flows, search "Convert", open the flow in Flow Builder. Their descriptions are written as clone instructions. To get your own copy, use Save As (a flow override, or a plain copy), then retrieve it into your project:
+The packaged conversion flows are the pattern to copy.
+
+**Contents**
+
+- Open and copy one
+- Every mapping is a pair, or one flow doing both
+- The Opportunity step, element by element
+- Matching (the Contact, Lead and Account engines)
+- Record types
+- Template and section settings as formulas
+- Null handling
+- Differences at a glance
+- Chaining a Campaign Member per person slot
+
+## Open and copy one
+
+Open them in your own org: Setup, Flows, search "Convert", open the flow in Flow Builder. Their descriptions are written as clone instructions. To get your own copy, use Save As (a flow override, or a plain copy), then retrieve it into your project:
 
 ```bash
 sf project retrieve start -m "Flow:Form_Submission_Convert_Process_My_Object_Overridable" -o <org-alias>

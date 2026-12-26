@@ -8,7 +8,8 @@ Three rules, and no judgment of a script's on what the person meant:
    between drawing and offering and nothing else. **Nothing this module writes says who wanted a control**: the reply says what is drawn, what it costs and how it is switched, and
    the builder's note quotes the words the chat gave. Both are true whatever was meant. Where the source's own radio buttons became a dropdown, the reply says which.
 2. **The person's yes, or any later ask, is an edit** (`--their-words` name the question and its control, or are a plain yes to the one offer that stands: `unnamed`): it is drawn, recorded (askedfor.py) and said, with its way
-   back (`settle`, ``plan["past_limit"]``).
+   back (`settle`, ``plan["past_limit"]``). **No words are words that name nothing** (issue 798: two offers were held on "yes", and the same edits without the words drew both): whatever put a control past its
+   limit in the plan, one the last drawn canvas does not have is held. A question of one answer made one of several, or the other way, is held the same way and whole, its field with it (`hold_kinds`).
 3. **A redraw changes no control**: a canvas that holds twelve radio buttons, from before these rules or since, keeps them until an edit names that question. `mark` leaves `asked_now` for the one
    draw after a spec, and nothing older than that is read as a spec's.
 
@@ -20,6 +21,7 @@ Python 3 standard library only.
 """
 from __future__ import annotations
 
+import copy
 import re
 
 from . import askedfor, dslimits, ladder, planrules
@@ -118,9 +120,9 @@ def in_request(ir: dict | None, words, field: dict, others: list = ()) -> bool:
 
 
 def standing(before: dict, stood: set | None) -> dict:
-    """{a question: the control offered on it} of each offer in a reply that was READY: one whose reply was not has been read by nobody."""
-    rows = [r for r in before.get("at_first") or [] if r.get("asked") and stood and set(lines({"at_first": [r]})) & stood]
-    return {r["id"]: (r["control"], r["asked"]) for r in rows}
+    """{a question: the control offered on it} of each offer in a reply that was READY: one whose reply was not has been read by nobody. `stood` True: no reply of this design is checked, so each offer counts."""
+    rows = [r for r in before.get("at_first") or [] if r.get("asked") and stood and (stood is True or set(lines({"at_first": [r]})) & stood)]
+    return {r["id"]: (r.get("kind") or r["control"], r["asked"]) for r in rows}
 
 
 def plain_yes(words) -> bool:
@@ -139,6 +141,76 @@ def _given(words, f: dict, labels: list, offered: bool) -> bool:
         text = _without(text, longer)
     named = _named(_without(text, own))
     return _in(own, text) and (named == {_is(f)} or offered and not named and bool(set(text.split()) & YES))
+
+
+OFF = r"(?:not|no|no longer|never|without|instead of|rather than|replac\w*|remov\w*|drop(?:ping)?|(?:do|does|did)(?:n't| not) (?:want|like|need|use)|from)"
+SMALL = r"(?: (?:a|an|the|this|that|its|as|in|with|just|only))*"
+
+
+def _yes_to_one(words, f: dict, labels: list, drawn: dict | None) -> bool:
+    """A reply to the one offer that stands: it starts with a yes, names the control that was offered, or nothing but this question, and no other question. "Not a dropdown" beside it turns down
+    what is drawn now, which is what the yes says too (issue 798: "Yes, radio buttons instead of the dropdown for Grade" was held back a second time). Any other word that turns something down
+    counts as it always does."""
+    text, own = _fold(words), _fold(f.get("label"))
+    if text.split(" ")[0] not in YES - {"please", "go"} or "?" in str(words):
+        return False
+    others = {x for x in map(_fold, labels) if x and x != own}
+    rest = _without(text, own)
+    if any(_in(x, text if _in(own, x) else rest) for x in others):
+        return False
+    kind = bool(drawn) and drawn.get("control") != f.get("control")
+    names = NAMES.get(_is(drawn), ()) if drawn else ()
+    if drawn and _is(drawn) in (("Picklist", "standard"), ("MultiPicklist", "multiselectcheckbox")):
+        names = [n for n in WITHIN if ("check" in n) == (drawn["control"] == "MultiPicklist") and "text" not in n]
+    for name in sorted(names, key=len, reverse=True):
+        rest = " ".join(re.sub(rf"(?<!\S){OFF}{SMALL} {re.escape(name)}(?!\S)", " | ", rest).split())
+    if TURNED_DOWN.search(rest):
+        return False
+    said = _named(rest)
+    if kind and (SEVERAL if f.get("control") == "MultiPicklist" else ONE).search(rest):
+        return said <= {None, _is(f)}
+    return said == {_is(f)} or _in(own, text) and not said
+
+
+def _said_yes(offers: dict, ident: str, words, f: dict, labels: list, drawn: dict | None) -> bool:
+    """The one offer that stands is this question's, and the words are a yes to it."""
+    return len(offers) == 1 and offers.get(ident) == _is(f) and (plain_yes(words) or _yes_to_one(words, f, labels, drawn))
+
+
+def names_control(words, f: dict, labels: list) -> bool:
+    """Whether these words name this very question and a control beside it, whichever that is."""
+    text, own = _fold(words), _fold(f.get("label"))
+    for longer in sorted({x for x in map(_fold, labels) if x != own and _in(own, x)}, key=len, reverse=True):
+        text = _without(text, longer)
+    return _in(own, text) and bool(_named(_without(text, own)))
+
+
+def carry(before: dict, plan: dict, words) -> list[str]:
+    """A spec written again over a drawn form (issue 798: it took an approved control away and offered it once more): each control an edit gave a question of `before` is on the new plan too, a line
+    each. Where the words given with the new spec name another control for that question, or turn this one down, it is as the new spec has it."""
+    from . import controller
+
+    out, labels = [], [f.get("label") for _, f in askedfor._questions(plan)]
+    for _, f in askedfor._questions(plan):
+        ident = askedfor.field_id(f)
+        old, rows = askedfor.find(before, "field", ident), [r for r in askedfor.rows(before) if r["what"] == "field" and r["id"] == ident and r["key"] in ("control", "variant")]
+        if not old or not rows or names_control(words, f, labels) and not _given(words, old, labels, False):
+            continue
+        for key in ("asked_control", "asked_said", "asked_change", "asked_now"):
+            f.pop(key, None)
+        plan["asked"] = [*(r for r in plan.get("asked") or [] if not (r.get("what") == "field" and r.get("id") == ident and r.get("key") in ("control", "variant"))), *copy.deepcopy(rows)]
+        if _is(old) == _is(f):
+            continue
+        name = f.get("field")
+        for key in ("control", "variant") if old.get("control") == f.get("control") else ("control", "variant", "widths", "options", "field", "new_field", "placement", "status"):
+            if key in old:
+                f[key] = copy.deepcopy(old[key])
+            else:
+                f.pop(key, None)
+        if name and f.get("field") and name != f["field"]:
+            controller.follow(plan, f, name)
+        out.append(f"{_label(f)} keeps {_drawn(*_is(f))}, as it was asked for on the canvas")
+    return out
 
 
 def mark(plan: dict, f: dict, asked, ir: dict | None = None) -> str | None:
@@ -167,7 +239,11 @@ def _label(f: dict) -> str:
 
 
 def _drawn(control: str, variant: str) -> str:
-    return dslimits.PICKLIST_WORDS.get(variant, variant) if control == "Picklist" else STAFF_ONLY
+    return dslimits.words(control, variant)
+
+
+def _them(drawn: str) -> str:
+    return "them" if re.search(r"(?:buttons|boxes)\b", drawn) else "it"
 
 
 def _questions(plan: dict):
@@ -190,7 +266,8 @@ def their_edits(plan: dict, idents: set) -> list[dict]:
         for m, section in enumerate(page.get("sections") or []):
             for k, f in enumerate(section.get("fields") or []):
                 if askedfor.field_id(f) in idents and f.get("asked_control"):
-                    out.append({"at": (f"field[{f['source_id']}]" if f.get("source_id") else f"pages[{n}].sections[{m}].fields[{k}]") + ".variant", "set": f["asked_control"]})
+                    at = f"field[{f['source_id']}]" if f.get("source_id") else f"pages[{n}].sections[{m}].fields[{k}]"
+                    out += [{"at": f"{at}.{key}", "set": value} for key, value in (f.get("asked_change") or {"variant": f["asked_control"]}).items()]
     return out
 
 
@@ -204,10 +281,73 @@ def early(before: dict, plan: dict, named: set = frozenset()) -> set[str]:
 def unnamed(before: dict, plan: dict, named: set, words, stood: set | None) -> set[str]:
     """The questions these edits give a control past its limit on words that are no words on it (issue 785: "call the phone question Mobile" beside radio buttons on a grade drew them): held
     and offered, each by itself, while the others are drawn. A plain yes is an answer to the one offer that stands (`standing`), and to none where two do: the reply then asks which."""
+    if planrules.is_built(plan):
+        return set()
     offers, labels = standing(before, stood), [f.get("label") for _, f in askedfor._questions(plan)]
-    one = plain_yes(words) and len(offers) == 1
-    return {i for _, f in _questions(plan) if (i := askedfor.field_id(f)) in named and _past(plan, f)
-            and not (one and offers.get(i) == _is(f)) and not _given(words, f, labels, offers.get(i) == _is(f))}
+    had = {askedfor.field_id(f): f for _, f in _questions(before)}
+    return {i for _, f in _questions(plan) if (i := askedfor.field_id(f)) in named and (i not in had or _is(had[i]) != _is(f)) and _past(plan, f)
+            and not _said_yes(offers, i, words, f, labels, had.get(i)) and not _given(words, f, labels, offers.get(i) == _is(f))}
+
+
+SEVERAL = re.compile(r"\b(?:more than one|several|multiple|many|any number|all that apply|as many|check ?box(?:es)?|multi ?(?:select|picklist)?)\b")
+ONE = re.compile(r"\b(?:only one|just one|one|single|radios?|drop ?downs?)\b")
+THEIRS = ("label", "required", "required_when", "condition", "options", "source_id", "source_row", "waits_required", "asked_control", "asked_said", "asked_change", "asked_now", "asked_id")  # what stays of an edit whose kind is held
+
+
+def _kind_given(words, f: dict, labels: list, offered: bool) -> bool:
+    """`_given` for a question made one of several answers, or of one: its whole label and the words that say so, side by side, so what is said of the question beside it is not said of this one."""
+    own = _fold(f.get("label"))
+    if TURNED_DOWN.search(_fold(words)):
+        return False
+    for text in map(_fold, re.split(r"[,;.!?\n]|\band\b", str(words or ""))):
+        for longer in sorted({x for x in map(_fold, labels) if x != own and _in(own, x)}, key=len, reverse=True):
+            text = _without(text, longer)
+        rest = _without(text, own)
+        said = (SEVERAL if f.get("control") == "MultiPicklist" else ONE).search(rest)
+        if _in(own, text) and _named(rest) <= {None, _is(f)} and (said or offered and set(text.split()) & YES):
+            return True
+    return False
+
+
+def hold_kinds(before: dict, plan: dict, words, stood, shown: bool) -> set[str]:
+    """Each question an edit made one of several answers, or of one, or gave a control past its limit with another kind of answer, on words that do not say so: it is back as the canvas has it, its field, its help text and
+    all, and the change is offered (issue 798: a size question was moved to a new field with room for several answers, and nobody had asked). Their ids. Before a first reply was READY (`shown` False) an edit is the
+    run's own work on the design, so only one with a control past its limit is held."""
+    from . import controller
+    if planrules.is_built(plan):
+        return set()
+    offers, labels = standing(before, stood), [f.get("label") for _, f in askedfor._questions(plan)]
+    had, out = {askedfor.field_id(f): f for _, f in _questions(before)}, set()
+    for _, f in _questions(plan):
+        ident = askedfor.field_id(f)
+        was = had.get(ident)
+        if was is None or was.get("control") == f.get("control") or not (_past(plan, f) or shown and {was.get("control"), f.get("control")} == {"Picklist", "MultiPicklist"}):
+            continue
+        offered = offers.get(ident) == _is(f)
+        if shown and (_said_yes(offers, ident, words, f, labels, was) or (_given if _past(plan, f) else _kind_given)(words, f, labels, offered)):
+            continue
+        change = {k: f.get(k) for k in [*f, *was] if k not in THEIRS and f.get(k) != was.get(k) and not (k == "help" and _in(_fold(f.get(k)), _fold(words)))}  # a help text the words hold is theirs
+        name = f.get("field")
+        for key in change:
+            if key in was:
+                f[key] = was[key]
+            else:
+                f.pop(key, None)
+        f.update(asked_control=change.get("variant") or f.get("variant") or "standard", asked_change=change, asked_said=True)
+        plan["asked"] = [r for r in plan.get("asked") or [] if not (r.get("what") == "field" and r.get("id") == ident and r.get("key") in change)]
+        if name and f.get("field") and name != f["field"]:
+            controller.follow(plan, f, name)
+        out.add(ident)
+    return out
+
+
+def held_lines(plan: dict, idents: set) -> list[str]:
+    return [f"{NOT_YET}{_label(f)} keeps {_drawn(f['control'], f.get('variant') or 'standard')}, and the reply below offers {_kind(f['asked_change'].get('control'))}"
+            for _, f in _questions(plan) if askedfor.field_id(f) in idents and f.get("asked_change")]
+
+
+def _kind(control: str) -> str:
+    return {"MultiPicklist": "room for several answers", "Picklist": "one answer from a list"}.get(control, "the other kind of answer")
 
 
 def which(before: dict, words, stood: set | None) -> list[str]:
@@ -218,15 +358,14 @@ def which(before: dict, words, stood: set | None) -> list[str]:
 
 def redone(before: dict, plan: dict) -> set[str]:
     """The questions these edits gave another control, whatever they wrote to do it: the value itself, the whole question, or the section it is in."""
-    of = lambda f: (f.get("control"), f.get("variant") or "standard")  # noqa: E731
-    was = {askedfor.field_id(f): of(f) for _, f in _questions(before)}
-    return {i for _, f in _questions(plan) if was.get(i := askedfor.field_id(f), of(f)) != of(f)}
+    was = {askedfor.field_id(f): _is(f) for _, f in _questions(before)}
+    return {i for _, f in _questions(plan) if was.get(i := askedfor.field_id(f)) != _is(f)}  # a question that was not there is one of them
 
 
-def at_first(plan: dict, first: bool, early: set | None = None) -> list[str]:
+def at_first(plan: dict, first: bool, early: set | None = None, had: dict | None = None) -> list[str]:
     """The first canvas's own rule: every control past its limit is the design system's, whoever set it. It holds until a first reply was READY: what an edit
-    before then set (`early`), or took past its limit with more choices, is offered and not drawn (issue 776). A redraw changes no control."""
-    lines = []
+    before then set (`early`), or took past its limit with more choices, is offered and not drawn (issue 776). A redraw changes no control, and a held one leaves the control the canvas `had`."""
+    lines, was = [], {askedfor.field_id(f): f for _, f in _questions(had)} if had else {}
     marked = {id(f) for _, f in askedfor._questions(plan) if f.pop("asked_now", None)}  # what this run's own spec wrote, once: a canvas can hold `asked_control` beside the very control it draws
     for _, f in _questions(plan) if not planrules.is_built(plan) else []:
         set_, row = askedfor.field_id(f) in (early or ()), askedfor.row(plan, "field", askedfor.field_id(f), "variant") or {}
@@ -238,8 +377,10 @@ def at_first(plan: dict, first: bool, early: set | None = None) -> list[str]:
         if _past(plan, f) and set_:
             f.update(asked_control=f.get("variant") or "standard", asked_said=True)
             plan["asked"] = [r for r in plan.get("asked") or [] if not (r.get("what") == "field" and r.get("id") == askedfor.field_id(f) and r.get("key") in ("variant", "control"))]
-            f["variant"] = dslimits.instead(f["control"])
-            lines.append(f"{NOT_YET}{_label(f)} keeps {BACK[f['control']]} on the first canvas, and the reply below offers {_drawn(f['control'], f['asked_control'])}")
+            drawn = was.get(askedfor.field_id(f)) or {}
+            kept = drawn.get("variant") or "standard" if drawn.get("control") == f["control"] else None
+            f["variant"] = kept if kept and kept != f["asked_control"] and not _past(plan, {**f, "variant": kept}) else dslimits.instead(f["control"])
+            lines.append(f"{NOT_YET}{_label(f)} {'keeps' if drawn else 'has'} {_drawn(f['control'], f['variant'])}, and the reply below offers {_drawn(f['control'], f['asked_control'])}")
         elif _past(plan, f):
             lines.append(f"{_label(f)}: {f.get('variant') or 'standard'} is past the design system's limit, so the first canvas has {BACK[f['control']]}")
             f["variant"] = dslimits.instead(f["control"])
@@ -255,16 +396,18 @@ def said_first(plan: dict, ir: dict | None, first: bool, answered: set = frozens
     for page, f in _questions(plan):
         ident = askedfor.field_id(f)
         if ident in answered:
-            f.pop("asked_control", None), f.pop("asked_said", None)
+            f.pop("asked_control", None), f.pop("asked_said", None), f.pop("asked_change", None)
             continue
         control, variant, wanted = f.get("control"), f.get("variant") or "standard", f.get("asked_control")
         if not first and ident not in offered and not wanted:  # a changed spec's own control over a drawn form is offered as the first one's was
             continue
         row = {"id": ident, "label": _label(f), "control": control, "choices": len(ladder.options(f))}
         radios = control == "Picklist" and variant == dslimits.LONG_LIST and _radios(source.get(str(f.get("source_id"))))  # the source's own circles: `swaps` says so
-        if wanted and control in BACK and variant == dslimits.instead(control) and (f.get("asked_said") or not radios or wanted != "radio"):
+        if change := f.get("asked_change"):
+            rows.append({**row, "asked": wanted, "kind": change.get("control") or control, "has": variant})
+        elif wanted and control in BACK and variant != wanted and not _past(plan, f) and (f.get("asked_said") or not radios or wanted != "radio"):
             fits = dslimits.fits(control, wanted, row["choices"], _public(plan))
-            rows.append({**row, "asked": wanted, **({"fits": True} if fits else {}), "longer": _longer(plan, page, f, wanted, variant)})
+            rows.append({**row, "asked": wanted, "has": variant, **({"fits": True} if fits else {}), "longer": _longer(plan, page, f, wanted, variant)})
         elif radios and row["choices"] > dslimits.HOUSE_RADIO:
             rows.append({**row, "source": "radio"})
     plan.pop("at_first", None)
@@ -334,16 +477,19 @@ def lines(plan: dict) -> list[str]:
                    f"“{row['label']}” is still drawn as {drawn}, now with {row['choices']} choices. {why}. Say the word and I will switch it.")
     for row in plan.get("at_first") or []:
         if row.get("asked"):
-            drawn = _drawn(row["control"], row["asked"])
+            drawn, has = _drawn(row.get("kind") or row["control"], row["asked"]), _drawn(row["control"], row.get("has") or dslimits.instead(row["control"]))
+            if row.get("kind"):
+                out.append(f"“{row['label']}” is as it was, with {has}: {_kind(row['kind'])}, as {drawn}, is not drawn. Say the word and I will change it.")
+                continue
             longer = f" ({drawn} would make the page {row['longer']:,} px longer)" if row["longer"] > 0 else ""
             if row.get("fits"):
-                out.append(f"“{row['label']}” has {BACK[row['control']]} now, and could have {drawn}: with {row['choices']} choices the design system takes {'them' if drawn.endswith('buttons') else 'it'} there. "
+                out.append(f"“{row['label']}” has {has} now, and could have {drawn}: with {row['choices']} choices the design system takes {_them(drawn)} there. "
                            f"Say the word and I will change it.")
                 continue
             uses = f"With {row['choices']} choices the design system uses {BACK[row['control']]}" if row["control"] == "Picklist" else f"On a public form the design system uses {BACK[row['control']]}"
-            out.append(f"“{row['label']}” is drawn as {BACK[row['control']]}, not as {drawn}. {uses}{longer}. Say the word and I will make {'them' if drawn.endswith('buttons') else 'it'} {drawn}.")
+            out.append(f"“{row['label']}” is drawn as {has}, not as {drawn}. {uses}{longer}. Say the word and I will make {'them' if drawn.endswith('buttons') else 'it'} {drawn}.")
     if plan.get("which"):
-        some = [f"“{r['label']}” as {_drawn(r['control'], r['asked'])}" for r in plan["which"]]
+        some = [f"“{r['label']}” as {_drawn(r.get('kind') or r['control'], r['asked'])}" for r in plan["which"]]
         out.append(f"{len(some)} changes are offered and none of them is made: {', '.join(some[:-1])} and {some[-1]}. Name each one you want.")
     return out
 
