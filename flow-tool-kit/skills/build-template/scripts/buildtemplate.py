@@ -2609,7 +2609,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     whole = {"whole": {"covers": make["covers"], "asked": ask.split("\n")}} if make else {}
     planned = {k: settings[k] for k in ("as_planned", "planned_from", "run_with") if settings.get(k)}
     if make:  # what the form's own run after the yes need not read again
-        whole["whole"].update(settled=run.names.org.settled, settled_at=chatbuild.now().isoformat())
+        whole["whole"].update(settled=run.names.org.settled, read={k: chatbuild.row_digest(v) for k, v in run.names.org.saved.items()}, lacked=run.names.org.lacked, settled_at=chatbuild.now().isoformat())
     ask = with_look(ask, make["lines"]) if make else ask
     writes, verb = sum(r["kind"] != "read" for r in requests), "finish" if run.resuming and template_id else "update" if template_id else "build"
     yes_to = yes_to_form(verb, [run.form], len(by_page), writes)

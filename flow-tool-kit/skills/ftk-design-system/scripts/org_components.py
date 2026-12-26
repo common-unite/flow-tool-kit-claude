@@ -1455,6 +1455,7 @@ def main(argv=None) -> int:
         print("\n".join(changes + [REFRESH_QUESTION]) if changes else "No change the probe can see since the last refresh.")
         return 2 if changes else 0
     elif args.cmd == "find":
+        print(siblings.version_line())  # said once in this chat's first reply (issue 793)
         words = [w.lower() for w in args.words.split()]
         hits = []
         # Mapped components first: their Form Template Mapping makes them the valuable ones for form templates

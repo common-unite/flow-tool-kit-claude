@@ -59,6 +59,7 @@ from ocmatch import THRESHOLD, match_design, match_markdown  # noqa: E402
 from ocplaces import KINDS, scan_folder  # noqa: E402
 from ocqueries import CLI_PAGE_CHARS, MISSING_COLUMN, ftk_present, next_queries, store, without_missing_column  # noqa: E402
 from ocutil import FTK_OBJECTS, NS, bare, canonical_object  # noqa: E402
+import siblings  # noqa: E402
 
 MAX_AGE_HOURS = 24
 API_VERSION = "v61.0"
@@ -550,6 +551,8 @@ def cmd_look(args):
 
 
 def cmd_find(args):
+    if not args.json:
+        print(siblings.version_line())  # said once in this chat's first reply (issue 793)
     catalog = load(args.catalog)
     if catalog is None:
         print("No catalog file: run org-catalog first.")

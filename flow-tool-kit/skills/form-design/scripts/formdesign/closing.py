@@ -60,6 +60,7 @@ CREATES = "What the build creates, said in this reply as printed, a statement. T
 ORG_READ = "Once your org's component library is made, a field there with these exact choices is used if there is one."
 PAST = ("What this design has, or could have, past what the design system recommends, said in this reply as printed, a statement. It is this question's alone: never offer another "
         "question the same, whatever is left as it was")
+FOR_REPLY = "What this run found that the person should know, said in this reply as printed, a statement"
 HANDED = "What Claude Code makes from this canvas, said in this reply as printed, a statement: a chat cannot put it in the org"
 FOR_THEM = re.compile(r"\b(?:say|ask|tell)(?: so| it| them)? (?:with the draft|once)\b", re.I)  # a script's mark on a line for the person
 SKILL = pathlib.Path(__file__).resolve().parents[2]
@@ -178,7 +179,7 @@ def lines(asks: list, indent: str = "    ", built: bool = False, org: str = "", 
 
 
 BUILDS = "Its yes is the build's"
-LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, KEPT, PAYMENT, FLOWS, PICTURES, TABLE, PAST, CREATES, VERSION, READ, ORG, HANDED, RULES, OPEN_RULE, SECOND)
+LABELS = (STATED, BUILD_SAID, REUSED, CHOICES, KEPT, PAYMENT, FLOWS, PICTURES, TABLE, PAST, CREATES, VERSION, READ, ORG, HANDED, RULES, OPEN_RULE, SECOND, FOR_REPLY)
 REPLY = "THE REPLY, said as printed. Your assumptions and any difference left go after its look line, one short line each:"
 SAID = "What to know before you answer ({n}):"
 CHANGE = "THE REPLY TO THIS CHANGE, said as printed, with one line of yours after its opening on what you changed:"
@@ -445,6 +446,7 @@ def facts(plan: dict, ir: dict | None, chat: bool = True, images: dict | None = 
 def open_rules(plan: dict) -> list[str]:
     """Each question the run put back whose rule the source gives only in words (issue 741): shown to everyone for now, which nobody
     chose, until it has a rule of its own."""
+    from . import planrules  # here: it reads this module
     pages = plan.get("pages") or []
     now = {("page", n): p for n, p in enumerate(pages)} | {("section", s.get("component")): s for p in pages for s in p.get("sections") or []} | {
         ("question", f.get("source_id")): f for p in pages for s in p.get("sections") or [] for f in s.get("fields") or []}
@@ -454,7 +456,7 @@ def open_rules(plan: dict) -> list[str]:
         if part is not None and not part.get("condition"):
             rules.setdefault(r["source_rule"].rstrip("."), []).append(r["label"].rstrip(" :*"))
     return [f"{', '.join(names[:-1])}{' and ' if len(names) > 1 else ''}{names[-1]} {'is' if len(names) == 1 else 'are'} shown to everyone for now. "
-            f"Your original shows {'it' if len(names) == 1 else 'them'} only when {words}, and I could not write that as a rule." for words, names in rules.items()]
+            f"{'Your original shows' if planrules.has_source_form(plan) else 'What you described shows'} {'it' if len(names) == 1 else 'them'} only when {words}, and I could not write that as a rule." for words, names in rules.items()]
 
 
 def second_contact(plan: dict) -> list[str]:

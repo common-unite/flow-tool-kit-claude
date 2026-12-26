@@ -1,6 +1,8 @@
 # Authoring cookbook: form needs to component JSON
 
-Plain-English needs translated to the settings that answer them. **Never paste a fragment as JSON:** each fragment names the keys and values that go in a field's or section's `settings` (and a rule's choices) in the choices file for `scripts/component.py build`, which writes the JSON ([boundary-shape-and-json.md](boundary-shape-and-json.md), Build the JSON). Fragments are shown in the JSON's own keys so you can read them in a built component too. Part 1 indexes them. Part 2 holds structure that has worked across many forms. Part 3 holds the newer controls; prefer them where they fit. Part 4 is the one translation from a plan.json field to package keys. Every fragment is component JSON ([anatomy.md](anatomy.md)): sections also need their `is*Section` flag, and every section and field its `QualifiedApiName` and `*__position__c` (left out below for brevity). All names and values are invented.
+Plain-English needs translated to the settings that answer them. **Never paste a fragment as JSON:** each fragment names the keys and values that go in a field's or section's `settings` (and a rule's choices) in the choices file for `scripts/component.py build`, which writes the JSON ([boundary-shape-and-json.md](boundary-shape-and-json.md), Build the JSON).
+
+Fragments are shown in the JSON's own keys ([anatomy.md](anatomy.md)), so you can read them in a built component too; the `is*Section` flags, `QualifiedApiName` and `*__position__c` are left out for brevity. All names and values are invented. Prefer the newer controls in Part 3 where they fit.
 
 **Contents**
 
@@ -115,7 +117,9 @@ Leave out `accordionOpen__c` to start collapsed.
  {"*__fieldName__c": "*__Mailing_Postal_Code__c",   "*__addressFieldType__c": "PostalCode"},
  {"*__fieldName__c": "*__Mailing_Country__c",       "*__addressFieldType__c": "Country"}]}
 ```
-On a Form Submission (or any custom object) with text address fields, the `Address` row binds to `Id`, as the packaged Address component does. On Contact, use the standard parts (`MailingAddress`, `MailingStreet`, `MailingCity`, `MailingState`, `MailingPostalCode`, `MailingCountry`). Bind a custom compound Address field only when the org already stores the address in one; never ask the person to choose. Its state and country take codes only and depend on the org's configured State and Country/Territory picklists, so prefill and conversion maps written with names fail. Standard address fields work with or without the picklists.
+On a Form Submission (or any custom object) with text address fields, the `Address` row binds to `Id`, as the packaged Address component does. On Contact, use the standard parts (`MailingAddress`, `MailingStreet`, `MailingCity`, `MailingState`, `MailingPostalCode`, `MailingCountry`).
+
+Bind a custom compound Address field only when the org already stores the address in one; never ask the person to choose. Its state and country take codes only and depend on the org's configured State and Country/Territory picklists, so prefill and conversion maps written with names fail. Standard address fields work with or without the picklists.
 
 ### 2.13 Rules: reveal, suppress, require
 The element's own `displayType__c` is the action applied while its rule matches.
@@ -248,7 +252,9 @@ Stored values never change, so reports stay stable; each form shows its own subs
 For lookups to one object. A filter whose merged value is blank is skipped, so the picker shows everything until the other answer is given. The settings follow the standard Salesforce record picker's shape; set one up in Record Picker Settings in Form Builder once and copy its JSON when in doubt.
 
 ### 3.12 A component a Repeater section repeats (household members)
-The component is ordinary: one input section with the fields of one row. The page section makes it repeat (`Component_Type__c` `Repeater`), and build-template sets the repeater's settings there: `Min__c`, `Max__c`, the New, Edit, Clone and Delete actions and their labels, `Repeater_Record_Spacing__c` (space above each row, none to xx-large) and `Repeater_Hide_Divider__c`. Keep every repeated question in this one component. Each row is its own Form Submission; give the page section a `Section_Tag__c` when a prefill flow fills the rows. A repeater with its header hidden and no rows shows a start bar with Import and New; Lookup Import lists only records not already added.
+The component is ordinary: one input section with the fields of one row. The page section makes it repeat (`Component_Type__c` `Repeater`), and build-template sets the repeater's settings there: `Min__c`, `Max__c`, the New, Edit, Clone and Delete actions and their labels, `Repeater_Record_Spacing__c` (space above each row, none to xx-large) and `Repeater_Hide_Divider__c`.
+
+Keep every repeated question in this one component. Each row is its own Form Submission; give the page section a `Section_Tag__c` when a prefill flow fills the rows. A repeater with its header hidden and no rows shows a start bar with Import and New; Lookup Import lists only records not already added.
 
 ### 3.13 A component on Contact with Form Template Mapping (paid edition)
 ```json
@@ -267,7 +273,11 @@ The component is ordinary: one input section with the fields of one row. The pag
 The map is keyed by the Form Submission field, and the values inside the map's string use the full `FlowToolKit__` prefix. In a page section the form reads and writes only the Form Submission; the conversion fills the Contact. For a second person (an emergency contact as its own Contact), build a second component whose map applies to that person's Form Submission lookup.
 
 ### 3.14 One header for every form
-A header or footer component is built on **Form Template** (`*__ObjectApiName__c` `*__Form_Template__c`), never on Form Submission: the template's Header/Footer settings list only Form Template components and clear any other on load. Before building one, reuse the packaged **Form Header Banner** (`FlowToolKit__Form_Header_Banner`): its banner section merges the template's own fields, `{{Name}}` for the title, `{{FlowToolKit__Form_Template_Subtitle__c}}`, `{{FlowToolKit__Header_Tags__c}}`, `{{FlowToolKit__Form_Banner_Image__c}}` and `{{FlowToolKit__Logo__c}}`, so one header serves every template and each shows its own title, image and logo. Build your own only when it needs more than the banner draws, and merge the same template fields so it stays shared.
+A header or footer component is built on **Form Template** (`*__ObjectApiName__c` `*__Form_Template__c`), never on Form Submission: the template's Header/Footer settings list only Form Template components and clear any other on load.
+
+Before building one, reuse the packaged **Form Header Banner** (`FlowToolKit__Form_Header_Banner`): its banner section merges the template's own fields, `{{Name}}` for the title, `{{FlowToolKit__Form_Template_Subtitle__c}}`, `{{FlowToolKit__Header_Tags__c}}`, `{{FlowToolKit__Form_Banner_Image__c}}` and `{{FlowToolKit__Logo__c}}`, so one header serves every template and each shows its own title, image and logo.
+
+Build your own only when it needs more than the banner draws, and merge the same template fields so it stays shared.
 
 ## Part 4: From a plan.json field to package keys
 

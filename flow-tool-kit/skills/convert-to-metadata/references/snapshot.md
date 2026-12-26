@@ -39,3 +39,11 @@ The test fixture `tests/skills/convert-to-metadata/fixtures/garden-plot.snapshot
 | `cleanup.json`, `cleanup.apex` | cleanup | Which original records nothing uses, and the guarded delete |
 
 `snapshot.json` and `conversion.json` hold the template's section designs as read from the org, including any preview data; keep the folder out of a shared repository when that matters.
+
+## What the plan and the build report decide
+
+In records mode build-template lists every component it built as a record in place of a planned metadata one under the report's `convert_later` and marks it `built_shape: "record"` in the plan ([plan-format.md](../../../shared/standards/plan-format.md)): that list is what gets converted, and a record component the plan chose to keep as a record is left alone unless you include it by name.
+
+A component the plan only references (reuse, update, the original of an extend) is never converted, even when a list or `--include` names it.
+
+Without those marks the plan's decisions decide. Without a plan the dry run still works: a record component only this template uses is proposed for conversion and marked "confirm", and one any other template or component uses is left alone.

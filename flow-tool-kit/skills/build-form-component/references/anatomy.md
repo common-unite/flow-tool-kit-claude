@@ -4,7 +4,9 @@
 >
 > **This page describes the component JSON only: the shape of a Form Component record, of an Export token and of inline JSON on a page section. Do not apply it to custom metadata `config__c`.**
 >
-> Several rules below (`QualifiedApiName` required, `fields__r` present even when empty, the `is*Section` flags) are right for the JSON and wrong for metadata. In a metadata record's `config__c`, `sections__r` and `fields__r` are **fatal**: `config__c` is a flat copy of one record, so an empty children array tells the package the form has no children and overrides the child records it would otherwise read. The form resolves to nothing and the template that uses it fails. For metadata, build the component JSON from choices and let `scripts/component.py cmt` write the records; [metadata-path.md](metadata-path.md) has the details.
+> Several rules below (`QualifiedApiName` required, `fields__r` present even when empty, the `is*Section` flags) are right for the JSON and wrong for metadata. In a metadata record's `config__c`, `sections__r` and `fields__r` are **fatal**: `config__c` is a flat copy of one record, so an empty children array tells the package the form has no children and overrides the child records it would otherwise read. The form resolves to nothing and the template that uses it fails.
+>
+> For metadata, build the component JSON from choices and let `scripts/component.py cmt` write the records; [metadata-path.md](metadata-path.md) has the details.
 
 **Contents**
 

@@ -5,7 +5,7 @@
     python3 brandkit.py contrast <hex> [<hex> ...]
     python3 brandkit.py picks <candidates.json> --numbers "2 8 11" --out <picks.json> [--name "<brand name>"] [--set <key>=<value> ...]
     python3 brandkit.py confirm <candidates.json> <picks.json> [--picker=<link> | --as-found] [--previous <the kit read from its design system>]
-                                [--whose=organization | --whose=form --design=<name>] [--where=this-form|org-wide|claude] [--draft=<id>] [--confirmed]
+                                [--whose=organization | --whose=form --design=<name>] [--draft=<id> --their-words="<their reply>"]
     python3 brandkit.py validate <brand-kit.json>
     python3 brandkit.py tokens <brand-kit.json>
     python3 brandkit.py global-styles <brand-kit.json> --org-wide [--export <exported.json>] --out <global-styles-import.json>
@@ -18,10 +18,10 @@ contrast       each color's contrast with white, and the darkened shade that rea
 picks          picks.json from candidates.json's numbered `chatPicks`, numbers kept internal (the person picks in the picker,
                never by number): --numbers "" is every recommendation, the picker's pre-selected picks. A pick given no
                number keeps the recommendation. `names` holds each pick by its name, to say back.
-confirm        three runs of one command (kitroute.py). The first shows the draft and the first question, the second (--whose) the second
-               question, and the last (--confirmed, on the person's yes) writes brand-kit.json in the plugin's shared format
-               (../../shared/standards/brand-kit.md) and confirmed.json beside it. Until then nothing is saved. Each run prints the
-               next command with the draft's id; an id that is not the current draft's is refused and the draft is shown again.
+confirm        a new kit's first run asks whose it is, and saves nothing (kitroute.py). The next (--whose), and an update's first, shows the
+               draft and its one question. The last has the draft's id and the person's reply word for word (--their-words): only a
+               plain yes (plainyes.py) writes brand-kit.json in the plugin's shared format (../../shared/standards/brand-kit.md) and
+               confirmed.json beside it. An id that is not the current draft's is refused and the draft is shown again.
                Brand color and heading color are darkened to 4.5:1 on white when needed. An update (kitupdate.py) keeps every
                value nobody asked to change. A brand-kit.json the confirm step did not write is never published.
 validate       the format check every reader relies on. Exit 1 with the problems listed.
@@ -336,7 +336,7 @@ def font_notes(families, href):
     if href and not loaded:
         return ["The kit's font link is not a Google Fonts link, so which fonts it loads was not checked."]
     return [f"No font link in the kit loads {f}: it shows where the page already loads it, and elsewhere as {font_stack(f).split(', ', 1)[1].split(',')[0]}. "
-            "Ask for the font's own link, or offer a Google font." for f in dict.fromkeys(families) if f not in loaded and f.lower() not in SYSTEM_FONTS]
+            "A link of its own, or a Google font in its place, would show it everywhere." for f in dict.fromkeys(families) if f not in loaded and f.lower() not in SYSTEM_FONTS]
 
 
 # ---- validate ---------------------------------------------------------------------------------------------------------
@@ -384,13 +384,18 @@ def save_problems(kit):
     if kit.get("placeholder") or PLACEHOLDER.search(str(kit.get("brandName") or "")[:200].strip()):
         problems.append(f"{brandvalues.short(kit.get('brandName'))} is a placeholder name. Ask for the organization's name, then confirm the kit again.")
     if not kit.get("confirmedOn"):
-        problems.append("The person has not confirmed this kit. Show the summary; on their yes, run confirm again with --confirmed.")
+        problems.append("The person has not confirmed this kit. Show the summary; run confirm again with their reply to it (--their-words).")
     return problems
 
 
 # ---- the confirmation, kept beside the kit ------------------------------------------------------------------------------
 
-RECEIPT = "confirmed.json"  # written only by a step that runs on the person's yes: confirm --confirmed, older --confirmed, read
+RECEIPT = "confirmed.json"  # written only by a step that runs on the person's yes: confirm with a plain yes, and read of a file that is as it was published
+
+
+def digest_of(kit):
+    """The digest a publish writes in the kit's own file (brand_system.kit_json): the file is as it was published while it matches."""
+    return hashlib.sha256(json.dumps({k: v for k, v in kit.items() if k != "digest"}, sort_keys=True).encode()).hexdigest()
 
 
 def confirmation_mark(kit):
@@ -404,8 +409,8 @@ def confirmation_mark(kit):
 
 
 def write_receipt(folder, kit, came_from, **more):
-    """Record the person's yes to these values: `came_from` is `picks` (their picks and their yes to the summary), `older file`
-    or `artifact` (a kit published before, read back). `more`: what kitroute.py adds (whose it is, where it goes, how the pictures were taken)."""
+    """Record the person's yes to these values: `came_from` is `picks` (their picks and their yes to the summary)
+    or `artifact` (a kit published before, read back as it was published). `more`: what kitroute.py adds (whose it is, their words, how the pictures were taken)."""
     receipt = {"mark": confirmation_mark(kit), "confirmedOn": kit.get("confirmedOn"), "from": came_from, **more}
     (pathlib.Path(folder) / RECEIPT).write_text(json.dumps(receipt, indent=1) + "\n", encoding="utf-8")
 
@@ -419,7 +424,7 @@ def receipt_problems(folder, kit):
         receipt = None
     if not isinstance(receipt, dict):
         return ["This kit was never confirmed: brand-kit.json was not written by the confirm step. Show the picks and the summary, "
-                "and only on the person's yes run brandkit.py confirm with --confirmed."]
+                "and run brandkit.py confirm with their reply (--their-words): it saves only on the person's yes."]
     if receipt.get("mark") != confirmation_mark(kit):
         return ["brand-kit.json was changed after the person confirmed it. Make the change in the picks, run confirm again, "
                 "show the summary and ask again."]
@@ -548,7 +553,7 @@ def picks_from_numbers(candidates, text, brand_name=None):
 
 PICK_TEXTS = ("brandName", "primary", "heading", "accent", "background", "bodyFont", "headingFont", "fontsHref", "cornerRadius", "buttonRadius", "headingWeight", "buttonStyle",
               "logoAltText", "bannerAltText", "assetPrefix", "source", "programPage", "design")
-PICK_DATA = ("logo", "logoAlternate", "favicon", "banner", "tile", "photos", "voice", "bannerFocal", "placeholder", "notes")
+PICK_DATA = ("logo", "logoAlternate", "favicon", "banner", "tile", "photos", "voice", "bannerFocal", "placeholder")
 
 
 def picks_file(a):
@@ -569,8 +574,17 @@ def picks_file(a):
     here = lambda value: str(pathlib.Path(value).resolve()) if isinstance(value, str) and "://" not in value and not value.isdigit() and pathlib.Path(value).is_file() else value
     for item in a.set:
         key, _, value = item.partition("=")
+        if key.startswith("photos/") and value:  # one photo: in the place of the saved one of that name, else added
+            if "photos" not in picks:
+                picks["photos"] = list((candidates.get("defaults") or {}).get("photos") or [])
+            before = picks.get("photoFor") or {}
+            picks["photos"] = [x for x in picks["photos"] if before.get(str(x)) != key and (resolve_image(candidates, x) or {}).get("saved") != key]
+            stands_for = picks["photoFor"] = {path: role for path, role in before.items() if role != key}
+            if any(image.get("saved") == key for image in candidates.get("images") or []):
+                stands_for[here(value)] = key  # it keeps the saved one's name
+            key, value = "photos", json.dumps([*picks["photos"], here(value)])
         if key not in PICK_TEXTS + PICK_DATA:
-            raise ValueError(f"--set {key}: not a pick. They are {', '.join(PICK_TEXTS + PICK_DATA)}")
+            raise ValueError(f"--set {key}: not a pick. They are {', '.join(PICK_TEXTS + PICK_DATA)}, and photos/<name> for one photo")
         try:
             read = json.loads(value)
         except ValueError:
@@ -583,7 +597,22 @@ def picks_file(a):
         picks["set"] = [k for k in picks.get("set") or [] if k != key] + [key]  # said in the draft: not the picker's
         if key == "voice" and isinstance(read, dict):  # the lists it names; the others stay
             picks[key] = {**(picks_voice(candidates, a) or {}), **read}
+        picks["names"] = {**(picks.get("names") if isinstance(picks.get("names"), dict) else {}), key: pick_name(candidates, key, picks[key])}
     return picks
+
+
+def pick_name(candidates, key, value):
+    """One pick as it is said back: a picture by its label, never its number."""
+    if value is None or value == []:
+        return "None"
+    if isinstance(value, list) and key == "photos":
+        return [pick_name(candidates, "photo", x) for x in value]
+    if key in IMAGE_ROLES or key == "photo":
+        image = resolve_image(candidates, value) or {}
+        return str(image.get("label") or value)
+    if key == "voice" and isinstance(value, dict):
+        return "; ".join(f"{part} {', '.join(map(str, words)) if isinstance(words, list) else words}" if part != "adjectives" else ", ".join(map(str, words or [])) for part, words in value.items() if words)
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
 def picks_voice(candidates, a):
@@ -631,9 +660,10 @@ def command(argv=None):
     p.add_argument("--as-found", action="store_true", help="only when the person said to use the pictures as found, without the picker")
     p.add_argument("--whose", choices=("organization", "form"), help="the person's answer to whose the kit is")
     p.add_argument("--design", help="with --whose form: the form's or program's name")
-    p.add_argument("--where", choices=("this-form", "org-wide", "claude"), help="their answer to where it goes; claude is no org: the kit only")
     p.add_argument("--draft", metavar="ID", help="the id the draft printed with this command")
-    p.add_argument("--confirmed", action="store_true", help="only on the person's yes to that draft: writes the kit and dates it")
+    p.add_argument("--their-words", metavar="REPLY", help="the person's reply to that draft's question, word for word: only a plain yes writes the kit and dates it")
+    p.add_argument("--their-words-file", metavar="FILE", help="a file that holds the reply, in place of --their-words, when a quote in it would break the command")
+    p.add_argument("--confirmed", action="store_true", help=argparse.SUPPRESS)  # before release 2.2.112: no words of the person, so it saves nothing
     p.add_argument("--previous", help="the kit read from its design system, when this is an update (default: the one the picker was made with)")
     p.add_argument("--today", help=argparse.SUPPRESS)
     p = sub.add_parser("validate")

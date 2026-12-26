@@ -5,32 +5,40 @@ description: Optional, only when asked: merges the same questions built as separ
 
 # Consolidate Sections
 
-**This skill is optional.** Not every consultant or organization will use it. It runs only when someone asks, or when build-template offers it once after a build; nothing else depends on it, and a form works the same whether its sections are ever consolidated or not.
+**This skill is optional.** It runs only when someone asks, or when build-template offers it once after a build; nothing else depends on it, and a form works the same whether its sections are ever consolidated or not.
 
-Every new section starts as **JSON on the section**: its own questions, the simplest shape to build and change. A shared **record component** is used from the start only when reuse is known at design time, and **metadata** comes later through convert-to-metadata ([component-shapes.md](../../shared/standards/component-shapes.md)). So reuse found later shows up as the same questions built several times. This skill finds those repeats across the org, and for the ones the person wants merged it builds one shared component and points each section at it. Each section keeps its own title, header and rules; only where its questions come from changes.
+Every new section starts as **JSON on the section**, the simplest shape to build and change, so reuse found later shows up as the same questions built several times. This skill finds those repeats across the org, and for the ones the person wants merged it builds one shared component and points each section at it. Each section keeps its own title, header and rules; only where its questions come from changes. The shapes: [component-shapes.md](../../shared/standards/component-shapes.md).
 
-**Reads** org-catalog's `catalog.json` (its `repeated_sections` finding, the same measure the reuse questions use; this skill never measures sections a second way) and the member sections from the org. **Writes** the shared component through build-form-component's writer (`scripts/component.py`, beside this skill in the plugin), so it is written exactly like any other component. **Hands on** to convert-to-metadata when a shared record component is final and should become metadata (load `flow-tool-kit:convert-to-metadata` with the Skill tool; in chat, read its SKILL.md).
+**Reads** org-catalog's `catalog.json` (its `repeated_sections` finding; this skill never measures sections a second way) and the member sections from the org. **Writes** the shared component through build-form-component's writer. **Hands on** to convert-to-metadata when a shared record component is final and should become metadata (load `flow-tool-kit:convert-to-metadata` with the Skill tool; in chat, read its SKILL.md).
+
+## Rules for every run
 
 **Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
+
+- **Differences are never settled silently.** A member that differs is kept separate until the person answers for it.
+- **No yes to the final list, no build.** `confirm` records a fingerprint of exactly what was shown; the build refuses a consolidation that changed afterwards.
+- **`--overwrite` only on a yes:** it replaces project files that hold other content.
+- **The old JSON and the replaced records are removed later,** as a separate step the person asks for, never in the same run.
 
 ## Where it runs
 
 **Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
-
 | Runtime | What works |
 |---|---|
-| claude.ai chat with a Salesforce connector | The groups, the questions and the dry run: run the queries through the connector and the scripts in the code sandbox. From chat the work stops at the approved dry run. The repoint is not available from chat yet: the connector runs no Apex, and no script carries a section-by-section update with its question, its yes, its saved fields and its read back ([org-connector.md](../../shared/standards/org-connector.md), Chat's routes: a route is on only when a script carries it). Say so plainly, in one line, and hand over the dry run folder: Claude Code creates the component, repoints and keeps the rollback, or the person imports `components/<Name>.json` (**Form Components, Import Form Component**) and points each listed section at it in Form Builder. Chat deletes nothing either, so the cleanup is theirs too |
-| Claude Code, local or on the web | Everything above, plus a shared component built as **metadata**: files written into the project and deployed with the Salesforce CLI |
+| claude.ai chat with a Salesforce connector | The groups, the questions and the dry run; the repoint and the cleanup are not available from chat yet. Chat deletes nothing. What it hands over: [references/from-chat.md](references/from-chat.md) |
+| Claude Code, local or on the web | Everything, a shared component built as **metadata** included |
 | claude.ai chat, no connector | Nothing to read the templates with, so nothing is merged: say so in one line. When the person asked for one reusable block ("can we make our contact details one block?"), go on in the same reply: load `flow-tool-kit:build-form-component` with the Skill tool (in chat, read its SKILL.md), which writes and checks the shared block with no org. Never stop at the missing connector |
 
-On Claude Code on the web the CLI is signed in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([runtime.md](../../shared/standards/runtime.md), Signing in to Salesforce). Every script is Python 3 standard library only; run it by its path in this skill folder. In chat the skill folder alone is copied into the sandbox, so org-catalog's and build-form-component's scripts are not beside it: grouping then uses the catalog's repeated JSON sections only (one-off record components are left out, and the dry run says so), and the build needs build-form-component's writer (have the person import the JSON the dry run describes, or use Claude Code).
+On Claude Code on the web the CLI is signed in from a secret the person stored in the environment's settings, never from anything typed or pasted in the conversation ([runtime.md](../../shared/standards/runtime.md), Signing in to Salesforce). Run each script by its path in this skill folder.
 
 ## Before you start
 
-1. **The org and the catalog.** The org's alias comes from `flow-tool-kit.json` ([project-config.md](../../shared/standards/project-config.md)), else the CLI's default org. Run **org-catalog** first if its `catalog.json` is older than a day, or was taken before the latest templates were built: the catalog is what knows every template. Its first read is an inventory without the templates' sections, so read them all in detail in the same run: `catalog.py collect --templates all` (chat: `next-queries raw.json --templates all`, then build); the run stops and says so until then. Its fields are read separately: run `catalog.py collect --fields <objects>` with the objects of the groups being consolidated, the records those sections write (org-catalog SKILL.md, The field read), so their fields carry their labels and twin names; no other object is read. Keep this skill's files in `_forms/consolidate-<yyyy-mm-dd>/` ([documentation.md](../../shared/standards/documentation.md), section 6, Naming).
-2. **Plans.** If any of these templates are rebuilt from a `plan.json` by build-template, a rebuild from the old plan would put each section's own JSON back. Pass those plans to `build --plan` (step 4), which records the shared component in them, or use the plan route below instead.
+1. **The org.** Its alias comes from `flow-tool-kit.json` ([project-config.md](../../shared/standards/project-config.md)), else the CLI's default org. Keep this skill's files in `_forms/consolidate-<yyyy-mm-dd>/`.
+2. **The catalog.** Run **org-catalog** first if its `catalog.json` is older than a day, or was taken before the latest templates were built. This skill needs every template read in detail and the fields of the groups' objects: `catalog.py collect --templates all` (chat: `next-queries raw.json --templates all`, then build), then `catalog.py collect --fields <objects>` with the records those sections write. The run stops and says so until both are read.
+3. **Plans.** If any of these templates are rebuilt from a `plan.json` by build-template, a rebuild from the old plan would put each section's own JSON back. Pass those plans to `build --plan` (step 3), which records the shared component in them, or use the plan route below instead.
 
 ## 1. Read the member sections
 
@@ -39,7 +47,7 @@ python3 scripts/consolidate.py snapshot --catalog ftk-catalog/<customer>/catalog
   --out _forms/consolidate-<date>/snapshot.json
 ```
 
-It reads, for every group the catalog finds, each member section's stored JSON and each one-off record component's design, and whether the org has the package's import (Flow Tool Kit 5.3 or later). In chat, `python3 scripts/consolidate.py queries --catalog <catalog.json>` prints the queries; run each through the connector, save the rows under each `key` in one JSON file, and pass it as `snapshot --rows <file>` ([references/consolidation.md](references/consolidation.md)).
+In chat, `python3 scripts/consolidate.py queries --catalog <catalog.json>` prints the queries; run each through the connector, save the rows under each `key` in one JSON file, and pass it as `snapshot --rows <file>` ([references/consolidation.md](references/consolidation.md), The reads).
 
 ## 2. The dry run
 
@@ -56,9 +64,7 @@ Nothing changes in the org. It lists every **group**: sections on **two or more 
 
 ### Ask, multiple choice
 
-Read the groups to the person in plain words, one numbered multiple-choice item per group, the recommendation first, at most 4 a round with the rest taken as their recommendation and listed in one line ([asking.md](../../shared/standards/asking.md)), and ask only what the run raises:
-
-An example of one group's question: [references/exits-and-traps.md](references/exits-and-traps.md), An example question.
+Read the groups to the person in plain words, one numbered multiple-choice item per group, the recommendation first, at most 4 a round with the rest taken as their recommendation and listed in one line ([asking.md](../../shared/standards/asking.md)). An example: [references/exits-and-traps.md](references/exits-and-traps.md), An example question.
 
 Then record the answers and run the dry run again:
 
@@ -71,15 +77,13 @@ Then record the answers and run the dry run again:
 | Build from another member's design | `--base g1=<section Id>` |
 | Another name, a description, or metadata | `--name g1=<Name>`, `--describe g1="<text>"`, `--shape g1=metadata` |
 
-**Differences are never settled silently.** A member that differs is kept separate until the person answers for it: it would lose a question unless that question is added, and any other difference needs its own `--join`. A group whose answers leave fewer than two templates is not merged, and the dry run says so. Write the description in the documentation standard's shape ([documentation.md](../../shared/standards/documentation.md)): what the block collects and where the answers go; the default only lists the questions.
+A group whose answers leave fewer than two templates is not merged, and the dry run says so. Write the description yourself, in the documentation standard's shape ([documentation.md](../../shared/standards/documentation.md)): what the block collects and where the answers go; the default only lists the questions.
 
 Read the final list back and, only on a yes:
 
 ```bash
 python3 scripts/consolidate.py confirm _forms/consolidate-<date>/consolidation.json
 ```
-
-`confirm` records a fingerprint of exactly what was shown (every shared design, member and repoint). The build refuses a consolidation that changed afterwards.
 
 ## 3. Build
 
@@ -88,44 +92,38 @@ python3 scripts/consolidate.py build _forms/consolidate-<date>/consolidation.jso
   [--plan <template's plan.json> ...] [--out <project's customMetadata folder>]
 ```
 
-It writes `components/<Name>.json`, `create.apex`, `repoint.apex` and `rollback.apex` beside `consolidation.json` (each file: [references/exits-and-traps.md](references/exits-and-traps.md), What the build writes). A project file that already exists with other content stops the build (exit 4) until the person agrees to `--overwrite`.
+It writes the component files and the Apex files the next step runs, beside `consolidation.json`: [references/exits-and-traps.md](references/exits-and-traps.md), What the build writes.
 
 ## 4. Create, repoint, check
 
 Each step on the person's yes:
 
-1. **Create the shared component.** Record: `sf apex run --file _forms/consolidate-<date>/create.apex --target-org <org-alias>` (from chat, the person, with **Import Form Component** and the JSON; chat itself goes no further than the dry run). Metadata: `sf project deploy start --manifest .../package.xml --target-org <org-alias>`, once (no validate-only deploy first), then **Reset Form Cache** in Form Builder. On Flow Tool Kit 5.10 or later: build without `--out`, then `consolidate.py deploy <consolidation.json> --target-org <org-alias> [--plan ...]`, through Builder Request; the org names the component, and repoint.apex is rewritten to that name.
-2. **Repoint**: `sf apex run --file _forms/consolidate-<date>/repoint.apex --target-org <org-alias>`. It is all or nothing: it stops and changes nothing when a shared component is missing or a section changed since the dry run. Each section switches to component mode and keeps its old JSON in its configuration until cleanup, as the section editor does; its title, header, page and rules are not touched.
+1. **Create the shared component.** Record: `sf apex run --file _forms/consolidate-<date>/create.apex --target-org <org-alias>`. Metadata, or Flow Tool Kit 5.10 and later: [references/exits-and-traps.md](references/exits-and-traps.md), Creating it as metadata.
+2. **Repoint**: `sf apex run --file _forms/consolidate-<date>/repoint.apex --target-org <org-alias>`. It is all or nothing: it stops and changes nothing when a shared component is missing or a section changed since the dry run. Each section keeps its old JSON in its configuration until cleanup.
 3. **The round trip**:
    ```bash
    python3 scripts/consolidate.py roundtrip _forms/consolidate-<date>/consolidation.json --target-org <org-alias>
    ```
-   It reads every member again and checks that each merged section shows its shared component, that the component asks exactly the approved questions (labels, required, choices and rules included), and that every section kept separate is unchanged. Exit 5 lists each difference; `rollback.apex` puts every section back exactly as it was (the shared component stays, unused).
-4. **Walk it.** Open each changed template's **Preview Form** and walk the merged sections, every rule both ways. For a public form, a guest needs a sharing rule on Form Component (Read, where the record type is Record Component) to see a record component; flow-access-fix sets it up.
+   It reads every member again: each merged section shows its shared component, asking exactly the approved questions, and every section kept separate is unchanged. Exit 5 lists each difference; `rollback.apex` puts every section back exactly as it was (the shared component stays, unused).
+4. **Walk it.** Open each changed template's **Preview Form** and walk the merged sections, every rule both ways. For a public form, a guest needs a sharing rule on Form Component to see a record component; flow-access-fix sets it up.
 
 ## 5. Later, a separate step: cleanup
 
-Never in the same run. Only after the person has checked the templates and asks:
+Only after the person has checked the templates and asks, and only after a passed round trip:
 
 ```bash
 python3 scripts/consolidate.py cleanup _forms/consolidate-<date>/consolidation.json --target-org <org-alias>
 ```
 
-It needs a passed round trip. It lists the old JSON each merged section still carries, and each one-off record component that **nothing uses any more**, and writes `cleanup.apex`. Ask *"Remove the old JSON kept on the three merged sections, and delete the Garden Day Details record component nothing uses now? A. Yes, clean up (recommended) B. Not yet"* and only on a yes run it. The Apex checks again and changes nothing if a section no longer shows its shared component or a template still uses a record component.
+It lists the old JSON each merged section still carries, and each one-off record component that **nothing uses any more**, and writes `cleanup.apex`. Ask *"Remove the old JSON kept on the three merged sections, and delete the Garden Day Details record component nothing uses now? A. Yes, clean up (recommended) B. Not yet"* and only on a yes run it.
 
 ## The plan route: templates rebuilt from plan.json
 
 When the templates are built and rebuilt by build-template from plans in this project, mark the plans instead, and let the rebuild do the work: `scripts/reviewpass.py` proposes switch (an existing component covers a section), promote (the same design on two or more templates) or keep, and changes only the plans the person marks. Members that differ are listed and stay local. Details: [references/review-pass.md](references/review-pass.md).
 
-## Report to the person
+## Report, exit codes and traps
 
-A few lines, outcome first:
-
-> Merged In case of emergency on Volunteer Application, Youth Camp Registration and Garden Plot Application into one shared record component, In_Case_Of_Emergency, with Alternate phone added, and repointed the three sections. The round trip found every template asking the approved questions. Event day details stays as two separate sections, as you chose. The old JSON is still on the three sections; tell me when you want it removed.
-
-## Exit codes and traps
-
-When a command exits with a code other than 0, or something looks wrong after a step, read [references/exits-and-traps.md](references/exits-and-traps.md): each exit code and each trap, with what to do. Exit 3 means not confirmed (show the dry run and confirm on a yes), and exit 4 means project files would change (ask; `--overwrite` only on a yes).
+Report in a few lines, outcome first: what was merged and into what, what the round trip found, what stays separate, and that the old JSON is still there. An example, each exit code other than 0 and each trap: [references/exits-and-traps.md](references/exits-and-traps.md).
 
 ## Done when
 

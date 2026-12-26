@@ -27,7 +27,13 @@ Read this when a command exits with a code other than 0, when something looks wr
 
 ## What the build writes
 
-Step 3. It writes, beside `consolidation.json`: `components/<Name>.json` (each shared component's JSON: the base member's design under the shared name, every section, field, rule and condition renamed after it, plus any added questions, checked by build-form-component's checker), `create.apex` (record components, through the package's `FormComponentImport.createRecordComponent`; it stops if a component of that name already exists), `repoint.apex` and `rollback.apex`. A metadata component's files go to `--out`, with `package.xml`; a project file that already exists with other content stops the build (exit 4) until the person agrees to `--overwrite`. Every plan given gets each merged section recorded as a reuse of the shared component.
+Step 3. It writes, beside `consolidation.json`:
+
+- `components/<Name>.json` (each shared component's JSON: the base member's design under the shared name, every section, field, rule and condition renamed after it, plus any added questions, checked by build-form-component's checker);
+- `create.apex` (record components, through the package's `FormComponentImport.createRecordComponent`; it stops if a component of that name already exists);
+- `repoint.apex` and `rollback.apex`.
+
+A metadata component's files go to `--out`, with `package.xml`; a project file that already exists with other content stops the build (exit 4) until the person agrees to `--overwrite`. Every plan given gets each merged section recorded as a reuse of the shared component.
 
 ## An example question
 
@@ -39,3 +45,14 @@ Step 2, Ask, multiple choice. One numbered multiple-choice item per group, the r
 >    C. Leave all three as they are
 >    Other: ...
 >    Additional information (optional): ...
+
+## Creating it as metadata
+
+Step 4, item 1, each on the person's yes.
+
+- **Metadata:** `sf project deploy start --manifest .../package.xml --target-org <org-alias>`, once (no validate-only deploy first), then **Reset Form Cache** in Form Builder.
+- **On Flow Tool Kit 5.10 or later:** build without `--out`, then `consolidate.py deploy <consolidation.json> --target-org <org-alias> [--plan ...]`, through Builder Request; the org names the component, and `repoint.apex` is rewritten to that name.
+
+## An example report
+
+> Merged In case of emergency on Volunteer Application, Youth Camp Registration and Garden Plot Application into one shared record component, In_Case_Of_Emergency, with Alternate phone added, and repointed the three sections. The round trip found every template asking the approved questions. Event day details stays as two separate sections, as you chose. The old JSON is still on the three sections; tell me when you want it removed.

@@ -8,6 +8,14 @@ python3 scripts/mapping_plan.py _forms/<slug>/plan.json --out _forms/<slug>/mapp
 
 Standard library only, so claude.ai's code sandbox runs it too, on uploaded files. Exit 1 when there are problems.
 
+**Contents**
+
+- What it reads
+- mapping-spec.json: this skill's own answers
+- What it writes
+- How it decides
+- The conversion setup (`conversion_setup`)
+
 ## What it reads
 
 | File | Written by | What it takes |
@@ -76,7 +84,9 @@ Write it from the spec (SKILL.md Step 7) when the mapping needs any of these. Ev
 | `template` | A Form Template's Conversion Map Flow fields and the value each selects (`Default` or an added value) |
 | `sections` | Repeater or Table sections that select a value: `section`, `component_type`, `conversion_rule`, `conversion_map_flow` |
 
-Problems: a value that is not exactly its flow's API name (the cause named: a label typed as the value, case, a missing or extra `FlowToolKit__`, spaces), a field that is not a Conversion Map Flow field, a section value with no or an unknown `controlling_values`, a setting naming a value not added, an override on a section that is not a Repeater or Table, under `Bypass`, or under a rule its value is not included under. Warnings: a label with underscores or equal to the value, an inactive flow, and a Repeater or Table on `Default` under a rule the template overrides (its rows run the packaged default, not the template's flow). `mapping_plan.py` copies the result into the work list's `wiring` and prefixes its problems and warnings with `Wiring:`. Run it alone with `python3 scripts/wiring_check.py <mapping-spec.json or wiring.json>`.
+Problems: a value that is not exactly its flow's API name (the cause named: a label typed as the value, case, a missing or extra `FlowToolKit__`, spaces), a field that is not a Conversion Map Flow field, a section value with no or an unknown `controlling_values`, a setting naming a value not added, an override on a section that is not a Repeater or Table, under `Bypass`, or under a rule its value is not included under.
+
+Warnings: a label with underscores or equal to the value, an inactive flow, and a Repeater or Table on `Default` under a rule the template overrides (its rows run the packaged default, not the template's flow). `mapping_plan.py` copies the result into the work list's `wiring` and prefixes its problems and warnings with `Wiring:`. Run it alone with `python3 scripts/wiring_check.py <mapping-spec.json or wiring.json>`.
 
 ## What it writes
 
@@ -98,6 +108,7 @@ Problems: a value that is not exactly its flow's API name (the cause named: a la
 ## How it decides
 
 - **Paid, a component on another object:** the form map carries its fields and the packaged flow stays. A reused component maps through the map saved on it in the org (the catalog's), never the plan's: a reused component keeps its own map. No map at all stops the run, and when the component is shared it names how many templates a new map would change.
+- **An emergency contact or references** become Contact records only when `contact_records.choice` is `contacts`; with `answers` (the default) they stay on the submission and no flow is planned for them.
 - **A field placed `mapped:`** must have a row in its component's map.
 - **Free, an object the free edition cannot show** (Opportunity, your own objects): the free-edition fallback. The map's rows become Transform rows on Form Submission staging fields. **Free, Account, Contact, Lead or Case with a map:** confirm the map applies in that org, with the same fallback rows listed.
 - **Packaged staging fields** (`Contact1_`, `Contact2_`, `Company`, `Website`) name the rule that converts them; the packaged step's Transform decides the target, so read it before promising one.
@@ -107,4 +118,16 @@ Problems: a value that is not exactly its flow's API name (the cause named: a la
 
 ## The conversion setup (`conversion_setup`)
 
-From `scripts/household_setup.py`, built from the catalog's `conversion` (org type and extension state), the plan's people sections and `mapping-spec.json`'s optional `conversion` answers (`account`: `household`, `organization` or `none`; `account_answers`; `second_person`; `relationships`; `extension`: `declined`; `metadeploy_version`). Keys: `org_type`; `extension.state` (`wired`, `installed-not-wired`, `missing`, `declined`, `not-applicable`); `kind`; `status` (`ready`, `needs-wiring`, `extension-needed`, `own-build`, `org-type-unknown`, `not-read`: the catalog's field read has not run, so the extension's state is unknown and nothing is set); `template` (the Form Template values); `sections` (per member section, `Conversion_Rule__c`, always `Contact2`, and `Add_to_Account__c`; a section already on `Contact1`, or asking the main person's fields, is a problem and is left as it is); `recommendation` and `plan_url` when the extension is missing. Its problems, questions, warnings and notes are merged into the work list's, prefixed `Conversion setup:`. `mapping_plan.py <plan> --apply-conversion` writes `template` and `sections` into plan.json, and prints what changed.
+From `scripts/household_setup.py`, built from the catalog's `conversion` (org type and extension state), the plan's people sections and `mapping-spec.json`'s optional `conversion` answers (`account`: `household`, `organization` or `none`; `account_answers`; `second_person`; `relationships`; `extension`: `declined`; `metadeploy_version`).
+
+Keys:
+
+- `org_type`;
+- `extension.state` (`wired`, `installed-not-wired`, `missing`, `declined`, `not-applicable`);
+- `kind`;
+- `status` (`ready`, `needs-wiring`, `extension-needed`, `own-build`, `org-type-unknown`, `not-read`: the catalog's field read has not run, so the extension's state is unknown and nothing is set);
+- `template` (the Form Template values);
+- `sections` (per member section, `Conversion_Rule__c`, always `Contact2`, and `Add_to_Account__c`; a section already on `Contact1`, or asking the main person's fields, is a problem and is left as it is);
+- `recommendation` and `plan_url` when the extension is missing.
+
+Its problems, questions, warnings and notes are merged into the work list's, prefixed `Conversion setup:`. `mapping_plan.py <plan> --apply-conversion` writes `template` and `sections` into plan.json, and prints what changed.

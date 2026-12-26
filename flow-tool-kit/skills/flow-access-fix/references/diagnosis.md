@@ -1,5 +1,17 @@
 # Diagnosis: from the message to the cause
 
+**Contents**
+
+- What the person sees, and what it means
+- The refusal without a browser
+- The debug log
+- The checks as queries
+- Looking further, in order
+- The reproduction
+- The two steps as metadata
+- Which flow
+- The new session
+
 ## What the person sees, and what it means
 
 | What the person sees | Cause | Fix |
@@ -74,18 +86,9 @@ Report each finding with its consequence first: "guests cannot run Workshop Pick
 
 SKILL.md, section 4. `python3 scripts/flowaccess.py reproduce --url "<form page>"` makes the request a logged-out visitor's browser makes. It opens the page with no session, reports a sign-in redirect, an HTTP error or the access message, reads the form's record as the guest on an LWR site, and on an Aura site starts the named screen flow as the guest, only when its file shows nothing written before its first screen. It submits nothing. Only on a site of the person's own org. `curl -sL <form page>` reads the same page by hand.
 
-## Looking further
-
-SKILL.md, section 5. Both steps are in place and the error stays. Check, in this order:
-
-1. **Subflows** the flow calls: each needs both steps for the same audience (`flowaccess.py inspect` lists them).
-2. **Apex actions**: a custom invocable needs Apex Class Access in the same set. Packaged actions come with Form (Flow User).
-3. **Object and field access** on everything the flow reads, creates and receives as input.
-4. **Record access**: the rows themselves. Guests: section 6. Portal users: the external sharing model, sharing sets and sharing rules.
-
 ## The two steps as metadata
 
-SKILL.md, sections 2 and 3, in full.
+SKILL.md, sections 2 and 3.
 
 ### Step one: the flow requires permission to run
 
@@ -108,10 +111,10 @@ The permission set must contain:
     </flowAccesses>
 ```
 
-Use the org's own permission set for that audience ([references/audiences.md](audiences.md)). The package's permission sets grant only the package's own flows, and you cannot add yours to them. For guests, the set is **Form Flow (Guest User)** (`Form_Flow_Guest_User`): the Flow Tool Kit installer may already have created it; if not, create it with that name, and assign it to the guest user beside Form (Flow User).
+Use the org's own permission set for that audience ([audiences.md](audiences.md)). The package's permission sets grant only the package's own flows, and you cannot add yours to them. For guests, the set is **Form Flow (Guest User)** (`Form_Flow_Guest_User`): the Flow Tool Kit installer may already have created it; if not, create it with that name, and assign it to the guest user beside Form (Flow User).
 
 - **Claude Code:** retrieve the set, `flowaccess.py grant <permset file> --flow <Flow_Api_Name> --write` (add `--apex <Class>` for an Apex action the flow calls), deploy the set. Never deploy a permission set file you did not retrieve first: write into the org's current copy.
-- **Chat with a Salesforce connector:** the grant, after its own yes, below.
+- **Chat with a Salesforce connector:** the grant, after its own yes: [from-chat.md](from-chat.md).
 
 ## Which flow
 

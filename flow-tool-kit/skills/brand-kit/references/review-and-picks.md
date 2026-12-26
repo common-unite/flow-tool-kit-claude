@@ -15,9 +15,11 @@ The picker shows everything the scan found, and the person narrows it. `brand-re
 6. **No artifact tool** (some Claude Code sessions): open `brand-picker.html` in the browser, and give `confirm` `--picker=opened`. **Copy my picks** puts the picks on the clipboard; **Download picks** saves `picks.json`.
 7. **Confirm,** with the command the run printed (step 3).
 
-**The person said to use the pictures as found, with no picker:** skip 3 to 6 and run `confirm` with `--as-found`, as the run printed. It takes the recommendations, and says in the draft that nobody chose them one by one. Nothing else skips the picker: not a short request, not an update, not a table of your own.
+**The person said to use the pictures as found, with no picker:** skip 3 to 6 and run `confirm` with `--as-found`, as the run printed. It takes the recommendations, and says in the draft that nobody chose them one by one. Nothing else skips the picker for a new kit: not a short request, not a table of your own.
 
-**A picture the person gives as a file,** a logo from a website that has none included: `brandkit.py picks _brand/<slug>/candidates.json --out _brand/<slug>/picks.json --set logo=<path>` before `confirm` (with `--numbers=` when nothing is picked yet). `--set 'photos=[...]'` replaces the whole list of photos.
+**They named the change of a saved kit in the chat** ("make the button corners square"): no picker is made, shown or published. Run `make_picker.py _brand/<slug> --no-page --previous current/project/brand-kit.json`, then the two commands it prints: the change goes in with `--set`, and the draft lists only that.
+
+**A picture the person gives as a file,** a logo from a website that has none included: `brandkit.py picks _brand/<slug>/candidates.json --out _brand/<slug>/picks.json --set logo=<path>` before `confirm` (with `--numbers=` when nothing is picked yet). `--set photos/<name>=<path>` puts one photo in, in the place of the saved one of that name, which it keeps; `--set 'photos=[...]'` replaces the whole list.
 
 **A logo the scan missed, or a better recommendation:** change `candidates.json` (`images`, `colors`, `defaults`) and run `make_picker.py _brand/<slug> --edited --chat --tone "..."`.
 
@@ -32,6 +34,7 @@ The picker shows everything the scan found, and the person narrows it. `brand-re
 | `--captured captured.json` | The pictures Chrome took from the pages |
 | `--rendered render-home.json` | A rendered page's scan, whose colors and fonts win over the stylesheets; repeat it for another page |
 | `--previous current/project/brand-kit.json` | The saved kit, on an update |
+| `--no-page` | No picker: a change of the saved kit that the person named in the chat |
 | `--edited` | Write the page again from a `candidates.json` you corrected |
 | `--crawl`, `--styles` | The two scans, only when they are not `site-crawl.json` and `site-styles.json` in the brand folder |
 | `--no-thumbs` | No embedded thumbnails: never in chat |
@@ -55,11 +58,12 @@ The picker shows everything the scan found, and the person narrows it. `brand-re
  "cornerRadius": "6px", "buttonRadius": "pill", "headingWeight": "700",
  "voice": {"adjectives": ["warm", "plain", "neighborly"], "do": ["Say what happens next"], "avoid": ["Jargon"],
            "sampleHeadings": ["Volunteer at the garden"], "sampleButtons": ["Sign up for a shift"]},
- "logoAltText": "Riverside Community Garden",
- "notes": {"banner": "Use the spring photo, not the winter one"}
+ "logoAltText": "Riverside Community Garden"
 }
 ```
 
+- `notes` and `extra` are what the person wrote in the picker. They change nothing by themselves, and `--set` takes neither: the draft prints them, and what they ask for is a pick.
+- `bannerFocal`: the point of the banner a crop keeps, `[0.5, 0.4]`, from the top left, 0 to 1.
 - An image is its index in `candidates.json`, its address or the path of a file the person gave.
 - A key left out keeps the recommendation; `null` picks nothing.
 - `placeholder`: `true` when the brand name is made up or not known yet.
@@ -68,5 +72,5 @@ The picker shows everything the scan found, and the person narrows it. `brand-re
 - `voice`: its lists, each replacing the whole list. On an update, a list left out stays.
 - `fontsHref`: the web font link, only when the person gives another. Left out, an update with the same fonts keeps the kit's own link, and a new kit takes the site's.
 - `source` and `programPage`: the website and the program's page. A new kit takes the scan's, and an update keeps the kit's.
-- `savedAt`, `from`, `names`, `set`, `of`: written by the picker or by `brandkit.py picks`. Leave them. `of` is the mark of the scan the picks were made from: `make_picker.py` sets picks of another scan aside, and `confirm` refuses them.
+- `savedAt`, `from`, `names`, `set`, `of`, `photoFor`: written by the picker or by `brandkit.py picks`. Leave them. `of` is the mark of the scan the picks were made from: `make_picker.py` sets picks of another scan aside, and `confirm` refuses them.
 - Optional: `logoAltText` (the brand name by default), `bannerAltText`, `bannerFocal` (`[x, y]` from the top left, 0 to 1), and `assetPrefix`, the first word of the pictures' names in an org.

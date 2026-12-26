@@ -15,7 +15,9 @@ SKILL.md, Before drawing and Done when; `sites-start`, The brand kit. What carri
 | Corners (cards and buttons) | Yes, with `--page-brand` | No | LWR: head tokens and the branding set. Aura: the theme |
 | Logo | Yes: the page's own first section holds it | Yes: the same | The site's header (LWR `site.json` `page.header`; Aura's Company Logo) |
 
-`--page-brand` is build-site-pages' option. The class rule and the font link sit in the site's head markup, which is one file for the site, so say so; no other page uses the class, so no other page changes. The rule reaches the Flow Tool Kit components. The site's own components on the page (Rich Content, the HTML Editor) keep the site's fonts, and the generator names them. A CSS class on an LWR component is a documented Builder setting (the Style tab); seen working on a published LWR site (colors, corners, heading font). Look at the body text too: a hero's words, figures, card text and card buttons.
+`--page-brand` is build-site-pages' option. The class rule and the font link sit in the site's head markup, which is one file for the site, so say so; no other page uses the class, so no other page changes. The rule reaches the Flow Tool Kit components.
+
+The site's own components on the page (Rich Content, the HTML Editor) keep the site's fonts, and the generator names them. A CSS class on an LWR component is a documented Builder setting (the Style tab); seen working on a published LWR site (colors, corners, heading font). Look at the body text too: a hero's words, figures, card text and card buttons.
 
 ## The logo on the page
 

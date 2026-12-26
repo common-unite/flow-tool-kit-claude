@@ -17,7 +17,7 @@ import copy
 
 MADE_OF = ("field", "object", "control", "variant", "component_type")  # another one is another question
 OWN_NOTES = {"build", "ledger", "spec", "notes", "questions", "decisions", "dropped", "gaps", "principles", "keep", "canvas_url", "library_matches", "brand_board", "intake", "drawn", "asked",
-             "asked_pages", "changes_from_source", "corrected", "page_split", "unsettled_rules", "suggestions", "images", "images_from_kit", "at_first", "past_limit", "which"}
+             "asked_pages", "changes_from_source", "corrected", "page_split", "unsettled_rules", "suggestions", "images", "images_from_kit", "at_first", "past_limit", "which", "left_out"}
 NONE = object()
 
 

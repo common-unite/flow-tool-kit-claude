@@ -5,7 +5,7 @@ description: Catalogs a Salesforce org's Flow Tool Kit (FTK) Form Components and
 
 # Org Catalog
 
-A reuse map of what the org already has. It reads every Form Component, every Form Template and every place that names a component, and writes `catalog.json` (for the other skills) and `catalog.md` (for people) into the project. In a form build it runs after the first canvas, on the person's yes: the org's component library (ftk-design-system, references/org-components.md) is looked at first.
+A reuse map of what the org already has. It reads every Form Component, every Form Template and every place that names a component, and writes `catalog.json` (for the other skills) and `catalog.md` (for people) into the project. In a form build it runs after the first canvas, on the person's yes. The org's saved component library is looked at first, every time (step 1).
 
 Reuse is about Form Components: the blocks of questions placed in the sections of many Form Templates. A Form Template is one whole form.
 
@@ -33,9 +33,24 @@ Python 3 standard library only. Run the script by its path in this skill folder:
 
 ## The run
 
-### 1. Find the org
+### 1. The saved library first, then the org
 
-In Claude Code use the alias in `flow-tool-kit.json` for this org, otherwise the Salesforce CLI's default org. In chat, look for a Salesforce connector with a query tool. None: step 6.
+**"What do we already have?", a count or a list is answered from the saved component library, with no read of the org.** It is an artifact in the person's Claude account, titled "<Org> component library". ToolSearch for the artifacts tools, then list this account's artifacts once.
+
+- **One is there** (this org's: the org named, or the one library in the list): read its `project/org-components.json` by its path, saved as it came into `_library/project/`, then run both commands:
+
+  ```bash
+  python3 ../ftk-design-system/scripts/org_components.py find --library _library --limit 200   # add "address" for one kind
+  python3 ../ftk-design-system/scripts/org_components.py age --library _library
+  ```
+
+  **`find` prints the plugin's version line first: the first reply in this chat says it, once.** Then tell the person what it lists, then the age line as printed and, as a statement, that you can sync it again when they ask. The run ends here, or at step 5 for a reuse question. A sync, only on their yes: load `flow-tool-kit:ftk-design-system` with the Skill tool (in chat, read its SKILL.md), then ftk-design-system's `references/org-components.md`, Refresh, only when asked.
+- **None, or no artifacts tools:** go on to the org below. After the answer, offer once to save a library from the org, so later forms need no read of it (ftk-design-system's `references/org-components.md`, The offer). When the reply already asks reuse, extend or new, the offer waits for the next reply.
+- **Several, and no org named:** ask which, by title.
+- **Whether a field name is free:** look in the library's `project/fields.json` first ([references/name-check.md](references/name-check.md), With a library, no catalog).
+- **Where a component is used, or sections repeated:** say the library's age and offer the resync or an org read, and read only on their yes. "Refresh the catalog" is that yes.
+
+**Find the org.** In Claude Code use the alias in `flow-tool-kit.json` for this org, otherwise the Salesforce CLI's default org. In chat, look for a Salesforce connector with a query tool. None: step 6.
 
 **A catalog of this org under 24 hours old is reused, after one change probe:** `catalog.py check <catalog.json> --org-id <Id>` ([references/the-reads.md](references/the-reads.md), The change probe). Exit 0: reuse it and read nothing else. Exit 2: read it again. Claude Code's `collect` does this by itself.
 
@@ -58,7 +73,7 @@ Both paths write `ftk-catalog/<customer>/catalog.json`, `catalog.md` and `raw.js
 
 ### 4. Tell the person, in a few lines
 
-The script answers what the catalog holds. Run it as one command of its own, and never write a script, an inline `python3 -c` or a heredoc to read `catalog.json`:
+The script answers what the catalog holds, its version line first (said once, in this chat's first reply). Run it as one command of its own, and never write a script, an inline `python3 -c` or a heredoc to read `catalog.json`:
 
 ```bash
 python3 scripts/catalog.py find <catalog.json>              # the whole org
@@ -71,7 +86,7 @@ Something it cannot answer: read the line in `catalog.md` with the file reader, 
 
 When the person asked about reusing, extending or building a form piece ("can we reuse our address block?", "what pieces do we have for a new form?"), the catalog is never the whole answer. After the few lines of step 4, in the same reply, load `flow-tool-kit:ftk-start` with the Skill tool when it has not run in this conversation, then `flow-tool-kit:build-form-component` with the Skill tool (in chat, read each SKILL.md).
 
-build-form-component names the best match for each piece (from `catalog.py find`, run once per piece), its fields and where it is used, and lays out three choices with one recommended: **reuse** it as it is, **extend** it (a new version with the extra fields; the original stays as it is), or build **new**. The reuse part is not answered from here, and nothing is built until the person chooses. Only a refresh, a count or a field-name check ends at org-catalog.
+build-form-component names the best match for each piece (with a library from `org_components.py find` or `closest`; from `catalog.py find` only when there is no library; once per piece), its fields and where it is used, and lays out three choices with one recommended: **reuse** it as it is, **extend** it (a new version with the extra fields; the original stays as it is), or build **new**. The reuse part is not answered from here, and nothing is built until the person chooses. Only a refresh, a count or a field-name check ends at org-catalog.
 
 ### 6. No org
 
@@ -83,7 +98,7 @@ Say so in one plan line, including that reuse against the org's components was n
 |---|---|---|
 | A component is chosen for reuse or as an example, or a template as an example | The detail read: `--detail`, `--templates`, then `build`. `detail: "not read"` means read it before deciding | `references/the-reads.md`, The detail read |
 | A step maps or creates fields | The field read, for that form's objects only: `--fields _forms/<slug>/plan.json`, then `build`. An object missing from `fields_index` is **not read yet**, not "has no fields" | `references/the-reads.md`, The field read |
-| Before any new field, on any object, or "is this field name free?" | `catalog.py meaning-check` first: name the existing field and recommend it. Then `catalog.py name-check`, and never create a `twin` (a packaged field's name without its prefix) | [references/name-check.md](references/name-check.md); what is added when nothing fits: [extending-the-org.md](../../shared/standards/extending-the-org.md) |
+| Before any new field, on any object, or "is this field name free?" | With a library, step 1. With a catalog, `catalog.py meaning-check` first: name the existing field and recommend it. Then `catalog.py name-check`, and never create a `twin` (a packaged field's name without its prefix) | [references/name-check.md](references/name-check.md); what is added when nothing fits: [extending-the-org.md](../../shared/standards/extending-the-org.md) |
 | A design's sections, after the first canvas and before a redraw puts components in | `catalog.py check`, then `catalog.py match`. A match is a question: every `decision` in `match.json` starts empty | [references/matching.md](references/matching.md) |
 | A new form should look like the org's others | `catalog.py look <catalog.json> --plan <plan.json> --edits`, put on the draw only on a yes | `references/the-reads.md`, The org's look |
 | "Where is this component used?", and before any update in place | `components[].used_in`. `placements.complete` false: say which kinds of place were not read | [references/where-used.md](references/where-used.md) |

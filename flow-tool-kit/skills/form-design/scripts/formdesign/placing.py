@@ -9,7 +9,7 @@ import copy
 import html
 import re
 
-from . import askedfor, controller, planrules
+from . import askedfor, controller, peoplerows, planrules
 import addressparts  # noqa: E402  the shared lib, on the path through planrules
 import otherparty  # noqa: E402
 
@@ -31,7 +31,7 @@ def place_on_objects(plan: dict) -> None:
     others = otherparty.of_plan(plan)
     for page in plan["pages"]:
         for section in (todo := list(page["sections"])):
-            if section.get("Component_Type__c") in ("Repeater", "Table"):
+            if peoplerows.repeats(section):
                 continue
             for obj in planrules.eligible_objects(plan):
                 own = planrules.OWN_FIELDS[obj]
@@ -285,6 +285,7 @@ def repair(plan: dict) -> list[str]:
     if (plan.get("build") or {}).get("template_id") or planrules.kept(plan, "submission_placement"):
         return []
     said, tried = [], set()
+    regroup(plan)
     while True:
         # Read again after each repair: a section split in two moves the ones under it
         named = [("moved", section, obj) for _, section, obj, _ in planrules.record_questions(plan)[0]]
@@ -299,6 +300,20 @@ def repair(plan: dict) -> list[str]:
             plan.clear()
             plan.update(trial)
             said.append(line)
+
+
+def regroup(plan: dict) -> None:
+    """A section kept whole for its one question that had no field yet (`lone`), which the field ladder has since put on the respondent's own too: a date of birth under About you stopped the
+    first draw (issue 799). When all of it is on that record's own fields it moves there whole; when something else is asked in it as well, it stays whole as it is."""
+    for obj in planrules.eligible_objects(plan):
+        for _, section, on, asked in planrules.record_questions(plan)[0]:
+            if on != obj or not section.get("held_together"):
+                continue
+            own = [f for f in section["fields"] if str(f.get("field") or "").removeprefix("FlowToolKit__") in planrules.OWN_FIELDS[obj]]
+            if len(own) == len([f for f in section["fields"] if f.get("field")]):
+                section.pop("held_together")
+            else:
+                section["held_together"] += [askedfor.field_id(f) for f in asked]
 
 
 def _one(plan: dict, kind: str, section: dict, obj: str | None) -> dict | None:

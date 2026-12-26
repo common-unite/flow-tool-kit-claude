@@ -1,6 +1,22 @@
-# What the org needs after the build
+# What the org needs after the build, and who comes next
 
-The build's report lists, under `setup`, only the items this template needs. Each one in full:
+The build's report lists, under `setup`, only the items this template needs, each in full below, and under `handoffs` the skills that finish it.
+
+## Handing over
+
+In this order, loading each skill with the Skill tool (`flow-tool-kit:build-form-component`, `flow-tool-kit:build-flow-section`, `flow-tool-kit:build-custom-lwc`, `flow-tool-kit:build-email-templates`, `flow-tool-kit:new-mapping-flow`; in chat, read its SKILL.md):
+
+1. **build-form-component** for each metadata component the plan names and the org does not have yet (`action: build metadata`), and for an approved `update` to a shared component, then a rebuild, so the section shows it.
+2. **build-flow-section** and **build-custom-lwc** for each section the report's `handoffs` names.
+3. **build-email-templates** for the confirmation, Save Progress and resume emails the plan designs. The template names them already; until they are built, the package sends its built-in emails, and the report lists the names the org does not have yet.
+4. **new-mapping-flow** for the conversion to records.
+
+## Optional: offer consolidate-sections once
+
+A section of questions only one form asks (`form-only`) belongs to that form, as JSON on the section. When an org has several templates, some of those sections may turn out to ask the same questions. Merging them into one shared component is **optional** and is the **consolidate-sections** skill's job, not this one's: not every consultant or organization will use it.
+
+- **After a build, when the org has two or more templates, offer it once,** in one line, and move on whatever the answer: *"Some sections may repeat across your templates. Would you like me to check, and merge any that do into one shared component? It is optional; nothing changes without your yes."* Never run it as a step of the build, and never offer it again in the same session after a no.
+- **On a yes,** run org-catalog again (so its catalog knows this build), then load `flow-tool-kit:consolidate-sections` with the Skill tool (in chat, read its SKILL.md) and pass this template's `plan.json` along. It works on the whole org, shows each group and every difference before anything changes, and records any merged section in this template's `plan.json` (`build --plan`) so the next rebuild keeps the shared component.
 
 ## The answers PDF: the conversion's running user
 
@@ -39,19 +55,21 @@ If the org overrides the send flow `(Form Submission) Convert | Utility | Send E
 | URL parameters | Edit on every Form Submission field a parameter fills |
 | Your own Form Template fields in the header (Brand_Color__c) | Read on them |
 | New fields | The permission set newfields.py wrote, assigned to the guest user |
-| Any question | Read on its field, Flow Tool Kit's own fields included: a question the guest cannot read is not drawn, and a section whose every question is hidden shows as an empty box. Form Flow User opens only some packaged fields; the rest are in sets such as Form Questions All Access. The build reads each active site's guest user and names every question it cannot read, with the sites and the sets that open it (`guest_read`, and a setup step; in chat, a follow-up) |
+| Any question | Read on its field, Flow Tool Kit's own fields included (below) |
+
+**A question the guest cannot read is not drawn,** and a section whose every question is hidden shows as an empty box. Form Flow User opens only some packaged fields; the rest are in sets such as Form Questions All Access. The build reads each active site's guest user and names every question it cannot read, with the sites and the sets that open it (`guest_read`, and a setup step; in chat, a follow-up).
+
+**Never a sharing rule or read access on Form Submission,** a Pre-fill Template included: the guest needs access to the fields, never to a saved record.
 
 flow-access-fix sets these up; sf-guest-audit checks what guests can see.
 
 ## The prefill flow
 
-A template whose plan names `prefill.flow` carries it in **Prefill Flow API Name**. The flow must be active before anyone opens the form, or the form says its default answers could not be loaded. It takes the input `record` (the Form Submission, already holding the Prefill Template, source and URL parameter values) and returns `prefillRecord`; to fill a repeater or table section with related rows it also returns `prefillRelatedRecords`, built by the **Form Submission | Prefill From Mapped Record** action in **Related Records** mode with the section's **Section Tag**. The report lists the step when the flow is missing or inactive.
+A template whose plan names `prefill.flow` carries it in **Prefill Flow API Name**. The flow must be active before anyone opens the form, or the form says its default answers could not be loaded.
+
+It takes the input `record` (the Form Submission, already holding the Prefill Template, source and URL parameter values) and returns `prefillRecord`; to fill a repeater or table section with related rows it also returns `prefillRelatedRecords`, built by the **Form Submission | Prefill From Mapped Record** action in **Related Records** mode with the section's **Section Tag**. The report lists the step when the flow is missing or inactive.
 
 Section Tag is a restricted picklist sharing the **Data Conversion Tag(s)** value set (Default, Contacts, Tasks, Cases, Opportunities as shipped). A tag the org lacks stops a metadata-mode build; records mode leaves it off and lists it. Add the value in Setup, Picklist Value Sets, Data Conversion Tag(s), then rebuild. Each tag is used once per template.
-
-## Email templates
-
-The template names its confirmation, Save Progress and resume emails as the plan designed them. Until build-email-templates builds them, the package sends its built-in emails; the report lists the names the org does not have yet.
 
 ## Removing a draft build
 

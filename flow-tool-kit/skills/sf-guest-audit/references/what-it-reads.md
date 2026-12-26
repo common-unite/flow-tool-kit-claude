@@ -25,7 +25,9 @@ Every read is a SELECT on setup data, or a count of records. Nothing is written 
 | `pages` | ApexPage name and controller | Visualforce pages the guest can open |
 | `flows`, `flow_versions` | FlowDefinitionView and FlowVersionView for granted flows | Which flows a guest runs, and in which context |
 
-Guest sharing rules share records through share rows with the reason `GuestRule`, given to the site's guest user group. So the counts above are exactly what the rules expose now, with no need to read any record. An object whose sharing follows another record has no share rows of its own: a master-detail child follows its parent (up the chain to the first object with its own sharing), and Campaign Members follow their Campaign. The audit counts the shares on that parent instead, and a guest who can read the child sees it on every shared parent. A junction object with two parents counts the smaller of the two.
+Guest sharing rules share records through share rows with the reason `GuestRule`, given to the site's guest user group. So the counts above are exactly what the rules expose now, with no need to read any record.
+
+An object whose sharing follows another record has no share rows of its own: a master-detail child follows its parent (up the chain to the first object with its own sharing), and Campaign Members follow their Campaign. The audit counts the shares on that parent instead, and a guest who can read the child sees it on every shared parent. A junction object with two parents counts the smaller of the two.
 
 Not read: any field value of any record, user passwords or sessions, debug logs, and anything about signed-in members.
 

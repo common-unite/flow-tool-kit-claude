@@ -2,6 +2,19 @@
 
 How a Form Template runs a Flow Section, what it passes in, what it reads back, and how the two share one set of buttons. Every statement here was read in the Flow Tool Kit package source (version 5.3, plus the fixes noted); where a help page says otherwise, this page is right. Each fact names the source file it comes from, relative to the package's `force-app/main/default/`, with the function or element to look for:
 
+**Contents**
+
+- How the form launches it
+- Inputs (the form passes each one only when the flow declares it, and only when it has a value)
+- Outputs (what the form reads)
+- The button handoff
+- Records in and out
+- Repeaters
+- Validation and errors
+- Save Progress and navigation
+- Review
+- Guest and portal users
+
 | Short name | File | What it is |
 |---|---|---|
 | the page | `lwc/formTemplate/formTemplate.js` | The Form Template: pages, page buttons, saving |
@@ -13,12 +26,6 @@ How a Form Template runs a Flow Section, what it passes in, what it reads back, 
 | the repeater | `lwc/flowFormRepeat/flowFormRepeat.js` | The repeater component, on a page or on a flow screen |
 | the row save | `classes/FormSubmission_Data_Invocable.cls` | Turns the submission's rows into records to upsert and delete |
 | the sanitizer | `classes/DataSanitizer_Invocable.cls` | The FLS Record(s) Sanitizer action |
-
-## Where a Flow Section lives
-
-- A **Form Template Page Section** whose **Component Type** is **Flow** (`FlowToolKit__Component_Type__c` = `Flow`) and whose **Flow API Name** (`FlowToolKit__FlowApiName__c`) names the flow. The section's header, frame and visibility rule work as on any section; on the review page a Flow section draws no header (the section, `showContentHeader`).
-- The section editor's **Flow** picklist lists active screen flows (not templates) whose active version has the three outputs `isValid`, `buttonClickedLabel` and `record`, each available for output, spelled exactly so: the query matches names case for case (the input probe, `Form_Flow_Utility.queryActiveFlowSectionFlows`). A flow without them is not listed (a value saved earlier still shows, marked as not listed). A flow activated a moment ago appears after the page reloads.
-- A flow name without a namespace matches your own flow first (`Form_Flow_Utility.queryActiveFlowVersion`, unmanaged before managed), so `Form_Section_Shift_Picker` finds the flow in your org.
 
 ## How the form launches it
 
@@ -77,7 +84,9 @@ How a page click reaches the flow: the page publishes on the Flow Tool Kit butto
 
 ### Labels
 
-The labels go in through `buttonLabel_Back`, `buttonLabel_Next`, `buttonLabel_Finish` and `buttonLabel_SaveProgress` (table above) and are bound to the buttons component's label properties. The buttons component shows only the buttons whose type the current screen allows (the buttons, `buildButtons`: a Next type button needs a following screen, a Finish type button shows only on the last screen), and an enabled button with a blank label falls back to the component's own default words (the buttons, `buildManualButton`, `defaultButtonLabel`). The buttons are built once when the screen opens; a hidden button is not built at all.
+The labels go in through `buttonLabel_Back`, `buttonLabel_Next`, `buttonLabel_Finish` and `buttonLabel_SaveProgress` (table above) and are bound to the buttons component's label properties.
+
+The buttons component shows only the buttons whose type the current screen allows (the buttons, `buildButtons`: a Next type button needs a following screen, a Finish type button shows only on the last screen), and an enabled button with a blank label falls back to the component's own default words (the buttons, `buildManualButton`, `defaultButtonLabel`). The buttons are built once when the screen opens; a hidden button is not built at all.
 
 ### First screen: Back goes to the form's previous page
 
@@ -120,7 +129,11 @@ Then, if the page did not move (another section invalid, or Save Progress), the 
 - **Out, during the run:** the form reads `record` and `relatedRecords` every time the flow reports, which is on start and on each new screen, not only at the finish (the host, `handleStatusChange`; the page, `handleFlowStatusChange`). An assignment to `record` or `relatedRecords` between two screens reaches the form at the next screen, and a later Back does not take it back. Assign the outputs only on the path that finishes forward (`Assign_Outputs`), as the template and the scaffold do.
 - **Out, record:** only changed, non-blank fields are merged (above). The flow's form component output `recordVisibleFields` carries only the fields its form shows, so values hidden by that form's rules are not echoed (the template, `Assign_Outputs` description).
 - **Out, rows:** the returned collection replaces this section's rows; rows of other sections are untouched (the page, `processRelatedRecordsChange`). Each row is stamped with `Internal_SectionId__c`, `Internal_PageId__c`, `Internal_Is_Related_Record__c`, the parent submission and, when missing, `UniqueId__c` and `ExternalId__c` (the section, `stampRelatedRecord`).
-- **Removing a saved row: hand it back flagged, never just drop it (the default).** The flag is the standard `IsDeleted` field on Form Submission, used as an in-memory flag; a flow Assignment can set `<row>.IsDeleted` to true on a record variable. Only a row with an Id and `IsDeleted` true is deleted: the packaged save flow splits such rows into its delete list (`flows/Form_Submission_Upsert.flow-meta.xml`, `Filter_Delete_Records`), and the conversion's row save does the same with the rows in the submission's additional data (the row save, `process`). For a guest the page keeps the flagged rows in that data and the conversion deletes them, since a guest cannot delete (the page, `saveViaUpsertOverride`). A saved row simply left out of the collection is never deleted; it stays in the database as a child of the submission. A row with no Id was never saved: drop it. The repeater does all of this for you: its `prefillRecords` output keeps deleted saved rows flagged and drops deleted unsaved ones (the repeater, `updatePrefillAttributes`), and the scaffold hands that output back. `flowsection.py check` warns when `relatedRecords` is set from anything else, or shrunk with a Remove operator, and nothing in the flow sets `IsDeleted` true.
+- **Removing a saved row: hand it back flagged, never just drop it (the default).** The flag is the standard `IsDeleted` field on Form Submission, used as an in-memory flag; a flow Assignment can set `<row>.IsDeleted` to true on a record variable. Only a row with an Id and `IsDeleted` true is deleted: the packaged save flow splits such rows into its delete list (`flows/Form_Submission_Upsert.flow-meta.xml`, `Filter_Delete_Records`), and the conversion's row save does the same with the rows in the submission's additional data (the row save, `process`).
+
+  For a guest the page keeps the flagged rows in that data and the conversion deletes them, since a guest cannot delete (the page, `saveViaUpsertOverride`). A saved row simply left out of the collection is never deleted; it stays in the database as a child of the submission. A row with no Id was never saved: drop it.
+
+  The repeater does all of this for you: its `prefillRecords` output keeps deleted saved rows flagged and drops deleted unsaved ones (the repeater, `updatePrefillAttributes`), and the scaffold hands that output back. `flowsection.py check` warns when `relatedRecords` is set from anything else, or shrunk with a Remove operator, and nothing in the flow sets `IsDeleted` true.
 - **Who saves:** the page saves the submission and its rows (forward, autosave, Save Progress); the conversion creates the org's records after submit. The flow only hands values back, except for the Save Progress screen action, which runs the packaged save flow.
 
 ## Repeaters
@@ -169,13 +182,17 @@ On the review page the section gets `review` true and no trigger name; the page'
 
 ### Guest prefill: System Mode only on the person's yes, then always sanitized
 
-A Flow Section runs as the person filling the form, and is built that way. When a guest or portal user must be shown a record their sharing cannot reach, a System Mode read is one answer, and choosing it is the org's own security decision, never ours. **Before building it, ask, alone in its own message:** name the flow, the records the read returns and the fields it queries, say that it ignores sharing, and offer the other answers (a guest sharing rule, or leaving the value out). A request for the prefill is not that yes. Only on a yes to system mode for this flow, write the reason in the flow's description and build it like this:
+A Flow Section runs as the person filling the form, and is built that way. When a guest or portal user must be shown a record their sharing cannot reach, a System Mode read is one answer, and choosing it is the org's own security decision, never ours.
+
+**Before building it, ask, alone in its own message:** name the flow, the records the read returns and the fields it queries, say that it ignores sharing, and offer the other answers (a guest sharing rule, or leaving the value out). A request for the prefill is not that yes. Only on a yes to system mode for this flow, write the reason in the flow's description and build it like this:
 
 1. **Get Records in System Mode**, filtered so it returns only the record or records this person is meant to see. The filter decides *which* records are exposed; nothing after it does.
 2. **FLS Record(s) Sanitizer** (Flow Tool Kit action, Apex `FlowToolKit__DataSanitizer_Invocable`; inputs and outputs `Record` and `Record(s)`, any object). It runs `Security.stripInaccessible` with read access as the running user, so every field the respondent's profile and permission sets cannot read is removed (the sanitizer, `sanitizeRecords`). Assign its output back over the Get Records result, or into a new variable.
 3. **Pass the stripped record** into the form component (`record`, `prefillRecords`, a data table's collection) or the screen's text, never the raw Get Records result.
 
-So field access stays with permission sets and profiles: a guest who can read only First Name and Last Name on Contact receives only those two, whatever the Get Records returned. Without step 2, every queried field reaches the browser and sits in the page's memory, drawn or not. The sanitizer strips fields, not records: step 1's filter still decides which records a guest sees. A flow that runs as the user already reads with the user's field access and needs no sanitizer. `flowsection.py check` warns on every system-mode flow (the yes it needs), and on a System Mode Get Records that reaches a screen unsanitized. The action in flow metadata:
+So field access stays with permission sets and profiles: a guest who can read only First Name and Last Name on Contact receives only those two, whatever the Get Records returned. Without step 2, every queried field reaches the browser and sits in the page's memory, drawn or not.
+
+The sanitizer strips fields, not records: step 1's filter still decides which records a guest sees. A flow that runs as the user already reads with the user's field access and needs no sanitizer. `flowsection.py check` warns on every system-mode flow (the yes it needs), and on a System Mode Get Records that reaches a screen unsanitized. The action in flow metadata:
 
 ```xml
 <actionCalls>

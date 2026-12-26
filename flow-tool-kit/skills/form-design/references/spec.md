@@ -25,17 +25,17 @@ section: Address | common address
 
 - **Head lines.** `look:` `original` or `optimised` (the person's answer; required for a source form). `objects:` the records the form creates or updates; name Contact when it asks who the person is. `brand:` what this account's artifact list showed (required): `none`, `unlisted` (list not read) or `<title> | own, shared or unknown | <link>`, `;` between kits: the run prints its question or offer. `organization:` who the form is for.
 - `branding:` `asked <the brand it names, if any>` (the request asks for it), `organization` (it names who the form is for) or `saved` (this org's saved choice): with exactly one kit of theirs, read into `_kit/`, the first draw wears it.
-- `form:`, `kind:` (registration, application, survey, intake, consent, request, donation, feedback, other), `submit:` (their words, else Submit) and `contact:` (the confirmation's contact) are optional. `org:` the org the request names, else `connected: <its connector>`. The library in `_library/` is used with no line when it is that org's, else the run says so; `principles: none`: its artifact holds no `design-principles.json`.
+- `form:`, `kind:` (registration, application, survey, intake, consent, request, donation, feedback, other), `submit:` (their words, else Submit) and `contact:` (the confirmation's contact) are optional. `org:` the org the request names, else `connected: <its connector>`.
 - **`page: <title>`**, optionally `| button <label>`; original look: one per source page, in order; **`section: <title>`**, the source's printed title, never an id; none named (a brief, a source without them): a bare `section:`, never invented; the run groups them. Section settings: `repeater` (`min N`, `max N`, `add <label>`), `table`, `once`, `show when <q> = <value>`, `reuse <Component>`, `new` (never a library match).
 - **A catalog section: name it, never type its questions**: `section: <title> | common <name>` (names: first-canvas.md) lists every question the source asks of it, with or without that heading. Under it, only one whose setting differs.
 - **A question: its source id** (its printed label works when only one question has it), in the order the form asks. A setting only when the source does not settle it: a control (`text`, `long`, `email`, `phone`, `url`, `number`, `currency`, `date`, `select`, `radio`, `buttons`, `multi`, `checkbox`, `consent`, `file`, `image`, `signature`, or `Control/variant`), `field <ApiName>` or `new [<ApiName>]`, `req` or `opt`, `show when <q> = <value>` (`!=`; several values with `or`), `always` (no rule), `label <text>`, `options A; B; C`, `asked "<their words>"`, `statement <a consent's words>`.
 - **`drop: <q> | <why>`** only for a card's own fields, never a billing address, or a Repeater's other row, its section named. List all others; shown on a hidden value: `always`.
-- Matrix, payment, prefill, another library or none, page rule, lookup, Flow Section or LWC: `spec-more.md`.
+- Matrix, payment, prefill, a control they asked for, another library or none, page rule, lookup, Flow Section or LWC: `spec-more.md`.
 
 ## The calls that decide a line
 
 - The look: original keeps the source's pages, sections, order and words; optimised takes the house structure ([decisions.md](decisions.md)).
-- Rows: a person typed in full is a `repeater`; a record in short cells, or a printed table with the original look, a `table` ([form-house-rules.md](../../../shared/standards/form-house-rules.md)).
+- Rows: a person typed in full is a `repeater`; a record in short cells, or a printed table with the original look, a `table` ([form-house-rules.md](../../../shared/standards/form-house-rules.md)). A row that is a person asks the Contact 2 fields (`birth_date | field Contact2_Birthdate__c`), never Contact 1: each row is its own submission.
 - An address: list its lines in the source's own section; the script builds the block.
 - A source signature is never dropped; a parent or guardian signs on their own fields, in their own section, shown under 18; one who fills in the form for a child is the respondent.
 - A follow-up sits under the question it qualifies with its own `show when`; a rule only in words is written out or `always`.
@@ -51,7 +51,7 @@ One command writes the plan and draws the whole form, once:
 
 ```bash
 python3 scripts/spec_plan.py _forms/<slug> --spec - <<'SPEC'
-...the whole spec...
+...the spec...
 SPEC
 ```
 

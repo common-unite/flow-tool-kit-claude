@@ -7,7 +7,7 @@ by every refresh (references/brand-design-system.md). No other artifact is made 
     python3 brand_system.py title "<Org>"                                   # the title and namespace
     python3 brand_system.py find --artifacts list.json --org "<Org>"        # use, create (from an older kit page) or ask
     python3 brand_system.py build [_brand/<slug>] --out <dir> --org "<Org>" [--org-id <Id>] [--system <dir>]
-                                  [--image <slot>=<kit role or file> ...] [--font "<Family>=<file>"]
+                                  [--image <slot>=<file> ...] [--font "<Family>=<file>"]
     python3 brand_system.py finish <dir> --blobs blobs.json [--system <dir>]
     python3 brand_system.py link-canvas <canvas.json> --system <dir> [--url <link>]
     python3 brand_system.py plan-style --system <dir> [--plan-dir _forms/<slug>] [--config flow-tool-kit.json] [--org <org Id>]
@@ -47,6 +47,7 @@ sys.path.insert(0, str(HERE))
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
 sys.path.insert(0, str(_SHARED_LIB))
+import brand_assets  # noqa: E402
 import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
 import kitroute  # noqa: E402
@@ -436,7 +437,7 @@ def right_system(kit_dir, out, kit, system, org_id, images, fonts):
     receipt = load(kit_dir / brandkit.RECEIPT, {}) or {}
     command = lambda name, *more: "\n  " + kitroute.script(name, *more)
     build_with = lambda *more: command("brand_system.py", "build", kit_dir, "--out", out, *([f"--org-id={org_id}"] if org_id else []), *(f"--image={x}" for x in images), *(f"--font={x}" for x in fonts), *more)
-    redo = command("brandkit.py", "confirm", *receipt["route"]) if receipt.get("route") else command("brandkit.py", "start", f"--previous={system['base'] / KIT if system['index'] is not None else kit_dir / 'brand-kit.json'}")
+    redo = command("brandkit.py", "confirm", *receipt["route"], *(receipt.get("answers") or [])) if receipt.get("route") else command("brandkit.py", "start", f"--previous={system['base'] / KIT if system['index'] is not None else kit_dir / 'brand-kit.json'}")
     mine = receipt.get("system")
     if system["index"] is None and mine and receipt.get("from") == "picks":
         raise Stop("Not published. This is an update of the design system the kit was read from: it goes there, never into a second one. Run:" + build_with(f"--system={kitroute.near(mine)}"))
@@ -446,12 +447,14 @@ def right_system(kit_dir, out, kit, system, org_id, images, fonts):
                       f"As a design system of its own, run:{build_with()}\nTo change the one given, start from its kit:" + command("brandkit.py", "start", f"--previous={kitroute.near(system['base'] / KIT)}")))
     if system["index"] is not None and receipt.get("page") != page_mark(mine):
         raise Stop("Not published. The design system's files are not the ones the draft was made from: its page changed, or it was read again. Make the draft again:" + redo)
-    slots = [x.partition("=")[0] for x in images if role_of(x.partition("=")[0], kit)]
-    if slots:
-        role = role_of(slots[0], kit)
-        raise Stop(f"Not published. {slots[0]} is a picture of the kit, and the draft did not have this one. Pick it, and make the draft again:"
-                   + command("brandkit.py", "picks", receipt["route"][0], "--out", receipt["route"][1], f"--set={role}=" + next(x.partition("=")[2] for x in images if x.startswith(slots[0] + "="))) + redo
-                   if receipt.get("route") and role in brandkit.IMAGE_ROLES else f"Not published. {slots[0]} is a picture of the kit. Give its file:" + command("brand_assets.py", kit_dir, "--file") + f" {role}=<path>")
+    if "got" in receipt:
+        manifest, got = load(kit_dir / "assets" / "manifest.json", {}) or {}, receipt["got"]
+        if "files" in receipt and (load(kit_dir / "picked-files.json", {}) or {}) != receipt["files"]:
+            raise Stop("Not published. picked-files.json is not as the person's yes left it. Show the draft again:" + redo)
+        swapped = [role for role in receipt.get("files") or got if role in manifest and kit_file(kit_dir, kit, role) and not brand_assets.as_it_was_read(kit_dir, manifest[role], got.get(role, {}))]
+        if swapped:
+            raise Stop(f"Not published. These files are not the ones that were read for the pictures the person said yes to: {', '.join(swapped)}. Read them again:"
+                       + (command("brand_assets.py", kit_dir) if "files" in receipt else command("kit_artifact.py", "read", "<the brand-kit.json it was read from>", "--images", "<its folder>", "--brands", kit_dir.parent)))
     missing = missing_pictures(kit_dir, kit, receipt)
     if missing and receipt.get("from") == "picks":
         single = [r for r in missing if r in brandkit.IMAGE_ROLES]
@@ -459,6 +462,22 @@ def right_system(kit_dir, out, kit, system, org_id, images, fonts):
                    + command("brand_assets.py", kit_dir) + "".join(f" --file={role}=<path>" for role in missing) + "\nThen run:" + build_with(*([f"--system={kitroute.near(mine)}"] if mine else []))
                    + ("\nOr leave out, when the person says so, and show the draft again:" + command("brandkit.py", "picks", receipt["route"][0], "--out", receipt["route"][1], *(f"--set={r}=null" for r in single)) + redo
                       if single and receipt.get("route") else ""))
+
+
+def kits_own(images, kit_dir, kit, system):
+    """Raises Stop for an --image that would change a picture of the kit: the person says yes to that one in a draft."""
+    given = [(slot, "banner" if slot == "header" else role_of(slot, kit), src) for slot, _, src in (x.partition("=") for x in images) if slot == "header" or role_of(slot, kit)]
+    if not given:
+        return
+    receipt, sets = (load(kit_dir / brandkit.RECEIPT, {}) or {}) if kit_dir else {}, [f"--set={role}={src}" for _, role, src in given]
+    route, before = receipt.get("route"), []
+    if not route:
+        saved = kitroute.near(system["base"] / KIT) if system["index"] is not None else "current/project/brand-kit.json"
+        folder = kit_dir or pathlib.Path("_brand") / (kit.get("slug") or brandkit.slugify(kit.get("brandName") or "brand"))
+        route = [folder / "candidates.json", folder / "picks.json"]
+        before, sets = [kitroute.script("make_picker.py", folder, "--no-page", f"--previous={saved}")], ["--numbers=", *sets]
+    raise Stop(f"Not published. {', '.join(slot for slot, _, _ in given)}: a picture of the kit, and no draft listed this one. Pick it, show the draft, and publish on the person's yes. Run:\n  "
+               + "\n  ".join([*before, kitroute.script("brandkit.py", "picks", route[0], "--out", route[1], *sets), kitroute.script("brandkit.py", "confirm", *route, *(receipt.get("answers") or []))]))
 
 
 def missing_pictures(kit_dir, kit, receipt) -> list:
@@ -477,9 +496,11 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
     if system["index"] is not None:
         if not system["brand"]:
             raise Stop("This system has no project/brand.json: it is not one this skill made. Ask which system to use.")
-        unread = [p for p, k in ((TOKENS, "tokens"), (README, "readme")) if system[k] is None]
+        unread = [p for p, k in ((TOKENS, "tokens"), (README, "readme"), (KIT, "kit")) if system[k] is None]
         if unread:
-            raise Stop(f"Read {', '.join(unread)} from the system too: without them a refresh cannot tell the person's edits apart.")
+            raise Stop(f"Read {', '.join(unread)} from the system too, into {system['base']}/: without them a refresh cannot tell what the person has, and would write it without it.")
+    elif system_dir:
+        raise Stop(f"Read {DS} from the system too, with {TOKENS}, {README}, {BRAND} and {KIT}, into {system['base']}/: without it this would be a second system. For a new one, leave --system out.")
     prev = system["brand"] or {}
     index = system["index"] or {}
     kit_dir = pathlib.Path(kit_dir) if kit_dir else None
@@ -487,13 +508,19 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
         kit = load(kit_dir / "brand-kit.json")
         if not kit:
             raise Stop(f"{kit_dir / 'brand-kit.json'}: no brand kit here.")
-        problems = brandkit.kit_problems(kit_dir, kit) or brandkit.save_problems(kit) or brandkit.receipt_problems(kit_dir, kit)
-        if problems:
-            raise Stop("Not published.\n" + "\n".join(problems))
+        problems, unsaid = brandkit.kit_problems(kit_dir, kit) or brandkit.save_problems(kit), brandkit.receipt_problems(kit_dir, kit)
+        if problems or unsaid:
+            raise Stop("Not published.\n" + "\n".join(problems or unsaid) + ("" if problems else "\nTo show the person the whole of it and ask, run:\n  "
+                                                                                + kitroute.script("brandkit.py", "start", f"--previous={kit_dir / 'brand-kit.json'}")))
+        kits_own(images, kit_dir, kit, system)
         right_system(kit_dir, out, kit, system, org_id, images, fonts)
         if system["index"] is not None and (load(kit_dir / brandkit.RECEIPT, {}) or {}).get("from") != "picks":
             kit = page_kit({**system, "kit": kit})[0]  # read back, with nothing asked: the page's own edits stay
     elif prev:
+        kits_own(images, None, system["kit"] or prev.get("kit") or {}, system)
+        why = kitroute.not_vouched_for(system["base"] / KIT) if system["kit"] else None
+        if why:
+            raise Stop("Not published. " + why.split(", so this")[0] + ". Show the person the whole of it and ask, first. Run:\n  " + kitroute.script("brandkit.py", "start", f"--previous={kitroute.near(system['base'] / KIT)}"))
         kit = page_kit(system)[0]
     else:
         raise Stop("Nothing to build from: give the brand folder (_brand/<slug>), or --system with the brand system as it is now.")
@@ -606,8 +633,11 @@ def build(kit_dir, out: pathlib.Path, org: str, org_id: str | None, system_dir, 
              "createdAt": prev.get("createdAt") or stamp, "lastRefresh": stamp if kit_dir else prev.get("lastRefresh"),
              "pending": {"onto": str(system["base"].resolve()) if system["index"] is not None else None, "drop": drop, "problems": problems, "upload": [u.removeprefix("project/") for u in upload], "at": stamp}}
     dump(out / BRAND, state)
+    got = (load(kit_dir / brandkit.RECEIPT, {}) or {}).get("got") or {} if kit_dir else {}
+    theirs = [f"{brandkit.ROLE_LABELS.get(role, role)}: it could not be read from where the draft said, so the file you gave, {entry['given']}, is the one in the kit." for role, entry in got.items() if entry.get("given") and role in picked]
     result = {"system": title, "namespace": ns, "upload": upload, "write": sorted(write), "last": [BRAND, DS], "kept": kept,
-              "missing": missing_pictures(kit_dir, kit, load(kit_dir / brandkit.RECEIPT, {}) or {}) if kit_dir else [], "problems": problems, "new": system["index"] is None,
+              "missing": missing_pictures(kit_dir, kit, load(kit_dir / brandkit.RECEIPT, {}) or {}) if kit_dir else [], "problems": problems, "new": system["index"] is None, "say": theirs,
+              "blobs.json": {path: "/_blob/<the id its upload returned>" for path in upload},
               "finish": kitroute.script("brand_system.py", "finish", out, "--blobs", "blobs.json", *([f"--system={kitroute.near(system['base'])}"] if system["index"] is not None else []))}
     dump(out / "publish.json", result)
     return result
@@ -627,7 +657,7 @@ def kit_json(kit: dict, assets: dict) -> dict:
             entry["file"] = path
             if not a.get("replaced"):
                 entry["md5"] = a["md5"]
-    out["digest"] = sha({k: v for k, v in out.items() if k != "digest"})
+    out["digest"] = brandkit.digest_of(out)
     return out
 
 

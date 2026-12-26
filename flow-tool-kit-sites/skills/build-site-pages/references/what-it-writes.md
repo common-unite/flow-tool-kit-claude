@@ -5,11 +5,24 @@ Step 2. What `design_to_site.py` writes into the site bundle, and why.
 - **The page's view and route.** Each section becomes an LWR section with its column widths, each item its component: a design block (`FlowToolKit:siteDesignBlock`), a divider, rich text, an HTML Editor, tabs, a form, a repeater. The page `home` fills the site's own Home page.
 - **Record pages** get the object's detail, list and related-list routes together, because Builder deploys an object page only as that set. Every record-bound component reads `{!Route.recordId}`. [references/listings-and-record-pages.md](listings-and-record-pages.md).
 - **The Theme Footer** holds FlowToolKit LWR Support once (and a Section to hold it, on a new site whose footer has none).
-- **The brand.** The branding set's accent (and its darker shades) is the brand color the blocks read; the `--ftk-site-*` tokens go in one `<style>` in the head, the web font in one `<link>`; both are replaced on every run, never stacked. With `--page-brand` instead, the page's Flow Tool Kit components get the CSS class `ftk-brand-<page>`, and the head markup one `<style>` for that class and the font link: no other page changes, though the head markup is a site-wide file, so pull and compare it first. After the publish, check on the live page that the fonts show: a site whose components ignore the class needs the `--entire-site` run.
+- **The brand.** The branding set's accent (and its darker shades) is the brand color the blocks read; the `--ftk-site-*` tokens go in one `<style>` in the head, the web font in one `<link>`; both are replaced on every run, never stacked.
+
+  With `--page-brand` instead, the page's Flow Tool Kit components get the CSS class `ftk-brand-<page>`, and the head markup one `<style>` for that class and the font link: no other page changes, though the head markup is a site-wide file, so pull and compare it first. After the publish, check on the live page that the fonts show: a site whose components ignore the class needs the `--entire-site` run.
 
 ## What it refuses and prints
 
-SKILL.md, Step 2. It refuses, naming the section, a Repeater without its object and card, one naming a field, operator or value the org would not take, one whose shared card is not in the org yet and a section whose columns are not one to four adding to 12. It prints the files it wrote, how many Flow Tool Kit components the page should show (Step 7 checks that number), the page's audience from `site.json`, the images it names (the organization's own must be public Asset Files in the org), the deploy and publish commands, the lines every report carries (Step 8), and each **Deviation**: something the site cannot take as drawn, including a record page or repeater the free edition will not show. Every deviation goes in the report.
+SKILL.md, Step 2.
+
+**It refuses,** naming the section, a Repeater without its object and card, one naming a field, operator or value the org would not take, one whose shared card is not in the org yet and a section whose columns are not one to four adding to 12.
+
+**It prints:**
+
+- the files it wrote;
+- how many Flow Tool Kit components the page should show (Step 7 checks that number);
+- the page's audience from `site.json`;
+- the images it names (the organization's own must be public Asset Files in the org);
+- the deploy and publish commands, and the lines every report carries (Step 8);
+- each **Deviation**: something the site cannot take as drawn, including a record page or repeater the free edition will not show. Every deviation goes in the report.
 
 ## The lines every report carries
 

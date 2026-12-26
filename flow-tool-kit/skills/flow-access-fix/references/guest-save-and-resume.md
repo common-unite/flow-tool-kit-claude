@@ -2,6 +2,18 @@
 
 Read from the Flow Tool Kit package's own flows, form code and documentation (5.3), and the copies proven by a deploy to a scratch org with 5.2 installed. The package ships every flow in default mode and never runs anything in system mode for you; the copies below are the org's own, and running them in system context is the org's decision.
 
+**Contents**
+
+- Why guests need copies
+- Which forms need which copy
+- The save override: (Form) Upsert | Guest Override
+- The resume copy: (Form) Prefill | Guest Resume
+- What to tell the person before activating
+- Related emails
+- After a Flow Tool Kit upgrade
+- The check
+- The steps, in order
+
 ## Why guests need copies
 
 - A guest can **create** a Form Submission but never **update** one: Salesforce never lets a guest hold Edit, and guest-created records belong to the site's default owner, so the guest cannot even read the submission after the first save.
@@ -18,7 +30,9 @@ Read from the Flow Tool Kit package's own flows, form code and documentation (5.
 | Resume links: the Save Progress email, or the Stages "Email me a resume link" button | The link opens a new form with a notice | Resume copy, named on the template |
 | A single Submit and nothing else | Works: one insert | None. Leave the packaged flows in place and tell the person why |
 
-`SELECT Name, FlowToolKit__Allow_Save_Progress__c, FlowToolKit__Stages_Mode__c, FlowToolKit__Enable_Autosave__c, FlowToolKit__Send_Save_Progress_Email__c, FlowToolKit__Prefill_Flow_Api_Name__c FROM FlowToolKit__Form_Template__c WHERE FlowToolKit__IsActive__c = true` lists the templates and what each needs (before 5.3, leave out Send Save Progress Email: the field arrived then); ask which of them guests use, and save those rows as JSON (a plain list, or the CLI's `--json` output). `guest-copy` reads them with `--templates` and builds a copy only when one of those templates needs it; otherwise it prints "not needed, so not built" and writes nothing.
+`SELECT Name, FlowToolKit__Allow_Save_Progress__c, FlowToolKit__Stages_Mode__c, FlowToolKit__Enable_Autosave__c, FlowToolKit__Send_Save_Progress_Email__c, FlowToolKit__Prefill_Flow_Api_Name__c FROM FlowToolKit__Form_Template__c WHERE FlowToolKit__IsActive__c = true` lists the templates and what each needs (before 5.3, leave out Send Save Progress Email: the field arrived then); ask which of them guests use, and save those rows as JSON (a plain list, or the CLI's `--json` output).
+
+`guest-copy` reads them with `--templates` and builds a copy only when one of those templates needs it; otherwise it prints "not needed, so not built" and writes nothing.
 
 **Activate the save override only when a guest form actually uses Save Progress, Stages or Autosave.** When none does, the packaged save flow stays in place, and the person hears why: each guest submits once, a single insert the packaged flow already handles.
 
@@ -99,13 +113,13 @@ The copies keep the logic of the version they were made from. After an upgrade, 
 
 In a new private window: open the form as a guest, fill in a page, Save Progress (or move between stages), change an answer, save again, and submit. For resume: save, open the link from the email in another new private window, see the saved answers, change one and submit.
 
-This walk writes to the org: each save is a real Form Submission, Save Progress sends an email, and the submit runs the form's conversion and its emails, staff notices included. So it is the person's own walk by default: give them these steps, and they do the resume part in any case, because the link goes to the address typed. In Claude Code, walk the save part with a headless browser only after the person's yes for that form, with obviously fake answers (text starts `BT_` wherever it can, and the one email address is `ftk.test.recipient@example.org`, where no one receives mail), and stop before Submit: two saves prove the override. Submitting is its own yes. Name every submission the walk made, and delete one only on the person's yes. A refusal after everything is in place: the session started before the change.
+This walk writes to the org: each save is a real Form Submission, Save Progress sends an email, and the submit runs the form's conversion and its emails, staff notices included. So it is the person's own walk by default: give them these steps, and they do the resume part in any case, because the link goes to the address typed.
+
+In Claude Code, walk the save part with a headless browser only after the person's yes for that form, with obviously fake answers (text starts `BT_` wherever it can, and the one email address is `ftk.test.recipient@example.org`, where no one receives mail), and stop before Submit: two saves prove the override. Submitting is its own yes. Name every submission the walk made, and delete one only on the person's yes. A refusal after everything is in place: the session started before the change.
 
 ## The steps, in order
 
-SKILL.md, section 7, in full.
-
-A guest can create a Form Submission but never update one, and cannot read it once saved. So a guest form that saves more than once needs the org's own **system-mode copies** of two packaged flows, verified against the package in [references/guest-save-and-resume.md](guest-save-and-resume.md). Build them **only when a guest form actually needs them**:
+Build a copy **only when a guest form actually needs it**:
 
 | A guest form uses | It needs |
 |---|---|
@@ -113,11 +127,11 @@ A guest can create a Form Submission but never update one, and cannot read it on
 | Resume links (the Save Progress email, or the Stages "Email me a resume link" button) | **(Form) Prefill \| Guest Resume** (`Form_Submission_Prefill_Guest`): a copy of `(Form) Prefill \| Template` in System Context Without Sharing, added to the Prefill Flow picklist and chosen as the Prefill Flow on every such template |
 | None of these: each guest submits once | Nothing. Leave the packaged flows in place and tell the person why: a single submit is one insert, which the packaged save flow already handles for guests |
 
-1. **Decide from the templates.** Query the guest templates' Save Progress, Stages and Autosave settings (the query is in the reference) and save the rows as JSON. `flowaccess.py guest-copy upsert|prefill <retrieved file> --templates <rows.json> --out <dir> --write` builds a copy only when a template needs it, names the templates and settings that need it, and otherwise prints "not needed, so not built" and writes nothing. A guest save refused because a URL parameter or prefill passes a record the guest cannot read is not a reason for the override: stop passing that record.
+1. **Decide from the templates.** Query the guest templates' Save Progress, Stages and Autosave settings (the query is in Which forms need which copy) and save the rows as JSON. `flowaccess.py guest-copy upsert|prefill <retrieved file> --templates <rows.json> --out <dir> --write` builds a copy only when a template needs it, names the templates and settings that need it, and otherwise prints "not needed, so not built" and writes nothing. A guest save refused because a URL parameter or prefill passes a record the guest cannot read is not a reason for the override: stop passing that record.
 2. **Check the org first:** the installer may have deployed the save override already, inactive.
 3. **Build the copy** from the packaged flow retrieved from the same org. `guest-copy` writes a file; nothing is in the org yet.
 4. **Then four changes, four questions**, each alone in its message with the turn ended there. A yes to one is never a yes to the next, and a no stops there with the org left as it is:
-   - **The deploy of the inactive copy** (for resume, with its picklist value). Running these copies in system context is the org's own security decision, so say what each copy exposes (the reference has the words) and that, inactive, nothing runs through it yet.
+   - **The deploy of the inactive copy** (for resume, with its picklist value). Running these copies in system context is the org's own security decision, so say what each copy exposes (What to tell the person before activating) and that, inactive, nothing runs through it yet.
    - **The grant** (step two) in the set of **every** audience that saves, since the override serves their saves too, creating Form Flow (Guest User) when the org has none: name the flow, each set and who has it.
    - **The assignment** of Form Flow (Guest User) to each site's guest user: name the site, and say it reaches anyone who is not signed in.
    - **The activation**, last, so no save meets the override without its grant. Before asking, say plainly: "Once this override is active, every save in the org runs through it in system mode: guests, portal users and staff, on every form, not only this one."

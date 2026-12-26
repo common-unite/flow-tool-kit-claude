@@ -7,32 +7,13 @@ description: Checks what a client's Experience Cloud site exposes to guests: ope
 
 Check your client's guest exposure: what anyone on the internet receives, reads, runs or calls through each Experience Cloud site in an org you build for them, and what to change. Three parts, run in this order after one interview:
 
-1. **The live guest pass.** Open each form as a logged-out visitor, fill it in with fake data, follow the prefill links, and list every field the browser **received**, marked shown on screen or not. A form can be handed a whole record; every field of it then reaches the browser and is readable in the developer console, even though the page shows five of them.
-2. **The flow review** (needs the flows' metadata). Finds the flow behind it: a guest flow in system context whose Get Records stores all fields and passes the whole record into a form or record component, with no FLS Record(s) Sanitizer in between.
-3. **The setup audit** (needs the org). What each site's guest can read, run or call: profiles, permission sets, guest sharing rules and their counts, site settings, guest flows, Apex. Read only, counts never record data. An opt-in outside probe confirms it from the public URL, and checks whether a file's contents come back to a visitor (it throws them away; nothing is saved).
+1. **The live guest pass.** Open each form as a logged-out visitor, fill it in with fake data, follow the prefill links, and list every field the browser **received**, marked shown on screen or not. Whatever a flow hands a component reaches the browser in full, even when the page shows five fields of it.
+2. **The flow review** (needs the flows' metadata). Finds the flow behind it: a guest flow in system context that passes a whole record into a form or record component, with no FLS Record(s) Sanitizer in between.
+3. **The setup audit** (needs the org). What each site's guest can read, run or call: profiles, permission sets, guest sharing rules and their counts, site settings, guest flows, Apex. Read only; counts, never record data. An opt-in outside probe confirms it from the public URL ([references/outside-probe.md](references/outside-probe.md)).
 
 Nothing here writes to the org. The live pass is a visitor; it may create a test record only where the form saves as it goes, and only with the person's yes.
 
-**Called by** ftk-start ("is the client's site exposing data", "check the guest access", "is this prefilled form safe"), flow-access-fix (after it wires guest access, so the other direction is checked as well), Flow Tool Kit (Sites)' build-site-pages and build-template once a guest form or site is ready, and directly. **Hands over** to flow-access-fix for any change to a guest flow, a guest permission set's flow grants or a guest sharing rule (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md).
-
-## Where it runs
-
-**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
-
-**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
-
-| Runtime | Live guest pass | Flow review | Setup audit |
-|---|---|---|---|
-| Claude Code, local or on the web | Headless: `scripts/guest_pass.cjs` (Node and Playwright with Chromium) | Retrieves the guest flows with the Salesforce CLI | One command with the Salesforce CLI, sharing rule criteria included |
-| claude.ai chat, with a Salesforce connector | No browser here: the person captures a HAR with their browser's developer tools and uploads it; the same parser reads it | Only on flow files the person uploads (the review reads a flow's file, which a connector does not return) | Query by query through the connector; sharing rule criteria from Setup or a screenshot |
-| claude.ai chat, no connector | The HAR path, as above | Uploaded flow files | Only from screenshots or files the person shares. Tell them plainly the audit needs the org |
-
-Read on demand, beside this file:
-- [references/what-it-reads.md](references/what-it-reads.md): every setup audit query, the snapshot, and the chat path.
-- [references/safe-guest-setup.md](references/safe-guest-setup.md): what a safe Flow Tool Kit guest setup has.
-- [references/outside-probe.md](references/outside-probe.md): the opt-in outside probe.
-- Scripts: `guest_pass.cjs` (Node), and `exposure.py`, `flow_review.py`, `guest_audit.py`, `probe.py` (Python 3 standard library). Each takes `--help`.
-- Plugin standards: `../../shared/standards/project-config.md` (which org), `../../shared/standards/documentation.md` (section 6, Naming: where files go), `../../shared/standards/runtime.md` (installing Playwright, network access on the web). Where this skill and a standard disagree, the standard wins.
+**Called by** ftk-start, flow-access-fix (after it wires guest access, so the other direction is checked as well), Flow Tool Kit (Sites)' build-site-pages and build-template once a guest form or site is ready, and directly. **Hands over** to flow-access-fix for any change to a guest flow, a guest permission set's flow grants or a guest sharing rule (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md).
 
 ## Safety rules for the live pass
 
@@ -45,6 +26,18 @@ Say these to the person before the first pass, and keep to them.
 5. **Never try to bypass a sign-in, a CAPTCHA or bot protection.** The pass stops there and says so.
 6. **Read only what the browser receives.** Use each prefill link exactly as given, for a test record the person chose. Never edit a link or guess a record Id to reach someone else's record.
 7. **Keep captured payloads in the project folder, and redact personal data in the report.** Captures go to `_audits/guest-pass-<yyyy-mm-dd>/captures/`, out of version control, and are deleted once the fix is confirmed. The reports hold field names and the kind of each value, never the value, and replace link parameter values with placeholders.
+
+## Where it runs
+
+**Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([../../shared/standards/which-surface.md](../../shared/standards/which-surface.md), Which surface this is). Where this skill and a standard disagree, the standard wins.
+
+**Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)).
+
+| Runtime | Live guest pass | Flow review | Setup audit |
+|---|---|---|---|
+| Claude Code, local or on the web | Headless: `scripts/guest_pass.cjs` (Node and Playwright with Chromium) | Retrieves the guest flows with the Salesforce CLI | One command with the Salesforce CLI, sharing rule criteria included |
+| claude.ai chat, with a Salesforce connector | No browser here: the person captures a HAR with their browser's developer tools and uploads it; the same parser reads it | Only on flow files the person uploads (the review reads a flow's file, which a connector does not return) | Query by query through the connector; sharing rule criteria from Setup or a screenshot |
+| claude.ai chat, no connector | The HAR path, as above | Uploaded flow files | Only from screenshots or files the person shares. Tell them plainly the audit needs the org |
 
 ## 1. Interview (one round)
 
@@ -61,20 +54,18 @@ Ask everything at once, numbered, each with its default, and go on with the defa
 
 ## 2. The live guest pass
 
-**Claude Code:** write the plan (`guest-pass.json`, shape in [references/live-pass.md](references/live-pass.md)) from the answers, then:
+**Claude Code:** write the plan (`guest-pass.json`) from the answers, then:
 
 ```bash
 node scripts/guest_pass.cjs --plan _audits/guest-pass-<date>/guest-pass.json --out _audits/guest-pass-<date>/captures
 python3 scripts/exposure.py analyze _audits/guest-pass-<date>/captures/capture.json --out _audits/guest-pass-<date>
 ```
 
-Each form opens in a fresh logged-out browser, and the pass records what the site sent it; what it records, and how it fills and steps: [references/live-pass.md](references/live-pass.md), What the headless pass does.
+**Chat:** no browser here. The person captures a HAR with their browser's developer tools (stop before submit) and uploads it, and `exposure.py analyze form.har` reads it.
 
-**Chat:** no browser here. The person captures a HAR with their browser's developer tools (stop before submit) and uploads it, and `exposure.py analyze form.har` reads it: the steps and the command are in [references/live-pass.md](references/live-pass.md), The chat path.
+The plan's shape, what the pass records, the steps for the HAR, and how to read `exposure.md`: [references/live-pass.md](references/live-pass.md). `--subject-id <id>` names the record a prefill link is for, when the link does not carry it.
 
-**Rated by what arrived, not by a field's name.** HIGH needs a real record's own value (or another person's record). The form's own setup, its Pre-fill Template, new-record defaults and empty fields are LOW: "sensitive-looking field, default or empty value".
-
-Either way, `exposure.md` lists per form every record and field the browser received, shown or not, what each looks like (date of birth, government id, financial, health, protected characteristic, internal note, secret or token, personal contact, owner or audit), and whether another person's record arrived. `--subject-id <id>` names the record a prefill link is for, when the link does not carry it.
+**Rated by what arrived, not by a field's name.** HIGH needs a real record's own value (or another person's record). The form's own setup, its Pre-fill Template, new-record defaults and empty fields are LOW.
 
 ## 3. The flow review and the setup audit (metadata)
 
@@ -95,8 +86,7 @@ python3 scripts/flow_review.py review --org <org-alias> --flow <Flow_Api_Name> [
 
 In chat with a connector, the setup audit runs query by query ([references/what-it-reads.md](references/what-it-reads.md), "The chat path"), and the flow review runs on uploaded files: `python3 scripts/flow_review.py review <flow files> --guest-flow <name>`.
 
-The flow review flags, per flow, naming the flow, the element, the component and the fix ([references/flow-review.md](references/flow-review.md)):
-- **System context, all fields, to a form, no sanitizer** is HIGH, and so is **a lookup by a value the visitor controls** in system context whose record reaches the screen. Chosen fields that look sensitive in system context are MEDIUM; all fields in the default context, LOW. Each check in full: the reference, What the review flags.
+What the review flags, per flow, and how each is rated: [references/flow-review.md](references/flow-review.md), What the review flags. What a safe Flow Tool Kit guest setup has: [references/safe-guest-setup.md](references/safe-guest-setup.md).
 
 ## 4. Report it
 
@@ -107,13 +97,11 @@ python3 scripts/exposure.py report --exposure _audits/guest-pass-<date>/exposure
     --flows _audits/guest-pass-<date>/flow-review.json --out _audits/guest-pass-<date>
 ```
 
-`guest-report.md` has one row per form or flow: what is exposed, the severity, and the first fix; a flow finding the live pass saw in action is marked confirmed. Put it to the person in one sentence first ("The renewal form sends each visitor the contact's birth date and case notes; one flow to fix"), then each HIGH and MEDIUM row, consequence first, then the setup audit's `findings.md` the same way, then the file paths. Every report holds field names and value kinds only, so it can go to the client; it describes how to reach their data, so keep it out of public places. In claude.ai the report can also be shown as an artifact page for the client.
+`guest-report.md` has one row per form or flow: what is exposed, the severity, and the first fix; a flow finding the live pass saw in action is marked confirmed. Put it to the person in one sentence first ("The renewal form sends each visitor the contact's birth date and case notes; one flow to fix"), then each HIGH and MEDIUM row, consequence first, then the setup audit's `findings.md` the same way, then the file paths.
 
-**The fix for a flow sending whole records, in order:**
-1. **The FLS Record(s) Sanitizer.** In the system-context flow, pass the record through the Flow Tool Kit action **FLS Record(s) Sanitizer** before the form component: it removes every field the running user has not been granted, so the guest's profile and permission sets decide ([references/flow-review.md](references/flow-review.md), The sanitizer fix, in full).
-2. Then, in order: keep the guest's field Read to the fields the form shows, query only the needed fields, avoid system context, and scope prefill templates and flows (`references/flow-review.md`, The fixes after the sanitizer).
+Every report holds field names and value kinds only, so it can go to the client; it describes how to reach their data, so keep it out of public places.
 
-A lookup by a value from the link needs a single-use token or a sign-in instead; the sanitizer strips fields, not records.
+**The fix for a flow sending whole records** is the **FLS Record(s) Sanitizer** first, before the form component, then the four that follow it, in order: [references/flow-review.md](references/flow-review.md), The sanitizer fix, in full. A lookup by a value from the link needs a single-use token or a sign-in instead; the sanitizer strips fields, not records.
 
 ## 5. Fixing
 
@@ -126,12 +114,6 @@ This skill changes nothing. Then:
 
 HIGH: anyone can read or change data they should not, today. MEDIUM: exposure wider than needed, or one step from HIGH. LOW: least privilege. INFO: worth knowing. The examples for each: [references/fix-catalog.md](references/fix-catalog.md), How severity is decided.
 
-A guest-readable record can be fetched by anyone through the site's own data services, not only seen on its pages. And whatever a flow hands a component reaches the browser in full, whatever the component shows. So the audit counts what the guest *can* read, and the pass lists what the browser *did* receive.
-
 ## Done when
 
-Every named form and link has its row or a note why it could not run, every HIGH and MEDIUM was put to the person, consequence first, and anything not run or not read is said, not guessed. The checklist: [references/common-mistakes.md](references/common-mistakes.md), Done when.
-
-## Common mistakes
-
-Before reporting the audit, check it against [references/common-mistakes.md](references/common-mistakes.md).
+Every named form and link has its row or a note why it could not run, every HIGH and MEDIUM was put to the person, consequence first, and anything not run or not read is said, not guessed. The checklist, and the mistakes to check the audit against: [references/common-mistakes.md](references/common-mistakes.md).

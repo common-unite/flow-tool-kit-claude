@@ -1,6 +1,8 @@
 # Writing a Form Component record
 
-A record component is a Form Component record (record type Record Component): built as data right in the org, with no metadata deploy. It is the shape recommended when reuse is known at design time, such as a contact block asked in one section and again in a Repeater for more contacts (the component shapes standard, [../../shared/standards/component-shapes.md](../../../shared/standards/component-shapes.md)): it is built right away, and every template, flow and record page form that points at it picks up a change at once. A section only one form asks is JSON on the section instead. It is not version controlled; it moves between orgs by Export and Import.
+A record component is a Form Component record (record type Record Component): built as data right in the org, with no metadata deploy. It is the shape recommended when reuse is known at design time, such as a contact block asked in one section and again in a Repeater for more contacts (the component shapes standard, [../../shared/standards/component-shapes.md](../../../shared/standards/component-shapes.md)): it is built right away, and every template, flow and record page form that points at it picks up a change at once.
+
+A section only one form asks is JSON on the section instead. It is not version controlled; it moves between orgs by Export and Import.
 
 ## Create or update
 

@@ -2,6 +2,10 @@
 
 The list [style-variables.md](style-variables.md) explains, on a page of its own so each prints whole in one command.
 
+**Contents**
+
+- The settings, by group
+
 ## The settings, by group
 
 The group and label are what the admin sees in Form Style settings, so you can tell them which setting changes your component.

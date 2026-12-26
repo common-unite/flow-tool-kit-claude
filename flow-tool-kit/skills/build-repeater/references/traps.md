@@ -1,6 +1,17 @@
-# Build Repeater: traps
+# Build Repeater: the walk, the traps and done
 
 Read this before reporting a Repeater done, and when one misbehaves after a build.
+
+## Walk it
+
+In the template's **Preview Form** (Reset Form Cache first if any metadata changed), at desktop and phone width:
+
+1. The section starts with `min` rows (none when min is 0, then a start bar or New in the header).
+2. Add rows up to `max`: New and Clone disappear at the limit. Delete disappears at `min`.
+3. With prefill, open the form from a record that has related records: each one is a row, and more than `max` are paged, not lost.
+4. Save, remove a saved row, save again: the row's submission is deleted, and after conversion the record it made is handled by the conversion rule.
+5. For a public form, open it as a guest: the row component must load, with no message that default answers were not loaded.
+6. For signed-in families or members, walk it as a real member: prefilled rows show, and save, remove and save again work.
 
 ## Traps
 

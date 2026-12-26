@@ -12,9 +12,12 @@ It writes `rendered.md` beside the plan (the verdict on its first line) and `bui
 
 | What | Opened with | Checked |
 |---|---|---|
-| The form, signed out: the address given (`--url`, or `--form-url` on the build), else the form page of each active site, else the embed page | sf-guest-audit's `guest_pass.cjs` | Every question with its label and its choices (values and order), the amount buttons, every section title and table column, each page's own words and the footer (one with a merge field in it is not compared), whether each heading's words can be read on what is really behind them (a heading on a picture is not measured), every component name (no "Form Name is Not Valid"), and every page, section and field rule answered both ways |
+| The form, signed out: the address given (`--url`, or `--form-url` on the build), else the form page of each active site, else the embed page | sf-guest-audit's `guest_pass.cjs` | Every question with its label and its choices (values and order), the amount buttons, every section title and table column, each page's own words and the footer, every component name (no "Form Name is Not Valid"), and every page, section and field rule answered both ways |
+| Each heading, on the same page | The same pass | Whether its words can be read on what is really behind them (a heading on a picture is not measured) |
 | The same address, 1440 and 390 px wide | [../../shared/browser/render_check.cjs](../../../shared/browser/render_check.cjs), this plugin's own copy of the render check build-site-pages runs, so it works with Flow Tool Kit alone | Sideways scroll, broken images, empty components |
 | `design/review.html`, redrawn from the plan that was built | form-design's `check_render.cjs` | It opens clean. A page older than the build is a failure |
+
+A footer with a merge field in it is not compared.
 
 It never signs in, never submits, and refuses every request that would save. It types fake data only. It runs only in a sandbox or scratch org, with Node and Playwright's Chromium (`npx -y playwright@1.47.2 install chromium`, once).
 

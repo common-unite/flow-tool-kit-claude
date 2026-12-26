@@ -56,7 +56,11 @@ The answers PDF prints at the printable page width whatever the screen width; in
 
 ## Template content versus reusable component content
 
-When composing Form Templates, default form-specific titles, introductions, header messages, icons and dividers to the point of use: `Form_Template_Page_Section__c` records. `Show_Header__c`, `Header_Title__c`, `Header_Subtitle__c`, `Header_Text__c`, `Header_Icon_Name__c` and `Header_Display__c` configure the section header. `Header_Divider_Style__c` styles a divider-format header; it is distinct from the section's own `Field_Set_Show_Divider__c`, `Divider_Style__c` and `Divider_Position__c`. Standalone content can use a Display Text section with `Component_Section_Text__c`. Check the org's installed package has a setting before writing it.
+When composing Form Templates, default form-specific titles, introductions, header messages, icons and dividers to the point of use: `Form_Template_Page_Section__c` records. `Show_Header__c`, `Header_Title__c`, `Header_Subtitle__c`, `Header_Text__c`, `Header_Icon_Name__c` and `Header_Display__c` configure the section header.
+
+`Header_Divider_Style__c` styles a divider-format header; it is distinct from the section's own `Field_Set_Show_Divider__c`, `Divider_Style__c` and `Divider_Position__c`. Standalone content can use a Display Text section with `Component_Section_Text__c`.
+
+Check the org's installed package has a setting before writing it.
 
 A contact question component can appear as Primary contact or Garden coordinator without changing its metadata just to rename the section. Reusable components retain field labels, conditions, consent statements and instructions intrinsic to their contract. Internal component headers/dividers are appropriate when intrinsic to the component; avoid duplicating them with template headers. Do not move arbitrary field overrides to template records unless the runtime supports them.
 

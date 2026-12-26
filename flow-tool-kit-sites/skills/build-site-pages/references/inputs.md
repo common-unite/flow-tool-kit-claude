@@ -2,6 +2,19 @@
 
 design-to-blocks writes the design as data; this skill builds from that data and nothing else. Change the design in `page.json` (or `site.json`), never in the generated site files: the next run overwrites them.
 
+**Contents**
+
+- The project folder
+- From the review canvas
+- page.json
+- site.json
+- brand-kit.json
+- Images
+- A folder of block files
+- The format, and design-to-blocks
+- The photo manifest
+- A simple form or a record display
+
 ## The project folder
 
 ```
@@ -97,7 +110,9 @@ The kit's primary and heading colors already pass 4.5:1 against white, so text i
 
 ## Images
 
-Blocks name images by Asset File name (`backgroundImageAsset`, `imageAsset`, `iconImage`, `logo`), never by file. The generator lists every name a page uses: packaged ones (`FlowToolKit__Background_Farmland_Aerial`) are in every org with Flow Tool Kit; the organization's own must already be public Asset Files in the org, under the name this org serves them by. The originals get there in one of two ways: in Claude Code, `flow-tool-kit:brand-kit` loads them on the person's yes; in chat nothing uploads a picture, so the person uploads them to the Asset Library themselves, under the names that skill gives. A site uses them by name only (the Form Images tab is for a Form Template, not a site photo). The files in `_brand/<slug>/canvas/` are only cropped review copies for the canvas, so they are never the ones to upload. New photos go through `scripts/asset_files.py` (SKILL.md, Step 3).
+Blocks name images by Asset File name (`backgroundImageAsset`, `imageAsset`, `iconImage`, `logo`), never by file. The generator lists every name a page uses: packaged ones (`FlowToolKit__Background_Farmland_Aerial`) are in every org with Flow Tool Kit; the organization's own must already be public Asset Files in the org, under the name this org serves them by.
+
+The originals get there in one of two ways: in Claude Code, `flow-tool-kit:brand-kit` loads them on the person's yes; in chat nothing uploads a picture, so the person uploads them to the Asset Library themselves, under the names that skill gives. A site uses them by name only (the Form Images tab is for a Form Template, not a site photo). The files in `_brand/<slug>/canvas/` are only cropped review copies for the canvas, so they are never the ones to upload. New photos go through `scripts/asset_files.py` (SKILL.md, Step 3).
 
 Before the deploy (SKILL.md, Step 4, step 1). Read which of the organization's own pictures the pages name are in this org: `sf data query --query "SELECT DeveloperName, IsVisibleByExternalUsers FROM ContentAsset WHERE DeveloperName IN ('<name>', ...)" --target-org <org-alias>`. A name that is missing or not visible to external users shows guests a broken picture: say which, and what puts it there (Step 3).
 
@@ -126,4 +141,6 @@ SKILL.md, Step 3. Record who owns each photo and where it came from. The manifes
 
 ## A simple form or a record display
 
-SKILL.md, Before you start. **A simple form or a record display.** A Contact Us form creating a Case, a mailing-list signup creating a Lead, or Account or Campaign details on a page need no Form Template: follow `flow-tool-kit:new-record-page-form`'s pattern and place the package's Form (Dynamic Component) as a `component` item (`FlowToolKit:lightningRecordFormDynamicDisplay`, its settings under `properties`). It takes the same three display types in `properties.displayType` (`component`, `button`, `modal`, which also opens on load), with `modalSize`; its opening button's words are `openModalButtonLabel` (its `buttonLabel` is the Save button).
+SKILL.md, Before you start. **A simple form or a record display.** A Contact Us form creating a Case, a mailing-list signup creating a Lead, or Account or Campaign details on a page need no Form Template: follow `flow-tool-kit:new-record-page-form`'s pattern and place the package's Form (Dynamic Component) as a `component` item (`FlowToolKit:lightningRecordFormDynamicDisplay`, its settings under `properties`).
+
+It takes the same three display types in `properties.displayType` (`component`, `button`, `modal`, which also opens on load), with `modalSize`; its opening button's words are `openModalButtonLabel` (its `buttonLabel` is the Save button).

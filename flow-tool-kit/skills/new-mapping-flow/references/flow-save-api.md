@@ -1,8 +1,17 @@
 # Saving and turning on a flow through the API
 
-Turning a flow on from chat, and why saving one is not from chat. **The save's route is off** ([Chat's routes](../../../shared/standards/org-connector.md)): through the connector every flow create answered a server error, twice after a person's yes (issues 633 and 712). The save below is what the API takes, as confirmed with the Salesforce CLI, for the day a connector carries it. Headless 360's flow skill saves a flow with Flow Builder's own save, so the connector calls the same Salesforce endpoints. [../../shared/lib/chatflow.py](../../../shared/lib/chatflow.py) prints every request below; send nothing it did not print.
+Turning a flow on from chat, and why saving one is not from chat. **The save's route is off** ([Chat's routes](../../../shared/standards/org-connector.md)): through the connector every flow create answered a server error, twice after a person's yes (issues 633 and 712).
+
+The save below is what the API takes, as confirmed with the Salesforce CLI, for the day a connector carries it. Headless 360's flow skill saves a flow with Flow Builder's own save, so the connector calls the same Salesforce endpoints. [../../shared/lib/chatflow.py](../../../shared/lib/chatflow.py) prints every request below; send nothing it did not print.
 
 **Confirmed** 2026-12-06 in a Developer Edition scratch org with a namespace, on API 68.0, with the Salesforce CLI (`sf api request rest`). Test flows were drafts made for the test; one autolaunched test flow was turned on and off again. Not yet confirmed through the Headless 360 connector itself: the chat test does that (below).
+
+**Contents**
+
+- From chat, step by step
+- Saving: Flow Builder's own save
+- Turning a version on
+- What the chat test checks
 
 ## From chat, step by step
 
@@ -51,7 +60,11 @@ Always **201**, made or not, so the status says nothing: `isSuccess` does.
 
 ### A 500 through the connector (chat test C1, issue 633)
 
-Through the Salesforce MCP connector every flow create answered 500 "Internal error" (this save and a Tooling `Flow` create alike), while `validate` answered, and `/headless/metadata` refuses Flow. So the route is off. If a save was sent all the same, after one 500 it is **never sent again**: `chatbuild.py unclear`, then the read by name. When the flow is not there, `chatbuild.py sent` prints `tell_them`, `validate` and `file` (`chatflow.hand_over`): send `validate` once (it saves nothing) and say in one line whether Salesforce found errors, then say `tell_them` word for word and attach the `.flow-meta.xml`. It says plainly that the connector cannot create flows yet, and gives the Salesforce CLI command (`sf project deploy start --source-dir ...`) for Claude Code or whoever deploys to the org. Setup has no import for a flow file, so without the CLI the flow is built in Flow Builder from the file. The file stops there. A 500 whose read finds the flow is a save that went through, and the build goes on.
+Through the Salesforce MCP connector every flow create answered 500 "Internal error" (this save and a Tooling `Flow` create alike), while `validate` answered, and `/headless/metadata` refuses Flow. So the route is off. If a save was sent all the same, after one 500 it is **never sent again**: `chatbuild.py unclear`, then the read by name.
+
+When the flow is not there, `chatbuild.py sent` prints `tell_them`, `validate` and `file` (`chatflow.hand_over`): send `validate` once (it saves nothing) and say in one line whether Salesforce found errors, then say `tell_them` word for word and attach the `.flow-meta.xml`.
+
+It says plainly that the connector cannot create flows yet, and gives the Salesforce CLI command (`sf project deploy start --source-dir ...`) for Claude Code or whoever deploys to the org. Setup has no import for a flow file, so without the CLI the flow is built in Flow Builder from the file. The file stops there. A 500 whose read finds the flow is a save that went through, and the build goes on.
 
 **Never fall back to the connector's metadata-experts execute-action route after a flow save 500.** It refuses Flow ("Access to experts knowledge is not enabled for metadata type: Flow", probed 2026-12-22 in a scratch org, issue 633), so the hand-over of the validated `.flow-meta.xml` above stays the path.
 

@@ -15,6 +15,7 @@ another's making, are never part of it: newfields.py stops or asks about each on
 """
 from __future__ import annotations
 
+import contextlib
 import re
 import datetime
 import hashlib
@@ -168,9 +169,23 @@ def given_at_once(state: dict, old: dict) -> dict:
     if not old.get("yes") or covers.get("people") != OWN or "id" in (covers.get("set") or {"id": ""}) or state.get("set_record") or not any(r["step"] == "set" for r in state["requests"]):
         return state
     name = state["permission_set"]
+    if user := who_is(old).get("signed_in"):  # who makes a set is the account that is signed in, and the read after this yes said who that is
+        state["ids"]["owner"] = user["Id"]
     who = cb.read("owner", f"SELECT Id, CreatedById FROM PermissionSet WHERE Id = '{cb.whole_id('set')}'", "owner", "Which account made it.")
     give = {**newfields.assignments(cb.whole_id("set"), {"people": [cb.whole_id("owner")], "names": [OWN]})[0], "say": f"The permission set {name} for {OWN}: added."}
-    return {**state, "requests": [*state["requests"], {**who, "field": "CreatedById"}, {**give, "waits_for": cb.waits(give)}]}
+    return {**state, "requests": [*state["requests"], *([] if user else [{**who, "field": "CreatedById"}]), {**give, "waits_for": cb.waits(give)}]}
+
+
+def who_is(old: dict) -> dict:
+    """What the one read after this yes said of the account, from the last step that has it."""
+    for file in reversed(list((old.get("steps") or {}).values())):
+        try:
+            at = cb.load(pathlib.Path(file))
+        except (BuildError, OSError, ValueError):
+            continue
+        if at.get("org_yes") == old.get("yes_id") and at.get("as_user"):
+            return {k: at[k] for k in ("signed_in", "as_user") if k in at}
+    return {}
 
 
 def renamed(state: dict, wanted: dict) -> bool:
@@ -253,8 +268,12 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, rows:
         cb.asked_last().over(new)  # the step's own question is never asked
         unmoved.as_asked(new, old)
         new.update(root=old.get("root"), part_of_a_whole=True, **({"beside": old["beside"]} if old.get("beside") else {}), then=madesofar.then(old, new.get("change")))
-        new.update(question={**new["question"], "answered": True}, yes=old["yes"], yes_id=cb.uuid.uuid4().hex, session=old["session"], active=cb.now().isoformat(),
+        new.update(question={**new["question"], "answered": True}, yes=old["yes"], yes_id=cb.uuid.uuid4().hex, org_yes=old["yes_id"], **who_is(old), session=old["session"], active=cb.now().isoformat(),
                    next=COVERED)
+        if new.get("change") == "fields":  # the read of each field, which is made anyway, says its stored name (chatbuild.check)
+            names = next((r for r in new["requests"] if "names_of" in r), None)
+            new["requests"] = [r for r in new["requests"] if r is not names]
+            new.update({"names_of": names["names_of"]} if names else {})
         news = learned_since(new, "\n".join([*((old.get("whole") or {}).get("asked") or []), cb.as_asked((old.get("question") or {}).get("text"))])) if "build_mode" in new else []
         if renamed(new, old["whole"]["covers"]["set"]) if old.get("whole") else False:
             was = old["whole"]["covers"]["set"]
@@ -279,13 +298,25 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, rows:
     return cb.sealed(new)
 
 
-def still_stands(file: str | None) -> dict:
+def names_read(state: dict, rows: dict) -> tuple[list, list]:
+    """(the fields whose own definition, read back after they were made, does not say the name the org stored them under, a line for each stored under another name than was sent): no read of its own
+    asks for the names (issue 803)."""
+    got = []
+    for step in state["names_of"]:
+        with contextlib.suppress(BuildError):
+            got += cb.answer_rows(rows.get(step))
+    renamed = cb.stored_names(state, state, got)[1]
+    return [x for x in state["names_of"] if x in state["done"] and f"{x}/name" not in state["ids"]], [f"Your org stored {a} as {b}, which is the name used from here." for a, b in renamed]
+
+
+def still_stands(file: str | None, first: bool = False) -> dict:
     """{key: rows}: the answers the question with this yes was made of that nothing the yes started can have changed, so the form's own run does not
     ask the org for them again (issue 712: 27 of its 27 reads were the question's own, on a form with two new fields). Only this chat's file, its
-    rows as they were when it was asked, for half an hour; the org's identity, its fields, its lists and its access are read again every time."""
+    rows as they were when it was asked, for half an hour; its fields, its lists and its access are read again every time. first: nothing is written under this
+    yes yet, so all it was made of stands (issue 803)."""
     try:
         old = cb.load(pathlib.Path(file)) if file else {}
-        settled = (old.get("whole") or {}).get("settled") or {}
+        settled = (old.get("whole") or {}).get("read" if first else "settled") or {}
         if not settled or not old.get("yes") or cb.stale(old) or cb.now() - datetime.datetime.fromisoformat(old["whole"]["settled_at"]) > cb.SETTLED_FOR:
             return {}
         try:
@@ -295,7 +326,7 @@ def still_stands(file: str | None) -> dict:
             return {}
     except (BuildError, OSError, KeyError, TypeError, ValueError):
         return {}
-    return {k: rows[k] for k, of in settled.items() if k in rows and cb.row_digest(rows[k]) == of}
+    return {**(old["whole"].get("lacked") or {} if first else {}), **{k: rows[k] for k, of in settled.items() if k in rows and cb.row_digest(rows[k]) == of}}
 
 
 def next_steps(state: dict, file: str = "<this file>") -> str:

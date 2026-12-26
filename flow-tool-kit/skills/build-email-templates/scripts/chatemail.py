@@ -2398,8 +2398,9 @@ def everything(args, summary: dict, found: dict, read, org, cb) -> dict:
     pictures = list(dict.fromkeys(filter(None, (eb.website_line(t.get("pictures") or {}) for t in templates))))
     many = len(creates) + len(updates) + len(new) + len(betters) > 1
     open_ones = getattr(args, "open_ones", None) or []
-    go_ahead = [f"Tell me {'what goes there' if len(open_ones) == 1 and open_ones[0]['kind'] == WORDS else 'the ' + open_ones[0]['kind'] if len(open_ones) == 1 else 'what goes in each'}, and I put "
-                f"{'it' if len(open_ones) == 1 else 'them'} in and ask you once more. A plain yes leaves {'it' if len(open_ones) == 1 else 'them'} out."] if open_ones else []
+    one = len(open_ones) == 1
+    go_ahead = [f"Still open: {('what goes there' if open_ones[0]['kind'] == WORDS else 'the ' + open_ones[0]['kind']) if one else 'what goes in each'}. A plain yes leaves {'it' if one else 'them'} out; "
+                f"once {'it is' if one else 'they are'} given, I put {'it' if one else 'them'} in and ask once more."] if open_ones else []
     fill_with = getattr(args, "fill_with", None) or []
     what = ["email", "emails", "template", "templates", "email template", "email templates", *(["field", "template and the field", "template and field", "email and the field"] if new else [])]
     who, reads_who = who_it_is(args, org)
@@ -2433,6 +2434,20 @@ def opens_with() -> str:
     return f"\nThe first reply in this chat opens with this line, whatever it says: {cc.siblings.version_line()}"
 
 
+def as_printed(out: dict, file) -> dict:
+    """The question and what the chat does with it: it is held against what the chat is about to send, as form-design's draw holds its reply (reply_check.py). Live, a chat wrote the question in its own
+    words, without the subjects and the folder, and the yes was to those (issue 803)."""
+    if "ask" not in out:
+        return out
+    path = pathlib.Path(file).resolve()
+    kept = path.with_name(path.stem + "-question")
+    ownfile.put(kept / "reply.json", {"lines": [x.strip() for x in out["ask"].split("\n") if x.strip()]})
+    check = pathlib.Path(cc.siblings.find(SKILL_DIR, "form-design", subdir="scripts", markers=["reply_check.py"])) / "reply_check.py"
+    return {**out, "next": f"send this question as it is, every line of it, in this one reply. It asks one thing, their yes: what is still open is said in it, and nothing else is asked for beside it. Before you send the reply, once: "
+                           f"python3 {shlex.join([str(check), str(kept)])} - <<'REPLY' ... your whole reply ... REPLY. It prints READY, or your reply with each line it left out put in: only a reply it calls READY is sent. "
+                           + str(out.get("next") or "")}
+
+
 def all_of_it(args) -> int:
     """`all`, with the version line in whatever it prints: the first reply of a chat may come from any of it, a stop too (issue 724)."""
     version, said = cc.siblings.version_line(), io.StringIO()
@@ -2456,6 +2471,7 @@ def all_of_it(args) -> int:
         out["say_first"] = [*out.get("say_first", []), *map(emailways.instead_of, args.also)]
     if version not in out.get("say_first", []):
         out = {"say_first": [version, *out.get("say_first", [])], **{k: v for k, v in out.items() if k != "say_first"}}
+    out = as_printed(out, args.out)
     first = ("say_first", "ask", "question", "next")  # what the reply cannot do without, before anything long: what a chat shows of one command has an end (issue 732)
     out = {**{k: out[k] for k in first if k in out}, **{k: v for k, v in out.items() if k not in first}} if "ask" in out else out
     print(json.dumps(out, indent=1, ensure_ascii=False))
@@ -2692,7 +2708,7 @@ def go(args) -> int:
             except cb.BuildError as error:
                 if isinstance(error, cb.NotTaken) and state.get("declined"):
                     declined(path.with_name(path.stem + "-command.json"))
-                print(json.dumps(not_taken(cb, state, error, file, str(args.words)), indent=1, ensure_ascii=False))
+                print(json.dumps(as_printed(not_taken(cb, state, error, file, str(args.words)), path), indent=1, ensure_ascii=False))
                 return 0
         elif state.get("yes"):
             made_again_after_all(state)

@@ -12,6 +12,7 @@ section record. flow-screen writes the <fields> element for a screen. Both refus
 Exit codes: 0 clean (warnings allowed), 1 errors found, 2 a malformed spec or argument.
 Python 3 standard library only. Works the same in claude.ai chat (code execution) and Claude Code.
 """
+import re
 import sys
 from pathlib import Path
 
@@ -282,6 +283,23 @@ def check_window(spec):
     return out
 
 
+def check_row_person(spec):
+    """Rows of people on a page section ask no Contact1 field, whatever the conversion rule, wherever the spec names one: its columns or its row's questions. Under a Contact2 rule the
+    components it only names are said too, because nothing here has read them (issue 799)."""
+    if spec.get("row_is") != "person" or spec.get("where") != "section":
+        return []
+    table = spec.get("table") or {}
+    said = [v for key in ("columns", "row_fields") for v in (table.get(key) if isinstance(table.get(key), list) else [table.get(key)]) if isinstance(v, str)]
+    wrong = sorted({name for v in said for name in re.findall(r"(?<![A-Za-z0-9_])(?:[A-Za-z*]\w*?__)?(Contact1_[A-Za-z]\w*)", v)})
+    out = [rp.error("row_fields", "each row is a submission of its own, and the person it lists is its Contact 2, never the form's main person: the row asks %s. Move each to its Contact 2 field"
+                    % ", ".join(wrong))] if wrong else []
+    named = [n for n in (spec.get("component"), table.get("row_form"), table.get("bulk_form")) if isinstance(n, str) and n]
+    if named and str((spec.get("conversion") or {}).get("rule")).startswith("Contact2"):
+        out.append(rp.warning("conversion", "%s given by name, so the questions were not read here: open %s, and where one saves on a Contact1 field, the main person's, move it to its Contact 2 "
+                              "field, or each row converts without that answer" % (" and ".join(named) + (" is" if len(named) == 1 else " are"), "it" if len(named) == 1 else "each")))
+    return out
+
+
 def check(spec, org_tags=None):
     chosen = spec.get("table") or {}  # display switches the spec itself sets, not the defaults
     spec = with_defaults(spec)
@@ -315,7 +333,7 @@ def check(spec, org_tags=None):
         if not rp.action(spec, name)[0]:
             out.append(rp.warning("actions", "%s is off, and every Table has it on unless the person asked for it off: tell them, "
                                   "or leave it out of actions" % name.capitalize()))
-    out += check_window(spec)
+    out += check_window(spec) + check_row_person(spec)
     for (name, key), _ in MODALS.items():
         on, settings = rp.action(spec, name)
         if settings.get(key) and not on:

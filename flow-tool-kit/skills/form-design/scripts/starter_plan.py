@@ -37,7 +37,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from formdesign import conditions as rulewords, commonshape, consistency, fieldfit, ladder, original as originalrule, planrules, starterlook, suggestions  # noqa: E402
+from formdesign import agerule, conditions as rulewords, commonshape, consistency, fieldfit, ladder, original as originalrule, planrules, starterlook, suggestions  # noqa: E402
 import canvas_state  # noqa: E402  this org's entry in the project config
 import draw_plan  # noqa: E402  the project config, found as the draw finds it
 import addressparts  # noqa: E402  on the path through draw_plan
@@ -246,7 +246,7 @@ def condition_for(field: dict, rules: dict, by_option: dict, placed: dict, entri
     coded = when_condition(rule, placed)
     if coded:
         return coded
-    if (rule.get("tree") or {}).get("op"):  # several choices, or "not": "Morning or Evening" was refused until the chat retyped it (issue 717)
+    if (rule.get("tree") or {}).get("op") or (entries or {}).get(by_option.get((rule.get("tree") or {}).get("ref"), ("",))[0], {}).get("control") == "DateInput":  # several choices, or "not": "Morning or Evening" was refused until the chat retyped it (issue 717)
         coded = page_condition(seen_part(rule, by_option, hidden), by_option, {i: e for i, e in (entries or {}).items() if i in placed})
         if coded:
             return coded
@@ -324,8 +324,17 @@ def required_when(ir: dict, entries: dict, placed: dict) -> None:
 
 def option_owners(ir: dict) -> dict:
     """{option id: (its question's id, its words)}: what a source's rule on a choice reads."""
-    return {option["id"]: (field.get("id"), str(option.get("label") or option.get("value") or "").strip())
-            for field in ir.get("fields") or [] for option in field.get("options") or [] if isinstance(option, dict) and option.get("id")}
+    out = {option["id"]: (field.get("id"), str(option.get("label") or option.get("value") or "").strip())
+           for field in ir.get("fields") or [] for option in field.get("options") or [] if isinstance(option, dict) and option.get("id")}
+    # Written in a description's own words: an age on a date question, or a choice of the question in other capitals. Any other words are no answer it can have: the question alone, so the rule is said as not kept (issue 796)
+    known = {str(f.get("id")): f for f in ir.get("fields") or []}
+    for ref in (ref for c in ir.get("conditions") or [] for ref in map(str, c.get("references") or []) if "::" in ref and ref not in out):
+        sid, _, words = ref.partition("::")
+        field = known.get(sid) or {}
+        choice = next((mine for i, mine in out.items() if mine[0] == field.get("id") and mine[1].casefold() == words.strip().casefold()), None) if field else None
+        if field:
+            out[ref] = choice or (field.get("id"), words.strip() if field.get("input_type") == "date" and agerule.compared(words) else "")
+    return out
 
 
 def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
@@ -345,8 +354,10 @@ def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
         ref = leaf.get("ref") if isinstance(leaf, dict) else None
         if isinstance(leaf, dict) and leaf.get("op"):
             return mixed_condition(tree, by_option, entries)
-        if ref not in by_option or by_option[ref][0] not in entries:
+        if ref not in by_option or by_option[ref][0] not in entries or not by_option[ref][1]:
             return None
+        if entries[by_option[ref][0]].get("control") == "DateInput":
+            return mixed_condition(tree, by_option, entries)  # an age is two conditions
         found.append((negated, *by_option[ref]))
     if not found:
         return None
@@ -369,7 +380,7 @@ def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
 def mixed_condition(tree: dict, by_option: dict, entries: dict) -> dict | None:
     """A rule that joins "and", "or" and "not", with the package's own custom logic over its conditions: "1 AND (2 OR 3)". A "not" is
     written into its condition, or turned over the group it stands before. None when a choice it reads is not on the form."""
-    written, words = [], []
+    written, words, ages = [], [], []
 
     def walk(node, negated: bool, inside: bool) -> str:
         if node.get("op") == "not":
@@ -379,6 +390,15 @@ def mixed_condition(tree: dict, by_option: dict, entries: dict) -> dict | None:
             parts = [walk(part, negated, True) for part in node["operands"]]
             return f"({join.join(parts)})" if inside and len(parts) > 1 else join.join(parts)
         owner, value = by_option[node["ref"]]
+        if entries[owner].get("control") == "DateInput":
+            op, years = agerule.compared(value) or {}[value]  # words that give no age: a KeyError, and no rule
+            first = len(written) + 1
+            written.extend(agerule.tests(owner, op, years, not negated))
+            words.extend([f"{owner} is answered", f"{owner} {'!=' if negated else '='} {value}"])
+            ages.append(agerule.named(agerule.TURNED[op] if negated else op, years))
+            return f"({first} AND {first + 1})" if inside else f"{first} AND {first + 1}"
+        if not value:
+            raise KeyError(node["ref"])  # words that are no choice of it: no rule
         operator, saved = compared(entries[owner], value, not negated)
         written.append({"field": entries[owner]["field"], "operator": operator, "value": saved, "source_id": owner})
         words.append(f"{owner} {'!=' if negated else '='} {in_view(entries[owner], value)}")
@@ -388,6 +408,8 @@ def mixed_condition(tree: dict, by_option: dict, entries: dict) -> dict | None:
         logic = walk(tree, False, False)
     except (KeyError, TypeError, AttributeError):
         return None
+    if ages and len(written) == 2:  # one age and nothing beside it
+        return {"label": ages[0], "show_when": words[1], "object": "Form_Submission__c", "mode": "showWhen", "conditions": written, "type": "AND"}
     joins = {j for j in ("AND", "OR") if j in logic}
     said = re.sub(r"\d+", lambda n: words[int(n[0]) - 1], logic).replace(" AND ", " and ").replace(" OR ", " or ")
     return {"label": "Shown by the answers chosen", "show_when": said, "object": "Form_Submission__c", "mode": "showWhen",

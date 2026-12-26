@@ -31,13 +31,20 @@ SKILL.md, step 2, chat with a connector. For each query `next-queries` lists
 
 - Optional: if the connector can retrieve metadata (Flow, FlexiPage, ExperienceBundle or DigitalExperienceBundle, LightningComponentBundle), or the person shares the project's source pulled from this org, put the files in one folder and run `catalog.py add-placements raw.json --dir <folder>`. Only the kinds whose files are in the folder count as read; a folder pulled earlier is only as current as that pull.
 
-- **Flow Tool Kit 5.10's Builder Request (formCatalog) is not used for the catalog.** formCatalog returns every component with its whole design and cannot be asked for the slim list or for chosen Ids, so the catalog's first read would grow from about 5 pages to about 10 with almost three times the characters through chat (a test org: 413 component rows in 351 KB slim, 211 components in 962 KB through formCatalog). The catalog keeps its slim first read and its detail read on every version. The component library (ftk-design-system), which needs every design anyway, reads with formCatalog on 5.10: one dispatch per formCatalog page, pageSize 50.
+- **Flow Tool Kit 5.10's Builder Request (formCatalog) is not used for the catalog.** It returns every component with its whole design and cannot be asked for the slim list or for chosen Ids, so the first read would be almost three times as large through chat. The component library (ftk-design-system) needs every design and reads with it on 5.10.
 
 ## The catalog's folder
 
 SKILL.md, step 3
 
-Both paths write `ftk-catalog/<customer>/catalog.json`, `catalog.md` and `raw.json` (the rows, kept for the field read and the next reuse). `<customer>` is the My Domain name production and every sandbox share (`example-garden` for `example-garden.my.salesforce.com` and `example-garden--uat.sandbox.my.salesforce.com`), so a customer has one catalog folder, never one per sandbox: The first read's `my_domain` query gives it in chat and in Claude Code alike: `SELECT FullPhotoUrl FROM User WHERE IsActive = true AND UserType = 'Standard' LIMIT 1`, a standard User field whose address is on the org's file domain (`<my-domain>.file.force.com`, `<my-domain>--<sandbox>.sandbox.file.force.com`, `<my-domain>.scratch.file.force.com`). When that read is refused or empty: Claude Code falls back to the Instance Url of `sf org display`; in chat pass the connector's instance URL, or last the address of a Salesforce page the person pasted, as `build --my-domain <address>` (or the name they confirm as `--customer <name>`). With none, the folder is the org Id. A catalog taken from another environment of the same customer is taken again for this one; `check --my-domain <address>` says which (exit 2), and another customer's stops (exit 3). The catalog records the time it was taken (`taken_at`, UTC) so form-design can refuse a stale one. Put the catalog's path in `flow-tool-kit.json` under this org (`orgs.<org Id>.catalog`), and its `platforms` there too, so ftk-start does not ask what the org already says. In chat, write the files to the outputs folder and suggest adding them to the claude.ai Project's files, so the next chat reads them.
+Both paths write `ftk-catalog/<customer>/catalog.json`, `catalog.md` and `raw.json` (the rows, kept for the field read and the next reuse). `<customer>` is the My Domain name production and every sandbox share (`example-garden` for `example-garden.my.salesforce.com` and `example-garden--uat.sandbox.my.salesforce.com`), so a customer has one catalog folder, never one per sandbox.
+
+- **Where it comes from:** the first read's `my_domain` query, in chat and in Claude Code alike. `build` works the name out from it.
+- **That read refused or empty:** Claude Code falls back to the Instance Url of `sf org display`. In chat pass the connector's instance URL, or last the address of a Salesforce page the person pasted, as `build --my-domain <address>` (or the name they confirm as `--customer <name>`). With none, the folder is the org Id.
+- **A catalog taken from another environment of the same customer** is taken again for this one; `check --my-domain <address>` says which (exit 2), and another customer's stops (exit 3).
+- **Its age:** the catalog records the time it was taken (`taken_at`, UTC), so form-design can refuse a stale one.
+
+Where its path is recorded, and what a chat does with the files: SKILL.md, step 3.
 
 ## Telling the person
 
@@ -45,7 +52,12 @@ SKILL.md, step 4. Lead with the counts, then what is reusable, then anything tha
 
 > I cataloged Riverside Community Garden: 6 Form Components (3 metadata, 3 record) and 3 Form Templates. Household Contact, a record component, is used on 2 templates, the Volunteer Intake flow, the Contact record page and the Volunteer site page, and maps to the Form Submission's name, email and phone fields. Emergency Contact is JSON built in place on 2 templates. One template section points to a component that no longer exists, and your field Submitted_By__c sits beside the packaged one of the same name. Its styles have a brand: #2f6b3a, with your logo.
 
-Say plainly when the catalog is `partial` (an essential read was refused) and what is missing, and when flows, Lightning pages, site pages or wrapper components were not read, or were read in part because a retrieve listed more files than arrived (`placements.note`, a warning with both counts; run collect again with no other retrieve against that org at the same time): "used in" is then not every place a component is used. Problems and warnings are listed at the end of `catalog.md`; the ones worth saying out loud are a section pointing at a missing component, a component on another object placed in a template without a Form Template Mapping (nothing it collects reaches the submission), and twin field names.
+Say plainly what is missing:
+
+- The catalog is `partial`: an essential read was refused.
+- Flows, Lightning pages, site pages or wrapper components were not read, or were read in part because a retrieve listed more files than arrived (`placements.note`, a warning with both counts; run collect again with no other retrieve against that org at the same time). "Used in" is then not every place a component is used.
+
+Problems and warnings are listed at the end of `catalog.md`. The ones worth saying out loud: a section pointing at a missing component, a component on another object placed in a template without a Form Template Mapping (nothing it collects reaches the submission), and twin field names.
 
 ## The detail read
 
@@ -71,17 +83,25 @@ python3 scripts/catalog.py next-queries raw.json --fields _forms/<slug>/plan.jso
 python3 scripts/catalog.py collect --target-org <org-alias> --fields _forms/<slug>/plan.json   # Claude Code
 ```
 
-`--fields` also takes object names separated by commas; there is no "every object the org uses". The same round reads the detail of the components on each target object used most (8 per object) and of every component the plan reuses, extends or updates; one on another object stays listed for reuse, its detail `not read`. The field definitions come in one IN query (`fields_in:`); `add` puts its rows under each object. If it fails, add the error: `next-queries` then gives one query per object. Then `build` again. `reads` in the catalog says which objects are read; an object missing from `fields_index` is **not read yet**, never "has no fields". Meaning check, name check, a component's field checks and an email's merge fields all need their object read first.
+`--fields` also takes object names separated by commas; there is no "every object the org uses".
+
+- **The same round reads component detail:** the components on each target object used most (8 per object) and every one the plan reuses, extends or updates. One on another object stays listed for reuse, its detail `not read`.
+- **The field definitions come in one IN query** (`fields_in:`); `add` puts its rows under each object. If it fails, add the error: `next-queries` then gives one query per object. Then `build` again.
+- **`reads` says which objects are read.** An object missing from `fields_index` is **not read yet**, never "has no fields". The meaning check, the name check, a component's field checks and an email's merge fields all need their object read first.
 
 ## The org's look
 
 SKILL.md, What is read later
 
-The first read keeps the org's Form Style defaults (`brand_kit.style_defaults`, only in the org the package is made in: a protected setting) and the Form Themes its templates wear (`look`), so a new form can look like the ones already built. `catalog.py look <catalog.json> --plan <plan.json> --edits` prints them as plan edits: the brand color and fonts as `style.inherited` (drawn, never saved, so the form keeps following the org's defaults), and the theme most active templates wear (`template.Theme__c` with its row in `style.theme`, a real choice of the template's); with no brand kit chosen, form-design asks about them in its one brand question and puts them on the next draw only on a yes. A theme with a picture behind headings is named, not drawn.
+The first read keeps the org's Form Style defaults (`brand_kit.style_defaults`, only in the org the package is made in: a protected setting) and the Form Themes its templates wear (`look`), so a new form can look like the ones already built.
+
+`catalog.py look <catalog.json> --plan <plan.json> --edits` prints them as plan edits: the brand color and fonts as `style.inherited` (drawn, never saved, so the form keeps following the org's defaults), and the theme most active templates wear (`template.Theme__c` with its row in `style.theme`, a real choice of the template's).
+
+With no brand kit chosen, form-design asks about them in its one brand question and puts them on the next draw only on a yes. A theme with a picture behind headings is named, not drawn.
 
 ## The change probe
 
-SKILL.md, step 1
+SKILL.md, step 1, when the org is read
 
 **A catalog of this org under 24 hours old is reused, after one change probe.** `catalog.py check <catalog.json> --org-id <Id>` names the probe's two queries (how many Form Component and Form Template records, and their last change); send them together in one round and pass the rows with `--probe components=<rows file> --probe templates=<rows file>`. Exit 0: nothing changed, reuse it and read nothing else. Exit 2: changed or stale, read it again. Claude Code's `collect` does this by itself (`--refresh` reads again regardless).
 
@@ -112,7 +132,11 @@ SKILL.md, step 4
 
 SKILL.md, What is read later: before any new field
 
-**First, does a field that means the same already exist?** Before any skill plans or creates a field, and after the field read for its object, run `catalog.py meaning-check` with the question's words, its type and the object (or `--plan` for every field a plan proposes). It looks at the object's standard fields, the packaged fields and the org's own, and answers with the field to use and why, or the candidates to rule out. "Is this field name free?" gets this answer first: name the existing field and recommend it. Contact1 and Contact2 fields are two people, never duplicates of each other. The answers and how a plan records them: [references/name-check.md](name-check.md); the rule, and what is added to the org when nothing fits: [../../shared/standards/extending-the-org.md](../../../shared/standards/extending-the-org.md).
+**First, does a field that means the same already exist?** Before any skill plans or creates a field, and after the field read for its object, run `catalog.py meaning-check` with the question's words, its type and the object (or `--plan` for every field a plan proposes). It answers with the field to use and why, or the candidates to rule out.
+
+- "Is this field name free?" gets this answer first: name the existing field and recommend it.
+- Contact1 and Contact2 fields are two people, never duplicates of each other.
+- The answers and how a plan records them: [references/name-check.md](name-check.md). What is added to the org when nothing fits: [../../shared/standards/extending-the-org.md](../../../shared/standards/extending-the-org.md).
 
 Then the name. Before any skill creates a field on Form Submission (or any object the catalog read), check the name with `catalog.py name-check`, and never create a `twin` (a name that matches a packaged Form Submission field without its prefix): the command, its answers and why are in [references/name-check.md](name-check.md).
 

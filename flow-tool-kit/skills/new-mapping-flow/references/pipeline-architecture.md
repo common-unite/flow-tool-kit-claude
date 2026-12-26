@@ -4,9 +4,22 @@ How Flow Tool Kit turns a submitted Form Submission into records: one platform e
 
 In an org with the package installed every packaged name below carries the `FlowToolKit__` prefix: `FlowToolKit__Form_Submission__c`, `FlowToolKit__Form_Submission_Convert__e`, `FlowToolKit__Form_Submission_Convert_Process_Opportunity_Overridable`. Your own fields and flows never do.
 
+**Contents**
+
+- 1. The event chain
+- 2. The Conversion Setup action
+- 3. The Convert/Log Event action
+- 4. Rules, types and statuses
+- 5. Three ways to change what runs
+- 6. Section settings and who reads them
+- 7. Packaged conversion flows
+- 8. Things to know
+
 ## 1. The event chain
 
-1. **Entry.** A record-triggered flow on Form Submission (`Form_Templates_Form_Submission_After_Insert_Update_Handle_Form_Submitted`) fires when Status is `Submitted`, Submission Date is set and the submission has no parent. It publishes one **Form Submission Convert** event with Event Name `Convert`, Start checked, the submission Id and the flow to run: the template's **Conversion Map Flow (Controller)** value, or on `Default` the Controller record of **Form Template Conversion Mapping Default**. Repeater and table rows never start themselves, and a submission without a Submission Date never converts by accident (for example from a data load).
+1. **Entry.** A record-triggered flow on Form Submission (`Form_Templates_Form_Submission_After_Insert_Update_Handle_Form_Submitted`) fires when Status is `Submitted`, Submission Date is set and the submission has no parent.
+
+   It publishes one **Form Submission Convert** event with Event Name `Convert`, Start checked, the submission Id and the flow to run: the template's **Conversion Map Flow (Controller)** value, or on `Default` the Controller record of **Form Template Conversion Mapping Default**. Repeater and table rows never start themselves, and a submission without a Submission Date never converts by accident (for example from a data load).
 2. **Dispatcher.** The package's Form Submission Convert trigger checks each event's flow: it must be an active autolaunched flow built in Flow Builder with one input, non-collection variable of the Form Submission Convert event type (any name). A flow that fails the check sets the submission's Conversion Status to Error and writes a Conversion Log row. That check is the whole dispatch contract.
 3. **Controller.** `Form_Submission_Convert_Process_Form_Submission_Overridable` runs one rule per pass (section 4).
 4. **Object steps.** Each converts one record, logs the outcome and hands control back through a dedicated Return to Controller action, which publishes the next Convert event at the template's controller. A repeater or table row returns to its parent. Every hop is a new transaction with fresh limits.
@@ -64,7 +77,9 @@ A row's log is written twice, on the row and on its parent, so the parent shows 
 
 **Conversion Rules** (restricted multi-select, dependent on Conversion Type): `Account`, `Account 👉 Set Billing Address`, `Account 👉 Set Shipping Address`, `Contact1`, `Contact1 👉 Set Mailing Address`, `Contact1 👉 Set Other Address`, `Contact1 👉 Add to Account`, `Contact1 👉 Create Campaign Member`, the same five for `Contact2`, `Lead1`, `Lead1 👉 Create Campaign Member`, `Lead2`, `Lead2 👉 Create Campaign Member`, `Create Case`, `Opportunity 💰`. There is none for repeater and table rows: on a form whose Conversion Type is not Bypass they convert by their section's own Conversion Rule.
 
-**The controller's rule decision**: the first match wins, publishes one event and ends the pass. Each rule fires while its lookup is blank or its status is not terminal (`Created`, `Matched` and `Updated` are terminal) and the template includes the rule. Order: Account, Contact 1, Lead 1, Campaign Member 1, Contact 2, Lead 2 (both only when Contact 2's last name is filled), Campaign Member 2, Opportunity, Case, Additional Data, Related Records, Files, Confirmation email, then Finish. Gate a new rule on an exact-match formula, `INCLUDES({!Setup.formTemplate.Conversion_Rules__c}, 'MyRule')`: a decision condition cannot express INCLUDES, and Contains matches any value containing the word. Gate on the base rule value only; sub-rule values refine the mapping inside a step.
+**The controller's rule decision**: the first match wins, publishes one event and ends the pass. Each rule fires while its lookup is blank or its status is not terminal (`Created`, `Matched` and `Updated` are terminal) and the template includes the rule. Order: Account, Contact 1, Lead 1, Campaign Member 1, Contact 2, Lead 2 (both only when Contact 2's last name is filled), Campaign Member 2, Opportunity, Case, Additional Data, Related Records, Files, Confirmation email, then Finish.
+
+Gate a new rule on an exact-match formula, `INCLUDES({!Setup.formTemplate.Conversion_Rules__c}, 'MyRule')`: a decision condition cannot express INCLUDES, and Contains matches any value containing the word. Gate on the base rule value only; sub-rule values refine the mapping inside a step.
 
 **Status fields** on Form Submission: the overall Conversion Status (`Ready`, `In Progress`, `Error`, `Bypassed`, `Complete`) and one per rule (Account, Contact 1 and 2, Lead 1 and 2, Campaign Member 1 and 2, Case, Opportunity, Order), all on the **Conversion Status** global value set: `Ready`, `In Progress`, `Matched`, `Multiple Matches`, `Created`, `Updated`, `Deserialized`, `Lead Converted`, `Error`, `Bypassed`.
 

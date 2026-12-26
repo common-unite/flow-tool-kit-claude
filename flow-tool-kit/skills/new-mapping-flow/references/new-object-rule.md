@@ -6,6 +6,12 @@ A new rule is always two pieces of work:
 1. **The step flow** that converts the record, built to the family contract (mechanism-and-contract.md, Step 3).
 2. **A controller that runs it**: either the packaged controller extended with the new rule, or a custom controller for one workflow. Choose with the criteria below.
 
+**Contents**
+
+- What every new rule needs
+- Choose the controller
+- Worked example: a Nonprofit Cloud Individual Application
+
 ## What every new rule needs
 
 | Piece | Example (Individual Application) | Notes |
@@ -31,7 +37,9 @@ Packaged flows cannot be edited in place, so "adding a rule to the packaged cont
 | **Choose it when** | The new rule fits after the packaged rules; one to three new rules; many templates in the org may use them; templates that do not select the rule must behave as before (they do: each added rule runs only when a template selects it) | One workflow is mostly records only it converts (three or more such objects, or records created from other new records two levels down); its order contradicts the packaged order; or only a few templates use it and the rest of the org should run the packaged controller untouched |
 | **What it costs** | After a package upgrade that changes the controller, copy the new packaged version again and re-add your rules rather than patching the old copy | One more state machine for an admin to read; it must keep up with packaged rule changes for the packaged steps it runs |
 
-**No fixed default: recommend, then ask** (SKILL.md Decision B). The packaged controller is big because it is mostly an example; for a focused project a project controller that runs only its own steps is often the simpler thing for an administrator to read top to bottom. Give the person your recommendation with the reason, then let them choose. Reuse an existing extended or project controller in the org before making another, and record the decision and its reason in the controller's description, so templates added later follow it. Both shapes start from the controller template and reach templates through **Conversion Map Flow (Controller)** (`Conversion_Map_Flow_Controller__c`), whose value is exactly the controller's API name.
+**No fixed default: recommend, then ask** (SKILL.md Decision B). The packaged controller is big because it is mostly an example; for a focused project a project controller that runs only its own steps is often the simpler thing for an administrator to read top to bottom. Give the person your recommendation with the reason, then let them choose.
+
+Reuse an existing extended or project controller in the org before making another, and record the decision and its reason in the controller's description, so templates added later follow it. Both shapes start from the controller template and reach templates through **Conversion Map Flow (Controller)** (`Conversion_Map_Flow_Controller__c`), whose value is exactly the controller's API name.
 
 Two lighter options, when they fit:
 - **No controller change.** A record with no status of its own that always follows another step (a junction, an affiliation) is a synchronous side-record subflow from that step (build-deploy-and-prefill.md, Step 4).
@@ -147,4 +155,6 @@ The two guard faults stop the pass with the rule non-terminal, so once the data 
 
 ### 6. Check it
 
-Ask the person to submit a test application from the site as a guest, with invented answers and an email at `example.org` (never a real mailbox); this skill creates no submission itself. Then read the submission's Conversion Log: Start, the person account Created or Matched, the Individual Application Created, Finish. Open the application: AccountId is the person account, ContactId the person, FundingOpportunityId the opportunity, and the mapped answers are filled. Submit the same person again for a second opportunity: the person matches, a second application is created. Reprocess the first submission: the application is Updated, not duplicated, and its Status is unchanged.
+Ask the person to submit a test application from the site as a guest, with invented answers and an email at `example.org` (never a real mailbox); this skill creates no submission itself. Then read the submission's Conversion Log: Start, the person account Created or Matched, the Individual Application Created, Finish.
+
+Open the application: AccountId is the person account, ContactId the person, FundingOpportunityId the opportunity, and the mapped answers are filled. Submit the same person again for a second opportunity: the person matches, a second application is created. Reprocess the first submission: the application is Updated, not duplicated, and its Status is unchanged.

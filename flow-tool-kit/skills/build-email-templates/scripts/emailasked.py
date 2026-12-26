@@ -231,7 +231,7 @@ def drop_asked(args, texts) -> None:
 
 EVERY = "all"  # --show staff:all: every answer of every section
 OTHER = ": tell me if someone else should get it."
-NOBODY = "Nobody is named to get the staff notice yet, so its email alone is made here. Tell me who gets it, and I give you its flow's file then. Until then no staff notice goes out."
+NOBODY = "Nobody is named to get the staff notice yet, so its email alone is made here. Still open: who gets it. Its flow's file comes once that is known, and until then no staff notice goes out."
 
 
 def staff_list(args) -> bool:

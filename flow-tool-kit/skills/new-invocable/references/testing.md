@@ -6,6 +6,18 @@ Every action ships with its test class in the same change; the skill never write
 
 The worked example's test class is [../examples/account-giving-summary/force-app/main/default/classes/Account_Giving_Summary_Invocable_Test.cls](../examples/account-giving-summary/force-app/main/default/classes/Account_Giving_Summary_Invocable_Test.cls).
 
+**Contents**
+
+- The tests to write
+- Records in memory
+- The mock
+- The bulk test
+- Coverage
+- If the person asks for a database test
+- Rules
+- Report the numbers
+- What the check reads
+
 ## The tests to write
 
 One test method per scenario, named for what it proves:
@@ -101,7 +113,7 @@ Mock-only tests never run the lines inside the seam that do the real query or sa
 | A scaffold with `--object` | about 15 | the query line | about 93 percent |
 | A scaffold with `--object --saves` | about 19 | the query line and the save line | about 89 percent |
 
-These are estimates by line count; the deploy in SKILL.md step 6 reports the real number. The test class itself is not counted.
+These are estimates by line count; tell the person the expected figure, then the real one the deploy in SKILL.md step 6 reports. The test class itself is not counted.
 
 ## If the person asks for a database test
 
@@ -135,8 +147,14 @@ After the tests pass in the org, report for the user:
 
 ## What the check reads
 
-SKILL.md, step 5: `python3 <this skill>/scripts/new_invocable.py check <class file>`. It checks: public and `with sharing`; one `@InvocableMethod` with a label and a description; a label and description on every variable, with no em-dash or issue number; the two inner classes, each with at least one variable; user mode on every query and save; every query and save inside the data-access seam; no query, save, callout or describe inside a loop or inside `process`; the API version; and a test class beside it, with no DML, no SOQL, no `SeeAllData`, no `Test.loadData`, a mock that swaps the seam, and a 200-request bulk test. It is a pattern check, not a compiler, and cannot follow a call into another class: read the code too.
+SKILL.md, step 5. It checks:
 
-## Expected coverage
+- public and `with sharing`;
+- one `@InvocableMethod` with a label and a description; a label and description on every variable, with no em-dash or issue number;
+- the two inner classes, each with at least one variable;
+- user mode on every query and save, and every one inside the data-access seam;
+- no query, save, callout or describe inside a loop or inside `process`; the API version;
+- a test class beside it, with no DML, no SOQL, no `SeeAllData`, no `Test.loadData`, a mock that swaps the seam, and a 200-request bulk test.
 
-SKILL.md, step 5. Mock-only tests never run the lines inside the seam that do the real query or save. Expected for the example: about 90 percent (the 4 lines of its aggregate query are the only ones not run); for a fresh scaffold with `--object`, about 93 percent, and about 89 percent with `--saves`. These are estimates by line count: tell the person the expected figure, then the real one from step 6.
+It is a pattern check, not a compiler, and cannot follow a call into another class: read the code too.
+

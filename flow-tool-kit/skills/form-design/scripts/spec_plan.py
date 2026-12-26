@@ -43,7 +43,7 @@ sys.path.insert(0, str(HERE))
 import draw_plan  # noqa: E402
 import starter_plan  # noqa: E402
 import canvas_state  # noqa: E402
-from formdesign import billingkept, checks, conditions, controller, corrected, fieldfit, fieldnames, firstdraw, ladder, nearfield, pastlimit, payamount, planrules, samechoice, sourceref, specrepair, subject  # noqa: E402
+from formdesign import agerule, billingkept, checks, conditions, controller, corrected, fieldfit, fieldnames, firstdraw, ladder, nearfield, pastlimit, payamount, planrules, samechoice, sourceref, specrepair, subject  # noqa: E402
 from formdesign import original as originalrule  # noqa: E402
 from formdesign.corrected import ask, cut, near, refuse, word  # noqa: E402  each refusal with the lines that put it right (issue 741)
 from formdesign.placing import place_on_objects, respread, split_off  # noqa: E402,F401  one section saves to one record
@@ -1980,6 +1980,14 @@ def condition(when: tuple, entries: dict, line: int, errors: list) -> dict | Non
         errors.append(refuse(f"line {line}: show when {ref!r}: no question of that id or label is on the form", _rule_as(line, when, None)))
         return None
     controller = hit[1]
+    if controller.get("control") == "DateInput" and not re.search(r"\d", value):
+        errors.append(refuse(f"line {line}: show when {ref!r} = {value!r}: that gives no age. Write \"show when {ref} = under <the age they gave>\"; when they gave none, take the rule out and ask "
+                             "them for the age", _rule_as(line, when, None)))
+        return None
+    if age := agerule.of(controller, value):  # "Date of Birth = under 18" (issue 796)
+        sid, turned = controller.get("source_id"), op != "="
+        return {"label": agerule.named(agerule.TURNED[age[0]] if turned else age[0], age[1]), "show_when": f"{sid} {op} {value}", "object": "Form_Submission__c", "mode": "showWhen", "type": "AND",
+                "conditions": agerule.tests(sid, *age, not turned)}
     # A rule is written and checked in the words the form shows; the field's own value for each goes in last (issue 741)
     saved = {o["label"]: o["value"] for o in reversed(conditions.options_of(controller))}
     options, stored = list(reversed(saved)), ladder.options(controller)
@@ -2186,11 +2194,14 @@ def main(argv=None) -> int:
             print("Stopped: fix every line above in the spec and run again. Nothing was written or drawn.")
         return 1
     plan["spec"]["digest"] = firstdraw.spec_digest(text)
+    stays = pastlimit.carry(json.loads(before[out]), plan, args.their_words) if out in before else []
     (folder / SPEC_FILE).write_text(text if text.endswith("\n") else text + "\n")
     out.write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
     count = sum(len(s["fields"]) for p in plan["pages"] for s in p["sections"])
     print(f"{out}: plan written from the {'shell ' if args.shell else ''}spec: {len(plan['pages'])} page(s), "
           f"{sum(len(p['sections']) for p in plan['pages'])} section(s), {count} question(s), {len(plan['dropped'])} dropped")
+    for line in stays:
+        print(f"KEPT: {line}. Another control they asked for in its place goes in with draw_plan.py --edits and --their-words")
     for line in plan["spec"].get("repaired") or []:
         print(f"{specrepair.SAID}: {line}")
     if plan["spec"].get("repaired"):

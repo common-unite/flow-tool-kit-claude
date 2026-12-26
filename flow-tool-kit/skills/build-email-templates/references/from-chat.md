@@ -21,7 +21,9 @@ python3 scripts/chatemail.py start --form "<the form's name>" --emails confirmat
 python3 scripts/chatemail.py start _forms/<slug>/plan.json --brand brand-kit.json --skills record=<sor_id>,access=<sor_id> --connector "<name>"
 ```
 
-Leave out what they did not say. One `--show` for each answer, **in their own words** ("the child's name"): the script finds the question, and lists its choices one on each line (`--choices-as list`: commas; `--choices "<question>"`: the same as `--show`; `--no-list-field`: no new field). **`confirmation:` or `staff:` before one keeps it to that email**; one with neither is in both. What is listed for staff is all it shows; with none, the contact answers. A [blank] in their line stays in it: the question asks for it. `--body` and `--add` once for each paragraph or line. **The order typed is the order in the email**, a `--show` between two `--body` too.
+Leave out what they did not say. One `--show` for each answer, **in their own words** ("the child's name"): the script finds the question, and lists its choices one on each line (`--choices-as list`: commas; `--choices "<question>"`: the same as `--show`; `--no-list-field`: no new field).
+
+**`confirmation:` or `staff:` before one keeps it to that email**; one with neither is in both. What is listed for staff is all it shows; with none, the contact answers. A [blank] in their line stays in it: the question asks for it. `--body` and `--add` once for each paragraph or line. **The order typed is the order in the email**, a `--show` between two `--body` too.
 
 - **Type no color, font, name or plan**, and no words they did not give.
 - **Never stop to ask who gets the staff notice**: without `--staff-to` the question proposes the form's own address.
@@ -48,7 +50,11 @@ python3 scripts/chatemail.py go email.json --question <id> --words "<their whole
 python3 scripts/chatemail.py go email.json --answers answers.json                               # what came back; the next group
 ```
 
-It prints `send`: all of it in one message, as parallel calls. Headless 360: a read is `dispatch_readonly` with `url` = `path`, `method` GET, `queryParams` = `params`; a change is `dispatch` with `url` = `path`, `method`, `body` and `skillId`, a field's `params` as `queryParams`; both with `userType` `builder` (another connector: the table at the top of build-template's `references/chat-build.md`). **Every request is whole.** Only when it prints `find` or `first`: that `discover` and its `describe`, once, and the sor_id as `"skills": {"record": "<sor_id>"}` beside the answers. Save each whole answer under its step, in one file. Their words are never cut or restated. **Every answer goes to `go`, whole.** Only a plain yes writes. A yes with a change in it, one the question offered too ("yes, and greet them by name"), is a new ask: `all` with it (part 5), then its question. Other words for yes: say `tell_them`, the one line it prints, or `ask`, whole, when the draft changed since. A no drops the changes it declined: what they ask for with it goes in `all` alone.
+It prints `send`: all of it in one message, as parallel calls. Headless 360: a read is `dispatch_readonly` with `url` = `path`, `method` GET, `queryParams` = `params`; a change is `dispatch` with `url` = `path`, `method`, `body` and `skillId`, a field's `params` as `queryParams`; both with `userType` `builder` (another connector: the table at the top of build-template's `references/chat-build.md`).
+
+**Every request is whole.** Only when it prints `find` or `first`: that `discover` and its `describe`, once, and the sor_id as `"skills": {"record": "<sor_id>"}` beside the answers. Save each whole answer under its step, in one file. Their words are never cut or restated. **Every answer goes to `go`, whole.** Only a plain yes writes.
+
+A yes with a change in it, one the question offered too ("yes, and greet them by name"), is a new ask: `all` with it (part 5), then its question. Other words for yes: say `tell_them`, the one line it prints, or `ask`, whole, when the draft changed since. A no drops the changes it declined: what they ask for with it goes in `all` alone.
 
 - **Done** is `passed`: every value read back by Id and equal. The reply is `say_with_it`, every line in its order, nothing before the first, a **Left out:** line marked as it is, then each `hand_over`: the staff notification's flow, which chat cannot make. Attach the ZIP, with its commands and `say` lines.
 - **A stop** prints `tell_them`: say it word for word, and do its `next`.

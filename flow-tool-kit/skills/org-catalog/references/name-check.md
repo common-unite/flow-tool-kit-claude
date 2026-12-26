@@ -1,5 +1,13 @@
 # Meaning check, then name check, before any new field
 
+## With a library, no catalog
+
+Both commands below read a catalog, never a library. With the org's component library, answer from its `project/fields.json`, the object's own `fields`, with no read of the org:
+
+- **Meaning:** a field whose label or help text asks the same is the answer. Name it and recommend it.
+- **Name:** the name is there: it exists, reuse it. The same name is there with `FlowToolKit__` before it: a `twin`, never created. Neither: say it is not among the library's fields, with the library's age.
+- **An object the file does not list** was not read. Say so, and offer the resync; never "it has no such field".
+
 ## The meaning check
 
 Does a field that means the same already exist? Run it for each question before any field is planned or created, on any object:

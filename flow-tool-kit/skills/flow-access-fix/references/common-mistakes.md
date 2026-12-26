@@ -26,8 +26,6 @@ Read this before reporting an access fix done. Each row is a mistake seen on a r
 
 ## Done when
 
-SKILL.md, Done when, in full.
-
 - The message is gone for every audience, tested in a new session as that audience.
 - Every flow a guest or portal user runs, and every subflow, requires permission to run and is granted in the org's own set for that audience.
 - Every record a guest flow or form reads is shared by a read-only guest rule the person agreed to, with criteria, and nothing more.

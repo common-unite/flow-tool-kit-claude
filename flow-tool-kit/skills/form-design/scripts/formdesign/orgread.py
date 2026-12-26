@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import copy
 import pathlib
+import re
 
-from . import closing, conditions, consistency, emptybox, firstdraw, planrules, replycheck
+from . import askedfor, closing, conditions, consistency, emptybox, firstdraw, planrules, replycheck
 import buildlist  # noqa: E402
 import orgrows  # noqa: E402
 import savedlibrary  # noqa: E402
@@ -91,6 +92,41 @@ def take(plans: list, audiences) -> list[str]:
         plan.clear()
         plan.update(trial)
     return out
+
+
+def renamed(before: dict, plan: dict) -> None:
+    """What the org's library said of a question names it as it reads now: the notes board and the reply list each by its label (issue 798). A row follows by its
+    field; that, and a list of labels alone, when the label was one question's."""
+    named = lambda p: {askedfor.field_id(f): (str(f.get("label") or "").rstrip(" :*?."), str(f.get("field") or "").replace("*__", "")) for _, _, f in conditions.iter_fields(p)}  # noqa: E731
+    was, now = named(before), named(plan)
+    changed = [(was[i][0], now[i][0], {was[i][1], now[i][1]}) for i in was if i in now and was[i][0] and now[i][0] and was[i][0] != now[i][0]]
+    ids = {askedfor.field_id(f): f.get("source_id") for _, _, f in conditions.iter_fields(plan)}
+    for old, label, source_id in [(was[i][0], now[i][0], ids[i]) for i in was if i in now and was[i][0] and was[i][0] != now[i][0] and ids[i]]:
+        for match in plan.get("library_matches") or []:
+            if isinstance(match, dict) and match.get("source_id") == source_id and match.get("line"):
+                match["line"] = re.sub(rf"(['\"\u201c]){re.escape(old)}[ :*?.]*(['\"\u201d])", lambda m, to=label: m[1] + to + m[2], str(match["line"]), count=1)
+        for rule in plan.get("unsettled_rules") or []:
+            if rule.get("what") == "question" and rule.get("which") == source_id:
+                rule["label"] = label
+    read = (plan.get("intake") or {}).get("org_read")
+    if not isinstance(read, dict):
+        return
+    labels = [label for label, _ in was.values()]
+    new = {old: label for old, label, _ in changed if labels.count(old) == 1}
+
+    def walk(node):
+        if isinstance(node, dict):
+            return {k: v if k == "sites" else walk(v) for k, v in node.items()}
+        if not isinstance(node, list):
+            return node
+        text = [x.rstrip(" :*?.") if isinstance(x, str) else None for x in node]
+        row = len(node) > 1 and isinstance(node[1], str) and next((label for old, label, names in changed if text[0] == old and node[1].rsplit(".", 1)[-1] in names), None)
+        row = row or (new.get(text[0]) if len(node) > 1 and isinstance(node[1], str) and node[1].endswith("__c") else None)
+        if row:
+            return [row, *map(walk, node[1:])]
+        plain = bool(node) and None not in text
+        return [new.get(t, x) for t, x in zip(text, node)] if plain else [walk(x) for x in node]
+    plan["intake"]["org_read"] = walk(read)
 
 
 def lines(plan: dict, folder: pathlib.Path) -> list[str]:

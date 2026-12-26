@@ -32,7 +32,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from formdesign import firstdraw  # noqa: E402  what the first canvas is drawn from, and its clock (issue 717)
+from formdesign import dslimits, firstdraw  # noqa: E402  what the first canvas is drawn from, and its clock (issue 717)
 
 _SHARED_LIB = HERE.parents[2] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
 _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin and cannot run on its own: the plugin's shared folder is missing (%s). Install the Flow Tool Kit plugin and use the skill from it." % _SHARED_LIB.parent)
@@ -243,6 +243,7 @@ def main(argv=None) -> int:
             return code
     print(printout(folder, len(said.getvalue())))
     print("".join(line + "\n" for line in [*SAID, *firstdraw.loaded(folder)]), end="")
+    print("\n".join(dslimits.limits()))
     print(f"Read done: {source}" + ("" if brief else f" and {folder / 'mappings.json'}") + ". " + NEXT.format(here=HERE, folder=folder))
     return 0
 

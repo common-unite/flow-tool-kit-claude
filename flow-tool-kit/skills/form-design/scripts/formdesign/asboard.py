@@ -343,6 +343,8 @@ def _field_shows(key: str, value, nodes: list, n: int, sub, said: dict) -> bool 
 def _part_shows(key: str, value, shown: dict, control: str, sub) -> bool | None:
     """A question asked as a row of a matrix, a column of repeating rows, or a part of an address."""
     if control == "Address":
+        if key == "required":  # its tag marks the whole address: a part asked the other way is one the canvas cannot show (issue 798)
+            return True if bool(shown.get("required")) == bool(value) else None
         words = (shown.get("labels" if key == "label" else "placeholders") or {}).get(sub) if key in ("label", "placeholder") else None
         return _plain(words) == _plain(value) if words else None
     one = shown["rows" if control == "LikertMatrix" else "columns"][sub]
@@ -372,7 +374,11 @@ def missing(project: pathlib.Path, kept: list) -> list[str]:
 def unseen(project: pathlib.Path, kept: list) -> list[str]:
     """One line for each asked thing the canvas has no way to show, or that waits because the form has no place for it now."""
     return [f"{said(row)}. " + (f"{row['waits']}: say so, never that it is on the form." if row.get("waits") else "It is in the design: say it is set, never that the canvas shows it.")
-            for row, shows in _judged(project, kept) if shows is None and row["value"] not in (None, "", False)]
+            for row in not_shown(project, kept)]
+
+
+def not_shown(project: pathlib.Path, kept: list) -> list[dict]:
+    return [row for row, shows in _judged(project, kept) if shows is None and row["value"] not in (None, "", False)]
 
 
 def said(row: dict) -> str:
