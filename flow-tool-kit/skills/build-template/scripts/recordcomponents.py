@@ -14,6 +14,8 @@ import json
 
 from sforg import quoted
 
+import reusedcomponent  # the shared lib, on the path through sforg
+
 N = "FlowToolKit__"
 STAR = "*__"
 RECORD = "Record_Component"
@@ -111,9 +113,9 @@ def _metadata_rows(org, names) -> dict:
 
 
 def metadata_fields(org, names) -> dict:
-    """{name: [{"field", "label" (None when it shows the field's own), "required"}]} of the metadata components among these, as
+    """{name: [{"field", "label" (None when it shows the field's own), "required", "width" (reusedcomponent.width)}]} of the metadata components among these, as
     the org has them now: what a reused component really asks (issue 674). A record component is not in this read."""
-    return {name: [{"field": api, "label": config.get(N + "customLabel__c") or None, "required": required} for api, config, required in rows]
+    return {name: [{"field": api, "label": config.get(N + "customLabel__c") or None, "required": required, "width": reusedcomponent.width(config)} for api, config, required in rows]
             for name, rows in _metadata_rows(org, names).items()}
 
 

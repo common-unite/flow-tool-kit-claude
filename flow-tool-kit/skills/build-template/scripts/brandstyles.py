@@ -92,8 +92,7 @@ PACKAGE_DEFAULTS = {"--ftk-color-on-primary": "#ffffff", "--ftk-color-label": he
                     "--ftk-spacing-scale": "1", "--ftk-control-scale": "1", headings.BAND: "transparent", headings.SURFACE: "transparent",
                     headings.CARD: "#ffffff"}
 # Issue 613: said beside a Form Theme the build did read, it read as a contradiction; the two are named apart
-UNREAD = ("For every style not asked for here, this form takes your org's own Form Style (the Global Styles tab, a protected setting; not the Form "
-          "Theme, which is read on its own). It could not be read, so colors, text size and borders may differ from the canvas.")
+UNREAD = ("For every style not asked for here, this form takes your org's own Form Style (the Global Styles tab). It could not be read, so colors, text size and borders may differ from the canvas.")
 
 
 def style_field(token: str) -> str:

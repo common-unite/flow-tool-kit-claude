@@ -27,7 +27,7 @@ Two cases have a page of their own: a field the org lacks ([chat-fields.md](chat
 - **Every request is complete.** Nothing is adapted, added or put together here, and a request that cannot be sent as printed is a stop: say the exact answer.
 - **Save every answer whole, as it came back**, its envelope included (`{"status_code": 200, "body": {...}, "url": "..."}`): the scripts open it, and its status decides.
 
-**The `skillId` of a change.** A new field's create carries its `skillId`, as printed: send it as it is, with no discover or describe first. Every other `skillId` you fill in yourself, on every change, and on a read of `/headless/metadata` (the skill of the kind it reads); no other read takes one:
+**The `skillId` of a change.** A new field's create carries its `skillId`, as printed: send it as it is, with no discover or describe first. One with `send` (a header) goes as that says, with none. Every other `skillId` you fill in yourself, on every change, and on a read of `/headless/metadata` (the skill of the kind it reads); no other read takes one:
 
 1. When a kind of change is reached and not before, run its `discover` once with the words below.
 2. Run `describe` on what that finds, in order, until one names the very `url` this change goes to. Never the first hit because it is first: "permission sets" finds two others before the one that takes these changes.
@@ -38,7 +38,6 @@ Two cases have a page of their own: a field the org lacks ([chat-fields.md](chat
 | A field, a value on a field's list | "generate and validate a Salesforce custom field" | `headless/metadata/CustomField` for a new field, `headless/metadata` for a value |
 | A permission set, access to a field, giving a set to someone, access to a flow or a class | "permission sets" | `headless/metadata` for a PermissionSet, `sobjects/FieldPermissions`, `tooling/sobjects/PermissionSetAssignment`, `sobjects/SetupEntityAccess`, `composite/sobjects` |
 | A record created or updated: the form, its pages and sections, an email template and its setting | "create an sObject record via headless" | `sobjects/<object>`, `composite/sobjects` |
-| A header for one form | "run a custom invocable Apex action" | `actions/custom/apex/FlowToolKit__FormBuilderRequest_Invocable` |
 | A flow turned on | "Flow Builder save and flow activation" | `tooling/sobjects/FlowDefinition` |
 
 Both calls are read only, and their answers are never saved or copied into a file, or told in the chat. When no describe names the `url`, that is a stop: say so. On 400 INVALID_ARGUMENT, "'skillId' is required", nothing was written: give `sent` the whole answer (a read before the question: save it under its key and run the command again), describe, and `next` gives the same request again, under the same yes. Say nothing about it and ask nothing.
@@ -62,7 +61,8 @@ python3 scripts/buildtemplate.py plan.json --dry-run --chat --out build-requests
 ## The question
 
 - **They said yes to the canvas's "Shall I build it in <org>?":** add `--approved "<their whole message>" --question <id>` to every run of the dry run, with the id the draw printed beside that reply. With no id, or the id of an earlier drawing, it builds nothing: the dry run prints its own question. The id proves which question the yes names and no more: no script can see whether the chat showed it. A name or a field given there, with nothing after it, is taken: never draw again for it. When it prints no `ask`, that yes covers the build: say its `say_now` lines and go on with its `next`.
-- **Else ask what it prints**: the `ask` alone, word for word, in its own message, and end the turn there. Say the `warnings` beside it. It names the org, every page and section, and each new field with who gets it. A person's name or "nobody" instead of a yes: run it again with `--give-to` (or the username it lists). A name of a library match in place of a yes: do what the script prints.
+- **Else ask what it prints**: the `ask` alone, word for word, in its own message, and end the turn there. Add nothing, and never say a build or a check has started. Only a warning that changes what they get, and is not in it, goes above it.
+- **A person's name or "nobody" instead of a yes:** run it again with `--give-to` (or the username it lists). A name of a library match in place of a yes: do what the script prints.
 - **A build another chat started:** nothing in its file is believed. Run the dry run with `--resume build-requests.json --out build-requests-2.json` and a new `org-rows`: it reads the form, makes the requests again and asks its own question. The other scripts' files are made again by their own script.
 
 ## On the yes
@@ -98,7 +98,7 @@ python3 scripts/chatbuild.py sent build-requests.json --step page:2 --id <Id>   
 
 ## A stop, and an answer that may have worked
 
-**A refused or failed request is a stop.** `chatbuild.py refused build-requests.json --step <step> --error "<the exact message>"` (or `--rows <the whole answer>`) prints what to tell them: what is in the org and what is missing. Say it, and end the turn. Delete nothing, send nothing else, try no other call. Going on is a new question with its own id.
+**A refused or failed request is a stop.** `chatbuild.py refused build-requests.json --step <step> --error "<the exact message>"` (or `--rows <the whole answer>`; "Not sent: no skill" when that kept it back) prints what to tell them: what is in the org and what is missing. Say it, and end the turn. Delete nothing, send nothing else, try no other call. Going on is a new question with its own id.
 
 - **Your org changed since its library was synced** (a name taken, a field or a component gone): the line it prints says so, with the offer of a resync. Say that alone, and never look in the org yourself.
 - **An answer that may have worked** (a 500, "may already have been applied", no answer) is `chatbuild.py unclear build-requests.json --step <step> --error "<what came back>"`, with `--id` when one came back. `next` then gives only the reads that say whether it went through, and the request is not given again before they show it is not there, whatever is answered meanwhile.
@@ -125,7 +125,7 @@ python3 scripts/chatbuild.py sent build-requests.json --step page:2 --id <Id>   
 - **Never anonymous Apex, or a whole form in one call.**
 - **Never a new reusable component:** its questions go on the section, and `follow_ups` offers it afterwards.
 
-A header of the form's own is sent before the form; refused, or no `url`: give `sent` the answer (or `refused`). The build goes on only with what does not depend on the refused step: nothing depends on this one, and the done reply says it was not set.
+A header of the form's own is sent before the form; refused, or no answer: give `sent` the answer (or `refused`). The build goes on only with what does not depend on the refused step: nothing depends on this one, and the done reply says it was not set.
 
 ## What chat does not build
 

@@ -99,6 +99,7 @@ import reviewpage  # noqa: E402
 import componentnow  # noqa: E402  a copy is made of what the component asks right now
 import unmoved  # noqa: E402  what a change writes is as it was when it was asked about
 import whatiswritten  # noqa: E402  the id of the canvas's own question
+import newquestion  # noqa: E402  a new form's question, whole (issue 817)
 import wholebuild  # noqa: E402  one question for the whole chat build
 import changelibrary  # noqa: E402  the form as the org's library lists it, for the end of a change (issue 761)
 import changeknown  # noqa: E402  what a change knows without the org (issue 761)
@@ -1213,16 +1214,17 @@ def brand_lines(plan: dict, row: dict | None, settings: dict) -> list[str]:
         raise BuildError("Not built: " + stop)
     tokens = brandstyles.form_tokens(plan)  # issue 540: only the styles asked for (issue 556: every drawn one where the org saves none)
     org_style = brandstyles.org_style(plan)
+    new = headings.style_tokens(tokens, (plan.get("template") or {}).get("Style_Overrides__c"))
+    fonts = brandlook.fonts_line(new, stored)
     if row is None and org_style == "none":
         line = brandlook.look(plan) + (brandlook.origin(plan) if brandlook.case(plan) == "kit" else "")
-        return [line + ("" if org_wide else " " + brandstyles.NO_DEFAULTS) + brandlook.logo_line(plan)]
+        return [line + ("" if org_wide else " " + brandstyles.NO_DEFAULTS) + brandlook.logo_line(plan), *fonts]
     unread = [brandstyles.UNREAD] if org_style == "unknown" else []
-    new = headings.style_tokens(tokens, (plan.get("template") or {}).get("Style_Overrides__c"))
     if row is None:
-        return unread + brandlook.new_lines(plan, org_wide, new)
+        return unread + brandlook.new_lines(plan, org_wide, new) + fonts
     elsewhere = brandstyles.split(tokens, org_wide)[0]
     # An update that changes no style says nothing of the form's look (issue 713)
-    return unread + brandlook.rebuild_lines(plan, stored, new, elsewhere) if brandlook.changes(stored, new, elsewhere) else []
+    return unread + brandlook.rebuild_lines(plan, stored, new, elsewhere) + fonts if brandlook.changes(stored, new, elsewhere) else []
 
 
 def with_look(ask: str, lines: list[str]) -> str:
@@ -1489,7 +1491,7 @@ def build(plan: dict, org=None, dry_run: bool = False, settings: dict | None = N
                                   f"(edition, audiences, name prefix, catalog): built as the {edition} edition with no brand kit. Run ftk-start for "
                                   "this org, or correct intake.org_id.")
     elif not settings.get("known"):
-        report["warnings"].append(f"No project config for this org (flow-tool-kit.json): built as the {edition} edition with no brand kit. Run ftk-start first to record the org's answers.")
+        report["warnings"].append(NO_CONFIG.format(edition=edition))
 
     components, problems, warnings, planned = plan_problems(plan, edition, mode, saved_kit=settings.get("saved_kit"))
     report["warnings"] += warnings
@@ -2430,6 +2432,7 @@ def chat_header_soql(shape: str) -> str:
     return f"SELECT Id, {N}QualifiedApiName__c FROM {N}Form_Component__c WHERE {N}QualifiedApiName__c = {quoted([header.component_name(shape)])}"
 
 
+NO_CONFIG = "No project config for this org (flow-tool-kit.json): built as the {edition} edition with no brand kit. Run ftk-start first to record the org's answers."
 NO_LAYOUT = ("The {shape} banner is a component this org does not have, and this build makes none, so the form takes Flow Tool Kit's "
              "own Banner with this form's words, image and colors. The other layout can be added later.")
 
@@ -2590,34 +2593,41 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
                       **({"attach": [files[p["role"]] for p in left_off if p["role"] in files]} if files else {})})
     if updates:  # what an update does not touch was said when it was built (issue 723)
         later, reused = asbuilt.about(changes, later, new_fields), []
-    ask = chatbuild.build_ask(org, template_fields, by_page, requests, stay, facts["same_name"], reused, bool(template_id),
-                              run.resuming and bool(template_id), texts, dropped)
     make = facts.get("make")
     who_can = access_lines(asks_new, facts["check"]["namespace"], facts.get("open_to")) if new_fields or not updates else []
     who_can += changeknown.from_library(run.names.org) if who_can and updates else []
-    ask = ask if run.names.org.library else with_look(ask, [whichorg.before(None)])
     differ = (own or {}).get("not_as_designed") or []  # before the yes, not only after the build (issue 694)
-    ask = with_look(ask, [*formchange.before_the_yes(changes, differ), *apart] if template_id else formchange.not_as_drawn(differ))
     choices = picklist_lines(run.picklist_gaps, run.picklists_unread, plan, run.names.namespace)  # read for every change; said again only when it is not what the last question said
     parts = (part_lines(plan, run) + ([paymentstep.left_off(run.payment_waits)] if run.payment_waits else [])
              + formchange.news(plan, choices, choices if new_fields else picklist_lines([], [], plan)))
-    anyone = [guests["what"]] if (guests or {}).get("sites") and guests in later else []  # what somebody not signed in reads today (issue 726)
-    learned = [*who_can, *anyone, *parts, *picture_notes, *([] if template_id else [*look, *formchange.not_as_drawn(differ)]), *([chatbuild.another_form_line(run.form)] if facts["same_name"] else []), *([chatbuild.reused_line(reused)] if reused else [])]  # a changed plan is asked about by itself (wholebuild.redrawn)
-    ask = with_look(ask, parts + ([] if make or updates else made_field_lines(plan)) + who_can + anyone + look + picture_notes
-                    + list(settings.get("canvas_changes") or []) + placeholders.before(plan) + ([] if template_id else suggestionsleft.said(plan)) + library_lines(plan))  # never a silent change after the canvas's yes
-    ask = with_look(ask, ownheader.before(requests, run.own_header))
-    ask = under_first(ask, conversion_lines(plan) if not updates or "onversion" in "".join(changes) else [])
+    also = [*list(settings.get("canvas_changes") or []), *placeholders.before(plan)]  # never a silent change after the canvas's yes
+    if template_id:
+        ask = chatbuild.build_ask(org, template_fields, by_page, requests, stay, reused, run.resuming, texts, dropped)
+        ask = ask if run.names.org.library else with_look(ask, [whichorg.before(None)])
+        ask = with_look(ask, [*formchange.before_the_yes(changes, differ), *apart])
+        anyone = [guests["what"]] if (guests or {}).get("sites") and guests in later else []  # what somebody not signed in reads today (issue 726)
+        learned = [*who_can, *anyone, *parts, *picture_notes, *([chatbuild.another_form_line(run.form)] if facts["same_name"] else []), *([chatbuild.reused_line(reused)] if reused else [])]  # a changed plan is asked about by itself (wholebuild.redrawn)
+        ask = with_look(ask, parts + ([] if make or updates else made_field_lines(plan)) + who_can + anyone + look + picture_notes + also + library_lines(plan))
+        ask = with_look(ask, ownheader.before(requests, run.own_header))
+        ask = under_first(ask, conversion_lines(plan) if not updates or "onversion" in "".join(changes) else [])
+        asked_whole = with_look(ask, make["lines"]) if make else ask
+    else:
+        found = newquestion.Found(org, plan, by_page, facts, run.names.org.library, header=ownheader.before(requests, run.own_header), makes_header=any(map(ownheader.is_it, requests)), reused=reused, later=later,
+                                  active=bool(template_fields.get(N + "IsActive__c")), conversion=conversion_lines(plan), suggested=suggestionsleft.said(plan), made_before=made_field_lines(plan),
+                                  who_can=who_can, parts=parts, look=[*formchange.not_as_drawn(differ), *look, *picture_notes], also=[*also, *library_lines(plan)], warnings=report["warnings"])
+        ask, asked_whole, learned = found.ask(None), found.ask(make), found.learned(make)
+        report["warnings"] = found.notes_for_the_chat()
     whole = {"whole": {"covers": make["covers"], "asked": ask.split("\n")}} if make else {}
     planned = {k: settings[k] for k in ("as_planned", "planned_from", "run_with") if settings.get(k)}
     if make:  # what the form's own run after the yes need not read again
         whole["whole"].update(settled=run.names.org.settled, read={k: chatbuild.row_digest(v) for k, v in run.names.org.saved.items()}, lacked=run.names.org.lacked, settled_at=chatbuild.now().isoformat())
-    ask = with_look(ask, make["lines"]) if make else ask
+    ask = asked_whole
     writes, verb = sum(r["kind"] != "read" for r in requests), "finish" if run.resuming and template_id else "update" if template_id else "build"
     yes_to = yes_to_form(verb, [run.form], len(by_page), writes)
     kept_for = {}
     if run.names.org.library:
         requests, ids, kept_for = fromlibrary.requests(plan, facts, requests, run.names.org.library)
-        ask = with_look(ask, [whichorg.before(kept_for["from_library"]["me"])])
+        ask = with_look(ask, [whichorg.before(kept_for["from_library"]["me"])]) if template_id else ask
     asked = chatbuild.question(ask, does=samechange.of_update(changes, texts, dropped, ownheader.before(requests, run.own_header), make) if updates else None)  # it says what was refused, when an answer to it was
     return chatbuild.sealed({"build_mode": "records", whichorg.FLAG: True, **({changelibrary.LISTED: changelibrary.shown(run.form, onlyasked.as_it_will_be(by_page, requests, ids, now) if updates else by_page, stay)} if template_id else {}), "yes_to": yes_to, "ask": asked["text"], "question": asked, **whole, **kept_for, **planned,
             "org": org, "namespace_check": facts["check"], "guest_facts": guestread.facts(facts.get("guest_read")), "requests": requests, "ids": ids, "done": [], "stay": stay, "as_is": same, **onlyasked.leaves(facts, same), "texts": whole_texts, "form": run.form, "signed": signed, "updated": changes[1:-1] if updates and len(changes) > 2 else [], "reused": reused, "learned": learned,

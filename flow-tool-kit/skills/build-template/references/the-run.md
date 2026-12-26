@@ -70,6 +70,7 @@ A template is not done until the rendered check and all three of these pass.
 
    - What a records-mode build left out until deployed (the new fields and every rule that reads one, recorded in the plan's `build.left_out`) is listed on its own, never as a mismatch.
    - So is a planned picklist value the org lacks for the form's record type: it is listed as waiting for Setup. The form already lists it, so it shows once added, with no rebuild.
+   - So is a question a reused component draws wider or narrower than the canvas: the component keeps its own widths, so there is nothing to fix. Say each line it prints in the reply.
    - It also catches an edit made in Form Builder since the build, which the next rebuild would erase.
 2. **Walk every rule both ways.** A passed rendered check has done it. Otherwise, in the template's Preview Form, answer each controlling question both ways and watch its page, section or field appear and disappear. Count them against the plan. In Claude Code with a headless browser, do it there; otherwise ask the person to, and list the rules to walk.
 3. **Look at it.** Walk every page in Preview Form at desktop and phone width: the banner with its logo, section headers and frames, widths, button labels and placement. Reset Form Cache in Form Builder first if any metadata changed.

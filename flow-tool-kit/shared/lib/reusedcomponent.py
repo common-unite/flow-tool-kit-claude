@@ -93,6 +93,12 @@ def _follow(plan: dict, entry: dict, old: str, new: str) -> None:
         walk(plan.get(part))
 
 
+def width(config: dict):
+    """How wide the component draws a question beside others, in columns of 12 (a number, or "shrink"); None when what was read does not say it."""
+    value = str(next((v for k, v in (config or {}).items() if str(k).endswith("widthLarge__c")), None) or "")
+    return int(value) if value.isdigit() else value or None
+
+
 TAKEN = "the reused component leaves it"
 
 
@@ -161,6 +167,8 @@ def take(plan: dict, component: dict, section: dict, holds: dict) -> None:
                 entry.setdefault("label_before", entry.get("label"))  # said in the reply with the component's own (`worded`)
             entry["object"] = bare(own.get("object") or "Form_Submission__c")  # the field's own object goes with it: a Contact question reused here is no longer one of the Contact's
             entry.update(field=own["field"], label=own["label"], placement=OWN if bare(own.get("object") or "Form_Submission__c") == "Form_Submission__c" else OWN.replace("submission", "source-object", 1))
+            if own.get("width") and entry.get("widths"):  # the canvas draws the component's own width (issue 816)
+                entry["widths"] = [own["width"], *entry["widths"][1:]]
             if "required" in own:
                 _mark(entry, own["required"])
     adds = [{k: a[k] for k in ("field", "label", "required") if k in a} for a in (holds or {}).get("adds") or []]
@@ -245,13 +253,27 @@ def worded(section: dict, match: dict) -> list[str]:
     return out
 
 
-def differences(section: dict, component: dict, real: list) -> list[str]:
-    """What the org's component has and the plan's section does not say, one line each; [] when they agree. `real`: its
-    questions as the org gives them, {"field", "label" (None when it uses the field's own), "required"}."""
+def _both(section: dict, component: dict, real: list) -> tuple[dict, dict]:
+    """({field: the plan's question}, {field: the component's own}), by the same names."""
     mapped = {bare(k).lower(): bare(v).lower() for k, v in ((component.get("catalog_match") or {}).get("submission_map") or {}).items()}
     planned = {mapped.get(key, key): f for f in [*(section.get("fields") or []), *(component.get("adds") or [])]
                if (key := bare(f.get("field")).lower()) not in ("", "id")}  # a mapped component's own fields are its object's
-    theirs = {bare(f["field"]).lower(): f for f in real if bare(f.get("field")).lower() not in ("", "id")}
+    return planned, {bare(f["field"]).lower(): f for f in real if bare(f.get("field")).lower() not in ("", "id")}
+
+
+def widths(section: dict, component: dict, real: list) -> tuple[str, bool]:
+    """(the questions the component draws wider or narrower than the design does, as one line, "" for none; whether some width was not read). The width beside other questions
+    alone, which is what the canvas shows. Nothing is wrong on the form: a reused component keeps its own (issue 816: a check that compared none of them said "0 mismatches")."""
+    planned, theirs = _both(section, component, real)
+    drawn = [(planned[k], f.get("width")) for k, f in theirs.items() if planned.get(k, {}).get("widths") and planned[k].get("control") != "Address"]  # an address draws its own parts
+    other = [f"{f.get('label')} {own} (drawn {f['widths'][0]})" for f, own in drawn if own and own != f["widths"][0]]
+    return f"its questions keep the component's own widths, in columns of 12: {named(other)}" if other else "", any(own is None for _, own in drawn)
+
+
+def differences(section: dict, component: dict, real: list) -> list[str]:
+    """What the org's component has and the plan's section does not say, one line each; [] when they agree. `real`: its
+    questions as the org gives them, {"field", "label" (None when it uses the field's own), "required"}. Their widths are a line of their own (`widths`)."""
+    planned, theirs = _both(section, component, real)
     out = []
     for key, f in theirs.items():
         said = f.get("label") or bare(f["field"]).removesuffix("__c").replace("_", " ")

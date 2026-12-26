@@ -97,18 +97,20 @@ def prepare(plan: dict, missing: set, org: str, check: dict, reader, give_to: st
               "people": None if have else who["people"], "users": {} if have else who["users"]}
     these = "this field" if len(creates) == 1 else f"these {len(creates)} fields"
     rows = newfields.summary(plan, only)
-    lines = ["Before the form, it creates what the form needs and your org does not have:"]
-    lines += [f"- The new field {r['label']}: {r['api_name']}, {r['type']}, on {r['object']}" + newfields.short_said(r) for r in rows]
+    lines = [f"- The new field {r['label']}: {r['api_name']}, {r['type']}, on {r['object']}" + newfields.short_said(r) for r in rows]
     if have:
         lines += [f"- Read and Edit on {these} and nothing else, added to the permission set {name}, which I made for this form before"
                   + (f". Whoever has it will see and fill in {these}" if library else f". {newfields.said_held(held)} {'has' if len(held) == 1 else 'have'} it, and will see and fill in {these}" if held else ". Nobody has it yet")]
     else:
         lines += [f"- The permission set {label} (API name {name}), with Read and Edit on {these} and nothing else",
                   f"- That permission set given to {who['said']}" + ("" if who["people"] else f": nobody sees {these} until somebody has it"),
-                  "To give it to somebody else, say their name instead of yes" + (", or say nobody." if who["people"] else "."), newfields.for_whom(plan)]
-    lines += newfields.left_out(plan, check["namespace"])  # the form's other fields of the org's own, never opened (issue 679)
-    lines += [x for x in (cb.namespace_line(check, only and creates[0]["body"]["fullName"].split(".", 1)[1]),) if x]
-    return {"covers": covers, "creates": creates, "lines": [*lines, ONE_YES]}
+                  "To give it to somebody else, say their name instead of yes" + (", or say nobody." if who["people"] else ".")]
+    full = creates[0]["body"]["fullName"].split(".", 1)[1]
+    prefixed = [f"Your org puts {space}__ in front of every new name, so {full.removeprefix(f'{space}__')} is stored as {full}."] if (space := check["namespace"]) else []
+    change = ["Before the form, it creates what the form needs and your org does not have:", *lines, *([] if have else filter(None, [newfields.for_whom(plan)])),
+              *newfields.left_out(plan, space),  # the form's other fields of the org's own, never opened (issue 679)
+              *([cb.namespace_line(check, full)] if only else []), ONE_YES]
+    return {"covers": covers, "creates": creates, "rows": rows, "new_form": [*(x.partition(": nobody sees")[0] for x in lines), *prefixed], "lines": change}  # new_form: said in a new form's own question (newquestion, which says who sees them once), lines: in a change's
 
 
 def person(give_to: str | None, reader) -> dict:

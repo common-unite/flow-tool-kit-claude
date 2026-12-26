@@ -112,10 +112,14 @@ def line(plan: dict, ir: dict | None, warnings: list = ()) -> str:
     other += [q for q, rules in compared.items() if q in check.form.placed and (None in rules or not all(grouprules.implies(rules, r, owner) for r in grouprules.held(check, q)))]
     differ = [x for x in dict.fromkeys(shown[q][1].rstrip(" :*") for q in dict.fromkeys(other) if q in shown) if x and x not in always]
     always, more = list(dict.fromkeys(always)), added(plan, ir, check)
-    if not (counts and rules or more) and counted["kept"] == len(rules):
+    brief = str((plan.get("source") or {}).get("platform") or "").lower() == "brief"
+    if brief:  # no document came with it: the rules are the person's own words, which the design writes as real rules, and none is to be compared with another's (issue 814)
+        differ, more = [], []
+    if not (counts and rules and not brief or more) and counted["kept"] == len(rules):
         return ""
     one = lambda n, single, many: f"{n} {single if n == 1 else many}"  # noqa: E731
-    out = "Your original has no show and hide rules." if not rules else f"Your original has {one(len(rules), 'show and hide rule', 'show and hide rules')}, and " + (
+    whose = "The form was to have" if brief else "Your original has"
+    out = f"{whose} no show and hide rules." if not rules else f"{whose} {one(len(rules), 'show and hide rule', 'show and hide rules')}, and " + (
         "every one is on this form." if counted["kept"] == len(rules) else f"{one(counted['kept'], 'is', 'are')} on this form.")
     if counted["nowhere"]:
         out += f" {one(counted['nowhere'], 'shows', 'show')} questions that are not on it."

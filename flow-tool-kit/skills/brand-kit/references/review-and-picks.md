@@ -72,5 +72,5 @@ The picker shows everything the scan found, and the person narrows it. `brand-re
 - `voice`: its lists, each replacing the whole list. On an update, a list left out stays.
 - `fontsHref`: the web font link, only when the person gives another. Left out, an update with the same fonts keeps the kit's own link, and a new kit takes the site's.
 - `source` and `programPage`: the website and the program's page. A new kit takes the scan's, and an update keeps the kit's.
-- `savedAt`, `from`, `names`, `set`, `of`, `photoFor`: written by the picker or by `brandkit.py picks`. Leave them. `of` is the mark of the scan the picks were made from: `make_picker.py` sets picks of another scan aside, and `confirm` refuses them.
+- `savedAt`, `from`, `names`, `set`, `askedWith`, `of`, `photoFor`: written by the picker or by `brandkit.py picks`. Leave them. `of` is the mark of the scan the picks were made from: `make_picker.py` sets picks of another scan aside, and `confirm` refuses them.
 - Optional: `logoAltText` (the brand name by default), `bannerAltText`, `bannerFocal` (`[x, y]` from the top left, 0 to 1), and `assetPrefix`, the first word of the pictures' names in an org.

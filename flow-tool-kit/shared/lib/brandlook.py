@@ -40,6 +40,7 @@ import hashlib
 import json
 import re
 
+import brandvalues
 import contrast
 import headings
 import originallook
@@ -65,6 +66,7 @@ WORDS = {PRIMARY: "brand color", ON_PRIMARY: "button text color", "--ftk-color-p
          "--ftk-color-border": "border color", "--ftk-border-scale": "border thickness", "--ftk-control-scale": "input size", "--ftk-font-scale": "text size",
          "--ftk-spacing-scale": "field spacing"}
 LOOKED, OWNERS, YES = ("account", "not possible", "before"), ("own", "shared", "unknown"), ("asked", "named", "saved")
+GENERIC = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit", "initial", "unset", "revert"}  # words of CSS, not the name of a font
 CARD = headings.CARD  # every form drawn since 2.2.4 saves it, and none did before
 # Issue 540: a form saves only the styles someone asked for; the rest is the org's Form Style defaults (Global Styles tab)
 INHERITS = "This form saves no style of its own, so it takes your org's Form Style defaults (Global Styles tab), like your org's other forms."
@@ -519,6 +521,26 @@ def new_lines(plan: dict, org_wide: bool = False, saved: dict | None = None) -> 
     if not org_wide:
         line += " Saved on the form, as asked: " + _listed([f"{word_for(t)} {_shown(_line(v))}" for t, v in saved.items()]) + "; " + REST
     return [line + logo_line(plan)]
+
+
+def fonts_line(saved: dict, before: dict | None = None) -> list[str]:
+    """What the question says of the fonts this build saves on the form that a computer does not have by itself (issue 816): the form names them and nothing in the package loads a
+    font file (its Style Editor says "a brand font the page already loads"), so the next font of the stack shows. The canvas loads them. before: what the form saves
+    now; a font it has already was said when it came."""
+    fonts = {}
+    for token in ("--ftk-font-family", HEADING_FONT):
+        stack = [part.strip(" '\"") for part in str(saved.get(token) or "").split(",")]
+        if saved.get(token) == (before or {}).get(token) or not brandvalues.FAMILY.fullmatch(stack[0]) or stack[0].lower() in {*brandvalues.SYSTEM_FONTS, *GENERIC}:
+            continue
+        fonts[stack[0]] = next((x for x in stack[1:] if x.lower() in brandvalues.SYSTEM_FONTS), "a standard font")
+    if not fonts:
+        return []
+    others = list(dict.fromkeys(fonts.values()))
+    one = len(fonts) == 1
+    them, whose = ("it", "font's") if one else ("them", "fonts'")
+    return [f"The canvas shows the font{'' if one else 's'} {_listed(list(fonts))}, but Flow Tool Kit loads no font files, so {_listed(others)} show{'s' if len(others) == 1 else ''} instead wherever the page "
+            f"does not load {them}, Preview Form included: to load {them} on a site, add the {whose} web link in Experience Builder (Settings, Advanced, Edit Head Markup), "
+            f"publish, and check that the page shows {them}."]
 
 
 def rebuild_lines(plan: dict, stored: dict | None, new: dict, elsewhere=()) -> list[str]:

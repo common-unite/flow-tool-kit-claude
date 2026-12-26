@@ -750,7 +750,7 @@ def reused_follow_up(plan: dict, components: dict, org_fields: dict) -> dict | N
     """What each reused component really asks, for the reply (issue 674: chat said every section read back as designed, field by field,
     and a reused one is only a name on its section). Read from the org just before the build; what differs from the design is named, and
     a component this read does not hold is said to be not compared."""
-    said, names, not_as_designed, not_compared = [], [], [], []
+    said, names, not_as_designed, not_compared, widths_unread = [], [], [], [], []
     for page in plan.get("pages") or []:
         for section in page.get("sections") or []:
             c = components.get(section.get("component")) or {}
@@ -766,10 +766,12 @@ def reused_follow_up(plan: dict, components: dict, org_fields: dict) -> dict | N
             labels = {reusedcomponent.bare(f.get("field")): f.get("label") for f in [*(section.get("fields") or []), *(c.get("adds") or [])]}
             asks = reusedcomponent.adds_words({**f, "label": f["label"] if f["label"] and "{{" not in f["label"] else labels.get(reusedcomponent.bare(f["field"]))
                                                or reusedcomponent.label({"name": f["field"]})} for f in real)
-            differs = reusedcomponent.differences(section, c, real)
+            wide, unread = reusedcomponent.widths(section, c, real)
+            differs = [*reusedcomponent.differences(section, c, real), *([wide] if wide else [])]
+            widths_unread += [title] if unread else []
             not_as_designed += [f"{title}: {d}" for d in differs]
             said.append(f"{title} ({own}) asks {asks}." + (f" Not as designed: {'; '.join(differs)}." if differs else ""))
-    return {"follow_up": "what the reused components ask", "names": names, "skill": "form-design", "not_as_designed": not_as_designed, "not_compared": not_compared,
+    return {"follow_up": "what the reused components ask", "names": names, "skill": "form-design", "not_as_designed": not_as_designed, "not_compared": not_compared, "widths_unread": widths_unread,
             "what": "A reused component shows its own questions, labels and required marks, whatever the canvas drew before you chose it. As your org has "
                     "them: " + " ".join(said)} if said else None
 

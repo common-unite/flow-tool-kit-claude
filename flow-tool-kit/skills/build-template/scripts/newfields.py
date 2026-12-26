@@ -402,6 +402,9 @@ NOT_SIGNED_IN = re.compile(r"\banyone\b[^.;]*?\b(?:with (?:the|a) link|online|on
                            r"(?:not|never) (?:signed|logged|signing|logging))\b|^\W*anyone\W*$")
 
 
+ANYBODY, STARTS_AS = "the people who fill in the form", "public guests"  # no audience the plan names; the one starter_plan.py writes before anybody said one
+
+
 def who_fills_it_in(plan: dict) -> str:
     """The people the permission set is for, from the form's audience: never the guest user on an internal form."""
     text = str((plan.get("intake") or {}).get("audience") or "").lower()
@@ -410,15 +413,20 @@ def who_fills_it_in(plan: dict) -> str:
     found = [words for words, keys in (("the site guest user", GUESTS),
                                        ("portal users", ("portal", "community", "member", "signed-in", "signed in")),
                                        ("staff", ("internal", "staff", "employee", "admin"))) if any(k in text for k in keys)]
-    return " and ".join([", ".join(found[:-1]), found[-1]] if len(found) > 1 else found) or "the people who fill in the form"
+    return " and ".join([", ".join(found[:-1]), found[-1]] if len(found) > 1 else found) or ANYBODY
+
+
+def had_before(plan: dict, namespace: str | None, opens=()) -> dict:
+    """{object.field: label} of the form's questions on fields of the org's own that this form does not add."""
+    import orgsets
+    new = {orgsets.local(f"{obj}.{f['field'].replace('*__', N)}", namespace) for obj, f in new_fields(plan)}
+    return {f: label for f, label in asked_fields(plan, namespace).items() if f not in new and f not in opens}
 
 
 def left_out(plan: dict, namespace: str | None, opens=()) -> list[str]:
     """What the question says of the form's other fields of the org's own (issue 679): a set of ours opens only the fields this form
     adds (the org connector standard), so a field the org had before is named here, before the yes, and never found out later."""
-    import orgsets
-    new = {orgsets.local(f"{obj}.{f['field'].replace('*__', N)}", namespace) for obj, f in new_fields(plan)}
-    had = {f: label for f, label in asked_fields(plan, namespace).items() if f not in new and f not in opens}
+    had = had_before(plan, namespace, opens)
     if not had:
         return []
     one = len(had) == 1
@@ -427,16 +435,25 @@ def left_out(plan: dict, namespace: str | None, opens=()) -> list[str]:
             "from a permission set they have already or in Setup."]
 
 
+def audience_said(plan: dict) -> bool:
+    """Whether somebody said who fills the form in. form-design's draw starts every form as one for "public guests", which is a safe start and nobody's word: on 2.2.114 a question told a person
+    their form was for the site guest user (issue 817)."""
+    intake = plan.get("intake") or {}
+    return who_fills_it_in(plan) != ANYBODY and not (intake.get("starter") and intake.get("audience") == STARTS_AS)
+
+
 def set_says(form: str, plan: dict) -> str:
     """The permission set's own description: what it does. It names nobody to give it to, which is the person's to decide; the site
     guest user is said only for a form the plan says guests fill in (issue 679)."""
     return f"Read and edit on the fields the {form} form added." + (" Guests fill in this form, so the site guest user needs them too."
-                                                                    if "guest" in who_fills_it_in(plan) else "")
+                                                                    if "guest" in who_fills_it_in(plan) and audience_said(plan) else "")
 
 
 def for_whom(plan: dict) -> str:
     """Who the plan says fills the form in, said as the plan's words before the question names the account (issue 613: "It is
-    for the site guest user." opened a question about the connected user, with nothing to say how the two meet)."""
+    for the site guest user." opened a question about the connected user, with nothing to say how the two meet). "" when nobody said it."""
+    if not audience_said(plan):
+        return ""
     who = who_fills_it_in(plan)
     return (f"The form's plan says it is for {who}." + (" A guest user gets the set in Setup, never from chat; this question is about "
             "signed-in people." if "guest" in who else ""))
@@ -1265,7 +1282,7 @@ def chat_assign(plan: dict, org: str, check: dict, people: list[str], reader, na
     said = ", ".join(who["said"])
     opened = {orgsets.local(str(r.get("Field")), check["namespace"]) for k, _, rows in what[1] if k == "fields" for r in rows}
     return chat_file("assign", org, check, requests, f"Give the permission set {have['Name']} in {org} to {said}? This is everything it lets them do, read from your org:\n"
-                     + "\n".join(f"- {line}" for line in what[0]) + "".join(f"\n{x}" for x in left_out(plan, check["namespace"], opened)) + f"\n{for_whom(plan)} Say yes for {said}, {who['others']}, or nobody.",
+                     + "\n".join(f"- {line}" for line in what[0]) + "".join(f"\n{x}" for x in left_out(plan, check["namespace"], opened)) + f"\n{(for_whom(plan) + ' ').lstrip()}Say yes for {said}, {who['others']}, or nobody.",
                      f"Shall I assign it to {', '.join(who['names'])} in {org}?", yes_to=yes_to_give([have["Name"]], who),
                      gives={"set": have["Name"], "people": who["people"], "names": who["said"], "users": identities(who["users"]), "opens": what[0],  # what a yes to the whole build is held to (issue 676)
                             "own": have.get("session") == cb.here() and who["people"] == [account] and str(who["users"][0]["IsActive"]).lower() == "true"})

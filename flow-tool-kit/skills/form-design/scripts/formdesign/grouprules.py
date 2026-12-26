@@ -76,7 +76,8 @@ def _parsed(rule: dict, owner: dict):
     source id, else by its field: a second address's switch has no source id. None for logic that cannot be read."""
     leaves = []
     for c in rule.get("conditions") or []:
-        who = str(c.get("source_id") or owner.get(checked.bare(c.get("field"))) or checked.bare(c.get("field")))
+        # an age is its birthdate's, whichever Contact's field it is written on so far: a draw settles that after this (agerule.apply, issue 817)
+        who = str(c.get("source_id") or c.get("age_of") and f"the age of {c['age_of']}" or owner.get(checked.bare(c.get("field"))) or checked.bare(c.get("field")))
         op, value = str(c.get("operator") or "=="), str(c.get("value") if c.get("value") is not None else "").strip().lower()
         away = op in ("!=", "EXCLUDES", "FALSE", "NOTBLANK")
         if op in ("TRUE", "FALSE"):

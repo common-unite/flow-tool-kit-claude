@@ -54,9 +54,8 @@ def refused(answer) -> bool:
 def before(me: dict | None) -> str:
     """The line the person sees before the yes. me: fromlibrary.owner, None where no library says who that would be. One yes covers a user nobody could read: it is said here, never asked about after."""
     if not (me or {}).get("people"):
-        return f"{f'{NOT_SAID}, so ' if me else ''}{UNCHECKED}: {COVERS}. One read before anything is written says which org and which user that is, and I tell you."
-    return (f"{SIGNS_IN}{me['said']}. After your yes and before anything is written, one read says which org and which user the connector is signed in as: "
-            f"in another org I stop, and as another user I ask you first. If it does not say the user, {COVERS}, and I tell you.")
+        return f"{NOT_SAID if me else UNCHECKED}: {COVERS}, and I tell you who that was. In another org I stop and write nothing."
+    return f"{SIGNS_IN}{me['said']}. In another org I stop, and as another user I ask you first. When your org does not say which user it is, {COVERS}, and I tell you."
 
 
 def named(user: dict) -> str:

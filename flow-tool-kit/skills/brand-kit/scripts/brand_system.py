@@ -724,7 +724,7 @@ def finish(out: pathlib.Path, blobs: dict, system_dir) -> dict:
                             "note": "The organization's brand: logos, header, banners, colors and fonts, on FlowToolKit Forms"}}
     dump(out / BRAND, state)
     dump(out / DS, index)
-    return {"system": state["title"], "last": [BRAND, DS]}
+    return {"system": state["title"], "last": [BRAND, DS], "then": "The reply that says it is published asks where the brand goes, in the words confirm printed, when an org is connected. " + kitroute.CONNECTED}
 
 
 # ---- using it ----------------------------------------------------------------------------------------------------------
