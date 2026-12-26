@@ -14,6 +14,8 @@ This skill fixes both for each audience in the project (guest, portal, internal)
 
 **Called by** the build skills, once per audience, with the flow or component they built ([references/audiences.md](references/audiences.md), Who calls this skill), and directly. **Hands over** to build-email-templates for the Save Progress email a guest receives, and to sf-guest-audit to check the other direction, what guests can see that they should not (load each with the Skill tool, `flow-tool-kit:build-email-templates`, `flow-tool-kit:sf-guest-audit`; in chat, read its SKILL.md).
 
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
+
 ## Rules for every run
 
 **Changes in the org wait for a yes.** Every grant, assignment, deploy, sharing rule and activation is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org).

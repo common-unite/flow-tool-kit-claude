@@ -31,6 +31,9 @@ VARIANT_KEY = {"Picklist": "picklistType__c", "MultiPicklist": "picklistType__c"
                "NumberInput": "numberType__c", "TextInput": "stringType__c", "TextArea": "stringType__c",
                "FileUpload": "longTextType__c", "ImageUpload": "richTextType__c", "SignaturePad": "richTextType__c",
                "Lookup": "referenceFieldOverrideType__c"}
+# A control that is a plain text box until this value says otherwise, whatever the plan calls its variant (issue 810: every signature was built as a text editor). A plan's as_drawn: false is
+# only ever the live form as it was built before this, which a change is compared with (onlyasked.py)
+OWN_BOX = {"SignaturePad": "signaturePad", "ImageUpload": "imageUpload", "FileUpload": "fileUpload"}
 # Variants that are the field type itself, with no package key (an Email field draws as email).
 TYPE_VARIANTS = {"FormattedInput", "DateInput", "Address", "Repeater"}
 # A form field's Text(255) wording and the long twin the package reads first (Form_Component_Field__c; the renderer's
@@ -96,8 +99,10 @@ def package_keys(field: dict, long_text: bool = True, cut: list | None = None) -
     key = VARIANT_KEY.get(control)
     # A Lookup's customSearch variant exists only in Flow screens; on a Form Template the standard lookup draws.
     # Currency and percent are the field's own type, never a numberType__c value (standard, stepper, slider, presetamounts)
-    if key and variant and variant not in ("standard", *NUMBER_TYPES) and control not in TYPE_VARIANTS and not (control == "Lookup" and variant == "customSearch"):
+    if key and variant and variant not in ("standard", *NUMBER_TYPES) and control not in (*TYPE_VARIANTS, *OWN_BOX) and not (control == "Lookup" and variant == "customSearch"):
         keys[key] = variant
+    if control in OWN_BOX and field.get("as_drawn") is not False:
+        keys[key] = OWN_BOX[control]
     if variant == "attestation":
         # The design draws the statement inside the card and no label above it. Help text is capped at 255 characters
         # and renders under the card, so the statement goes in Label_Rich_Text__c, with the label as the card's bold

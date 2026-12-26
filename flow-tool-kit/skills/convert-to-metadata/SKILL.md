@@ -9,6 +9,8 @@ A Form Template prototyped in **records mode** has its new and extended componen
 
 **Called by** the person when the prototype is approved, usually after build-template built the template in records mode (`intake.build_mode: "records"`). **Reads** the template from the org, `plan.json`, build-template's build report, org-catalog's `catalog.json` when it is fresh, and `flow-tool-kit.json` for the org's alias. **Uses** build-form-component's `scripts/component.py`, so a converted component is written and checked exactly like one built as metadata from the start.
 
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
+
 ## Rules for every run
 
 **Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org).

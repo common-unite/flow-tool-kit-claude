@@ -540,7 +540,7 @@ def _named(labels: list) -> str:
 def _opening(sets: list, none: list) -> str:
     out = [f"{label} opens {'it' if len(sets) == 1 and not none and len(names) == 1 else str(len(names))} ({_named(names)})" for label, _, names in sets]
     if none:
-        out.append(f"no permission set opens {_named(none)} yet, so one of yours has to")
+        out.append(f"no permission set of your own opens {_named(none)} yet (one that came with a package may)")
     return "; ".join(out)
 
 

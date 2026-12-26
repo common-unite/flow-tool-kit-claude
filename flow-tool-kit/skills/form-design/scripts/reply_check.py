@@ -63,7 +63,7 @@ def main(argv=None) -> int:
         return 0  # as below: an answer, and no failed check
     said = given() if len(args) == 1 else sys.stdin.read() if args[1] == "-" else pathlib.Path(args[1]).read_text(encoding="utf-8")
     if len(args) == 1 and not said.strip():
-        print(replycheck.HOW.format(command=f"python3 scripts/reply_check.py {args[0]}"))
+        print(replycheck.HOW.format(command=f"python3 {HERE}/reply_check.py {args[0]}"))
         print("\n".join(replycheck.printed(out)))
         return 0
     said, wrong = replycheck.agrees(out, said)

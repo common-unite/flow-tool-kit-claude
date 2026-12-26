@@ -3128,7 +3128,8 @@ def differences(state: dict, request: dict, row: dict) -> list[dict]:
 def named_plainly(key: str) -> str:
     """A field's or a setting's name in words, with no prefix and no underscore."""
     bare = re.sub(r"__c$", "", key.removeprefix("*__").removeprefix(N))
-    return {"FormConfigJSON": "questions and settings", "Details": "text", "Conditional_Logic": "rule for when it shows"}.get(
+    return {"FormConfigJSON": "questions and settings", "Details": "text", "Conditional_Logic": "rule for when it shows",
+            "Enable_Delete_Action": "Remove button on each row", "Enable_New_Action": "button for one more row"}.get(
         bare, re.sub(r"(?<=[a-z])(?=[A-Z])", " ", bare).replace("_", " ").strip().lower())
 
 

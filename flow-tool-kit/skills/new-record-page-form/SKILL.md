@@ -13,6 +13,8 @@ This skill is the pattern guide for that: when to reach for it, which of the two
 
 **Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([../../shared/standards/org-changes.md](../../shared/standards/org-changes.md), Changes in the org).
 
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
+
 ## When to use it
 
 - **A simple site form with no complex process:** a Contact Us form that creates a Case, a mailing-list signup that creates a Lead. One form, one record, a confirmation message or a page to go to. A guest form still needs guest access set up and checked: **flow-access-fix** for the object, field and Create access, then **sf-guest-audit** for what the guest user can reach across the site.

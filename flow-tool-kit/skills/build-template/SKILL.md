@@ -1,6 +1,6 @@
 ---
 name: build-template
-description: Builds form-design's plan.json into a draft Form Template in a Salesforce org, or rebuilds it when the plan changes. Use once a form design is approved.
+description: Builds a Flow Tool Kit form design (plan.json) into a draft Form Template in a Salesforce org, or rebuilds it when the plan changes. Use once a form design is approved.
 ---
 
 # Build Template
@@ -12,6 +12,8 @@ Turns `plan.json` into a draft Form Template someone can click through: the temp
 It builds **records**, not metadata, so a rebuild during a review takes seconds. Each component is built in the **shape** the plan names ([component-shapes.md](../../shared/standards/component-shapes.md)): JSON on its section, a record component through the package's import, or a metadata component that build-form-component deploys and the build then binds by name.
 
 Anything it cannot build exactly stops the build with a list of what to fix in the plan; it never guesses and never leaves a rule for someone to finish in Form Builder.
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 ## Rules for every run
 

@@ -47,6 +47,8 @@ WHOLE = {NEW, OFF, PLACE, HOLDS}
 HOLDERS = ("sections", "fields")  # what is in them is asks of its own
 SO = "is_so"  # in the requests file: the asks the live form is as already
 
+SWITCHES = {"as_drawn", "Enable_New_Action__c", "Enable_Delete_Action__c", "Enable_Edit_Action__c"}  # on where the design says nothing (fieldmap.OWN_BOX, repeating.row_defaults)
+
 
 def _parts(plan: dict):
     """((what it is, how it is known), the part, its addresses). A name that several parts share, as the questions the design adds all have one source_id, names none of them: such a part goes by where it
@@ -241,7 +243,9 @@ def of(plan: dict, folder) -> dict | None:
     now = {known: part for known, part, _ in _parts(plan)}
     for known, part, _ in list(_parts(before)):
         for *who, key in asks:
-            if tuple(who) == known and key not in KEEP | WHOLE and known in now and _alike(now[known].get(key), part.get(key)):
+            if tuple(who) == known and key in SWITCHES and known in now and part.get(key) is None:
+                part[key] = not now[known].get(key)  # the design said nothing, and is built as the design says now: only the live form has it otherwise (issue 810)
+            elif tuple(who) == known and key not in KEEP | WHOLE and known in now and _alike(now[known].get(key), part.get(key)):
                 _otherwise(before, part, key)
     before["build"] = copy.deepcopy(plan.get("build") or {})
     return before

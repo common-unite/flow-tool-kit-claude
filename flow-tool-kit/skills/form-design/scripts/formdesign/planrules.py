@@ -45,6 +45,7 @@ import sourcequestions  # noqa: E402
 import cardstop  # noqa: E402,F401  the build's own stop, which the draw's check says first
 import carddetails  # noqa: E402  a card's or a bank account's own detail, and what a payment page asks besides (issue 743)
 import paymentstep  # noqa: E402  the payment step, one rule for the canvas, this check and the build (issue 626)
+import repeating  # noqa: E402  what a row section does where the plan says nothing
 import buildlist  # noqa: E402  the record's name and the title a visitor reads
 
 LONG_KINDS = ("application", "grant")
@@ -874,6 +875,12 @@ def _table_script():
     return module
 
 
+def one_line(field: dict, section: dict) -> bool:
+    """Whether the answer saves on a Text field, which the package draws as one line until its setting says a box of several (flowFormField.isStringAsTextArea, issue 810)."""
+    from . import fieldfit
+    return str(fieldfit.known(field, field.get("object") or section.get("object")).get("type") or "").lower() in ("text", "string")
+
+
 def short_set(field: dict) -> bool:
     """Six or fewer options, each a few words: a short choice set, which sits side by side and wraps at content width."""
     options = conditions.options_of(field)
@@ -1048,6 +1055,8 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
                 # Every Table, at any fidelity: build-table's own defaults, unless the plan says otherwise
                 for key, value in _table_script().section_defaults(section).items():
                     ch.set(section, key, value, f"{here}.{key}")
+            for key, value in repeating.row_defaults(section).items():  # adding and removing a row, said in the plan: the canvas and the build take it from there (issue 810)
+                ch.set(section, key, value, f"{here}.{key}")
             for f, field in enumerate(section.get("fields") or []):
                 alias = MULTI_ALIASES.get(str(field.get("variant") or "").lower()) if field.get("control") == "MultiPicklist" else None
                 if alias:  # a group of check boxes said in plain words is the package's check box multi-select
@@ -1064,6 +1073,8 @@ def normalize(plan: dict, base: pathlib.Path | None = None) -> list[str]:
                         and not any(str(k).endswith(TEXTAREA_HEIGHT) for k in field.get("config") or {})):
                     # A long answer gets a taller box: the package's minimum height setting, which the build writes and the canvas draws
                     ch.set(field.setdefault("config", {}), TEXTAREA_HEIGHT, LONG_ANSWER, f"{here}.fields[{f}].config.{TEXTAREA_HEIGHT}")
+                if field.get("control") == "TextArea" and "stringType__c" not in (field.get("config") or {}) and one_line(field, section):
+                    ch.set(field.setdefault("config", {}), "stringType__c", "textarea", f"{here}.fields[{f}].config.stringType__c")
 
     ch.set(plan, "form_type", "long" if long_form else "short", "form_type")
     if not template.get("Submit_Button_Label__c"):

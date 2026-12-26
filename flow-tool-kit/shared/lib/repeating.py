@@ -206,6 +206,25 @@ def section_most(value):
     return DEFAULT_MAX if most is None else most or SECTION_ZERO_MAX
 
 
+def row_defaults(section):
+    """What a Repeater or Table section does where its plan says nothing, as page section fields. The canvas draws these and the build writes them: left out, Salesforce keeps each switch off
+    (issue 810: the canvas had Remove on every row, and the live form had none). {} for any other section."""
+    kind = section.get("component_type") or section.get("Component_Type__c")
+    if kind not in ("Repeater", "Table"):
+        return {}
+    said = lambda key: next((section[k] for k in (key, "%s__%s" % (DEFAULT_NAMESPACE, key)) if section.get(k) not in (None, "")), None)  # noqa: E731
+    design = (section.get("repeater_design") or {}).get("repeater") or {}
+    switch, label = SECTION_ACTION_FIELDS["new"]
+    out = {switch: True, SECTION_ACTION_FIELDS["delete"][0]: True}
+    if kind == "Table":
+        out[SECTION_ACTION_FIELDS["edit"][0]] = True
+    if said(switch) is not False:
+        out[label] = design.get("newButtonLabel") or "Add"
+    if design.get("max"):
+        out["Max__c"] = design["max"]
+    return {key: value for key, value in out.items() if said(key) is None}
+
+
 def limits(spec):
     """(min, max) the build writes: the spec's own numbers, else the person's stated ones, else None. A Table always
     writes both, and 0 is no limit: left out, a new section would take the field defaults, 1 and 5, which nobody asked for."""

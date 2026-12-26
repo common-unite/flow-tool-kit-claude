@@ -482,6 +482,7 @@ def run(argv, accepted: publish.Accepted) -> int:
             alone = copy.deepcopy(was)
             settle(alone, base, org_settings(config, alone), keep_fields=args.keep_fields, **change(was))
             trial = keptbuilt.keep(was, plan, trial, alone)
+            changes += rowcheck.apply(trial)  # on the rows as they are now: a setting the change named is on them, the rest is as before (issue 810)
         changes = changes if trial != plan else []
         if args.check and changes:
             print(f"{path}: out of step with the rules ({len(changes)} value(s)); run without --check to write them:")
@@ -777,7 +778,7 @@ def run(argv, accepted: publish.Accepted) -> int:
             applied = args.use_field or args.edits and (not same or edits.apply(before_edits, given)[0] != before_edits)
             nothing = before is not None and not applied and not replycheck.news(closing_out, before) and not replycheck.owed(out)
             replycheck.keep(out, closing_out, whole, unsettled, nothing)
-            closing_out[:0] = [*its_yes, replycheck.HOW.format(command=f"python3 scripts/reply_check.py {out}")]
+            closing_out[:0] = [*its_yes, replycheck.HOW.format(command=f"python3 {HERE}/reply_check.py {out}")]
             if unsettled:
                 closing_out.insert(0, "Correct what the Round line above names first: the draw that settles it prints the reply again, and that one is said.")
         elif first and batches["batches"] and not step:  # a whole first draw: its questions sit above the calls, for a later redraw
@@ -844,7 +845,7 @@ def owed_stop(reply: list, command: str) -> str:
 
 def record_command(paths: list, mode: str, sent: bool = True) -> str:
     """The draw that records the pictures' urls and shows them: only the boards with a picture change."""
-    return f"python3 scripts/draw_plan.py {' '.join(str(p) for p in paths)} --mode {mode}{' --published all' if sent else ''} --record-blobs"
+    return f"python3 {HERE}/draw_plan.py {' '.join(str(p) for p in paths)} --mode {mode}{' --published all' if sent else ''} --record-blobs"
 
 
 def canvasimages_check(out: pathlib.Path, written: list) -> list[str]:

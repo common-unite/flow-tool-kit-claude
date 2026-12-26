@@ -1,6 +1,6 @@
 ---
 name: form-migrate
-description: Reads an existing form into a reviewable field plan for a Flow Tool Kit (FTK) Form Template: FormAssembly, a PDF or Word form, a screenshot or photo of a paper form, a web form, Google Forms, Microsoft Forms, Jotform, Typeform, a spreadsheet of questions or an existing Form Template. The step after ftk-start for "convert this form"; run ftk-start first if it has not run yet.
+description: Reads an existing form into a field plan for a Flow Tool Kit (FTK) Form Template in Salesforce: FormAssembly, a PDF or Word form, a screenshot or photo of a paper form, a web form, Google Forms, Microsoft Forms, Jotform, Typeform, a spreadsheet of questions or an existing Form Template. Use for "convert this form"; run ftk-start first if it has not run yet.
 ---
 
 # Form Migrate
@@ -12,6 +12,8 @@ This skill answers one question about a form: **what does it actually do?** It r
 **In chat, a form's first canvas runs on ftk-start's fast path** (ftk-start's `references/first-canvas.md`), which carries this skill's PDF and FormAssembly commands: this page and its references are read after the first canvas, or when a read needs them (a Chrome read, a source with no script).
 
 It is usually run by **ftk-start**, which asks the one question a source form needs (its look) and takes the setup defaults. It can also be run on its own.
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 ## Rules for every run
 

@@ -169,7 +169,13 @@ def check_named_row(spec):
                        "or each row converts without that answer" % spec["component"])]
 
 
+def with_defaults(spec):
+    """A page section's rows can be added and removed unless the spec says otherwise, as the canvas draws them (repeating.row_defaults, issue 810)."""
+    return dict(spec, actions=dict({"new": True, "delete": True}, **(spec.get("actions") or {}))) if spec["where"] == "section" else spec
+
+
 def check(spec, org_tags=None):
+    spec = with_defaults(spec)
     out = rp.check_common(spec, org_tags) + check_row_person(spec) + check_named_row(spec)
     rep = spec.get("repeater") or {}
     edit_on = rp.action(spec, "edit")[0]
@@ -214,6 +220,7 @@ def check(spec, org_tags=None):
 
 
 def section(spec, record=False, namespace=rp.DEFAULT_NAMESPACE):
+    spec = with_defaults(spec)
     fields = rp.section_fields(spec, record=record, namespace=namespace)
     rep = spec.get("repeater") or {}
     if rep.get("record_spacing"):

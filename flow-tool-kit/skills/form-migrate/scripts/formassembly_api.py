@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Read one FormAssembly form through the REST API into ir.json.
 
-    # token: the plugin's FormAssembly access token setting, else the environment variable
-    export FORMASSEMBLY_ACCESS_TOKEN=...        # never in a file, never in the chat
+    # token: FORMASSEMBLY_ACCESS_TOKEN, set in the terminal Claude Code is started from; never in a file, never in the chat
     export FORMASSEMBLY_API_BASE=https://<instance>.tfaforms.net/api_v1/   # if not formassembly.com
     python3 <skill>/scripts/formassembly_api.py <form_id> <out_dir> "<Form name>" [--no-connectors]
 

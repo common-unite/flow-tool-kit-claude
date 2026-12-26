@@ -9,7 +9,7 @@ Moved from this skill's SKILL.md, read on demand: Rules that govern the conversi
 
 ## Rules that govern the conversion
 
-**Reuse before creation.** Form Submission ships a large packaged field list: `Contact1_*` and `Contact2_*` blocks, two address blocks, organization fields and generic answer slots. Read it from the org (or the shipped list, marked verify); never hard-code a count, because the package gains fields between releases. Three tiers: reuse packaged, then create org-canonical (named for the role, shared by every form), then create form-specific. Anything ambiguous becomes a question, never a guess.
+**Reuse before creation.** Form Submission ships a large packaged field list: `Contact1_*` and `Contact2_*` blocks, two address blocks, organization fields and generic answer slots. Read it from the org (or the shipped list, marked verify); count what you read, because the package gains fields between releases. Three tiers: reuse packaged, then create org-canonical (named for the role, shared by every form), then create form-specific. Anything ambiguous becomes a question, never a guess.
 
 **A packaged picklist that lacks values can still be the right field.** A subscriber org can add values to a restricted packaged picklist (and, for a dependent picklist, map each new value to its controlling values). Choose between extending the packaged field and creating your own on three things that compound: **cardinality** (single or multiple select), **value set**, and **data model** (for example, one race multi-select that folds ethnicity in, against a separate ethnicity question). Record the choice as `extend_packaged` with the values to add.
 
@@ -45,13 +45,13 @@ A card's number, expiry, security code, holder or type, and a bank account's rou
 
 **Reproduce option sets faithfully, except addresses.** Program and survey choices carry meaning and drive reports, so they migrate unchanged, controlling and dependent pairs included. Address parts become an `addressSection` with typed parts (`addressFieldType__c` Street, City, State, PostalCode, Country), and city, state and postal code lists are dropped. Report stale lists; never silently change what people can select.
 
-**Never ask how addresses are stored: build separate fields.** Every address becomes the packaged text blocks (`Street__c`, `City__c`, `State_Province__c`, `Postal_Code__c`, `Country__c`, or the `Mailing_*` set) in an `addressSection` whose Address row points at `Id`, mapped into the standard Contact address (`MailingStreet`, `MailingCity`, `MailingState`, `MailingPostalCode`, `MailingCountry`).
+**Addresses are built as separate fields,** with no question about it. Every address becomes the packaged text blocks (`Street__c`, `City__c`, `State_Province__c`, `Postal_Code__c`, `Country__c`, or the `Mailing_*` set) in an `addressSection` whose Address row points at `Id`, mapped into the standard Contact address (`MailingStreet`, `MailingCity`, `MailingState`, `MailingPostalCode`, `MailingCountry`).
 
-Standard address fields work with or without State and Country/Territory Picklists, so never raise the picklists for them.
+Standard address fields work with or without State and Country/Territory Picklists, so the picklists need no mention.
 
 Mention the picklists only when the org already uses custom Address fields, and then correctly. Only custom Address fields depend on the picklists being configured: their State and Country are `StateCode__s` and `CountryCode__s`, codes only, so `Missouri` or `USA` fails at save and a text source needs a name-to-code translation. They also need the org setting Use custom address fields, which cannot be turned off (Salesforce's Custom Address Fields Developer Guide, "Enable Custom Address Fields"). `--compound-address` is for that case only.
 
-**Addresses resolve by position, never by label.** A form with two addresses repeats the same labels, so label matching lands both on one field and the second overwrites the first. A block is the run of address parts that follow each other; a repeated part (a second Street) or a new qualifier (Physical, then Mailing) starts the next. The mailing or home block takes the packaged `Mailing_*` fields, the next the `Street__c` set, any further block new fields named for its qualifier. Billing and payment sections are left out.
+**Addresses resolve by position.** A form with two addresses repeats the same labels, so label matching lands both on one field and the second overwrites the first. A block is the run of address parts that follow each other; a repeated part (a second Street) or a new qualifier (Physical, then Mailing) starts the next. The mailing or home block takes the packaged `Mailing_*` fields, the next the `Street__c` set, any further block new fields named for its qualifier. Billing and payment sections are left out.
 
 **One question, one field.** `plan_form.py` never puts two questions on one Form Submission field: the closer match keeps it and the other moves to its next packaged match or a new field, as a `Needs your decision` row and a "Two questions, one field" question.
 
@@ -70,11 +70,11 @@ The plan keeps the first part as the one date question (a Date field) and marks 
 
 A parent or guardian beside the respondent is Contact 2, and their signature and consents are new fields named for the role (`Guardian_Signature__c`), never the respondent's. The other always rules are in [form-always-rules.md](../../../shared/standards/form-always-rules.md), and what an application lacks is a suggestion in questions.md.
 
-**An age rule is the calculated age.** "Under 18" is Age (Calculated) less than 18 on the person's own packaged age field, with a Not Blank condition beside it and Trigger Formula Recalculations on the birthdate. Never a birthdate and a fixed date.
+**An age rule is the calculated age.** "Under 18" is Age (Calculated) less than 18 on the person's own packaged age field, with a Not Blank condition beside it and Trigger Formula Recalculations on the birthdate. A birthdate against a fixed date is right for one year only.
 
 **A field that drives conditional visibility needs a landing field**, even when the old connector never saved it: the rebuilt form reads its rules from the submission.
 
-**Name new fields in two passes.** Mirror the target field's API name first, then let `review.py` fix what a machine always gets right (lost camelCase boundaries, flattened initialisms, abbreviations, widget phrasing such as "check all that apply"). Judgment renames go in `name-overrides.json`, keyed by field id so they survive a rerun. Readable names beat matching names; never copy a naming problem into a fresh field.
+**Name new fields in two passes.** Mirror the target field's API name first, then let `review.py` fix what a machine always gets right (lost camelCase boundaries, flattened initialisms, abbreviations, widget phrasing such as "check all that apply"). Judgment renames go in `name-overrides.json`, keyed by field id so they survive a rerun. Readable names beat matching names, so a naming problem in the target is fixed in the fresh field.
 
 **Shape every new field like the target it feeds**: same type and, for picklists, the same values. A text field feeding a picklist accepts answers the target rejects, and the conversion fails long after the form was filled in.
 
@@ -92,7 +92,7 @@ form-migrate          ir.json, mappings, questions, discovery report
     new-mapping-flow  conversion flows, from the built template
 ```
 
-Hand `ir.json`, the mappings file and the project config to **form-design** (load `flow-tool-kit:form-design` with the Skill tool; in chat, read its SKILL.md); it carries the section tree, input types, validation, option sets, dependent picklists, conditions, content blocks, repeats and the ladder flags. Never hand-author component JSON here; the build skills own it.
+Hand `ir.json`, the mappings file and the project config to **form-design** (load `flow-tool-kit:form-design` with the Skill tool; in chat, read its SKILL.md); it carries the section tree, input types, validation, option sets, dependent picklists, conditions, content blocks, repeats and the ladder flags. The build skills write the component JSON.
 
 The ladder's Flow Section and custom LWC items go to **build-flow-section** and **build-custom-lwc**, both in Claude Code (load each with the Skill tool, `flow-tool-kit:build-flow-section`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
 

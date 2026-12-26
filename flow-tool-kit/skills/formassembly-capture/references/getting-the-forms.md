@@ -6,16 +6,21 @@ Three ways in, in the order to offer them. The first two need no browser.
 
 **The token.** FormAssembly API tokens belong to a user and see what that user sees. A FormAssembly admin creates one through FormAssembly's API access (OAuth) for the account: see FormAssembly's own help page "Working with the FormAssembly API" and its API reference on GitHub (FormAssembly/formassembly-api). An admin user's token is needed for connector definitions and, on Enterprise plans, for `--admin` (every form in the instance, not just the user's).
 
-**Where the token goes.** First choice: the plugin's **FormAssembly access token** setting. It is a sensitive setting: Claude Code asks for it when the plugin is enabled (or run `/plugin configure flow-tool-kit@<marketplace>`), masks what you type and keeps it in the system's secure credential store, never in `settings.json`. The scripts read it as `CLAUDE_PLUGIN_OPTION_FORMASSEMBLY_ACCESS_TOKEN` where Claude Code passes the setting to them.
+**Where the token goes.** In the environment Claude Code starts from, for that session only. The person closes Claude Code, runs this in their own terminal, and starts Claude Code again from the same terminal.
 
-Fallback, for the session only, and whenever a script says no token is set although the setting is saved:
+Only when the account is not on app.formassembly.com, first, with the account's own address:
 
 ```bash
-export FORMASSEMBLY_ACCESS_TOKEN=...                          # typed in the terminal before starting Claude Code
-export FORMASSEMBLY_API_BASE=https://<instance>.tfaforms.net/api_v1/   # only for plans not on app.formassembly.com
+export FORMASSEMBLY_API_BASE=https://YOUR-INSTANCE.tfaforms.net/api_v1/
 ```
 
-On Claude Code on the web, add the same two names to the cloud environment's environment variables. When both are set, the plugin setting wins. Never write the token into a file in the project, a settings file or the chat. When the capture is finished, the person can revoke the token in FormAssembly.
+Then this line. It waits: the token is typed or pasted next, then Enter. It is not shown, and not kept in the shell's history.
+
+```bash
+read -rs FORMASSEMBLY_ACCESS_TOKEN && export FORMASSEMBLY_ACCESS_TOKEN
+```
+
+On Claude Code on the web, add the same two names to the cloud environment's environment variables. Never write the token into a file in the project, a settings file or the chat. When the capture is finished, the person can revoke the token in FormAssembly.
 
 **What `collect.py api` calls.** Every call goes through form-migrate's reader (`formassembly_api.py` and `formmigrate.sources.formassembly.api`); the token travels as the `access_token` query parameter, as FormAssembly's API reference shows.
 

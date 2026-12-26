@@ -11,6 +11,8 @@ A page design in, a published site page that a visitor can load out. The design 
 
 **The skills written `flow-tool-kit:<skill>` belong to Flow Tool Kit (Forms)**, the other plugin of the same marketplace. Load each by that full name with the Skill tool; a bare name finds nothing, because this plugin holds only the three site skills. When the session lists none of them, Flow Tool Kit (Forms) is not installed: say so in one line, build what needs none of them, name each step left waiting for it in the report, and never do that skill's work from memory ([references/files.md](references/files.md), The Forms plugin's skills).
 
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
+
 ## Rules for every run
 
 Four facts decide most of what goes wrong with an LWR site:

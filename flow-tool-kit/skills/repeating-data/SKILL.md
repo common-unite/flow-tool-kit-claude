@@ -1,6 +1,6 @@
 ---
 name: repeating-data
-description: Decides how a Flow Tool Kit form collects several of the same thing (household members, contacts, line items): a Repeater or a Table.
+description: Chooses how a Flow Tool Kit form collects several of the same thing (household members, contacts, line items): a Repeater or a Table. Use after ftk-start, before either is built.
 ---
 
 # Repeating Data

@@ -21,14 +21,17 @@ import changefind
 ToFix = changeanswers.ToFix
 LINES = ("canvas", "settings", "plan", "edit")
 # What a person calls each setting, and the key it has in the plan
-SETS = {"question": {"label": "label", "required": "required", "options": "options", "help": "help"},
-        "section": {"title": "Header_Title__c", "subtitle": "Header_Subtitle__c"},
+SETS = {"question": {"label": "label", "required": "required", "options": "options", "help": "help", "as_drawn": "as_drawn"},
+        "section": {"title": "Header_Title__c", "subtitle": "Header_Subtitle__c", "remove_rows": "Enable_Delete_Action__c", "add_rows": "Enable_New_Action__c"},
         "page": {"name": "Page_Label__c", "button": "Button_Label__c", "description": "Description__c"},
         "form": {"button": "Submit_Button_Label__c", "thank_you": "Confirmation_Page_Message__c", "subtitle": "Form_Template_Subtitle__c"}}
+ROWS = {"Enable_Delete_Action__c": "remove", "Enable_New_Action__c": "add"}
 SHAPE = """edit {"question": "<its label>", "label": "<new words>"}     (or "required": true or false, "options": [...], "help": "...")
 edit {"question": "<its label>", "after": "<the question it goes right after>"}     (a move; "after": null puts it first in its section)
 edit {"section": "<its title>", "add": {"label": "Date of birth", "type": "date", "after": "Email", "required": false}}     (a new question: its field, control and place in the submission are worked out here;
      "type": text, textarea, email, tel, date, number, currency, checkbox, or select or radio with "options": [...])
+edit {"question": "Signature", "as_drawn": true}     (a signature, picture or file question that is a plain text box on the live form gets its own box: a signature is drawn by hand)
+edit {"section": "<its title>", "remove_rows": true}     (or "add_rows"; false takes it away: whether people can remove or add a row of a repeating section)
 edit {"section": "<its title>", "title": "..."}     edit {"page": "<its name>", "name": "..."}     edit {"form": true, "button": "..."}"""
 
 
@@ -180,6 +183,9 @@ def addressed(plan: dict, edits: list) -> list:
         if not sets or set(sets) - {*SETS[kind], *(("add",) if kind == "section" else ())}:
             wrong.append(f"Edit {n} is no edit of these shapes, or of an address below:\n{SHAPE}")
             continue
+        if "as_drawn" in sets and sets["as_drawn"] is not True:
+            wrong.append(f'Edit {n}: "as_drawn" is only ever true')
+            continue
         if kind == "form":
             out += [{"at": f"template.{SETS[kind][k]}", "set": v} for k, v in sets.items()]
             continue
@@ -215,6 +221,12 @@ def already(plan: dict, edits: list) -> list:
             continue
         noun = "title" if called == "title" else {"help": "help text", "options": "list of choices", "button": "button label", "thank_you": "thank-you message"}.get(called, called)
         what = {"question": f'The question "{name}"', "section": f'The section "{name}"', "page": f'The page "{name}"', "form": "The form"}[kind]
+        if key in ROWS:
+            out.append({"line": f"{what} {'lets' if edit['set'] else 'does not let'} people {ROWS[key]} a row already, so that part needs no change.", "ask": edit.get("ask")})
+            continue
+        if key == "as_drawn":
+            out.append({"line": f"{what} has its own box already, so that part needs no change.", "ask": edit.get("ask")})
+            continue
         has = f"is {'required' if edit['set'] else 'optional'} already" if key == "required" else f"has that {noun} already" if edit["set"] else f"has no {noun} already"
         out.append({"line": f"{what} {has}, so that part needs no change.", "ask": edit.get("ask")})
     return out

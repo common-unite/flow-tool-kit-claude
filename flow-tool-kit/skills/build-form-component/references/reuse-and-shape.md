@@ -47,7 +47,7 @@ A JSON file brought in with **Form Components, Import Form Component** makes a r
 When the org has a component library, what was just created (a record or metadata component, or a field) is saved in it with the build, no question, and said in one line:
 
 ```bash
-python3 scripts/org_components.py add-built built.json --org <the org's Id> --library <its current files> --out <folder>
+python3 ../ftk-design-system/scripts/org_components.py add-built built.json --org <the org's Id> --library <its current files> --out <folder>
 ```
 
 It is ftk-design-system's script. Publish what it lists to the same artifact; a metadata deploy writes `<Name>.built.json` itself (its `references/org-components.md`, 5). This is no refresh: the library is refreshed only when the person asks.

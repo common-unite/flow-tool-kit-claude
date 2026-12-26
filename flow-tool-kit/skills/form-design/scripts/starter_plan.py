@@ -682,6 +682,8 @@ def repeater(section: dict, node: dict) -> None:
     section.update(component_type="Repeater", Min__c=1, Max__c=REPEAT_MAX, Enable_New_Action__c=True)
     if node.get("repeat_label"):
         section["New_Action_Button_Label__c"] = str(node["repeat_label"])[:80]
+    if (((node.get("section") or {}).get("actions") or {}).get("delete") or {}).get("enabled") is False:  # a Form Template whose rows nobody can remove
+        section["Enable_Delete_Action__c"] = False
     if node.get("repeat_by_spec"):  # a spec's "| repeater" on a block the source asks once: commonshape.apply reads it
         section["repeat_by_spec"] = node["repeat_by_spec"]
 

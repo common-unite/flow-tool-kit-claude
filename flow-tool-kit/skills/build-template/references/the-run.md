@@ -50,10 +50,10 @@ It lists the build mode, what was created, updated and deleted, the rules counte
 
 ## Then the component library
 
-The org's component library, when it has one, holds what was just created: after a successful create of a component (record or metadata) or a field, run this from ftk-design-system's folder, and publish the changed files it lists to the same artifact (its `references/org-components.md`, What a build creates):
+The org's component library, when it has one, holds what was just created: after a successful create of a component (record or metadata) or a field, run this, and publish the changed files it lists to the same artifact (its `references/org-components.md`, What a build creates):
 
 ```bash
-python3 scripts/org_components.py add-built built.json --org <the org's Id> --library <the library's current files> --out <folder>
+python3 ../ftk-design-system/scripts/org_components.py add-built built.json --org <the org's Id> --library <the library's current files> --out <folder>
 ```
 
 No read of the org, and never a refresh: that runs only when the person asks.

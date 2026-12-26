@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 
+import buildlist
 from addressparts import permission_field
 from sforg import OrgTimeout, quoted
 
@@ -76,7 +77,7 @@ def check(plan: dict, namespace: str | None, org, audiences=None) -> dict | None
     active site's guest user cannot read, with the sites whose guest cannot and the sets (label, API name) that open it.
     {"sites": [], "hidden": []} when there is nothing to check (no active site, no question, or a form for signed-in people only);
     None when the org did not answer a read (refused, or this account cannot read field access)."""
-    if audiences and "guest" not in audiences:
+    if audiences and "guest" not in audiences or buildlist.signed_in_only(plan):
         return {"sites": [], "hidden": []}
     wanted = questions(plan, namespace)
     if not wanted:
@@ -149,7 +150,7 @@ def facts(found: dict | None) -> list:
 
 def set_words(sets: list) -> str:
     if not sets:
-        return "no permission set opens it yet: one of your own has to, with Read on that field"
+        return "no permission set of your own opens it yet (one that came with a package may): it needs a set with Read on that field"
     shown = [f"{label} ({name})" for label, name in sets[:MOST_SETS]]
     more = len(sets) - MOST_SETS
     return "opened by " + ", ".join(shown) + (f" and {more} more" if more > 0 else "")
