@@ -34,6 +34,10 @@ Stop = brandkit.Stop
 
 # ---- commands and names ---------------------------------------------------------------------------------------------------
 
+CONNECTED = "An org is connected when a Salesforce connector is in this chat's tools, used so far or not, or this project works with an org. A project with no flow-tool-kit.json says nothing about it."
+NO_AND_MORE = re.compile(r"(?:no|nope|not|don'?t|do not|leave)\b", re.I)
+
+
 def script(name, *parts):
     """One command to print: this skill's script by its path, each part quoted for the shell."""
     return " ".join(["python3", shlex.quote(str(HERE / name)), *(shlex.quote(str(p)) for p in parts)])
@@ -150,7 +154,9 @@ def start(org, site=None, program=None, previous_file=None, brands="_brand"):
     lines = [f"Your first reply in this chat opens with this line, by itself, before anything else you say: {siblings.version_line()}",
              f"The brand's folder, for every command: {folder}"]
     if previous:
-        lines.append(f"An update of version {previous.get('version')}: what the kit has stays, unless the person changes it.")
+        lines += [f"An update of version {previous.get('version')}: what the kit has stays, unless the person changes it.",
+                  f"Your first reply says which kit this is, \"{brandkit.title(previous)}\". Other kits are in the account: it names them too (\"You also have <its title>.\"), and gives no reason for the pick that the person did not give. "
+                  "More than one fits their words: ask which one first."]
         if in_a_system(previous_file):
             lines += ["They named what to change (a color, the corners, a font): no website and no picker. Run this, and go on with what it prints:",
                       "  " + script("make_picker.py", folder, "--no-page", *kept), "They want to look at the website or choose again:"]
@@ -575,6 +581,9 @@ class Route:
             return 1, [f"Nothing is saved: {why if self.changed else 'nothing changes'}. The draft as it is now, for the person to see before their yes:", *self.draft()]
         if plainyes.is_plain(words):
             return 0, self.save()
+        if self.same and (asked_for := self.asked_for()) and NO_AND_MORE.match(words):
+            asked.unlink(missing_ok=True)
+            return 1, self.no_to_some(words, asked_for)
         said = [*dict.fromkeys([*self.replies(), words])]
         asked.write_text(json.dumps({"id": self.id(), "replies": said}, ensure_ascii=False) + "\n", encoding="utf-8")
         does = f"save \"{brandkit.title(self.kit)}\" with " + (f"what the draft lists: {'; '.join(self.changes())}" if self.previous and not self.unvouched else "the values the draft lists")
@@ -583,6 +592,25 @@ class Route:
                    self.picks_command() + " --set=<key>=<value>", self.command(*self.answers()),
                    "It asks for nothing a kit holds, or you cannot tell what: say this, word for word, and end the turn:", "  " + plainyes.one_line(words, does),
                    "On their next reply run:", self.yes()]
+
+    def asked_for(self):
+        """{pick: the line of the draft it makes}, for each change they named in this chat."""
+        lines, out = self.changes(), {}
+        for key in self.picks.get("set") or []:
+            label = kitupdate.LABELS.get(kitupdate.PICKS.get(key, key)) or brandkit.ROLE_LABELS.get(key) or key
+            out[key] = next((x for x in lines if x.startswith((f"{label}:", f"{label},"))), None)
+        return {key: x for key, x in out.items() if x}
+
+    def no_to_some(self, words, asked_for):
+        """A no that says what it is about (issue 817: "no, leave the buttons alone" dropped the corners too, which had to be asked for again). Which change it names is the chat's to read: a line
+        says the words a change was asked with, which are often the ones the no uses."""
+        with_words = self.picks.get("askedWith") or {}
+        each = [x for key, line in asked_for.items() for x in (f"  {line}" + (f' (they asked for it with: "{plainyes.quoted(with_words[key])}")' if with_words.get(key) else ""), "  " + self.picks_command(f"--drop={key}"))]
+        return [f"Nothing is saved: \"{plainyes.quoted(words)}\" is a no, and it says to what.",
+                "Drop the change it names, and that one alone: run the command under it.", *each,
+                "Then run this. What is left gets its own draft and its own question: show both in this reply, and say in one line what you dropped. Nothing is left: say that nothing is saved, and end the turn.", self.command(*self.answers()),
+                "It asks for another value in its place: write that one instead, and run the same command after it:", self.picks_command() + " --set=<key>=<value>",
+                "It names none of them, or you cannot tell which: ask which one to leave out, by its name, and end the turn. It says no to all of them: run each command, say that nothing is saved, and end the turn."]
 
     def name_commands(self):
         return [self.picks_command() + ' --name="<the real name>"', self.command()]
@@ -608,7 +636,7 @@ class Route:
         lines += ["Next, in this order:", "  " + script("brand_assets.py", out),
                   "  " + script("brand_system.py", "build", out, "--out", out / "brand", *([f"--system={near(self.system)}"] if self.system else []))]
         lines += [x for x in [plainyes.not_acted_on(self.replies())] if x]
-        lines += ["No org connected: when it is published, say so and ask nothing more. An org connected: in the reply that says it is published, ask this one question, and end the turn:",
+        lines += [f"{CONNECTED} No such org: when it is published, say so and ask nothing more. One is there: in the reply that says it is published, ask this one question, and end the turn:",
                   question("With an org connected: where it goes", self.org), "Only A or B leads to the org: A is step 6 without --org-wide; B, only when their words say org-wide, is step 6 with --org-wide. Step 6 asks for its own yes before it writes. "
                   "C: nothing more. D: a change of the saved kit, with a draft of its own. Anything else (a thank you, another subject) is none of them: nothing goes into the org, and you ask again when it comes up."]
         return lines

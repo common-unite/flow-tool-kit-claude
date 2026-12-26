@@ -96,6 +96,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under 
 from sforg import BuildError, quoted  # noqa: E402
 from readanswer import (with_earlier, NO, announced, as_asked, build_new, later_steps, library_named, odd, offered, one_line, org_names, plain, reads, repeats, reused_by_default, unseen,
                         why_not, without_org, yes_pattern)  # noqa: E402,F401  whether an answer is a yes: the other scripts call these on this one
+from connectorskill import DISCOVER, SKILL_SENTENCE, how_sent, never_sent, skill_kind, skill_words, wants_skill  # noqa: E402,F401  the connector's own skillId
 import headings  # noqa: E402  which org answers for its Form Style (issue 740)
 import builtrecord  # noqa: E402  the plan's own record of what was built (issue 726)
 import plainyes  # noqa: E402  the one rule for a yes
@@ -360,62 +361,6 @@ def is_refusal(answer) -> bool:
     if made or codes & UNSURE or any(s >= 500 or s in UNSURE_STATUS for s in statuses) or any(UNSURE_WORDS.search(x) for x in texts):
         return False
     return said_no or bool(codes) or any(400 <= s < 500 for s in statuses)  # a flow's save says it was not made with isSuccess false, on a 201
-
-
-SKILL_SENTENCE = "'skillId' is required for this API. Call discover or describe, then pass the 'sor_id' of the skill you execute as 'skillId'"
-AN_ADDRESS = re.compile(r"(?:https://[^\s?#]+)?/[^\s?#]*")
-
-
-def wants_skill(answer) -> bool:
-    """Only the connector's own refusal, as it was recorded: an object with error_code INVALID_ARGUMENT, status_code 400 and that one
-    sentence as its message, in the connector's envelope or not, and nothing else in any value. The connector refused before Salesforce
-    saw anything, so nothing was written. Anything more, or in any other shape, is an answer like any other."""
-    statuses: list = []
-    while True:
-        if isinstance(answer, str):
-            try:
-                answer = json.loads(answer)
-            except ValueError:
-                return False
-        if isinstance(answer, list):
-            if len(answer) != 1:
-                return False
-            answer = answer[0]
-            continue
-        if not isinstance(answer, dict):
-            return False
-        answer = {k: v for k, v in answer.items() if v is not None and v != "" and v != [] and v != {}}
-        if "status_code" in answer:
-            statuses.append(answer.pop("status_code"))
-        if not AN_ADDRESS.fullmatch(str(answer.pop("url", "/"))) or answer.pop("isError", True) is not True:
-            return False
-        if set(answer) == {"type", "text"} and answer["type"] == "text":
-            answer = answer["text"]
-        elif len(answer) == 1 and set(answer) <= {"body", "result", "error", "content"}:
-            answer = next(iter(answer.values()))
-        else:
-            return bool(statuses) and all(type(s) is int and s == 400 for s in statuses) and answer in ({"error_code": "INVALID_ARGUMENT", "message": SKILL_SENTENCE + end} for end in (".", ""))
-
-
-# The words that find the connector's skill for each kind of change (run 3): words only, its Id is always the connector's own answer
-DISCOVER = {"field": "generate and validate a Salesforce custom field", "access": "permission sets", "record": "create an sObject record via headless",
-            "flow": "Flow Builder save and flow activation", "action": "run a custom invocable Apex action"}
-
-
-def skill_kind(request: dict) -> str:
-    kind = request.get("type") or (request.get("params") or {}).get("type")
-    if kind == "CustomField":
-        return "field"
-    if request.get("object") in ("Flow", "FlowDefinition"):
-        return "flow"
-    if "/actions/custom/" in str(request.get("path")):
-        return "action"
-    return "access" if kind == "PermissionSet" or request.get("object") in ("FieldPermissions", "PermissionSetAssignment", "SetupEntityAccess") else "record"
-
-
-def skill_words(request: dict) -> str:
-    return (f"the connector wants its own skillId for this: run its discover once with \"{DISCOVER[skill_kind(request)]}\" and describe what it finds, in order, until one "
-            f"names the very address it goes to, {request['path'].removeprefix(API).split('/{{', 1)[0]}: never the first hit because it is first (read only, and no answer is saved), ")
 
 
 def skill_first(state: dict, step: str, answer) -> dict | None:
@@ -1021,9 +966,8 @@ def another_form_line(name: str) -> str:
     return f"Your org already has a form named {name}: this makes another one."
 
 
-def build_ask(org: str, template: dict, pages: list, requests: list, left: list, same_name: list, reused: list, rebuild: bool,
-              resume: bool = False, texts: dict | None = None, dropped: list | None = None) -> str:
-    """The build's own question: the org and every record. dropped: the questions it takes off sections that are there (questions_dropped)."""
+def build_ask(org: str, template: dict, pages: list, requests: list, left: list, reused: list, resume: bool = False, texts: dict | None = None, dropped: list | None = None) -> str:
+    """The question of a change to a form that is there: the org and every record. dropped: the questions it takes off its sections (questions_dropped). A new form's is newquestion.ask."""
     writes = [r for r in requests if r["kind"] != "read"]
     made, changed = sum(r["kind"] == "create" for r in writes), sum(r["kind"] == "update" for r in writes)
 
@@ -1032,21 +976,16 @@ def build_ask(org: str, template: dict, pages: list, requests: list, left: list,
 
     lines = [f"- Form Template: {template.get('Name')}"]
     steps = {r["step"] for r in writes}
-    if rebuild:  # only what is written: a page with nothing to save is not listed (issue 723)
-        pages = [(n, page, [s for m, s in enumerate(sections, 1) if f"page:{n}/section:{m}" in steps]) for n, (page, sections) in enumerate(pages, 1)
-                 if any(x == f"page:{n}" or x.startswith(f"page:{n}/") for x in steps)]
-    else:
-        pages = [(n, page, sections) for n, (page, sections) in enumerate(pages, 1)]
+    # only what is written: a page with nothing to save is not listed (issue 723)
+    pages = [(n, page, [s for m, s in enumerate(sections, 1) if f"page:{n}/section:{m}" in steps]) for n, (page, sections) in enumerate(pages, 1)
+             if any(x == f"page:{n}" or x.startswith(f"page:{n}/") for x in steps)]
     lines += [f"- {page_name(n, page.get(N + 'Page_Label__c'))}" + (f": {titles(sections)}" if sections else "") for n, page, sections in pages]
-    notes = [] if rebuild else ["Flow Tool Kit adds a Pre-fill Template for a new form by itself: one Form Submission record."]
-    notes += [reused_line(reused)] if reused else []
-    notes += [ACTIVE] if not rebuild and template.get(N + "IsActive__c") else []
-    notes += [another_form_line(template.get("Name"))] if same_name and not rebuild else []
+    notes = [reused_line(reused)] if reused else []
     notes += stays_line(left)
     notes += [f"It takes {'this question' if len(dropped) == 1 else 'these questions'} off the form, as the design no longer has "
               f"{'it' if len(dropped) == 1 else 'them'}: {'; '.join(dropped)}."] if dropped else []
     notes += becomes_words(texts or {})
-    verb = "finish" if resume else "update" if rebuild else "build"
+    verb = "finish" if resume else "update"
     count = f"{changed} record{'s' if changed != 1 else ''} updated:\n" if verb == "update" and not made else \
         f"{made} record{'s' if made != 1 else ''} created and {changed} filled in or updated, one at a time:\n"
     return (f"{verb.capitalize()} this form in {org}? {count}" + "\n".join(lines) + "\n" + " ".join(notes + ["Nothing is deleted."]) + f"\nShall I {verb} it in {org}?")
@@ -1655,6 +1594,7 @@ def give(state: dict, file: str = "<this file>") -> dict:
     state.setdefault("given", {})[request["step"]] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     keys = ("step", "kind", "method", "path", "params", "soql", "tooling", "body", "say")
     out = {**fill({k: request[k] for k in keys if k in request}, state["ids"]), "of": f"{state['requests'].index(request) + 1} of {len(state['requests'])}"}
+    out.update(how_sent(request))
     more = reads_with(state, request)
     if request["kind"] != "read":
         handed(state, [request], out)
@@ -2028,6 +1968,8 @@ def refused(state: dict, step: str, error, answer=None, looked_at: bool = False)
     if wanted:
         return wanted
     error = error or (words(answer) if answer is not None else "")
+    if not is_refusal(error) and never_sent(state, find(state, step), error, answer):
+        return look_first(state, step)
     if find(state, step)["kind"] != "read" and not is_refusal(error if answer is None else answer):
         return unclear(state, step, str(error), looked_at=True)
     if ownheader.is_it(find(state, step)):  # never what stops a build
@@ -2097,6 +2039,8 @@ def unclear(state: dict, step: str, error: str, new_id: str | None = None, looke
     wanted = skill_first(state, step, error) if not new_id and not looked_at else None
     if wanted:
         return wanted
+    if not new_id and not is_refusal(error) and never_sent(state, request, error, None):
+        return look_first(state, step)
     state.pop("out", None)
     try:
         reads = looks(state, request, new_id)
@@ -3371,11 +3315,12 @@ def as_designed(later: list) -> str:
     """How the opening's own sentence ends. A section that reuses a component holds only its name, so its read back says nothing of what the
     component asks: that comparison is the follow-up's (buildtemplate.py reused_follow_up), and "designed" is said only when it found nothing."""
     row = next((r for r in later if "not_as_designed" in r), {})
-    differ, unseen = row.get("not_as_designed") or [], row.get("not_compared") or []
-    if not differ and not unseen:
+    differ, unseen, widths = (row.get(k) or [] for k in ("not_as_designed", "not_compared", "widths_unread"))
+    if not differ and not unseen and not widths:
         return "designed, field by field."
     return ("sent, field by field." + ("\nNot as designed, because a reused component shows its own questions:\n" + "\n".join(f"- {d}" for d in differ) if differ else "")
-            + (f"\nNot compared with the design: what the reused component asks in {', '.join(unseen)}." if unseen else ""))
+            + (f"\nNot compared with the design: what the reused component asks in {', '.join(unseen)}." if unseen else "")
+            + (f"\nNot compared with the canvas: how wide each question is in {', '.join(widths)}. It keeps the widths your component gives it." if widths else ""))
 
 
 def closing(state: dict) -> dict:
@@ -3751,7 +3696,7 @@ def main(argv=None) -> int:
         if own_plan:  # what these steps write in it is theirs; an edit of anybody else's since leaves another design (issue 740)
             state["plan_is"] = bound_to(json.loads(plan_file.read_text(encoding="utf-8")))
         for part in (out, out.get("then") or {}):
-            for k in ("next", "canvas"):
+            for k in ("next", "canvas", "send"):
                 if isinstance(part.get(k), str):
                     part[k] = part[k].replace("<this file>", shlex.quote(str(path)))
     except Steps as error:  # a person watching sees a failed step for any other exit code

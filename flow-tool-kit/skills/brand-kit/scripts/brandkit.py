@@ -53,7 +53,7 @@ import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # found under python3 -I too
 from site_styles import google_families, google_fonts_href, link_covers  # noqa: E402
-from brandvalues import IMAGE_FILE, IMAGE_ROLES  # noqa: E402,F401
+from brandvalues import IMAGE_FILE, IMAGE_ROLES, SYSTEM_FONTS  # noqa: E402,F401
 
 TEXT_ON_BACKGROUND = "#1b1f24"  # the darkest body text a form shows on a tinted background
 ASSET_NAME = re.compile(r"^[A-Za-z](?:[A-Za-z0-9]|_(?!_))*$")
@@ -63,9 +63,6 @@ PLACEHOLDER = re.compile(r"^(?:(?:my|our|your|the|an?|this|sample|example|test|d
                          r"(?:\s+name)?$|^(?:tbd|unknown|placeholder|untitled)\b|^\[.*\]$|^<.*>$", re.I)
 ROLE_LABELS = {"logo": "Logo", "logoAlternate": "Logo Alternate", "favicon": "Favicon", "banner": "Banner", "tile": "Tile"}
 SERIF_HINT = re.compile(r"serif|garamond|georgia|merriweather|playfair|lora|baskerville|caslon|times|bodoni|crimson|libre|slab|roboto slab|pt serif|noto serif|source serif|cormorant|spectral", re.I)
-
-
-SYSTEM_FONTS = {"arial", "helvetica", "helvetica neue", "georgia", "times", "times new roman", "verdana", "tahoma", "trebuchet ms", "segoe ui", "courier new"}
 
 
 # ---- reading picks ----------------------------------------------------------------------------------------------------
@@ -561,7 +558,7 @@ def picks_file(a):
     import kitroute
     candidates = load(a.candidates)
     again = lambda *more: "  " + kitroute.script("brandkit.py", "picks", a.candidates, "--out", a.out, *more)
-    if a.numbers is None and not (a.set or a.name):
+    if a.numbers is None and not (a.set or a.name or a.drop):
         raise Stop("Say what to write. For every recommendation run:\n" + again("--numbers=") + "\nFor a change of the picks that are there:\n" + again() + " --set=<key>=<value>")
     if a.numbers is None and not pathlib.Path(a.out).is_file():
         raise Stop(f"{a.out} is not there yet. Read the document the picker saved into it, or, on \"go with your recommendations\", run:\n" + again("--numbers="))
@@ -571,6 +568,13 @@ def picks_file(a):
     if a.name:
         picks["brandName"] = a.name
         picks.pop("placeholder", None)
+    for key in a.drop:  # said no to: the saved kit's value stays (issue 817)
+        if key not in (picks.get("set") or []):
+            raise ValueError(f"--drop {key}: no change of it was asked for. The changes are {', '.join(picks.get('set') or ['none'])}")
+        picks["set"] = [k for k in picks["set"] if k != key]
+        for held in (picks, picks.get("names") or {}, picks.get("askedWith") or {}):
+            held.pop(key, None)
+    said = (kitroute.read_json(pathlib.Path(a.out).with_name(kitroute.ASKED)).get("replies") or [])[-1:] if a.set else []  # the reply to the last draft that asked for this
     here = lambda value: str(pathlib.Path(value).resolve()) if isinstance(value, str) and "://" not in value and not value.isdigit() and pathlib.Path(value).is_file() else value
     for item in a.set:
         key, _, value = item.partition("=")
@@ -595,6 +599,8 @@ def picks_file(a):
         if key == "brandName":
             picks.pop("placeholder", None)
         picks["set"] = [k for k in picks.get("set") or [] if k != key] + [key]  # said in the draft: not the picker's
+        if said:
+            picks["askedWith"] = {**(picks.get("askedWith") or {}), key: str(said[0])}
         if key == "voice" and isinstance(read, dict):  # the lists it names; the others stay
             picks[key] = {**(picks_voice(candidates, a) or {}), **read}
         picks["names"] = {**(picks.get("names") if isinstance(picks.get("names"), dict) else {}), key: pick_name(candidates, key, picks[key])}
@@ -651,6 +657,7 @@ def command(argv=None):
     p.add_argument("candidates")
     p.add_argument("--numbers", help='the person\'s answer, "2 8 11"; "" keeps every recommendation; left out, the file as it is, for --set')
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="one pick the person asked for, such as primary=#2f6b3a; null picks nothing (repeatable)")
+    p.add_argument("--drop", action="append", default=[], metavar="KEY", help="a change they said no to, taken out of the picks: the saved kit's value stays (repeatable)")
     p.add_argument("--name", help="the brand name, when the person gave or corrected it")
     p.add_argument("--out", required=True, help="the picks.json to write, in the brand's folder")
     p = sub.add_parser("confirm", help="brand-kit.json from the picks: a draft, then confirmed on the person's yes")

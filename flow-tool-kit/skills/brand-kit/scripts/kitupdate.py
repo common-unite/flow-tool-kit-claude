@@ -25,6 +25,9 @@ LABELS = {"brandName": "Name", "source": "Website", "programPage": "Program page
           "voice.avoid": "Avoid", "voice.sampleHeadings": "Sample headings", "voice.sampleButtons": "Sample buttons"}
 
 
+PICKS = {**{k: f"colors.{k}" for k in COLORS}, **{k: f"style.{k}" for k in STYLES}, "bodyFont": "fonts.body", "headingFont": "fonts.heading", "fontsHref": "fonts.href"}  # a pick: what it sets in the kit
+
+
 def shown(kit):
     """The saved kit's values as the picker shows them: {pick: value}, None for one the kit does not have."""
     colors, fonts, style = (kit.get(k) or {} for k in ("colors", "fonts", "style"))
@@ -224,6 +227,12 @@ def changes(previous, kit, files):
             for part in dict.fromkeys([*(old or {}), *(new or {})]):
                 was, now = (old or {}).get(part), (new or {}).get(part)
                 follows = key == "fonts" and part.endswith("Stack") and (old or {}).get(part[:-5]) != (new or {}).get(part[:-5])  # said with its font
+                if key == "colors" and part == "primaryOriginal" and (old or {}).get("primary") != (new or {}).get("primary"):
+                    continue  # the note of what the brand color was darkened from: said with that color, never as a change somebody asked for (issue 817)
+                if key == "colors" and part == "primary" and was != now and (old or {}).get("primaryOriginal") != (new or {}).get("primaryOriginal"):
+                    before, after = (old or {}).get("primaryOriginal"), (new or {}).get("primaryOriginal")
+                    out += [line(LABELS["colors.primary"], was, now)[0] + (f" (darkened from {after})" if after else f" ({before}, the color it was darkened from, is no longer noted in the kit)")]
+                    continue
                 if was != now and not follows:
                     out += line(LABELS.get(f"{key}.{part}", f"{key}.{part}"), was, now)
         else:

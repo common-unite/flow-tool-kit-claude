@@ -345,6 +345,8 @@ def _component_asks(plan: dict, facts) -> None:
             if theirs:
                 held.add(_own(own["field"]))
                 own["required"] = theirs["required"]
+                if theirs.get("width"):
+                    own["width"] = theirs["width"]  # so the canvas draws it (issue 816)
                 if theirs["label"] and "{{" not in theirs["label"]:
                     own["label"] = theirs["label"]
         before = {_own(a.get("field")): a for a in holds.get("adds") or []}

@@ -288,10 +288,11 @@ def known_gaps(plan: dict) -> tuple[list, list]:
     return gaps, left
 
 
-def compare(plan: dict, built: dict, notes: list | None = None, setup: list | None = None) -> list[tuple]:
+def compare(plan: dict, built: dict, notes: list | None = None, setup: list | None = None, apart: list | None = None) -> list[tuple]:
     """Mismatches as (where, what, plan, built). notes collects what could not be compared (a metadata component whose
     design is not stored as JSON): check those in Form Builder. What the build left out until deployed is not a mismatch,
-    and neither is a planned option the org lacks: setup collects those, the values to add in Setup."""
+    and neither is a planned option the org lacks: setup collects those, the values to add in Setup. apart collects what a
+    reused component shows otherwise than the canvas by its own settings, which no build changes (issue 816)."""
     rows: list = []
     pending, _ = left_out(plan)
     notes = notes if notes is not None else []
@@ -376,9 +377,13 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
                 if decision == "reuse":  # the component's own questions, labels and required marks, against the plan's
                     real = (stored or {}).get("from_metadata") or [
                         {"field": bt.formchoices.field_name(f), "label": get(f, "customLabel__c") or None,
-                         "required": bool(get(f, "required__c"))} for f in built_fields(stored or {})]
+                         "required": bool(get(f, "required__c")), "width": reusedcomponent.width(f)} for f in built_fields(stored or {})]
                     said = reusedcomponent.differences({"fields": as_built(section.get("fields") or [], pending)}, component, real) if real else []
                     own = f"reused component {reusedcomponent.label({**(component.get('catalog_match') or {}), 'name': wanted})}"
+                    wide, unread = reusedcomponent.widths(section, component, real)
+                    if wide and apart is not None:
+                        apart.append(f"{section.get('Header_Title__c') or section.get('Title__c') or 'a section'}: {wide}")
+                    notes += [f"{spot}: {own}: how wide some of its questions are"] if unread else []
                     notes += [f"{spot}: {own}: {d}, which the plan does not list" for d in said if d.startswith("it also asks")]
                     rows += [(spot, own, "as the plan says", d) for d in said if not d.startswith(("it also asks", "it does not ask"))]  # one it lacks is a row below
                 if (stored or {}).get("from_metadata"):
@@ -411,12 +416,17 @@ def compare(plan: dict, built: dict, notes: list | None = None, setup: list | No
     return rows
 
 
+APART = "Not as the canvas shows, because a reused component keeps its own settings (nothing to fix: say it in the reply):"
+
+
 def markdown(rows: list, gaps: list, notes: list | None = None, left: list | None = None, setup: list | None = None,
-             said: str | None = None) -> str:
+             said: str | None = None, apart: list | None = None) -> str:
     lines = ["# Round trip: plan vs built", "", f"{len(rows)} mismatches.", "", said or bt.CHECK_IT, ""]
     if rows:
         lines += ["| Where | What | Plan | Built |", "|---|---|---|---|"]
         lines += [f"| {w} | {k} | {str(a).replace('|', '/')} | {str(b).replace('|', '/')} |" for w, k, a, b in rows]
+    if apart:
+        lines += ["", APART, ""] + [f"- {x}." for x in apart]
     if left:
         lines += ["", "Left out until deployed (records mode; rebuild once the new fields are in the org):", ""] + [f"- {x}" for x in left]
     if setup:
@@ -443,16 +453,19 @@ def main(argv=None):
         built = read_org(Org(args.org), template_id, plan)
     except BuildError as error:
         sys.exit(f"roundtrip: {error}")
-    notes, setup = [], []
-    rows = compare(plan, built, notes, setup)
+    notes, setup, apart = [], [], []
+    rows = compare(plan, built, notes, setup, apart)
     gaps, left = known_gaps(plan)
     out = path.parent / "roundtrip.md"
     review = (plan.get("build") or {}).get("review_page") or {}
     if review and not review.get("redrawn"):
         notes.append(review.get("say") or reviewpage.STALE)
-    out.write_text(markdown(rows, gaps, notes, left, setup, rendered.say(plan)))
+    out.write_text(markdown(rows, gaps, notes, left, setup, rendered.say(plan), apart))
     print(f"{len(rows)} mismatches" + (f", {len(left)} left out until deployed" if left else "") +
-          (f", {len(setup)} waiting for picklist values in Setup" if setup else "") + f" -> {out}")
+          (f", {len(setup)} waiting for picklist values in Setup" if setup else "") +
+          (f", {len(apart)} not as the canvas shows" if apart else "") + f" -> {out}")
+    if apart:
+        print("\n".join([APART, *(f"- {x}." for x in apart)]))
     if review and not review.get("redrawn"):
         print(review.get("say") or reviewpage.STALE)
     print(rendered.say(plan))

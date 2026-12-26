@@ -15,6 +15,8 @@ WEIGHTS = ("normal", "bold", "100", "200", "300", "400", "500", "600", "700", "8
 BUTTONS = ("filled", "outline")
 FAMILY = re.compile(r"[^\W_][\w .&+-]{0,79}")
 STACK_ITEM = re.compile(r"'[^\W_][\w .&+-]{0,79}'|-?[A-Za-z][A-Za-z0-9 -]{0,79}")
+# Fonts a computer has by itself: any other one shows only where the page loads it
+SYSTEM_FONTS = {"arial", "helvetica", "helvetica neue", "georgia", "times", "times new roman", "verdana", "tahoma", "trebuchet ms", "segoe ui", "courier new"}
 HREF = re.compile(r"https://[A-Za-z0-9](?:[A-Za-z0-9.-]{0,250}[A-Za-z0-9])?(?::[0-9]{1,5})?/[A-Za-z0-9._~/?#\[\]@!$&*+,;=:%|-]{0,1500}")
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 PREFIX = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")

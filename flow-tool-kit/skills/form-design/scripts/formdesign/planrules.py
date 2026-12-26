@@ -409,7 +409,7 @@ def facts(plan: dict, ir: dict | None) -> str:
     placed = [f for _, _, f in conditions.iter_fields(plan)]
     template = plan.get("template") or {}
     parts = [f"{len(pages(plan))} page(s)"]
-    asked = source_questions(ir)
+    asked, brief = source_questions(ir), str((plan.get("source") or {}).get("platform") or "").lower() == "brief"  # no document came with it, so nothing is called their original (issue 814)
     # One count that adds up (issue 465: "39, 37 + 2 folded, 41" read as three counts): the form's questions are the
     # source's own on it plus what the form's blocks add, each kind named
     if asked:
@@ -422,7 +422,10 @@ def facts(plan: dict, ir: dict | None) -> str:
         extra = [f for f in placed if f.get("source_id") not in ids and not columns[id(f)]]
         own = sum(len(columns[id(f)]) or 1 for f in placed) - len(extra)
         kinds = [kind for kind in dict.fromkeys(added_kind(f) for f in extra)]
-        parts.append(f"the form asks {own + len(extra)} question(s): {own} of your original's {len(asked)}"
+        unasked = {d.get("source_id") for d in plan.get("dropped") or [] if unasked_statement(plan, d)} & dropped if brief else set()
+        parts.append(f"the form asks {own + len(extra)} question(s)"  # which of them the person named is nowhere: the chat chose the rest
+                     + (f" and leaves out {dropped_names(plan, asked, unasked)}" if unasked else "") if brief else
+                     f"the form asks {own + len(extra)} question(s): {own} of your original's {len(asked)}"
                      + (f" ({len(dropped)} left out or asked inside another question: {dropped_names(plan, asked, dropped)})" if dropped else "")
                      + (f", {left} not placed yet" if left else "")
                      + (f", and {len(extra)} the form adds ({', '.join(kinds)})" if extra else ""))
@@ -465,10 +468,10 @@ def facts(plan: dict, ir: dict | None) -> str:
         parts.append(f"the rules, in these words alone: \"{told}\"")
     elif rules and marked and marked != rules:
         # One "when" on several questions is one rule and several tags: the canvas showed 8 tags beside "6 rules" (issue 467)
-        parts.append(f"{rules} show-and-hide rule(s) from your original, tagged on {marked} questions or sections of the canvas: "
+        parts.append(f"{rules} show-and-hide rule(s){'' if brief else ' from your original'}, tagged on {marked} questions or sections of the canvas: "
                      f"say \"{rules} rule{'' if rules == 1 else 's'} showing {marked} questions or sections\", the only rule count to say")
     elif rules:
-        parts.append(f"{rules} show-and-hide rule(s) from your original, the read's count: the only rule count to say")
+        parts.append(f"{rules} show-and-hide rule(s){'' if brief else ' from your original'}, the read's count: the only rule count to say")
     parts.append("Save Progress " + ("on" if template.get("Allow_Save_Progress__c") else "off"))
     for assumed in (signature_assumption(plan), address_assumption(plan)):
         if assumed:
@@ -1611,11 +1614,13 @@ def _norm(text) -> str:
 def row_problems(plan: dict, ir: dict | None = None) -> tuple[list[str], list[str]]:
     """With the original look, the fields the source prints on one line stay on one grid row (field `source_row`, the
     line's number on the page). A row whose large widths pass 12 splits the source's line; a row short of 12 lets the next
-    line's first field climb onto it. Known-length answers (a date, a phone, a ZIP) stay narrow so free text gets the room."""
+    line's first field climb onto it. Known-length answers (a date, a phone, a ZIP) stay narrow so free text gets the room.
+    Not for a section that reuses a component: its widths are the component's, not the plan's to change (issue 816)."""
     errors, warnings = [], []
     if not is_original(plan):
         return errors, warnings
     recorded = False
+    reused = {c.get("key") for c in plan.get("components") or [] if c.get("decision") == "reuse"}
     for _, _, _, section, where in _sections(plan):
         runs: list[tuple] = []
         for field in section.get("fields") or []:
@@ -1627,7 +1632,7 @@ def row_problems(plan: dict, ir: dict | None = None) -> tuple[list[str], list[st
                 runs[-1][1].append(field)
             else:
                 runs.append((row, [field]))
-        for i, (row, run) in enumerate(runs):
+        for i, (row, run) in enumerate(runs if section.get("component") not in reused else []):
             if row is None or any(not isinstance(large(f), int) for f in run):
                 continue  # no source line recorded, or a shrink width: content decides the row
             total = sum(large(f) for f in run)

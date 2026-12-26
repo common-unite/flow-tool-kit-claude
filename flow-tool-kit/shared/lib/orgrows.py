@@ -105,18 +105,20 @@ def clean(row):
 
 
 def asks(fields_rows, settings_rows) -> list[dict]:
-    """What each metadata component asks, from the two reads the library makes of it already: the fields' rows and their settings. Of the settings only the label a build says is kept."""
+    """What each metadata component asks, from the two reads the library makes of it already: the fields' rows and their settings. Of the settings only what a build says is kept: the label, and
+    how wide the question is (issue 816)."""
     settings = {str(part(r, "QualifiedApiName")): r for r in settings_rows}
     out = []
     for r in fields_rows:
         own = settings.get(str(part(r, "QualifiedApiName"))) or {}
         try:
-            label = (json.loads(part(own, N + "config__c") or "{}") or {}).get(N + "customLabel__c")
+            config = json.loads(part(own, N + "config__c") or "{}") or {}
+            said = {k: config[k] for k in (N + "customLabel__c", N + "widthLarge__c") if config.get(k)}
         except (ValueError, AttributeError):
-            label = None
+            said = {}
         out.append({N + "Form__r": {"QualifiedApiName": part(r, N + "Form__r.QualifiedApiName")}, N + "fieldName__r": {"QualifiedApiName": part(r, N + "fieldName__r.QualifiedApiName")},
                     N + "required__c": part(own, N + "required__c") in (True, "true"), N + "Delete__c": part(r, N + "Delete__c") in (True, "true"),
-                    N + "config__c": json.dumps({N + "customLabel__c": label}) if label else None, N + "position__c": part(r, N + "position__c")})
+                    N + "config__c": json.dumps(said) if said else None, N + "position__c": part(r, N + "position__c")})
     return out
 
 

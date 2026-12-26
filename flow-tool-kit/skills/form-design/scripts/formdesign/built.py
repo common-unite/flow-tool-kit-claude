@@ -256,3 +256,10 @@ def indicator(written: dict, page_count: int) -> str | None:
     if kind == "vertical":
         return kind
     return kind if kind in ("base", "path", "footer base", "footer path") and total >= 3 else None
+
+
+def step_labels(written: dict, labels: list) -> list:
+    """The steps the indicator names: every page's label, and the review screen's when the form has one. In stages mode the vertical list names the
+    pages alone: formTemplate's stageIndicatorSteps leaves the review screen out there, and the other kinds list every page it has, that one too."""
+    pages_alone = not written.get("Enable_Review_Screen__c") or written.get("Stages_Mode__c") and written.get("Stage_Indicator_Type__c") == "vertical"
+    return labels if pages_alone else [*labels, written["Review_Page_Label__c"]]

@@ -43,6 +43,7 @@ The run adds how to reply. **The person's reply goes back word for word** in `--
 |---|---|
 | A plain yes ("yes", "ok, go ahead") | Saves, and prints steps 4 and 5 |
 | A plain no | Saves nothing and drops the draft with its picks |
+| A no to one change of several ("no, leave the buttons alone") | Saves nothing. Only the change it names is dropped, by the command the run prints (`brandkit.py picks` with `--drop=<key>`), and what is left is a new draft with its own question in the same reply |
 | Anything else ("yes, and make the font bigger") | Saves nothing. What it asks for goes into the picks, and a new draft gets its own yes |
 | No reply given, `<their reply>` left as it is, or an id that is not this draft's | Saves nothing, and prints the draft and its question again |
 
@@ -70,7 +71,7 @@ Then Other and Additional information.
 
 Someone who picks org-wide to have the brand on the next form built here is told that the kit does that, not the org-wide answer: a later design finds the kit in this Claude account and asks whether to use it.
 
-**With no org connected,** or none recorded in `flow-tool-kit.json`, this question is not asked: there is nothing in it to choose. Say in one line, once it is published: "Kept as your <Organization> brand kit in Claude, private to you. Its pictures go into an org when one is connected, and I'll ask then where the brand goes. Tell me if you want anything changed." Ask it, and run step 6, when an org is first connected for this kit.
+**An org is connected** when a Salesforce connector is in this chat's tools, used so far or not, or the project works with an org. A missing `flow-tool-kit.json` says nothing about it. **With none,** this question is not asked: there is nothing in it to choose. Say in one line, once it is published: "Kept as your <Organization> brand kit in Claude, private to you. Its pictures go into an org when one is connected, and I'll ask then where the brand goes. Tell me if you want anything changed." Ask it, and run step 6, when an org is first connected for this kit.
 
 ## The options of confirm
 

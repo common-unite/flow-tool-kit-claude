@@ -37,5 +37,5 @@ Claude Code only (in chat: form-design's `references/chat.md`, A canvas link in 
 
 | What happened | Say |
 |---|---|
-| No artifacts tools in this session | "I can't open canvases from this session. Sign in to Claude Code with your claude.ai account (`/login`), then say "get this canvas" again." |
+| No artifacts tools in this session | "This session can't open canvases. Open Claude Code in a normal terminal window, signed in to the claude.ai account that made the canvas, then say "get this canvas" again, with the link." |
 | Refused | "I can't open that canvas from here: <the server's answer, in plain words>. Either open Claude Code signed in to the account that made the canvas (`/login`) and say "get this canvas" again, or have the canvas's owner run the build." |

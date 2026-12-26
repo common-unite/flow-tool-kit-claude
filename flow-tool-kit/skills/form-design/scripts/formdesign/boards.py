@@ -186,7 +186,9 @@ def says(index: int, key: str, *path, whole: bool = True) -> dict:
 
 def steps(ctx: Ctx, kind: str, current: str) -> dict:
     """The step indicator, which names every page."""
-    return {**el("FTK.StageIndicator", {"type": kind, "stages": stage_labels(ctx), "current": current}),
+    labels = stage_labels(ctx)
+    done = {} if current in labels else {"complete": labels}  # the review screen of stages mode is no step: every page is done by then
+    return {**el("FTK.StageIndicator", {"type": kind, "stages": labels, "current": current, **done}),
             "says": [says(n, "Page_Label__c", "stages", n) for n in range(len(ctx.pages))]}
 
 
@@ -826,10 +828,8 @@ def part_name(base: str, n: int) -> str:
 
 
 def stage_labels(ctx: Ctx) -> list:
-    """The steps the indicator names: every page's label, and the review screen's when the form has one (formTemplate
-    adds it to its pages, so it counts and shows as a step)."""
-    labels = [p.get("Page_Label__c") or f"Page {i}" for i, p in enumerate(ctx.pages, 1)]
-    return labels + ([ctx.built["Review_Page_Label__c"]] if ctx.review else [])
+    """The steps the indicator names (built.step_labels), a page with no label by its number."""
+    return built.step_labels(ctx.built, [p.get("Page_Label__c") or f"Page {i}" for i, p in enumerate(ctx.pages, 1)])
 
 
 def hidden_description(ctx: Ctx, page: dict) -> str | None:
