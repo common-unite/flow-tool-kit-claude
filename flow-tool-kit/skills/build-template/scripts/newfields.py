@@ -67,6 +67,7 @@ import addressparts  # noqa: E402  the parts of an address, each a text field of
 import stopfirst  # noqa: E402  why it stopped, in the first line
 import apiname  # noqa: E402  a name Salesforce takes, made from the form's words
 import cardstop  # noqa: E402  no field is made for a card's details (issue 743)
+import buildlist  # noqa: E402  the audience a design starts with before anybody said one
 import brandimages  # noqa: E402  flow-tool-kit.json's entry for one org, one copy with brand-kit and the emails
 from addressparts import permission_field  # noqa: E402  an address part's access is its compound field's (issue 693)
 import chatcreates  # noqa: E402  what a single new field cannot be, said before it is promised (issue 705)
@@ -402,7 +403,7 @@ NOT_SIGNED_IN = re.compile(r"\banyone\b[^.;]*?\b(?:with (?:the|a) link|online|on
                            r"(?:not|never) (?:signed|logged|signing|logging))\b|^\W*anyone\W*$")
 
 
-ANYBODY, STARTS_AS = "the people who fill in the form", "public guests"  # no audience the plan names; the one starter_plan.py writes before anybody said one
+ANYBODY = "the people who fill in the form"  # no audience the plan names
 
 
 def who_fills_it_in(plan: dict) -> str:
@@ -439,7 +440,7 @@ def audience_said(plan: dict) -> bool:
     """Whether somebody said who fills the form in. form-design's draw starts every form as one for "public guests", which is a safe start and nobody's word: on 2.2.114 a question told a person
     their form was for the site guest user (issue 817)."""
     intake = plan.get("intake") or {}
-    return who_fills_it_in(plan) != ANYBODY and not (intake.get("starter") and intake.get("audience") == STARTS_AS)
+    return who_fills_it_in(plan) != ANYBODY and not (intake.get("starter") and intake.get("audience") == buildlist.STARTS_AS)
 
 
 def set_says(form: str, plan: dict) -> str:

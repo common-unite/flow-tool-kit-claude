@@ -44,6 +44,7 @@ NOT_ALLOWED = "the account this chat is connected with may not make one: that ta
 
 
 GUESTS = "people can open this form without signing in, and guests see no header of your org's own before a sharing rule lets them"
+UNSAID = "nobody said that only people who are signed in fill it in, and guests see no header of your org's own before a sharing rule lets them"
 NOTHING = "Nothing on the form changed."
 FINAL = {"NO_PERMISSION": NOT_ALLOWED, "UNKNOWN_OPERATION": NO_ACTION}  # the org's own no: the same answer tomorrow
 
@@ -59,7 +60,7 @@ def planned(plan: dict, head: dict, instead: str, resuming: bool) -> dict | None
         own["mine"] = True  # an earlier run of this very build made it
     said = there and was.get("title") == title and bool(was.get("why"))  # a form that is there: this title was settled when it was built
     if not buildlist.signed_in_only(plan):
-        return {**own, "instead": N + header.PACKAGED, "why": GUESTS, "guests": True, **({"quiet": True} if said and not resuming else {})}
+        return {**own, "instead": N + header.PACKAGED, "why": GUESTS if buildlist.public_said(plan) else UNSAID, "guests": True, **({"quiet": True} if said and not resuming else {})}
     if not cb.route_on(ROUTE):
         return {**own, "why": "a chat makes no header for now", **({"quiet": True} if said and not resuming else {})}
     if said and (resuming or was.get("final")):

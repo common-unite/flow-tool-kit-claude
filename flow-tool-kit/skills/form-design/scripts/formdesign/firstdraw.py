@@ -315,8 +315,30 @@ def theirs(plan: dict, asked: str, saved: dict | None = None) -> dict | None:
     return named[0] if asked in ASKED and len(named) == 1 else None
 
 
+OURS = re.compile(r"\b(?:our|my)(?: (?:own|company|organi[sz]ation|org)(?:['’]s)?)? (?:branding|colou?rs|brand(?:'s)?(?![\s-]*(?:new|ambassador|manager|partner|sponsor)))\b", re.I)  # with a name between the words it names one ("our Riverbend brand")
+NO_BRAND = "no brand"  # the spec's branding line for that answer
+
+
+def asks_theirs(ir: dict) -> bool:
+    """Whether the request asks for "our brand" and names none. A run that left the branding line out drew the form in a brand somebody had worked out (issue 821)."""
+    return bool(OURS.search(str((ir.get("source") or {}).get("description") or "")))
+
+
+def which(plan: dict) -> list[str]:
+    """Their brand was asked for, more than one is saved, and nobody said which: the one question before the first canvas. Whose it is comes from them alone."""
+    kits = [brandlook.shown(k["title"]) + (f", shared by {brandlook.shown(k['by'], '')}" if k.get("by") else ", shared with you" if k.get("owner") == "shared" else "") for k in brandlook.found(plan)]
+    rows = "".join(f"\n   {letter}. {row}" for letter, row in zip("ABCDEFGHIJKLMNOPQRSTUVWXY", [*kits, "No brand: Flow Tool Kit's default look"]))
+    return [f"brand: they asked for their brand, {len(kits)} are saved in this account, and nothing they said names one. Ask this alone, as written, and end the turn. Nothing is drawn before their answer, and "
+            "you never work it out from the account's owner, an email, memory, a company or another design system:\nWhich brand should this form wear?" + rows
+            + f"\nThen run this again with \"branding: asked <the one they name>\", or \"branding: {NO_BRAND}\" for the last one"]
+
+
 def brand(plan: dict, folder: pathlib.Path, asked: str, saved: dict | None = None) -> list[str]:
     """Put their kit on the plan, through brand-kit's own scripts; the errors that stop the draw, none when it is on or not theirs to wear."""
+    if asked == "asked" and not brandlook.record(plan).get("asked_for") and len(brandlook.found(plan)) > 1:
+        if (saved or {}).get("choice") != "use" or not any(k["title"] == saved.get("title") for k in brandlook.found(plan)):
+            return which(plan)
+        asked = "saved"  # this org's settings hold their choice
     kit = theirs(plan, asked, saved)
     if kit is None:
         # The look they chose stays, and their kit is asked about under it (brand-kit.md, The first canvas): never left out unsaid

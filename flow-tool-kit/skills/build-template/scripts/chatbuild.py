@@ -3327,6 +3327,8 @@ def closing(state: dict) -> dict:
     """The words a reply about this build opens with, from what the comparison found and from nothing else. What was built, or changed, comes
     first (issues 761 and 770), then a placeholder that went onto the form (issue 740). On a form that is not as designed, the placeholder leads."""
     out = _closing(state)
+    if out["compared"]["passed"] and (hidden := __import__("whoopens").first(state)):  # they open the form next, and a question they cannot see says nothing there (issue 821)
+        out["say_first"] = f"{hidden}\n\n{out['say_first']}"
     if state.get("placeholders") and not out["compared"]["not_sent"] and state["placeholders"] not in out["say_first"]:
         out["say_first"] = "\n\n".join(x for x in (state["placeholders"], out["say_first"]) if x)
     return out

@@ -38,6 +38,10 @@ SHOWS_OWN = "visitors still see {title}, in a header that shows it. If your org 
 GUEST_RULE = "a guest sharing rule on Form Component: Read, where Record Type is Record Component"
 SHOWS_PUBLIC = ("visitors read {name} in its banner, because a form that people can open without signing in keeps Flow Tool Kit's own banner. A header that shows {title} is a later step, "
                 f"in Claude Code or by an admin, and it needs {GUEST_RULE}. If only people who are signed in fill it in, say so, and the build makes that header")
+# Nobody said who fills it in, so nothing says that guests can open it (issue 821)
+SHOWS_UNSAID = ("visitors read {name} in its banner, which is Flow Tool Kit's own. If only people who are signed in fill it in, say so, and the build makes a header that shows {title}. For any other form that header is a "
+                f"later step, in Claude Code or by an admin, and it needs {GUEST_RULE}")
+STARTS_AS = "public guests"  # what form-design's draw writes before anybody said who fills the form in: a safe start, and nobody's word
 SHOWS_NAMED = "its banner is the header your org has, {header}, which shows {name} wherever it takes the form's name"
 SHOWS_SAME = "visitors read that name too, as this design's title has it"
 MOST = 4  # fields of the org's own named in the first reply; the build's question names every one
@@ -88,6 +92,13 @@ def signed_in_only(plan: dict) -> bool:
     return bool(groups) and all(map(inside, groups))
 
 
+def public_said(plan: dict) -> bool:
+    """Whether somebody said that people who are not signed in fill this in."""
+    intake = plan.get("intake") or {}
+    text = str(intake.get("audience") or "").lower()
+    return not (intake.get("starter") and text == STARTS_AS) and not signed_in_only(plan) and bool(re.search(r"\b(?:guests?|public|anonym\w*|visitors?|anyone)\b|\bnot (?:signed|logged) in\b", text))
+
+
 def own_header(plan: dict) -> str:
     """The title of the header a chat's build makes for this form; "" when it makes none."""
     return own_title(plan) if not named_header(plan) and signed_in_only(plan) else ""
@@ -98,7 +109,7 @@ def name_line(plan: dict) -> str:
     if not taken(plan):
         return ""
     held = {"form": taken(plan), "name": str(plan["template"]["Name"]).strip(), "title": visible_title(plan), "header": named_header(plan)}
-    return NAME_TAKEN.format(**held, shows=(SHOWS_NAMED if named_header(plan) else SHOWS_OWN if own_header(plan) else SHOWS_PUBLIC if own_title(plan) else SHOWS_SAME).format(**held))
+    return NAME_TAKEN.format(**held, shows=(SHOWS_NAMED if named_header(plan) else SHOWS_OWN if own_header(plan) else (SHOWS_PUBLIC if public_said(plan) else SHOWS_UNSAID) if own_title(plan) else SHOWS_SAME).format(**held))
 
 
 def builder(skill_dir, module: str = "newfields"):

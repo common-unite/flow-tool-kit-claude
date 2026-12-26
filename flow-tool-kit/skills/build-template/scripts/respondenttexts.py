@@ -127,7 +127,8 @@ def only_merges(value) -> bool:
 # A sentence that says an email is on its way by itself. "We will email you about the next step" is a person's own promise, and stays.
 PROMISE = re.compile(r"(?i)confirmation e-?mail|e-?mail(?:ed)? (?:you )?(?:a |your )?(?:confirmation|copy|receipt)|\b(?:check|watch|look in)\b[^.!?]*\b(?:inbox|e-?mail(?! address))\b"
                      r"|\b(?:look|watch) (?:out )?for\b[^.!?]*\be-?mail\b|\be-?mail from us\b|\b(?:receive|get|sent|send)\b[^.!?]*\b(?:confirmation|copy|receipt)\b[^.!?]*\b(?:by |in an? )?e-?mail\b"
-                     r"|\b(?:receive|get|sent you|send you)\b[^.!?]*\be-?mail\b[^.!?]*\b(?:confirm|copy|receipt|shortly|soon|minutes)")
+                     r"|\b(?:receive|get|sent you|send you)\b[^.!?]*\be-?mail\b[^.!?]*\b(?:confirm|copy|receipt|shortly|soon|minutes)"
+                     r"|\b(?:confirmation|copy|receipt|summary|e-?mail)\b[^.!?]*\b(?:on (?:its|the) way\b|(?:arrives?|coming|comes?|follows?) (?:by|in|to) (?:your |an? )?(?:e-?mail|inbox)\b)")  # live (issue 821)
 # What only looks like one: a sentence that says no email comes ("We will not send a confirmation email.", never "If you do not get one"),
 # and one that sends the person to their email for something else ("Please check your email for the interview date.")
 _NOT = r"(?:not|never|won't|don't|doesn't|isn't|aren't|can't|cannot|no longer)"

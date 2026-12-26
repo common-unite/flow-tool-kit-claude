@@ -104,7 +104,7 @@ def prepare(plan: dict, missing: set, org: str, check: dict, reader, give_to: st
     else:
         lines += [f"- The permission set {label} (API name {name}), with Read and Edit on {these} and nothing else",
                   f"- That permission set given to {who['said']}" + ("" if who["people"] else f": nobody sees {these} until somebody has it"),
-                  "To give it to somebody else, say their name instead of yes" + (", or say nobody." if who["people"] else ".")]
+                  f"To give it to somebody{' else' if who['people'] else ''}, say their name instead of yes" + (", or say nobody." if who["people"] else ".")]
     full = creates[0]["body"]["fullName"].split(".", 1)[1]
     prefixed = [f"Your org puts {space}__ in front of every new name, so {full.removeprefix(f'{space}__')} is stored as {full}."] if (space := check["namespace"]) else []
     change = ["Before the form, it creates what the form needs and your org does not have:", *lines, *([] if have else filter(None, [newfields.for_whom(plan)])),
@@ -160,7 +160,7 @@ def unnamed(state: dict, covers: dict, asked_lines=(), done_lines=(), learned=()
     if "build_mode" in state:
         facts = [*(state.get("learned") or []), *learned]
         known = {x for line in (*asked_lines, *done_lines) for x in without_learned(facts, line)}
-        return [x.removeprefix("- ") for x in without_learned(facts, cb.as_asked(state["ask"])) if x not in known and not only_counts(state, x)]
+        return [x.removeprefix("- ") for x in without_learned(facts, state.get("full") or cb.as_asked(state["ask"])) if x not in known and not only_counts(state, x)]
     return ["this change"]
 
 
@@ -276,7 +276,7 @@ def carried(new: dict, old: dict, done_lines=(), then: dict | None = None, rows:
             names = next((r for r in new["requests"] if "names_of" in r), None)
             new["requests"] = [r for r in new["requests"] if r is not names]
             new.update({"names_of": names["names_of"]} if names else {})
-        news = learned_since(new, "\n".join([*((old.get("whole") or {}).get("asked") or []), cb.as_asked((old.get("question") or {}).get("text"))])) if "build_mode" in new else []
+        news = learned_since(new, "\n".join([*((old.get("whole") or {}).get("asked") or []), old.get("full") or "", cb.as_asked((old.get("question") or {}).get("text"))])) if "build_mode" in new else []
         if renamed(new, old["whole"]["covers"]["set"]) if old.get("whole") else False:
             was = old["whole"]["covers"]["set"]
             was["made_as"] = new["permission_set"]  # the step that gives it to the person the question named looks for this one

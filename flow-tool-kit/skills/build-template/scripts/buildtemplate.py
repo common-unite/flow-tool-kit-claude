@@ -103,7 +103,7 @@ import newquestion  # noqa: E402  a new form's question, whole (issue 817)
 import wholebuild  # noqa: E402  one question for the whole chat build
 import changelibrary  # noqa: E402  the form as the org's library lists it, for the end of a change (issue 761)
 import changeknown  # noqa: E402  what a change knows without the org (issue 761)
-from whoopens import VIEW_SETUP, access_follow_up, access_lines, open_to  # noqa: E402,F401  who can fill the form in
+from whoopens import VIEW_SETUP, access_follow_up, access_lines, for_the_builder, open_to  # noqa: E402,F401  who can fill the form in
 import writtenform  # noqa: E402  rules, switches and page headers as written, one copy shared with form-design
 import copyrules  # noqa: E402  the words a page and a section need, one copy shared with form-design
 import guestread  # noqa: E402  which questions a site's guest user cannot read, and what opens them
@@ -2601,6 +2601,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     parts = (part_lines(plan, run) + ([paymentstep.left_off(run.payment_waits)] if run.payment_waits else [])
              + formchange.news(plan, choices, choices if new_fields else picklist_lines([], [], plan)))
     also = [*list(settings.get("canvas_changes") or []), *placeholders.before(plan)]  # never a silent change after the canvas's yes
+    full = {}
     if template_id:
         ask = chatbuild.build_ask(org, template_fields, by_page, requests, stay, reused, run.resuming, texts, dropped)
         ask = ask if run.names.org.library else with_look(ask, [whichorg.before(None)])
@@ -2614,8 +2615,10 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
     else:
         found = newquestion.Found(org, plan, by_page, facts, run.names.org.library, header=ownheader.before(requests, run.own_header), makes_header=any(map(ownheader.is_it, requests)), reused=reused, later=later,
                                   active=bool(template_fields.get(N + "IsActive__c")), conversion=conversion_lines(plan), suggested=suggestionsleft.said(plan), made_before=made_field_lines(plan),
-                                  who_can=who_can, parts=parts, look=[*formchange.not_as_drawn(differ), *look, *picture_notes], also=[*also, *library_lines(plan)], warnings=report["warnings"])
-        ask, asked_whole, learned = found.ask(None), found.ask(make), found.learned(make)
+                                  who_can=who_can, parts=parts, look=[*formchange.not_as_drawn(differ), *look, *picture_notes], also=[*also, *library_lines(plan)], warnings=report["warnings"],
+                                  no_picture=[header.WORD.get(p["role"], p["role"]) for p in header.to_upload(plan, report.get("brand_images"), run.form)], styled=bool(template_fields.get(N + "Style_Overrides__c")))
+        ask, asked_whole, learned, full = found.whole(None), found.ask(make), found.learned(make), {"full": found.whole(make)}
+        later[-1 if left_off else len(later):0] = [found.details(make)]
         report["warnings"] = found.notes_for_the_chat()
     whole = {"whole": {"covers": make["covers"], "asked": ask.split("\n")}} if make else {}
     planned = {k: settings[k] for k in ("as_planned", "planned_from", "run_with") if settings.get(k)}
@@ -2629,7 +2632,7 @@ def chat_report(plan: dict, components: dict, run, report: dict, template_fields
         requests, ids, kept_for = fromlibrary.requests(plan, facts, requests, run.names.org.library)
         ask = with_look(ask, [whichorg.before(kept_for["from_library"]["me"])]) if template_id else ask
     asked = chatbuild.question(ask, does=samechange.of_update(changes, texts, dropped, ownheader.before(requests, run.own_header), make) if updates else None)  # it says what was refused, when an answer to it was
-    return chatbuild.sealed({"build_mode": "records", whichorg.FLAG: True, **({changelibrary.LISTED: changelibrary.shown(run.form, onlyasked.as_it_will_be(by_page, requests, ids, now) if updates else by_page, stay)} if template_id else {}), "yes_to": yes_to, "ask": asked["text"], "question": asked, **whole, **kept_for, **planned,
+    return chatbuild.sealed({"build_mode": "records", whichorg.FLAG: True, **({changelibrary.LISTED: changelibrary.shown(run.form, onlyasked.as_it_will_be(by_page, requests, ids, now) if updates else by_page, stay)} if template_id else {}), "yes_to": yes_to, "ask": asked["text"], "question": asked, **full, **(for_the_builder(asks_new, facts["check"]["namespace"], facts.get("open_to"), make) if who_can or make else {}), **whole, **kept_for, **planned,
             "org": org, "namespace_check": facts["check"], "guest_facts": guestread.facts(facts.get("guest_read")), "requests": requests, "ids": ids, "done": [], "stay": stay, "as_is": same, **onlyasked.leaves(facts, same), "texts": whole_texts, "form": run.form, "signed": signed, "updated": changes[1:-1] if updates and len(changes) > 2 else [], "reused": reused, "learned": learned,
             "library": library_named_in(plan), **earlier_offers(plan), "in_section": sorted({c["key"] for c in run.in_section if c["key"]}),
             "plan_build": {**ownheader.leaves(run.own_header), **asbuilt.leaves(reader), **changeknown.leaves(reader, plan), "offered": offered(plan), "key": key, "prefix": run.family, "form_ids": run.form_ids, "told": changeknown.told(reader, formchange.told_of([*header.picture_lines(plan), *pictures, *emails, *choices, *signed_out, *tidy, *(facts.get("promised") or [])]))}, "warnings": report["warnings"], "rules": report["rules"],

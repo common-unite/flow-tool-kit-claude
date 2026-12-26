@@ -76,3 +76,43 @@ def access_follow_up(plan: dict, namespace: str | None, opened: dict | None) -> 
     return {"follow_up": "access to this form's own fields", "names": sorted(set(own.values())), "skill": "build-template (scripts/newfields.py --chat assign)",
             "what": f"{many}{said}Who has none of those does not see these questions; which profiles open them was not checked. Before anyone else opens the form, see who needs "
                     "it: newfields.py --chat assign asks about giving the form's own set, and a set that opens more is given in Setup."}
+
+
+def for_the_builder(plan: dict, namespace: str | None, opened: dict | None, make: dict | None) -> dict:
+    """What the file keeps for the reply after the build: the questions the person who built the form may not see on it, and the sets that open them (issue 821)."""
+    covers = (make or {}).get("covers") or {}
+    new = [r["label"] for r in make["rows"]] if make else []
+    own = newfields.had_before(plan, namespace) if newfields.new_fields(plan) else newfields.asked_fields(plan, namespace)
+    if not new and not own:
+        return {}
+    sets = sorted((opened or {}).get("sets") or [], key=lambda x: (-x[2], x[0], x[1]))
+    return {"unseen": {"new": new, "own": sorted(set(own.values())), "fields": len(own), "set": (covers.get("set") or {}).get("label"), "people": covers.get("people"), "best": list(sets[0][::2]) if sets else None}}
+
+
+def first(state: dict) -> str | None:
+    """What the reply after the build starts with, for the person who built it: they open the form next, and a question they have no access to is not on it, with nothing there to say so. One
+    permission set, by name. A field this build made is known to be hidden from whoever was not given its set; who can see one the org had before is not read, so that one is said as it is."""
+    held, me = state.get("unseen"), str((state.get("signed_in") or {}).get("Id") or "")[:15]
+    if not held:
+        return None
+    given = held["people"] is None or isinstance(held["people"], str) or me in {str(x)[:15] for x in held["people"]}
+    new, own = [] if given else _names(held["new"]), _names(held["own"])
+    if not new and not own:
+        return None
+    it, best = "it" if held["fields"] == 1 else "them", held["best"]
+    starts = " ".join([*([f"You will not see {new} on the form yet, because nobody gave you access to {'it' if len(held['new']) == 1 else 'them'}."] if new else []),
+                       *([f"You {'also ' if new else ''}may not see {own}{'' if new else ' on the form'}: only people whose permission sets open {it} do."] if own else [])])
+    if new:
+        more = f" If {own} {'is' if it == 'it' else 'are'} hidden after that, add Read and Edit on {it} to that same set." if own else ""
+        return f"{starts} In Setup, give yourself one permission set: {held['set']}.{more}"
+    if best:
+        more = "" if best[1] >= held["fields"] else f" It opens {best[1]} of these {held['fields']} questions: add Read and Edit on whatever is still hidden to that same set."
+        return f"{starts} If so, give yourself one permission set in Setup: {best[0]}.{more}"
+    if held["set"]:
+        return f"{starts} If so, add Read and Edit on {it} in Setup to one permission set: {held['set']}, which you have."
+    return f"{starts} If so, add Read and Edit on {it} in Setup to a permission set you have: I found none that opens {it}."
+
+
+def _names(labels: list) -> str:
+    labels = [" ".join(str(x).split()).rstrip(" :*") for x in labels]
+    return labels[0] if len(labels) == 1 else f"{', '.join(labels[:-1])} and {labels[-1]}" if labels else ""

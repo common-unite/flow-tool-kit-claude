@@ -18,7 +18,7 @@ Read right after ftk-start's page, in chat, for a form to convert or describe. T
 | In the list | Read, into | When |
 |---|---|---|
 | "<Org> component library" | `project/org-components.json`, `project/fields.json`, `project/design-principles.json` and every `project/org-*.json`, into `_library/project/`; never opened by you: the spec's command reads them and prints what fits | The org is known: named, in the project config, or one connector is on and the list holds one library |
-| "<Organization> brand" | `project/brand-kit.json`, `project/design-system.json`, into `_kit/project/` | The request names that brand; or asks for theirs and one kit is their own; or names that organization. Never by the name the source prints. Any other kit: its title only |
+| "<Organization> brand" | `project/brand-kit.json`, `project/design-system.json`, into `_kit/project/` | The request names that brand; or asks for theirs and one kit is saved; or names that organization. "Our brand" and two or more: read none, and the spec's run prints which to ask. Never by the name the source prints. Any other kit: its title only |
 
 The catalog's common sections need no read: the source's read matches them. No org known: nothing about a library.
 

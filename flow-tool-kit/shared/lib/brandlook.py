@@ -267,7 +267,9 @@ def origin(plan: dict) -> str:
     """Where the plan says its kit came from, for the person to confirm: a plan cannot prove it."""
     if record(plan).get("by_name") and yes(plan):  # issue 717: the request named the organization, and the kit is its own
         return f" Your request named {shown(whose(plan), '')}, and this is its brand kit: if you want the form without it, say no."
-    said_by = {"asked": " The plan says you chose it when you were asked", "named": " The plan says your request named it",
+    if yes(plan) and record(plan).get("yes") == "asked":
+        return ""  # they chose it, and know that they did (issue 821)
+    said_by = {"named": " The plan says your request named it",
                "saved": " The plan says it is your saved choice for this org"}.get(record(plan).get("yes") if yes(plan) else None, " This form was built with it before")
     return said_by + ": if that is not so, say no."
 
@@ -276,7 +278,8 @@ def said(plan: dict) -> str:
     """The line for the draft's assumptions: whose look it is, what was looked at with no brand named, and the org's logo. It
     never says an account was looked at when it was not."""
     named = " It is on from the first draw because you named the organization it belongs to. Say the word and it comes off." if (
-        case(plan) == "kit" and record(plan).get("by_name")) else ""
+        case(plan) == "kit" and record(plan).get("by_name")) else (
+        " It is the one brand kit saved in this Claude account." if case(plan) == "kit" and record(plan).get("yes") == "named" and len(found(plan)) == 1 and not record(plan).get("asked_for") else "")
     return look(plan) + named + (_looked(plan) if asks(plan) else "") + logo_line(plan)
 
 

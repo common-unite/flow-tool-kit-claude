@@ -8,11 +8,13 @@ a yes to the first one wrote the second. So a yes answers one question, and the 
     stamp(state, told)     puts the id on the question that is open in this file, made of the digest, its words and its turn. told: the answers this chat was given to earlier questions
     put_right(value, was)  the same words with the id that stands now, for what a step had said with the one before it
     of_canvas(plan)        the id of a canvas's own "Shall I build it?", made of the design as it was drawn
+    canvas_asks(at, ids)   the draw printed those questions just now. canvas_asked(at, id): when it last did, None when that is not known
 
 Which question the person was asked last is kept beside the chat's session, by the file that holds the answers (Asked). It imports nothing of any skill. Python 3 standard library only.
 """
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import pathlib
@@ -38,7 +40,8 @@ def writes(state: dict) -> dict:
     left = [r for r in state.get("requests") or [] if r.get("kind") != "read" and r.get("step") not in done]
     return {"org": [check.get("org_id"), state.get("org")], "user": [state.get("asked_as") or state.get("signed_in"), (state.get("from_library") or {}).get("me")],
             "requests": [{k: r[k] for k in SENT if k in r} for r in left], "covers": (state.get("whole") or {}).get("covers"),
-            "design": of_design(state["as_planned"]) if state.get("as_planned") else None}
+            "design": of_design(state["as_planned"]) if state.get("as_planned") else None,
+            **({"full": state["full"]} if state.get("full") else {})}  # the list with every name and value, where the question shows a short one (issue 821)
 
 
 def digest(state: dict) -> str:
@@ -87,6 +90,23 @@ def with_line(text, email: bool) -> str:
 
 def of_canvas(plan: dict | None) -> str | None:
     return "c" + of_design(plan)[:6] if plan else None
+
+
+ASKED_FILE = "canvas-asked.json"
+
+
+def canvas_asks(folder, ids: list) -> None:
+    """Kept beside the plan, by the draw that prints the question: a refusal closes what was asked before it, and never this one (issue 821)."""
+    at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    (pathlib.Path(folder) / ASKED_FILE).write_text(json.dumps({x: at for x in ids if x}), encoding="utf-8")
+
+
+def canvas_asked(folder, question: str | None) -> datetime.datetime | None:
+    try:
+        at = datetime.datetime.fromisoformat(json.loads((pathlib.Path(folder) / ASKED_FILE).read_text(encoding="utf-8"))[question])
+        return at if at.tzinfo else None
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
 
 
 class Asked:
