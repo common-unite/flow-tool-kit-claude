@@ -42,7 +42,7 @@ Reads one organization's look and voice from its website, lets a person choose, 
 ## Before step 1
 
 1. **The choice.** `flow-tool-kit.json` may hold it (`orgs.<org Id>.brand_kit.choice`). `use`: find the kit, read it as [brand-kit.md](../../shared/standards/brand-kit.md) says, and stop there. `new` or `update`: go on. A custom design for one form starts at step 2, with the organization's kit as `--previous`.
-2. **A kit that exists.** Look by its link, then by its title, before making one. For an update, read its files into `current/project/` and run `start` again with `--previous`: what the kit has stays unless the person changes it. A change they named in the chat needs no website and no picker: `start` prints that way too.
+2. **A kit that exists.** Look by its link, then by its title, before making one. "Our brand kit", with no name: say no kit's name before the list is read. One there: that one. Two or more: ask which, by their titles, and end the turn; never work it out from the account, memory or another chat. For an update, read its files into `current/project/` and run `start` again with `--previous`: what the kit has stays unless the person changes it. A change they named in the chat needs no website and no picker: `start` prints that way too.
 3. **Two addresses:** the main website and the page of the program the form serves. Confirm what you found in one question: "I'll read www.example.org and its Volunteer page at /volunteer/. A. Yes (recommended) B. Use other pages".
 
 ## 1. Read the website

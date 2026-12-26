@@ -156,7 +156,7 @@ def start(org, site=None, program=None, previous_file=None, brands="_brand"):
     if previous:
         lines += [f"An update of version {previous.get('version')}: what the kit has stays, unless the person changes it.",
                   f"Your first reply says which kit this is, \"{brandkit.title(previous)}\". Other kits are in the account: it names them too (\"You also have <its title>.\"), and gives no reason for the pick that the person did not give. "
-                  "More than one fits their words: ask which one first."]
+                  "They named none, and there is more than one: ask which first, by their titles, never one you worked out."]
         if in_a_system(previous_file):
             lines += ["They named what to change (a color, the corners, a font): no website and no picker. Run this, and go on with what it prints:",
                       "  " + script("make_picker.py", folder, "--no-page", *kept), "They want to look at the website or choose again:"]

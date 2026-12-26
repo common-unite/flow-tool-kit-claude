@@ -69,6 +69,7 @@ import patterns  # noqa: E402  a section said by its common section's name (issu
 import stopfirst  # noqa: E402  why it stopped, in the first line
 import siblings  # noqa: E402
 import buildlist  # noqa: E402  the record's name and the title a visitor reads
+import whatiswritten  # noqa: E402  the id of the question that is asked, and when it was
 from formdesign import fieldnames  # noqa: E402  every question on a field the org has
 import source_brief  # noqa: E402  the read's own line
 
@@ -766,6 +767,7 @@ def run(argv, accepted: publish.Accepted) -> int:
         sys.stdout.write("".join(line + "\n" for line in picture_calls))
     if args.mode == "chat":
         its_yes = closing.of_the_yes(closing_out, [(slug, plan) for slug, plan, _ in real])
+        whatiswritten.canvas_asks(out.parent if out.name == "design" else out, [whatiswritten.of_canvas(plan) for _, plan, _ in real] if its_yes else [])
         if finished:
             looks = " ".join(f"{brandlook.said(plan)}{publish.banner_said(plan)}" for _, plan, _ in real)
             link = f"Your canvas: {canvas_url or '<the canvas URL, written out>'}"

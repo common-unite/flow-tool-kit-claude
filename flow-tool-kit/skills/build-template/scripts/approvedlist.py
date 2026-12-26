@@ -25,10 +25,12 @@ import canvasdrift
 import chatbuild as cb
 import formchange
 import newfields
+import newquestion
 import orgdesign
 import ownheader
 import siblings
 import yesgives
+import whatiswritten
 import whichorg
 
 MADE = {cb.TEMPLATE, cb.PAGE, cb.SECTION}
@@ -124,7 +126,7 @@ def _told_before(state: dict, drawn: dict | None) -> tuple:
         return ()
     read = drawn["intake"]["org_read"]
     then, now = (read.get("guests") or {}).get("facts"), state.get("guest_facts")
-    return (*([whichorg.SIGNS_IN, whichorg.NOT_SAID] if read.get("signs_in") else []), *(["Signed out on "] if then and then == now else []),
+    return (*([whichorg.SIGNS_IN, whichorg.NOT_SAID] if read.get("signs_in") else []), *(["Signed out on ", newquestion.NOT_SEEN] if then and then == now else []),
             *(["For every style not asked for here, this form takes your org's own Form Style"] if read.get("styles_shut") else []))
 
 
@@ -179,6 +181,7 @@ def take(state: dict, words: str | None, plan: dict, drawn: dict | None, file: s
         return state
     if not this_one:
         return cb.sealed({**state, "approved_not_taken": ("That yes names no question, or one about an earlier drawing" if drawn else "The canvas that yes was about cannot be read here") + NOW_ASK})
+    on_canvas = drawn  # as it was drawn, which the question's id is made of
     wanted, got = yesgives.asked(drawn), {"name": "", "fields": []}
     if wanted["name"] or wanted["fields"]:  # what the reply asked for or offered, and this plan now has
         state["asked_for"] = {**wanted, "now": yesgives._name(plan), "on": yesgives.on_fields(plan, wanted)}
@@ -193,7 +196,8 @@ def take(state: dict, words: str | None, plan: dict, drawn: dict | None, file: s
     if why or cb.NO.match(words.strip().replace("\u2019", "'")):
         return cb.sealed({**state, "approved_not_taken": _kind(why or "That was a no") + NOW_ASK,
                           **({"say_now": yesgives.said(got)} if got["name"] or got["fields"] else {})})  # sealed as it is written: the next yes is to this very file (issue 748)
-    if any(x["how"] != "yes" for x in cb.heard()):  # they refused or stopped a question since: the older yes starts nothing any more
+    asked_at = whatiswritten.canvas_asked(pathlib.Path(state["plan"]).parent, whatiswritten.of_canvas(on_canvas)) if state.get("plan") else None
+    if any(x["how"] != "yes" and (asked_at is None or x["at"] >= asked_at) for x in cb.heard()):  # refused or stopped since this question was asked. What was refused before it closed what was asked before it (issue 821)
         return cb.sealed({**state, "approved_not_taken": "A question in this chat was refused after that yes" + NOW_ASK})
     told = _told(state, plan, drawn, org_lines)
     told_already = cb.another_form_line((plan.get("template") or {}).get("Name")) if "same name" in told else ""

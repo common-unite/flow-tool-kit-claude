@@ -60,7 +60,7 @@ The "<Organization> brand" design system in the signed-in Claude account, never 
 
 - **They asked for their brand, or named the organization, and exactly one kit of theirs is in the account:** it is on the first draw, said in the assumptions.
 - **Any other found kit is a question, never "I'll use it unless you say otherwise":** the first canvas's one ask, never in the first reply: "Use your <Organization> brand kit as is, or a custom design for this form?"; another's, whether to use it.
-- **More than one fits: ask which**, never guess, and never look in the Salesforce org instead.
+- **More than one fits: ask which**, before the first canvas when they asked for "our brand", never guess, and never look in the Salesforce org instead.
 - **None found:** the first canvas has the plain look, and **brand-kit never runs inside a build**: its reply makes the printed offer once (a website in the request or its source is its starting point).
 - One not listed or not opening may be in another Claude organization: take its link or file.
 

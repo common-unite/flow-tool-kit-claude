@@ -366,6 +366,9 @@ def reads(state: dict, words: str) -> str | None:
     """Why these words read as no yes, a yes that says its question again being one. Nothing is written to an org on this: it is what puts a name or a field they gave in the plan (yesgives.into_build), and the question asked next names both.
     A yes is refused for what speaks against it (yescheck.against), and never for a word nobody listed (issue 723). Only the person's own words count, never what they
     quote, and a doubt anywhere in them is no yes (issue 748)."""
+    asked = state.get("question") or {}
+    if state.get("full") and as_asked(asked.get("text")) == as_asked(state.get("ask")):  # the whole list, of which the question shows the short one (issue 821)
+        state = {**state, "question": {**asked, "text": state["full"]}}
     own, quoted = yescheck.own_words(state, words)
     why = _why_not(state, own) if own.strip() else f"There is no yes in \"{one_line(words)}\""
     if quoted and not why:  # a yes in quotes beside theirs changes nothing: theirs has to be one without it

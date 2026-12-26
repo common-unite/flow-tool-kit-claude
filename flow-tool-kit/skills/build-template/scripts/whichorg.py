@@ -76,7 +76,7 @@ def another_user(state: dict, user: dict | None) -> str | None:
         state["as_user"] = user["Id"]
         return None
     state["as_user"] = user["Id"]
-    return f"I said this build signs in as {me['said']}, and the connector is signed in to {org} as {named(user)}. {madesofar.said(state)} Shall I build it as {named(user)}?"
+    return f"This build was to sign in as {me['said']}, and the connector is signed in to {org} as {named(user)}. {madesofar.said(state)} Shall I build it as {named(user)}?"
 
 
 def after(state: dict) -> str:

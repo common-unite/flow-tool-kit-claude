@@ -599,7 +599,8 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     errors = list(spec.errors)
     branding, _, brand_asked = head.get("branding", "").strip().partition(" ")  # "asked Riverbend Gardens": the brand the request names (issue 726)
     branding = branding.lower().rstrip(",:")
-    branding = "" if branding in ("none", "no") else branding
+    no_brand = f"{branding} {brand_asked}".strip().lower() == firstdraw.NO_BRAND  # their answer to which brand
+    branding = "" if branding in ("none", "no") else branding if branding else "asked" if firstdraw.asks_theirs(ir) else ""
     if branding and branding not in firstdraw.ASKED:
         meant = near(branding, firstdraw.ASKED)
         errors.append(refuse(f"branding: {branding!r} is not one of {', '.join(firstdraw.ASKED)}: asked when the request asks for their brand, with the brand's name after it when it names one, "
@@ -959,6 +960,7 @@ def expand(text: str, folder: pathlib.Path, ir: dict, shell: bool = False, editi
     if brand:
         if branding == "asked" and brand_asked.strip(" ,:\"'"):
             brand["asked_for"] = brand_asked.strip(" ,:\"'")
+        brand.update({"answer": "none", "yes": "asked"} if no_brand else {})
         plan["intake"]["brand"] = brand  # what was really looked at: the draw prints the kit's question, or the offer to make one
     done = finish(plan, spec, placed, dropped, repeat_of, owner, by_id, head, library, shell, put_back, said, ir)
     if done[0]:
