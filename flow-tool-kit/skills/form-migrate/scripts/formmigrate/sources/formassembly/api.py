@@ -4,12 +4,8 @@ For when you have API access to the FormAssembly account rather than exports.
 Stdlib only. The token is read from the environment and never written to disk,
 printed or put in an error message.
 
-    CLAUDE_PLUGIN_OPTION_FORMASSEMBLY_ACCESS_TOKEN
-                                the plugin's sensitive "FormAssembly access token"
-                                setting, kept in secure storage, wherever Claude Code
-                                passes it to the process; read first
-    FORMASSEMBLY_ACCESS_TOKEN   the fallback: the OAuth access token of a user who can
-                                see the form, set in this session's environment
+    FORMASSEMBLY_ACCESS_TOKEN   the OAuth access token of a user who can see the form,
+                                set in the terminal Claude Code is started from
     FORMASSEMBLY_API_BASE       optional; default https://app.formassembly.com/api_v1/
                                 (Enterprise and other plans: https://<instance>.tfaforms.net/api_v1/)
 
@@ -37,10 +33,6 @@ import urllib.parse
 import urllib.request
 
 TOKEN_ENV = "FORMASSEMBLY_ACCESS_TOKEN"
-# The plugin.json userConfig key formassembly_access_token (sensitive) reaches a
-# process as this variable; it wins over TOKEN_ENV when both are set.
-SETTING_ENV = "CLAUDE_PLUGIN_OPTION_FORMASSEMBLY_ACCESS_TOKEN"
-TOKEN_SOURCES = (SETTING_ENV, TOKEN_ENV)
 BASE_ENV = "FORMASSEMBLY_API_BASE"
 DEFAULT_BASE = "https://app.formassembly.com/api_v1/"
 
@@ -67,20 +59,16 @@ def admin_base() -> str:
 
 
 def token_value() -> str:
-    """The access token from the plugin setting, else the environment; "" when neither is set."""
-    for name in TOKEN_SOURCES:
-        token = os.environ.get(name, "").strip()
-        if token:
-            return token
-    return ""
+    """The access token from the environment; "" when it is not set."""
+    return os.environ.get(TOKEN_ENV, "").strip()
 
 
 def _token() -> str:
     token = token_value()
     if not token:
         raise ApiError(
-            "No FormAssembly access token. Save it in the plugin's FormAssembly access token "
-            f"setting, or set {TOKEN_ENV} in this session's environment. Never paste the "
+            "No FormAssembly access token. The person sets "
+            f"{TOKEN_ENV} in their own terminal before starting Claude Code from it. Never paste the "
             "token into a file or the chat.")
     return token
 

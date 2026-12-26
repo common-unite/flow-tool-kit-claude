@@ -30,9 +30,9 @@ This is the bulk companion to **form-migrate**: a form captured here and a form 
 
 ## Before you start
 
-0. **Check the surface first. In claude.ai chat, stop here** (the claude.ai app, with or without a shell, a folder and a cloud workspace, or a session that is not sure: that is chat, never "Claude Code on the web"). Ask nothing about access, name no environment variable or plugin setting to set, and run no script. Say, in your own words, before anything else:
+0. **Check the surface first. In claude.ai chat, stop here** (the claude.ai app, with or without a shell, a folder and a cloud workspace, or a session that is not sure: that is chat, never "Claude Code on the web"). Ask nothing about access, name no environment variable to set, and run no script. Say, in your own words, before anything else:
 
-   > A whole-account capture runs in Claude Code, on your computer or on the web, where your FormAssembly token stays in a setting and out of the conversation (never paste a token here). In this chat I convert one form at a time, from its link: paste it and I'll open it in Claude in Chrome. To carry over what your FormAssembly connectors did, you can give access to your FormAssembly account or export the connectors there. Which form should we start with, or would you rather run the whole capture in Claude Code?
+   > A whole-account capture runs in Claude Code, on your computer or on the web, where your FormAssembly token stays out of the conversation (never paste a token here). In this chat I convert one form at a time, from its link: paste it and I'll open it in Claude in Chrome. To carry over what your FormAssembly connectors did, you can give access to your FormAssembly account or export the connectors there. Which form should we start with, or would you rather run the whole capture in Claude Code?
 
    **One form's link in chat** (`tfaforms.com/<id>`, or an instance's address) is where the conversion starts, in form-migrate: a public form (`www.tfaforms.com/<id>`) is fetched first by the chat's own code, read only, never this skill's account scripts. When the code cannot reach `tfaforms.com`, or for an instance's address, open it in Claude in Chrome, checked first (off: how to turn it on, with the reminder to allow `tfaforms.com`, in the first reply, beside the look question when the look is not said). Never ask for the page to be downloaded, saved or attached.
 
@@ -47,7 +47,9 @@ This is the bulk companion to **form-migrate**: a form captured here and a form 
 
    How to get a token, where to put it and how to save exports: [references/getting-the-forms.md](references/getting-the-forms.md).
 
-**The token (Claude Code only).** It goes in the plugin's **FormAssembly access token** setting, or in the session's environment variable `FORMASSEMBLY_ACCESS_TOKEN`: never in a file (no `.env`, no settings file, no notes) and never in the chat. The scripts send it to FormAssembly and nowhere else and never print it; `verify.py` fails if any file in `_formassembly/` holds it. If someone pastes a token into the chat, do not use it: tell them to revoke it in FormAssembly and create a new one.
+**The token (Claude Code only).** It goes in the environment variable `FORMASSEMBLY_ACCESS_TOKEN`, which the person sets in their own terminal before they start Claude Code ([references/getting-the-forms.md](references/getting-the-forms.md), Where the token goes): never in a file (no `.env`, no settings file, no notes) and never in the chat.
+
+The scripts send the token to FormAssembly and nowhere else and never print it; `verify.py` fails if any file in `_formassembly/` holds it. If someone pastes a token into the chat, do not use it: tell them to revoke it in FormAssembly and create a new one.
 
 ## The run
 

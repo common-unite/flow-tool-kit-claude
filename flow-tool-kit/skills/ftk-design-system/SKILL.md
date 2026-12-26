@@ -1,6 +1,6 @@
 ---
 name: ftk-design-system
-description: The FlowToolKit Forms design system the other skills draw with, and an org's component library. Load it only when someone asks what the design systems contain, which version this plugin ships, to install or reuse one, whether a copy is current, how a token, block card or image is defined, or to "refresh my component library".
+description: Explains, installs and refreshes the FlowToolKit Forms design system and an org's component library. Use only when someone asks what the design systems contain, which version this plugin ships, to install or reuse one, whether a copy is current, how a token, block card or image is defined, or to "refresh my component library".
 ---
 
 # Flow Tool Kit design systems
@@ -15,6 +15,8 @@ The files the other skills draw with. FlowToolKit Forms, this plugin's one desig
 | `THIRD_PARTY_NOTICES.md` | The licences of the bundled code and art |
 
 **FlowToolKit Site Blocks**, the site design system, ships in the **Flow Tool Kit (Sites)** plugin, in that plugin's own `design-system/` folder, with its `kits.json` in its sites-start skill. For a site page, install Flow Tool Kit (Sites) from the same marketplace. The steps below work for it too, with `--kit site-blocks --kits-dir <the sites-start folder>`.
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 ## Which surface
 

@@ -1,6 +1,6 @@
 ---
 name: ftk-start
-description: Flow Tool Kit (FTK) forms in Salesforce. Load it first, silently (no line before it or "I'll load"), whenever someone wants a form built, converted, designed or changed, even when they never say Flow Tool Kit or Form Template, or names Flow Tool Kit forms. Use for "let's add this form to Salesforce", "can we convert this form?", a PDF, Word file or photo of a form, FormAssembly, Jotform or other form link, a new form template, flow form or form component, an application, registration or sign-up form, a Repeater or Table, a mockup before building, "can you see my Salesforce org from here?", "get this canvas", or "connect the Flow Tool Kit docs". Experience Cloud site pages go to sites-start.
+description: Designs and builds Salesforce forms with Flow Tool Kit (FTK). Load it first when someone wants a form in Salesforce built, converted, designed or changed, even without saying Flow Tool Kit, or names Flow Tool Kit forms. Use for "let's add this form to Salesforce", "can we convert this form?", a PDF, Word file or photo of a form, FormAssembly, Jotform or other form link, a new form template, flow form or form component, an application, registration or sign-up form, a Repeater or Table, a mockup before building, "can you see my Salesforce org from here?", "get this canvas", or "connect the Flow Tool Kit docs". Not for forms outside Salesforce. Experience Cloud site pages go to sites-start.
 ---
 
 # FTK Start
@@ -8,6 +8,8 @@ description: Flow Tool Kit (FTK) forms in Salesforce. Load it first, silently (n
 Sort what the person asked, then go to the one page or skill that carries it.
 
 **In chat, a form's first canvas** (a PDF, a form link or a described form) runs on two pages and one draw: read [references/first-canvas.md](references/first-canvas.md) next, then the spec guide, `../form-design/references/spec.md`. They load the brand, the component library and the source in one step. Every other page is for after "All sections drawn", or for a case one of those two names.
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 ## Rules for every reply
 
@@ -17,7 +19,7 @@ Sort what the person asked, then go to the one page or skill that carries it.
 
 **The reply says the run's lines, as printed.** The scripts print the reply: the read's line, the look question, the finished reply under a canvas. Its first line is the printed one, the first reply's second is the plugin's version, and every count and ask is a printed line.
 
-**In chat, no note to yourself** ("Same fix as before"), before the first step either: it becomes the reply's first line. **No long dash** in anything the person reads: a colon, a comma or a new sentence.
+**In chat, no note to yourself** ("Same fix as before", "I'll load"), before a skill has loaded or the first step either: it becomes the reply's first line. **No long dash** in anything the person reads: a colon, a comma or a new sentence.
 
 **Skill names never reach the person**: not in an answer, a plan, a question, a next step or a file they read. Say what happens instead, unless the person named the skill first.
 

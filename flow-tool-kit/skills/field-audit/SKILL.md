@@ -1,6 +1,6 @@
 ---
 name: field-audit
-description: Shows every Flow Tool Kit (FTK) place a Form Submission field is used (templates, components, rules, emails, prefill, mappings and flows) before an admin deletes, renames or changes it, and writes a data dictionary with a verdict per custom field. Use for "can I delete or rename this submission field?", before cleaning up fields, or for a data dictionary.
+description: Shows every Flow Tool Kit (FTK) place a Form Submission field is used (templates, components, rules, emails, prefill, mappings and flows), and writes a data dictionary with a verdict per custom field. Use for "can I delete or rename this submission field?", before cleaning up fields, or for a data dictionary.
 ---
 
 # Field Audit
@@ -18,6 +18,8 @@ What it gives back:
 The seven kinds of place it reads, and the fields read in each: [references/reading-the-org.md](references/reading-the-org.md), The places it reads.
 
 **Called by** ftk-start at the end of a build (`collect --template "<the template built>"`, then hand over `data-dictionary.md` as the record of what was built), and directly.
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 ## Rules for every run
 

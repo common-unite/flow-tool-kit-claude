@@ -1,6 +1,6 @@
 ---
 name: form-design
-description: Designs a Flow Tool Kit (FTK) form before it is built: plan.json and a review canvas in the FlowToolKit Forms design system. Use for "mock up the registration form before we build anything", "what would this application look like", a design review, or a review that changes a design to redraw. For a new form, run ftk-start first if it has not run yet.
+description: Designs a Flow Tool Kit (FTK) form for Salesforce before it is built: plan.json and a review canvas. Use for "mock up the registration form before we build anything", "what would this application look like", a design review, or to redraw a design after one. For a new form, run ftk-start first if it has not run yet.
 ---
 
 # Form Design
@@ -13,6 +13,8 @@ Turns what a source form asks (form-migrate's `ir.json`, or a brief's) and what 
 **Which surface.** The claude.ai app is chat, whatever it has (a shell, a folder, a cloud workspace), and so is a session that is not sure ([which-surface.md](../../shared/standards/which-surface.md), Which surface this is).
 
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 ## Rules for every run
 

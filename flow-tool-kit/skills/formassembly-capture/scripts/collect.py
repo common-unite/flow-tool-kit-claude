@@ -8,9 +8,8 @@ Two sources, which can be combined (run api first, then exports to add connector
       Lists the account's forms through the FormAssembly REST API and reads each one with
       form-migrate's reader (formassembly_api.py): the form definition and markup, the
       connector list, and each connector definition the token may open.
-      Token: the plugin's FormAssembly access token setting (sensitive, read as
-      CLAUDE_PLUGIN_OPTION_FORMASSEMBLY_ACCESS_TOKEN), else FORMASSEMBLY_ACCESS_TOKEN in
-      the session's environment. Never in a file.
+      Token: FORMASSEMBLY_ACCESS_TOKEN, set in the terminal Claude Code is started from.
+      Never in a file.
       FORMASSEMBLY_API_BASE for plans not on app.formassembly.com.
 
   python3 collect.py exports <folder> [--root _formassembly] [--today YYYY-MM-DD]

@@ -9,6 +9,8 @@ A reuse map of what the org already has. It reads every Form Component, every Fo
 
 Reuse is about Form Components: the blocks of questions placed in the sections of many Form Templates. A Form Template is one whole form.
 
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
+
 ## Rules for every run
 
 **Which org.** In claude.ai chat with more than one Salesforce connector, never pick one silently: use the connector recorded for this org in `flow-tool-kit.json`, or ask which one first. Any org may be read or changed, production included, and every change waits for a yes that names the org ([org-connector.md](../../shared/standards/org-connector.md)).

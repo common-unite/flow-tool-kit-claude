@@ -42,6 +42,7 @@ UNSEEN = {"tags"}  # a form's own setting that nobody who fills it in or edits i
 CHOICES = "picklistOptionOverrides"
 OWN_WORDS = ("customLabelLong", "customLabel", "Label")
 WHEN_MISSING = {"widthLarge": "12"}  # what the package draws when a form does not say it, and a build always says
+OWN_BOX = {"signaturePad": "it becomes a box people sign by hand", "imageUpload": "it becomes a box for a picture", "fileUpload": "it becomes a box for files"}
 WORDS = {"FormConfigJSON": "questions", "Style_Overrides": "colors and styles", "Conditional_Logic": "rule for when it shows", "FormQualifiedApiName": "form component",
          "FormQualifiedApiName_Header": "banner component", "Header_Icon_Name": "icon", "IsActive": "active setting", "Details": "text"}
 
@@ -288,7 +289,7 @@ def _question_changes(was: dict, now: dict, was_rules: dict, now_rules: dict, ma
         elif key == CHOICES:
             out.append(_choices_change(a, b))
         else:
-            out.append(from_to(cb.SETTING.get(key) or f"its {cb.named_plainly(key)}", a, b))
+            out.append(OWN_BOX.get(b) if isinstance(b, str) and b in OWN_BOX else from_to(cb.SETTING.get(key) or f"its {cb.named_plainly(key)}", a, b))
     return list(dict.fromkeys(out))
 
 

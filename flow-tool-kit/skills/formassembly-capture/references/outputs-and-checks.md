@@ -28,7 +28,7 @@ The files the run writes, why the capture is shaped this way, and the checks `ve
 | Prefill setup pages print the secure-parameter secret key | Every capture blanks it; verify fails if one remains |
 | A plain fetch of a connector page looks complete and is not | verify fails a connector under 2 KB or with objects left collapsed |
 | FormAssembly's error page is a normal 200 response | The browser step counts a page as failed only when its title says so |
-| The token must never reach a file | It is read from the plugin setting or the environment per request; verify scans every captured file for it |
+| The token must never reach a file | It is read from the environment per request; verify scans every captured file for it |
 | Responses are respondents' personal data | None is read by default. With `--response-check`, one row per used form, of which only the submission date is kept, in memory |
 
 ## Checks verify.py enforces

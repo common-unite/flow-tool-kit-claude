@@ -43,7 +43,7 @@ All from the host, `buildInputVariablesIfReady`, fed by the section's attributes
 | Variable | Type | What the form passes |
 |---|---|---|
 | `record` | Form Submission record | The submission as the page holds it at launch, including answers from earlier pages not saved yet, and every section's rows serialized in `FlowToolKit__Internal_Additional_Data__c` (the page, `applyRelatedRecordsUpdate`). Read earlier answers here (`record.FlowToolKit__Account__c`) |
-| `recordId` | Text | The submission's Id, only once it has been saved. A new submission has none: never rely on it for a new form |
+| `recordId` | Text | The submission's Id, only once it has been saved. Empty on a new submission, so the flow has to work without it |
 | `relatedRecords` | Form Submission collection | **This section's rows only** (rows whose `Internal_SectionId__c` is this section; the section, `get relatedRecords`), and only when there is at least one. A new form passes nothing, so the variable starts empty |
 | `review` | Boolean | True on the review page |
 | `buttonLabel_Back` | Text | The page's Back label: the **previous page's name** (its Page Label), or Return in Stages mode. Not passed on the form's first page (the page, `setCurrentPage`) |
@@ -102,7 +102,7 @@ The buttons component shows only the buttons whose type the current screen allow
 
 ### Middle screens: their own buttons are fine
 
-- On a middle screen the forward button moves within the flow; its label never reaches the form, because the form reads the label only when the section finishes. A middle screen may carry its own words ("Add guests") and extra buttons.
+- On a middle screen the forward button moves within the flow; its label stays in the flow, because the form reads the label only when the section finishes. A middle screen may carry its own words ("Add guests") and extra buttons.
 - **Page drives:** the page's forward button keeps the page's label on every screen of the section, and each click moves one screen. On the form's last page that button says Submit while it only steps through the section. A multi-screen section usually lets the section drive for this reason.
 - **Back on a middle screen** (page Back, or the section's Back with type `BACK`) is a real Flow Back to the previous screen (the buttons, `handleMessage`, `handleBack`).
 - **Save Progress on a middle screen**, when it is not a screen action, is a Next carrying the Save Progress label: without a Switch outcome for that label after the screen, the flow just moves to the next screen and nothing is saved.
@@ -129,7 +129,7 @@ Then, if the page did not move (another section invalid, or Save Progress), the 
 - **Out, during the run:** the form reads `record` and `relatedRecords` every time the flow reports, which is on start and on each new screen, not only at the finish (the host, `handleStatusChange`; the page, `handleFlowStatusChange`). An assignment to `record` or `relatedRecords` between two screens reaches the form at the next screen, and a later Back does not take it back. Assign the outputs only on the path that finishes forward (`Assign_Outputs`), as the template and the scaffold do.
 - **Out, record:** only changed, non-blank fields are merged (above). The flow's form component output `recordVisibleFields` carries only the fields its form shows, so values hidden by that form's rules are not echoed (the template, `Assign_Outputs` description).
 - **Out, rows:** the returned collection replaces this section's rows; rows of other sections are untouched (the page, `processRelatedRecordsChange`). Each row is stamped with `Internal_SectionId__c`, `Internal_PageId__c`, `Internal_Is_Related_Record__c`, the parent submission and, when missing, `UniqueId__c` and `ExternalId__c` (the section, `stampRelatedRecord`).
-- **Removing a saved row: hand it back flagged, never just drop it (the default).** The flag is the standard `IsDeleted` field on Form Submission, used as an in-memory flag; a flow Assignment can set `<row>.IsDeleted` to true on a record variable. Only a row with an Id and `IsDeleted` true is deleted: the packaged save flow splits such rows into its delete list (`flows/Form_Submission_Upsert.flow-meta.xml`, `Filter_Delete_Records`), and the conversion's row save does the same with the rows in the submission's additional data (the row save, `process`).
+- **Removing a saved row: hand it back flagged (the default).** The flag is the standard `IsDeleted` field on Form Submission, used as an in-memory flag; a flow Assignment can set `<row>.IsDeleted` to true on a record variable. Only a row with an Id and `IsDeleted` true is deleted: the packaged save flow splits such rows into its delete list (`flows/Form_Submission_Upsert.flow-meta.xml`, `Filter_Delete_Records`), and the conversion's row save does the same with the rows in the submission's additional data (the row save, `process`).
 
   For a guest the page keeps the flagged rows in that data and the conversion deletes them, since a guest cannot delete (the page, `saveViaUpsertOverride`). A saved row simply left out of the collection is never deleted; it stays in the database as a child of the submission. A row with no Id was never saved: drop it.
 
@@ -171,7 +171,7 @@ Source: the page, `processButtonClick`. Save Progress as a **screen action** on 
 
 ## Review
 
-On the review page the section gets `review` true and no trigger name; the page's Submit acts on its own and never waits for the section (the host, `drivenByPage`). The flow must route `review` to a read-only screen (the template's `Switch_Review` and `Review_Screen`; the scaffold's `Section_Review`). `hidePageButtons` is ignored there.
+On the review page the section gets `review` true and no trigger name; the page's Submit acts on its own, without waiting for the section (the host, `drivenByPage`). The flow must route `review` to a read-only screen (the template's `Switch_Review` and `Review_Screen`; the scaffold's `Section_Review`). `hidePageButtons` is ignored there.
 
 ## Guest and portal users
 

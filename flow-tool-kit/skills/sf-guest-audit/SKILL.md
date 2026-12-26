@@ -1,6 +1,6 @@
 ---
 name: sf-guest-audit
-description: Checks what a client's Experience Cloud site exposes to guests: opens each guest form and prefill link logged out and lists every field the browser received but the page did not show, reviews guest flows, and audits guest profiles, permission sets, sharing and site settings, with the fix for each finding. Never writes to the org. Use when someone asks whether a public site, guest forms or prefilled Form Templates expose data, or before or after a guest form goes public.
+description: Checks what a client's Experience Cloud site exposes to guests: opens each guest form and prefill link logged out and lists every field the browser received but the page did not show, reviews guest flows, and audits guest profiles, permission sets, sharing and site settings, with the fix for each finding. Use when someone asks whether a public site, guest forms or prefilled Form Templates expose data, or before or after a guest form goes public.
 ---
 
 # Guest Exposure Audit
@@ -14,6 +14,8 @@ Check your client's guest exposure: what anyone on the internet receives, reads,
 Nothing here writes to the org. The live pass is a visitor; it may create a test record only where the form saves as it goes, and only with the person's yes.
 
 **Called by** ftk-start, flow-access-fix (after it wires guest access, so the other direction is checked as well), Flow Tool Kit (Sites)' build-site-pages and build-template once a guest form or site is ready, and directly. **Hands over** to flow-access-fix for any change to a guest flow, a guest permission set's flow grants or a guest sharing rule (load `flow-tool-kit:flow-access-fix` with the Skill tool; in chat, read its SKILL.md).
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 ## Safety rules for the live pass
 

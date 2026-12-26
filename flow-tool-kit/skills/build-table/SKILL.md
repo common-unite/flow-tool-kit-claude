@@ -1,6 +1,6 @@
 ---
 name: build-table
-description: Builds or changes a Flow Tool Kit Table, which lists rows in columns and edits each in a window, on a Form Template page section or a screen flow.
+description: Builds or changes a Flow Tool Kit Table, which lists rows in columns and edits each in a window, on a form page or a screen flow. Use once a Table is chosen.
 ---
 
 # Build Table
@@ -10,6 +10,8 @@ description: Builds or changes a Flow Tool Kit Table, which lists rows in column
 A **Table is a form component** (root type `table`) rendered through the Table component: a page section of type `Table`, or the **Form (Table)** flow screen component. The table shows a few key columns, one line per row; New, Edit and Clone open a window with the **row form**, a second form component holding every question of one row. Example (invented): 20 volunteers, the table shows Name, Email and Role, and each row's Edit opens a window with their role, title, availability and demographics.
 
 **Called by** repeating-data (after the person chose a Table), build-template's report, and directly. **Hands off** the table component and the row form to build-form-component, the prefill flow and any custom row conversion to new-mapping-flow, and a Table inside a Flow Section to build-flow-section (load each with the Skill tool, `flow-tool-kit:build-form-component`, `flow-tool-kit:new-mapping-flow`, `flow-tool-kit:build-flow-section`; in chat, read its SKILL.md).
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 ## Rules for every run
 

@@ -211,7 +211,7 @@ def repeat_node(section: dict) -> dict:
     """A Repeater or Table section (component_type) as the kit's Repeater: a Table keeps the source's column headers
     (layout table, the package's flowDataTable), a Repeater draws each row as a card (flowFormRepeat). Its columns are the
     section's fields, or repeater_design's columns; the add button, minimum and maximum come from the section."""
-    design = (section.get("repeater_design") or {}).get("repeater") or {}
+    section = {**section, **repeating.row_defaults(section)}  # what the build writes where the plan says nothing
     table = section.get("component_type") == "Table"
     cols = []
     for n, f in enumerate(planrules.repeat_columns(section)):
@@ -226,11 +226,10 @@ def repeat_node(section: dict) -> dict:
         # added and edited in a window, which asks every question and enforces required (table_window)
         cols = [{**c, "editable": False, "required": False} for c in cols]
     return el("FTK.Repeater", {"layout": "table" if table else "card", "columns": cols, "min": int(section["Min__c"] if section.get("Min__c") not in (None, "") else 1),
-                               "max": int(section.get("Max__c") or design.get("max") or 10) if table else repeating.section_most(
-                                   section["Max__c"] if section.get("Max__c") not in (None, "") else design.get("max")),  # its own limit first: 0 is ten
-                               "newButtonLabel": section.get("New_Action_Button_Label__c") or design.get("newButtonLabel") or "Add",
-                               "recordTitle": design.get("recordTitle") or "", "allowNew": section.get("Enable_New_Action__c", True) is not False,
-                               "allowDelete": section.get("Enable_Delete_Action__c", True) is not False,
+                               "max": int(section.get("Max__c") or 10) if table else repeating.section_most(section.get("Max__c")),
+                               "newButtonLabel": section.get("New_Action_Button_Label__c") or "New",
+                               "recordTitle": "", "allowNew": bool(section.get("Enable_New_Action__c")),  # a page's rows have no title of their own: there is no setting for one
+                               "allowDelete": bool(section.get("Enable_Delete_Action__c")),
                                "allowEdit": bool(section.get("Enable_Edit_Action__c")) if table else None,
                                "newModalHeading": section.get("Table_New_Action_Modal_Title__c") if table else None,
                                "editModalHeading": section.get("Edit_Action_Modal_Title__c") or None,
@@ -922,7 +921,7 @@ def stages_board(ctx: Ctx) -> dict:
         titled = [{"title": s["Header_Title__c"], "description": s.get("Header_Subtitle__c") or ""} for s in page.get("sections") or [] if s.get("Header_Title__c")]
         stages.append({"title": page.get("Page_Label__c"), "description": page.get("Description__c") or "", "status": "todo",
                        "hasStarted": False, "progress": 0, "time": page.get("Estimated_Time__c") or planrules.page_minutes(page),
-                       "startLabel": page.get("Button_Label__c") or "Start", "conditional": True if page.get("condition") else None,
+                       "startLabel": page.get("Button_Label__c") or "Continue", "conditional": True if page.get("condition") else None,
                        "substeps": titled if len(titled) >= 2 else []})  # the accordion lists sections only when two or more are titled
     height = int(math.ceil((520 + 170 * len(stages) + 44 * sum(len(s["substeps"]) for s in stages)) / 20) * 20)
     # The overview shows the template's header (the banner) in place of its plain title and subtitle (the template's Name and

@@ -14,6 +14,8 @@ A Form Component is a reusable block of questions that belong together, or of di
 
 **Called by** build-template for every section planned `shared-new` or `extend` and every metadata component the plan names (`action: build metadata`), and directly when someone asks for a component. **Hands off** a section that needs a flow to build-flow-section and one that needs custom code to build-custom-lwc (load each with the Skill tool, `flow-tool-kit:build-flow-section`, `flow-tool-kit:build-custom-lwc`; in chat, read its SKILL.md).
 
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
+
 ## Rules for every run
 
 **Changes in the org wait for a yes.** Every deploy, publish, record build, rebuild or delete in the org is asked in its own message, and the turn ends at the question. A refused or failed change is a stop, never retried another way ([org-changes.md](../../shared/standards/org-changes.md), Changes in the org).

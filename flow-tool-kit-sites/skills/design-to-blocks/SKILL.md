@@ -13,6 +13,8 @@ Designs Experience Cloud pages the way `flow-tool-kit:form-design` designs forms
 
 When the session lists none of them, Flow Tool Kit (Forms) is not installed: say so in one line ("Install Flow Tool Kit (Forms) from the same marketplace; Sites uses its catalog, brand, form and guest access skills."), go on with the design, which needs none of them, write what the missing skill would have answered as a question (a Form Slot's template, a Repeater's object, the brand), and never do that skill's work from memory.
 
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
+
 ## Rules for every run
 
 - **`page.json` is the source of truth and the canvas is drawn from it.** A change goes into the JSON and only the affected artboards are redrawn; an edit made on the canvas anyway is pulled back into the JSON before the next redraw ([references/review.md](references/review.md)). If the drawing were the source, the build would ship something nobody approved.

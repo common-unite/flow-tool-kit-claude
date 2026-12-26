@@ -22,8 +22,6 @@ import archive  # noqa: E402
 
 MIN_CONNECTOR_BYTES = 2000
 TOKEN_ENV = "FORMASSEMBLY_ACCESS_TOKEN"
-# The plugin's sensitive formassembly_access_token setting, read before TOKEN_ENV.
-SETTING_ENV = "CLAUDE_PLUGIN_OPTION_FORMASSEMBLY_ACCESS_TOKEN"
 TOKEN_IN_URL = re.compile(r"access_token=[A-Za-z0-9._~+/=-]{16,}")
 COLLAPSED = re.compile(r'class="sobject\b[^"]*\bcollapsed\b')
 
@@ -69,7 +67,7 @@ def check_form(folder: str) -> tuple[list, list, list]:
 
 def secret_hits(root: str) -> list[str]:
     """Files under the root that still hold a secret key or the access token."""
-    tokens = [t for t in (os.environ.get(n, "").strip() for n in (SETTING_ENV, TOKEN_ENV)) if len(t) >= 8]
+    tokens = [t for t in (os.environ.get(n, "").strip() for n in (TOKEN_ENV,)) if len(t) >= 8]
     hits = []
     for folder, _, names in os.walk(root):
         for name in names:

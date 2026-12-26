@@ -1,6 +1,6 @@
 ---
 name: consolidate-sections
-description: Optional, only when asked: merges the same questions built as separate sections on several Flow Tool Kit Form Templates into one shared component, after a dry run the person approves. Use for "these forms all ask the same emergency contact questions", "merge the repeated sections" or "consolidate our templates".
+description: Merges the same questions built as separate sections on several Flow Tool Kit Form Templates into one shared component, after a dry run the person approves. Use only when asked, as in "these forms all ask the same emergency contact questions", "merge the repeated sections" or "consolidate our templates".
 ---
 
 # Consolidate Sections
@@ -10,6 +10,8 @@ description: Optional, only when asked: merges the same questions built as separ
 Every new section starts as **JSON on the section**, the simplest shape to build and change, so reuse found later shows up as the same questions built several times. This skill finds those repeats across the org, and for the ones the person wants merged it builds one shared component and points each section at it. Each section keeps its own title, header and rules; only where its questions come from changes. The shapes: [component-shapes.md](../../shared/standards/component-shapes.md).
 
 **Reads** org-catalog's `catalog.json` (its `repeated_sections` finding; this skill never measures sections a second way) and the member sections from the org. **Writes** the shared component through build-form-component's writer. **Hands on** to convert-to-metadata when a shared record component is final and should become metadata (load `flow-tool-kit:convert-to-metadata` with the Skill tool; in chat, read its SKILL.md).
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 ## Rules for every run
 

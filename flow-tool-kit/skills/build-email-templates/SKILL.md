@@ -19,6 +19,8 @@ python3 <this skill's folder>/scripts/chatemail.py start --form "<the form's nam
 
 Leave out what they did not say. One `--show` for each answer, in their own words, with its email before it. Other words for an email: `--subject`, `--heading`, `--body`, or `--change "confirmation:<the words now>=><the new words>"`.
 
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
+
 ## Rules for every run
 
 **Which org.** Any org may be read or changed, production included, and every change waits for a yes that names the org ([../../shared/standards/org-connector.md](../../shared/standards/org-connector.md)). Nothing goes to production by itself.

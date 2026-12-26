@@ -63,7 +63,7 @@ A form of several pages that shows one page at a time: read each page the same w
 
 ## 2. Read every question
 
-Read the whole source before writing anything. Keep the source's own words, typos included; note a suspected typo, never fix it.
+Read the whole source before writing anything. Keep the source's own words, typos included, and note a suspected typo.
 
 ### FormAssembly markup
 
@@ -125,7 +125,7 @@ Screenshots, phone photos of a paper form, a scan, a picture of a whiteboard ske
    - every required mark (an asterisk, "required", bold) and help text under a question;
    - instructions that act as rules ("If you answered yes, go to section 3", "Office use only").
 3. **Read the answer shape, not just the words.** Circles mean one answer; squares usually mean several, but say "select all that apply" only when the form says it. A long box is a long answer. A row of lines under "Address" is an address block, one answer per line label.
-4. **Mark what you cannot read as unknown, never guess it.** Cut off at the edge, blurred, covered by a thumb, a drop-down shown closed, handwriting over the printed text: write what you can see and list the part you could not read in the field's `unknown` (`label`, `type`, `required`, `options`, `help`, `show_when`). A closed drop-down's choices are `"unknown": ["options"]`, not an empty list.
+4. **Mark what you cannot read as unknown.** Cut off at the edge, blurred, covered by a thumb, a drop-down shown closed, handwriting over the printed text: write what you can see and list the part you could not read in the field's `unknown` (`label`, `type`, `required`, `options`, `help`, `show_when`). A closed drop-down's choices are `"unknown": ["options"]`, not an empty list.
 5. **Ignore what a respondent wrote.** A photo of a filled-in form shows answers; they are not part of the form. Never copy them into the capture, and do not repeat personal details from them in the reply.
 6. **A signature line is a question**, even inside a block the rebuild drops (card details): type `signature`, with its date and printed name. Say who signs. It stays a signature whoever keys the form in; never swap it for a "signed paper form received" box.
 7. **Note the form's own look**, here and for a PDF, so the first draft can look like the original. With no brand kit, form-design draws in it without asking.
@@ -153,7 +153,7 @@ Show one table, then the counts, then what could not be read. A section has the 
 
 > 3 sections, 24 questions, 61 choices, 5 show-and-hide rules, 1 formula, 1 custom script that looks up a postal code. Not visible on the page: where answers are saved in Salesforce (the connector), and any prefill. Correct anything that is wrong.
 
-With code execution on, the counts are the printed read line's, never your own. With it off, count from the source, not from your table: `tfa_` question ids, choice items, Google items by type, and one rule per distinct condition (questions that share one `data-condition` are one rule, never one per attribute). If the counts disagree with the table, find the difference before showing it.
+With code execution on, the counts are the printed read line's. With it off, count from the source, not from your table: `tfa_` question ids, choice items, Google items by type, and one rule per distinct condition (questions that share one `data-condition` are one rule). If the counts disagree with the table, find the difference before showing it.
 
 ## 4. Say how each part is known
 

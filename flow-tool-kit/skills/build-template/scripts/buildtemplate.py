@@ -58,6 +58,7 @@ from setupsteps import check_theme, setup_steps  # noqa: E402  what the org need
 import changeanswers  # noqa: E402  the answers of one change's reads, each taken once (issue 740)
 import handanswers  # noqa: E402
 import chatbuild  # noqa: E402  the requests claude.ai chat sends, one at a time
+import repeating
 import rowspec  # noqa: E402  everything the repeating rows' check read
 import checked  # noqa: E402  the record a specialist skill's check leaves in plan.json
 import conversionwords  # noqa: E402  what submissions create, said as the canvas said it
@@ -806,7 +807,7 @@ class Build:
 
     # ---- sections
     def section_record(self, section: dict, components: dict, page_key: str, index: int, place: str | None = None) -> dict:
-        record = record_fields(section, N + "Form_Template_Page_Section__c", self.names)
+        record = record_fields({**section, **repeating.row_defaults(section)}, N + "Form_Template_Page_Section__c", self.names)
         record.pop("Name", None)  # an auto number: nobody can set it
         record[N + "Position__c"] = index + 1
         record[N + "ExternalId__c"] = f"{page_key}:s{index + 1}"

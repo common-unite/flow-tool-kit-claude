@@ -1,6 +1,6 @@
 ---
 name: sites-start
-description: The front door for Flow Tool Kit (Sites): Experience Cloud site pages built with FlowToolKit Site Blocks. Load it first whenever someone wants a site page designed, built or changed, even when they never say Flow Tool Kit: a landing, program or listing page, "make our site look like this", or a page that holds a form.
+description: Plans Experience Cloud site pages built with FlowToolKit Site Blocks (Flow Tool Kit Sites). Load it first when someone wants a Salesforce site page designed, built or changed, even when they never say Flow Tool Kit, such as a landing, program or listing page, "make our site look like this", or a page that holds a form. Not for websites outside Salesforce.
 ---
 
 # Sites Start

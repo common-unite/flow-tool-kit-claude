@@ -1,6 +1,6 @@
 # Before drawing, in Claude Code
 
-What to gather before the plan is written. In chat the spec run does this. Paths to a script outside this skill run from this skill's folder.
+What to gather before the plan is written. In chat the spec run does this. A script outside this skill is named from this skill's folder too.
 
 **Contents**
 - 1. The project config

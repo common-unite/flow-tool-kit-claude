@@ -1,6 +1,6 @@
 ---
 name: build-repeater
-description: Builds or changes a Flow Tool Kit Repeater, which repeats a block of questions row by row, on a Form Template page section or a screen flow.
+description: Builds or changes a Flow Tool Kit Repeater, which repeats a block of questions row by row, on a form page or a screen flow. Use once a Repeater is chosen.
 ---
 
 # Build Repeater
@@ -10,6 +10,8 @@ description: Builds or changes a Flow Tool Kit Repeater, which repeats a block o
 A **Repeater is not a component.** It is a Form Template page section type, and a flow screen component (**Form (Repeater)**), that repeats one form component row by row, with every question of the row on the page. This skill sets the Repeater's own settings and writes them where they belong.
 
 **Called by** repeating-data (after the person chose a Repeater), build-template's report (a section marked Repeater), and directly. **Hands off** the row component to build-form-component, the prefill flow and any custom row conversion to new-mapping-flow, and a Repeater inside a Flow Section to build-flow-section (load each with the Skill tool, `flow-tool-kit:build-form-component`, `flow-tool-kit:new-mapping-flow`, `flow-tool-kit:build-flow-section`; in chat, read its SKILL.md).
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 ## Rules for every run
 

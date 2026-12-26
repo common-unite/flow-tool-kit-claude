@@ -1,6 +1,6 @@
 ---
 name: brand-kit
-description: Collects an organization's brand for Flow Tool Kit (FTK) forms and sites from its website (logos, colors, fonts, photos, tone of voice) and keeps it as a brand kit in their Claude account. Use for "pull the branding from this website", "scan our site for colors and logos", "set up our brand for forms" or "use a different brand for this form", when a brand kit needs updating, or on a yes to the offer after a first canvas; never inside a build.
+description: Collects an organization's brand (logos, colors, fonts, photos, tone of voice) from its website for Flow Tool Kit (FTK) forms and Salesforce sites, and keeps it as a brand kit in their Claude account. Use for "pull the branding from this website", "scan our site for colors and logos", "set up our brand for forms" or "use a different brand for this form", to update a brand kit, or on a yes to the offer after a first canvas. Not inside a build.
 ---
 
 # Brand Kit
@@ -12,6 +12,8 @@ description: Collects an organization's brand for Flow Tool Kit (FTK) forms and 
 ```bash
 python3 scripts/brandkit.py start --org=@organization.txt --site https://www.example.org/ [--program <the program's page>] [--previous current/project/brand-kit.json]
 ```
+
+**Where a command runs.** A script's path (`scripts/...`, `../...`, `<skill>/...`) starts at this skill's folder, the one this page was read from: write that folder's full path in front of it. Stay in the person's project or working folder, where `_forms/` and the other files a command names are.
 
 - **Write the organization's name in `organization.txt` first,** with a file tool, and give any other words you would type the same way (`--design=@<file>`): a quote in them breaks a command. A printed command is already quoted: copy it as it is.
 - **The folder is the printed one** (`_brand/<slug>/`), never one you name. Each script then prints the next step: do that step before anything else.

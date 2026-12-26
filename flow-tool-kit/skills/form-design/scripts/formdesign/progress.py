@@ -103,6 +103,9 @@ def done(step: dict) -> bool:
     return not step["shell"] and not step["left"]
 
 
+# A printed command names its script in full: the page that is read may be another skill's (issue 718)
+SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
+
 # The reply's last line, printed last (issue 481: the plain description's reply ended on its ask, with no canvas link at all)
 LINK = "The reply's last line, as it is, after everything else it says"
 
@@ -116,7 +119,7 @@ def say(step: dict, plan_path: pathlib.Path, canvas_url: str | None = None, clos
         lines.append("Fix, then run --next again:")
         for (p, s), errors in step["held"].items():
             lines += [f"  {e}" for e in errors]
-    again = f"python3 scripts/draw_plan.py {plan_path} --mode chat --published all --next"
+    again = f"python3 {SCRIPTS}/draw_plan.py {plan_path} --mode chat --published all --next"
     if done(step):
         # The brief run's last reply had no canvas link in its text (issue 467): the line that ends the draw says it
         lines.append(f"All sections drawn ({step['total']} of {step['total']}). Publish these calls; then the design notes and assumptions, "

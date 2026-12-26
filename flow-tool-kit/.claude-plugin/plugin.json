@@ -1,7 +1,7 @@
 {
   "name": "flow-tool-kit",
   "displayName": "Flow Tool Kit (Forms)",
-  "version": "2.2.113",
+  "version": "2.2.114",
   "description": "Turn any form you already have into a working Salesforce form, and build interfaces and advanced Flow screens with Flow Tool Kit. Site pages are in Flow Tool Kit (Sites).",
   "author": {
     "name": "Common-Unite"
@@ -13,13 +13,5 @@
   "privacyPolicyUrl": "https://www.common-unite.com/s/privacy-policy",
   "termsOfServiceUrl": "https://www.common-unite.com/s/terms-of-service",
   "icon": "./assets/icon.png",
-  "keywords": ["salesforce", "forms", "flow", "experience-cloud", "form-builder"],
-  "userConfig": {
-    "formassembly_access_token": {
-      "type": "string",
-      "title": "FormAssembly access token",
-      "description": "Optional. Only for reading forms from your own FormAssembly account through its API (form-migrate and formassembly-capture). Sent only to FormAssembly. Leave blank to work from exports or a public form link.",
-      "sensitive": true
-    }
-  }
+  "keywords": ["salesforce", "forms", "flow", "experience-cloud", "form-builder"]
 }

@@ -54,11 +54,23 @@ python3 -I <skill>/scripts/capture_public.py <form_id> _forms/formassembly-<form
 
 ## API access
 
-With an access token for the FormAssembly account, `formassembly_api.py` reads the form and its connector list through the REST API. Save the token in the plugin's **FormAssembly access token** setting (sensitive: masked, kept in the system's secure credential store, read as `CLAUDE_PLUGIN_OPTION_FORMASSEMBLY_ACCESS_TOKEN` where Claude Code passes it to the script). The fallback is the session's environment variable, which the setting wins over when both are set:
+With an access token for the FormAssembly account, `formassembly_api.py` reads the form and its connector list through the REST API. The person sets the token in their own terminal, before they start Claude Code from it: never in a file or the chat.
+
+Only when the account is not on app.formassembly.com, first, with the account's own address:
 
 ```bash
-export FORMASSEMBLY_ACCESS_TOKEN=...      # fallback, in the session's environment only; never in a file or the chat
-export FORMASSEMBLY_API_BASE=https://<instance>.tfaforms.net/api_v1/   # plans other than formassembly.com
+export FORMASSEMBLY_API_BASE=https://YOUR-INSTANCE.tfaforms.net/api_v1/
+```
+
+Then this line. It waits: the token is typed or pasted next, then Enter, and nothing of it shows on the screen.
+
+```bash
+read -rs FORMASSEMBLY_ACCESS_TOKEN && export FORMASSEMBLY_ACCESS_TOKEN
+```
+
+Then, in Claude Code:
+
+```bash
 python3 <skill>/scripts/formassembly_api.py <form_id> _forms/formassembly-<form_id> "<Form name>"
 ```
 
