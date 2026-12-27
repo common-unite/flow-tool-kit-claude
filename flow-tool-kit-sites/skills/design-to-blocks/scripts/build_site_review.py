@@ -11,7 +11,8 @@ page.json change. It writes one thing back into page.json: a Form Slot with no d
 assets) and pages/<urlName>.json (references/page-json.md). Writes, under <site>/design/:
 
   project/Main.dc.html                           the brand artboard (the selected palette, fonts, logo, tone, general copy)
-  project/<page>.dc.html, <page>-phone.dc.html   each page at 1280 and at 390, every section tagged with its id and job
+  project/<page>.dc.html, <page>-phone.dc.html   each page at 1280 and at 390, every section tagged with its id and job; a phone page
+                                       taller than the canvas takes is <page>-phone-1.dc.html, -2 and so on, split between sections
   project/<page>-<state>.dc.html                 the extra states a page declares (_design.states)
   project/<page>-popup-<form>.dc.html            the page under each Form Slot that opens as a pop-up on load (displayType modal)
   project/SectionJobs.dc.html                    every section's job and design card, and the handoff checklist
@@ -63,6 +64,8 @@ import siblings  # noqa: E402
 import sentstate  # noqa: E402
 import canvasimages  # noqa: E402  every canvas picture an upload of 1 MB or less (issue 492)
 import repeaterquery  # noqa: E402  a Repeater's names and filter against the org, and shared cards (issue 595)
+import pageplan  # noqa: E402  the page's plan, settled before it is drawn, and what each record state shows (issue 834)
+import readable  # noqa: E402  words nobody can read on what is behind them (issue 834)
 import siteprops  # noqa: E402  the props check build-site-pages runs too, and what needs Flow Tool Kit 5.10 (issue 577)
 from siteprops import props_problems  # noqa: E402
 
@@ -217,7 +220,10 @@ def load_site(folder):
         if wrong:
             raise SiteError("\n  ".join(f"{entry['urlName']} {line}" for line in wrong))
         pages.append((entry, page))
-    return site, pages
+    try:
+        return site, pageplan.prepare(site, pages)
+    except pageplan.Unplanned as why:
+        raise SiteError(str(why))
 
 
 def check_listings(pages, objects):
@@ -381,6 +387,32 @@ def markup_items(page):
                 yield sid, item
 
 
+PACKAGED_PALETTES = ("", "default", "primary", "secondary", "contrast")  # the canvas has their colors; an org's own palette is read there
+
+
+def not_on_canvas(item):
+    """What builds as designed and the canvas cannot show, each said to the person in one line"""
+    props, found = item.get("props") or {}, []
+    cards = [props] if props.get("sectionType") == "recordCard" else [item.get("card") or {}] if item.get("kind") == "repeater" else []
+    samples = (item.get("_design") or {}).get("sampleRecords") or []
+    if props.get("palette") and str(props["palette"]).lower() not in PACKAGED_PALETTES:
+        found.append(f"the palette {props['palette']} is the org's own, so its colors show on the live page only: the canvas draws the default ones")
+    size = int(item.get("pageSize") or 12) if item.get("kind") == "repeater" else 0
+    if item.get("navigationMode") in ("carousel", "pagination") and len(samples) <= size and not 0 < int(item.get("maxRecords") or 0) <= size:
+        found.append(f"its {'carousel arrows and dots' if item['navigationMode'] == 'carousel' else 'page buttons'} are drawn as a longer list has them: the live page shows "
+                     f"them only with more than {size} records (pageSize)")
+    if any((card.get("cardType") or item.get("cardType")) == "location" for card in cards):
+        found.append("the card's map is a stand-in: the live page draws the map of each address")
+    if samples and cards and not props:
+        empty = sorted(key for key, value in cards[0].items() if key not in ("link", "buttons", "figures", "visibility") and any(merge_token(x) for x in strings(value))
+                       and not any(sample.get(name) not in (None, "", []) for sample in samples for name in (("imageAsset", "imageUrl", "image") if key in ("imageUrl", "image") else (key,))))
+        if empty:
+            found.append(f"no sample record gives the card's {', '.join(empty)}, so the canvas leaves {'it' if len(empty) == 1 else 'them'} off: add {'it' if len(empty) == 1 else 'them'} to _design.sampleRecords")
+    if item.get("kind") == "formSlot" and siteprops.slot_unread(item):
+        found.append(f'the form "{item.get("form")}" {siteprops.slot_unread(item)}')
+    return found
+
+
 def undrawn(item):
     """What the package leaves off without a word, so the page would lose it on the canvas and on the live site alike"""
     props = item.get("props") or {}
@@ -412,7 +444,7 @@ def validate(page_name, page, schema, site, entry):
         if not widths or len(widths) > 4 or (len(widths) > 1 and sum(widths) != 12):
             raise SiteError(f"{page_name} section {sid}: columns must be one to four adding up to 12, got {' + '.join(map(str, widths)) or 'none'}")
         for item in items_of(section):
-            warnings += [f"{page_name} section {sid}: {w}" for w in undrawn(item)]
+            warnings += [f"{page_name} section {sid}: {w}" for w in undrawn(item) + not_on_canvas(item)]
             if item.get("kind") == "formSlot":
                 for key, allowed in (("displayType", DISPLAY_TYPES), ("modalSize", MODAL_SIZES)):
                     if item.get(key) and item[key] not in allowed:
@@ -422,6 +454,11 @@ def validate(page_name, page, schema, site, entry):
                 raise SiteError(f"{page_name} section {sid}: the repeater has no {missing}. build-site-pages cannot build a listing drawn only from "
                                 "sample records: give it object, card (the fields each card shows, as {{Field}}), filter, sortField and "
                                 "emptyMessage (references/page-json.md); ask for them if they are not known yet")
+            if item.get("kind") == "repeater":
+                for what, card in [("card", item.get("card"))] + [(f"sample record {n}", r) for n, r in enumerate((item.get("_design") or {}).get("sampleRecords") or [], 1)]:
+                    problems = siteprops.card_problems(card, schema, item.get("cardType"), sample=what != "card")
+                    if problems:
+                        raise SiteError(f"{page_name} section {sid}: the repeater's {what} is not the package's: {'; '.join(problems)}")
             if item.get("kind") == "block":
                 st = (item.get("props") or {}).get("sectionType")
                 if st not in types:
@@ -504,7 +541,7 @@ def stand_in(props, standin):
 
 
 REPEATER_KEYS = ("cardType", "columns", "largeColumns", "mediumColumns", "smallColumns", "brandColor", "accentColor", "emptyMessage", "recordSpacing", "recordSpacingBottom", "recordSpacingHorizontal",
-                 "pageSize", "navigationMode", "loadMoreAlignment", "carouselAutoScroll", "carouselInterval", "formQualifiedApiName", "liveFilter",
+                 "pageSize", "maxRecords", "navigationMode", "loadMoreAlignment", "carouselAutoScroll", "carouselInterval", "formQualifiedApiName", "liveFilter",
                  "horizontalPadding", "verticalPadding", "topMargin", "bottomMargin", "visibility")
 # A Form Slot's Form (Dynamic Flow) and Form (Template) settings, carried onto the canvas card as page.json writes them
 SLOT_KEYS = ("form", "component", "formTemplate", "flowApiName", "displayType", "buttonLabel", "modalSize", "buttonAlignment", "hideModalHeader", "minHeight",
@@ -528,7 +565,8 @@ def item_node(item, palette, empty_repeaters=False, standin=PHOTO_STAND_IN):
     if kind == "block":
         return comp("SB.Block", swap_palette(stand_in(item.get("props") or {}, standin), palette))
     if kind == "divider":
-        return comp("SB.Divider", dict({k: v for k, v in (item.get("attributes") or {}).items() if k != "displayAsDivider"}, **({"visibility": item["visibility"]} if item.get("visibility") else {})))
+        attributes = item.get("attributes") or {}
+        return comp("SB.Divider", dict(attributes, displayAsDivider=attributes.get("displayAsDivider") in (True, "true"), **({"visibility": item["visibility"]} if item.get("visibility") else {})))
     if kind == "richText":
         return comp("SB.RichContent", {"richTextValue": item.get("richTextValue", "")})
     if kind == "htmlEditor":
@@ -577,7 +615,7 @@ def section_node(section, palette, empty_repeaters=False):
     standin = design.get("photoStandIns") or design.get("photoStandIn") or PHOTO_STAND_IN
     columns = [comp("SB.Column", {"columnWidth": str(c.get("width") or 12)}, [item_node(i, palette, empty_repeaters, standin) for i in c.get("items") or []])
                for c in section.get("columns") or []]
-    return comp("SB.Section", swap_palette(attrs, palette), columns)
+    return comp("SB.Section", swap_palette({"sectionHeight": siteprops.AURA_SECTION_DEFAULTS["sectionHeight"], **attrs}, palette), columns)
 
 
 def tag_text(number, section, region=None):
@@ -1025,6 +1063,23 @@ def brand_rows(site, entry, page, lwr):
     return rows
 
 
+def readable_row(site, page):
+    """Light text on a light card and white labels on a light button, by the settings (scripts/readable.py)"""
+    palette, notes = site.get("palette") or {}, []
+    theme = swap_palette((site.get("brand") or {}).get("theme") or {}, palette)
+    for region, sections in (("", page.get("sections")), ("header ", page.get("header")), ("footer ", page.get("footerContent"))):
+        for n, section in enumerate(sections or [], 1):
+            for item in items_of(section):
+                props = swap_palette(item.get("props") or {}, palette)
+                found = readable.unreadable(props, theme) if item.get("kind") == "block" else \
+                    readable.unreadable_card(swap_palette(item.get("card") or {}, palette), swap_palette({k: item.get(k) for k in ("brandColor", "accentColor")}, palette), theme) if item.get("kind") == "repeater" else []
+                notes += [f"{region}{section_id(section, n)}: {line}" for line in found]
+    header = swap_palette({k: page.get(k) for k in ("headerBackground", "headerText")}, palette)
+    if all(readable.solid(header, k) for k in header):
+        notes += readable.told("the site header's text (headerText)", header["headerText"], header["headerBackground"], 4.5, "set the colors the site's theme has")
+    return "Every word reads on what is behind it", not notes, "; ".join(dict.fromkeys(notes))
+
+
 def page_checks(site, pages, limits, schema, client, lwr):
     """[(entry, check, passes, note)] for every page: the handoff checklist, the house checks, the brand on the page, the shared card
     and the markup. passes is None for a Note, and "Accepted" for a miss the person answered (the page's _design.accepted)"""
@@ -1033,7 +1088,7 @@ def page_checks(site, pages, limits, schema, client, lwr):
         accepted = (page.get("_design") or {}).get("accepted") or {}
         if not isinstance(accepted, dict):
             raise SiteError(f"{entry['urlName']}: _design.accepted is an object: {{\"<the check's name>\": \"<what the person said, and when>\"}}")
-        rows = handoff(page, limits) + house_checks(page, schema or {}, client, bool(entry.get("recordObject"))) + brand_rows(site, entry, page, lwr) + [card_row, markup_row, complete_row(page)]
+        rows = handoff(page, limits) + house_checks(page, schema or {}, client, bool(entry.get("recordObject"))) + brand_rows(site, entry, page, lwr) + [readable_row(site, page), card_row, markup_row, complete_row(page)]
         unknown = sorted(set(accepted) - {row[0] for row in rows})
         if unknown:
             raise SiteError(f"{entry['urlName']}: _design.accepted names no check: {', '.join(unknown)}. Use a check's name as the checklist writes it")
@@ -1083,16 +1138,6 @@ def version_line(site, pages):
 
 
 # The 5.11 card settings the kit's bundled renderer (components/bundle.js) does not draw yet: the canvas shows the card without them
-UNDRAWN_511 = ("the Record Card's 5.11 settings", "the Pass, Stub, Tracker and Location cards", "the Copy Code, File Download, Call and Directions buttons")
-
-
-def undrawn_line(pages):
-    """One line naming the 5.11 card settings the review canvas leaves out (they build as designed); None when there are none"""
-    found = {name: places for name, places in needs_510(pages).items() if name in UNDRAWN_511}
-    if not found:
-        return None
-    where = "; ".join(f"{name} ({', '.join(places)})" for name, places in found.items())
-    return f"The review canvas does not draw these Flow Tool Kit 5.11 card settings yet; the build writes them as designed: {where}"
 
 
 # Printed under every run that leaves a Fix row on the canvas's checklist: SKILL.md says what to do with it
@@ -1285,6 +1330,48 @@ def measure(kit, renders, out):
     return json.loads((out / "heights.json").read_text()), None
 
 
+def board_height(measured, width):
+    """An artboard's height: the bar over it, the page, and room under it. The canvas draws some phone blocks up to 16px taller than the
+    render here (issue 578: Pills and Steps, the cause not known), so a phone gets that much more"""
+    return int(measured) + BAR + 40 + (24 if width == PHONE else 0)
+
+
+def even_groups(sizes, most):
+    """The sizes in as few groups in a row as fit under most, the tallest group as short as it can be. One size over most stands alone"""
+    def cut(limit):
+        groups = [[]]
+        for i, size in enumerate(sizes):
+            if groups[-1] and sum(sizes[j] for j in groups[-1]) + size > limit:
+                groups.append([])
+            groups[-1].append(i)
+        return groups
+    fewest = len(cut(most))
+    sums = sorted({sum(sizes[i:j]) for i in range(len(sizes)) for j in range(i + 1, len(sizes) + 1)})
+    return next(cut(limit) for limit in sums if limit >= max(sizes) and len(cut(limit)) <= fewest)
+
+
+def phone_parts(board, measured):
+    """A phone page taller than the canvas takes, as two or more artboards split between sections: every section on one of them, the header
+    on the first and the footer on the last, each named for the sections it holds. [] when the page fits or is one section"""
+    file, _, width, tree, entry, page = board
+    height, sections = (measured or {}).get("height") or estimate(page, width), tree["k"]
+    if width != PHONE or not file.endswith("-phone.dc.html") or board_height(height, width) <= CAP or len(sections) < 2:
+        return []
+    known = (measured or {}).get("sections") or {}
+    sizes = [known.get(s["p"]["data-section-id"]) or height // len(sections) for s in sections]
+    rest = max(0, height - sum(sizes))  # a theme's own header and footer
+    groups, parts = even_groups(sizes, CAP - board_height(rest, width)), []
+    for n, group in enumerate(groups, 1):
+        settings = {k: v for k, v in tree["p"].items() if k != "footer" or n == len(groups)}
+        if n > 1:
+            settings["continued"] = True
+        ids = [sections[i]["p"]["data-section-id"] for i in group]
+        held = ids[0] if len(ids) == 1 else f"{ids[0]} to {ids[-1]}"
+        parts.append((file.replace(".dc.html", f"-{n}.dc.html"), f"{board[1][:board[1].rindex(' (')]} (phone {PHONE}, part {n} of {len(groups)}: {held})", width,
+                      dict(tree, p=settings, k=[sections[i] for i in group]), entry, page))
+    return parts
+
+
 def estimate(page, width):
     total = 0
     for s in (page.get("header") or []) + (page.get("sections") or []) + (page.get("footerContent") or []):
@@ -1388,12 +1475,12 @@ STANDALONE = """<!doctype html>
 </head>
 <body>
 <nav class="sr-bar" aria-label="Review width"><strong>{title_text}</strong><span>The same Site Blocks components as the review canvas, in one file. Nothing here is the live site.</span>
-<a href="#w=1280" data-w="1280">Desktop 1280</a><a href="#w=390" data-w="390">Phone 390</a></nav>
+<a href="#w={DESKTOP}" data-w="{DESKTOP}">Desktop {DESKTOP}</a><a href="#w={PHONE}" data-w="{PHONE}">Phone {PHONE}</a></nav>
 <div id="boards"></div>
 <script>
 var BOARDS = {boards};
 var STATIC = {static};
-var width = /w=390/.test(location.hash) ? 390 : 1280;
+var width = /w=390/.test(location.hash) ? 390 : {DESKTOP};
 document.querySelectorAll('.sr-bar a[data-w]').forEach(function (a) {{
   if (+a.getAttribute('data-w') === width) a.setAttribute('aria-current', 'true');
   a.addEventListener('click', function () {{ setTimeout(function () {{ location.reload(); }}, 0); }});
@@ -1464,7 +1551,7 @@ def write_standalone(path, site, page_boards, static_boards, kit, site_dir, ds_p
             images[n if n.startswith("resource:") else re.sub(r"^FlowToolKit__", "", n)] = data_url(file)
     boards = [dict(b, tree=tree_json(b["tree"])) for b in page_boards]
     safe = lambda s: s.replace("</script", "<\\/script")
-    page = STANDALONE.format(
+    page = STANDALONE.format(DESKTOP=DESKTOP, PHONE=PHONE,
         title=esc(site.get("canvasTitle") or f"{site.get('title', 'Site')} site review"), title_text=esc(site.get("title", "Site review")),
         fonts=f'<link rel="stylesheet" href="{esc(fonts_href)}">\n' if fonts_href else "",
         tokens=tokens_css(kit, site), sheet_id=f' id="{LWR_SHEET_ID}"' if lwr else "", bundle_css=kit.file(stylesheet(lwr)).read_text().replace("</style", "<\\/style"),
@@ -1492,18 +1579,22 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
     config, _ = find_config(site_dir, config_arg)
     ds = design_system(config)
     objects = repeaterquery.load_objects(site_dir / repeaterquery.OBJECTS_FILE)
-    warnings = [w for entry, page in pages for w in validate(entry["urlName"], page, schema, site, entry)]
+    warnings = [w for entry, page in pages for w in validate(entry["urlName"], page, schema, site, entry) + [f"{entry['urlName']} {line}" for line in pageplan.limits(site, entry, page)]]
     check_listings(pages, objects)
     refused = siteprops.gate(needs_510(pages), site.get("ftkVersion"))
     if refused:  # after an org read, the canvas draws only what the org's Flow Tool Kit supports
         raise SiteError(refused)
     if version_line(site, pages):
         warnings.append(version_line(site, pages))
-    if undrawn_line(pages):
-        warnings.append(undrawn_line(pages))
     palette = site.get("palette") or {}
     ds_path, asset_url = asset_resolver(site, kit)
     lwr = site_type(site) == "lwr"
+    if not any((page.get("theme") or {}).get("brand") for _, page in pages):
+        warnings.append("site.json brand.theme names no brand color, so the pages are drawn in Flow Tool Kit's green and font: the live site shows its own theme's. "
+                        "Read the site's theme, or ask, and put its brand, font and headingFont there")
+    if not lwr and any(page.get("layout") == "customerService" and not page.get("headerBackground") for _, page in pages):
+        warnings.append("The site's header is drawn light gray: its color is in the site's theme, which no file holds. Ask what color it is and put it in site.json "
+                        "page.headerBackground, and its text color in page.headerText. Neither is ever written to the site")
     fonts_href = ((site.get("brand") or {}).get("fonts") or {}).get("href")
     design = site_dir / "design"
     project = design / "project"
@@ -1531,7 +1622,14 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
             file = local_image(n, ds_path, kit, site, site_dir)
             if file:
                 assets[re.sub(r"^FlowToolKit__", "", n)] = str(file.resolve())
-        heights, why = measure(kit, [{"file": f, "width": w, "tree": t, "fonts": fonts_href, "assets": assets, "site": "lwr" if lwr else "aura"} for f, _, w, t, _, _ in boards_src], design)
+        renders = lambda boards: [{"file": f, "width": w, "tree": t, "fonts": fonts_href, "assets": assets, "site": "lwr" if lwr else "aura"} for f, _, w, t, _, _ in boards]  # noqa: E731
+        heights, why = measure(kit, renders(boards_src), design)
+    split = {b[0]: phone_parts(b, (heights or {}).get(b[0])) for b in boards_src}
+    boards_src = [part for b in boards_src for part in split[b[0]] or [b]]
+    parts = [part for found in split.values() for part in found]
+    if parts and heights:  # each part is as tall as what it holds
+        again, _ = measure(kit, renders(parts), design)
+        heights.update(again or {})
     if heights is None:
         warnings.append(f"Heights estimated, not measured ({why}); look at the bottom of every artboard")
 
@@ -1551,10 +1649,10 @@ def build(site_dir, kit_arg=None, do_measure=True, mode="code", config_arg=None,
         for file, btitle, width, tree, _, variant in row:
             m = (heights or {}).get(file) or {}
             errors += [f"{file}: {e}" for e in m.get("errors") or []] + [f"{file}: broken image {b}" for b in m.get("broken") or []]
-            h = int(m["height"]) + BAR + 40 if m.get("height") else estimate(variant, width) + BAR
+            h = board_height(m["height"], width) if m.get("height") else min(CAP, estimate(variant, width) * len(tree["k"]) // max(1, sum(len(variant.get(r) or []) for r in ("header", "sections", "footerContent"))) + BAR)
             if h > CAP:
-                if m.get("height"):
-                    warnings.append(f"{file}: {h}px is taller than the canvas takes ({CAP}px); move sections into a state artboard")
+                what = f"{tree['k'][0]['p']['data-section-id']} alone is" if len(tree["k"]) == 1 else "it is"
+                warnings.append(f"{file}: {what} {h}px and an artboard ends at {CAP}px, so the canvas cuts off its end. The page keeps everything, and design/review.html shows it whole")
                 h = CAP
             (project / file).write_text(page_artboard(title, entry, tree, width, h, lwr, fonts_href))
             boards[file] = {"x": x, "y": y, "w": width, "h": h, "title": btitle}

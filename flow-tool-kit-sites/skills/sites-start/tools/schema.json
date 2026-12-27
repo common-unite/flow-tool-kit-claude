@@ -5514,10 +5514,18 @@
    "recordSource",
    "rows",
    "scrimColor",
+   "showBadge",
    "showBand",
+   "showButtons",
+   "showCornerTag",
    "showDate",
    "showFigures",
+   "showFooter",
+   "showImage",
    "showProgressBar",
+   "showRows",
+   "showTags",
+   "showValue",
    "stageField",
    "stageValues",
    "stripColor",
@@ -5805,6 +5813,43 @@
      "row"
     ],
     "help": "Row puts the photo or the date beside the details and the button at the end. A narrow card stacks again."
+   },
+   "progressStyle": {
+    "label": "Bar",
+    "type": "radio",
+    "options": [
+     "amount",
+     "stages"
+    ],
+    "help": "Stages fills one segment per stage of a picklist field, up to the record's stage."
+   },
+   "barSource": {
+    "label": "Bar From",
+    "type": "radio",
+    "options": [
+     "percent",
+     "range"
+    ],
+    "help": ""
+   },
+   "stripThumb": {
+    "label": "Thumbnail",
+    "type": "radio",
+    "options": [
+     "image",
+     "date",
+     "icon"
+    ],
+    "help": "What leads the strip. They share one spot."
+   },
+   "stubSide": {
+    "label": "Stub Side",
+    "type": "radio",
+    "options": [
+     "right",
+     "left"
+    ],
+    "help": ""
    }
   },
   "choices": {
@@ -5817,7 +5862,532 @@
     ]
    }
   },
-  "figuresMax": 4
+  "figuresMax": 4,
+  "slots": {
+   "mediaTop": {
+    "slots": [
+     "image",
+     "badge",
+     "badgeStyle",
+     "cornerTag",
+     "eyebrow",
+     "title",
+     "subtitle",
+     "description",
+     "rows",
+     "tags",
+     "value",
+     "valueSuffix",
+     "buttons",
+     "showDate",
+     "date",
+     "dateColor",
+     "dateInk",
+     "showFigures",
+     "figuresCountUp",
+     "showProgressBar",
+     "barSource",
+     "barPercent",
+     "barStart",
+     "barEnd",
+     "barCurrent",
+     "showBand",
+     "bandColor",
+     "bandInk",
+     "bandTitle",
+     "bandField"
+    ],
+    "options": [
+     "cardLayout",
+     "mediaHeight",
+     "imageFrame"
+    ],
+    "labels": {},
+    "switches": [
+     "showBand",
+     "showImage",
+     "showBadge",
+     "showCornerTag",
+     "showDate",
+     "showValue",
+     "showFigures",
+     "showProgressBar",
+     "showRows",
+     "showTags",
+     "showButtons"
+    ],
+    "retired": false
+   },
+   "photoOverlay": {
+    "slots": [
+     "image",
+     "badge",
+     "badgeStyle",
+     "eyebrow",
+     "value",
+     "valueSuffix",
+     "title",
+     "subtitle",
+     "description",
+     "meta",
+     "cornerTag",
+     "buttons",
+     "showDate",
+     "date",
+     "dateColor",
+     "dateInk"
+    ],
+    "options": [
+     "mediaHeight",
+     "overlayStyle",
+     "scrimColor"
+    ],
+    "labels": {
+     "meta": "Footer Left",
+     "cornerTag": "Footer Right"
+    },
+    "switches": [
+     "showBadge",
+     "showDate",
+     "showValue",
+     "showFooter",
+     "showButtons"
+    ],
+    "retired": false
+   },
+   "dateTile": {
+    "slots": [
+     "date",
+     "dateColor",
+     "dateInk",
+     "image",
+     "eyebrow",
+     "title",
+     "subtitle",
+     "description",
+     "buttons",
+     "showFigures",
+     "figuresCountUp"
+    ],
+    "options": [
+     "cardLayout",
+     "mediaHeight"
+    ],
+    "labels": {},
+    "switches": [
+     "showImage",
+     "showFigures",
+     "showButtons"
+    ],
+    "retired": true
+   },
+   "progress": {
+    "slots": [
+     "image",
+     "cornerTag",
+     "eyebrow",
+     "badge",
+     "badgeStyle",
+     "title",
+     "subtitle",
+     "description",
+     "progressStyle",
+     "progressCurrent",
+     "progressTotal",
+     "stageField",
+     "stageValues",
+     "endDate",
+     "rows",
+     "buttons",
+     "showDate",
+     "dateColor",
+     "dateInk",
+     "showBand",
+     "bandColor",
+     "bandInk",
+     "bandTitle",
+     "bandField"
+    ],
+    "options": [
+     "cardLayout",
+     "mediaHeight",
+     "progressColor"
+    ],
+    "labels": {
+     "showDate": "Show End Date"
+    },
+    "switches": [
+     "showBand",
+     "showImage",
+     "showBadge",
+     "showCornerTag",
+     "showDate",
+     "showRows",
+     "showButtons"
+    ],
+    "retired": false
+   },
+   "headerBand": {
+    "slots": [
+     "eyebrow",
+     "cornerTag",
+     "title",
+     "description",
+     "tags",
+     "buttons",
+     "showDate",
+     "date",
+     "dateColor",
+     "dateInk",
+     "showFigures",
+     "figuresCountUp",
+     "showProgressBar",
+     "barSource",
+     "barPercent",
+     "barStart",
+     "barEnd",
+     "barCurrent"
+    ],
+    "options": [
+     "bandColor"
+    ],
+    "labels": {
+     "eyebrow": "Band Left",
+     "cornerTag": "Band Right"
+    },
+    "switches": [
+     "showCornerTag",
+     "showDate",
+     "showFigures",
+     "showProgressBar",
+     "showTags",
+     "showButtons"
+    ],
+    "retired": true
+   },
+   "strip": {
+    "slots": [
+     "image",
+     "badge",
+     "badgeStyle",
+     "title",
+     "subtitle",
+     "description",
+     "doneField",
+     "buttons",
+     "stripThumb",
+     "stripIcon",
+     "showDate",
+     "date",
+     "dateColor",
+     "dateInk"
+    ],
+    "options": [
+     "stripTone",
+     "stripColor"
+    ],
+    "labels": {
+     "image": "Thumbnail"
+    },
+    "switches": [
+     "showButtons"
+    ],
+    "retired": false
+   },
+   "countdown": {
+    "slots": [
+     "date",
+     "eyebrow",
+     "title",
+     "subtitle",
+     "description",
+     "buttons",
+     "showBand",
+     "bandColor",
+     "bandInk",
+     "bandTitle",
+     "bandField"
+    ],
+    "options": [
+     "countdownUnits",
+     "countdownDirection",
+     "countdownEnded",
+     "tileColor"
+    ],
+    "labels": {
+     "date": "Counts Down To"
+    },
+    "switches": [
+     "showBand",
+     "showButtons"
+    ],
+    "retired": false
+   },
+   "iconLead": {
+    "slots": [
+     "image",
+     "eyebrow",
+     "title",
+     "subtitle",
+     "badge",
+     "badgeStyle",
+     "description",
+     "rows",
+     "tags",
+     "buttons",
+     "showFigures",
+     "figuresCountUp",
+     "showBand",
+     "bandColor",
+     "bandInk",
+     "bandTitle",
+     "bandField"
+    ],
+    "options": [
+     "avatarType",
+     "icon",
+     "avatarLabel",
+     "iconStyle",
+     "avatarColor"
+    ],
+    "labels": {
+     "image": "Photo"
+    },
+    "switches": [
+     "showBand",
+     "showBadge",
+     "showFigures",
+     "showRows",
+     "showTags",
+     "showButtons"
+    ],
+    "retired": false
+   },
+   "profile": {
+    "slots": [
+     "image",
+     "eyebrow",
+     "title",
+     "subtitle",
+     "description",
+     "tags",
+     "rows",
+     "buttons",
+     "showBand",
+     "bandColor",
+     "bandInk",
+     "bandTitle",
+     "bandField"
+    ],
+    "options": [
+     "avatarType",
+     "icon",
+     "iconStyle",
+     "avatarColor"
+    ],
+    "labels": {
+     "image": "Photo"
+    },
+    "switches": [
+     "showBand",
+     "showRows",
+     "showTags",
+     "showButtons"
+    ],
+    "retired": false
+   },
+   "fieldList": {
+    "slots": [
+     "image",
+     "eyebrow",
+     "title",
+     "badge",
+     "badgeStyle",
+     "subtitle",
+     "rows",
+     "tags",
+     "buttons",
+     "showDate",
+     "date",
+     "dateColor",
+     "dateInk",
+     "showFigures",
+     "figuresCountUp",
+     "showProgressBar",
+     "barSource",
+     "barPercent",
+     "barStart",
+     "barEnd",
+     "barCurrent",
+     "showBand",
+     "bandColor",
+     "bandInk",
+     "bandTitle",
+     "bandField"
+    ],
+    "options": [
+     "cardLayout",
+     "mediaHeight",
+     "imageFrame"
+    ],
+    "labels": {},
+    "switches": [
+     "showBand",
+     "showImage",
+     "showBadge",
+     "showDate",
+     "showFigures",
+     "showProgressBar",
+     "showRows",
+     "showTags",
+     "showButtons"
+    ],
+    "retired": true
+   },
+   "valueSpotlight": {
+    "slots": [
+     "image",
+     "eyebrow",
+     "badge",
+     "badgeStyle",
+     "title",
+     "value",
+     "valueSuffix",
+     "subtitle",
+     "rows",
+     "buttons",
+     "showDate",
+     "date",
+     "dateColor",
+     "dateInk",
+     "showFigures",
+     "figuresCountUp",
+     "showProgressBar",
+     "barSource",
+     "barPercent",
+     "barStart",
+     "barEnd",
+     "barCurrent",
+     "showBand",
+     "bandColor",
+     "bandInk",
+     "bandTitle",
+     "bandField"
+    ],
+    "options": [
+     "cardLayout",
+     "mediaHeight",
+     "imageFrame"
+    ],
+    "labels": {},
+    "switches": [
+     "showBand",
+     "showImage",
+     "showBadge",
+     "showDate",
+     "showValue",
+     "showFigures",
+     "showProgressBar",
+     "showRows",
+     "showButtons"
+    ],
+    "retired": true
+   },
+   "stub": {
+    "slots": [
+     "eyebrow",
+     "title",
+     "subtitle",
+     "description",
+     "showDate",
+     "date",
+     "rows",
+     "buttons",
+     "stubLabel",
+     "stubNumber",
+     "stubCode",
+     "stubIcon"
+    ],
+    "options": [
+     "stubSide",
+     "stubColor"
+    ],
+    "labels": {},
+    "switches": [
+     "showDate",
+     "showRows",
+     "showButtons"
+    ],
+    "retired": false
+   },
+   "pass": {
+    "slots": [
+     "eyebrow",
+     "badge",
+     "badgeStyle",
+     "subtitle",
+     "title",
+     "dateLabel",
+     "date",
+     "meta"
+    ],
+    "options": [
+     "passColor",
+     "passColorEnd"
+    ],
+    "labels": {
+     "eyebrow": "Organization",
+     "badge": "Level",
+     "subtitle": "Member Number",
+     "title": "Name",
+     "date": "Valid Thru",
+     "meta": "Renewal"
+    },
+    "switches": [
+     "showBadge",
+     "showFooter"
+    ],
+    "retired": false
+   },
+   "location": {
+    "slots": [
+     "image",
+     "eyebrow",
+     "title",
+     "subtitle",
+     "description",
+     "locationAddress",
+     "buttons",
+     "showBand",
+     "bandColor",
+     "bandInk",
+     "bandTitle",
+     "bandField"
+    ],
+    "options": [
+     "cardLayout",
+     "mediaHeight",
+     "imageFrame"
+    ],
+    "labels": {},
+    "switches": [
+     "showBand",
+     "showImage",
+     "showButtons"
+    ],
+    "retired": false
+   },
+   "tracker": {
+    "slots": [
+     "stageField",
+     "stageValues"
+    ],
+    "options": [],
+    "labels": {},
+    "switches": [],
+    "retired": false
+   }
+  }
  },
  "standard": {
   "siteforce:starterBody": [

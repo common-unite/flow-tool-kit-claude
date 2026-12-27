@@ -11,6 +11,20 @@
     ],
     "states": [
       {
+        "id": "open",
+        "title": "Open",
+        "record": {
+          "Status__c": "Open"
+        }
+      },
+      {
+        "id": "closed",
+        "title": "Closed",
+        "record": {
+          "Status__c": "Closed"
+        }
+      },
+      {
         "id": "tab-eligibility",
         "title": "Eligibility tab open",
         "section": "s03-detail",
@@ -28,7 +42,15 @@
         "section": "s03-detail",
         "activeTab": "tab4"
       }
-    ]
+    ],
+    "sampleRecord": {
+      "Name": "[SAMPLE] Community Resilience Fund",
+      "Category__c": "Community strength",
+      "Status__c": "Open",
+      "Award_Range__c": "$25,000 to $75,000",
+      "Deadline_Label__c": "September 30",
+      "Decision_Time__c": "By November 30"
+    }
   },
   "sections": [
     {
@@ -48,9 +70,9 @@
                 "background": "$navy",
                 "brandColor": "$accent",
                 "accentColor": "$accent",
-                "sectionLabel": "Community Resilience Fund",
-                "heading": "General operating grants for the groups that keep the valley running",
-                "subheading": "Two-year, unrestricted grants of $25,000 to $75,000. We fund the mission, not a line item, and we never ask you to invent a new program to fit our guidelines.",
+                "sectionLabel": "{{Category__c}}",
+                "heading": "{{Name}}",
+                "subheading": "Two-year, unrestricted grants, {{Award_Range__c}}. We fund the mission, not a line item, and we never ask you to invent a new program to fit our guidelines.",
                 "footnote": "Save and return any time · Two-stage review · Decisions within 60 days of close",
                 "headingAlign": "left",
                 "bodyAlign": "left",
@@ -58,7 +80,7 @@
                 "badgePosition": "top",
                 "badges": [
                   {
-                    "title": "Accepting applications",
+                    "title": "{{Status__c}}",
                     "style": "accent"
                   },
                   {
@@ -66,17 +88,12 @@
                     "style": "outline"
                   },
                   {
-                    "title": "Closes Sept 30",
+                    "title": "Closes {{Deadline_Label__c}}",
                     "style": "neutral",
                     "pulse": true
                   }
                 ],
                 "buttons": [
-                  {
-                    "label": "Start an application",
-                    "url": "/apply/community-resilience",
-                    "style": "accent"
-                  },
                   {
                     "label": "Check your eligibility",
                     "url": "/apply/eligibility",
@@ -106,13 +123,13 @@
                     "value": "About 3 hours"
                   }
                 ],
-                "backgroundImageSource": "asset",
-                "backgroundImageAsset": "FlowToolKit__Background_Volunteer_Team_Talking",
+                "backgroundImageSource": "url",
                 "backgroundOverlay": "side",
                 "backgroundEffect": "kenburns",
                 "blockHeight": "tall",
                 "contentPosition": "center",
-                "entrance": "rise"
+                "entrance": "rise",
+                "backgroundImageUrl": "{{Photo__c}}"
               }
             }
           ]
@@ -120,9 +137,12 @@
       ],
       "_design": {
         "id": "s01-promise",
+        "does": "records",
+        "with": "block",
         "job": "The fund's promise, answered in the first screen",
         "designCard": "Hero 14",
-        "source": "Site Blocks design system: Page Funding Opportunity"
+        "source": "Site Blocks design system: Page Funding Opportunity",
+        "photoStandIn": "FlowToolKit__Background_Volunteer_Team_Talking"
       }
     },
     {
@@ -166,13 +186,13 @@
                   },
                   {
                     "title": "Applications close",
-                    "value": "September 30, 5 pm",
+                    "value": "{{Deadline_Label__c}}",
                     "iconType": "icon",
                     "icon": "utility:clock"
                   },
                   {
                     "title": "Decisions",
-                    "value": "By November 30",
+                    "value": "{{Decision_Time__c}}",
                     "iconType": "icon",
                     "icon": "utility:check"
                   }
@@ -184,6 +204,8 @@
       ],
       "_design": {
         "id": "s02-dates",
+        "does": "records",
+        "with": "block",
         "job": "Key dates, joined to the promise",
         "designCard": "Stats 01"
       }
@@ -425,10 +447,59 @@
                   {
                     "label": "Start an application",
                     "url": "/apply/community-resilience",
-                    "style": "brand"
+                    "style": "brand",
+                    "backgroundColor": "$navy"
                   }
                 ],
-                "footnote": "Save and return any time"
+                "footnote": "Save and return any time",
+                "visibility": {
+                  "ruleMode": "showWhen",
+                  "conditionType": "AND",
+                  "customLogic": null,
+                  "conditions": [
+                    {
+                      "fieldApiName": "Status__c",
+                      "operator": "==",
+                      "value": "Open"
+                    }
+                  ],
+                  "objectApiName": "Funding_Opportunity__c"
+                }
+              }
+            },
+            {
+              "kind": "block",
+              "props": {
+                "sectionType": "actionCard",
+                "background": "$navy",
+                "backgroundGradient": "spotlight",
+                "brandColor": "$accent",
+                "cardStyle": "deep",
+                "heading": "This fund is closed",
+                "opensOn": "2027-11-01",
+                "deadline": "2028-09-30",
+                "buttons": [
+                  {
+                    "label": "See the open funds",
+                    "url": "/funding",
+                    "style": "brand",
+                    "backgroundColor": "$navy"
+                  }
+                ],
+                "footnote": "It opens again next cycle",
+                "visibility": {
+                  "ruleMode": "showWhen",
+                  "conditionType": "AND",
+                  "customLogic": null,
+                  "conditions": [
+                    {
+                      "fieldApiName": "Status__c",
+                      "operator": "!=",
+                      "value": "Open"
+                    }
+                  ],
+                  "objectApiName": "Funding_Opportunity__c"
+                }
               }
             },
             {
@@ -464,6 +535,8 @@
       ],
       "_design": {
         "id": "s03-detail",
+        "does": "records",
+        "with": "repeater",
         "job": "Everything an applicant reads, beside the deadline",
         "designCard": "Tabs + Action Card 05"
       }
@@ -502,6 +575,8 @@
       ],
       "_design": {
         "id": "s04-story",
+        "does": "copy",
+        "with": "block",
         "job": "A grantee's word, on a photo",
         "designCard": "Quote 03"
       }
@@ -549,6 +624,8 @@
       ],
       "_design": {
         "id": "s05-process",
+        "does": "copy",
+        "with": "block",
         "job": "From letter to award",
         "designCard": "Steps 03"
       }
@@ -601,6 +678,8 @@
       ],
       "_design": {
         "id": "s06-results",
+        "does": "copy",
+        "with": "block",
         "job": "Where the money went",
         "designCard": "Carousel 05"
       }
@@ -665,6 +744,8 @@
       ],
       "_design": {
         "id": "s07-faq",
+        "does": "copy",
+        "with": "block",
         "job": "Questions we get every cycle",
         "designCard": "Cards 15"
       }
@@ -688,7 +769,7 @@
                 "brandColor": "$brand",
                 "shineSweep": true,
                 "heading": "Ready when you are.",
-                "subheading": "Start an application today. It saves as you go, so you can finish any time before September 30.",
+                "subheading": "Start an application today. It saves as you go, so you can finish any time before it closes.",
                 "buttons": [
                   {
                     "label": "Start an application",
@@ -701,7 +782,20 @@
                     "style": "outline"
                   }
                 ],
-                "headingAlign": "left"
+                "headingAlign": "left",
+                "visibility": {
+                  "ruleMode": "showWhen",
+                  "conditionType": "AND",
+                  "customLogic": null,
+                  "conditions": [
+                    {
+                      "fieldApiName": "Status__c",
+                      "operator": "==",
+                      "value": "Open"
+                    }
+                  ],
+                  "objectApiName": "Funding_Opportunity__c"
+                }
               }
             }
           ]
@@ -709,6 +803,8 @@
       ],
       "_design": {
         "id": "s08-close",
+        "does": "copy",
+        "with": "block",
         "job": "Closing ask",
         "designCard": "Hero 27"
       }

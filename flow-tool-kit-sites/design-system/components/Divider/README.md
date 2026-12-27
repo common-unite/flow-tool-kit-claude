@@ -1,8 +1,8 @@
 # Divider
 
-A titled rule between parts of a page: Form (Header) placed on the site with Display as Divider on, in any of its twelve Divider Styles.
+A titled rule between parts of a page, or a plain titled header: Form (Header) placed on the site. With Display as Divider on it takes any of its twelve Divider Styles.
 
-**Maps to:** `header` (Form (Header)) with `displayAsDivider` true. Without it, the same component draws its header card: a plain titled header with its icon, subtitle and rich text (page.json `divider` with `displayAsDivider` left out). The canvas draws every Form (Header) as a divider. It draws through `formSectionDivider`, the same divider FlowToolKit forms use. The preview is the package's own component.
+**Maps to:** `header` (Form (Header)) with `displayAsDivider` true. Without it, the same component draws its header card: a plain titled header with its icon, subtitle and rich text (page.json `divider` with `displayAsDivider` left out). The canvas draws either one. It draws through `formSectionDivider`, the same divider FlowToolKit forms use. The preview is the package's own component.
 
 | Prop | Builder property | Values |
 | --- | --- | --- |

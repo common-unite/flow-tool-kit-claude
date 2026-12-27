@@ -1,24 +1,33 @@
 #!/usr/bin/env python3
-"""Start a site folder from what the project already knows: the org's answers, the brand kit and flow-tool-kit:org-catalog's platforms.
+"""Start a site folder: the plan of every page, settled before anything is drawn, and what the project already knows.
 
-    python3 -I start_site.py --slug riverside-fund --title "Riverside Community Fund" \
-        --page home="Home" --page funding="Funding" --page fund="Fund page:/funding/:recordId:Funding_Opportunity__c" \
-        [--brand-kit _brand/<slug>/brand-kit.json] [--config flow-tool-kit.json] [--org <18-character org Id>] \
-        [--site-type lwr|aura] [--out _site] [--force]
+    python3 -I start_site.py --slug riverside-fund --title "Riverside Community Fund" --site-type lwr \
+        --page home="Home" --page fund="Fund page:/funding/:recordId:Funding_Opportunity__c" \
+        --plan home="one page, visitor" --plan fund="record, visitor, states Open/Closed" \
+        --section home="copy: what is open and for whom: block" --section home="records: the open funds: repeater" \
+        --section fund="records: the fund's promise: block" --section fund="input: apply: form" \
+        [--brand-kit _brand/<slug>/brand-kit.json] [--config flow-tool-kit.json] [--org <18-character org Id>] [--out _site] [--force]
 
-Writes _site/<slug>/site.json (references/page-json.md) and prints what it took from where and what is still open. It never
-writes pages/: each page starts from the closest Page example card in the design system (SKILL.md, Draw).
+Writes _site/<slug>/site.json and one pages/<urlName>.json per page (references/page-json.md): its plan, its states and its
+sections in order, each still to be written. It writes nothing while a part of the plan is open: it lists only what is not
+known, with the line that gives it. It never asks what the project or the --page line already says.
+
+--page urlName="Title[:route[:recordObject]]", repeated, in navigation order. The route defaults to /urlName (/ for home).
+--plan urlName="<one page | record>, <visitor | member | both>[, states A/B/C | one state]": one page or one for each record,
+  who sees it, and a record page's states. Leave out the first when --page names the record's object, the second when the org's
+  config has one audience.
+--section urlName="<records | input | copy>: <what it is for>: <feature>", repeated, in order. The feature is one of
+  repeater, record card, block, form, flow, component, html.
 
 - flow-tool-kit.json (Flow Tool Kit's ftk-start writes it, format in ../../shared/standards/project-config.md): the org's edition, its audiences
   (guest, portal, internal) and its platforms (flow-tool-kit:org-catalog finds them). The edition decides which objects a record page or
-  repeater can use; the audiences decide what the HTML Editor may show; the platforms suggest the pages.
+  repeater can use; the platforms suggest the pages.
 - brand-kit.json (read from the kit's design system into _brand/<slug>/, format in ../../shared/standards/brand-kit.md): the palette,
   fonts, button corners, logo, photos, tone and sample headings. A picture is named as this org serves it
   (flow-tool-kit.json); one the org does not have yet gets the name it would take, and is listed. Images are listed in
   site.json assets with the canvas copies (assets/manifest.json, its "canvas" files), so the review canvas uploads them. No
   brand kit: the palette is the design system's default and the brand board says what is unconfirmed.
 
---page urlName="Title[:route[:recordObject]]", repeated, in navigation order. The route defaults to /urlName (/ for home).
 Python 3 standard library only.
 """
 import argparse
@@ -26,6 +35,7 @@ import colorsys
 import json
 import os
 import pathlib
+import re
 import sys
 
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
@@ -33,6 +43,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import brandimages  # noqa: E402
 import brandvalues  # noqa: E402
+import pageplan  # noqa: E402  the plan of a page, settled before it is drawn (issue 834)
 import siteprops  # noqa: E402  what needs Flow Tool Kit 5.10 (issue 577)
 sys.path.insert(0, str(_SHARED_LIB / "orgreads"))
 import ftkversion  # noqa: E402  the installed Flow Tool Kit version, as flow-tool-kit:org-catalog reads it
@@ -149,15 +160,83 @@ def parse_page(spec):
     return {"urlName": url_name, "title": title, "route": route or ("/" if url_name == "home" else f"/{url_name}"), "recordObject": record}
 
 
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def by_page(specs, pages, flag, wrong):
+    """{urlName: [what each --plan or --section line says of it]}"""
+    found = {page["urlName"]: [] for page in pages}
+    for spec in specs:
+        name, _, rest = spec.partition("=")
+        if name in found:
+            found[name].append(rest.strip())
+        else:
+            wrong.append(f"{flag} {name}: no --page has that name")
+    return found
+
+
+def settle(pages, plans, sections, audiences, wrong):
+    """Each page's plan from its --plan and --section lines and what is already known: sets recordObject and audience on the page
+    and returns {urlName: page.json}. wrong takes one line for each part still open"""
+    plans, sections = by_page(plans, pages, "--plan", wrong), by_page(sections, pages, "--section", wrong)
+    known = {"visitor": ["guest"], "member": [a for a in audiences if a != "guest"] or ["portal"]}
+    known["both"] = known["visitor"] + known["member"]
+    drafts = {}
+    for page in pages:
+        name, obj = page["urlName"], page.get("recordObject")
+        said = [part.strip() for line in plans[name] for part in line.split(",") if part.strip()]
+        kind = next((part for part in said if part in ("one page", "record")), None)
+        people = next((part for part in said if part in known), None)
+        states = next((part[len("states"):].strip().split("/") for part in said if part.startswith("states")), [])
+        states = [state.strip() for state in states if state.strip()]
+        unknown = [part for part in said if part not in ("one page", "record", "one state", *known) and not part.startswith("states")]
+        if unknown:
+            wrong.append(f"--plan {name}: not understood: {', '.join(unknown)}")
+        need = []
+        if (kind == "record" or ":recordId" in page["route"]) and not obj:
+            wrong.append(f'--page {name}="{page["title"]}:/{name}/:recordId:<Object>"     the object whose records this page shows, by its API name')
+        elif kind == "one page" and obj:
+            wrong.append(f"--plan {name}: one page, and --page gives it the object {obj}: keep one")
+        elif not kind and not obj:
+            need.append("one page")
+        if people:
+            page["audience"] = known[people]
+        elif len(audiences) == 1:
+            page["audience"] = list(audiences)
+        else:
+            need.append("visitor|member|both")
+        if (obj or kind == "record") and not states and "one state" not in said:
+            need.append("states Open/Closed (or: one state)")
+        if need:
+            wrong.append(f'--plan {name}="{", ".join([*said, *need])}"     ' + "; ".join(
+                {"one": "one page, or record for one page for each record", "vis": "who sees it", "sta": "how a record can look: open, full, closed, past"}[part[:3]] for part in need))
+        if not sections[name]:
+            wrong.append(f'--section {name}="records|input|copy: <what it is for>: <feature>"     each section in order: what it does, then the feature that does it')
+        written = []
+        for number, line in enumerate(sections[name], 1):
+            does, _, rest = line.partition(":")
+            job, _, uses = rest.rpartition(":")
+            does, job, uses = does.strip(), job.strip(), uses.strip()
+            if does not in pageplan.DOES or uses not in pageplan.DOES[does] or not job:
+                wrong.append(f"--section {name}={line!r}: " + (f"{does} is done with one of {', '.join(pageplan.DOES[does])}" if does in pageplan.DOES else "it starts with records, input or copy"))
+            written.append({"_design": {"id": f"s{number:02d}-{slug(job)[:24].strip('-')}", "does": does, "with": uses, "job": job}, "columns": []})
+        design = {"states": [{"id": slug(state), "title": state, "record": {}} for state in states]} if states else {"oneState": True} if obj else {}
+        drafts[name] = {"title": page["title"], "_design": design, "sections": written}
+    return drafts
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--slug", required=True)
     ap.add_argument("--title", required=True, help="the organization or site name")
     ap.add_argument("--page", action="append", required=True, help='urlName="Title[:route[:recordObject]]", in navigation order')
+    ap.add_argument("--plan", action="append", default=[], help='urlName="<one page | record>, <visitor | member | both>[, states Open/Closed | one state]"')
+    ap.add_argument("--section", action="append", default=[], help='urlName="<records | input | copy>: <what it is for>: <feature>", in order')
     ap.add_argument("--brand-kit", help="brand-kit.json (default: the only _brand/*/brand-kit.json in the project, if there is one)")
     ap.add_argument("--config", help=f"the project config (default: {CONFIG_NAME} here or in a folder above)")
     ap.add_argument("--org", help="the org's 18-character Id in the config (default: the only org there)")
-    ap.add_argument("--site-type", choices=("lwr", "aura"), help="the type of the site the pages go to, from the org or the person's answer: the canvas is drawn as it (not given: lwr, and said)")
+    ap.add_argument("--site-type", choices=("lwr", "aura", "not-sure"), help="the type of the site the pages go to, from the org or the person's answer: the canvas is drawn as it; not-sure is drawn as LWR")
     ap.add_argument("--out", default="_site")
     ap.add_argument("--force", action="store_true", help="replace an existing site.json")
     args = ap.parse_args(argv)
@@ -173,9 +252,21 @@ def main(argv=None):
     config = json.loads(config_path.read_text()) if config_path else {}
     org = org_entry(config, args.org)
     if not config_path:
-        notes.append("No flow-tool-kit.json: run sites-start first (it runs Flow Tool Kit's setup), or answer the edition and audience questions and add them to site.json")
+        notes.append("No flow-tool-kit.json: run sites-start first (it runs Flow Tool Kit's setup), or ask which edition the org has and add it to site.json")
     elif not org:
         notes.append("flow-tool-kit.json has no single org to use; pass --org")
+
+    pages, audiences, wrong = [parse_page(p) for p in args.page], list(org.get("audiences") or []), []
+    if not args.site_type:
+        wrong.append("--site-type lwr|aura|not-sure     the site's type (Setup, All Sites, or flow-tool-kit:org-catalog's site list); not-sure when the person does not know")
+    if args.site_type == "not-sure":  # nobody is kept from a first canvas by a word they do not know
+        args.site_type = "lwr"
+        notes.append("Site type not known: the pages are drawn as LWR. Tell the person so in one line; the build reads the real site and converts the page when it is Aura")
+    drafts = settle(pages, args.plan, args.section, audiences, wrong)
+    if wrong:
+        print("Nothing was written: the plan is not settled. Take what the project already says, ask the person the rest in one message with your "
+              "recommendation filled in, then run the same command with:\n  " + "\n  ".join(wrong), file=sys.stderr)
+        return 2
 
     kit_path = pathlib.Path(args.brand_kit) if args.brand_kit else None
     if not kit_path:
@@ -201,13 +292,8 @@ def main(argv=None):
         palette, brand, assets = dict(DEFAULT_PALETTE), {"tone": "[CONFIRM: tone paragraph]", "copy": ["[CONFIRM: general copy]"]}, {}
         notes.append("No brand kit: the design system's default palette; the brand board marks the tone and copy to confirm")
 
-    pages = [parse_page(p) for p in args.page]
-    audiences = list(org.get("audiences") or [])
-    for page in pages:
-        if audiences:
-            page["audience"] = audiences
-    site = {"slug": args.slug, "title": args.title, "canvasTitle": f"{args.title} site review", "siteType": args.site_type or "lwr",
-            "edition": org.get("edition") or "paid", "audiences": audiences, "pages": pages, "palette": palette, "brand": brand,
+    site = {"slug": args.slug, "title": args.title, "canvasTitle": f"{args.title} site review", "siteType": args.site_type,
+            "edition": org.get("edition") or "paid", "audiences": audiences or list(dict.fromkeys(a for page in pages for a in page["audience"])), "pages": pages, "palette": palette, "brand": brand,
             "page": {"siteName": args.title, "navItems": [p["title"] for p in pages if not p.get("recordObject")]}}
     if brand.get("logo"):
         site["page"]["logo"] = brand["logo"]
@@ -226,15 +312,12 @@ def main(argv=None):
                      f"({siteprops.NEEDS_511} for {', '.join(siteprops.FEATURES_511)})")
     if assets:
         site["assets"] = assets
-    if not args.site_type:
-        notes.append("Site type not given: drawn as LWR. Ask whether the site is LWR or Aura (Setup, All Sites, or flow-tool-kit:org-catalog's site list) and set "
-                     "siteType in site.json, since the canvas loads that type's stylesheet")
-    if site["siteType"] == "lwr" and "guest" in audiences:
+    if any(page.get("recordObject") for page in pages):
+        notes += [pageplan.ONE_PAGE_PER_OBJECT[args.site_type], *pageplan.RECORD_PAGE_LIMITS]
+    if args.site_type == "lwr" and any("guest" in page["audience"] for page in pages):
         notes.append("Before drawing, for these visitors who are not signed in: " + siteprops.GUEST_BUTTON_FIX)
     if org.get("edition_source") == "assumed":
         notes.append("The edition was assumed paid; ask once which edition the org has before designing record pages")
-    if not audiences:
-        notes.append("No audiences recorded: ask who sees each page (guest, portal, internal) and set audience on each page")
     for key, on in (org.get("platforms") or {}).items():
         if on and key in PLATFORM_PAGES:
             notes.append(PLATFORM_PAGES[key])
@@ -249,6 +332,13 @@ def main(argv=None):
     (site_dir / "pages").mkdir(exist_ok=True)
     target.write_text(json.dumps(site, indent=2, ensure_ascii=False) + "\n")
     print(f"wrote {target}")
+    for name, draft in drafts.items():
+        path = site_dir / "pages" / f"{name}.json"
+        if path.exists():
+            notes.append(f"{path} was there and is kept: give its sections and states this plan")
+            continue
+        path.write_text(json.dumps(draft, indent=2, ensure_ascii=False) + "\n")
+        print(f"wrote {path}: {len(draft['sections'])} sections to write" + (f", {len(draft['_design']['states'])} record states, each needing its record values" if draft["_design"].get("states") else ""))
     for line in notes:
         print("  " + line)
     return 0

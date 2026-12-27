@@ -47,34 +47,30 @@ What to read from each, and what to do when it is not there: [references/before-
 
 Write what you learn into `_site/<slug>/intake.md` before asking anything; the format and the questions are in [references/intake.md](references/intake.md) (the research, a copy deck with never an invented number, then one message of questions).
 
-## 2. Draw the canvas
+## 2. Plan each page
 
-1. **Start the site folder** from what the project already knows:
+**Nothing is drawn before the plan is settled:** one page or one for each record, who sees it, the site type, the states of a record, and each section by what it does and then the feature that does it. Read [references/plan-the-page.md](references/plan-the-page.md), which has the command, then run `scripts/start_site.py`. It takes what the project already knows, prints only what is still open with the line that gives it, and writes `site.json` and each page's outline. Show the person the plan with the questions of step 1, in the same message.
 
-   ```bash
-   python3 -I scripts/start_site.py --slug <slug> --title "<Organization>" --site-type <lwr|aura> --page home="Home" --page funding="Funding" \
-       --page fund="Fund page:/funding/:recordId:<Object_API_Name>"
-   ```
+## 3. Draw the canvas
 
-   It writes `_site/<slug>/site.json` and prints what it took from where and what is still open, including the pages the org's platforms suggest.
-2. **A design someone gives you is rebuilt as drawn**: its arrangement, colours and gaps; nothing is added, improvements are only offered. Read [references/rebuild.md](references/rebuild.md) first.
-3. **Write one `page.json` per page** under `_site/<slug>/pages/` ([references/page-json.md](references/page-json.md)). For a new design, start each page from the closest Page example card in the design system; give every section its `_design.job` and `_design.designCard`; copy the block JSON from that design card and change only words, images and palette colours. Header and footer go in `site.json` `page`, so one comment changes them on every page.
+1. **A design someone gives you is rebuilt as drawn**: its arrangement, colours and gaps; nothing is added, improvements are only offered. Read [references/rebuild.md](references/rebuild.md) first.
+2. **Fill each page's outline**, `_site/<slug>/pages/<urlName>.json` ([references/page-json.md](references/page-json.md)). For a new design, start each page from the closest Page example card in the design system; give every section its `_design.designCard`; copy the block JSON from that design card and change only words, images and palette colours. Header and footer go in `site.json` `page`, so one comment changes them on every page.
 
    **Before any Repeater, read [references/listings.md](references/listings.md)**: its field names come from the org, never memory, and one object's cards are one shared card.
 
    Offer the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field by name. Design shapes to blocks, page patterns and the palette: [references/mapping.md](references/mapping.md).
 
    **The HTML Editor** is for content no block covers: at most two on a page, each naming in `_design.reason` why no block does the job, static HTML and inline styles only ([references/html-editor.md](references/html-editor.md)).
-4. **Generate:**
+3. **Generate:**
 
    ```bash
    python3 -I scripts/build_site_review.py --site _site/<slug> [--mode chat]
    ```
 
-   It refuses, naming the section, a block key or value the package does not take and markup that runs code. Read every indented line under its summary: **each open check is fixed, or told to the person in the message that asks for the yes** ([references/brand-on-the-page.md](references/brand-on-the-page.md)). A redraw prints only the publish calls for the files that changed; add `--published all` when every call of the last draw went through.
-5. **Create the canvas, upload the images, publish**: [references/canvas.md](references/canvas.md), which also holds what the generator refuses, draws and writes. The canvas serves an image only as an upload to it, so every image an artboard draws is uploaded first and recorded with `--record-blobs`.
+   It refuses a page whose plan is open and, naming the section, a block key or value the package does not take and markup that runs code. Read every indented line under its summary: **each open check is fixed, or told to the person in the message that asks for the yes** ([references/brand-on-the-page.md](references/brand-on-the-page.md)). A redraw prints only the publish calls for the files that changed; add `--published all` when every call of the last draw went through.
+4. **Create the canvas, upload the images, publish**: [references/canvas.md](references/canvas.md), which also holds what the generator refuses, draws and writes. The canvas serves an image only as an upload to it, so every image an artboard draws is uploaded first and recorded with `--record-blobs`.
 
-## 3. Look at it before saying it is done
+## 4. Look at it before saying it is done
 
 **In Claude Code:** `node scripts/site_review.cjs check _site/<slug>/design` measures and screenshots every artboard into `design/render/`, the phone at a real 390px. Fix every failure it names in `page.json` before anyone sees the page, and never report the check as passed with a line left. After publishing, `scripts/site_review.cjs site` plays the canvas's own artboards. Open every screenshot: the checks measure, they do not judge.
 
@@ -82,13 +78,13 @@ Write what you learn into `_site/<slug>/intake.md` before asking anything; the f
 
 What to check at least: [references/review.md](references/review.md), Looking at the canvas.
 
-## 4. Review
+## 5. Review
 
 Comments pinned on the canvas are the review. Each round: pull any edits made on the canvas back into `page.json`, apply every open comment to `page.json` (or `site.json` for the header, footer, palette or brand), regenerate, publish once, then resolve what you applied: [references/review.md](references/review.md).
 
 When a comment states a general preference, write it in the project's own `_site/<slug>/house-rules.md`, with the date and the reviewer's words. Never add it to [references/house-rules.md](references/house-rules.md): that page is the plugin's, the same for every organization, and replaced by the next update.
 
-## 5. Hand off
+## 6. Hand off
 
 The approved `site.json` and `pages/*.json` go to **build-site-pages** (load `flow-tool-kit-sites:build-site-pages` with the Skill tool; in chat, read its SKILL.md), which writes each page for the org's site type, deploys it with the person's yes and checks it live. **The canvas carries both**, so Claude Code starts from its link alone: publish the last draw first. Before handing off:
 

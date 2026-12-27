@@ -3,14 +3,14 @@
 An Aura site page: the theme layout around a content region of Sections, the way Experience Builder renders a Flexible Layout page.
 
 **Maps to:** a Flexible Layout page (`siteforce:dynamicLayout`) in the theme's content area, inside one of two theme layouts:
-- `layout: "buildYourOwn"` (default): the Testing Aura site's Build Your Own layout, `siteforceStarterBody` with the 1440px `cCenterPanel`. Its header and footer regions draw nothing, so a page carries its own in its first and last Sections.
+- `layout: "buildYourOwn"` (default): the Testing Aura site's Build Your Own layout, `siteforceStarterBody` with the `cCenterPanel` at the page width (`maxWidth`). Its header and footer regions draw nothing, so a page carries its own in its first and last Sections.
 - `layout: "customerService"`: the Testing CS site's Customer Service layout, `siteforce:serviceBody`: logo, search, login and navigation bar over the page, the footer region under it. See the ThemeLayout card for its props.
 
 Each child of the content region sits in its own `ui-widget`.
 
 ## Props
-- `theme`: the Theme panel values, the site's layer-1 branding. `brand` (Brand color), `accent`, `text`, `font` and `headingFont`. Leave it out to use the tokens (FlowToolKit green, DM Sans). Every block and SLDS component on the page reads these as the hooks an Aura site publishes (`--dxp-g-brand`, `--lwc-brandPrimary`, `--lwc-fontFamily`).
-- `maxWidth`: the content area's width cap. On an Aura site build-site-pages sets the theme's **Set max page width** to it, 1200 when it is not set. In the live renderer a block's background still bleeds to the window's edges while its text and content keep to that width, so leave it on: Experience Builder's own canvas draws the page boxed, which the published page is not.
+- `theme`: the Theme panel values, the site's layer-1 branding. `brand` (Brand color), `accent`, `text`, `font` and `headingFont`. With a `brand` and no `accent`, the accent is a darker step of the brand, as on a live site. Leave it out to use the tokens (FlowToolKit green, DM Sans). Every block and SLDS component on the page reads these as the hooks an Aura site publishes (`--dxp-g-brand`, `--lwc-brandPrimary`, `--lwc-fontFamily`).
+- `maxWidth`: the content area's width cap, `1200px` when it is not set. On an Aura site build-site-pages sets the theme's **Set max page width** to it, 1200 when it is not set. Here and in the live renderer the background of a block with `width: "full"` still bleeds to the window's edges while the page's text and content keep to that width, so leave it on: Experience Builder's own canvas draws the page boxed, which the published page is not.
 - `popup`: a FormSlot's props with `displayType: "modal"`, drawn open over the whole page as a visitor sees it once the page loads (the FormSlot card, Three ways a form shows on a page). A design aid for its own artboard; the page itself does not carry it.
 - `children`: `Section` elements, top to bottom.
 

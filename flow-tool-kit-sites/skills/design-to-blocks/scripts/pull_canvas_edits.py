@@ -127,7 +127,18 @@ class Puller:
             if name not in ("brand", "accent"):
                 self.names.setdefault(str(hexv).lower(), name)
         self.cards, self.drawn_cards = {}, {}  # site.json recordCards, the cards several Repeaters share, and as they were drawn
+        self.record = {}  # the page's _design.sampleRecord, which its blocks were drawn with in place of their {{Field}} text
         self.log = []
+
+    def level(self, source, drawn, live):
+        """live as page.json writes it: what the canvas did not change keeps its source, a {{Field}} or a palette name included"""
+        if live == drawn and source is not None:
+            return source
+        if isinstance(live, dict) and isinstance(drawn, dict) and isinstance(source, dict):
+            return {k: self.level(source.get(k), drawn.get(k), v) for k, v in live.items()}
+        if isinstance(live, list) and isinstance(drawn, list) and isinstance(source, list) and len(live) == len(drawn) == len(source):
+            return [self.level(*three) for three in zip(source, drawn, live)]
+        return self.unpalette(live, source)
 
     def unpalette(self, live, old=None):
         if isinstance(live, str):
@@ -150,14 +161,17 @@ class Puller:
                 new.pop(k, None)
                 self.log.append(f"{where}: {k} removed")
             else:
-                new[k] = self.unpalette(live[k], source.get(k))
+                new[k] = self.level(source.get(k), drawn.get(k), live[k])
                 self.log.append(f"{where}: {k} = {json.dumps(live[k], ensure_ascii=False)[:100]}")
         return new
 
-    @staticmethod
-    def signature(item):
+    def filled(self, item):
+        """The item with the sample record's values, as the canvas drew it"""
+        return dict(item, props=gen.fill_sample(item.get("props") or {}, self.record)) if item.get("kind") == "block" and self.record else item
+
+    def signature(self, item):
         if item.get("kind") == "block":
-            p = item.get("props") or {}
+            p = self.filled(item).get("props") or {}
             return ("SB.Block", p.get("sectionType"), p.get("heading") or p.get("title") or p.get("sectionLabel"))
         return (KIND_OF.get(item.get("kind"), item.get("kind")), None, None)
 
@@ -187,7 +201,7 @@ class Puller:
         shared = self.drawn_cards.get(old.get("recordCard")) if c == "SB.Repeater" else None
         if shared:  # the card lives once in site.json recordCards: drawn from there, and a change goes back there
             old = dict(old, card=copy.deepcopy(shared.get("card") or {}), **({"cardType": shared["cardType"]} if shared.get("cardType") else {}))
-        drawn = gen.item_node(old, self.palette, False, standin)
+        drawn = gen.item_node(self.filled(old), self.palette, False, standin)
         if c == "SB.Block":
             return dict(old, props=self.patch(old.get("props") or {}, drawn["p"], node["p"], where))
         if c == "SB.Divider":
@@ -319,6 +333,7 @@ def pull(site_dir, live_dir, dry_run=False):
             raise PullError(f"{board.name} was not read from the canvas")
         src = site_dir / "pages" / f"{name}.json"
         raw = json.loads(src.read_text())
+        p.record = (raw.get("_design") or {}).get("sampleRecord") or {}
         wrappers = artboard_sections(board)
         old = {gen.section_id(s, i): s for i, s in enumerate(raw.get("sections") or [], 1)}
         body = [w for w in wrappers if not w["id"].startswith(("header-", "footer-"))]
@@ -342,7 +357,7 @@ def pull(site_dir, live_dir, dry_run=False):
                 else:
                     footer_seen = True
 
-        drawn.update({f"{name}.dc.html", f"{name}-phone.dc.html"} | {f"{name}-{gen.slug(s['id'])}.dc.html" for s in (raw.get("_design") or {}).get("states") or []})
+        drawn.update({f"{name}.dc.html", f"{name}-phone.dc.html"} | {p.name for p in live_dir.glob(f"{name}-phone-*.dc.html") if re.fullmatch(r"\d+", p.name[len(name) + 7:-8])} | {f"{name}-{gen.slug(s['id'])}.dc.html" for s in (raw.get("_design") or {}).get("states") or []})
         # an artboard drawn on the canvas for this page that page.json does not draw (an alternative someone added): keep it as a state
         for extra in sorted(live_dir.glob(f"{name}-*.dc.html")):
             stem = extra.name[:-len(".dc.html")]

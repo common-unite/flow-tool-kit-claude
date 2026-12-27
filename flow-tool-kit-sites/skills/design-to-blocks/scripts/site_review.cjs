@@ -51,8 +51,8 @@ async function launch() {
 // ---------- the layout measurements both checks take ----------
 // Runs in the page (Playwright serializes it), so it uses nothing outside itself; one line per failure, naming the section and element
 function layoutProblems({ width, tree }) {
-  const SLACK = 2;
-  const PHONE = 480; // below it a Repeater and a card grid are one across (flowFormRepeat's first breakpoint)
+  const SPARE = 2;
+  const PHONE = 480; // below it a card grid is one across, and a Repeater is as many as its smallColumns
   const found = [];
   const kids = (el) => [...(el.shadowRoot ? el.shadowRoot.children : []), ...el.children];
   const up = (el) => el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
@@ -80,7 +80,7 @@ function layoutProblems({ width, tree }) {
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) continue;
     const over = Math.max(r.right - width, -r.left);
-    if (over <= SLACK) continue;
+    if (over <= SPARE) continue;
     if (chain(el).slice(1).some((e) => e !== document.body && e !== document.documentElement && (CUTS.test(getComputedStyle(e).overflowX) || SCROLLS.test(getComputedStyle(e).overflowX)))) continue;
     if (!shown(el) || forReadersOnly(el)) continue;
     past.push({ el, over: Math.round(over), side: r.right - width > -r.left ? 'right' : 'left' });
@@ -111,7 +111,7 @@ function layoutProblems({ width, tree }) {
       const bad = rects.find((r) => {
         const wholly = r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom;
         if (wholly) return false;
-        if (cutsX && (r.right - b.right > SLACK || b.left - r.left > SLACK)) return true;
+        if (cutsX && (r.right - b.right > SPARE || b.left - r.left > SPARE)) return true;
         return cutsY && s.webkitLineClamp === 'none' && (r.bottom - b.bottom > r.height / 3 || b.top - r.top > r.height / 3);
       });
       if (bad) { const key = where(el); if (!cut.has(key)) cut.set(key, `${key} is cut off at the edge of its box`); break; }
@@ -119,15 +119,14 @@ function layoutProblems({ width, tree }) {
   }
   found.push(...[...cut.values()].slice(0, 8));
 
-  // 3. one card across on a phone
+  // 3. one card across on a phone (a Repeater, whose design says how many, is counted with its settings in 4)
   const across = (items) => Math.max(0, ...items.map((a) => items.filter((b) => Math.abs(b.getBoundingClientRect().top - a.getBoundingClientRect().top) < 4).length));
   if (width < PHONE) {
     for (const el of all) {
-      const repeater = el.classList.contains('flowFormRepeater');
-      const block = !repeater && chain(el).find((e) => e.getAttribute && e.getAttribute('data-section-type'));
+      const block = chain(el).find((e) => e.getAttribute && e.getAttribute('data-section-type'));
       const grid = block && /^(cards|pricing|recordCard)$/.test(block.getAttribute('data-section-type')) && /grid|flex/.test(getComputedStyle(el).display)
         && kids(el).length > 1 && kids(el).every((k) => [...k.classList].some((c) => /(^|-)card$|-card-/.test(c)) || k.querySelector(':scope > [class*="-card"]'));
-      if (!repeater && !grid) continue;
+      if (!grid) continue;
       if (chain(el).some((e) => SCROLLS.test(getComputedStyle(e).overflowX))) continue;
       const n = across(kids(el).filter((k) => k.getBoundingClientRect().width > 1));
       if (n > 1) found.push(`${where(el)}: its cards are ${n} across at ${width}px; a phone draws one`);
@@ -157,7 +156,9 @@ function layoutProblems({ width, tree }) {
       const root = pool.repeaters.shift();
       const p = node.p || {};
       const cards = root ? [...root.querySelectorAll('.flowFormRepeater_item-padding')] : [];
-      (p.records || []).forEach((r, i) => {
+      const n = across(cards), wanted = Number(p.smallColumns || 1);
+      if (width < PHONE && n > wanted) found.push(`${where(root)}: its cards are ${n} across at ${width}px; its phone setting (smallColumns) is ${wanted}`);
+      (p.records || []).slice(0, Math.min(Number(p.pageSize || 12), Number(p.maxRecords) || Infinity)).forEach((r, i) => {  // the canvas draws the first page of cards
         ['title', 'value'].forEach((k) => expect(cards[i], sid, `card ${i + 1}'s ${k}`, given(r[k])));
         list(r.buttons).forEach((b) => expect(cards[i], sid, `card ${i + 1}'s button`, given(b && b.label)));
       });
@@ -247,8 +248,8 @@ function checkReviewPage() {
       await tab.close();
     }
     await browser.close();
-    console.log(`${problems} problem(s). 0 means every artboard passed every measurement: nothing past its edge, no cut-off text, one card across on a `
-      + `phone, and every heading, button, card value and empty message drawn. Screenshots in ${shots}: look at each one.`);
+    console.log(`${problems} problem(s). 0 means every artboard passed every measurement: nothing past its edge, no cut-off text, no more cards across on a `
+      + `phone than its settings say, and every heading, button, card value and empty message drawn. Screenshots in ${shots}: look at each one.`);
     process.exit(problems ? 1 : 0);
   })().catch((e) => { console.error(e.stack || String(e)); process.exit(2); });
 }
@@ -459,7 +460,11 @@ function measureSiteReview() {
         return route.fulfill({ contentType: TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', body: fs.readFileSync(file) });
       });
       await tab.goto(ORIGIN + 'board', { waitUntil: 'load' });
-      await tab.waitForTimeout(1500);
+      await tab.waitForTimeout(500);
+      await scrollThrough(tab);  // a photo below the first screen loads when it is scrolled to, and a page measured before that is too short
+      await tab.waitForLoadState('networkidle').catch(() => {});
+      await tab.evaluate(() => document.fonts.ready);
+      await tab.waitForTimeout(300);
       const result = await tab.evaluate(() => {
         const root = document.getElementById('root');
         const sections = {};

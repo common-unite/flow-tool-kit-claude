@@ -16,6 +16,7 @@ A list of records (programs, plots, events) is a Form (Dynamic Repeater) showing
 - **Names are checked against the org.** Pass `--target-org` (or `--objects`, the `objects.json` design-to-blocks read). A filter, sort or card field the object does not have stops the build and names the nearest one; so do an operator or value the package does not take and a SOQL date literal such as `THIS_MONTH` or `LAST_N_DAYS:30` (write `TODAY()` or `NOW()` with an offset instead: `TODAY(-30)`, `NOW(+3h)`; Flow Tool Kit 5.11 takes them on a Date or Date/Time field, Now never with `eq`). One of these would stop the whole list on the live page. With neither option the build stops too.
 - Card slots take `{{Field}}` and parent paths (`{{Account.Name}}`). **A card's link or button is `/{{Id}}`**, the card's own "This record" choice: the package turns it into the record's address on that site. A fixed path to the record (`/program/{{Id}}`) stops the build. Write a custom address only for an external page, or to pre-fill URL parameters (`/apply?programId={{Id}}`). A site with no page for the object leaves the link off: add the object's page.
 - A repeater without `object` and a `card` (or `formQualifiedApiName`, an existing Form Component) stops the build, naming its section: a listing drawn only from sample records would otherwise vanish from the page.
+- **Its object is fixed once saved:** Builder's editor shows it as text. For another object, change `page.json` and build again, or add a new Repeater.
 - A color set on the repeater (`brandColor`, `accentColor`) reaches every card.
 - **A card photo from a rich text field.** `imageUrl` takes a link field as written, or a rich text or formula field: the card shows the first image in the value. A rich text Photo field where staff paste a picture works as the card photo, with no separate link field.
 - **Blank numbers.** A `$number.` or `$currency.` token turns a blank into 0, so an unset price shows `$0.00`. A text formula on the object (`IF(ISBLANK(Price__c) || Price__c <= 0, "", "$" & TEXT(FLOOR(Price__c)))`) shows nothing instead.
@@ -36,6 +37,7 @@ The Repeater then builds in Form Component mode. With `--target-org` the build c
 
 `--record-object <Object>` builds the page as that object's record page.
 
+- **One page for each object.** LWR has no page variations: every record of the object uses this page, and its states differ by Visibility rules.
 - **Three routes go together.** Builder deploys an object page only with its detail, list and related-list routes. The generator fills the detail view with the design, keeps a list or related-list route the site already has, and writes a missing one with a one-block stub page.
 - **Route names follow Builder.** A standard object's routes are keyed by its record Id prefix (`detail-001` for Account), a custom object's by its API name (`detail-Program__c`). The key comes from the object's route in the site, then the built-in standard objects (Account, Asset, Contact, Opportunity, Case), then `--record-prefix` (the first three characters of one of its record Ids), then a custom object's API name.
 - **Page titles are unique across the site.** A record page titled "Home" is refused; pass `--title`.
@@ -43,7 +45,7 @@ The Repeater then builds in Form Component mode. With `--target-org` the build c
 - **A repeater of the page record's children** filters on the lookup with value `{!recordId}`. Builder expands `{!...}` inside a text setting, so the generator stores it escaped and the repeater resolves it at run time. A `{!recordId}` typed into a block's own text (a button link) is left as written.
 - A page with no record of its own can still show one record: give the item a `recordId`.
 
-On an Aura site, record pages for Form Templates and Form Submissions come from the packaged **Form Template Detail** and **Form Submission Detail** page variations: create the object pages in Builder from those templates, so every template has its own link and a resume link has a page to land on.
+On an Aura site `--record-object` writes the object's page template (SKILL.md, Step 2). Record pages for Form Templates and Form Submissions come from the packaged **Form Template Detail** and **Form Submission Detail** page variations: create the object pages in Builder from those templates, so every template has its own link and a resume link has a page to land on.
 
 ## Forms on a page
 

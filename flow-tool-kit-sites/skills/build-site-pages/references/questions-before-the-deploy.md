@@ -15,7 +15,7 @@ When Step 3 made any. **No photo reaches the org before its own yes.** A deploye
 When the generator's Site access line says the site is not public. Asked before the page's own question.
 
 1. **Name the site and the org,** and say in these words what the yes does: once the site is public, anyone on the internet can open every page that follows the site's default access, without signing in. Ask whether to make the site public, and end the turn there.
-2. **On the yes,** run the `--entire-site` run again with `--public-yes`.
+2. **On the yes,** run the `--entire-site` run again with `--public-yes`; on an Aura site the person turns on Public Access in Experience Builder.
 3. **On a no,** nothing is written: a guest lands on the login page, and the report says so.
 
 A pulled folder without the setting: [guest-access.md](guest-access.md), The site and the guest user.

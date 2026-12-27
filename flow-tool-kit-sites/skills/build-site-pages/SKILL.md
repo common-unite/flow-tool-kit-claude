@@ -47,11 +47,12 @@ On Claude Code on the web, install what is missing first ([references/render-che
 ## Step 1: Pull the site and keep a copy
 
 ```bash
-sf project retrieve start --metadata "DigitalExperienceBundle:site/<Site1>" --target-org <org-alias>
-cp -R force-app/main/default/digitalExperiences _site/<slug>/backups/<yyyy-mm-dd>/
+sf project retrieve start --metadata "<type>" --target-org <org-alias>
+mkdir -p _site/<slug>/backups/<yyyy-mm-dd>
+cp -R force-app/main/default/<folder> _site/<slug>/backups/<yyyy-mm-dd>/
 ```
 
-`<Site1>` is the bundle's folder name (the site's API name, usually the name with a `1`). First set `sourceApiVersion` to the org's API version ([references/lwr-and-aura.md](references/lwr-and-aura.md), The org's API version). People edit sites in Builder, so the org is the only copy of their work: pull again right before the deploy and compare (`diff -rq`) the two pulls. For an Aura site the type is `ExperienceBundle:<Site1>`.
+LWR: `<type>` is `DigitalExperienceBundle:site/<Site1>`, `<folder>` is `digitalExperiences`. Aura: `ExperienceBundle:<Site1>` and `experiences`. `<Site1>` is the bundle's folder name (usually the site's name with a `1`). First set `sourceApiVersion` to the org's API version ([references/lwr-and-aura.md](references/lwr-and-aura.md), The org's API version). People edit sites in Builder: pull again right before the deploy and compare (`diff -rq`).
 
 ## Step 2: Generate
 
@@ -65,7 +66,10 @@ python3 <skill>/scripts/design_to_site.py _site/<slug>/pages/<urlName>.json \
 
 - **`--page-brand`** (LWR) puts the brand's fonts and corners on this page alone: pass it for a page in their brand when no `--entire-site` run is agreed.
 - **`--entire-site`** on one run (usually the home page) adds the header and footer, FlowToolKit LWR Support in the Theme Footer, the branding set, the head tokens and web font, the site's access (public only with `--public-yes`, after the yes in Step 4) and the navigation menu. Add `--footer-support c:<component>` for each support component of your own (fact 4).
-- **`--target-org`** (reads only) also checks every Repeater's fields and filter values.
+- **`--target-org`** (reads only) also checks every Repeater's fields and filter values, and what a visitor of a guest page can read in the org.
+- **On an Aura site the page is a page template**, one file; the person makes the page from it in Experience Builder with the steps printed. The site's bundle deploys whole, over every page and the theme: `--whole-site-yes` only after the person was told so and said yes ([references/lwr-and-aura.md](references/lwr-and-aura.md), An Aura page).
+
+**Before the yes, settle every line** under "Settle before the yes", "Guest access" and **Deviation**: change `page.json`, or say it in the question.
 
 It builds the 5.10 **Text** and **Heading** blocks, Heading Level, card and pill colours and Insert Field; its props check refuses them on an org below Flow Tool Kit 5.10. **A shared record card is made a Form Component first, as its own question** ([references/listings-and-record-pages.md](references/listings-and-record-pages.md), A shared card).
 
@@ -93,17 +97,17 @@ python3 <skill>/scripts/asset_files.py --manifest _site/<slug>/photos.json --ass
 Then the page:
 
 1. Compare the fresh pull with your copy (Step 1); merge a change someone made in between into the bundle before going on. Then read which of the organization's own pictures the pages name are in this org, visible to external users (the query: `references/inputs.md`, Images): say which are not, and what puts them there (Step 3), with step 2's question.
-2. Show the person what changes: `diff -rq _site/<slug>/backups/<date>/digitalExperiences force-app/main/default/digitalExperiences`. Say every **Deviation** (a font left off, a form button that does nothing for guests) and every open design check, then ask once for both: "Deploy /<page> to <site> in <org> and publish the site?" End the turn there: asking for the page is not the yes. A publish also puts live every other change saved on the site: say so.
+2. Show the person what changes: `diff -rq _site/<slug>/backups/<date>/<folder> force-app/main/default/<folder>`. Say every **Deviation**, each page Step 2 replaces, every other line it left open and every open design check, then ask once: "Deploy /<page> to <site> in <org> and publish the site?" End the turn there: asking for the page is not the yes. Say that a publish puts every other saved change live.
 3. Deploy with the command the generator printed, once, after the person's yes to step 2. It never carries the photo folder. No validate-only deploy first. If the deploy is refused or fails, report its exact message, list the deploy as a follow-up and stop; never try another command or tool.
 
 **Never deploy an incomplete whole-site folder:** that sends every file. What a deploy sends, Aura, the navigation menu, and "conflicts detected": [references/lwr-and-aura.md](references/lwr-and-aura.md), Conflicts detected and What a deploy sends.
 
 ## Step 5: Guest access (pages a guest sees)
 
-Skip for a site only signed-in members use. Otherwise read [references/guest-access.md](references/guest-access.md) and go in order:
+Skip for a site only signed-in members use. Step 2 said what is missing; read [references/guest-access.md](references/guest-access.md) and go in order:
 
 1. Field and object access for the guest profile, a guest sharing rule on each object a page shows, and the Network's guest file access. `flow-tool-kit:flow-access-fix` checks a form's guest access end to end, and `flow-tool-kit:sf-guest-audit` what the published pages expose to a guest.
-2. Public access on the site, asked in Step 4: without it a guest lands on the login page whatever else is granted. A members-only page on a public site is a deviation: it needs Requires Login in its page properties.
+2. Public access on the site, asked in Step 4: without it a guest lands on the login page whatever else is granted.
 3. The guest user's permission sets, the guest sharing rules and the publish, in one helper:
 
 ```bash
@@ -127,14 +131,12 @@ node <skill>/../../shared/browser/render_check.cjs https://<site domain>/<prefix
 
 Each page loads logged out, at 1440 and 390 px wide, and is checked against `--expect` (the generator's number) and for LWR Support; exit 1 on any FAIL. Details: `references/render-check.md`.
 
-Then look at every screenshot, top to bottom (that page, After the table). A FAIL row is fixed (and the site published again) or named as a deviation; a "note" line is no failure. Say "checked as a guest" only with this table.
+Then go down the generator's **Done** list: one record for each state, as a visitor and as a member, at both widths, beside its artboard. Look at every screenshot, top to bottom (that page, After the table). A FAIL row is fixed (and the site published again) or named as a deviation; a "note" line is no failure. Say "checked as a guest" only with this table.
 
 ## Step 8: Report
 
-- The pages built, with their public addresses, and the render check table.
+- The pages built, with their public addresses, the render check table and the Done list, each line checked or named as not.
 - Each deviation the generator printed, and each FAIL left open with its reason.
 - **The lines the generator prints under "Say in the report and in every follow-up list"**, word for word. They are in every report and every list of next steps, whether the site was deployed, declined or only generated, and whether or not the page has a form. What each line says: `references/what-it-writes.md`, The lines every report carries.
 - What the person still owns: content to collect (photos, copy marked `[CONFIRM: ...]`), a Trusted URL only when Step 7 shows the web font did not load, and that every later change needs a publish.
 - Anything new learned about the site in `_site/<slug>/notes.md`, so the next build does not rediscover it.
-
-An Aura site takes the same blocks, with no publish freeze and no LWR Support: [references/lwr-and-aura.md](references/lwr-and-aura.md).
