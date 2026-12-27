@@ -22,19 +22,27 @@ A list of rows, up to 6. Each takes:
 | `title` | Label | richtext |
 | `value` | Value | richtext |
 
-With `heroMedia: "mediaTop"` each item takes `title`, `value`.
+### What each card type draws
 
-With `heroMedia: "iconLead"` each item takes `title`, `value`.
+The check refuses content a card type does not draw and names what it does draw. `dateTile`, `headerBand`, `fieldList`, `valueSpotlight` are older types: only a card that already uses one keeps it.
 
-With `heroMedia: "fieldList"` each item takes `title`, `value`.
+| `cardType` | Content it draws |
+| --- | --- |
+| `mediaTop` | `image`, `badge`, `cornerTag`, `eyebrow`, `title`, `subtitle`, `description`, `items`, `badges`, `value`, `valueSuffix`, `buttons`, `date`, `figures`, `barPercent`, `barStart`, `barEnd`, `barCurrent`, `bandTitle`, `bandField` |
+| `photoOverlay` | `image`, `badge`, `eyebrow`, `value`, `valueSuffix`, `title`, `subtitle`, `description`, `meta` (Footer Left), `cornerTag` (Footer Right), `buttons`, `date` |
+| `progress` | `image`, `cornerTag`, `eyebrow`, `badge`, `title`, `subtitle`, `description`, `progressCurrent`, `progressTotal`, `stageField`, `stageValues`, `endDate`, `items`, `buttons`, `bandTitle`, `bandField` |
+| `strip` | `image` (Thumbnail), `badge`, `title`, `subtitle`, `description`, `doneField`, `buttons`, `date` |
+| `countdown` | `date` (Counts Down To), `eyebrow`, `title`, `subtitle`, `description`, `buttons`, `bandTitle`, `bandField`, `countdownEnded` |
+| `iconLead` | `image` (Photo), `eyebrow`, `title`, `subtitle`, `badge`, `description`, `items`, `badges`, `buttons`, `figures`, `bandTitle`, `bandField`, `avatarLabel` |
+| `profile` | `image` (Photo), `eyebrow`, `title`, `subtitle`, `description`, `badges`, `items`, `buttons`, `bandTitle`, `bandField` |
+| `stub` | `eyebrow`, `title`, `subtitle`, `description`, `date`, `items`, `buttons`, `stubLabel`, `stubNumber`, `stubCode` |
+| `pass` | `eyebrow` (Organization), `badge` (Level), `subtitle` (Member Number), `title` (Name), `dateLabel`, `date` (Valid Thru), `meta` (Renewal) |
+| `location` | `image`, `eyebrow`, `title`, `subtitle`, `description`, `locationAddress`, `buttons`, `bandTitle`, `bandField` |
+| `tracker` | `stageField`, `stageValues` |
 
-With `heroMedia: "valueSpotlight"` each item takes `title`, `value`.
+### Card colours
 
-With `heroMedia: "profile"` each item takes `title`, `value`.
-
-### Card
-
-`cardType`: `mediaTop`, `photoOverlay`, `dateTile`, `progress`, `headerBand`, `strip`, `countdown`, `iconLead`, `profile`, `fieldList`, `valueSpotlight`. Each card type draws its own slots; a slot the type does not draw is ignored. `meta` (a short note, such as a start date) is drawn under the copy, above the line over the buttons, when `description` is empty; only `photoOverlay` keeps it in its footer. Card keys: `avatarColor`, `avatarType`, `backgroundColor`, `badge`, `badgeColor`, `badgeColorOpacity`, `badgeInk`, `badgeInkOpacity`, `badgeStyle`, `bandColor`, `buttons`, `cardType`, `cornerTag`, `cornerTagColor`, `cornerTagColorOpacity`, `countdownDirection`, `countdownEnded`, `countdownUnits`, `date`, `dateColor`, `dateInk`, `description`, `endDate`, `eyebrow`, `flowApiName`, `formMode`, `formQualifiedApiName`, `icon`, `iconStyle`, `image`, `imageAlt`, `imageFrame`, `label`, `link`, `mediaHeight`, `meta`, `modalHeader`, `modalWidth`, `overlayStyle`, `progressColor`, `progressCurrent`, `progressTotal`, `recordField`, `recordSource`, `rows`, `scrimColor`, `stripColor`, `stripIcon`, `stripTone`, `style`, `subtitle`, `tags`, `target`, `textColor`, `tileColor`, `title`, `type`, `url`, `value`, `valueSuffix`.
+`meta` is Photo Overlay's Footer Left and Pass's Renewal; any other type with a `description` shows it there while `description` is empty.
 
 Colour overrides, each one card type's own part; leave one empty and the card follows the block's brand and accent colours. Each colour takes an opacity beside it, `<colour>Opacity`, 0 to 100 (empty is fully opaque):
 
@@ -230,7 +238,7 @@ JSON (the Configure Properties value):
 JSON (the Configure Properties value):
 
 ```json
-{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "headerBand", "eyebrow": "Virtual, live", "cornerTag": "90 min", "title": "Grant Writing for First-Time Applicants", "description": "Build a letter of interest from a template, with live feedback on your draft.", "badges": [{"title": "Beginner"}, {"title": "Free"}, {"title": "Certificate"}], "meta": "Sample Person, Wed, Oct 14, 12 pm PT", "buttons": [{"label": "Enroll", "url": "#", "style": "link"}]}
+{"sectionType": "recordCard", "brandColor": "#032D60", "accentColor": "#53B95B", "cardType": "headerBand", "eyebrow": "Virtual, live", "cornerTag": "90 min", "title": "Grant Writing for First-Time Applicants", "description": "Build a letter of interest from a template, with live feedback on your draft. Sample Person, Wed, Oct 14, 12 pm PT", "badges": [{"title": "Beginner"}, {"title": "Free"}, {"title": "Certificate"}], "buttons": [{"label": "Enroll", "url": "#", "style": "link"}]}
 ```
 
 ### Record Card 08: Small image lead

@@ -13,7 +13,7 @@ Read this before reporting a design done. Each row is a mistake seen on a real d
 | A card button with a fixed path to its record (`/funding/{{Id}}`) | `/{{Id}}`, This record: the site's own address for that record. A fixed path is a guess at the site's route, and a wrong one opens Invalid Page |
 | Hand-written cards for records | A Repeater or record card on live records |
 | A Repeater's fields written from memory, without their prefix | Read the object first ([listings.md](listings.md)): one wrong filter name stops the whole list on the live page |
-| A filter on `TODAY` | A checkbox formula field on the object, filtered with `isTrue` |
+| A record page drawn for one kind of record | Its states first ([plan-the-page.md](plan-the-page.md)): each has its artboard and its rules |
 | The same card written on every Repeater | One entry in `site.json` `recordCards`, named with `recordCard` |
 | A Callout or band added to fill a rule | Nothing the person did not ask for; offer it instead |
 | Repeater cards stacked with no space between rows when the source shows a gap | Set `recordSpacingBottom` (and `recordSpacingHorizontal` for columns) to the source's gaps; the Repeater card lists the sizes |

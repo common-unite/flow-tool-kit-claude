@@ -1,6 +1,6 @@
 # What the build reads
 
-design-to-blocks writes the design as data; this skill builds from that data and nothing else. Change the design in `page.json` (or `site.json`), never in the generated site files: the next run overwrites them.
+This skill builds from design-to-blocks' data and nothing else. Change the design in `page.json` (or `site.json`), never in the generated site files: the next run overwrites them.
 
 **Contents**
 
@@ -22,9 +22,10 @@ _site/<slug>/
     site.json                 the site: pages, palette, brand, shared header and footer, site settings
     pages/<urlName>.json      one page.json per page
     photos.json               optional: photos to turn into public Asset Files (SKILL.md, Step 3)
-    backups/<yyyy-mm-dd>/     the site as pulled before each build
+    backups/<yyyy-mm-dd>/     the site as pulled before a build
     checks/<yyyy-mm-dd>/      render check screenshots
-    notes.md                  what the build learned about this site
+    built.json                what a build wrote
+    notes.md                  what the build learned
 ```
 
 `<slug>` is the site's name in lowercase with hyphens (`riverside-garden`).
@@ -104,7 +105,7 @@ With `--brand-kit`, the brand kit fills only what `site.json` and the page leave
 | `style.buttonRadius` | The branding set's `ButtonBorderRadius`, and `--ftk-site-radius-sm` and `--ftk-site-radius-md`, which the blocks' buttons read |
 | `style.cornerRadius` | `--ftk-site-radius`, which the cards and record cards read |
 
-`site.json` `brand` takes the same two as `cornerRadius` and `buttonRadius`. All of it goes on every page with `--entire-site`, or on one page of an LWR site with `--page-brand`; a run with neither prints what it left off. On Aura only the brand color and logo are written.
+`site.json` `brand` takes the same two as `cornerRadius` and `buttonRadius`. All of it goes on every page with `--entire-site`, or on one page of an LWR site with `--page-brand`; a run with neither prints what it left off. On Aura only the brand color and logo are written, on the `--whole-site-yes` run.
 
 The kit's primary and heading colors already pass 4.5:1 against white, so text in them stays readable on white.
 

@@ -4,15 +4,6 @@ Find out what the project, the org and the web already say before asking the per
 
 Write it all into `_site/<slug>/intake.md`. It is the record the design is checked against, and the place the deviations from the design are listed for the person at handoff.
 
-## In short
-
-SKILL.md, 1. Research and intake.
-
-- the organization's own site and the pages being replaced (read client-rendered pages with a headless browser in Claude Code, or the web fetch tool; an LWR page fetched as plain HTML returns only its title);
-- three to five comparable organizations' pages, each mapped to Site Blocks design cards ("their stats strip is Stats Bar 07");
-- a copy deck where every claim names its source and every unknown is written `[CONFIRM: ...]`; never an invented number;
-- then one message of questions with what you found already filled in, so the person confirms rather than starts from nothing: the pages and who sees each one, the Repeater objects, filters and card fields (a Repeater cannot be built without them), record pages and their objects, the photos to collect, and who approves copy.
-
 ## What the project already knows
 
 | Source | What it gives the design | Written by |
@@ -32,10 +23,10 @@ SKILL.md, 1. Research and intake.
 
 ## The questions
 
-Ask them in one message, each with what you found and your recommendation:
+In one message, each with what you found and your recommendation:
 
-- **Site type.** LWR or Aura. Read it from the org when one is connected (the site's metadata is `DigitalExperienceBundle` for LWR, `ExperienceBundle` for Aura; Setup, All Sites shows its template), else ask. It goes in `site.json` `siteType`, and the canvas is drawn as it.
-- **Pages and audiences.** Which pages, in what order, and who sees each: guests (anyone on the internet), portal users (signed in), or internal users. The audience decides what record data a page may show and what the HTML Editor may hold.
+- **The plan.** What [plan-the-page.md](plan-the-page.md) leaves open: the pages in order, one page or one for each record, who sees each, and the states of a record.
+- **Site type.** LWR or Aura. Read it from the org when one is connected (`DigitalExperienceBundle` LWR, `ExperienceBundle` Aura; Setup, All Sites shows its template), else ask. "Not sure" is an answer: draw LWR.
 - **Records.** For each Repeater: the object, the filter (open funds only, this program's sessions), the sort, the card's fields and photo field, and the empty message. For each record page: the object and its photo field. Read the object's fields from the org first ([listings.md](listings.md)), and offer its card as one Form Component every page shares. A Repeater cannot be built without these. For guests, the records must be shared with the guest user (`flow-tool-kit:flow-access-fix`).
 - **Forms.** Which Form Template each Form Slot shows, or that one must be designed first (`flow-tool-kit:form-design`), and how it shows when the design does not settle it: inline, a button that opens it, or a pop-up on load ([mapping.md](mapping.md), A form on the page).
 - **Brand.** Use the brand kit, or which colours, fonts and photos to change for this site.
@@ -51,7 +42,7 @@ Write each answer into `intake.md` in the person's words, with the date.
 # <Organization> site: intake
 
 ## Pages
-| Page | Route | Audience | Record object | Replaces |
+| Page | Route | Who sees it | Record object | States | Replaces |
 
 ## Records
 <per Repeater: object, filter, sort, card fields, photo field, empty message>

@@ -16,6 +16,7 @@
 Python 3 standard library only.
 """
 import json
+import re
 
 import brandvalues
 import repeaterquery
@@ -32,6 +33,9 @@ EVERY_BLOCK_KEYS = ("visibility",)
 # An image source the build cannot fill: a CMS image is a ContentReference picked in Builder (showcaseImage, backgroundImage),
 # and no build or deploy can create CMS content
 CMS_SOURCES = ("imageSource", "backgroundImageSource")
+# What an Aura Section is built with where page.json names no value, and so what the canvas draws: Builder stores a height of 300,
+# which would leave a gap under every short block
+AURA_SECTION_DEFAULTS = {"background": "background: rgba(0,0,0,0)", "backgroundOverlay": "rgba(0,0,0,0.5)", "contentAreaWidth": 100, "sectionHeight": 32}
 
 
 def option_values(schema, options):
@@ -74,8 +78,94 @@ def figure_problems(value, schema):
     return problems
 
 
-def props_problems(props, schema):
-    """What in one block's props the package would not take: a key that is not a block key, or a value it does not offer"""
+# A Record Card's content as page.json names it, and the slot of recordCardConfig CARD_TYPES it goes in. What each card type draws comes
+# from the package (schema.json recordCard.slots, written by tools/compile_site_blocks.py); the rest of a type's slots are looks and switches
+CARD_CONTENT = {"imageAsset": "image", "imageUrl": "image", "items": "rows", "badges": "tags", "figures": "showFigures",
+                **{key: key for key in ("image", "eyebrow", "title", "subtitle", "description", "meta", "cornerTag", "badge", "value", "valueSuffix", "rows", "tags",
+                                        "buttons", "date", "dateLabel", "endDate", "progressCurrent", "progressTotal", "stageField", "stageValues", "barPercent",
+                                        "barStart", "barEnd", "barCurrent", "bandTitle", "bandField", "doneField", "countdownEnded", "avatarLabel", "locationAddress",
+                                        "stubLabel", "stubNumber", "stubCode")}}
+SLOT_NAMES = {"rows": "items", "tags": "badges", "showFigures": "figures"}
+# Content the package leaves off until its switch says so (recordCardConfig buildCard), and what the switch must say. A card that sets the
+# switch to something else chose to leave it off
+CARD_SWITCHES = (("figures", "showFigures", "true"), ("date", "showDate", "true"), ("barPercent", "showProgressBar", "true"), ("barCurrent", "showProgressBar", "true"),
+                 ("stageField", "progressStyle", '"stages"'), ("image", "avatarType", '"image"'))
+# The parts of a card its Features menu turns off, content and all, with "false" (recordCardConfig FEATURES, 5.11). Which type has which part is
+# the package's own list (schema.json recordCard.slots switches); true, or nothing, shows the part when it has content
+PART_SWITCHES = ("showImage", "showBadge", "showCornerTag", "showValue", "showRows", "showTags", "showFooter", "showButtons")
+
+
+def turned_off(card):
+    """The parts one card turns off"""
+    return [key for key in PART_SWITCHES if card.get(key) in (False, "false")]
+
+
+def said(names, last="and"):
+    return ", ".join(names[:-1]) + f" {last} " + names[-1] if len(names) > 1 else "".join(names)
+
+
+ADDRESS_PARTS = ("addressStreet", "addressCity", "addressState", "addressPostalCode", "addressCountry")
+
+
+def address_parts(card):
+    """A Location card with its address field split into the parts the package draws (recordCardConfig addressPartTokens). The package's editor
+    saves them beside locationAddress when an admin picks the field; without them the live card says there is no address on file"""
+    found = ONE_FIELD.fullmatch(str((card or {}).get("locationAddress") or "").strip())
+    if not found:
+        return card
+    name = found.group(1)
+    fields = [name[:-3] + part for part in ("__Street__s", "__City__s", "__StateCode__s", "__PostalCode__s", "__CountryCode__s")] if name.endswith("__c") else \
+        [(name[:-7] if name.endswith("Address") else name) + part for part in ("Street", "City", "State", "PostalCode", "Country")]
+    return dict(card, **{part: "{{" + field + "}}" for part, field in zip(ADDRESS_PARTS, fields)})
+
+
+ONE_FIELD = re.compile(r"\{\{\s*(\w+)\s*\}\}")
+
+
+def saved_problems(card, part):
+    """What a card as it is saved holds and the live page does nothing with, seen on a published page (issue 834). A sample record is no such card:
+    it gives the values the fields would"""
+    found = []
+    if part != "sample" and card.get("cardType") == "location" and card.get("locationAddress") and not ONE_FIELD.fullmatch(str(card["locationAddress"]).strip()):
+        found.append("locationAddress is one address field of the record, such as {{MailingAddress}}: with a typed address the live card says \"No address on file\", "
+                     "with no map and no Directions. Put a typed address in the description, with a url button to its map page")
+    if part == "block" and "showButtons" in turned_off(card):
+        found.append("showButtons turns nothing off on a Record Card block, only on a Repeater's card: leave buttons out instead")
+    return found
+
+
+def slot_problems(card, schema):
+    """What a Record Card holds that its card type leaves off, in one line that says what the type does draw (issue 834)"""
+    kinds = (schema.get("recordCard") or {}).get("slots") or {}
+    chosen = card.get("cardType") or "mediaTop"
+    if chosen not in kinds:
+        return []
+
+    def draws(kind):
+        return kinds[kind]["slots"] + kinds[kind]["options"]
+
+    held = {key: slot for key, slot in CARD_CONTENT.items() if card.get(key) not in (None, "", [], "[]", {})}
+    if "description" in draws(chosen) and "description" not in held:
+        held.pop("meta", None)  # the package draws a footer note as the description on a type without a footer
+    off = [key for key, slot in held.items() if slot not in draws(chosen)]
+    if off:
+        labels = kinds[chosen]["labels"]
+        names = [SLOT_NAMES.get(slot, slot) + (f" ({labels[slot]})" if slot in labels and slot not in SLOT_NAMES else "") for slot in draws(chosen) if slot in CARD_CONTENT.values()]
+        others = [kind for kind in kinds if not kinds[kind]["retired"] and all(slot in draws(kind) for slot in held.values())]
+        return [f"a {chosen} card does not draw {said(off)}: it draws {said(names)}" + (f". A {said(others[:3], 'or')} card draws everything this one holds" if others else "")]
+    note = ["showFooter"] if card.get("meta") and "description" in draws(chosen) and not card.get("description") else []  # the note drawn as the description
+    parts = [key for key in PART_SWITCHES if key in kinds[chosen]["switches"] + note]
+    unread = [key for key in turned_off(card) if key not in parts]
+    if unread:
+        return [f"{said(unread)} turns nothing off on a {chosen} card" + (f": it turns off {said(parts, 'or')}" if parts else "") + ". Leave the content out instead"]
+    held_slots = {slot: key for key, slot in held.items()}
+    return [f"{held_slots[CARD_CONTENT[key]]} shows only with {switch} {value}: set it, or take {held_slots[CARD_CONTENT[key]]} out" for key, switch, value in CARD_SWITCHES
+            if CARD_CONTENT[key] in held_slots and switch in draws(chosen) and card.get(switch) in (None, "") and not ("stripThumb" in draws(chosen) and card.get("stripThumb"))]
+
+
+def props_problems(props, schema, part="block"):
+    """What in one block's props the package would not take: a key that is not a block key, or a value it does not offer. ``part``: the props are
+    a "block"'s, a Repeater's "card" or a "sample" record's"""
     if "fields" not in schema:
         return []
     kind = (schema.get("types") or {}).get(props.get("sectionType")) or {}
@@ -130,6 +220,8 @@ def props_problems(props, schema):
                     (collection.get("fields") or []) + [f for extra in (collection.get("mediaWhen") or {}).values() for f in extra]
             for index, item in enumerate(listed):
                 for field in fields or []:
+                    if isinstance(item, dict) and field.get("type") == "imageSource" and item.get(field["name"]) and not item.get("imageSource"):
+                        problems.append(f"{key}[{index}] {field['name']} is not read: give imageSource \"asset\" with imageAsset, or \"url\" with imageUrl")
                     if isinstance(item, dict) and field.get("options"):
                         check(f"{key}[{index}] ", field["name"], item.get(field["name"]), field["options"])
             continue
@@ -138,15 +230,29 @@ def props_problems(props, schema):
             problems.append(f"{key} is not a block key")
         elif field and field.get("options"):
             check("", key, value, field["options"])
-    return problems
+    return problems + (saved_problems(props, part) + slot_problems(props, schema) if props.get("sectionType") == "recordCard" else [])
 
 
-def card_problems(card, schema, card_type=None):
-    """What in a repeater's card the package would not take: the card is a Record Card, checked as a recordCard block's props.
-    ``card_type`` is the Repeater's cardType, which the card's own cardType (if any) wins over"""
+def card_problems(card, schema, card_type=None, sample=False):
+    """What in a repeater's card the package would not take or would not show: the card is a Record Card, checked as a recordCard block's props.
+    ``card_type`` is the Repeater's cardType, which the card's own cardType (if any) wins over; ``sample``: a sample record's values, not the card"""
     if not isinstance(card, dict):
         return []
-    return props_problems(dict(card, sectionType="recordCard", **({"cardType": card_type} if card_type and not card.get("cardType") else {})), schema)
+    return props_problems(dict(card, sectionType="recordCard", **({"cardType": card_type} if card_type and not card.get("cardType") else {})), schema, "sample" if sample else "card")
+
+
+# Form (Dynamic Flow)'s own settings on a Form Slot. A template shown inline is Form (Template), which has none of them
+FLOW_SLOT_KEYS = ("buttonAlignment", "hideModalHeader", "minHeight", "horizontalPadding", "verticalPadding", "topMargin", "bottomMargin", "fontSize", "labelSize",
+                  "headingSize", "backgroundColor", "borderRadius")
+
+
+def slot_unread(item):
+    """What a Form Slot asks for that nothing draws, for the canvas and the build to say; None when it is all drawn"""
+    unread = [key for key in FLOW_SLOT_KEYS if key in item]
+    if not unread or item.get("flowApiName") or item.get("displayType") in ("button", "modal"):
+        return None
+    return (f"shows inline as Form (Template), which has no {', '.join(unread)} setting: left out "
+            "(give it displayType button or modal, or a flowApiName, for Form (Dynamic Flow), which has them)")
 
 
 def as_list(value):
@@ -213,7 +319,7 @@ def needs_511(props, card_type=None):
     if props.get("eyebrowColor") not in (None, ""):
         found.append(FEATURES_511[1])
     is_card = card_type is not None or props.get("sectionType") == "recordCard"
-    if is_card and any(props.get(key) not in (None, "", False, "false", "[]", []) for key in CARD_511_KEYS):
+    if is_card and any(props.get(key) not in (None, "", False, "false", "[]", []) for key in CARD_511_KEYS) or is_card and turned_off(props):
         found.append(FEATURES_511[2])
     if is_card and (props.get("cardType") or card_type) in CARD_511_TYPES:
         found.append(FEATURES_511[3])

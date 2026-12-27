@@ -47,6 +47,7 @@ RELATIVE = re.compile(r"(?:TODAY|YESTERDAY|TOMORROW|NOW(?:\(\))?|TODAY\(\)|(?:LA
                       r"|(?:LAST_N|NEXT_N|N)_[A-Z_]+:\d+)", re.I)
 TOKEN = re.compile(r"\{\{\s*(?:\$\w+\.)?([A-Za-z_][\w.]*)\s*\}\}")
 API_NAME = re.compile(r"[A-Za-z_]\w*")
+ONE_BINDING = "the only page binding is {!recordId} (for the signed-in person's own records, filter on a checkbox formula field with isTrue)"
 
 
 # ---- The org's fields -------------------------------------------------------------------------------------------------
@@ -210,9 +211,9 @@ def value_problem(value, kind, obj, operator=None):
                 f"(TODAY(-1), TODAY(+30)) or an hour offset (NOW(+3h)), which Flow Tool Kit 5.11 works out on the live page")
     if "{!recordId}" in text:
         text = text.replace("{!recordId}", "")
-        return f"has the value {value!r}: the only page binding is {{!recordId}}" if re.search(r"\{[!{]", text) else None
+        return f"has the value {value!r}: {ONE_BINDING}" if re.search(r"\{[!{]", text) else None
     if re.search(r"\{[!{]", text):
-        return f"has the value {value!r}: the only page binding is {{!recordId}}"
+        return f"has the value {value!r}: {ONE_BINDING}"
     if kind in NUMBERS:
         try:
             float(text)

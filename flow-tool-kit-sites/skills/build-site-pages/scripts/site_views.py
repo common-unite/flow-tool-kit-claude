@@ -7,6 +7,8 @@ Python 3 standard library only.
 import json
 import uuid
 
+import siteprops  # shared/lib, put on the path by design_to_site.py
+
 # Aura standard component -> LWR definition. Only attributes seen in real LWR bundles are carried; Search and Language Selector keep their Builder defaults
 STANDARD = {
     "forceCommunity:richTextInline": ("community_builder:richTextEditor", lambda a: {"imageInfos": "", "richTextValue": a.get("richTextValue", "")}),
@@ -46,7 +48,6 @@ RECORD_CARD_TAB_PADDING = {"paddingTop": "xxx-small", "paddingBottom": "xxx-smal
 AURA_FLOW_TAB_PADDING = "slds-p-horizontal_small"
 # Section settings only LWR has: carried on the Aura node as a private hint, written by lwr_section, dropped on Aura
 LWR_SECTION_HINTS = ("sectionVerticalAlign", "maxContentWidth", "sectionColumnGutterWidth")
-AURA_SECTION_DEFAULTS = {"background": "background: rgba(0,0,0,0)", "backgroundOverlay": "rgba(0,0,0,0.5)", "contentAreaWidth": 100, "sectionHeight": 32}
 SEARCH_DEFAULTS = {"enableAutocomplete": True, "maxNumberOfResults": 6, "showContinueAction": False, "showTopics": False,
                    "crossObjectTypeaheadApiNames": [{"isPublic": True, "name": "KnowledgeArticleVersion"}]}
 
@@ -57,7 +58,21 @@ def id_maker(namespace):
     return lambda *parts: str(uuid.uuid5(space, "/".join(str(part) for part in parts)))
 
 
+AURA_RECORD, LWR_RECORD = "{!recordId}", "{!Route.recordId}"
+# Experience Builder expands {!...} even inside a String property, so a binding kept for the component to resolve is stored
+# with its braces JSON-escaped, the way the repeater's property editor writes it (formDynamicRepeaterModel serializeConfig)
+ESCAPED_RECORD = "\\u007b!recordId\\u007d"
+
+
+def keep_binding(name, attributes):
+    """A repeater's filter value {!recordId} is resolved by the component itself; a design block's text is left as written"""
+    if name == "FlowToolKit:siteDesignBlock" or not isinstance(attributes.get("properties"), str):
+        return attributes
+    return {**attributes, "properties": attributes["properties"].replace(AURA_RECORD, ESCAPED_RECORD)}
+
+
 def aura_component(name, attributes, component_id, regions=None):
+    attributes = keep_binding(name, attributes)
     node = {"componentAttributes": attributes, "componentName": name, "id": component_id, "renderPriority": "NEUTRAL", "renditionMap": {}, "type": "component"}
     if regions is not None:
         node["regions"] = regions
@@ -71,7 +86,7 @@ def aura_section(section_id, attributes, columns, make_id):
         column_id = make_id(section_id, "column", index)
         config_columns.append({"UUID": column_id, "columnKey": str(index), "columnName": f"Column {index}", "columnWidth": str(width), "seedComponents": []})
         regions.append({"components": components, "id": column_id, "regionLabel": f"Column {index}", "regionName": str(index), "renditionMap": {}, "type": "region"})
-    merged = dict(AURA_SECTION_DEFAULTS, **{key: value for key, value in attributes.items() if key in AURA_SECTION_DEFAULTS})
+    merged = dict(siteprops.AURA_SECTION_DEFAULTS, **{key: value for key, value in attributes.items() if key in siteprops.AURA_SECTION_DEFAULTS})
     merged["sectionConfig"] = {"UUID": section_id, "columns": config_columns}
     node = aura_component("forceCommunity:section", merged, section_id, regions)
     node["_lwr"] = {key: value for key, value in attributes.items() if key in LWR_SECTION_HINTS}
@@ -106,7 +121,7 @@ def pad_tab_item(node):
     if not missing:
         return node, True
     properties.update(missing)
-    return dict(node, componentAttributes=dict(attributes, properties=json.dumps(properties, ensure_ascii=False))), True
+    return dict(node, componentAttributes=keep_binding(node["componentName"], dict(attributes, properties=json.dumps(properties, ensure_ascii=False)))), True
 
 
 def aura_tab_layout(tabset_id, tabs, active, make_id):
@@ -118,12 +133,6 @@ def aura_tab_layout(tabset_id, tabs, active, make_id):
         config.append({"UUID": tab_id, "allowGuestUser": True, "locked": False, "seedComponents": [], "tabKey": key, "tabName": name})
         regions.append({"components": components, "id": tab_id, "regionLabel": name, "regionName": key, "renditionMap": {}, "type": "region"})
     return aura_component(AURA_TABS, {"tabsetConfig": {"UUID": tabset_id, "activeTab": active or (tabs[0][1] if tabs else None), "useOverflowMenu": False, "tabs": config}}, tabset_id, regions)
-
-
-AURA_RECORD, LWR_RECORD = "{!recordId}", "{!Route.recordId}"
-# Experience Builder expands {!...} even inside a String property, so a binding kept for the component to resolve is stored
-# with its braces JSON-escaped, the way the repeater's property editor writes it (formDynamicRepeaterModel serializeConfig)
-ESCAPED_RECORD = "\\u007b!recordId\\u007d"
 
 
 def lwr_component(node, make_id, route_record=False):
@@ -140,9 +149,6 @@ def lwr_component(node, make_id, route_record=False):
         attributes = dict(source)
     if route_record and attributes.get("recordId") == AURA_RECORD:
         attributes["recordId"] = LWR_RECORD
-    # A repeater's filter value {!recordId} is resolved by the component itself; a design block's text is left as written
-    if name != "FlowToolKit:siteDesignBlock" and isinstance(attributes.get("properties"), str):
-        attributes["properties"] = attributes["properties"].replace(AURA_RECORD, ESCAPED_RECORD)
     attributes["dxpStyle"] = {}
     return {"attributes": attributes, "definition": name, "id": make_id(node.get("id")), "type": "component"}
 

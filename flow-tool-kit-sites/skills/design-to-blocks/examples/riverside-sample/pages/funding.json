@@ -75,9 +75,10 @@
                 ],
                 "buttons": [
                   {
-                    "label": "Find your fund",
-                    "url": "#funds",
-                    "style": "accent"
+                    "label": "Start an application",
+                    "url": "/apply",
+                    "style": "accent",
+                    "textColor": "$navy"
                   },
                   {
                     "label": "Check eligibility",
@@ -106,6 +107,8 @@
       ],
       "_design": {
         "id": "s01-opening",
+        "does": "copy",
+        "with": "block",
         "job": "Say what is open and prove it",
         "designCard": "Hero 21"
       }
@@ -273,7 +276,8 @@
                   {
                     "label": "Start an application",
                     "url": "/apply/community-resilience",
-                    "style": "brand"
+                    "style": "brand",
+                    "backgroundColor": "$navy"
                   }
                 ],
                 "footnote": "Drafts save as you go"
@@ -312,6 +316,8 @@
       ],
       "_design": {
         "id": "s02-funds",
+        "does": "records",
+        "with": "repeater",
         "job": "The open funds, with the next deadline beside them",
         "designCard": "Record Card 01 + Action Card 05"
       }
@@ -378,6 +384,8 @@
       ],
       "_design": {
         "id": "s03-priorities",
+        "does": "copy",
+        "with": "block",
         "job": "What the money can pay for",
         "designCard": "Tag Cloud 05"
       }
@@ -403,6 +411,8 @@
       ],
       "_design": {
         "id": "s03b-split",
+        "does": "copy",
+        "with": "html",
         "job": "How each grant dollar was spent, at a glance",
         "designCard": "HTML Editor"
       }
@@ -484,6 +494,8 @@
       ],
       "_design": {
         "id": "s04-compare",
+        "does": "copy",
+        "with": "block",
         "job": "Which fund fits, side by side",
         "designCard": "Comparison Table 03"
       }
@@ -520,6 +532,8 @@
       ],
       "_design": {
         "id": "s05-story",
+        "does": "copy",
+        "with": "block",
         "job": "Let people feel the work",
         "designCard": "Quote 01"
       }
@@ -567,6 +581,8 @@
       ],
       "_design": {
         "id": "s06-how",
+        "does": "copy",
+        "with": "block",
         "job": "How applying works",
         "designCard": "Steps 04"
       }
@@ -594,7 +610,8 @@
                   {
                     "label": "Book a call",
                     "url": "/contact",
-                    "style": "accent"
+                    "style": "accent",
+                    "textColor": "$navy"
                   },
                   {
                     "label": "Check eligibility",
@@ -610,6 +627,8 @@
       ],
       "_design": {
         "id": "s07-close",
+        "does": "copy",
+        "with": "block",
         "job": "Closing band: apply or ask",
         "designCard": "Hero 29"
       }

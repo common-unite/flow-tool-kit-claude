@@ -3,7 +3,8 @@
 
     python3 design_to_site.py <page.json | block folder> --bundle <site bundle folder> --page <url-name> [--title T]
         [--blocks <dir>] [--record-page] [--record-object <Object> [--record-prefix <key prefix>]]
-        [--page-brand] [--entire-site [--public-yes]] [--site-config site.json] [--palette palette.json] [--brand-kit brand-kit.json]
+        [--page-brand] [--entire-site [--public-yes]] [--whole-site-yes] [--site-config site.json] [--palette palette.json]
+        [--brand-kit brand-kit.json] [--target-org <org-alias>]
         [--footer-support c:<component>]...
 
 The design is a page.json from design-to-blocks, or a block folder this script wrote with --blocks (NN-name.json files
@@ -12,9 +13,13 @@ DigitalExperienceBundle folder (digitalExperiences/site/<Site1>) or an Aura Expe
 (experiences/<Site1>). The site type is read from the folder, and a design drawn for the other type is converted (the
 blocks are the same; sections and standard components change shape).
 
-Writes the page's view and route into the bundle, and with --blocks the page as a block folder. --record-object makes
-the page an object's record page on LWR: its detail route and view, plus the list and related-list companions
-Experience Builder needs beside it, every record-bound component on {!Route.recordId}.
+LWR: writes the page's view and route into the bundle. --record-object makes the page an object's record page: its detail
+route and view, plus the list and related-list companions Experience Builder needs beside it, every record-bound component
+on {!Route.recordId}. Aura: writes the page as a page template (page_template.py), one file that deploys on its own, and
+says how the person makes the page from it. An Aura page inside its bundle needs --whole-site-yes, because the bundle
+deploys whole, over every page and the theme. With --blocks the page is also written as a block folder.
+
+A page site.json says is for signed-in members only gets Requires Login on its own route, so a public site never shows it.
 
 --page-brand puts the organization's fonts, colors and corners on this page alone (LWR): a CSS class on the page's Flow Tool
 Kit components, whose rule and font link go in the site's head markup. No other page uses the class, so none changes.
@@ -35,10 +40,12 @@ Prints what it wrote, the deploy and publish commands, and every part of the des
 (the deviations). Ids are stable: a rerun with the same inputs writes the same files. Python 3 standard library only.
 """
 import argparse
+import hashlib
 import json
 import pathlib
 import re
 import sys
+import types
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 _SHARED_LIB = pathlib.Path(__file__).resolve().parents[3] / "shared" / "lib"  # the plugin's one shared folder, beside its skills/
@@ -48,12 +55,16 @@ sys.path.insert(2, str(_SHARED_LIB / "orgreads"))
 import brandvalues  # noqa: E402  what each value of a brand kit may be
 import ftkversion  # noqa: E402  the installed Flow Tool Kit version, as flow-tool-kit:org-catalog reads it (issue 577)
 import repeaterquery  # noqa: E402  a Repeater's names and filter against the org, and shared cards (issue 595)
+import pageplan  # noqa: E402  the page's plan: what the live page will not do, and the checks that finish it (issue 834)
 import siblings  # noqa: E402
 import siteprops  # noqa: E402  design-to-blocks' props check, and what needs Flow Tool Kit 5.10 (issue 577)
+import visibility  # noqa: E402
+import guest_ready  # noqa: E402
+import page_template  # noqa: E402
 import site_views  # noqa: E402
 
 COLLECTIONS = {"items", "bullets", "stats", "buttons", "badges", "tableColumns", "columns"}
-# Key prefixes of the standard objects a site page is usually built for; any other standard object needs --record-prefix
+# Key prefixes of the standard objects a site page is usually built for; any other standard object is read from the org, or needs --record-prefix
 STANDARD_PREFIXES = {"Account": "001", "Asset": "02i", "Contact": "003", "Opportunity": "006", "Case": "500"}
 # The design's Page theme as the design system's head tokens; the branding set carries the text colour
 THEME_TOKENS = {"brand": "--ftk-site-brand-override", "accent": "--ftk-site-accent-override",
@@ -76,9 +87,7 @@ REPEATER_PAGE_SIZE = 12  # the package's own default (formGraphqlQueryBuilder pa
 # customFlowDynamicDisplay: Button Alignment (editor alignmentOptions; Right is end) and the style overrides it passes to the flow as text
 FLOW_BUTTON_ALIGNMENTS = ("left", "center", "end")
 FLOW_TEXT_KEYS = ("minHeight", "fontSize", "labelSize", "headingSize", "backgroundColor", "borderRadius")
-# A Visibility rule (recordVisibility EMPTY_RULE): what every Flow Tool Kit site component saves in its properties as visibility
-VISIBILITY_MODES, VISIBILITY_TYPES = ("showWhen", "hideWhen"), ("AND", "OR", "CUSTOM")
-SHARED_PAGE_KEYS = ("layout", "logo", "siteName", "navItems", "searchPlaceholder", "loginLabel", "footer", "theme", "maxWidth", "header", "footerContent")
+SHARED_PAGE_KEYS = ("layout", "logo", "siteName", "navItems", "searchPlaceholder", "loginLabel", "footer", "theme", "maxWidth", "headerBackground", "headerText", "header", "footerContent")
 # The head parts this script owns: one token style and one font link, replaced on every run (any earlier generator's
 # <style data-...tokens> too, so tokens never stack)
 TOKEN_STYLE = re.compile(r"<style data-[\w-]*tokens>.*?</style>\n?", re.S)
@@ -92,6 +101,9 @@ LWR_SUPPORT = "FlowToolKit:flowToolKitLwrSupport"
 SITE_BLOCKS = "flowtoolkit-site-design-block, flowtoolkit-form-dynamic-repeater"
 # An LWR site's access (sfdc_cms__site content.json, authenticationType). An Aura site says the same with isAvailableToGuests
 PUBLIC, MEMBERS = "AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED", "AUTHENTICATED"
+# A page's own access on its route (pageAccess), each value read from retrieved sites of both types: the site's default, or signed-in
+# members only. An Aura route also takes Public; no retrieved LWR route has it, so nothing here writes it
+SITE_DEFAULT, SIGNED_IN = "UseParent", "RequiresLogin"
 SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
 
 parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -105,6 +117,8 @@ parser.add_argument("--record-object", help="LWR: build the page as this object'
 parser.add_argument("--record-prefix", help="the object's three-character key prefix, when the bundle has no route for it and it is not a standard object in the built-in list")
 parser.add_argument("--page-brand", action="store_true", help="LWR: the organization's fonts, colors and corners on this page only, as a CSS class on its Flow Tool Kit components")
 parser.add_argument("--entire-site", action="store_true", help="also the theme layout, LWR Support, branding, head tokens, site access and navigation menu")
+parser.add_argument("--whole-site-yes", action="store_true", help="Aura: write the page into the site's bundle, which deploys whole over every page and the theme. "
+                    "Pass it only after the person was told that and said yes; without it an Aura page is written as a page template")
 parser.add_argument("--public-yes", action="store_true", help="with --entire-site: write public (guest) access on the site. Pass it only after the person "
                     "said yes to opening the site to the public; without it a members-only site stays as it is and the script says what to ask")
 parser.add_argument("--site-config", help="site.json: design-to-blocks' palette, brand and shared page settings, plus title, branding, headTokens and authenticationType")
@@ -209,7 +223,8 @@ def read_block_folder(folder):
 
 
 design_path = pathlib.Path(args.design)
-design = read_block_folder(design_path) if design_path.is_dir() else resolve(read_json(design_path))
+drawn = read_block_folder(design_path) if design_path.is_dir() else read_json(design_path)  # as the design wrote it, palette names included
+design = resolve(drawn)
 site_config = resolve(raw_site_config)
 # design-to-blocks keeps the shared Page settings (header, footer, navigation, theme) in site.json "page" and the
 # brand's theme in site.json "brand"; the page's own value wins, then site.json, then the brand kit
@@ -243,7 +258,7 @@ site_name = bundle.name
 title = args.title or design.get("title") or page_entry.get("title") or args.page.replace("-", " ").title()
 make_id = site_views.id_maker(f"site-blocks/{site_name}/{args.page}")
 record_page = args.record_page or bool(args.record_object)
-deviations, notes = [], []
+deviations, notes, settles = [], [], []
 
 
 def all_items(sections):
@@ -279,7 +294,7 @@ def installed_version():
 
 
 def label_of(item):
-    return {"repeater": "Repeater", "divider": "Divider"}.get(item.get("kind")) or f"Form Slot \"{item.get('form')}\""
+    return {"repeater": "Repeater", "divider": "Divider", "component": item.get("definition")}.get(item.get("kind")) or f"Form Slot \"{item.get('form')}\""
 
 
 def whole_number(value, low, high):
@@ -289,22 +304,6 @@ def whole_number(value, low, high):
     except (TypeError, ValueError):
         return None
     return number if str(value).strip() == str(number) and low <= number <= high else None
-
-
-def rule_problem(rule):
-    """What is wrong with a Visibility rule, or None: the shape recordVisibility reads ({ruleMode, conditionType, customLogic, conditions})"""
-    if not isinstance(rule, dict):
-        return "is not a Visibility rule object"
-    if rule.get("ruleMode") not in VISIBILITY_MODES:
-        return f"has ruleMode {rule.get('ruleMode')!r}: use one of {', '.join(VISIBILITY_MODES)}"
-    if rule.get("conditionType") not in VISIBILITY_TYPES:
-        return f"has conditionType {rule.get('conditionType')!r}: use one of {', '.join(VISIBILITY_TYPES)}"
-    if rule["conditionType"] == "CUSTOM" and not rule.get("customLogic"):
-        return "has conditionType CUSTOM and no customLogic, such as \"1 AND (2 OR 3)\""
-    conditions = rule.get("conditions")
-    if not isinstance(conditions, list) or not conditions or not all(isinstance(c, dict) and c.get("fieldApiName") and c.get("operator") for c in conditions):
-        return "needs conditions, each with fieldApiName, operator and value (a rule with none shows the component always: leave visibility out)"
-    return None
 
 
 def setting_problems(item):
@@ -320,8 +319,6 @@ def setting_problems(item):
         if key in item and not isinstance(item[key], bool):
             problems.append(f"has {key} {item[key]!r}: use true or false.")
 
-    if kind in ("repeater", "formSlot", "divider") and "visibility" in item and (wrong := rule_problem(item["visibility"])):
-        problems.append(f"has a visibility rule that {wrong}.")
     if kind == "repeater":
         for key in RECORD_SPACING_KEYS + BOX_SPACING_KEYS:
             one_of(key, RECORD_SPACING_SIZES)
@@ -330,6 +327,8 @@ def setting_problems(item):
                 problems.append(f"has {key} {item[key]!r}: use one of {', '.join(map(str, REPEATER_COLUMNS))} cards per row.")
         if "pageSize" in item and whole_number(item["pageSize"], 1, 100) is None:
             problems.append(f"has pageSize {item['pageSize']!r}: use a whole number from 1 to 100 (the package's default is {REPEATER_PAGE_SIZE}).")
+        if "maxRecords" in item and whole_number(item["maxRecords"], 1, 4000) is None:
+            problems.append(f"has maxRecords {item['maxRecords']!r}: use a whole number from 1 to 4000, or leave it out for no limit.")
         if "carouselInterval" in item and whole_number(item["carouselInterval"], 3, 60) is None:
             problems.append(f"has carouselInterval {item['carouselInterval']!r}: use whole seconds from 3 to 60.")
         one_of("navigationMode", NAVIGATION_MODES)
@@ -345,8 +344,8 @@ def setting_problems(item):
                     and isinstance(conditions, list) and conditions and all(isinstance(c, dict) and c.get("fieldApiName") and c.get("operator") and c.get("value") for c in conditions)):
                 problems.append("has a liveFilter the package cannot read: give {\"object\": the filter form's object, \"sourceId\": its Filter Source ID, "
                                 "\"conditionType\": \"AND\", \"conditions\": [{\"fieldApiName\": a field on the repeater's object, \"operator\": \"eq\", \"value\": the form field's API name}]}.")
-            elif live.get("conditionType") not in (None, *VISIBILITY_TYPES):
-                problems.append(f"has a liveFilter conditionType {live['conditionType']!r}: use one of {', '.join(VISIBILITY_TYPES)}.")
+            elif live.get("conditionType") not in (None, *visibility.TYPES):
+                problems.append(f"has a liveFilter conditionType {live['conditionType']!r}: use one of {', '.join(visibility.TYPES)}.")
     if kind == "formSlot":
         one_of("displayType", ("component", "button", "modal"))
         one_of("modalSize", ("small", "medium", "large", "full"))
@@ -477,18 +476,15 @@ def listing_problems():
     return problems
 
 
-# The card types that draw the figures row: recordCardConfig CARD_TYPES whose slots hold FIGURE_SLOTS. On any other type the package ignores the figures
-FIGURE_CARD_TYPES = ("mediaTop", "dateTile", "headerBand", "iconLead", "fieldList", "valueSpotlight")
 COUNT_UP_LINE = ("Record Card figures count up from 0 when the card scrolls into view. That start is Flow Tool Kit's own, not a page setting, and figures have been seen "
                  "staying at 0 in desktop Chrome. Look at them there, logged out, with the tab in front; if they stay at 0, set figuresCountUp to false {where}, "
                  "build and publish again, and the numbers show without counting.")
 
 
-def counts_up(card, card_type=None):
-    """True when the package would draw this Record Card's figures counting up: a type with a figures row, Show Figures and Count Up on, and a figure
-    with a value (recordCardConfig buildCard and buildFigures, isOn). The card's own cardType wins over the Repeater's, as in siteprops.card_problems"""
-    if not isinstance(card, dict) or (card.get("cardType") or card_type or "mediaTop") not in FIGURE_CARD_TYPES: return False
-    if any(card.get(key) not in (True, "true") for key in ("showFigures", "figuresCountUp")): return False
+def counts_up(card):
+    """True when the package would draw this Record Card's figures counting up: Show Figures and Count Up on, and a figure with a value
+    (recordCardConfig buildCard and buildFigures, isOn). The props check has refused figures on a card type without a figures row"""
+    if not isinstance(card, dict) or any(card.get(key) not in (True, "true") for key in ("showFigures", "figuresCountUp")): return False
     return any(isinstance(figure, dict) and str(figure.get("value") or "").strip() for figure in siteprops.as_list(card.get("figures")) or [])
 
 
@@ -500,7 +496,7 @@ def count_up_lines():
     for region in ("sections", "header", "footerContent"):
         for _, item in all_items(design.get(region) or []):
             props = item.get("props") or {}
-            if item.get("kind") == "repeater": found = counts_up(item.get("card"), item.get("cardType"))
+            if item.get("kind") == "repeater": found = counts_up(item.get("card"))
             else: found = props.get("sectionType") == "recordCard" and counts_up(props)
             if not found: continue
             shared, component = item.get("recordCard"), item.get("cardComponent")
@@ -536,6 +532,10 @@ def validate():
                 missing = " and ".join(key for key in ("object", "card") if not item.get(key) and not (key == "card" and item.get("formQualifiedApiName")))
                 problems.append(f"Repeater in {'' if region == 'sections' else region + ' '}{where} has no {missing}: give it object, card (or formQualifiedApiName, an existing Form Component), filter, sortField and emptyMessage in page.json, then run again.")
             problems += [f"{label_of(item)} in {'' if region == 'sections' else region + ' '}{where} {problem}" for problem in setting_problems(item)]
+    for where, item, rule in visibility.rules(design):
+        wrong = visibility.problem(rule)
+        if wrong:
+            problems.append(f"The {(item.get('props') or {}).get('sectionType') or label_of(item)} in {where} has a visibility rule that {wrong}.")
     schema = block_schema()
     for region in ("sections", "header", "footerContent"):
         for where, item in all_items(design.get(region) if isinstance(design.get(region), list) else []):
@@ -594,7 +594,7 @@ def edition_and_audience():
     if audience:
         guest = "guest" in audience
         notes.append(f"Audience: {', '.join(audience)}. " + ("Set up guest access (Step 5); the Site access line below says whether a logged-out visitor can reach the page yet"
-                                                             if guest else "Members only: logged out, the render check should land on the login page"))
+                                                             if guest else "Members only: logged out, the render check should " + ("land on the login page" if lwr or not args.record_object else "show nothing of the record")))
 
 
 edition_and_audience()
@@ -639,7 +639,7 @@ def repeater_properties(item):
         properties = {"object": obj, "formSelectionMode": "component", "formQualifiedApiName": item["formQualifiedApiName"]}
     else:
         name = re.sub(r"\W", "_", f"Site_Blocks_{obj}_Cards")
-        card = dict(item["card"], cardType=item.get("cardType") or item["card"].get("cardType") or "mediaTop")
+        card = dict(siteprops.address_parts(item["card"]), cardType=item.get("cardType") or item["card"].get("cardType") or "mediaTop")
         for key in COLLECTIONS:  # the card stores its collections as JSON strings, as component_properties writes them
             if isinstance(card.get(key), list): card[key] = json.dumps(card[key], ensure_ascii=False)
         for key in ("brandColor", "accentColor"):  # a colour set on the Repeater reaches every card, as the canvas draws it
@@ -657,7 +657,8 @@ def repeater_properties(item):
     for key in ("filter", "liveFilter", "sortField", "sortDirection", "emptyMessage", "navigationMode", "loadMoreAlignment", "visibility"):
         if item.get(key): properties[key] = item[key]
     if "carouselAutoScroll" in item: properties["carouselAutoScroll"] = item["carouselAutoScroll"]
-    if "carouselInterval" in item: properties["carouselInterval"] = int(item["carouselInterval"])
+    for key in ("carouselInterval", "maxRecords"):
+        if key in item: properties[key] = int(item[key])
     for key in RECORD_SPACING_KEYS + BOX_SPACING_KEYS:  # Record Card Spacing and the repeater's own padding and margin, as the design measured them
         if key in item: properties[key] = item[key]
     return properties
@@ -714,10 +715,8 @@ def template_attributes(item):
     if item.get("relatedFieldName"): attributes["relatedFieldName"] = item["relatedFieldName"]
     if "disableAll" in item: attributes["disableAll"] = item["disableAll"]
     if item.get("visibility"): attributes["properties"] = json.dumps({"visibility": item["visibility"]}, ensure_ascii=False)
-    unread = [key for key in ("buttonAlignment", "hideModalHeader", "minHeight") + BOX_SPACING_KEYS + FLOW_TEXT_KEYS[1:] if key in item]
-    if unread:
-        deviations.append(f"Form Slot \"{item.get('form')}\" shows inline as Form (Template), which has no {', '.join(unread)} setting: left out "
-                          "(give it displayType button or modal, or a flowApiName, for Form (Dynamic Flow), which has them)")
+    unread = siteprops.slot_unread(item)
+    if unread: deviations.append(f"Form Slot \"{item.get('form')}\" {unread}")
     return attributes
 
 
@@ -730,7 +729,7 @@ def aura_item(item, path):
     kind = item["kind"]
     item_id = make_id("item", *path)
     if kind == "block":
-        props = {key: compact(value) if key in COLLECTIONS and isinstance(value, list) else value for key, value in item["props"].items()}
+        props = {key: compact(value) if key in COLLECTIONS and isinstance(value, list) else value for key, value in siteprops.address_parts(item["props"]).items()}
         attributes = {"properties": json.dumps(props, ensure_ascii=False)}
         if record_binding(item): attributes["recordId"] = record_binding(item)
         return site_views.aura_component("FlowToolKit:siteDesignBlock", attributes, item_id)
@@ -857,37 +856,176 @@ def block_files(sections):
 def write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    if bundle in path.parents: files_written.append(str(path.relative_to(bundle)))
+
+
+files_written, taken = [], {}  # taken: the page this run writes, as takes() found it
+# What earlier runs of this design wrote, beside site.json: {"<site>/<page>": {"files": their checksum, "replaced": the name of the page they took the place of}}
+built_file = pathlib.Path(args.site_config).parent / "built.json" if args.site_config else None
+built = json.loads(built_file.read_text()) if built_file and built_file.exists() else {}
+
+
+def checksum(paths):
+    """The files' content whatever the order of their keys: a pull writes them in its own"""
+    return hashlib.sha256("\n".join(json.dumps(json.loads(path.read_text()), sort_keys=True) for path in paths).encode()).hexdigest()
+
+
+def takes(paths, address):
+    """Call before the page's files are written: a page the site has already is replaced, and the yes must hear it. It is an update only when
+    an earlier run of this design made the page and its files are still exactly what that run wrote. A folder that still holds a first run's
+    files says nothing of the org, so a page a first run replaced is named again"""
+    taken.update(paths=paths, replaced="")
+    there = [path for path in paths if path.exists()]
+    if not there: return
+    before = built.get(f"{site_name}/{args.page}") or {}
+    ours = before.get("files") == checksum(there)
+    if ours and not before.get("replaced"):
+        notes.append(f"/{address} is the page this design built before, and its files here are as that run wrote them: this run updates it")
+        return
+    named = json.loads(there[-1].read_text())
+    taken["replaced"] = before["replaced"] if ours else named.get("title") or named.get("label") or there[-1].stem
+    settles.append(f"/{address} is on the site already, \"{taken['replaced']}\": its content is replaced by this design. Name the page in the question, and check that Step 1's copy holds it.")
+
+
+def remember():
+    """What this run wrote for its page, for takes() on the next one"""
+    if not built_file or not taken: return
+    built[f"{site_name}/{args.page}"] = {"files": checksum(taken["paths"]), "replaced": taken["replaced"]}
+    built_file.write_text(json.dumps(built, indent=2) + "\n")
+
+
+def page_access(route=None):
+    """The page's own access for its route: signed-in members only when site.json says no guest sees it, else what the route already
+    says. route: the page's route as it is in the site"""
+    now = (route or {}).get("pageAccess")
+    if audience and "guest" not in audience:
+        access_written.append(args.page)
+        return SIGNED_IN
+    if now == SIGNED_IN and "guest" in audience:
+        deviations.append(f"/{args.page} is for guests and its Page Access in Experience Builder is Requires Login, which was left as it is: a guest lands on the login page. Ask which is meant.")
+    return now or SITE_DEFAULT
+
+
+access_written = []
 
 
 def aura_home():
     """The site's own Home page: its content region takes the design's sections; the view, its id and its route stay"""
     path = bundle / "views" / "home.json"
     view = json.loads(path.read_text())
+    takes([path], "")
     content = next(region for region in view["regions"] if region.get("regionName") == "content")
     content["components"] = site_views.strip_private(aura_sections(design["sections"], "content"))
     write(path, view)
+    route = json.loads((bundle / "routes" / "home.json").read_text())
+    if page_access(route) == SIGNED_IN != route.get("pageAccess"): write(bundle / "routes" / "home.json", {**route, "pageAccess": SIGNED_IN})
     return ["."]
+
+
+def whole_site_warning():
+    pages = len(list((bundle / "views").glob("*.json")))
+    return (f"An Aura site deploys as one bundle: deploying {site_name} writes this folder's copy of all {pages} pages, the theme, the branding and the site's "
+            "settings over the org's: anything changed in Experience Builder since the pull is lost, and a page the folder lacks is deleted from the site")
+
+
+def bundle_record_ids():
+    """The record Ids the site's Aura pages hold (a form's own template). A deploy warns of each, and a warning fails the deploy unless --ignore-warnings is given"""
+    if lwr or not args.whole_site_yes: return []
+    return sorted({found for path in (bundle / "views").glob("*.json") for found in re.findall(r'"recordId"\s*:\s*"([a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?)"', path.read_text())})
+
+
+def aura_files(is_page, name):
+    """(route file, view file, the route) of the page is_page says yes to, or two new files under name. Salesforce renames a page's
+    files after its label when the site is pulled again, so the route says which page it is, never the file's name"""
+    for path in sorted((bundle / "routes").glob("*.json")):
+        route = json.loads(path.read_text())
+        if is_page(route):
+            views = [v for v in sorted((bundle / "views").glob("*.json")) if json.loads(v.read_text()).get("id") == route.get("activeViewId")]
+            if views: return path, views[0], route
+    return bundle / "routes" / f"{name}.json", bundle / "views" / f"{name}.json", {}
+
+
+def aura_view(page_title, kind, view_id, sections, seo_title):
+    """One Aura page as its view: its sections in the content region and the page title in the hidden one, which an object's list and
+    related list pages may not have (seo_title None): their deploy is refused with it"""
+    seo = seo_title and site_views.aura_component("forceCommunity:seoAssistant", {"customHeadTags": "", "description": "", "title": seo_title}, make_id("seo", kind))
+    return site_views.strip_private({
+        "componentName": "siteforce:dynamicLayout", "dataProviders": [], "id": view_id, "label": page_title, "type": "view", "themeLayoutType": "Inner",
+        "regions": [{"components": sections, "id": make_id("content", kind), "regionName": "content", "type": "region"}]
+        + ([{"components": [seo], "id": make_id("hidden", kind), "regionName": "sfdcHiddenRegion", "type": "region"}] if seo else []), "viewType": kind})
+
+
+def aura_object_pages():
+    """An object's own record page in the bundle. A deploy takes its detail, list and related list pages only as a set, each keyed by
+    the object's key prefix and, for a custom object, with objectApiName; and it refuses pageAccess on them, new or not (API 68.0)"""
+    obj, names = args.record_object, object_names(args.record_object)
+    routes = [json.loads(path.read_text()) for path in sorted((bundle / "routes").glob("*.json"))]
+    mine = [r["routeType"].split("-", 1)[1] for r in routes if r.get("objectApiName") == obj and "-" in r.get("routeType", "")]
+    key = mine[0] if mine else key_prefix(obj)
+    app = json.loads((bundle / "config" / "mainAppPage.json").read_text())["id"]
+    words = names.base.replace("_", "")
+    for kind, suffix, label in (("detail", "Detail", title), ("list", "List", f"{names.label} List"), ("relatedlist", "RelatedList", f"{names.label} Related List")):
+        route_type = f"{kind}-{key}"
+        route_file, view_file, there = aura_files(lambda route: route.get("routeType") == route_type, words[0].lower() + words[1:] + suffix)
+        if there and kind != "detail":
+            notes.append(f"Routes: {route_file.name} ({route_type}) kept as the site has it")
+            continue
+        if kind == "detail": takes([view_file, route_file], there.get("urlPrefix") or names.url_prefix)
+        view_id = there.get("activeViewId") or make_id("view", route_type)
+        sections = design["sections"] if kind == "detail" else [{"columns": [{"width": "12", "items": [{"kind": "block", "props": {"sectionType": "hero", "heading": label}}]}]}]
+        write(view_file, {**aura_view(label, route_type, view_id, aura_sections(sections, "content" if kind == "detail" else route_type), "{!Record._Title}" if kind == "detail" else None), "appPageId": app})
+        if there:
+            notes.append(f"Routes: {route_file.name} ({route_type}) kept; its page takes the design")
+            continue
+        write(route_file, {"activeViewId": view_id, "appPageId": app, "configurationTags": [], "devName": f"{names.base}_{'Related_List' if kind == 'relatedlist' else suffix}",
+                           "id": make_id("route", route_type), "label": label, **({"objectApiName": obj} if obj.endswith("__c") else {}),
+                           "routeType": route_type, "type": "route", "urlPrefix": names.url_prefix})
+        notes.append(f"Routes: {route_file.name} ({route_type}) written" + ("" if kind == "detail" else " with a one-block stub page"))
+    return ["."]
+
+
+def is_this_page(route):
+    return route.get("urlPrefix") == args.page and route.get("routeType", "").startswith("custom-")
 
 
 def aura_page():
-    if args.record_object:
-        deviations.append(f"A record page for {args.record_object} is built this way on LWR only; an Aura site has no per-object route files in that shape, so the page was built as a custom page bound to {{!recordId}}. For a Form Template or Form Submission record page, use the packaged Form Template Detail and Form Submission Detail page variations in Builder instead.")
-    if args.page == "home": return aura_home()
-    content = aura_sections(design["sections"], "content")
+    if args.whole_site_yes:
+        notes.append("Whole site: " + whole_site_warning() + ". Pull again right before the deploy and compare")
+        if args.record_object: return aura_object_pages()
+        if args.page == "home": return aura_home()
+    kind = f"custom-{args.page}"
+    if not args.whole_site_yes:
+        return aura_template(aura_view(title, kind, make_id("view"), aura_sections(design["sections"], "content"), "{!Record._Title}" if args.record_object else title))
+    route_file, view_file, there = aura_files(is_this_page, args.page)
+    takes([view_file, route_file], args.page)
+    kind, view_id = there.get("routeType") or kind, there.get("activeViewId") or make_id("view")
     home = json.loads((bundle / "routes" / "home.json").read_text())
-    app_page_id = json.loads((bundle / "config" / "mainAppPage.json").read_text())["id"]
-    view_id = make_id("view")
-    seo = site_views.aura_component("forceCommunity:seoAssistant", {"customHeadTags": "", "description": "", "title": title}, make_id("seo"))
-    view = {"appPageId": app_page_id, "componentName": "siteforce:dynamicLayout", "dataProviders": [], "id": view_id, "label": title, "type": "view", "themeLayoutType": "Inner",
-            "regions": [{"components": content, "id": make_id("content"), "regionName": "content", "type": "region"},
-                        {"components": [seo], "id": make_id("hidden"), "regionName": "sfdcHiddenRegion", "type": "region"}],
-            "viewType": f"custom-{args.page}"}
-    route = dict(home)
-    route.update({"activeViewId": view_id, "devName": re.sub(r"\W", "_", title), "id": make_id("route"), "label": title, "routeType": f"custom-{args.page}", "urlPrefix": args.page})
-    write(bundle / "views" / f"{args.page}.json", site_views.strip_private(view))
-    write(bundle / "routes" / f"{args.page}.json", route)
-    # An Aura site deploys as one ExperienceBundle: the whole folder goes, so pull and compare it first
+    view = aura_view(title, kind, view_id, aura_sections(design["sections"], "content"), title)
+    write(view_file, {**view, "appPageId": json.loads((bundle / "config" / "mainAppPage.json").read_text())["id"]})
+    write(route_file, {**home, "devName": re.sub(r"\W", "_", title), "id": make_id("route"), **there, "activeViewId": view_id, "label": title,
+                       "pageAccess": page_access(there), "routeType": kind, "urlPrefix": args.page})
     return ["."]
+
+
+def aura_template(view):
+    """The page as a page template beside the site's own metadata, and the Experience Builder steps that make the page from it"""
+    name = re.sub(r"\W+", "_", f"{re.sub(r'1$', '', site_name)}_{args.page}")[:80].strip("_")
+    label = f"{title} ({args.page})" if title.lower() != args.page else title
+    path = bundle.parent.parent / "flexipages" / f"{name}.flexipage-meta.xml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(page_template.xml(view, name, label, f"{title}: a page template for the {re.sub(r'1$', '', site_name)} site.", args.record_object, make_id))
+    if record_page and not args.record_object:
+        deviations.append("--record-page on an Aura site needs the object: give --record-object <Object>, and the template is for that object's record page.")
+    there = {} if args.record_object or args.page == "home" else aura_files(is_this_page, args.page)[2]
+    make = (f"on {args.record_object}'s record page (Object Pages) add a page variation" if args.record_object else "on Home add a page variation" if args.page == "home"
+            else f"edit the page the site has at /{args.page}, \"{there.get('label')}\", to match" if there
+            else f"add a page with the address {args.page}")
+    members = "; set its Page Access to Requires Login" if audience and "guest" not in audience and not args.record_object else ""
+    notes.append(f"Page template: only {path.name} is deployed, and no page of the site changes until the person does this in Experience Builder: {make}" + (" the template " if there else ", choose the template ")
+                 + f"\"{label}\"{members}" + ("; set it as the default" if args.record_object or args.page == "home" else "") + "; publish")
+    notes.append("The page is a copy of its template: after a later change, deploy the template again and make the page from it again. The theme's own Home banner, fonts, "
+                 "colours and corners still apply (Page properties can choose another theme layout), and a navigation menu shows about four items before More")
+    return [str(path)]
 
 
 def lwr_view(view_title, view_type, url_name, content, seo_record):
@@ -900,12 +1038,12 @@ def lwr_view(view_title, view_type, url_name, content, seo_record):
         "dataProviders": [], "themeLayoutType": "Inner", "viewType": view_type}, "urlName": url_name}
 
 
-def write_route_and_view(route_name, view_name, route_title, route_type, url_prefix, url_name, view):
+def write_route_and_view(route_name, view_name, route_title, route_type, url_prefix, url_name, view, access=None):
     write(bundle / "sfdc_cms__view" / view_name / "_meta.json", {"apiName": view_name, "type": "sfdc_cms__view", "path": "views"})
     write(bundle / "sfdc_cms__view" / view_name / "content.json", view)
     write(bundle / "sfdc_cms__route" / route_name / "_meta.json", {"apiName": route_name, "type": "sfdc_cms__route", "path": "routes"})
     write(bundle / "sfdc_cms__route" / route_name / "content.json", {"type": "sfdc_cms__route", "title": route_title, "contentBody": {
-        "activeViewId": view_name, "configurationTags": [], "pageAccess": "UseParent", "routeType": route_type, "urlPrefix": url_prefix}, "urlName": url_name})
+        "activeViewId": view_name, "configurationTags": [], "pageAccess": access or page_access(), "routeType": route_type, "urlPrefix": url_prefix}, "urlName": url_name})
     return [f"sfdc_cms__view/{view_name}", f"sfdc_cms__route/{route_name}"]
 
 
@@ -923,14 +1061,27 @@ def check_title(route_title, routes):
 def route_key(obj, routes):
     """What follows "detail-" in the object's route types. Experience Builder keys a standard object's routes by its key
     prefix (Account detail-001) and a custom object's by its API name (detail-FlowToolKit__Form_Template__c). From the
-    object's own route in the bundle, then the standard objects, then --record-prefix, then a custom object's API name;
-    never an org query."""
+    object's own route in the bundle, then --record-prefix, then a custom object's API name, then key_prefix()."""
     for name, route in routes.items():
         route_type = (route.get("contentBody") or {}).get("routeType", "")
         if route_type == f"detail-{obj}" or (name == f"{obj}_Detail__c" and route_type.startswith("detail-")): return route_type[len("detail-"):]
-    key = STANDARD_PREFIXES.get(obj) or args.record_prefix or (obj if obj.endswith("__c") else None)
-    if not key: fail(f"{obj} has no route in this site and is not in the built-in list of standard objects: give --record-prefix (the first three characters of a {obj} record Id).")
+    return obj if obj.endswith("__c") and not args.record_prefix else key_prefix(obj)
+
+
+def key_prefix(obj):
+    """The first three characters of the object's record Ids: the standard objects, --record-prefix, then the org when --target-org names it"""
+    key = STANDARD_PREFIXES.get(obj) or args.record_prefix
+    if not key and args.target_org:
+        try: key = guest_ready.sf("sobject", "describe", "--sobject", obj, "--target-org", args.target_org).get("keyPrefix")
+        except RuntimeError as wrong: fail(f"{obj} was not read from {args.target_org}: {wrong}")
+    if not key: fail(f"{obj} has no route in this site and is not in the built-in list of standard objects: give --target-org, or --record-prefix (the first three characters of a {obj} record Id).")
     return key
+
+
+def object_names(obj):
+    """How an object's pages are named: base (Form_Template), label (Form Template) and url_prefix (form-template)"""
+    base = re.sub(r"__c$", "", re.sub(r"^[A-Za-z0-9]+__(?=\w+__c$)", "", obj))
+    return types.SimpleNamespace(base=base, label=base.replace("_", " "), url_prefix=base.lower().replace("_", "-"))
 
 
 def lwr_record_pages(content):
@@ -943,10 +1094,9 @@ def lwr_record_pages(content):
     prefix = route_key(obj, routes)
     by_type = {(route.get("contentBody") or {}).get("routeType"): name for name, route in routes.items()}
     custom = obj.endswith("__c")
-    base = re.sub(r"__c$", "", re.sub(r"^[A-Za-z0-9]+__(?=\w+__c$)", "", obj))
+    names = object_names(obj)
+    base, label, url_prefix = names.base, names.label, names.url_prefix
     view_api = (lambda suffix: f"{base}_{suffix}") if custom else (lambda suffix: base[0].lower() + base[1:] + suffix.replace("_", ""))
-    url_prefix = base.lower().replace("_", "-")
-    label = base.replace("_", " ")
     written = []
     detail_type = f"detail-{prefix}"
     if detail_type in by_type:
@@ -954,12 +1104,15 @@ def lwr_record_pages(content):
         view_name = routes[route_name]["contentBody"]["activeViewId"]
         view_path = bundle / "sfdc_cms__view" / view_name / "content.json"
         view = json.loads(view_path.read_text())
+        takes([view_path, bundle / "sfdc_cms__route" / route_name / "content.json"], routes[route_name]["contentBody"].get("urlPrefix") or url_prefix)
         next(region for region in view["contentBody"]["component"]["children"] if region["name"] == "content")["children"] = content
         write(view_path, view)
         written.append(f"sfdc_cms__view/{view_name}")
+        written += route_access(route_name, routes[route_name])
         notes.append(f"Routes: {route_name} ({detail_type}) kept; its view {view_name} takes the design")
     else:
         check_title(title, routes)
+        takes([bundle / "sfdc_cms__view" / view_api("Detail") / "content.json", bundle / "sfdc_cms__route" / f"{base}_Detail__c" / "content.json"], url_prefix)
         written += write_route_and_view(f"{base}_Detail__c", view_api("Detail"), title, detail_type, url_prefix, f"{url_prefix}-detail",
                                         lwr_view(title, detail_type, f"{url_prefix}-detail", content, site_views.LWR_RECORD))
         routes[f"{base}_Detail__c"] = {"title": title}
@@ -981,6 +1134,15 @@ def lwr_record_pages(content):
     return written
 
 
+def route_access(route_name, route):
+    """Requires Login on the route a page already has, when it is for members only; the route is otherwise left as the site has it"""
+    body = route["contentBody"]
+    if page_access(body) != SIGNED_IN or body.get("pageAccess") == SIGNED_IN: return []
+    body["pageAccess"] = SIGNED_IN
+    write(bundle / "sfdc_cms__route" / route_name / "content.json", route)
+    return [f"sfdc_cms__route/{route_name}"]
+
+
 def lwr_page(content):
     if args.record_object:
         return lwr_record_pages(content)
@@ -988,6 +1150,7 @@ def lwr_page(content):
         # The site's own Home page: its content region takes the design's sections; the view and its route stay as the site made them
         path = bundle / "sfdc_cms__view" / "home" / "content.json"
         view = json.loads(path.read_text())
+        takes([path], "")
         next(region for region in view["contentBody"]["component"]["children"] if region["name"] == "content")["children"] = content
         write(path, view)
         return ["sfdc_cms__view/home"]
@@ -997,21 +1160,18 @@ def lwr_page(content):
     route_name = api_name[0].upper() + api_name[1:] + "__c"
     # A page the site already has keeps its own route and view names: on a case-insensitive disk, writing "about" over an
     # existing "About" view would rename it in the org
+    access = None
     for existing in sorted((bundle / "sfdc_cms__route").glob("*/content.json")):
         route_body = json.loads(existing.read_text()).get("contentBody") or {}
         if route_body.get("urlPrefix") == args.page and route_body.get("activeViewId"):
-            route_name, api_name = existing.parent.name, route_body["activeViewId"]
+            route_name, api_name, access = existing.parent.name, route_body["activeViewId"], page_access(route_body)
             break
     else:
         api_name = next((d.name for d in (bundle / "sfdc_cms__view").iterdir() if d.name.lower() == api_name.lower()), api_name)
         check_title(title, bundle_routes())
+    takes([bundle / "sfdc_cms__view" / api_name / "content.json", bundle / "sfdc_cms__route" / route_name / "content.json"], args.page)
     view = lwr_view(title, f"custom-{args.page}", args.page, content, site_views.LWR_RECORD if record_page else "{!recordId}")
-    write(bundle / "sfdc_cms__view" / api_name / "_meta.json", {"apiName": api_name, "type": "sfdc_cms__view", "path": "views"})
-    write(bundle / "sfdc_cms__view" / api_name / "content.json", view)
-    write(bundle / "sfdc_cms__route" / route_name / "_meta.json", {"apiName": route_name, "type": "sfdc_cms__route", "path": "routes"})
-    write(bundle / "sfdc_cms__route" / route_name / "content.json", {"type": "sfdc_cms__route", "title": title, "contentBody": {
-        "activeViewId": api_name, "configurationTags": [], "pageAccess": "UseParent", "routeType": f"custom-{args.page}", "urlPrefix": args.page}, "urlName": args.page})
-    return [f"sfdc_cms__view/{api_name}", f"sfdc_cms__route/{route_name}"]
+    return write_route_and_view(route_name, api_name, title, f"custom-{args.page}", args.page, args.page, view, access)
 
 
 def navigation_menu():
@@ -1043,6 +1203,58 @@ AURA_WIDTH_LAYOUTS = ("siteforce:starterBody", "siteforce:themeLayoutStarter", "
 AURA_PAGE_WIDTH = 1200
 
 
+def drawn_width():
+    """The width the canvas drew: the Page's maxWidth ("1200px" or 1200), None for "none", else the canvas's own 1200"""
+    given = str(design.get("maxWidth") or "").strip().lower()
+    return None if given == "none" else int(re.sub(r"\D", "", given) or AURA_PAGE_WIDTH)
+
+
+def width_line():
+    """One line for the yes when this run ships the page into a theme that shows it at another width than the one approved (issue 834):
+    the width is the theme's, on every page, so a run without --entire-site leaves it"""
+    theme = next((json.loads(path.read_text()) for path in sorted((bundle / "themes").glob("*.json"))), {"views": [], "layouts": {}})
+    inner = next((view for view in theme["views"] if view["id"] == theme["layouts"].get("Inner")), {})
+    look, drawn_at = inner.get("componentAttributes") or {}, drawn_width()
+    said = lambda width: f"{width} px wide" if width else "as wide as the window"  # noqa: E731
+    redraw = 'draw it again with page.maxWidth {} in site.json'
+    if inner.get("componentName") not in AURA_WIDTH_LAYOUTS:
+        why = f"is the organization's own ({inner['componentName']})" if inner else "is not in the pulled folder"
+        return (f"The page is drawn {said(drawn_at)}. This site's theme layout {why}, so its page width could not be read: "
+                f"open a page of the site, compare, and if it differs {redraw.format('at its width (or none)')}.")
+    fixed = str(look.get("isPageWidthFixed")).lower() == "true"
+    live = int(re.sub(r"\D", "", str(look.get("fixedPageWidth") or "")) or AURA_PAGE_WIDTH) if fixed else None
+    if live == drawn_at:
+        return ""
+    return (f"The page is drawn {said(drawn_at)}, and this site shows its pages {said(live)}: the built page will be {said(live)}, not as approved. To see it as it will be, "
+            + redraw.format(live or '"none"') + f". To build it as drawn, set the width in Experience Builder (Theme, Theme Settings: {f'Set max page width, {drawn_at}' if drawn_at else 'Set max page width off'}), "
+            "which changes every page of the site.")
+
+
+HIDDEN_GAP = "<style data-site-blocks-hidden>.visibility-collapsed.component-wrapper-spacer { --ftk-site-widget-gap: 0px; }</style>"
+
+
+def hidden_gap():
+    """LWR: a block a rule hides pulls the next one up by 24 px, over the block above (package issue 1883, up to 5.11 at least), because the
+    package allows for a wrapper only an Aura site has. One line in the head markup stops it for hidden blocks alone: set for the whole site,
+    the same token turns Attach to Previous off, and a hidden block at the end of a column needs its pull. Returns (folders written, the line for the yes)"""
+    if not any(visibility.rules(design)):
+        return [], ""
+    path = bundle / "sfdc_cms__appPage" / "mainAppPage" / "content.json"
+    app_page = json.loads(path.read_text())
+    markup = app_page["contentBody"].get("headMarkup") or ""
+    if "--ftk-site-widget-gap" not in markup:
+        app_page["contentBody"]["headMarkup"] = markup + ("" if not markup or markup.endswith("\n") else "\n") + HIDDEN_GAP + "\n"
+        write(path, app_page)
+    elif HIDDEN_GAP not in markup:
+        return [], ""  # the site already sets its own
+    else:
+        notes.append("Head markup: it already holds the line for hidden blocks, and this run adds nothing. The deploy still carries it, in case the org does not have it yet")
+        return [str(path.parent.relative_to(bundle))], ""
+    return [str(path.parent.relative_to(bundle))], (
+        "This page shows or hides blocks by a rule, so one line is added to the site's head markup, which every page shares: without it, on an LWR site a hidden block pulls "
+        "the next one up 24 px. The rest of the head markup is kept as it was pulled. On any other page with a hidden block, the block after it moves down those 24 px too.")
+
+
 def aura_site():
     """The Customer Service theme's search placeholder and footer, and the brand colour and logo, from the design's Page"""
     theme_file = next((bundle / "themes").glob("*.json"))
@@ -1051,16 +1263,18 @@ def aura_site():
     regions = {region["regionName"]: region for region in inner["regions"]}
     # Max page width (issue 592, checked on a published site): a block's background still bleeds to the window's
     # edges while its content keeps to the width, so every theme layout that offers the setting gets it, 1200 unless the design says
-    width = int(re.sub(r"\D", "", str(design.get("maxWidth") or "")) or AURA_PAGE_WIDTH)  # the Page's maxWidth, "1200px" or 1200
+    width = drawn_width()
     for view in theme["views"]:
         if view.get("componentName") in AURA_WIDTH_LAYOUTS:
-            view.setdefault("componentAttributes", {}).update(isPageWidthFixed=True, fixedPageWidth=width)
+            view.setdefault("componentAttributes", {}).update({"isPageWidthFixed": True, "fixedPageWidth": width} if width else {"isPageWidthFixed": False})
     write(theme_file, theme)
     if design.get("layout") == "customerService" and inner["componentName"] == "siteforce:serviceBody":
         if design.get("searchPlaceholder") and regions.get("search", {}).get("components"):
             regions["search"]["components"][0]["componentAttributes"]["placeholder"] = design["searchPlaceholder"]
         if design.get("footer"):
             regions["footer"]["components"] = [site_views.aura_component("forceCommunity:richTextInline", {"richTextValue": design["footer"]}, make_id("theme-footer"))]
+        if design.get("headerBackground") or design.get("headerText"):
+            deviations.append("The header's background and text colors on the canvas are the site theme's own: nothing was written to the theme. If the live header looks different, change the theme or the design.")
         write(theme_file, theme)
     elif design.get("layout") == "customerService":
         deviations.append("The design uses the Customer Service theme layout; this site's theme is not siteforce:serviceBody, so its header and footer were left as they are.")
@@ -1123,10 +1337,8 @@ def has_form(item):
 
 
 def report_lines():
-    """What the person is always told, so no report leaves it out: the LWR Support status and the republish line (every LWR site, form or
-    not) and the widths the published page is checked at"""
-    check = "Check the published page logged out at desktop 1440 px and phone 390 px"
-    if not lwr: return [check + ".", *counting]
+    """What the person is always told, so no report leaves it out: the LWR Support status and the republish line (every LWR site, form or not)"""
+    if not lwr: return counting
     form = any(has_form(item) for region in ("sections", "header", "footerContent") for _, item in all_items(design.get(region) or []))
     try:
         layout = json.loads(inner_layout_file().read_text())["contentBody"]["component"]
@@ -1139,8 +1351,7 @@ def report_lines():
         status = "FlowToolKit LWR Support: not in the Theme Footer yet, and this page has a form or listing that needs it. Add it (the --entire-site run does), then publish the site."
     else:
         status = "FlowToolKit LWR Support: not added yet, because this page has no form. As soon as a form is added, put it in the Theme Footer and publish the site."
-    return [status, "Using an LWR site? Publish it again after every Flow Tool Kit upgrade so it picks up the latest package code from the LWR cache.",
-            check + ", after the publish.", *counting]
+    return [status, "Using an LWR site? Publish it again after every Flow Tool Kit upgrade so it picks up the latest package code from the LWR cache.", *counting]
 
 
 def brand_tokens():
@@ -1339,13 +1550,17 @@ def site_access():
                      "that follows the site's default access, without signing in")
     else:
         why = f"{for_guests} is for guests" if guests else f"site.json asks for {explicit}"
-        how = "run the --entire-site run again with --public-yes" if args.entire_site else "add --public-yes to the --entire-site run"
+        how = ("turn on Public Access in Experience Builder (Settings, General: \"Guest users can see and interact with the site without logging in\") and publish" if not lwr and not args.whole_site_yes
+               else "run the --entire-site run again with --public-yes" if args.entire_site else "add --public-yes to the --entire-site run")
         notes.append(f"Site access: not public, and not changed. The pulled site is for signed-in members only and {why}, so a logged-out visitor lands on "
                      "the login page and the render check fails until the site is opened. Opening it lets anyone on the internet load every page that "
                      "follows the site's default access, without signing in: ask the person whether to make the site public, naming the site and the "
                      f"org, and end the turn there. Only on that yes, {how}")
-    if will_be_public and audience and "guest" not in audience:
-        deviations.append(f"/{args.page} is for signed-in members and the site is public: the page's access follows the site default, so a guest could open it. "
+    if args.page in access_written:
+        notes.append(f"Page access: /{args.page} is for signed-in members, so Requires Login is written on its own route: a logged-out visitor lands on the login page"
+                     + (" though the site is public" if will_be_public else ""))
+    elif lwr and will_be_public and audience and "guest" not in audience:  # an Aura record page has no such setting: pageplan.limits says so
+        deviations.append(f"/{args.page} is for signed-in members and the site is public, and its route was not changed: the Home route of an LWR site has not been seen with its own access. "
                           "Set its Page Access to Requires Login in Experience Builder (the page's properties), then publish.")
     return written
 
@@ -1358,6 +1573,9 @@ def write_access(path, value):
     return [str(path.parent.relative_to(bundle))] if lwr else []
 
 
+if args.entire_site and not lwr and not args.whole_site_yes:
+    fail(whole_site_warning() + ". Nothing was written. Leave out --entire-site to ship the page alone as a page template, and set the site's theme and access in Experience "
+         "Builder. Or tell the person what is overwritten, in those words, and only on their yes run this again with --whole-site-yes.")
 if lwr:
     content = lwr_sections(design["sections"], "content", lambda *parts: make_id("lwr", *parts))
     brand_files = [page_brand(content)] if args.page_brand and not args.entire_site and (brand_tokens() or font_href) else []
@@ -1377,32 +1595,49 @@ else:
     if args.footer_support:
         deviations.append("--footer-support applies with --entire-site; rerun with it to write the theme footer.")
     elif site_config:
-        notes.append("Site-wide settings (theme footer, branding, head, site access, menu) are written by the --entire-site run")
+        notes.append("Site-wide settings (theme footer, branding, head, site access, menu) are " + ("written by the --entire-site run" if lwr else "set in Experience Builder"))
     if args.public_yes:
         deviations.append("--public-yes applies with --entire-site, the run that writes the site's access; nothing about access was written.")
     site_access()
+if lwr:
+    files, settle = hidden_gap()
+    written += files
+else:
+    settle = "" if args.entire_site else width_line()
 brand_left_off()
 if args.page_brand and (args.entire_site or not lwr):
     deviations.append("--page-brand wrote nothing: " + ("--entire-site already puts the brand on every page." if lwr else "an Aura page has no brand of its own."))
-if design.get("site") and design["site"] != ("lwr" if lwr else "aura"):
-    deviations.append(f"Designed as {design['site']}, built on {'LWR' if lwr else 'Aura'}: the blocks are the same; sections and standard components were converted.")
+designed = str(design.get("site") or site_config.get("siteType") or "").lower()
+if designed and designed != ("lwr" if lwr else "aura"):
+    deviations.append(f"Designed as {designed}, built on {'LWR' if lwr else 'Aura'}: the blocks are the same; sections and standard components were converted.")
 blocks = block_files(design["sections"]) if args.blocks else None
 
-source_paths = " ".join(f"--source-dir {path if path.endswith('.xml') else bundle / path}" for path in dict.fromkeys(written) if not path.endswith(".xml"))
-menu_paths = [path for path in dict.fromkeys(written) if path.endswith(".xml")]
+menu_paths = [path for path in dict.fromkeys(written) if path.endswith(".navigationMenu-meta.xml")]
+source_paths = " ".join(f"--source-dir {path if path.endswith('.xml') else bundle / path}" for path in dict.fromkeys(written) if path not in menu_paths)
 publish = _SHARED_LIB.parent / "sf" / "site_publish.py"
 print(f"{site_name} ({'LWR' if lwr else 'Aura'}): /{args.page}, {len(design['sections'])} sections"
       + (f", {expected} Flow Tool Kit components" if expected is not None else "")
       + (f", {blocks} block files in {args.blocks}" if blocks is not None else ""))
-print("Wrote: " + ", ".join(dict.fromkeys(written)))
+remember()
+print("Wrote: " + ", ".join(dict.fromkeys([path for path in written if path != "."] + (files_written if "." in written else []))))
 for note in notes: print(note)
-print(f"Deploy (pull and compare first): sf project deploy start {source_paths} --target-org <org-alias>")
+record_ids = bundle_record_ids()
+if record_ids: print(f"Record Ids in the site's pages: {', '.join(record_ids)}. Salesforce warns of each and stops the deploy, so the command below lets warnings pass: check first that each is a record in the org you deploy to")
+print(f"Deploy (pull and compare first): sf project deploy start {'--ignore-warnings ' if record_ids else ''}{source_paths} --target-org <org-alias>")
 for path in menu_paths: print(f"Then the menu: sf project deploy start --source-dir {path} --target-org <org-alias>")
-print(f"Publish: python3 {publish} \"<site label>\" --target-org <org-alias>")
+print(f"Publish{', once the page is made' if not lwr and not args.whole_site_yes else ''}: python3 {publish} \"<site label>\" --target-org <org-alias>")
 images = sorted(image_names([design.get(region) for region in ("sections", "header", "footerContent")] + [design.get("logo")], set()))
 if images:
     own = [name for name in images if not name.startswith("FlowToolKit__")]
     print(f"Images: {len(images)} by Asset File name" + (f"; the organization's own, which must be public Asset Files in the org: {', '.join(own)}" if own else ", all packaged with Flow Tool Kit"))
-for deviation in deviations: print("Deviation: " + deviation)
-print("Say in the report and in every follow-up list:")
-for line in report_lines(): print("- " + line)
+if "guest" in audience:
+    print("Guest access, before the build is deployed" + (":" if args.target_org else " (pass --target-org to have it read, or check each):"))
+    for line in guest_ready.lines(design, args.record_object, site_name, args.target_org, lwr) if args.target_org else guest_ready.UNREAD: print("- " + line)
+for deviation in dict.fromkeys(deviations): print("Deviation: " + deviation)
+plan = {**page_entry, "urlName": args.page, "recordObject": args.record_object, "audience": audience}
+for line in settles + ([settle] if settle else []) + pageplan.limits({**site_config, "siteType": "lwr" if lwr else "aura"}, plan, drawn): print("Settle before the yes: " + line)
+said = report_lines()
+if said: print("Say in the report and in every follow-up list:")
+for line in said: print("- " + line)
+print("Done when each of these was looked at on the site; name each one that was not:")
+for line in pageplan.done(site_config, plan, drawn, lwr): print(line)

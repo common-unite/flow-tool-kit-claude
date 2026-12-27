@@ -7,6 +7,7 @@ The Customer Service theme layout: the header (logo, search, login, navigation b
 ## Page props for this layout
 - `logo`: an Asset File name (`FlowToolKit__FlowToolKit_Gray`) or an image address. The theme's Company Logo.
 - `siteName`: the logo's title.
+- `headerBackground` and `headerText`: the header's color and the color of its menu, login link and icons, on a desktop and a phone. Give the site theme's own colors: the theme owns them, so the build writes neither. Without them the header is drawn light gray, and a white logo barely shows.
 - `navItems`: the navigation menu's items, as labels or `{ label, href }`. `currentNav` marks the current page.
 - `searchPlaceholder`; `search: false` leaves the header search out.
 - `loginLabel`: the guest's login link. Default Login.

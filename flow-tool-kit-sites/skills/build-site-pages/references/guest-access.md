@@ -2,6 +2,8 @@
 
 A page a logged-out visitor sees runs as the site's guest user. Everything it shows must be granted to that user, and a page that works for you signed in proves nothing about a guest. For a form, `flow-tool-kit:flow-access-fix` (a Flow Tool Kit (Forms) skill) checks the guest's access end to end and proposes the narrowest grants; use it before going public. The steps below cover what the pages themselves need.
 
+**What is missing is read before the build:** with `--target-org`, `design_to_site.py` lists each object and field the visitor cannot read, each object with no guest sharing rule, public API access and Block GraphQL for Guest Users. It writes nothing. A field shown through a lookup is not in the list: the parent object needs the same access.
+
 ## 1. Field and object access
 
 - Grant the guest profile read on each object and field a block, card or repeater shows, and nothing more. Find the profile with `SELECT Profile.Name FROM User WHERE UserType = 'Guest'`.
@@ -39,8 +41,8 @@ Guests see a record only through a guest sharing rule (`sharingGuestRules` in `<
 
 - Public access on the site. On LWR it is the site's `authenticationType`, `AUTHENTICATED_WITH_PUBLIC_ACCESS_ENABLED` (in the site's own folder, `sfdc_cms__site/<Site1>/content.json`); on Aura it is `isAvailableToGuests` in the site's config file (`config/<site>.json`); in Experience Builder both are Public Access (Settings, General: "Guest users can see and interact with the site without logging in").
 
-  When the pulled folder lacks the setting, the generator says to turn that on in Experience Builder instead: that is the person's to do, after the same question (SKILL.md, Step 4). The generator writes it on the `--entire-site` run with `--public-yes`, when a page in `site.json` is for guests or `site.json` names `authenticationType`, and only after the person's yes to making the site public (SKILL.md, Step 4). Without that yes it leaves the site as pulled and says a guest lands on the login page.
-- A page's own access follows the site default unless Builder says otherwise (Page Access in the page's properties: the site default, Public or Requires Login). The generator leaves it at the site default, so on a public site a page meant for members only needs Requires Login set there; the generator names each such page as a deviation.
+  When the pulled folder lacks the setting, the generator says to turn that on in Experience Builder instead: that is the person's to do, after the same question (SKILL.md, Step 4). On LWR the generator writes it on the `--entire-site` run with `--public-yes`, when a page in `site.json` is for guests or `site.json` names `authenticationType`, and only after the person's yes to making the site public (SKILL.md, Step 4). Without that yes it leaves the site as pulled and says a guest lands on the login page.
+- **A page's own access** (Page Access in its properties) follows the site default, or is Requires Login. When `site.json` says no guest sees a page, the generator writes `RequiresLogin` on its route, and it never resets one set in Builder. Two pages stay the person's to set there: an Aura page made from a page template, and the Home page of an LWR site, whose route has not been seen with an access of its own.
 - A site still Under Construction has served its published page to guests (an LWR site, seen in December 2026), so load the page logged out first.
 
   If its address sends visitors to a login page although public access is on, or before the site is announced, activate it (Status Live) in Setup, All Sites, or deploy its Network (`networks/<Site name>.network-meta.xml`, retrieved as `Network:<Site name>`) with `<status>Live</status>` and `<sendWelcomeEmail>false</sendWelcomeEmail>`, so members get no welcome email when it goes live. Guest file access (`enableGuestFileAccess`) is set in the same file.

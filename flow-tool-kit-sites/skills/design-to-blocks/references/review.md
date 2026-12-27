@@ -22,6 +22,6 @@ Reviewers pin comments on the canvas. A comment pins to a section; the id on the
 
 ## Looking at the canvas
 
-SKILL.md, step 3. `node scripts/site_review.cjs check _site/<slug>/design` draws every artboard at its own width and measures it. It names each failure (past the edge, cut-off text, cards side by side on a phone, a heading, button, card value or empty message not drawn): fix every one in `page.json` before anyone sees the page, and never report the check as passed with a line left.
+SKILL.md, step 4. `node scripts/site_review.cjs check _site/<slug>/design` draws every artboard at its own width and measures it. It names each failure (past the edge, cut-off text, cards side by side on a phone, a heading, button, card value or empty message not drawn): fix every one in `page.json` before anyone sees the page, and never report the check as passed with a line left.
 
 Check at least: every artboard top to bottom at both widths; section tags readable; the header and footer on every page; nothing cut off at the bottom; the HTML tag on each HTML Editor section and its markup fitting the phone width.
