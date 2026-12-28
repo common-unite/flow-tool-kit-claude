@@ -384,7 +384,7 @@ def section(spec, record=False, namespace=rp.DEFAULT_NAMESPACE):
         on, settings = rp.action(spec, name)
         if on and settings.get(key):
             fields[field] = settings[key]
-    fields.update(spec.get("extra") or {})
+    fields.update(rp.extra_of(spec))
     if not record:
         # A plan section's rich_text is built as the component's first inner section, and the table reads its columns from
         # the first one only: no headers. Written as null, and covered by checked, so the text goes in header.text instead.

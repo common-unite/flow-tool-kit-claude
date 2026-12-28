@@ -13,7 +13,7 @@ A drawn `plan.json` holds decisions, so a later chat never overwrites a `plan.js
 
 - **A rule:** `{"label": "<purpose, 40 characters>", "object": "Form_Submission__c", "mode": "showWhen", "type": "AND", "conditions": [{"field": "...", "operator": "==", "value": "...", "source_id": "..."}]}`.
   - Operators: `==`, `!=`, `CONTAINS`, `INCLUDES`, `EXCLUDES`, `<`, `>`, `<=`, `>=`, `TRUE`, `FALSE`, `BLANK`, `NOTBLANK`.
-  - One condition for each allowed value, joined by `OR`; mixed logic is `CUSTOM` with `custom` `"(1 OR 2) AND 3"`.
+  - One condition for each allowed value, joined by `OR`; mixed logic is `CUSTOM` with `custom` `"AND(1,OR(2,3))"`.
   - A rule for a whole section goes on the section. A follow-up sits under the question it qualifies, with its own `condition`.
   - An age rule reads `FlowToolKit__Contact1_Age_Calculated__c`: `NOTBLANK` AND `<` `18`.
 - **A section:** `Header_Title__c`, `Header_Subtitle__c`, `Header_Icon_Name__c` (a `utility:` icon, not its neighbour's), `Section_Frame__c` (`box`; `clean` only with no header), `component`, `fields`, `rich_text` (16px or larger, no `line-height`), `divider_above`, `condition`.

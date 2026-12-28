@@ -71,7 +71,7 @@ def main(argv=None) -> int:
     left = replycheck.missing(out, said)
     if not (left or wrong or second):
         replycheck.ready(out)
-        print("READY: every line is in it. Send it as it is.")
+        print("READY: every line is in it. Send it as it is, and add nothing of your own, but for one line that puts right something you told them that was not so.")
         return 0
     whole = replycheck.whole(out, said)
     done = "\n".join(whole)

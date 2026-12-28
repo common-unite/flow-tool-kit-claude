@@ -16,6 +16,7 @@ import hashlib
 import json
 
 import chatbuild as cb
+import madesofar
 
 N = cb.N
 OVER = f"{N}Form_Template_Page__r"
@@ -256,8 +257,20 @@ def filled(there: dict, plan: dict, written: dict, known: dict, reader) -> dict:
 
 def nothing(form: str, same: list, notes: list) -> dict:
     """The report of an update with nothing to write: no question and no request, only what the person should know (issue 723)."""
-    return {"build_mode": "records", "nothing_to_change": " ".join([f"Nothing to change: {form} in your org already has everything this plan writes ({len(same)} records compared).", *notes]),
+    return {"build_mode": "records", "nothing_to_change": " ".join([f"Nothing to change: {form} in your org has all of it already, so I wrote nothing.", *notes]),
             "next": "say nothing_to_change and stop: there is no question to ask, no yes to use and nothing to send. If the person expected a change, it is not in the plan yet: make it in the design first"}
+
+
+def went_on(report: dict, plan: dict, path, state: dict) -> dict:
+    """`report` (nothing to write), unless a change was stopped part way and this look finds all of it in the org: then that change is finished as any other, its canvas, the library and its reply too.
+    Live, a chat was told "Nothing to change" after such a stop, and neither the canvas nor the library ever got the question (issue 826)."""
+    updated = madesofar.changes(path)
+    if not updated:
+        return report
+    state = cb.sealed({**report, **state, "went_on": True, "updated": updated, "changes": updated, "plan": str(path), "done": ["looked"], "warnings": [], "follow_ups": [],
+             "requests": [{"step": "looked", "kind": "read", "method": "GET", "path": "", "gives": "looked", "say": "The form was read whole, and it is as designed."}]})
+    cb.ask_now(state, None)  # nothing is asked and nothing is written: this file has no yes of its own
+    return state
 
 
 def only_changes(requests: list, ids: dict, rows: list) -> tuple[list, list]:

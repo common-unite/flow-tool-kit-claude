@@ -29,7 +29,7 @@ ROWS = {"Enable_Delete_Action__c": "remove", "Enable_New_Action__c": "add"}
 SHAPE = """edit {"question": "<its label>", "label": "<new words>"}     (or "required": true or false, "options": [...], "help": "...")
 edit {"question": "<its label>", "after": "<the question it goes right after>"}     (a move; "after": null puts it first in its section)
 edit {"section": "<its title>", "add": {"label": "Date of birth", "type": "date", "after": "Email", "required": false}}     (a new question: its field, control and place in the submission are worked out here;
-     "type": text, textarea, email, tel, date, number, currency, checkbox, or select or radio with "options": [...])
+     "type": text, textarea, email, tel, date, number, currency, checkbox, or select or radio with "options": [...], left out when they named none: a field that is there already has them)
 edit {"question": "Signature", "as_drawn": true}     (a signature, picture or file question that is a plain text box on the live form gets its own box: a signature is drawn by hand)
 edit {"section": "<its title>", "remove_rows": true}     (or "add_rows"; false takes it away: whether people can remove or add a row of a repeating section)
 edit {"section": "<its title>", "title": "..."}     edit {"page": "<its name>", "name": "..."}     edit {"form": true, "button": "..."}"""
@@ -176,7 +176,7 @@ def addressed(plan: dict, edits: list) -> list:
     wrong = []
     for n, edit in enumerate(edits, 1):
         if isinstance(edit, dict) and "at" in edit:
-            out.append(edit)
+            out.append({"section": edit["at"], "add": edit["add"]} if "add" in edit else edit)
             continue
         kind = next((k for k in SETS if isinstance(edit, dict) and k in edit), None)
         sets = {k: v for k, v in edit.items() if k not in (kind, "in")} if kind else {}
@@ -190,7 +190,7 @@ def addressed(plan: dict, edits: list) -> list:
             out += [{"at": f"template.{SETS[kind][k]}", "set": v} for k, v in sets.items()]
             continue
         there = [x for x in _parts(plan) if x[0] == kind and (not edit.get("in") or set(changefind.words(edit["in"])) <= set(changefind.words(x[2])))]
-        found = [x for x in there if _same(x[1], edit[kind])]
+        found = [x for x in there if x[3] == edit[kind]] or [x for x in there if _same(x[1], edit[kind])]  # by its address, or by its name
         if len(found) != 1:
             wrong.append(f"{len(found) or 'No'} {kind}{'' if len(found) == 1 else 's'} called \"{edit[kind]}\"" + (
                 ": " + "; ".join(f"one in {x[2]}, {x[3]}" for x in found) + ". Ask which they mean, unless their words say it; then add \"in\": \"<its section>\" to the edit" if found else _closest(there, kind, edit[kind])))

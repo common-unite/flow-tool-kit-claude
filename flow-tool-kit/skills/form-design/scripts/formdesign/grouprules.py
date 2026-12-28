@@ -19,6 +19,7 @@ import re
 
 from . import agerule, conditions as rulewords, planrules
 import checked  # noqa: E402  the shared lib, on the path through planrules
+import rulelogic  # noqa: E402
 
 
 def _hidden(ir: dict) -> dict:
@@ -55,11 +56,11 @@ def unseen(rule: dict, ir: dict) -> bool:
 
 
 def _logic(rule: dict, start: int = 0) -> str:
-    """A rule's logic over its conditions numbered from start + 1."""
+    """A rule's logic over its conditions numbered from start + 1, inside another's."""
     count = len(rule["conditions"])
     if rule.get("type") == "CUSTOM":
         return re.sub(r"\d+", lambda n: str(int(n[0]) + start), str(rule.get("custom") or ""))
-    return (" OR " if rule.get("type") == "OR" else " AND ").join(str(start + n) for n in range(1, count + 1))
+    return f"{'OR' if rule.get('type') == 'OR' else 'AND'}({','.join(str(start + n) for n in range(1, count + 1))})"
 
 
 def both(own: dict, group: dict) -> dict:
@@ -68,7 +69,7 @@ def both(own: dict, group: dict) -> dict:
     out = {**own, "label": "Shown by the answers chosen", "show_when": f"({own.get('show_when')}) and ({group.get('show_when')})", "conditions": conditions}
     if all(r.get("type") == "AND" or len(r["conditions"]) == 1 for r in (own, group)):
         return {**out, "type": "AND"}
-    return {**out, "type": "CUSTOM", "custom": f"({_logic(own)}) AND ({_logic(group, len(own['conditions']))})"}
+    return {**out, "type": "CUSTOM", "custom": rulelogic.tidy(f"AND({_logic(own)},{_logic(group, len(own['conditions']))})")}
 
 
 def _parsed(rule: dict, owner: dict):
@@ -94,31 +95,14 @@ def _parsed(rule: dict, owner: dict):
     if kind != "CUSTOM":
         out = ("or" if kind == "OR" else "and", tuple(leaves))
     else:
-        marks = re.findall(r"\d+|[()]|AND|OR|NOT", str(rule.get("custom") or "").upper())
-
-        def one():
-            mark = marks.pop(0)
-            if mark == "NOT":
-                return ("not", one())
-            if mark == "(":
-                inner = joined("OR")
-                marks.pop(0)
-                return inner
-            return leaves[int(mark) - 1]
-
-        def joined(word: str):
-            part = one if word == "AND" else (lambda: joined("AND"))
-            parts = [part()]
-            while marks and marks[0] == word:
-                marks.pop(0)
-                parts.append(part())
-            return parts[0] if len(parts) == 1 else (word.lower(), tuple(parts))
+        def put(tree):
+            if isinstance(tree, int):
+                return leaves[tree - 1]
+            return ("not", put(tree[1])) if tree[0] == "not" else (tree[0], tuple(map(put, tree[1])))
 
         try:
-            out = joined("OR")
+            out = put(rulelogic.read(rule.get("custom")))
         except (IndexError, ValueError):
-            return None
-        if marks:
             return None
     return ("not", out) if rule.get("mode") == "hideWhen" else out
 

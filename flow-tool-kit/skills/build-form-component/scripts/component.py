@@ -45,6 +45,7 @@ import cardstop  # noqa: E402  no component asks for a card's details (issue 743
 import checked  # noqa: E402  the record of a passing check, which build-template reads
 import fieldmeaning  # noqa: E402  the meaning check: a field that already means the same is used before a new one
 import formchoices  # noqa: E402  component JSON is made only by the Python Form Builder, from the model's choices
+import rulelogic  # noqa: E402  the logic of a rule that mixes "and" and "or" (issue 830)
 from formbuilder import FormBuilder  # noqa: E402  the form tag every child name starts with
 
 NS = "FlowToolKit__"
@@ -628,8 +629,10 @@ class Checker:
         if ctype not in ("AND", "OR", "CUSTOM"):
             self.add("error", "bad-value", where, f"conditionType__c is {ctype!r}; use AND, OR or CUSTOM")
         if ctype == "CUSTOM" and not get(rule, "customLogic__c"):
-            self.add("error", "missing-key", where, "CUSTOM logic needs customLogic__c such as (1 OR 2) AND 3")
+            self.add("error", "missing-key", where, f"CUSTOM logic needs customLogic__c such as {rulelogic.EXAMPLE}")
         conditions = get(rule, "conditions__r") or []
+        if ctype == "CUSTOM" and get(rule, "customLogic__c"):
+            self.logic(str(get(rule, "customLogic__c")), conditions, where)
         if not conditions:
             self.add("error", "empty-rule", where, "the rule has no conditions")
         for c, cond in enumerate(conditions):
@@ -650,6 +653,22 @@ class Checker:
                 self.add("error", "missing-key", cwhere, f"{op} needs a value__c")
             if not validation:
                 self.field_ref(canonical_object(get(cond, "Object__c") or self.object), formchoices.field_name(cond), cwhere, "condition")
+
+
+    def logic(self, logic, conditions, where):
+        """The logic of a rule that mixes "and" and "or", as Flow Tool Kit reads it on the form (rulelogic.py)."""
+        if not rulelogic.works(logic):
+            self.add("error", "bad-value", where, f"customLogic__c {logic!r} is not read by Flow Tool Kit; write {rulelogic.tidy(logic) if rulelogic.tidy(logic) != logic else rulelogic.EXAMPLE}")
+            return
+        places = [str(get(c, "position__c")) for c in conditions]
+        gone = sorted(rulelogic.numbers(rulelogic.read(logic)) - {int(p) for p in places if p.isdigit()})
+        if gone:
+            self.add("error", "bad-value", where, f"customLogic__c {logic!r} names condition {' and '.join(map(str, gone))}, and no condition has that position__c")
+        if self.path == "metadata" and rulelogic.too_many({"type": "CUSTOM", "conditions": conditions}):
+            self.add("error", "bad-value", where, rulelogic.too_many({"type": "CUSTOM", "conditions": conditions}))
+        elif len({len(p) for p in places}) > 1:
+            self.add("error", "bad-value", where, "with ten conditions or more, number them (position__c, and customLogic__c with them) from 10: Flow Tool Kit finds condition 1 "
+                     "in condition 10 too. component.py build does it")
 
 
 # ---- custom metadata files -------------------------------------------------------------------------------------------

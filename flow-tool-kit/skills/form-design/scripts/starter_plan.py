@@ -45,6 +45,7 @@ import buildlist  # noqa: E402  who fills the form in, from the person's words
 import apiname  # noqa: E402  a name Salesforce takes, made from the form's or a question's words
 import pagewords  # noqa: E402  the packaged footer
 import siblings  # noqa: E402
+import rulelogic  # noqa: E402  the logic of a rule that mixes "and" and "or", as the package reads it (issue 830)
 import otherparty  # noqa: E402  whose answer a question asks for (issue 666)
 import patterns  # noqa: E402  the design system's common sections: the signature's parts, in order
 
@@ -379,7 +380,7 @@ def page_condition(rule: dict, by_option: dict, entries: dict) -> dict | None:
 
 
 def mixed_condition(tree: dict, by_option: dict, entries: dict) -> dict | None:
-    """A rule that joins "and", "or" and "not", with the package's own custom logic over its conditions: "1 AND (2 OR 3)". A "not" is
+    """A rule that joins "and", "or" and "not", with the package's own custom logic over its conditions: AND(1,OR(2,3)). A "not" is
     written into its condition, or turned over the group it stands before. None when a choice it reads is not on the form."""
     written, words, ages = [], [], []
 
@@ -414,7 +415,7 @@ def mixed_condition(tree: dict, by_option: dict, entries: dict) -> dict | None:
     joins = {j for j in ("AND", "OR") if j in logic}
     said = re.sub(r"\d+", lambda n: words[int(n[0]) - 1], logic).replace(" AND ", " and ").replace(" OR ", " or ")
     return {"label": "Shown by the answers chosen", "show_when": said, "object": "Form_Submission__c", "mode": "showWhen",
-            "conditions": written, **({"type": "CUSTOM", "custom": logic} if len(joins) > 1 else {"type": joins.pop() if joins else "AND"})}
+            "conditions": written, **({"type": "CUSTOM", "custom": rulelogic.packaged(logic)} if len(joins) > 1 else {"type": joins.pop() if joins else "AND"})}
 
 
 def page_of(structure: list) -> dict:

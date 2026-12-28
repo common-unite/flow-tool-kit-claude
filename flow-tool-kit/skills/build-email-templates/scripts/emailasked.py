@@ -389,10 +389,17 @@ def changed_words(args, plan: dict, uses: list[str], edits: set) -> dict:
             e["body"] = [y for x, y in zip(e.get("body") or [], [b if b is not None else x for x, b in zip(e.get("body") or [], body)]) if str(y).strip()]
             emails[u] = e
         if not found:
-            drop_changes(args, old)
-            raise ToFix(f"\"{old}\" is in none of these emails. They say: " + " / ".join(eb.plain(str(x)) for u in uses if u in emails and only in (None, u) for x in (emails[u].get("subject"), emails[u].get("heading"), *(emails[u].get("body") or []))),
-                        '--change "<the words as they are there>=><the new words>"')
+            if only in (None, "confirmation") and "confirmation" in mine and re.match(r"(?:We received|Thank you for) your ", old, re.I):  # a sentence of our own, put in once a blank left the email with too little (without_blanks)
+                args.__dict__.setdefault("not_there_yet", []).append([False, old, new])
+                continue
+            in_none(args, emails, uses, only, old)
     return {**plan, "emails": emails}
+
+
+def in_none(args, emails: dict, uses: list, only, old: str) -> None:
+    drop_changes(args, old)
+    raise ToFix(f"\"{old}\" is in none of these emails. They say: " + " / ".join(eb.plain(str(x)) for u in uses if isinstance(emails.get(u), dict) and u in eb.USES and only in (None, u) for x in (emails[u].get("subject"), emails[u].get("heading"), *(emails[u].get("body") or []))),
+                '--change "<the words as they are there>=><the new words>"')
 
 
 def drop_way(args, k: str, old: str) -> None:
@@ -432,6 +439,7 @@ def without_blanks(args, plan: dict) -> dict:
     else the sentence is left out and the one question asks for it (args.blanks). Never a stop of its own: the build ran three times for one address (issue 732)."""
     emails, given = dict(plan.get("emails") or {}), fills(args)
     form = str((plan.get("template") or {}).get("Name") or "")
+    ours, waits = [f"We received your {ep.as_read(form, plan)}.", f"Thank you for your {ep.as_read(form, plan)}."], args.__dict__.pop("not_there_yet", [])
     contact = args.contact or ep.write_to(plan, {})
     asks, fill_with, open_ones, left_lines = (args.__dict__.setdefault(k, []) for k in ("blanks", "fill_with", "open_ones", "left_lines"))
 
@@ -464,7 +472,7 @@ def without_blanks(args, plan: dict) -> dict:
         return out
     for use in [u for u in emails if u in eb.USES and isinstance(emails[u], dict)]:
         e, so_far = dict(emails[use]), [len(x) for x in (asks, fill_with, open_ones, left_lines)]
-        first = {"subject": f"We received your {form}" if use == "confirmation" else f"New {form}" if use == "staff" else form,
+        first = {"subject": ours[0].rstrip(".") if use == "confirmation" else f"New {form}" if use == "staff" else form,
                  "heading": "Thank you" if use == "confirmation" else f"New {form}" if use == "staff" else form}
         for k in first:
             e[k] = cut(put(str(e[k]))) or first[k] if e.get(k) else e.get(k)
@@ -472,8 +480,11 @@ def without_blanks(args, plan: dict) -> dict:
             was = [e["body"]] if isinstance(e["body"], str) else e["body"]
             e["body"] = [x for x in (cut(put(str(x))) for x in was) if x.strip()]
             if use == "confirmation" and e["body"] != was:  # an email of one paragraph is no confirmation: what is certain goes before what is left
-                for line in (f"We received your {form}.", f"Thank you for your {form}."):
-                    if eb.paragraphs(e["body"]) < 2:
+                for line in ours:
+                    for x in waits:
+                        if (new := emailedit.in_words(line, *x[1:], True)) is not None:
+                            line, x[0] = new, True
+                    if line and eb.paragraphs(e["body"]) < 2:
                         e["body"].insert(0, line)
         if isinstance(e.get("button"), dict):
             button = {k: put(str(v)) for k, v in e["button"].items()}
@@ -493,6 +504,8 @@ def without_blanks(args, plan: dict) -> dict:
                 del held[n:]
             e["asks"] = {**e["asks"], **{k: [x for x in (cut(put(str(x))) for x in e["asks"].get(k) or []) if x.strip()] for k in ("paragraphs", "add")}}
         emails[use] = {k: v for k, v in e.items() if v is not None}
+    for _, old, _ in (x for x in waits if not x[0]):
+        in_none(args, emails, list(emails), None, old)
     if ep.address_in(args.contact) and "confirmation" in emails and not (emails.get("letterhead") or {}).get("email"):
         emails["letterhead"] = {**(emails.get("letterhead") or {}), "email": ep.address_in(args.contact)}
     args.blanks, args.fill_with = list(dict.fromkeys(asks)), list(dict.fromkeys(fill_with))

@@ -389,6 +389,12 @@ def lost(before: dict, after: dict) -> list[str]:
     return list({bare(m): m for m in reversed(gone)}.values())[::-1]
 
 
+def as_read(name: str, design: dict | None) -> str:
+    """A form's name as whoever fills it in reads it: without the number it is saved under where the name was taken. Live, a confirmation said "We received your Household Enrollment 3" (issue 826)."""
+    own = {str(x).strip() for x in ((design or {}).get("form_title"), ((design or {}).get("template") or {}).get("Name")) if x}
+    return next((x for x in own if re.fullmatch(re.escape(x) + r" \d+", str(name or ""), re.I)), name)
+
+
 def confirmation(form: str, words: list[str], people: dict, shown: list[str], contact_in, contact: str | None) -> dict:
     """The confirmation in the form's own words: its thanks as the heading, the answers they asked for before who to write to."""
     first = "{{" + people[FIRST] + "}}" if people.get(FIRST) else ""
@@ -671,7 +677,7 @@ def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: 
         if made:  # drawn on the canvas, or written by hand, and approved: its words stay, and what was asked for now is added
             pass
         elif use == "confirmation":
-            made = confirmation(called, kept, greets, rest, contact_in, contact)
+            made = confirmation(as_read(called, design), kept, greets, rest, contact_in, contact)
             if source and not {"body", "paragraphs"} & set(given.get(use) or {}):
                 told.append("The confirmation's words are the form's own " + ("confirmation email text." if source == WORDS[0] else "confirmation page message."))
         elif use == "staff":
@@ -685,7 +691,7 @@ def compose(form: dict, design: dict | None, kit: dict, uses: list[str], names: 
             made = {**resume(), "shared": True, "label": names[use].replace("_", " ")[:80]}
         made = {**with_words(made, {k: v for k, v in (given.get(use) or {}).items() if k != "add" and k != "opening"}, contact_in), "name": names[use]}
         if use == "confirmation":
-            made = greeting(called, made, greets, given.get(use) or {})
+            made = greeting(as_read(called, design), made, greets, given.get(use) or {})
             if no_name and not greets_already([str(made.get("heading") or ""), *map(str, made.get("body") or [])][:3], people.get(FIRST) or ""):
                 made["no_name"] = no_name
         if use not in SHARED:

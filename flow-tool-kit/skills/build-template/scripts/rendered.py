@@ -31,6 +31,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import headings  # noqa: E402  how the package draws a heading, and the limit its words need
 import placeholders  # noqa: E402  the words still in brackets on the form
+import rulelogic  # noqa: E402  how a rule's conditions are joined (issue 830)
 import pagewords  # noqa: E402  the words it shows around a page's sections, and the footer
 import siblings  # noqa: E402
 
@@ -152,6 +153,8 @@ def holds(condition: dict, answers: dict):
     if name not in answers:
         return None
     have, operator, want = answers[name], condition.get("operator"), str(condition.get("value") if condition.get("value") is not None else "")
+    if isinstance(have, bool) and operator in ("==", "!=") and want.lower() in ("true", "false"):  # a box, ticked or not
+        return (have is (want.lower() == "true")) == (operator == "==")
     listed = [str(h) for h in have] if isinstance(have, list) else ([str(have)] if have not in (None, "", False) else [])
     if operator in ("TRUE", "FALSE"):
         return (have is True or listed == ["true"]) == (operator == "TRUE")
@@ -167,47 +170,12 @@ def holds(condition: dict, answers: dict):
     return {"<": number < limit, ">": number > limit, "<=": number <= limit, ">=": number >= limit}.get(operator)
 
 
-def custom(tokens: list[str], results: list):
-    """A rule's own logic, "(1 OR 2) AND NOT 3", over its conditions' results; None when it cannot be read."""
-    tokens = list(tokens)
-
-    def term():
-        token = tokens.pop(0)
-        if token == "NOT":
-            return not term()
-        if token == "(":
-            value = either()
-            tokens.remove(")")
-            return value
-        return bool(results[int(token) - 1])
-
-    def both():
-        value = term()
-        while tokens[:1] == ["AND"]:
-            tokens.pop(0)
-            value = term() and value
-        return value
-
-    def either():
-        value = both()
-        while tokens[:1] == ["OR"]:
-            tokens.pop(0)
-            value = both() or value
-        return value
-
-    try:
-        value = either()
-    except (IndexError, ValueError):
-        return None
-    return None if tokens else value
-
-
 def combined(results: list, rule: dict):
     kind = str(rule.get("type") or "AND").upper()
     if kind == "CUSTOM":
         if None in results:
             return None
-        return custom(re.findall(r"\d+|AND|OR|NOT|[()]", str(rule.get("custom") or "").upper()), results)
+        return rulelogic.met(rule.get("custom"), results)
     if kind == "OR":
         return True if True in results else None if None in results else False
     return False if False in results else None if None in results else True

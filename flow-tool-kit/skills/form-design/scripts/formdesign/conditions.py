@@ -5,13 +5,14 @@ A rule is the structured shape the build reads (../../shared/standards/plan-page
     {"label": "Volunteering chosen", "show_when": "<source text>", "object": "Form_Submission__c", "mode": "showWhen",
      "type": "OR", "conditions": [{"field": "Interest__c", "operator": "==", "value": "Volunteering", "source_id": "q7"}]}
 
-`type` is AND, OR or CUSTOM (then `custom` holds the logic, "(1 OR 2) AND 3"). One condition per allowed value.
+`type` is AND, OR or CUSTOM (then `custom` holds the logic over their numbers, "AND(1,OR(2,3))"). One condition per allowed value.
 """
 from __future__ import annotations
 
 import re
 
 from . import built, controller
+import rulelogic  # noqa: E402  the shared lib, on the path through built
 
 NO_VALUE = ("TRUE", "FALSE", "BLANK", "NOTBLANK")
 OPERATORS = ("==", "!=", "CONTAINS", "INCLUDES", "EXCLUDES", "<", ">", "<=", ">=") + NO_VALUE
@@ -221,6 +222,7 @@ def describe(rule: dict | None, index: dict, level: str = "section") -> str:
     Its operators, values, logic and mode are the ones build-template writes (built.rule), not a second reading of the plan."""
     if not rule:
         return ""
+    rule = rulelogic.fitted(rule, lambda c: _controller(c, index, rule.get("object") or ""))  # asked as its question saves its answer, which is how it is built
     written = built.rule(rule, level)
     opening = "Hides when" if written["mode"] == "hideWhen" else "Shows when"
     conds = rule.get("conditions") or []
@@ -252,7 +254,7 @@ def describe(rule: dict | None, index: dict, level: str = "section") -> str:
     if not texts:
         return f"{opening} a rule is met"
     if written["type"] == "CUSTOM" and written["logic"]:
-        return f"{opening} " + "; ".join(f"({n}) {t}" for n, t in enumerate(texts, 1)) + f"; logic {written['logic']}"
+        return f"{opening} " + "; ".join(f"({n}) {t}" for n, t in enumerate(texts, 1)) + f"; logic {rulelogic.in_words(written['logic'])}"
     return f"{opening} " + (joiner + "when ").join(texts)
 
 
@@ -345,8 +347,9 @@ def rule_problems(where: str, rule: dict) -> list[str]:
         problems.append(f"{where}: rule label {label!r} is an API name; name the purpose in plain words")
     if rule.get("type") not in ("AND", "OR", "CUSTOM"):
         problems.append(f"{where}: rule type must be AND, OR or CUSTOM")
-    if rule.get("type") == "CUSTOM" and not rule.get("custom"):
-        problems.append(f"{where}: a CUSTOM rule needs its logic in 'custom', such as '(1 OR 2) AND 3'")
+    if rulelogic.problem(rule):
+        problems.append(f"{where}: {rulelogic.problem(rule)}")
+    problems += [f"{where}: {x}" for x in rulelogic.unread(rule)]
     conds = rule.get("conditions") or []
     if not conds:
         problems.append(f"{where}: rule has no conditions")

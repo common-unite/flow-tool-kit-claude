@@ -227,7 +227,7 @@ def section(spec, record=False, namespace=rp.DEFAULT_NAMESPACE):
         fields["Repeater_Record_Spacing__c"] = rep["record_spacing"]
     if "hide_divider" in rep:
         fields["Repeater_Hide_Divider__c"] = bool(rep["hide_divider"])
-    fields.update(spec.get("extra") or {})
+    fields.update(rp.extra_of(spec))
     return fields
 
 

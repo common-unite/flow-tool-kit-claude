@@ -946,13 +946,14 @@ def follow_show(do: _Follow, section, sid, title, where) -> None:
 
 def follow_display(do: _Follow, section, f, fid, title, here) -> None:
     control, variant = f.get("control"), f.get("variant") or "standard"
+    if do.built and not f.get("added") or f.get("added") and control == "Picklist":
+        return  # what is on the built form keeps the control it has, and a list or radio buttons asked for by an add is that (new_question.py): 44 languages became 44 radio buttons (issue 826)
     choices = len(ladder.options(f))
-    if not do.built:
-        do.inside(fid, "variant")  # judged again below: only an exception that holds now is kept for the reply
+    do.inside(fid, "variant")  # judged again below: only an exception that holds now is kept for the reply
     wanted = {"Picklist": PICKLIST, "MultiPicklist": MULTI}.get(control, {}).get(do.clear(f"display.{str(control).lower()}"))
     principle = f"display.{str(control).lower()}"
     followed = any(a.get("id") == fid and a.get("key") == "variant" for a in do.applied)
-    if wanted and not dslimits.fits(control, wanted, choices, do.public) and not do.built and not do.asked(f, fid, "variant"):
+    if wanted and not dslimits.fits(control, wanted, choices, do.public) and not do.asked(f, fid, "variant"):
         # The component's own page has the last word: its list for this many choices, also where an earlier draw followed the principle past it
         house = house_picklist(f) if control == "Picklist" else "multiselectcheckbox"
         if variant == house or followed and variant == wanted:

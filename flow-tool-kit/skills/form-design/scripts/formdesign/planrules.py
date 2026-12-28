@@ -30,6 +30,7 @@ _SHARED_LIB.is_dir() or sys.exit("This skill is part of the Flow Tool Kit plugin
 sys.path.insert(0, str(_SHARED_LIB))
 import addressparts  # noqa: E402  the address rule, one copy for every skill
 import apiname  # noqa: E402  the one rule for a name Salesforce takes
+import rulelogic  # noqa: E402  how a rule's conditions are joined, read and written one way (issue 830)
 import checked  # noqa: E402  the questions a row asks, one copy for the drawing, the check and the build
 import conversionwords  # noqa: E402  what submissions create, in the build question's own words
 import sectiontitles  # noqa: E402  a section's number written once, one copy for the read and the design
@@ -1535,7 +1536,7 @@ def age_rule_problems(plan: dict) -> list[str]:
                                 f"compares as 0): add {name} NOTBLANK, joined by AND")
             elif AGE.search(name) and c.get("operator") in ("<", "<=") and rule.get("type") == "OR":
                 problems.append(f"{where}: {name} {c['operator']} {c.get('value')} and its NOTBLANK are joined by OR, so either one shows it: "
-                                "join them by AND (with other conditions, CUSTOM logic such as (1 AND 2) OR 3)")
+                                "join them by AND (with other conditions, CUSTOM logic such as OR(AND(1,2),3))")
     return problems
 
 
@@ -2019,9 +2020,9 @@ def reads(rule: dict | None, fields: list) -> bool:
 
 
 def same_rule(a: dict | None, b: dict | None) -> bool:
-    shape = lambda r: [(r or {}).get("type"), (r or {}).get("mode") or "showWhen", (r or {}).get("custom"),  # noqa: E731
-                       [(c.get("field"), c.get("operator"), str(c.get("value"))) for c in (r or {}).get("conditions") or []]]
-    return shape(a) == shape(b)
+    shape = lambda r: [r.get("type"), r.get("mode") or "showWhen", rulelogic.tidy(r.get("custom")),  # noqa: E731
+                       [(c.get("field"), c.get("operator"), str(c.get("value"))) for c in r.get("conditions") or []]]
+    return shape(rulelogic.asked(a or {})) == shape(rulelogic.asked(b or {}))
 
 
 def own_place(section: dict) -> bool:

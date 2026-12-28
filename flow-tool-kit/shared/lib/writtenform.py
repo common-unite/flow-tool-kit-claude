@@ -17,6 +17,8 @@ from __future__ import annotations
 import html
 import re
 
+import rulelogic
+
 STAR = "*__"
 NO_VALUE = ("TRUE", "FALSE", "BLANK", "NOTBLANK")  # operators the package evaluates with no value
 
@@ -51,27 +53,29 @@ def rows(condition: dict, name=_as_is) -> list[dict]:
     return [{"field": name(c["field"]), "operator": c.get("operator", "=="), "value": c.get("value")} for c in condition.get("conditions") or []]
 
 
-def record_rule(condition: dict, object_name: str, name=_as_is) -> dict:
-    """A page, section or payment rule, in the shape the package evaluates."""
+def record_rule(condition: dict, object_name: str, name=_as_is, payment: bool = False) -> dict:
+    """A page, section or payment rule, in the shape the package evaluates. LogicError when its logic cannot be read (rulelogic.problem says so before any question)."""
+    condition = rulelogic.written(condition, payment)
     return {"objectApiName": object_name,
             "ruleMode": "hideWhen" if condition.get("mode") == "hideWhen" else "showWhen",
             "conditionType": rule_type(condition),
-            **({"customLogic": condition["custom"]} if condition.get("custom") else {}),
-            "conditions": [{"fieldApiName": c["field"], "operator": c["operator"], "value": c["value"], "position": i + 1}
-                           for i, c in enumerate(rows(condition, name))]}
+            **({"customLogic": condition["custom"]} if rule_type(condition) == "CUSTOM" and condition.get("custom") else {}),
+            "conditions": [{"fieldApiName": c["field"], "operator": c["operator"], "value": c["value"], "position": i + 1, **({"fieldType": given["fieldType"]} if given.get("fieldType") else {})}
+                           for i, (c, given) in enumerate(zip(rows(condition, name), condition.get("conditions") or []))]}
 
 
 def field_rule(condition: dict, qualified_name: str, name=_as_is) -> dict:
     """A field rule inside a component's JSON: the field points at it with conditionalLogic__c and displayType SHOW, so it
     only ever shows the field, whatever the plan's mode."""
+    condition = rulelogic.written(condition)
     entry = {"QualifiedApiName": qualified_name, "Label": condition["label"], f"{STAR}conditionType__c": rule_type(condition),
              f"{STAR}conditions__r": [{"QualifiedApiName": f"{qualified_name}_C{i + 1}", f"{STAR}position__c": i + 1,
                                        f"{STAR}fieldName__c": c["field"], f"{STAR}operation__c": c["operator"],
                                        **({f"{STAR}value__c": str(c["value"])} if c["operator"] not in NO_VALUE else {})}
                                       for i, c in enumerate(rows(condition, name))]}
-    if condition.get("custom"):
+    if rule_type(condition) == "CUSTOM" and condition.get("custom"):
         entry[f"{STAR}customLogic__c"] = condition["custom"]
-    return entry
+    return rulelogic.numbered(entry)
 
 
 def counted_long(plan: dict) -> bool:

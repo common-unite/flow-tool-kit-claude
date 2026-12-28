@@ -72,9 +72,15 @@ def run(script: str, *args, text: str | None = None) -> list[str]:
     """What one of form-design's scripts says, or a stop with all of it."""
     done = subprocess.run([sys.executable, str(form_design() / script), *map(str, args)], input=text, capture_output=True, text=True)
     if done.returncode:
-        print((done.stdout + done.stderr).strip())
+        print(told(done))
         sys.exit(done.returncode)
     return done.stdout.splitlines()
+
+
+def told(done) -> str:
+    """What a script said when it stopped. A fault of our own is its last line: a list of our files sends a chat to read them, and none of it is the person's to put right (issue 826)."""
+    said, _, fault = (done.stdout + done.stderr).partition("Traceback (most recent call last):")
+    return "\n".join(x for x in (said.strip(), f"This stopped on a fault of the plugin's own, and read no more: {fault.strip().splitlines()[-1]}" if fault.strip() else "") if x)
 
 
 def draw(plan: pathlib.Path, more: list, text: str | None = None, files: list | None = None) -> list[str]:
@@ -130,7 +136,8 @@ def start(plan: pathlib.Path, text: str | None, published: str | None = None, mo
         text = not_answered(plan, text)
     if other:
         now = changeanswers.state(plan)
-        changeanswers.keep(plan, {**now, "opening": [*(now.get("opening") or []), ALSO.format(plainyes.quoted(other))]})
+        also = ALSO.format(plainyes.quoted(other))  # once, however often the command is run
+        changeanswers.keep(plan, {**now, "opening": [*(x for x in now.get("opening") or [] if x != also), also], "other": other})
     before, edits, was = held(plan), text, changeanswers.state(plan).get("more") or []
     if library == "all":
         changelibrary.sent(plan)
@@ -145,7 +152,7 @@ def start(plan: pathlib.Path, text: str | None, published: str | None = None, mo
         if any("add" in x for x in typed_as):
             done = subprocess.run([sys.executable, str(form_design() / "new_question.py"), str(plan), "--add", "-"], input=text, capture_output=True, text=True)
             if done.returncode:
-                print(f"Nothing is changed yet: this part could not be placed. {(done.stdout + done.stderr).strip()}\nPut it right in the same command, with every other edit of it.")
+                print(f"Nothing is changed yet: this part could not be placed. {told(done)}\nPut it right in the same command, with every other edit of it.")
                 return 0
             text = done.stdout
         if sharedquestion.found(before, json.loads(text)):
@@ -168,6 +175,17 @@ def start(plan: pathlib.Path, text: str | None, published: str | None = None, mo
     files = {**look_at_the_canvas(plan, before), **files}
     print("The change is in the plan and drawn, not published: the canvas follows once it is in the org.", flush=True)
     return dry_run(plan, files)
+
+
+def what_else(plan: pathlib.Path) -> str | None:
+    """What they asked for beside this change, now that it is over: said to them, and the chat's next step, so nobody has to remember it (issue 826)."""
+    now = changeanswers.state(plan)
+    other = now.pop("other", None)
+    if not other:
+        return None
+    changeanswers.keep(plan, {**now, "opening": [x for x in now.get("opening") or [] if x != ALSO.format(plainyes.quoted(other))]})
+    print(f"THEN, in this same turn, right after the reply below: what else they asked for, {json.dumps(other, ensure_ascii=False)}. It has its own steps and its own question. Never wait to be asked for it again.")
+    return f"Next is what else you asked for: \"{plainyes.quoted(other)}\". It has a question of its own."
 
 
 def with_options(was: list, more) -> list:
@@ -207,8 +225,9 @@ def not_too(plan: pathlib.Path) -> int:
     if left:
         changeanswers.keep(plan, {**changeanswers.state(plan), "opening": [LEFT_OUT]})
         return start(plan, json.dumps(left, ensure_ascii=False))
+    then = what_else(plan)
     changeanswers.over(plan)
-    reply(plan, [LEFT_OUT, *(["Tell me the rest of what you wanted changed once more, and I make it without that part."] if left is None else ["Nothing else was asked, so nothing changes."])])
+    reply(plan, [LEFT_OUT, then, *(["Tell me the rest of what you wanted changed once more, and I make it without that part."] if left is None else ["Nothing else was asked, so nothing changes."])])
     return 0
 
 
@@ -326,11 +345,15 @@ def dry_run(plan: pathlib.Path, files: dict | None = None) -> int:
         print(to_answer(plan, [*(r["key"] for r in report["reads"]), *files]))
         return 0
     if not report.get("ask"):
+        if report.get("went_on"):  # a stop left it part way, and all of it is there: the canvas, the library and the reply follow as after any change
+            return finish(plan, str(out))
         if report.get("nothing_to_change"):
-            reply(plan, [*(now.get("opening") or []), *(now.get("undone") or []), *changewords.still(now.get("already") or [], report.get(onlyasked.SO) or []), report["nothing_to_change"]])
+            then = what_else(plan)
+            opening = changeanswers.state(plan).get("opening") if then else now.get("opening")
+            reply(plan, [*(opening or []), *(now.get("undone") or []), *changewords.still(now.get("already") or [], report.get(onlyasked.SO) or []), report["nothing_to_change"], then])
         else:
             changeanswers.stopped(plan, no_answers(plan, re.findall(r"\(the read (r[0-9a-f]{8})\)", done.stdout + done.stderr)))
-            print(f"{(done.stdout + done.stderr).strip()}\nWhat was read is kept. Put right in the design: the same command with that edit. Put right in the org, by them: {me(plan, '--again')}")
+            print(f"{told(done)}\nWhat was read is kept. Put right in the design: the same command with that edit. Put right in the org, by them: {me(plan, '--again')}")
         return done.returncode
     question = report["question"]["id"]
     print(json.dumps({k: report[k] for k in ("warnings",) if report.get(k)}, indent=1, ensure_ascii=False) + "\nThe notes above are for you: say one only where it is about this change. What the list below changes and nobody asked for comes out of the design first (--edits again).\n"
@@ -501,9 +524,10 @@ def done(plan: pathlib.Path, words: dict, canvas: str | None, canvas_said: str |
     for row in rows:
         if row.get("on_a_yes"):
             print(f"If they say yes to {row['follow_up']}: {row['on_a_yes'].replace('<the plan>', shlex.quote(str(plan)))}")
+    then = what_else(plan)
     changeanswers.over(plan)
     print(builtreply.keep(words, words["file"]))
-    reply(plan, ["\n".join(builtreply.lines(state, words, [behind, f"Your canvas: {canvas}" if canvas else canvas_said]))])
+    reply(plan, ["\n".join(builtreply.lines(state, words, [behind, f"Your canvas: {canvas}" if canvas else canvas_said, then]))])
     return 0
 
 
@@ -585,3 +609,5 @@ if __name__ == "__main__":
         sys.exit(main())
     except chatbuild.BuildError as error:
         sys.exit(f"changeform: {error}")
+    except Exception as error:  # noqa: BLE001 - as `told` says it
+        sys.exit(f"changeform: this stopped on a fault of the plugin's own, and wrote nothing to the org: {type(error).__name__}: {error}")

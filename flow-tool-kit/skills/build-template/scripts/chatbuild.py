@@ -105,6 +105,7 @@ from samechange import why_not  # noqa: E402,F401
 import savedanswers  # noqa: E402  the one reader of the answers a chat saved (issue 740)
 import whatiswritten  # noqa: E402  what a yes writes: the id of every question
 import madesofar  # noqa: E402  what one yes has made, in all its files (issue 761)
+import renumbered  # noqa: E402  what the package does because of our own write is ours (issue 826)
 import unmoved  # noqa: E402  what a change writes is as it was when it was asked about (issue 761)
 import whatchanged  # noqa: E402  what is new in a question whose words are the same
 import shortform  # noqa: E402  a section's form, short as it is written and whole as it is compared (issue 671)
@@ -1696,6 +1697,9 @@ def sent(state: dict, step: str, new_id: str | None = None, rows=None) -> dict:
         elif "unmoved" in request:  # what this writes is as it was when the question was asked, or nothing is written
             if what := unmoved.moved(state, request, found):
                 return unmoved.stop(state, what)
+        elif renumbered.KEY in request:  # the package gave it another place because of our own write, or somebody changed it
+            if what := renumbered.other_than_its_place(state, request, found):
+                return unmoved.stop(state, what)
         elif "expects_rows" in request:  # what the question said is still what is there
             if request.get("no_way_on") and not same_rows(request["expects_rows"], found):  # no yes to this question can be carried out any more
                 state["stuck"] = request["no_way_on"]
@@ -2036,7 +2040,7 @@ def looked(state: dict, step: str, rows) -> dict:
         state["done"].append(request["step"])
         facts_again(state)  # after it is done: that its name was free is no longer to be read
         if state.get("yes"):
-            return {"say": f"It did go through: {title(request)} is there.", "next": "chatbuild.py next"}
+            return {"say": "Your org has a header by this title already, so the form gets that one." if ownheader.is_it(request) and state[ownheader.KEY].get("found") else f"It did go through: {title(request)} is there.", "next": "chatbuild.py next"}
         return asks(state, [f"It did go through: {title(request)} is there."], "go on")
     facts_again(state)
     if request.get("hand_over") and SERVER_ERROR.search(str(doubt.get("error") or "")):
@@ -2391,6 +2395,7 @@ def give_together(state: dict, request: dict) -> dict:
     at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     t["calls"] += 1
     t["out"], t["step"] = [r["step"] for r in to_send], f"{request['together']}/{request['kind']}:{t['calls']}"
+    t.setdefault("went", []).append(t["out"])
     for r in to_send:
         t["tries"][r["step"]] = t["tries"].get(r["step"], 0) + 1
         state.setdefault("given", {})[r["step"]] = at

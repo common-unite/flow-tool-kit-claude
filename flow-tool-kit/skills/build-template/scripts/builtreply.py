@@ -50,14 +50,16 @@ def _choices(row: dict) -> str:
 
 
 NOT_READ = "I could not check what people who are not signed in see. If it is a public form, open it signed out first."
+SIGNED_OUT = "People who are not signed in"
 UNTIL, ATTACHED = "until you give them access.", "I attach the files"
+THEIRS = "Its banner is one your org had already by this title: look at it in Preview Form, as I did not read what it shows."  # a chat had to say it itself (issue 826)
 GUESTS = "questions a site's guest user cannot read"
 
 
-def _hidden(names: list, who: str = "People", n: int = 6) -> str:
+def _hidden(names: list, who: str = "People", n: int = 6, signed_in: bool = False) -> str:
     """The questions somebody has to be given access to, by their labels: as many as one line has room for, and the others counted."""
     names, it = list(dict.fromkeys(map(onequestion.named, names))), "it" if len(set(names)) == 1 else "them"
-    say = lambda k: f"{who} do not see {_some(names, k)} {UNTIL} Ask me to open {it}."  # noqa: E731
+    say = lambda k: f"{who} do not see {_some(names, k)} {UNTIL} {'Ask me to open' if signed_in else 'Ask me how to open'} {it}."  # noqa: E731  a chat cannot open anything for a site's guest user, and nobody may have said who fills it in
     while n > 2 and onequestion.count(say(n)) >= onequestion.LINE:
         n -= 1
     return say(n)
@@ -73,7 +75,7 @@ def access(rows: list) -> list[dict]:
 
 def _guests(row: dict) -> str | None:
     names = row.get("names") or []
-    return _hidden(names, "People who are not signed in") if names else None if row.get("covered") else NOT_READ
+    return _hidden(names, SIGNED_OUT) if names else None if row.get("covered") else NOT_READ
 
 
 # What each follow-up is in one line, the most important first. None: it is no step before sharing, and the full list has it
@@ -84,7 +86,7 @@ STEPS_OF = (
     ("rules waiting for new fields", lambda r: "Some questions show to everybody until the missing fields are made."),
     ("Flow Sections", _parts), ("custom LWCs", _parts), ("prefill flow", lambda r: "The flow that fills in its first answers is not on yet."),
     ("update a shared metadata component", lambda r: "A component of yours is not changed yet, so its section shows as it was."),
-    (whoopens.ACCESS, lambda r: _hidden(r["names"])),
+    (whoopens.ACCESS, lambda r: _hidden(r["names"], signed_in=r.get("signed_in") is True)),
     (GUESTS, _guests),
     ("picklist values", _choices),
     ("pictures to upload and assign", lambda r: f"The {' and the '.join(r.get('not_set') or ['picture'])} {'is' if len(r.get('not_set') or [1]) == 1 else 'are'} not on it. {ATTACHED}, and \"details\" says where they go." if r.get("attach") else
@@ -135,7 +137,7 @@ def lines(state: dict, words: dict, more=(), ask: str | None = None) -> list[str
     """more: what the caller has to say of its own (the library that does not have it yet, the canvas). ask: the one question it has, last."""
     hidden, todo = whoopens.short(state), steps(state, words)
     banner = state.get(ownheader.KEY) or {}
-    told = [x for x in (f"Its banner shows {banner['name']}, not {banner['title']}." if banner.get("why") and not banner.get("quiet") and not banner.get("guests") else None,
+    told = [x for x in (f"Its banner shows {banner['name']}, not {banner['title']}." if banner.get("why") and not banner.get("quiet") and not banner.get("guests") else THEIRS if banner.get("found") and not banner.get("mine") and not banner.get("why") else None,
                        plainyes.not_acted_on(state.get("beside")), *more) if x]
     end = [x for x in (ask,) if x]
     if state.get("updated"):
@@ -156,7 +158,7 @@ def after_a_change(state: dict, hidden: str | None, told: list, todo: list) -> l
     promised the one, and a file with no word beside it says nothing. Any other step gives way first, and is counted; then the change has no line of its own."""
     canvas, notes = [x for x in told if x.startswith("Your canvas: ")], " ".join(x for x in told if not x.startswith("Your canvas: "))
     must = [x for x in todo if UNTIL in x or ATTACHED in x]
-    for shown, step, apart in ((1, must or todo[:1], True), (1, must, True), (0, must, True), (0, must, False)):
+    for shown, step, apart in ((1, must or todo[:1], True), (1, must or todo[:1], False), (1, must, True), (0, must, True), (0, must, False)):
         does = f"{HEAD} {' '.join(step)}" if step else ""
         rest = [x for x in ([notes, does] if apart else [f"{notes} {does}".strip()]) if x]
         say = lambda k: [*([hidden] if hidden else []), *made(state, k), *canvas, *rest, _details(len(todo) - len(step))]  # noqa: B023, E731

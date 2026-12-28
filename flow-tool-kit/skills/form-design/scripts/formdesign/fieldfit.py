@@ -71,6 +71,12 @@ def packaged() -> dict:
     return {bare(r["name"]).lower(): {"type": r.get("type"), "values": r.get("picklistValues")} for r in packaged_rows()}
 
 
+def choices(row: dict) -> list[tuple[str, str]]:
+    """[(what a packaged field stores, what it shows)] of its list: a language is stored as a code (issue 826: a form that offers "Danish" got a new field, for the code in this list)."""
+    values = [str(v) for v in row.get("picklistValues") or []]
+    return list(zip(values, map(str, row.get("picklistLabels") or values)))
+
+
 def system_fields() -> frozenset:
     """The submission's own fields no question saves on: the field ladder's list (shared/lib/fieldmeaning.py)."""
     packaged_rows()  # puts the plugin's shared/lib on the path

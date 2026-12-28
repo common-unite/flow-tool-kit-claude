@@ -78,7 +78,7 @@ Every page, section and field rule has the shape build-template builds exactly:
 ```
 
 - `label`: the purpose in plain words, at most 40 characters, never an API name. Form Builder lists rules by it.
-- Operators: `==`, `!=`, `CONTAINS`, `INCLUDES`, `EXCLUDES`, `<`, `>`, `<=`, `>=`, and `TRUE`, `FALSE`, `BLANK`, `NOTBLANK` (no value).
-- One condition per allowed value, joined by `OR`; `INCLUDES` for a multi-select controller; `TRUE` for a checkbox. Two controlling questions ("Other in either list"): one condition per field and value, `OR`. Mixed logic: `type` `CUSTOM` with `custom` `"(1 OR 2) AND 3"`.
+- Operators: `==`, `!=`, `CONTAINS`, `INCLUDES`, `EXCLUDES`, `<`, `>`, `<=`, `>=`, and `TRUE`, `FALSE`, `BLANK`, `NOTBLANK` (no value). `EXCLUDES` is the plan's word for "does not include": Flow Tool Kit has no such operator, so the build writes `INCLUDES` turned over, `NOT(1)`. `<` and its kind compare with a number (`18`) or a date (`2026-05-31`), nothing else.
+- One condition per allowed value, joined by `OR`; `INCLUDES` for a multi-select controller; `TRUE` for a checkbox. Two controlling questions ("Other in either list"): one condition per field and value, `OR`. Mixed logic: `type` `CUSTOM` with `custom` `"AND(1,OR(2,3))"`.
 - A rule that governs a whole section goes on the section, not on each field.
 - Only the source's rules: never add one the source does not have.

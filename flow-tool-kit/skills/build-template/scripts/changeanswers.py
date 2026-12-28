@@ -58,7 +58,7 @@ def fresh(plan: pathlib.Path, more: list) -> None:
     """A new change: nothing that was answered before it stands for its reads, and what was given or refused before it is never one of its answers."""
     shutil.rmtree(plan.parent / ROWS, ignore_errors=True)
     held = state(plan)
-    keep(plan, {"used": held.get("used") or {}, "refused": held.get("refused") or {}, "opening": held.get("opening") or [], "more": more, "since": {"*": time.time()}})
+    keep(plan, {"used": held.get("used") or {}, "refused": held.get("refused") or {}, "opening": held.get("opening") or [], "more": more, "since": {"*": time.time()}, **({"other": held["other"]} if held.get("other") else {})})
 
 
 def _by_id(read: dict) -> bool:
@@ -78,7 +78,7 @@ def go_on(plan: pathlib.Path, more: list, built: str, again: bool = False) -> No
     dropped = [k for k in held.get("saved") or {} if k not in org and KEY.fullmatch(k)]
     for key in dropped:
         (plan.parent / ROWS / savedanswers.file_name(key)).unlink(missing_ok=True)
-    keep(plan, {**{k: held[k] for k in ("used", "refused", "opening", "at", "asks", "stopped") if k in held}, "more": more, "built": built, "saved": org, "every": every, "carried": list(org), "org": of,
+    keep(plan, {**{k: held[k] for k in ("used", "refused", "opening", "other", "at", "asks", "stopped") if k in held}, "more": more, "built": built, "saved": org, "every": every, "carried": list(org), "org": of,
                 "since": {**(held.get("since") or {}), **dict.fromkeys(dropped, time.time())}})
 
 
